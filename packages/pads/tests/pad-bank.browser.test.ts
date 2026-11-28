@@ -154,10 +154,13 @@ test("pitch reaches a factory as semitones in hit.pitch and defaults to 0", asyn
 test("stop(when) schedules the release, and stopping a future hit drops it", async () => {
   const { context, bank, level } = await fixture();
   const open = bank.trigger("open")!;
-  open.stop(context.currentTime + 0.1);
-  await delay(50);
-  expect(level()).toBeCloseTo(0.3, 2);
+  const stopAt = context.currentTime + 0.6;
+  open.stop(stopAt);
+  // Sounding at full level while the audio clock is still before `stopAt`: wait on the sound, then check the clock was
+  // not past the release when it was read (wall time and audio time drift apart on a loaded machine).
+  await expect.poll(level).toBeCloseTo(0.3, 2);
   expect(open.playing.value).toBe(true);
+  expect(context.currentTime).toBeLessThan(stopAt);
   await expect.poll(level, { timeout: 1500 }).toBeLessThan(0.001);
   await expect.poll(() => bank.cells.activeVoices.value).toBe(0);
   expect(open.playing.value).toBe(false);
