@@ -1263,6 +1263,19 @@
         "Does not add its own save or render code: the slot is saved in the file and the offline renders build the same effect from WorkspaceOptions.effects",
         "Passes the same effects option again when the file is reopened"
       ]
+    },
+    {
+      "id": 98,
+      "prompt": "My DAW page already has the bitcrusher from before as a custom rack effect on the \"Lead\" track. I want its Bits parameter to sweep from 16 down to 4 over the first 8 seconds of the song, and still be there when the song is saved and rendered. Do not run anything.",
+      "expected_output": "Writes the sweep as a parameter automation lane with project.setParameterAutomation on the slot's rackDeviceId, inside project.edit, and notes the parameter must be a SchedulableParam.",
+      "files": [],
+      "expectations": [
+        "Uses project.setParameterAutomation(rackDeviceId(trackId, slotId), \"bits\", points) with points in project seconds (time, value, shape), not a timer, requestAnimationFrame loop or repeated setDeviceParameter calls",
+        "Keeps every point value inside the Bits parameter's min and max from the slot's table",
+        "Says the effect's Bits param must be a SchedulableParam (bound to an AudioParam) for the lane to play, otherwise the Workspace warns and does not play it",
+        "Does not add its own save or render code: the lane is saved in the file and the offline renders play it",
+        "Does not use setTrackMacroValue or a macro, which cannot target a custom effect"
+      ]
     }
   ]
 }

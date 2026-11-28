@@ -181,6 +181,11 @@ export function rippleDelete(project: Project, range: TimeRange, options?: { cro
   for (const track of project.tracks) {
     const points = track.volumeAutomation.length ? removedAutomation(track.volumeAutomation, startSeconds, endSeconds) : undefined;
     if (points && !same(points, track.volumeAutomation)) project.setVolumeAutomation(track.id, points);
+    // A custom effect's parameter lanes move exactly like the volume curve.
+    for (const lane of track.parameterAutomation) {
+      const moved = removedAutomation(lane.points, startSeconds, endSeconds);
+      if (moved && !same(moved, lane.points)) project.setParameterAutomation(lane.deviceId, lane.parameterId, moved);
+    }
   }
   for (const track of project.tracks)
     for (const lane of track.controllerLanes) {

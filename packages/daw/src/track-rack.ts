@@ -1,4 +1,4 @@
-import { batch, cell, readonlyCell, untracked, type Cell, type ReadonlyCell } from "@audiorective/core";
+import { batch, cell, readonlyCell, SchedulableParam, untracked, type Cell, type ReadonlyCell } from "@audiorective/core";
 import { Effect, EffectChain, Equalizer, Filter, PingPongDelay, type AnyEffect } from "@audiorective/effects";
 import {
   noMacros,
@@ -16,7 +16,17 @@ import { LiveRackMacro, type MacroTarget, type RackMacro } from "./rack-macro";
 export type { RackMacro };
 
 /** A custom slot's live part: `processor` is absent when the slot passes dry (no definition, or `create` failed); `applied` holds the table values already written to the effect. */
-type CustomNode = { type: "custom"; effectId: string; processor?: AnyEffect; applied: Map<string, number>; missing: Set<string> };
+type CustomNode = {
+  type: "custom";
+  effectId: string;
+  processor?: AnyEffect;
+  applied: Map<string, number>;
+  missing: Set<string>;
+  /** Parameters whose automation lane was already reported as not playable, so the warning comes once. */
+  laneWarned: Set<string>;
+};
+/** The key of one custom slot parameter in `setAutomated`: slot ID and parameter ID (neither holds a NUL). */
+export const automatedKey = (slotId: string, parameterId: string) => `${slotId}\u0000${parameterId}`;
 type RackNode =
   | { type: "filter"; processor: Filter }
   | { type: "delay"; processor: PingPongDelay }
@@ -55,6 +65,8 @@ export class TrackRack {
   private macros = new Map<string, LiveRackMacro>();
   private macroSink?: GainNode;
   private nodes = new Map<string, RackNode>();
+  /** Custom slot parameters an automation lane drives (`automatedKey`): the table value is not written to them while the lane exists. */
+  private automated: ReadonlySet<string> = new Set();
   /** Custom effects built by `prepare` and not yet placed in the rack, by slot ID. */
   private prepared = new Map<string, { effectId: string; outcome: CustomOutcome }>();
   private disposed = false;
@@ -213,7 +225,7 @@ export class TrackRack {
           const ready = this.prepared.get(slot.id);
           const outcome = ready?.effectId === slot.effect ? ready.outcome : this.resolveCustomNow(slot);
           if (ready?.effectId === slot.effect) this.prepared.delete(slot.id);
-          const node: CustomNode = { type: "custom", effectId: slot.effect, applied: new Map(), missing: new Set() };
+          const node: CustomNode = { type: "custom", effectId: slot.effect, applied: new Map(), missing: new Set(), laneWarned: new Set() };
           if ("effect" in outcome) node.processor = outcome.effect;
           else warnings.push([slot.id, slot.effect, outcome.problem]);
           created.push(node);
@@ -316,6 +328,57 @@ export class TrackRack {
     }
   }
 
+  /**
+   * Tells the rack which custom slot parameters an automation lane drives (`automatedKey(slotId, parameterId)`). A schedulable parameter in the set keeps what the lane gives it:
+   * the table value is not written to it. A parameter that leaves the set takes the table value again at once.
+   */
+  setAutomated(keys: ReadonlySet<string>): void {
+    this.assertAlive();
+    const released = [...this.automated].filter((key) => !keys.has(key));
+    this.automated = keys;
+    if (!released.length) return;
+    const settings = untracked(() => this.settings.value);
+    for (const key of released) {
+      const [slotId, parameterId] = key.split("\u0000");
+      const slot = settings.find((item) => item.id === slotId);
+      const node = this.nodes.get(slotId);
+      const row = slot?.type === "custom" ? slot.parameters.find((item) => item.id === parameterId) : undefined;
+      const param = node?.type === "custom" ? this.numericParam(node, parameterId) : undefined;
+      if (!row || !param) continue;
+      param.value = row.value;
+      (node as CustomNode).applied.set(parameterId, row.value);
+    }
+  }
+
+  private numericParam(node: CustomNode, parameterId: string): { value: number } | undefined {
+    const params = node.processor?.params as Readonly<Record<string, { value: unknown } | undefined>> | undefined;
+    const param = params && Object.hasOwn(params, parameterId) ? params[parameterId] : undefined;
+    return param && typeof param.value === "number" ? (param as { value: number }) : undefined;
+  }
+
+  /**
+   * The `AudioParam` an automation lane of a custom slot parameter drives, or `undefined` when it cannot be played: the slot passes dry (no definition; already warned), or the parameter is
+   * missing or a plain `Param` (warned once through the host: only a schedulable parameter can follow a lane).
+   */
+  automationTarget(slotId: string, parameterId: string): AudioParam | undefined {
+    const node = this.nodes.get(slotId);
+    if (node?.type !== "custom" || !node.processor) return undefined;
+    const params = node.processor.params as Readonly<Record<string, unknown>>;
+    const param = Object.hasOwn(params, parameterId) ? params[parameterId] : undefined;
+    if (param instanceof SchedulableParam) return param.audioParam;
+    if (!node.laneWarned.has(parameterId)) {
+      node.laneWarned.add(parameterId);
+      this.host?.warn(
+        slotId,
+        node.effectId,
+        param === undefined
+          ? `has no parameter "${parameterId}" to automate; its automation lane is not played`
+          : `has no schedulable parameter "${parameterId}" (it is not bound to an AudioParam); its automation lane is not played`,
+      );
+    }
+    return undefined;
+  }
+
   /** Gives a custom effect its slot's `enabled`, `wet` and parameter values; only values that changed since the last call are written, and an effect lacking a table parameter is warned about once. */
   private writeCustom(slot: RackCustom, node: CustomNode, warnings: [string, string, string][]): void {
     const effect = node.processor!;
@@ -331,6 +394,8 @@ export class TrackRack {
         continue;
       }
       if (node.applied.get(row.id) === row.value) continue;
+      // A lane owns a schedulable parameter: the table value is written again when the lane goes.
+      if (param instanceof SchedulableParam && this.automated.has(automatedKey(slot.id, row.id))) continue;
       param.value = row.value;
       node.applied.set(row.id, row.value);
     }

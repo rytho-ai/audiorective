@@ -23,7 +23,7 @@ import {
 } from "./controller-lane";
 import type { NoteInit } from "@audiorective/midi";
 import type { RackEffect, RackMacroSettings } from "./rack-preset";
-import type { DeviceParameterRecord } from "./device-parameters";
+import { splitRackDeviceId, type DeviceParameterRecord } from "./device-parameters";
 import {
   MidiClip,
   Project,
@@ -51,6 +51,7 @@ import type {
   AudioClipStretchInit,
   ProjectAudio,
   ProjectClip,
+  ParameterLane,
   ProjectMidiEvent,
   ProjectTrack,
 } from "./model";
@@ -92,7 +93,14 @@ type StoredClip = {
   render?: StoredRender;
   gainAutomation?: AudioClipGainAutomation;
 };
-type PrivateState = { version: 1 | 2 | 3 | 4; nextId?: number; clips: StoredClip[]; rackMacros?: Record<string, readonly RackMacroSettings[]> };
+type PrivateState = {
+  version: 1 | 2 | 3 | 4;
+  nextId?: number;
+  clips: StoredClip[];
+  rackMacros?: Record<string, readonly RackMacroSettings[]>;
+  /** Automation lanes of custom rack effect parameters by track ID; their points are in project seconds. */
+  parameterAutomation?: Record<string, readonly ParameterLane[]>;
+};
 type HostManifest = {
   version: 1;
   devices: Record<
@@ -745,6 +753,8 @@ function prepareDawProject(
   const state: PrivateState = { version: ARRIVAL_STATE_VERSION, nextId: nextProjectId.get(project) ?? 1, clips: [] };
   const racks = project.tracks.filter((track) => track.effectMacros.length);
   if (racks.length) state.rackMacros = Object.fromEntries(racks.map((track) => [track.id, track.effectMacros]));
+  const laned = project.tracks.filter((track) => track.parameterAutomation.length);
+  if (laned.length) state.parameterAutomation = Object.fromEntries(laned.map((track) => [track.id, track.parameterAutomation]));
   const renders = new RenderCollector();
   const nextIndex = new Map<string, number>();
   const linkOwners = new Map<object, { id: string; events: boolean }>();
@@ -2106,6 +2116,19 @@ function parseProjectEntries(entries: ArchiveEntries, kept: string[], browserAud
           warnings.push(`Invalid Audiorective rack macros on ${track.name} were skipped.`);
         }
       }
+      if (stored?.parameterAutomation && Object.hasOwn(stored.parameterAutomation, track.id)) {
+        const lanes = stored.parameterAutomation[track.id];
+        if (!Array.isArray(lanes)) warnings.push(`Invalid Audiorective effect parameter automation on ${track.name} was skipped.`);
+        else
+          for (const lane of lanes) {
+            try {
+              if (splitRackDeviceId(lane?.deviceId)?.trackId !== track.id) throw new Error();
+              project.setParameterAutomation(lane.deviceId, lane.parameterId, lane.points);
+            } catch {
+              warnings.push(`Invalid Audiorective effect parameter automation on ${track.name} was skipped.`);
+            }
+          }
+      }
     }
     // A destination can name a folder or a track the model does not carry: follow it to the first channel the model has.
     const resolve = (destination: string | null | undefined): string | null | undefined => {
@@ -2996,6 +3019,9 @@ export function portabilityReport(project: Project, warnings: readonly string[] 
           ]
         : []),
       ...(tracks.some((track) => track.effects.length) ? ["Audiorective built-in inserts require Audiorective or the rendered audio fallback."] : []),
+      ...(tracks.some((track) => track.parameterAutomation.length)
+        ? ["Automation of custom effect parameters is stored in Audiorective metadata; another DAW does not play it."]
+        : []),
       ...(clips.some((clip) => clip.kind === "audio" && clip.stretch)
         ? [
             "Time-stretched clips travel as the original audio with warp markers; another DAW stretches them with its own engine, so the sound can differ from Audiorective's. The pitch-correct render stays in the Audiorective package (audiorective/render/) and adds its size to the file; a DAW that saves the file drops it.",

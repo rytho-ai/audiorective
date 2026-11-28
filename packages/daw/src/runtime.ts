@@ -22,7 +22,7 @@ import { AutomationBinding, AutomationCurve, audioParamTarget, type AutomationTa
 import { WebClapHost } from "@audiorective/host/webclap";
 import { ClipLauncher, type Clip as SessionClip, type ClipSpec } from "@audiorective/launcher";
 import type { WaveStretchAnchor, WaveStretchProcessor } from "@audiorective/player";
-import { TrackRack, type RackCustomHost } from "./track-rack";
+import { automatedKey, TrackRack, type RackCustomHost } from "./track-rack";
 import type { RackEffectDefinition } from "./rack-preset";
 import { AudioTrackSession } from "./audio-track-session";
 import { Audition, type RangeAuditionState } from "./audition";
@@ -49,7 +49,7 @@ export type { RangeAuditionState } from "./audition";
 export type { WorkspaceLevels } from "./level-meters";
 import { collectGainAutomationEdits, deviceKeys, updateRack } from "./track-reconcile";
 import { assertTakeAudioTime, placeTake, type TakeAnchor } from "./take-placement";
-import type { TrackRuntime } from "./track-runtime";
+import type { LaneRuntime, TrackRuntime } from "./track-runtime";
 
 export type PlaybackEditStatus = "applied" | "needs-sync" | "failed" | "superseded";
 
@@ -465,16 +465,14 @@ export class Workspace {
     void refilled;
   }
 
-  /** Volume automation restarts from the region's start at a wrap. */
+  /** Volume automation and custom effect parameter lanes restart from the region's start at a wrap. */
   private programLoopAutomation(when: number): void {
     const { region } = this.fold;
     if (!region) return;
     const map = this.activeTempoMap;
     const from = map.beatToSeconds(region.startBeat);
     const to = map.beatToSeconds(region.endBeat);
-    for (const runtime of this.tracks.values()) {
-      const curve = runtime.automationCurve;
-      if (!curve || !runtime.automationBinding) continue;
+    const wrap = (curve: AutomationCurve, param: AudioParam) => {
       const points = untracked(() => curve.value);
       const shape = points.findLast((point) => point.time <= from)?.shape ?? "hold";
       const run = [
@@ -482,7 +480,11 @@ export class Workspace {
         ...points.filter(({ time }) => time > from && time < to).map((point) => ({ ...point, time: point.time - from })),
         { time: to - from, value: curve.valueAt(to), shape: "hold" as const },
       ];
-      audioParamTarget(runtime.automationGain.gain).program(run, when);
+      audioParamTarget(param).program(run, when);
+    };
+    for (const runtime of this.tracks.values()) {
+      if (runtime.automationCurve && runtime.automationBinding) wrap(runtime.automationCurve, runtime.automationGain.gain);
+      for (const lane of runtime.lanes.values()) wrap(lane.curve, lane.param);
     }
   }
 
@@ -1119,6 +1121,8 @@ export class Workspace {
       macroSettings: track.effectMacros,
       sendName: strip.sendName,
       sends: new Map(),
+      lanes: new Map(),
+      automated: new Set(),
       input,
       hosts: new Map(),
     };
@@ -1137,6 +1141,8 @@ export class Workspace {
       this.mixer.connectReceive(strip, runtime.input);
       if (track.kind !== "bus") runtime.session = new AudioTrackSession(this.context, runtime.input);
       this.updateAutomation(runtime, track);
+      this.releaseLanes(runtime, track);
+      this.updateLanes(runtime, track);
       return runtime;
     } catch (error) {
       this.disposeTrack(runtime);
@@ -1327,8 +1333,11 @@ export class Workspace {
         // The messages already queued came from the old lanes: refill the look-ahead from the new ones.
         refreshClips = true;
       }
+      // A lane that goes lets its parameter take the table value again before the rack writes the new table.
+      this.releaseLanes(runtime, track);
       updateRack(runtime, track);
       this.updateAutomation(runtime, track);
+      this.updateLanes(runtime, track);
     }
     this.mixer.applyRouting(tracks);
     this.mixer.applyLatency();
@@ -1381,13 +1390,70 @@ export class Workspace {
       runtime.automationGain.gain.setValueAtTime(runtime.automationCurve.valueAt(this.position), this.context.currentTime);
   }
 
+  /** Stops the lanes of `runtime` that `track` no longer holds and tells its rack which parameters its lanes drive, so a removed lane's parameter takes the table value again. */
+  private releaseLanes(runtime: TrackRuntime, track: ProjectTrack): void {
+    const wanted = new Set(track.parameterAutomation.map((lane) => automatedKey(splitRackDeviceId(lane.deviceId)!.slotId, lane.parameterId)));
+    for (const [key, lane] of runtime.lanes)
+      if (!wanted.has(key)) {
+        lane.binding.dispose();
+        runtime.lanes.delete(key);
+      }
+    if (wanted.size === runtime.automated.size && [...wanted].every((key) => runtime.automated.has(key))) return;
+    runtime.automated = wanted;
+    runtime.rack.setAutomated(wanted);
+  }
+
+  /** Builds, re-points or reprograms the parameter lanes of a custom rack effect to match `track`, like the volume curve. */
+  private updateLanes(runtime: TrackRuntime, track: ProjectTrack): void {
+    const playing = this.clock.state.value === "playing";
+    for (const lane of track.parameterAutomation) {
+      const slotId = splitRackDeviceId(lane.deviceId)!.slotId;
+      const key = automatedKey(slotId, lane.parameterId);
+      const param = runtime.rack.automationTarget(slotId, lane.parameterId);
+      const live = runtime.lanes.get(key);
+      if (!param) {
+        // A dry slot or a parameter that is not schedulable: the lane stays in the song and is not played.
+        live?.binding.dispose();
+        runtime.lanes.delete(key);
+        continue;
+      }
+      let current: LaneRuntime;
+      if (live && live.param === param) {
+        if (live.points === lane.points) continue;
+        live.points = lane.points;
+        live.curve.value = lane.points;
+        current = live;
+        // The binding's own clock runs straight past a wrap, so re-anchor it and let the refill program the next wrap.
+        if (this.fold.region && playing) {
+          live.binding.start({ from: this.position });
+          void this.clock.refresh();
+        }
+      } else {
+        live?.binding.dispose();
+        const curve = new AutomationCurve(lane.points);
+        current = { points: lane.points, curve, binding: new AutomationBinding(this.context, curve, audioParamTarget(param)), param };
+        runtime.lanes.set(key, current);
+        if (playing) current.binding.start({ from: this.position });
+      }
+      if (!playing) param.setValueAtTime(current.curve.valueAt(this.position), this.context.currentTime);
+    }
+  }
+
   private positionAutomation(seconds: number, playing: boolean, when?: number): void {
     for (const runtime of this.tracks.values()) {
-      if (!runtime.automationCurve || !runtime.automationBinding) continue;
-      if (playing) runtime.automationBinding.start({ from: seconds, when });
-      else {
-        runtime.automationBinding.stop();
-        runtime.automationGain.gain.setValueAtTime(runtime.automationCurve.valueAt(seconds), this.context.currentTime);
+      if (runtime.automationCurve && runtime.automationBinding) {
+        if (playing) runtime.automationBinding.start({ from: seconds, when });
+        else {
+          runtime.automationBinding.stop();
+          runtime.automationGain.gain.setValueAtTime(runtime.automationCurve.valueAt(seconds), this.context.currentTime);
+        }
+      }
+      for (const lane of runtime.lanes.values()) {
+        if (playing) lane.binding.start({ from: seconds, when });
+        else {
+          lane.binding.stop();
+          lane.param.setValueAtTime(lane.curve.valueAt(seconds), this.context.currentTime);
+        }
       }
     }
   }
@@ -1975,6 +2041,8 @@ export class Workspace {
     for (const host of runtime.hosts.values()) host.dispose();
     runtime.sampler?.dispose();
     runtime.automationBinding?.dispose();
+    for (const lane of runtime.lanes.values()) lane.binding.dispose();
+    runtime.lanes.clear();
     runtime.widthPath?.dispose();
     runtime.automationGain.disconnect();
     runtime.input.disconnect();
