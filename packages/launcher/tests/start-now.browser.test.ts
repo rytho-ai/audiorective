@@ -3,6 +3,8 @@ import { expect, test } from "vitest";
 import { ClipLauncher } from "../src/ClipLauncher";
 
 const QUANTUM = 128 / 48000;
+// Scheduling-jitter allowance for "starts now": far below the next `1m` boundary (2 s at the default 120 BPM).
+const START_NOW_JITTER = 0.05;
 
 /**
  * Starts a clock with no time while a scene launch waits, and reports what the launcher scheduled.
@@ -48,9 +50,11 @@ function expectContract({ started, scheduled, beat0 }: Awaited<ReturnType<typeof
     expect(Math.abs(started[0] - beat0)).toBeLessThan(0.0005);
     return "on-time";
   }
-  // beat 0 had already passed (slow machine): starts at the audio time of scheduling, within one render quantum
-  expect(started[0]).toBeGreaterThanOrEqual(beat0);
-  expect(Math.abs(started[0] - audioNow)).toBeLessThanOrEqual(QUANTUM);
+  // beat 0 had already passed (slow machine). `audioNow` and the launcher's own commit-time read are two reads of a live
+  // clock the audio thread advances, so under load they can differ by several quanta; assert the contract instead of equality.
+  expect(started[0]).toBeGreaterThanOrEqual(beat0); // never in the past
+  expect(started[0]).toBeGreaterThanOrEqual(audioNow - QUANTUM); // not before the launch was decided
+  expect(started[0] - audioNow).toBeLessThan(START_NOW_JITTER); // starts now, not at the next boundary
   return "late";
 }
 
