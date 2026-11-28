@@ -15,7 +15,7 @@ import {
 import { LiveRackMacro, type MacroTarget, type RackMacro } from "./rack-macro";
 export type { RackMacro };
 
-/** A custom slot's live part: `processor` is absent when the slot passes dry (no definition, or `create` failed); `applied` holds the table values already written to the effect. */
+/** A custom slot's live part: `processor` is absent when the slot passes dry (no definition, or `create` or loading failed); `applied` holds the table values already written to the effect. */
 type CustomNode = {
   type: "custom";
   effectId: string;
@@ -148,8 +148,8 @@ export class TrackRack {
   }
 
   /**
-   * Builds the custom effects `effects` names that the rack does not hold yet, so the next `setEffects` or `setPreset` can place them in one synchronous step even when a definition's
-   * `create` is asynchronous. It never rejects: a missing definition or a failing `create` becomes a dry slot with a warning when the settings are applied.
+   * Builds the custom effects `effects` names that the rack does not hold yet, and waits for each one's `ready`, so the next `setEffects` or `setPreset` can place them in one synchronous step even when a definition's
+   * `create` is asynchronous. It never rejects: a missing definition or a failing `create` or an effect that fails to load becomes a dry slot with a warning when the settings are applied.
    */
   async prepare(effects: readonly RackEffect[]): Promise<void> {
     this.assertAlive();
@@ -175,10 +175,20 @@ export class TrackRack {
   private async resolveCustom(slot: RackCustom): Promise<CustomOutcome> {
     const definition = this.host?.definition(slot.effect);
     if (!definition) return { problem: "has no definition in this Workspace" };
+    let outcome: CustomOutcome;
     try {
-      return this.checkEffect(await definition.create(this.context, slot));
+      outcome = this.checkEffect(await definition.create(this.context, slot));
     } catch (error) {
       return { problem: `could not be created: ${describe(error)}` };
+    }
+    if (!("effect" in outcome)) return outcome;
+    // An effect that loads (a worklet, a resource) mutes its wet arm until `ready`: wait, or the first audio would pass silent.
+    try {
+      await outcome.effect.ready;
+      return outcome;
+    } catch (error) {
+      outcome.effect.dispose();
+      return { problem: `could not load: ${describe(error)}` };
     }
   }
 

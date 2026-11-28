@@ -1,5 +1,5 @@
 import { Effect, type EffectOptions } from "@audiorective/effects";
-import type { SchedulableParam } from "@audiorective/core";
+import type { SchedulableParam, SoundFactory } from "@audiorective/core";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   Project,
@@ -242,6 +242,80 @@ describe("custom rack effect in a Workspace", () => {
       'Track "A" insert "b": effect "bad.throw" could not be created: boom.',
       'Track "A" insert "c": effect "bad.type" did not create an Effect from @audiorective/effects.',
     ]);
+  });
+
+  describe("an effect that loads before it can process", () => {
+    /** Starts `loading` (wet arm muted) until `loaded` settles after `delayMs`. */
+    class Loader extends Effect {
+      constructor(ctx: BaseAudioContext, delayMs: number, fails: boolean) {
+        const gain = new GainNode(ctx);
+        super(ctx, { input: gain, output: gain, loading: true }, () => ({ params: {}, cells: {}, latency: 0 }));
+        this.track(new Promise<void>((resolve, reject) => setTimeout(() => (fails ? reject(new Error("no worklet")) : resolve()), delayMs)));
+      }
+    }
+    const tone: SoundFactory = (ctx, hit) => {
+      const osc = new OscillatorNode(ctx, { frequency: 100 });
+      const gain = new GainNode(ctx, { gain: 0 });
+      osc.connect(gain);
+      gain.gain.setValueAtTime(1, hit.when);
+      gain.gain.setValueAtTime(0, hit.when + 0.2);
+      return { output: gain, sources: [osc], duration: 0.2 };
+    };
+    const play = async (definition: ReturnType<typeof defineRackEffect>) => {
+      const project = new Project({ bpm: 120 });
+      const track = project.addTrack("Drums", "midi");
+      project.addMidiClip(track.id, { duration: 4, notes: [0, 1, 2, 3].map((beat) => ({ pitch: 60, velocity: 1, start: beat, duration: 0.25 })) }, 0);
+      project.setTrackEffects(track.id, [definition.slot({ id: "c" })]);
+      const context = new AudioContext({ sampleRate: RATE });
+      const workspace = await Workspace.create(context, project, { instruments: { [track.id]: { sound: tone } }, effects: [definition] });
+      cleanups.push(async () => {
+        workspace.dispose();
+        project.dispose();
+        await context.close();
+      });
+      return { workspace, context };
+    };
+    const renderFirstBeats = async (workspace: Workspace) => {
+      const result = await renderMixRange(workspace, {
+        expectedVersion: workspace.project.cells.version.value,
+        range: { startBeat: 0, endBeat: 2 },
+      });
+      if (result.status !== "rendered") throw new Error(result.status);
+      const samples = result.audio.channels[0];
+      const peak = (from: number, to: number) => samples.slice(from, to).reduce((max, value) => Math.max(max, Math.abs(value)), 0);
+      return { samples, peak, onset: samples.findIndex((value) => Math.abs(value) > 0.01) };
+    };
+
+    test("the first note is neither late nor faded: the Workspace waits for the effect's ready", async () => {
+      const slow = defineRackEffect({ id: "test.slow", name: "Slow", parameters: [], create: (context) => new Loader(context, 30, false) });
+      const { workspace } = await play(slow);
+      const { peak, onset } = await renderFirstBeats(workspace);
+      expect(workspace.cells.warnings.value).toEqual([]);
+      expect(onset).toBeGreaterThanOrEqual(0);
+      expect(onset).toBeLessThan(16);
+      const first = peak(0, 2400);
+      expect(first).toBeGreaterThan(0.1);
+      expect(first / peak(RATE / 2, RATE / 2 + 2400)).toBeGreaterThan(0.95);
+    });
+
+    test("a load that fails passes dry at full level and warns", async () => {
+      const broken = defineRackEffect({ id: "test.broken", name: "Broken", parameters: [], create: (context) => new Loader(context, 10, true) });
+      const { workspace, context } = await play(broken);
+      expect(workspace.cells.warnings.value).toEqual(['Track "Drums" insert "c": effect "test.broken" could not load: no worklet.']);
+      // An offline render refuses a song with an unresolved slot, so listen live: the first note passes dry at full level.
+      await context.resume();
+      const capture = await LiveCapture.on(context, workspace.output);
+      await workspace.play();
+      const startTime = workspace.transport.timeline.beatToTime(0);
+      await sleep((startTime - context.currentTime + 0.3) * 1000);
+      workspace.stop();
+      const { first, data } = await capture.stop();
+      const offset = Math.round(startTime * RATE) - first;
+      const head = data[0].slice(offset, offset + 2400);
+      expect(head.findIndex((value) => Math.abs(value) > 0.01)).toBeLessThan(16);
+      // Full level: the unit tone centre-panned on the strip (equal power, -3 dB).
+      expect(head.reduce((max, value) => Math.max(max, Math.abs(value)), 0)).toBeCloseTo(Math.SQRT1_2, 2);
+    });
   });
 
   test("a table parameter the effect does not expose warns once and is ignored", async () => {
