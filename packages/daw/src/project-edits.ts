@@ -375,6 +375,24 @@ export type SetVolumeAutomationEdit = Readonly<{
   /** Replacement track gain curve at project positions; empty to clear it and duplicate positions are rejected. */
   points: readonly VolumePointEdit[];
 }>;
+/** A point of a custom rack effect parameter lane: a project position (`atBeat` or `atSeconds`), `value` in the parameter's own units within its `min`..`max`, `shape` "linear" (default) or "hold". */
+export type ParameterPointEdit = Readonly<{
+  /** Finite value in the parameter's own units, from the table row's `min` to `max`. */
+  value: number;
+  /** Interpolation toward the next point; default linear, with the final point normalized to hold. */
+  shape?: "linear" | "hold";
+}> &
+  EditPosition;
+/** Replace the automation lane of one custom rack effect parameter (positions unique); an empty list removes the lane. Built-in rack effects and WebCLAP devices take none. */
+export type SetParameterAutomationEdit = Readonly<{
+  type: "setParameterAutomation";
+  /** `rackDeviceId(trackId, slotId)` of a custom rack effect, as `effectDevices` in read_project lists it. */
+  deviceId: string;
+  /** ID of a row of the effect's parameter table, as read_device_params lists it (not `wet` or `enabled`). */
+  parameterId: string;
+  /** Replacement lane at project positions; empty to remove it and duplicate positions are rejected. */
+  points: readonly ParameterPointEdit[];
+}>;
 /** A point of a MIDI controller lane: a project position (`atBeat` or `atSeconds`), an integer `value` in the controller's range (0 to 127, or 0 to 16383 for pitchBend), `shape` "linear" (default) or "hold". Points at one position are a step. */
 export type ControllerPointEdit = Readonly<{
   /** Integer 0..127, or 0..16383 for pitch bend with centre 8192. */
@@ -531,12 +549,12 @@ export type SetTrackRoutingEdit = Readonly<{
     }>[];
   }>;
 }>;
-/** Replace a track's ordered built-in inserts (filter, delay or eq, as `read_project` lists them). */
+/** Replace a track's ordered inserts (built-in filter, delay or eq, or an app-defined custom effect, as `read_project` lists them). */
 export type SetTrackEffectsEdit = Readonly<{
   type: "setTrackEffects";
   /** Opaque track ID or an earlier addTrack alias; the referenced track must exist. */
   trackId: EditTrackRef;
-  /** Replacement ordered built-in inserts; empty removes all inserts. */
+  /** Replacement ordered inserts; empty removes all inserts. */
   effects: readonly RackEffect[];
 }>;
 /** Replace a track's inserts and macros together: `{ effects, macros? }`. */
@@ -734,6 +752,7 @@ export type ProjectEditOperation =
   | SetAudioClipEnvelopeEdit
   | SetAudioClipGainAutomationEdit
   | SetVolumeAutomationEdit
+  | SetParameterAutomationEdit
   | SetControllerLaneEdit
   | AddNotesEdit
   | RemoveNotesEdit
@@ -1150,6 +1169,15 @@ function copyRange(ctx: Ctx, op: CopyRangeEdit): void {
         insertedAutomation(track.volumeAutomation, { start: startSeconds, end: endSeconds, at: atSeconds, atAfter }, copiedSeconds, laterSeconds),
       );
 
+  // A custom effect's parameter lanes move exactly like the volume curve.
+  for (const track of project.tracks)
+    for (const lane of track.parameterAutomation)
+      project.setParameterAutomation(
+        lane.deviceId,
+        lane.parameterId,
+        insertedAutomation(lane.points, { start: startSeconds, end: endSeconds, at: atSeconds, atAfter }, copiedSeconds, laterSeconds),
+      );
+
   for (const track of project.tracks)
     for (const lane of track.controllerLanes)
       project.setControllerLane(track.id, { ...lane, points: controllerPointsAfterInsert(lane.expression, lane.points, start, end, at) });
@@ -1369,6 +1397,7 @@ export const PROJECT_EDIT_FIELDS: Readonly<Record<ProjectEditOperation["type"], 
   setAudioClipEnvelope: ["clip", "gain", "fadeIn", "fadeOut"],
   setAudioClipGainAutomation: ["clip", "points"],
   setVolumeAutomation: ["trackId", "points"],
+  setParameterAutomation: ["deviceId", "parameterId", "points"],
   setControllerLane: ["trackId", "expression", "channel", "controller", "points"],
   addNotes: ["clip", "notes"],
   removeNotes: ["clip", "noteIds"],
@@ -1425,6 +1454,7 @@ export const EDIT_OPERATION_FOR_METHOD: Readonly<Record<string, ProjectEditOpera
   "Project.setAudioClipEnvelope": "setAudioClipEnvelope",
   "Project.setAudioClipGainAutomation": "setAudioClipGainAutomation",
   "Project.setVolumeAutomation": "setVolumeAutomation",
+  "Project.setParameterAutomation": "setParameterAutomation",
   "Project.setControllerLane": "setControllerLane",
   "Project.addTrack": "addTrack",
   "Project.removeTrack": "removeTrack",
@@ -1460,7 +1490,7 @@ export const EDIT_OPERATION_FOR_METHOD: Readonly<Record<string, ProjectEditOpera
 /** Operations that are not one method of `Project` or `ProjectSession`, with what they do instead. */
 export const EDIT_OPERATION_WITHOUT_METHOD: Readonly<Record<string, string>> = {
   copyRange:
-    "composes `duplicateClip`, `resizeClip`, `splitClip`, `moveClip`, `setMarkers`, `setTempoChanges` and `setVolumeAutomation` into one insert",
+    "composes `duplicateClip`, `resizeClip`, `splitClip`, `moveClip`, `setMarkers`, `setTempoChanges`, `setVolumeAutomation` and `setParameterAutomation` into one insert",
   addNotes: "edits the notes a clip holds (`clip.midi.edit`), not a `Project` method",
   removeNotes: "edits the notes a clip holds (`clip.midi.edit`), not a `Project` method",
   editNotes: "edits the notes a clip holds (`clip.midi.edit`), not a `Project` method",
@@ -1798,6 +1828,31 @@ function volumeAutomationOp(ctx: Ctx, op: SetVolumeAutomationEdit): void {
   ctx.project.setVolumeAutomation(trackId, points);
 }
 
+function parameterAutomationOp(ctx: Ctx, op: SetParameterAutomationEdit): void {
+  const rec = op as unknown as Rec;
+  const deviceId = requiredString(rec, "deviceId");
+  const parameterId = requiredString(rec, "parameterId");
+  const at = splitRackDeviceId(deviceId);
+  const known = ctx.project.tracks.some(
+    (track) => track.devices.some(({ id }) => id === deviceId) || (track.id === at?.trackId && track.effects.some(({ id }) => id === at.slotId)),
+  );
+  if (!known)
+    fail(
+      "device-not-found",
+      `Device "${deviceId}" does not exist; a custom rack effect is addressed as "trackId:slotId" (effectDevices in read_project).`,
+    );
+  const points = listFor(rec, "points").map((point, index) => {
+    const where = `setParameterAutomation points[${index}]`;
+    onlyFields(point, ["atBeat", "atSeconds", "value", "shape"], where);
+    return {
+      time: positionOf(ctx.project, point, where).seconds,
+      value: numberFor(where, "value", point.value, {}),
+      shape: shapeOf(point, where),
+    };
+  });
+  ctx.project.setParameterAutomation(deviceId, parameterId, points);
+}
+
 function controllerLaneOp(ctx: Ctx, op: SetControllerLaneEdit): void {
   const trackId = trackRef(ctx, op.trackId, "setControllerLane trackId");
   const rec = op as unknown as Rec;
@@ -1979,6 +2034,7 @@ const RUNNERS: Runners = {
   setAudioClipEnvelope: envelopeOp,
   setAudioClipGainAutomation: gainAutomationOp,
   setVolumeAutomation: volumeAutomationOp,
+  setParameterAutomation: parameterAutomationOp,
   setControllerLane: controllerLaneOp,
   addNotes: (ctx, op) => addNotesOp(ctx.project, op, ctx.copies, ctx.createdNotes),
   removeNotes: (ctx, op) => removeNotesOp(ctx.project, op, ctx.copies),

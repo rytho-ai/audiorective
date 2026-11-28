@@ -7,6 +7,12 @@ afterEach(async () => {
   for (const dispose of disposers.splice(0).reverse()) await dispose();
 });
 
+/** Waits until the audio clock has advanced `seconds` (not wall time: the two drift apart on a loaded machine). */
+const audioElapsed = async (context: AudioContext, seconds: number) => {
+  const from = context.currentTime;
+  await vi.waitFor(() => expect(context.currentTime - from).toBeGreaterThanOrEqual(seconds), { timeout: 5000 });
+};
+
 async function rig(bpm: number) {
   const context = new AudioContext();
   const clock = new Clock({ audioContext: context, bpm });
@@ -28,11 +34,12 @@ async function rig(bpm: number) {
 test("record({ quantize: '1m', length: '1m' }) starts on a bar line and lasts one bar, to the frame", async () => {
   const { context, clock, recorder } = await rig(240); // a 4/4 bar is exactly one second
   clock.start();
-  await new Promise((done) => setTimeout(done, 120));
+  await audioElapsed(context, 0.12);
+  const requestedAt = context.currentTime;
   const taken = recorder.record({ quantize: "1m", length: "1m" });
   await vi.waitFor(() => expect(recorder.cells.startsAt.value).not.toBeNull());
   const startsAt = recorder.cells.startsAt.value!;
-  expect(startsAt).toBeGreaterThan(context.currentTime);
+  expect(startsAt).toBeGreaterThan(requestedAt); // the boundary was ahead when the take was requested
   const take = await taken;
 
   const boundaryBeat = Math.round(clock.timeline.timeToBeat(startsAt) / 4) * 4;
@@ -55,7 +62,7 @@ test("a note-value quantize follows the beat, and a stopped clock rejects quanti
     message: "AudioRecorder quantize needs a playing clock.",
   });
   clock.start();
-  await new Promise((done) => setTimeout(done, 120));
+  await audioElapsed(context, 0.12);
   const recording = recorder.record({ quantize: "4n", length: 0.25 });
   await vi.waitFor(() => expect(recorder.cells.startsAt.value).not.toBeNull());
   const boundaryBeat = Math.round(clock.timeline.timeToBeat(recorder.cells.startsAt.value!));
@@ -105,9 +112,10 @@ test("detaching from the clock removes the transport, and disposing the recorder
 
 test("during a count-in `when: beatToTime(0)` starts the take exactly at beat 0", async () => {
   const { context, clock, recorder } = await rig(240); // a 4/4 bar is one second
-  clock.start(context.currentTime + 0.1, -4); // a one-second count-in before beat 0
+  const before = context.currentTime;
+  clock.start(before + 0.1, -4); // a one-second count-in before beat 0
   const zero = clock.timeline.beatToTime(0);
-  expect(zero).toBeGreaterThan(context.currentTime + 1);
+  expect(zero).toBeGreaterThan(before + 1);
   const take = await recorder.record({ when: zero, length: 0.2 });
   expect(take.startFrame).toBe(Math.ceil(zero * context.sampleRate));
   expect(take.startBeat).toBeCloseTo(0, 3);

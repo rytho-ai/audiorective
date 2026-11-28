@@ -22,13 +22,14 @@ import { AutomationBinding, AutomationCurve, audioParamTarget, type AutomationTa
 import { WebClapHost } from "@audiorective/host/webclap";
 import { ClipLauncher, type Clip as SessionClip, type ClipSpec } from "@audiorective/launcher";
 import type { WaveStretchAnchor, WaveStretchProcessor } from "@audiorective/player";
-import { TrackRack } from "./track-rack";
+import { automatedKey, TrackRack, type RackCustomHost } from "./track-rack";
+import type { RackEffectDefinition } from "./rack-preset";
 import { AudioTrackSession } from "./audio-track-session";
 import { Audition, type RangeAuditionState } from "./audition";
 import { ClipStretch, renderOpenedStretches, type PreparedClipStretch } from "./clip-stretch";
 import { createWorkspaceLoop, LoopFold, type WorkspaceLoop } from "./arrangement-loop";
 import { ClipScheduler } from "./clip-scheduler";
-import { Mixer, type MixerStrip } from "./mixer";
+import { Mixer, ownLatency, type MixerStrip } from "./mixer";
 import { LevelMeters, type WorkspaceLevels } from "./level-meters";
 import { audioChannelCount, captureDeviceParameters, captureDeviceState, MidiClip, Project } from "./model";
 import { DeviceParameterLink } from "./device-parameter-link";
@@ -48,7 +49,7 @@ export type { RangeAuditionState } from "./audition";
 export type { WorkspaceLevels } from "./level-meters";
 import { collectGainAutomationEdits, deviceKeys, updateRack } from "./track-reconcile";
 import { assertTakeAudioTime, placeTake, type TakeAnchor } from "./take-placement";
-import type { TrackRuntime } from "./track-runtime";
+import type { LaneRuntime, TrackRuntime } from "./track-runtime";
 
 export type PlaybackEditStatus = "applied" | "needs-sync" | "failed" | "superseded";
 
@@ -71,7 +72,10 @@ export type WorkspaceSource = Uint8Array | Blob;
  * `ownsProject` applies to a `Project` passed in: true hands it to the Workspace, which disposes it when a later `open` replaces it, or on `dispose()`; the default leaves it with the caller.
  * A song read from a file is always the Workspace's own.
  */
-export type WorkspaceOpenOptions = Pick<WorkspaceOptions, "workletUrl" | "resolveBundle" | "instruments" | "stretch" | "warnings" | "ownsProject">;
+export type WorkspaceOpenOptions = Pick<
+  WorkspaceOptions,
+  "workletUrl" | "resolveBundle" | "instruments" | "stretch" | "effects" | "warnings" | "ownsProject"
+>;
 
 export type WorkspaceOptions = {
   /** Audio node receiving the master output; default the AudioContext destination. */
@@ -96,6 +100,11 @@ export type WorkspaceOptions = {
    * changed pitch) and `warnings` says so once. A render that fails leaves that clip on varispeed with a warning. `prepareAudioClipStretch` takes its own processor.
    */
   stretch?: WaveStretchProcessor;
+  /**
+   * App-defined rack effects, from `defineRackEffect`: a track's `custom` insert names one by `effect` ID and this Workspace builds it with the definition's `create`. Passed on to every offline render
+   * (`deviceOptions`), and not saved in the file: pass it again when opening. A slot whose ID is not listed passes dry audio and adds a warning to `cells.warnings`. IDs must be unique.
+   */
+  effects?: readonly RackEffectDefinition[];
   /** Initial value of `workspace.arrangement`. Default true; false for an app that only plays Session clips. */
   arrangement?: boolean;
   /** Messages produced before the workspace existed, such as file-open warnings; they precede the workspace's own. */
@@ -105,6 +114,9 @@ export type WorkspaceOptions = {
   /** @internal Drives the transport from an offline render loop instead of a timer; used by `exportAudioFallbackTo`. */
   tickSource?: TickSource;
 };
+function assertUniqueEffects(effects: readonly RackEffectDefinition[] | undefined): void {
+  if (effects && new Set(effects.map(({ id }) => id)).size !== effects.length) throw new RangeError("Workspace effects need unique IDs.");
+}
 const isOfflineContext = (context: BaseAudioContext): boolean => typeof OfflineAudioContext !== "undefined" && context instanceof OfflineAudioContext;
 
 /** A borrowed transport view that can be passed directly to a player widget. */
@@ -150,12 +162,18 @@ export class Workspace {
   private readonly mediaError = cell<string | null>(null);
   private readonly applicationError = cell<string | null>(null);
   private readonly warningMessages = cell<readonly string[]>(Object.freeze([]));
+  private readonly latencyCell = cell(0);
   private readonly audition: Audition;
   /** Live state, as cells: read inside an effect or `subscribe` to follow it. */
   readonly cells: Readonly<{
     needsSync: ReadonlyCell<boolean>;
     error: ReadonlyCell<string | null>;
     warnings: ReadonlyCell<readonly string[]>;
+    /**
+     * How many samples the audible output lags the transport position: tracks are aligned to the slowest one (plug-in and rack latency, through buses and sends), so
+     * everything plays that late together. 0 when nothing is latent. `position` and the transport are not shifted: an app that draws a playhead against the sound subtracts this.
+     */
+    latency: ReadonlyCell<number>;
     /**
      * The Session view's launcher over this Workspace's audio and MIDI tracks. `session.value.tracks[trackId].clips[i]` is the slot clip of scene i on that track
      * (`null` for an empty slot); launch it with `clip.launch()` or a whole scene with `launchScene(i)`. It follows `workspace.transport`, is built on first read
@@ -198,13 +216,14 @@ export class Workspace {
    * What another workspace needs to load the same devices and instruments: a render workspace, or this project saved and opened again.
    * Its `resolveBundle` asks this workspace's own `resolveBundle` first, then approves a bundle URL this workspace has loaded for the same CLAP ID.
    */
-  get deviceOptions(): Pick<WorkspaceOptions, "workletUrl" | "resolveBundle" | "instruments" | "stretch"> {
+  get deviceOptions(): Pick<WorkspaceOptions, "workletUrl" | "resolveBundle" | "instruments" | "stretch" | "effects"> {
     const resolve = this.options.resolveBundle;
     const loaded = this.loadedBundles;
     return {
       workletUrl: this.options.workletUrl,
       instruments: this.options.instruments,
       stretch: this.options.stretch,
+      effects: this.options.effects,
       resolveBundle: async (device) =>
         (resolve ? await resolve(device) : undefined) ??
         (device.bundleUrl && loaded.get(device.pluginId)?.has(device.bundleUrl) ? device.bundleUrl : undefined),
@@ -257,12 +276,18 @@ export class Workspace {
     this.projectSource = cell(project);
     if (options.ownsProject) this.ownedProject = project;
     this.activeTempoMap = project.tempoMap;
+    assertUniqueEffects(options.effects);
     this.options = options;
     this.scheduler = new ClipScheduler(context, (error) => {
       this.mediaError.value = error?.message ?? null;
     });
     this.output = context.createGain();
-    this.mixer = new Mixer(context, this.output, this.tracks, () => this.project);
+    this.mixer = new Mixer(context, this.output, this.tracks, () => this.project, {
+      warn: (message) => this.warn(message),
+      latency: (samples) => {
+        this.latencyCell.value = samples;
+      },
+    });
     this.levelMeters = new LevelMeters(context, this.output, () => [...this.tracks].map(([id, runtime]) => [id, runtime.channel] as const));
     this.stretch = new ClipStretch(
       () => this.project,
@@ -302,6 +327,7 @@ export class Workspace {
       needsSync: readonlyCell(this.topologyPending),
       error: readonlyCell(() => this.applicationError.value ?? this.mediaError.value),
       warnings: readonlyCell(this.warningMessages),
+      latency: readonlyCell(this.latencyCell),
       session: this.sessionCell,
       auditioningClip: this.audition.cells.clip,
       auditioningRange: this.audition.cells.range,
@@ -439,16 +465,14 @@ export class Workspace {
     void refilled;
   }
 
-  /** Volume automation restarts from the region's start at a wrap. */
+  /** Volume automation and custom effect parameter lanes restart from the region's start at a wrap. */
   private programLoopAutomation(when: number): void {
     const { region } = this.fold;
     if (!region) return;
     const map = this.activeTempoMap;
     const from = map.beatToSeconds(region.startBeat);
     const to = map.beatToSeconds(region.endBeat);
-    for (const runtime of this.tracks.values()) {
-      const curve = runtime.automationCurve;
-      if (!curve || !runtime.automationBinding) continue;
+    const wrap = (curve: AutomationCurve, param: AudioParam) => {
       const points = untracked(() => curve.value);
       const shape = points.findLast((point) => point.time <= from)?.shape ?? "hold";
       const run = [
@@ -456,7 +480,11 @@ export class Workspace {
         ...points.filter(({ time }) => time > from && time < to).map((point) => ({ ...point, time: point.time - from })),
         { time: to - from, value: curve.valueAt(to), shape: "hold" as const },
       ];
-      audioParamTarget(runtime.automationGain.gain).program(run, when);
+      audioParamTarget(param).program(run, when);
+    };
+    for (const runtime of this.tracks.values()) {
+      if (runtime.automationCurve && runtime.automationBinding) wrap(runtime.automationCurve, runtime.automationGain.gain);
+      for (const lane of runtime.lanes.values()) wrap(lane.curve, lane.param);
     }
   }
 
@@ -680,6 +708,7 @@ export class Workspace {
     const project = opened.project;
     const warnings = [...opened.warnings, ...(options.warnings ?? [])];
     const { warnings: _creationWarnings, ownsProject: _ownership, ...given } = options;
+    assertUniqueEffects(options.effects);
     const stage: TrackStage = {
       project,
       options: { ...this.options, ...Object.fromEntries(Object.entries(given).filter(([, value]) => value !== undefined)) },
@@ -734,6 +763,7 @@ export class Workspace {
       this.seek(0);
       this.stop();
       this.warningMessages.value = Object.freeze(warnings);
+      this.mixer.applyLatency();
       this.mediaError.value = null;
       this.applicationError.value = null;
       this.failedApplication = undefined;
@@ -764,6 +794,7 @@ export class Workspace {
       }
       if (this.project.tracks !== tracks) return await this.rebuildTracks(position);
       this.mixer.applyRouting(tracks);
+      this.mixer.applyLatency();
       this.mixer.applyMixer();
       this.sessionRevision.value++;
       this.bindNotes();
@@ -1049,12 +1080,27 @@ export class Workspace {
   private async createTrack(track: ProjectTrack, stage: TrackStage = this.liveStage()): Promise<TrackRuntime> {
     const automationGain = this.context.createGain();
     let strip: MixerStrip | undefined;
-    let rack: TrackRack;
+    let rack: TrackRack | undefined;
+    // Until the runtime joins `this.tracks` the rack answers to the stage it is built for; afterwards to the Workspace.
+    const live = () => this.tracks.get(track.id)?.rack === rack;
+    const host: RackCustomHost = {
+      definition: (id) => (live() ? this.options : stage.options).effects?.find((definition) => definition.id === id),
+      warn: (slotId, effectId, problem) => {
+        const name = (live() ? this.project : stage.project).tracks.find((item) => item.id === track.id)?.name ?? track.name;
+        (live() ? (message: string) => this.warn(message) : stage.warn)(`Track "${name}" insert "${slotId}": effect "${effectId}" ${problem}.`);
+      },
+    };
     try {
       strip = this.mixer.createStrip(track.id, automationGain, track);
-      rack = new TrackRack(this.context, track.effects, track.effectMacros);
+      if (track.effects.some(({ type }) => type === "custom")) {
+        // A custom insert may build asynchronously: build them first so the settings go in as one synchronous step.
+        rack = new TrackRack(this.context, [], [], host);
+        await rack.prepare(track.effects);
+        rack.setPreset({ effects: track.effects, macros: track.effectMacros });
+      } else rack = new TrackRack(this.context, track.effects, track.effectMacros, host);
     } catch (error) {
       // Nothing is registered yet, so release whatever was built before the failure.
+      rack?.dispose();
       automationGain.disconnect();
       if (strip) this.mixer.releaseStrip(strip);
       throw error;
@@ -1070,11 +1116,13 @@ export class Workspace {
       links: new Map(),
       channel: strip.channel,
       automationGain,
-      rack,
+      rack: rack!,
       effectSettings: track.effects,
       macroSettings: track.effectMacros,
       sendName: strip.sendName,
       sends: new Map(),
+      lanes: new Map(),
+      automated: new Set(),
       input,
       hosts: new Map(),
     };
@@ -1087,11 +1135,14 @@ export class Workspace {
           this.linkDevice(runtime, stage.project, device.id, host);
         }
       }
+      this.watchLatency(track.id, runtime);
       this.wireDevices(runtime);
       this.pointMidi(runtime, track, stage.options.instruments);
       this.mixer.connectReceive(strip, runtime.input);
       if (track.kind !== "bus") runtime.session = new AudioTrackSession(this.context, runtime.input);
       this.updateAutomation(runtime, track);
+      this.releaseLanes(runtime, track);
+      this.updateLanes(runtime, track);
       return runtime;
     } catch (error) {
       this.disposeTrack(runtime);
@@ -1163,6 +1214,7 @@ export class Workspace {
       }
     }
     runtime.hosts = hosts;
+    this.watchLatency(track.id, runtime);
     runtime.deviceKeys = keys;
     this.wireDevices(runtime, fade, { before: widthBefore, after: this.channelWidth(runtime, track) });
     this.pointMidi(runtime, track, this.options.instruments, fade);
@@ -1184,6 +1236,11 @@ export class Workspace {
     this.recordCurrentProject();
     const project = this.project;
     const tracks = project.tracks;
+    for (const track of tracks) {
+      const runtime = this.tracks.get(track.id);
+      if (runtime && track.effects.some(({ type }) => type === "custom")) await runtime.rack.prepare(track.effects);
+      if (this.disposed) return;
+    }
     const ids = new Set(tracks.map(({ id }) => id));
     const removed = [...this.tracks].filter(([id]) => !ids.has(id));
     const compatible =
@@ -1276,10 +1333,14 @@ export class Workspace {
         // The messages already queued came from the old lanes: refill the look-ahead from the new ones.
         refreshClips = true;
       }
+      // A lane that goes lets its parameter take the table value again before the rack writes the new table.
+      this.releaseLanes(runtime, track);
       updateRack(runtime, track);
       this.updateAutomation(runtime, track);
+      this.updateLanes(runtime, track);
     }
     this.mixer.applyRouting(tracks);
+    this.mixer.applyLatency();
     this.mixer.applyMixer();
     if (clipsChanged) {
       this.audition.stopStale();
@@ -1329,13 +1390,70 @@ export class Workspace {
       runtime.automationGain.gain.setValueAtTime(runtime.automationCurve.valueAt(this.position), this.context.currentTime);
   }
 
+  /** Stops the lanes of `runtime` that `track` no longer holds and tells its rack which parameters its lanes drive, so a removed lane's parameter takes the table value again. */
+  private releaseLanes(runtime: TrackRuntime, track: ProjectTrack): void {
+    const wanted = new Set(track.parameterAutomation.map((lane) => automatedKey(splitRackDeviceId(lane.deviceId)!.slotId, lane.parameterId)));
+    for (const [key, lane] of runtime.lanes)
+      if (!wanted.has(key)) {
+        lane.binding.dispose();
+        runtime.lanes.delete(key);
+      }
+    if (wanted.size === runtime.automated.size && [...wanted].every((key) => runtime.automated.has(key))) return;
+    runtime.automated = wanted;
+    runtime.rack.setAutomated(wanted);
+  }
+
+  /** Builds, re-points or reprograms the parameter lanes of a custom rack effect to match `track`, like the volume curve. */
+  private updateLanes(runtime: TrackRuntime, track: ProjectTrack): void {
+    const playing = this.clock.state.value === "playing";
+    for (const lane of track.parameterAutomation) {
+      const slotId = splitRackDeviceId(lane.deviceId)!.slotId;
+      const key = automatedKey(slotId, lane.parameterId);
+      const param = runtime.rack.automationTarget(slotId, lane.parameterId);
+      const live = runtime.lanes.get(key);
+      if (!param) {
+        // A dry slot or a parameter that is not schedulable: the lane stays in the song and is not played.
+        live?.binding.dispose();
+        runtime.lanes.delete(key);
+        continue;
+      }
+      let current: LaneRuntime;
+      if (live && live.param === param) {
+        if (live.points === lane.points) continue;
+        live.points = lane.points;
+        live.curve.value = lane.points;
+        current = live;
+        // The binding's own clock runs straight past a wrap, so re-anchor it and let the refill program the next wrap.
+        if (this.fold.region && playing) {
+          live.binding.start({ from: this.position });
+          void this.clock.refresh();
+        }
+      } else {
+        live?.binding.dispose();
+        const curve = new AutomationCurve(lane.points);
+        current = { points: lane.points, curve, binding: new AutomationBinding(this.context, curve, audioParamTarget(param)), param };
+        runtime.lanes.set(key, current);
+        if (playing) current.binding.start({ from: this.position });
+      }
+      if (!playing) param.setValueAtTime(current.curve.valueAt(this.position), this.context.currentTime);
+    }
+  }
+
   private positionAutomation(seconds: number, playing: boolean, when?: number): void {
     for (const runtime of this.tracks.values()) {
-      if (!runtime.automationCurve || !runtime.automationBinding) continue;
-      if (playing) runtime.automationBinding.start({ from: seconds, when });
-      else {
-        runtime.automationBinding.stop();
-        runtime.automationGain.gain.setValueAtTime(runtime.automationCurve.valueAt(seconds), this.context.currentTime);
+      if (runtime.automationCurve && runtime.automationBinding) {
+        if (playing) runtime.automationBinding.start({ from: seconds, when });
+        else {
+          runtime.automationBinding.stop();
+          runtime.automationGain.gain.setValueAtTime(runtime.automationCurve.valueAt(seconds), this.context.currentTime);
+        }
+      }
+      for (const lane of runtime.lanes.values()) {
+        if (playing) lane.binding.start({ from: seconds, when });
+        else {
+          lane.binding.stop();
+          lane.param.setValueAtTime(lane.curve.valueAt(seconds), this.context.currentTime);
+        }
       }
     }
   }
@@ -1903,13 +2021,28 @@ export class Workspace {
     this.scheduler.cancelAudio(undefined, crossfade);
   }
 
+  /** Re-solves the mixer's compensation whenever a host's or the rack's latency changes. Replaces the track's earlier watch, so call it again when its hosts change. */
+  private watchLatency(trackId: string, runtime: TrackRuntime): void {
+    runtime.stopLatencyWatch?.();
+    let first = true;
+    runtime.stopLatencyWatch = effect(() => {
+      ownLatency(runtime);
+      // The first run only registers what to follow: the caller's routing pass solves the initial state.
+      if (first) first = false;
+      else if (!this.disposed && this.tracks.get(trackId) === runtime) untracked(() => this.mixer.applyLatency());
+    });
+  }
+
   private disposeTrack(runtime: TrackRuntime): void {
+    runtime.stopLatencyWatch?.();
     runtime.session?.dispose();
     runtime.rack.dispose();
     for (const link of runtime.links.values()) link.dispose();
     for (const host of runtime.hosts.values()) host.dispose();
     runtime.sampler?.dispose();
     runtime.automationBinding?.dispose();
+    for (const lane of runtime.lanes.values()) lane.binding.dispose();
+    runtime.lanes.clear();
     runtime.widthPath?.dispose();
     runtime.automationGain.disconnect();
     runtime.input.disconnect();

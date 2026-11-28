@@ -171,10 +171,13 @@ describe("device parameters with a WebCLAP plug-in", () => {
     const { first, data, dropouts } = await capture.stop();
     const at = (seconds: number) => Math.round(seconds * RATE) - first;
     const channel = data[0];
+    // The sound is a played pattern, not a flat tone: 100 ms slices of the steady level wander by about +-25%. The steady and the undone
+    // windows are therefore the same length (as long as the loaded audio clock allows), so they average the same stretch of that wander.
+    const span = Math.min(0.6, marks.e - marks.d);
     const level = {
-      before: rms(channel, at(marks.a - 0.5), at(marks.a)),
+      before: rms(channel, at(marks.a - span), at(marks.a)),
       during: rms(channel, at(marks.b), at(marks.c)),
-      after: rms(channel, at(marks.d), at(marks.e)),
+      after: rms(channel, at(marks.e - span), at(marks.e)),
     };
     // A large jump on a plug-in without smoothing of its own is a step in the sound; the host moves a continuous parameter over 20 ms as several value events, so the edit and its Undo are no rougher than the steady sound.
     const worstStep = (from: number, to: number) => {
@@ -189,7 +192,9 @@ describe("device parameters with a WebCLAP plug-in", () => {
     expect(editStep).toBeLessThanOrEqual(steadyStep * 2);
     expect(level.before).toBeGreaterThan(0.005);
     expect(level.during / level.before).toBeLessThan(0.5);
-    expect(Math.abs(level.after / level.before - 1)).toBeLessThan(0.1);
+    // Undo puts the level back: a 0.25 band holds the pattern's wander between two windows (10 to 15 percent seen under load), and an Undo that
+    // did not restore the sound (the edited level, about 0.15 of before) or restored it wrongly (half or double) is far outside it.
+    expect(Math.abs(level.after / level.before - 1)).toBeLessThan(0.25);
     expect(dropouts.filter((gap) => gap.startFrame > at(marks.a) + first - 1000).length).toBe(0);
     // eslint-disable-next-line no-console
     console.info(

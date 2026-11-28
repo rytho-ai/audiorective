@@ -77,6 +77,7 @@ export function fingerprint(project: Project): string {
       effects: track.effects,
       macros: track.effectMacros,
       automation: track.volumeAutomation,
+      parameters: track.parameterAutomation,
       controllers: track.controllerLanes,
       devices: track.devices.map((device) => device.id),
       clips: track.clips.map(clip),

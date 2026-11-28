@@ -40,6 +40,18 @@ export type AudioClipWindow = {
   keyPrefix: string;
 };
 
+/** One playing automation lane of a custom rack effect parameter: its curve, the binding that schedules it on the parameter's `AudioParam`, and the points it was built from. */
+export type LaneRuntime = {
+  /** The lane's points as last applied, to tell an edited lane from an unchanged one. */
+  points: readonly AutomationPoint[];
+  /** The lane's curve in project seconds. */
+  curve: AutomationCurve;
+  /** Schedules the curve on `param` on the audio clock. */
+  binding: AutomationBinding;
+  /** The effect parameter's native AudioParam the binding drives. */
+  param: AudioParam;
+};
+
 /** The live Web Audio and device state of one Project track. The Workspace owns the map of these. */
 export type TrackRuntime = {
   /** Track role used to decide audio, MIDI or bus playback. */
@@ -68,6 +80,10 @@ export type TrackRuntime = {
   automationCurve?: AutomationCurve;
   /** Schedules the track gain curve on the audio clock; omitted when no automation is bound. */
   automationBinding?: AutomationBinding;
+  /** Playing parameter automation lanes of custom rack effects, by `automatedKey(slotId, parameterId)`; a lane that cannot play (dry slot, plain Param) has no entry. */
+  lanes: Map<string, LaneRuntime>;
+  /** The parameter keys the rack was last told its lanes drive (`automatedKey`), so it is told again only when they change. */
+  automated: ReadonlySet<string>;
   /** Currently connected output bus input or master input; omitted before routing is connected. */
   outputDestination?: AudioNode;
   /** Name of this track's receive point on the workspace SendBus. */
@@ -88,6 +104,8 @@ export type TrackRuntime = {
   session?: AudioTrackSession;
   /** Loaded WebCLAP host instances keyed by opaque device ID. */
   hosts: Map<string, WebClapHost>;
+  /** Stops the subscription that re-solves latency compensation when this track's hosts or rack change their latency. */
+  stopLatencyWatch?: () => void;
   /** Keeps each running device's parameter table and its plug-in equal, by device ID. */
   links: Map<string, DeviceParameterLink>;
   /** The wired device chain: its edges and the gate that feeds the rack, so a changed chain can fade in over the one it replaces. */

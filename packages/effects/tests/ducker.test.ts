@@ -122,12 +122,15 @@ describe("Ducker", () => {
     const frame = Math.round((change + 0.013) * SR);
     const enabled = Math.exp(-(frame / SR - change - 0.01) / 0.003);
     expect(out[frame]).toBeCloseTo(1 - enabled + enabled * activeGain, 4);
-    expect(reductions.some((value) => value > -7.9 && value < -0.01)).toBe(true);
-    expect(reductions.some((value) => Math.abs(value) < 1e-5)).toBe(true);
     expect(out[15000]).toBeCloseTo(1, 5);
-    // Clearing bypass restores ducking after its fade; the detector kept running.
-    expect(reductions.at(-1)).toBeCloseTo(-8, 5);
     expect(out[20000]).toBeCloseTo(activeGain, 5);
+    // The meter is fed by worklet port messages, which reach the page on their own schedule after the render resolves: wait for them.
+    // Clearing bypass restores ducking after its fade; the detector kept running.
+    await vi.waitFor(() => {
+      expect(reductions.some((value) => value > -7.9 && value < -0.01)).toBe(true);
+      expect(reductions.some((value) => Math.abs(value) < 1e-5)).toBe(true);
+      expect(reductions.at(-1)).toBeCloseTo(-8, 5);
+    });
   });
 
   it("meter follows scheduled wet automation even while the detector reduction is unchanged", async () => {

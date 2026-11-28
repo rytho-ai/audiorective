@@ -138,12 +138,19 @@ describe("MidiClip messages in a ClipLauncher", () => {
     const launcher = new ClipLauncher({ lead: [{ scheduler: clip, loop: true, length: "1m" }] }, { context: ctx });
     disposers.push(() => launcher.dispose());
     clock.attach(launcher);
+    let stoppedAt = NaN;
     await driveOffline(
       ctx,
       ticks,
       [
         { at: 0.01, run: () => launcher.tracks.lead!.clips[0]!.launch({ quantize: "none" }) },
-        { at: 0.6, run: () => launcher.tracks.lead!.stop({ quantize: "none" }) },
+        {
+          at: 0.6,
+          run: () => {
+            stoppedAt = ctx.currentTime; // the render quantum the stop was requested on, at or just before 0.6 s
+            launcher.tracks.lead!.stop({ quantize: "none" });
+          },
+        },
       ],
       () => clock.start(),
     );
@@ -152,10 +159,13 @@ describe("MidiClip messages in a ClipLauncher", () => {
     expect(sent.slice(0, 3)).toEqual(["msg:176,64,127@0", "msg:224,0,80@0.25", "msg:176,1,90@0.25"]);
     const back = calls.filter((c) => c.kind === "msg" && c.when > 0.5 && c.value[1] !== 11);
     expect(back.map((c) => c.value.join(",")).sort()).toEqual(["176,1,0", "176,64,0", "224,0,64"]);
-    // together, at the stop (the clip is stopped on the first tick that reaches 0.6 s)
+    // together, at the stop: never before the stop was requested, and within a tick window of it. The refill that applies a "none"
+    // stop reads currentTime in a microtask after the step, so it may land on that quantum or the next, depending on the render thread.
     expect(Math.max(...back.map((c) => c.when)) - Math.min(...back.map((c) => c.when))).toBeLessThan(1e-9);
-    expect(back[0]!.when).toBeGreaterThanOrEqual(0.6);
-    expect(back[0]!.when).toBeLessThan(0.65);
+    expect(stoppedAt).toBeGreaterThan(0.58);
+    expect(stoppedAt).toBeLessThanOrEqual(0.6);
+    expect(back[0]!.when).toBeGreaterThanOrEqual(stoppedAt);
+    expect(back[0]!.when).toBeLessThan(stoppedAt + 0.05);
     // the expression message that was still ahead is withdrawn, and expression is not put back (it was never sent)
     expect(cancels).toContainEqual([0xb0, 11, 30]);
   });

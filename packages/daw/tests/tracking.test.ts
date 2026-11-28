@@ -72,6 +72,23 @@ const rows: Array<{ name: string; read: (ctx: Ctx) => unknown; mutate: (ctx: Ctx
     mutate: (c) => c.project.setVolumeAutomation(c.trackId, [{ time: 0, value: 1, shape: "linear" }]),
   },
   {
+    name: "Project.tracks (setParameterAutomation)",
+    read: (c) => c.project.tracks[0].parameterAutomation,
+    mutate: (c) => {
+      c.project.setTrackEffects(c.trackId, [
+        {
+          id: "c",
+          type: "custom",
+          effect: "demo.gain",
+          enabled: true,
+          wet: 1,
+          parameters: [{ id: "amount", name: "Amount", min: 0, max: 4, default: 1, value: 1 }],
+        },
+      ]);
+      c.project.setParameterAutomation(`${c.trackId}:c`, "amount", [{ time: 0, value: 1, shape: "linear" }]);
+    },
+  },
+  {
     name: "Project.tracks (setControllerLane)",
     read: (c) => c.project.tracks[0].controllerLanes,
     mutate: (c) =>

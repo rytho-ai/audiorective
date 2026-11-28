@@ -13,7 +13,7 @@ import type { Workspace } from "./runtime";
 import { selectionFor } from "./selection";
 import { sessionFor } from "./session";
 import type { Project, ProjectClip } from "./model";
-import { rackDeviceId, rackSlotParameters } from "./device-parameters";
+import { rackDeviceId, rackSlotParameters, splitRackDeviceId } from "./device-parameters";
 import { bridgeProtocols, callableOperations, operationRefusal, resolveAllow, restrictTools, type McpToolCategory } from "./mcp-policy";
 
 export { MCP_TOOL_CATEGORIES, type McpToolCategory } from "./mcp-policy";
@@ -336,6 +336,19 @@ export const EDIT_OP_SPECS: Readonly<Record<ProjectEditOperation["type"], OpSpec
     },
     required: ["trackId", "points"],
   },
+  setParameterAutomation: {
+    summary:
+      'Replace the automation lane of one parameter of a CUSTOM rack effect (empty list removes it); only custom rack effects take parameter automation, not built-in effects or WebCLAP plug-ins. deviceId is "trackId:slotId" from read_project effectDevices (the ones with `effect`), parameterId a read_device_params row id other than wet and enabled. Each point is at a unique project position, atBeat or atSeconds, with a value in the row\'s units within its min and max; shape hold keeps the value to the next point. The lane plays instead of the table value while it exists, and follows its slot: removing the slot or changing its effect removes the lane.',
+    properties: {
+      deviceId: STR('"trackId:slotId" of a custom rack effect (read_project effectDevices).'),
+      parameterId: STR("The `id` of a read_device_params row of that effect."),
+      points: {
+        type: "array",
+        items: POSITIONED({ value: NUM("In the parameter's own units, within its min and max."), shape: SHAPE }, ["value"]),
+      },
+    },
+    required: ["deviceId", "parameterId", "points"],
+  },
   setControllerLane: {
     summary:
       "Replace one MIDI controller lane of a MIDI track (sustain, mod wheel, any controller, pitch bend, pressure, program): the lane is { expression, channel, controller }; an empty list removes it. Points are project positions, atBeat or atSeconds, value an integer (0 to 127; 0 to 16383 for pitchBend, centre 8192). Two points at one position are a step; shape hold keeps the value to the next point. Plays in Arrangement with the track's clips.",
@@ -452,7 +465,7 @@ export const EDIT_OP_SPECS: Readonly<Record<ProjectEditOperation["type"], OpSpec
   },
   setTrackEffects: {
     summary:
-      "Replace a track's ordered inserts. Each is { id, type: filter|delay|eq, enabled, wet 0..1, ...settings } as read_project shows them under trackEffects.",
+      "Replace a track's ordered inserts. Each is { id, type: filter|delay|eq|custom, enabled, wet 0..1, ...settings } as read_project shows them under trackEffects; a custom slot is { id, type: \"custom\", enabled, wet, effect (an app-defined effect ID), parameters: [{ id, name, min, max, default, value, step?, unit? }] } and plays only when the page's Workspace knows that effect (else it passes dry audio and warns).",
     properties: { trackId: TRACK, effects: { type: "array", items: { type: "object" } } },
     required: ["trackId", "effects"],
   },
@@ -522,7 +535,9 @@ export const EDIT_OP_SPECS: Readonly<Record<ProjectEditOperation["type"], OpSpec
     summary:
       "Set one parameter of a device: a WebCLAP plug-in or a built-in effect (read_device_params lists deviceId, each row's id and its range). Send `expectedValue` (the row's value you read) so a value the person changed meanwhile returns conflict instead of being overwritten (equal within a relative 1e-6 counts as unchanged). Joins the same undo step as the other operations.",
     properties: {
-      deviceId: STR('A device ID from read_project (devices), or "trackId:slotId" for a built-in effect (read_project effectDevices).'),
+      deviceId: STR(
+        'A device ID from read_project (devices), or "trackId:slotId" for a built-in effect (read_project effectDevices, which names a custom effect under `effect`).',
+      ),
       parameterId: STR("The `id` of a read_device_params row."),
       value: prop(
         "number",
@@ -700,6 +715,7 @@ function projectView(workspace: Workspace) {
         trackId: track.id,
         slotId: slot.id,
         type: slot.type,
+        ...(slot.type === "custom" ? { effect: slot.effect } : {}),
         parameters: rackSlotParameters(slot).length,
       })),
     );
@@ -715,6 +731,12 @@ function projectView(workspace: Workspace) {
     const volumeAutomation = project.tracks
       .filter((track) => track.volumeAutomation.length)
       .map((track) => curveRows("trackId", track.id, track.volumeAutomation, volumeCurve(project)));
+    const parameterAutomation = project.tracks.flatMap((track) =>
+      track.parameterAutomation.map((lane) => {
+        const { deviceId: _id, ...rest } = curveRows("deviceId", lane.deviceId, lane.points, volumeCurve(project));
+        return { trackId: track.id, deviceId: lane.deviceId, parameterId: lane.parameterId, ...rest };
+      }),
+    );
     const controllerLanes = project.tracks.flatMap((track) =>
       track.controllerLanes.map((lane) => {
         const { expression, channel, controller } = lane;
@@ -791,6 +813,7 @@ function projectView(workspace: Workspace) {
       ...(routing.length ? { routing } : {}),
       ...(trackEffects.length ? { trackEffects } : {}),
       ...(volumeAutomation.length ? { volumeAutomation } : {}),
+      ...(parameterAutomation.length ? { parameterAutomation } : {}),
       ...(controllerLanes.length ? { controllerLanes } : {}),
       clips,
       ...(clipEnvelopes.length ? { clipEnvelopes } : {}),
@@ -1022,12 +1045,17 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
       name: "read_automation",
       category: "read",
       description:
-        "List the points of one automation curve in the shape the replace ops take: `{ trackId }` returns a track's volume curve as rows `atBeat, atSeconds, value, shape` (send them to setVolumeAutomation); `{ trackId, expression, channel, controller? }` returns that MIDI controller lane of the track in the same rows (send them to setControllerLane); `{ clipId }` returns an audio clip's gain curve as rows `atSourceSeconds, value, shape` (send them to setAudioClipGainAutomation). read_project shows only a count with the first and last position for a curve of more than 32 points. Optional `range` keeps the points inside it: for a track { startBeat, endBeat } or { startSeconds, endSeconds } in project time, for a clip { startSeconds, endSeconds } in seconds of the recording (half-open). A range gives only part of the curve: replace a curve only with its full list.",
+        "List the points of one automation curve in the shape the replace ops take: `{ trackId }` returns a track's volume curve as rows `atBeat, atSeconds, value, shape` (send them to setVolumeAutomation); `{ trackId, expression, channel, controller? }` returns that MIDI controller lane of the track in the same rows (send them to setControllerLane); `{ clipId }` returns an audio clip's gain curve as rows `atSourceSeconds, value, shape` (send them to setAudioClipGainAutomation); `{ deviceId, parameterId }` returns the automation lane of a custom rack effect parameter (deviceId \"trackId:slotId\") as rows `atBeat, atSeconds, value, shape` (send them to setParameterAutomation). read_project shows only a count with the first and last position for a curve of more than 32 points. Optional `range` keeps the points inside it: for a track or a parameter lane { startBeat, endBeat } or { startSeconds, endSeconds } in project time, for a clip { startSeconds, endSeconds } in seconds of the recording (half-open). A range gives only part of the curve: replace a curve only with its full list.",
       inputSchema: {
         type: "object",
         properties: {
           trackId: { type: "string" },
           clipId: { type: "string" },
+          deviceId: {
+            type: "string",
+            description: 'With parameterId: "trackId:slotId" of a custom rack effect; reads that parameter\'s automation lane.',
+          },
+          parameterId: { type: "string", description: "With deviceId: the id of a parameter of that effect." },
           expression: {
             enum: ["channelController", "pitchBend", "channelPressure", "polyPressure", "programChange"],
             description: "With trackId: read a MIDI controller lane instead of the volume curve.",
@@ -1039,14 +1067,59 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
         additionalProperties: false,
       },
       call: guard((args) => {
-        const unknown = Object.keys(args).find((key) => !["trackId", "clipId", "range", "expression", "channel", "controller"].includes(key));
-        if (unknown !== undefined) return fail(`Unknown field "${unknown}"; allowed: trackId, clipId, range, expression, channel, controller.`);
+        const unknown = Object.keys(args).find(
+          (key) => !["trackId", "clipId", "range", "expression", "channel", "controller", "deviceId", "parameterId"].includes(key),
+        );
+        if (unknown !== undefined)
+          return fail(`Unknown field "${unknown}"; allowed: trackId, clipId, range, expression, channel, controller, deviceId, parameterId.`);
         if (args.clipId !== undefined && (args.expression !== undefined || args.channel !== undefined || args.controller !== undefined))
           return fail(`"expression", "channel" and "controller" name a controller lane of a track: give them with "trackId".`);
-        if ((args.trackId === undefined) === (args.clipId === undefined)) return fail(`Give exactly one of "trackId" and "clipId".`);
+        if ([args.trackId, args.clipId, args.deviceId].filter((value) => value !== undefined).length !== 1)
+          return fail(`Give exactly one of "trackId", "clipId" and "deviceId" (with "parameterId").`);
+        if ((args.deviceId === undefined) !== (args.parameterId === undefined))
+          return fail(`"deviceId" and "parameterId" go together: they name one parameter lane.`);
+        if (args.deviceId !== undefined && (args.expression !== undefined || args.channel !== undefined || args.controller !== undefined))
+          return fail(`"expression", "channel" and "controller" name a controller lane of a track: give them with "trackId".`);
         const project = workspace.project;
         const version = untracked(() => project.cells.version.value);
         return untracked(() => {
+          if (args.deviceId !== undefined) {
+            const deviceId = stringArg(args, "deviceId", true);
+            if (typeof deviceId !== "string") return deviceId!;
+            const parameterId = stringArg(args, "parameterId", true);
+            if (typeof parameterId !== "string") return parameterId!;
+            const at = splitRackDeviceId(deviceId);
+            const track = at && project.tracks.find((item) => item.id === at.trackId);
+            const slot = track?.effects.find((item) => item.id === at!.slotId);
+            if (!track || !slot) return fail(`No rack effect "${deviceId}". Use read_project effectDevices to get ids ("trackId:slotId").`);
+            if (slot.type !== "custom")
+              return fail(`Only custom rack effects take parameter automation; "${deviceId}" is a built-in ${slot.type} effect.`);
+            if (!slot.parameters.some((row) => row.id === parameterId))
+              return fail(
+                `Effect "${deviceId}" has no parameter "${parameterId}"; it has ${slot.parameters.map(({ id }) => `"${id}"`).join(", ") || "none"}.`,
+              );
+            let keep = (_seconds: number) => true;
+            if (args.range !== undefined) {
+              const range = timeRange(args.range);
+              if ("content" in range) return range;
+              const seconds =
+                "startBeat" in range
+                  ? { start: project.tempoMap.beatToSeconds(range.startBeat), end: project.tempoMap.beatToSeconds(range.endBeat) }
+                  : { start: range.startSeconds, end: range.endSeconds };
+              keep = (time) => time >= seconds.start && time < seconds.end;
+            }
+            const lane = track.parameterAutomation.find((item) => item.deviceId === deviceId && item.parameterId === parameterId);
+            const shown = (lane?.points ?? []).filter((point) => keep(point.time));
+            return toon({
+              deviceId,
+              parameterId,
+              version,
+              total: lane?.points.length ?? 0,
+              count: shown.length,
+              points: shown.map(volumeCurve(project).row),
+              ...(lane ? {} : { note: "This lane does not exist yet; setParameterAutomation creates it from points in these rows." }),
+            });
+          }
           if (args.trackId !== undefined) {
             const trackId = stringArg(args, "trackId", true);
             if (typeof trackId !== "string") return trackId!;
@@ -1149,8 +1222,8 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
         `Operations run in order and the whole request is all-or-nothing: a step that cannot run returns status "rejected" with its opIndex and a code, and nothing changes.`,
         `Positions: atBeat is project beats (quarter notes from the start), atSeconds is project seconds; give atBeat or atSeconds where an operation takes a position (both are accepted when they name the same moment, within 1e-6 s, so a row from read_project goes back unchanged). resizeClip start/end are absolute project beats for every clip; note start/duration, sourceOffset and setClipLoop beats are CONTENT beats (what read_notes shows); setClipSourceRange is content beats for MIDI and seconds of the recording for audio. Volumes, sends and gains are linear gain (0 or more, 1 is unity); pan is -1 (left) to 1 (right).`,
         `Naming results: give an operation that makes clips, tracks or scenes \`as: "name"\`; later steps select clips as { fromCopy: "name", trackName? } and tracks and scenes as { fromCopy: "name" } in trackId or sceneId. The receipt lists created, changed and removed clip IDs, createdNotes, deviceParameters (the value each setDeviceParameter applied), copies, createdTracks and createdScenes, changedTracks and removedTracks, changedScenes (scenes renamed or moved in the order; a filled slot is a clip in created or changed) and removedScenes, and song (any of tempo, timeSignature, markers, title, masterVolume).`,
-        `Set-style operations (setTempoChanges, setTimeSignatureChanges, setMarkers, setVolumeAutomation, setControllerLane, setTrackEffects, ...) REPLACE the whole list: read the current one from read_project (read_automation for a curve of more than 32 points) and send the full new list; a row from read_project goes back unchanged.`,
-        `Field shapes: clip = { clipId } or { fromCopy, trackId?, trackName?, name? }; trackId, sceneId, afterSceneId, busId, outputBusId = an ID string or { fromCopy } (outputBusId also null); slot = { sceneId, trackId }; notes = [{ pitch 0-127, start, duration, velocity? 0-1 }] in content beats; editNotes notes = [{ id, pitch?, start?, duration?, velocity? }]; range = { startBeat, endBeat } (rippleDelete also { startSeconds, endSeconds }); moveClip position = { atBeat } or { byBeats }; setClipLoop loop = null, { startBeat, endBeat } (MIDI) or { startSeconds, endSeconds } (audio); routing = { outputBusId, sends: [{ busId, gain }] }; tempo changes = [{ beat, bpm }]; time signature changes = [{ beat, numerator, denominator }]; markers = [{ name, atBeat and/or atSeconds }]; volume points = [{ atBeat and/or atSeconds, value, shape? "linear"|"hold" }]; controller lane points = [{ atBeat and/or atSeconds, value (integer), shape? }]; clip gain points = [{ atSourceSeconds, value, shape? }]; effects and preset as read_project shows trackEffects.`,
+        `Set-style operations (setTempoChanges, setTimeSignatureChanges, setMarkers, setVolumeAutomation, setParameterAutomation, setControllerLane, setTrackEffects, ...) REPLACE the whole list: read the current one from read_project (read_automation for a curve of more than 32 points) and send the full new list; a row from read_project goes back unchanged.`,
+        `Field shapes: clip = { clipId } or { fromCopy, trackId?, trackName?, name? }; trackId, sceneId, afterSceneId, busId, outputBusId = an ID string or { fromCopy } (outputBusId also null); slot = { sceneId, trackId }; notes = [{ pitch 0-127, start, duration, velocity? 0-1 }] in content beats; editNotes notes = [{ id, pitch?, start?, duration?, velocity? }]; range = { startBeat, endBeat } (rippleDelete also { startSeconds, endSeconds }); moveClip position = { atBeat } or { byBeats }; setClipLoop loop = null, { startBeat, endBeat } (MIDI) or { startSeconds, endSeconds } (audio); routing = { outputBusId, sends: [{ busId, gain }] }; tempo changes = [{ beat, bpm }]; time signature changes = [{ beat, numerator, denominator }]; markers = [{ name, atBeat and/or atSeconds }]; volume points = [{ atBeat and/or atSeconds, value, shape? "linear"|"hold" }]; parameter lane points = the same rows with value in the parameter's own units; controller lane points = [{ atBeat and/or atSeconds, value (integer), shape? }]; clip gain points = [{ atSourceSeconds, value, shape? }]; effects and preset as read_project shows trackEffects.`,
         `Operations (fields ending in ? are optional):`,
         ...PROJECT_EDIT_TYPES.map((type) => opLine(type, EDIT_OP_SPECS[type])),
         `Unknown fields are rejected with the allowed list.`,
