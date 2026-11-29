@@ -18,7 +18,7 @@ import {
 } from "@audiorective/core";
 import { SamplerSink, midiVelocityByte } from "./midi-sink";
 import type { MidiNote } from "@audiorective/midi";
-import { AutomationBinding, AutomationCurve, audioParamTarget, type AutomationTarget } from "@audiorective/core/automation";
+import { AutomationBinding, AutomationCurve, audioParamTarget, type AutomationPoint, type AutomationTarget } from "@audiorective/core/automation";
 import { WebClapHost } from "@audiorective/host/webclap";
 import { ClipLauncher, type Clip as SessionClip, type ClipSpec } from "@audiorective/launcher";
 import type { WaveStretchAnchor, WaveStretchProcessor } from "@audiorective/player";
@@ -33,7 +33,17 @@ import { Mixer, ownLatency, type MixerStrip } from "./mixer";
 import { LevelMeters, type WorkspaceLevels } from "./level-meters";
 import { audioChannelCount, captureDeviceParameters, captureDeviceState, MidiClip, Project } from "./model";
 import { DeviceParameterLink } from "./device-parameter-link";
-import { rackSlotParameters, splitRackDeviceId, tableParameters, type DeviceParameter, type DeviceParameterRecord } from "./device-parameters";
+import {
+  mixerDeviceId,
+  rackSlotParameters,
+  splitMixerDeviceId,
+  splitRackDeviceId,
+  tableParameters,
+  type DeviceParameter,
+  type DeviceParameterRecord,
+} from "./device-parameters";
+import { audioParamLane, laneId, webClapLane, type LaneTarget } from "./lane-targets";
+import { openGesture, type GestureHandle, type GestureOptions } from "./gesture";
 import type { TempoMap } from "./tempo-map";
 import type { AudioClipGainAutomation, MediaAudioClip, PcmAudioClip, ProjectClip, ProjectTrack, WebClapDevice } from "./model";
 import type { BeatRange, ProjectVersion, SecondsRange } from "./project-edits";
@@ -50,6 +60,8 @@ export type { WorkspaceLevels } from "./level-meters";
 import { collectGainAutomationEdits, deviceKeys, updateRack } from "./track-reconcile";
 import { assertTakeAudioTime, placeTake, type TakeAnchor } from "./take-placement";
 import type { LaneRuntime, TrackRuntime } from "./track-runtime";
+
+const noPoints: readonly AutomationPoint[] = Object.freeze([]);
 
 export type PlaybackEditStatus = "applied" | "needs-sync" | "failed" | "superseded";
 
@@ -254,6 +266,8 @@ export class Workspace {
   private loopTempo?: { cycle: number; time: number };
   private readonly anchorLoops = new WeakMap<TakeAnchor, Readonly<{ start: number; end: number; wrapped: boolean }>>();
   private commitTail: Promise<void> = Promise.resolve();
+  /** The lanes (`laneId`) an open gesture holds: they step aside while the person moves the value, and play again when it ends. */
+  private readonly touched = new Set<string>();
   private automaticApply?: Promise<void>;
   private appliedProject?: Project;
   private appliedRevision = -1;
@@ -465,14 +479,14 @@ export class Workspace {
     void refilled;
   }
 
-  /** Volume automation and custom effect parameter lanes restart from the region's start at a wrap. */
+  /** Volume automation and parameter lanes (rack effects, plug-ins, the mixer) restart from the region's start at a wrap. */
   private programLoopAutomation(when: number): void {
     const { region } = this.fold;
     if (!region) return;
     const map = this.activeTempoMap;
     const from = map.beatToSeconds(region.startBeat);
     const to = map.beatToSeconds(region.endBeat);
-    const wrap = (curve: AutomationCurve, param: AudioParam) => {
+    const wrap = (curve: AutomationCurve, drives: AutomationTarget) => {
       const points = untracked(() => curve.value);
       const shape = points.findLast((point) => point.time <= from)?.shape ?? "hold";
       const run = [
@@ -480,11 +494,11 @@ export class Workspace {
         ...points.filter(({ time }) => time > from && time < to).map((point) => ({ ...point, time: point.time - from })),
         { time: to - from, value: curve.valueAt(to), shape: "hold" as const },
       ];
-      audioParamTarget(param).program(run, when);
+      drives.program(run, when);
     };
     for (const runtime of this.tracks.values()) {
-      if (runtime.automationCurve && runtime.automationBinding) wrap(runtime.automationCurve, runtime.automationGain.gain);
-      for (const lane of runtime.lanes.values()) wrap(lane.curve, lane.param);
+      if (runtime.automationCurve && runtime.automationBinding) wrap(runtime.automationCurve, audioParamTarget(runtime.automationGain.gain));
+      for (const lane of runtime.lanes.values()) wrap(lane.curve, lane.drives.target);
     }
   }
 
@@ -755,6 +769,7 @@ export class Workspace {
       this.mixer.applyRouting(
         project.tracks.filter(({ id, routing }) => built.has(id) && wired(routing.outputBusId) && routing.sends.every(({ busId }) => wired(busId))),
       );
+      this.refreshLanes();
       this.mixer.applyMixer();
       this.sessionRevision.value++;
       this.sessionClipEdits.value++;
@@ -794,6 +809,7 @@ export class Workspace {
       }
       if (this.project.tracks !== tracks) return await this.rebuildTracks(position);
       this.mixer.applyRouting(tracks);
+      this.refreshLanes();
       this.mixer.applyLatency();
       this.mixer.applyMixer();
       this.sessionRevision.value++;
@@ -907,7 +923,9 @@ export class Workspace {
   private applyDeviceParameters(tracks: readonly ProjectTrack[]): void {
     for (const track of tracks) {
       const runtime = this.tracks.get(track.id);
-      if (runtime) for (const device of track.devices) runtime.links.get(device.id)?.apply(device.parameters);
+      if (runtime)
+        for (const device of track.devices)
+          runtime.links.get(device.id)?.apply(device.parameters, false, (id) => runtime.automated.has(laneId(device.id, id)));
     }
   }
 
@@ -1340,6 +1358,7 @@ export class Workspace {
       this.updateLanes(runtime, track);
     }
     this.mixer.applyRouting(tracks);
+    this.refreshLanes();
     this.mixer.applyLatency();
     this.mixer.applyMixer();
     if (clipsChanged) {
@@ -1362,7 +1381,8 @@ export class Workspace {
   }
 
   private updateAutomation(runtime: TrackRuntime, track: ProjectTrack): void {
-    const points = track.volumeAutomation;
+    // While a gesture holds the track's volume the curve steps aside, so the fader is heard as it moves.
+    const points = this.touched.has(laneId(mixerDeviceId(track.id), "volume")) ? noPoints : track.volumeAutomation;
     if (!points.length) {
       if (!runtime.automationBinding) return;
       runtime.automationBinding?.dispose();
@@ -1390,35 +1410,69 @@ export class Workspace {
       runtime.automationGain.gain.setValueAtTime(runtime.automationCurve.valueAt(this.position), this.context.currentTime);
   }
 
-  /** Stops the lanes of `runtime` that `track` no longer holds and tells its rack which parameters its lanes drive, so a removed lane's parameter takes the table value again. */
+  /** The `LaneTarget` of `lane` on `runtime`, or `undefined` when it cannot be played now: a dry slot, a plain Param, a plug-in that is not loaded, a send that is not wired yet. */
+  private laneDrives(runtime: TrackRuntime, track: ProjectTrack, lane: ProjectTrack["parameterAutomation"][number]): LaneTarget | undefined {
+    if (splitMixerDeviceId(lane.deviceId)?.trackId === track.id) {
+      const param =
+        lane.parameterId === "pan" ? runtime.channel.params.pan : runtime.sends.get(lane.parameterId.slice("send:".length))?.send.params.gain;
+      return param && audioParamLane(param.audioParam, this.context);
+    }
+    const host = runtime.hosts.get(lane.deviceId);
+    if (host) return webClapLane(host, lane.parameterId, this.context);
+    const slotId = splitRackDeviceId(lane.deviceId)?.slotId;
+    const param = slotId === undefined ? undefined : runtime.rack.automationTarget(slotId, lane.parameterId);
+    return param && audioParamLane(param, this.context);
+  }
+
+  /**
+   * Stops the lanes of `runtime` that `track` no longer holds (or that a gesture has taken over) and tells the rack, the mixer and the plug-in links which parameters its lanes drive, so a removed lane's
+   * parameter takes the stored value again: a rack or mixer parameter when the Workspace next writes it, a plug-in parameter here.
+   */
   private releaseLanes(runtime: TrackRuntime, track: ProjectTrack): void {
-    const wanted = new Set(track.parameterAutomation.map((lane) => automatedKey(splitRackDeviceId(lane.deviceId)!.slotId, lane.parameterId)));
+    const wanted = new Set(track.parameterAutomation.map((lane) => laneId(lane.deviceId, lane.parameterId)).filter((key) => !this.touched.has(key)));
     for (const [key, lane] of runtime.lanes)
       if (!wanted.has(key)) {
         lane.binding.dispose();
         runtime.lanes.delete(key);
+        this.restoreDeviceParameter(runtime, track, key, lane);
       }
     if (wanted.size === runtime.automated.size && [...wanted].every((key) => runtime.automated.has(key))) return;
     runtime.automated = wanted;
-    runtime.rack.setAutomated(wanted);
+    const rack = new Set<string>();
+    for (const lane of track.parameterAutomation) {
+      const key = laneId(lane.deviceId, lane.parameterId);
+      const slotId =
+        wanted.has(key) && lane.deviceId.includes(":") && !splitMixerDeviceId(lane.deviceId) ? splitRackDeviceId(lane.deviceId)?.slotId : undefined;
+      if (slotId !== undefined) rack.add(automatedKey(slotId, lane.parameterId));
+    }
+    runtime.rack.setAutomated(rack);
   }
 
-  /** Builds, re-points or reprograms the parameter lanes of a custom rack effect to match `track`, like the volume curve. */
+  /** A plug-in parameter whose lane went takes the song's value again: the plug-in holds the lane's last value until it is told. */
+  private restoreDeviceParameter(runtime: TrackRuntime, track: ProjectTrack, key: string, lane: LaneRuntime): void {
+    const [deviceId, parameterId] = key.split("\u0000");
+    const row = track.devices.find((device) => device.id === deviceId)?.parameters.find((item) => item.id === parameterId);
+    if (!row || !runtime.hosts.has(deviceId)) return;
+    lane.drives.set(row.value);
+    runtime.links.get(deviceId)?.restored(parameterId, row.value);
+  }
+
+  /** Builds, re-points or reprograms the parameter lanes of `track` to match it, like the volume curve. */
   private updateLanes(runtime: TrackRuntime, track: ProjectTrack): void {
     const playing = this.clock.state.value === "playing";
     for (const lane of track.parameterAutomation) {
-      const slotId = splitRackDeviceId(lane.deviceId)!.slotId;
-      const key = automatedKey(slotId, lane.parameterId);
-      const param = runtime.rack.automationTarget(slotId, lane.parameterId);
+      const key = laneId(lane.deviceId, lane.parameterId);
+      if (!runtime.automated.has(key)) continue;
+      const drives = this.laneDrives(runtime, track, lane);
       const live = runtime.lanes.get(key);
-      if (!param) {
-        // A dry slot or a parameter that is not schedulable: the lane stays in the song and is not played.
+      if (!drives) {
+        // A dry slot, a parameter that is not schedulable or a send not wired yet: the lane stays in the song and is not played.
         live?.binding.dispose();
         runtime.lanes.delete(key);
         continue;
       }
       let current: LaneRuntime;
-      if (live && live.param === param) {
+      if (live && live.drives.source === drives.source) {
         if (live.points === lane.points) continue;
         live.points = lane.points;
         live.curve.value = lane.points;
@@ -1431,11 +1485,22 @@ export class Workspace {
       } else {
         live?.binding.dispose();
         const curve = new AutomationCurve(lane.points);
-        current = { points: lane.points, curve, binding: new AutomationBinding(this.context, curve, audioParamTarget(param)), param };
+        current = { points: lane.points, curve, binding: new AutomationBinding(this.context, curve, drives.target), drives };
         runtime.lanes.set(key, current);
         if (playing) current.binding.start({ from: this.position });
       }
-      if (!playing) param.setValueAtTime(current.curve.valueAt(this.position), this.context.currentTime);
+      if (!playing) current.drives.set(current.curve.valueAt(this.position));
+    }
+  }
+
+  /** Brings the lanes of every live track back in line with the Project after the routing changed, or a gesture took over or gave back a parameter. */
+  private refreshLanes(): void {
+    for (const track of this.project.tracks) {
+      const runtime = this.tracks.get(track.id);
+      if (!runtime) continue;
+      this.releaseLanes(runtime, track);
+      this.updateAutomation(runtime, track);
+      this.updateLanes(runtime, track);
     }
   }
 
@@ -1452,7 +1517,7 @@ export class Workspace {
         if (playing) lane.binding.start({ from: seconds, when });
         else {
           lane.binding.stop();
-          lane.param.setValueAtTime(lane.curve.valueAt(seconds), this.context.currentTime);
+          lane.drives.set(lane.curve.valueAt(seconds));
         }
       }
     }
@@ -1871,6 +1936,33 @@ export class Workspace {
   }
 
   /**
+   * Starts recording a knob or fader movement on one parameter, so it can be kept as automation: `{ deviceId, parameterId }` as `setParameterAutomation` takes them (a rack effect, a WebCLAP plug-in, or a mixer's
+   * `pan` and `send:<busId>`), or `{ deviceId: mixerDeviceId(trackId), parameterId: "volume" }` for a track's volume (kept into its volume curve). `author` names who made the Undo step `keep()` writes.
+   * Wire a slider as `pointerdown` -> `gesture(...)`, `input` -> `handle.set(value)`, `pointerup` -> `handle.keep()` (or `discard()`). While the gesture is open the parameter's lane steps aside, so the moving value is what
+   * is heard; `set` is a direct value write (no Undo step, no new version) and records the value with the transport position; `keep()` writes the recorded span into the lane as one step. Throws for what
+   * `setParameterAutomation` would refuse (an unknown device or parameter, a switch, a macro-driven parameter).
+   */
+  gesture(options: GestureOptions): GestureHandle {
+    if (this.disposed) throw new Error("Workspace is disposed.");
+    return openGesture(
+      {
+        project: this.project,
+        position: () => untracked(() => this.position),
+        hold: (key) => {
+          this.touched.add(key);
+          this.refreshLanes();
+          this.mixer.applyMixer();
+          return () => {
+            this.touched.delete(key);
+            if (!this.disposed) this.refreshLanes();
+          };
+        },
+      },
+      options,
+    );
+  }
+
+  /**
    * The parameters of a device, one row shape for a WebCLAP plug-in (its device ID) and a built-in rack effect (`rackDeviceId(trackId, slotId)`): `id`, `name`, `min`, `max`,
    * `default`, `value` and, where known, `unit`, `step` and the display `text`. The values are the song's (the Project's), which a running plug-in keeps equal to what it reports;
    * `text` is the plug-in's own display string and appears while it matches `value`. Tracked: an effect that reads it re-runs when a value changes. Change one with
@@ -2063,6 +2155,7 @@ export class Workspace {
     if (this.disposed) return;
     this.stopWatchingProject?.();
     this.stopWatchingArrangement?.();
+    this.touched.clear();
     // The devices go with the Workspace: there is nothing left to reset.
     this.disposing = true;
     this.stop();

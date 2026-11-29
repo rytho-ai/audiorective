@@ -10,6 +10,7 @@ import type { AudioClipGainAutomation, ProjectTrack } from "./model";
 import type { ControllerLane } from "./controller-lane";
 import type { WidthPath } from "./width-path";
 import type { DeviceParameterLink } from "./device-parameter-link";
+import type { LaneTarget } from "./lane-targets";
 
 /** Seconds of media decoded and scheduled as one chunk. */
 export const audioChunkSeconds = 2;
@@ -40,16 +41,16 @@ export type AudioClipWindow = {
   keyPrefix: string;
 };
 
-/** One playing automation lane of a custom rack effect parameter: its curve, the binding that schedules it on the parameter's `AudioParam`, and the points it was built from. */
+/** One playing automation lane of a parameter (rack effect, WebCLAP device or mixer): its curve, the binding that schedules it on the parameter, and the points it was built from. */
 export type LaneRuntime = {
   /** The lane's points as last applied, to tell an edited lane from an unchanged one. */
   points: readonly AutomationPoint[];
   /** The lane's curve in project seconds. */
   curve: AutomationCurve;
-  /** Schedules the curve on `param` on the audio clock. */
+  /** Schedules the curve on the parameter on the audio clock. */
   binding: AutomationBinding;
-  /** The effect parameter's native AudioParam the binding drives. */
-  param: AudioParam;
+  /** What the binding drives: the parameter's `AudioParam` or plug-in host, its scheduling target, and how to give it one value now. */
+  drives: LaneTarget;
 };
 
 /** The live Web Audio and device state of one Project track. The Workspace owns the map of these. */
@@ -80,9 +81,9 @@ export type TrackRuntime = {
   automationCurve?: AutomationCurve;
   /** Schedules the track gain curve on the audio clock; omitted when no automation is bound. */
   automationBinding?: AutomationBinding;
-  /** Playing parameter automation lanes of custom rack effects, by `automatedKey(slotId, parameterId)`; a lane that cannot play (dry slot, plain Param) has no entry. */
+  /** Playing parameter automation lanes, by `laneId(deviceId, parameterId)`; a lane that cannot play (dry slot, plain Param, a send that is not wired yet) has no entry. */
   lanes: Map<string, LaneRuntime>;
-  /** The parameter keys the rack was last told its lanes drive (`automatedKey`), so it is told again only when they change. */
+  /** The lanes (`laneId`) whose parameters keep what the lane gives them instead of the stored value: the rack, the mixer and the plug-in links skip them. Updated with the lanes, and not holding a lane a gesture has taken over. */
   automated: ReadonlySet<string>;
   /** Currently connected output bus input or master input; omitted before routing is connected. */
   outputDestination?: AudioNode;

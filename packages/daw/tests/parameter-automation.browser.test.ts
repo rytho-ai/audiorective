@@ -344,7 +344,7 @@ describe("agents and parameter lanes", () => {
     expect(gone.content).toContain("does not exist yet");
   });
 
-  test("read_automation and apply_edits refuse a built-in or unknown effect and a half-given lane", async () => {
+  test("read_automation and apply_edits refuse a switch, an unknown effect and a half-given lane", async () => {
     const { project, workspace, track } = await start((p, t) =>
       p.setTrackEffects(t.id, [
         { id: "lp", type: "filter", enabled: true, wet: 1, mode: "lowpass", frequency: 1000, q: 1 },
@@ -352,20 +352,22 @@ describe("agents and parameter lanes", () => {
       ]),
     );
     const id = rackDeviceId(track.id, "lp");
-    const builtIn = await call(workspace, "read_automation", { deviceId: id, parameterId: "frequency" });
+    const builtIn = await call(workspace, "read_automation", { deviceId: id, parameterId: "mode" });
     expect(builtIn.isError).toBe(true);
-    expect(builtIn.content).toContain("Only custom rack effects take parameter automation");
+    expect(builtIn.content).toContain('parameter "mode" is a switch and cannot take an automation lane');
     expect((await call(workspace, "read_automation", { deviceId: "nope:x", parameterId: "amount" })).isError).toBe(true);
     expect((await call(workspace, "read_automation", { deviceId: rackDeviceId(track.id, "c"), parameterId: "ghost" })).isError).toBe(true);
     expect((await call(workspace, "read_automation", { deviceId: rackDeviceId(track.id, "c") })).content).toContain("go together");
     expect((await call(workspace, "read_automation", { trackId: track.id, deviceId: id, parameterId: "frequency" })).isError).toBe(true);
+    // A built-in effect's parameter is a lane target like any other: it reads as a lane that does not exist yet.
+    expect((await call(workspace, "read_automation", { deviceId: id, parameterId: "frequency" })).content).toContain("does not exist yet");
     const rejected = await call(workspace, "apply_edits", {
       expectedVersion: project.cells.version.value,
       label: "Lane",
-      ops: [{ type: "setParameterAutomation", deviceId: id, parameterId: "frequency", points: [] }],
+      ops: [{ type: "setParameterAutomation", deviceId: id, parameterId: "enabled", points: [] }],
     });
     expect(JSON.parse(rejected.content)).toMatchObject({ status: "rejected", opIndex: 0 });
-    expect(rejected.content).toContain("only custom rack effects take parameter automation");
+    expect(rejected.content).toContain("is a switch and cannot take an automation lane");
     const op = mcpTools(workspace).find((tool) => tool.name === "apply_edits")!;
     expect(op.description).toContain("setParameterAutomation{deviceId, parameterId, points}");
   });

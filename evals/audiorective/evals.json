@@ -1289,6 +1289,19 @@
         "Uses one Project for all writers, not one Project or Workspace per writer",
         "With mcpTools, relies on the author-only `undo` and `select` tools, which are listed only when `author` is set, and does not claim agents can undo without an author"
       ]
+    },
+    {
+      "id": 100,
+      "prompt": "In my DAW page, the person drags a pan slider and a filter-cutoff slider on a track while the song plays. I want each drag recorded as automation so the song plays that movement back, as one Undo step per drag, plus a send level that fades in over the first 8 seconds. Show the code with the audiorective packages. Do not run anything.",
+      "expected_output": "Records each drag with workspace.gesture({ deviceId, parameterId }) (pointerdown opens it, input calls set, pointerup calls keep), uses mixerDeviceId(trackId) with pan and rackDeviceId(trackId, slotId) with frequency, and writes the send fade with project.setParameterAutomation on mixerDeviceId with send:<busId>.",
+      "files": [],
+      "expectations": [
+        "Opens a gesture with workspace.gesture({ deviceId, parameterId }) on pointerdown, calls handle.set(value) on input and handle.keep() on pointerup (handle.discard() for a cancelled drag), instead of a timer or requestAnimationFrame loop that collects slider values",
+        "Names the pan lane with mixerDeviceId(trackId) and parameterId \"pan\", and the filter with rackDeviceId(trackId, slotId) and parameterId \"frequency\", not by passing an AudioParam or writing ramps by hand",
+        "Does not write each slider input into the Project inside project.edit (that would make an Undo step per input event); relies on keep() making one Undo step",
+        "Writes the send fade as project.setParameterAutomation(mixerDeviceId(trackId), `send:${busId}`, points) with points in project seconds ({ time, value, shape }), inside project.edit or applyEdits",
+        "Does not use setVolumeAutomation for the pan, the filter or the send"
+      ]
     }
   ]
 }

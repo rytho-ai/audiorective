@@ -23,7 +23,7 @@ import {
 } from "./controller-lane";
 import type { NoteInit } from "@audiorective/midi";
 import type { RackEffect, RackMacroSettings } from "./rack-preset";
-import { splitRackDeviceId, type DeviceParameterRecord } from "./device-parameters";
+import { splitMixerDeviceId, splitRackDeviceId, type DeviceParameterRecord } from "./device-parameters";
 import {
   MidiClip,
   Project,
@@ -106,7 +106,7 @@ type PrivateState = {
   nextId?: number;
   clips: StoredClip[];
   rackMacros?: Record<string, readonly RackMacroSettings[]>;
-  /** Automation lanes of custom rack effect parameters by track ID; their points are in project seconds. */
+  /** Automation lanes of rack effect, WebCLAP device and mixer parameters by track ID; their points are in project seconds. */
   parameterAutomation?: Record<string, readonly ParameterLane[]>;
 };
 type HostManifest = {
@@ -2125,19 +2125,6 @@ function parseProjectEntries(entries: ArchiveEntries, kept: string[], browserAud
           warnings.push(`Invalid Audiorective rack macros on ${track.name} were skipped.`);
         }
       }
-      if (stored?.parameterAutomation && Object.hasOwn(stored.parameterAutomation, track.id)) {
-        const lanes = stored.parameterAutomation[track.id];
-        if (!Array.isArray(lanes)) warnings.push(`Invalid Audiorective effect parameter automation on ${track.name} was skipped.`);
-        else
-          for (const lane of lanes) {
-            try {
-              if (splitRackDeviceId(lane?.deviceId)?.trackId !== track.id) throw new Error();
-              project.setParameterAutomation(lane.deviceId, lane.parameterId, lane.points);
-            } catch {
-              warnings.push(`Invalid Audiorective effect parameter automation on ${track.name} was skipped.`);
-            }
-          }
-      }
     }
     // A destination can name a folder or a track the model does not carry: follow it to the first channel the model has.
     const resolve = (destination: string | null | undefined): string | null | undefined => {
@@ -2175,6 +2162,25 @@ function parseProjectEntries(entries: ArchiveEntries, kept: string[], browserAud
       } catch {
         note("Routing that forms a cycle");
       }
+    }
+    // Parameter lanes come last: a send lane needs its send, and a plug-in lane the device's parameter table.
+    for (const track of project.tracks) {
+      if (!stored?.parameterAutomation || !Object.hasOwn(stored.parameterAutomation, track.id)) continue;
+      const lanes = stored.parameterAutomation[track.id];
+      if (!Array.isArray(lanes)) warnings.push(`Invalid Audiorective parameter automation on ${track.name} was skipped.`);
+      else
+        for (const lane of lanes) {
+          try {
+            const owned =
+              splitRackDeviceId(lane?.deviceId)?.trackId === track.id ||
+              splitMixerDeviceId(lane?.deviceId)?.trackId === track.id ||
+              track.devices.some(({ id }) => id === lane?.deviceId);
+            if (!owned) throw new Error();
+            project.setParameterAutomation(lane.deviceId, lane.parameterId, lane.points);
+          } catch {
+            warnings.push(`Invalid Audiorective parameter automation on ${track.name} was skipped.`);
+          }
+        }
     }
     const foreign = application.getAttribute("name") !== "Audiorective";
     // A clip the model cannot carry is kept in the file as it is. In a file this package wrote itself the same content is an error.
@@ -3029,7 +3035,7 @@ export function portabilityReport(project: Project, warnings: readonly string[] 
         : []),
       ...(tracks.some((track) => track.effects.length) ? ["Audiorective built-in inserts require Audiorective or the rendered audio fallback."] : []),
       ...(tracks.some((track) => track.parameterAutomation.length)
-        ? ["Automation of custom effect parameters is stored in Audiorective metadata; another DAW does not play it."]
+        ? ["Automation of effect, plug-in and mixer parameters other than volume is stored in Audiorective metadata; another DAW does not play it."]
         : []),
       ...(clips.some((clip) => clip.kind === "audio" && clip.stretch)
         ? [

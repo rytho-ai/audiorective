@@ -137,7 +137,7 @@ export type {
   RackPreset,
 } from "./rack-preset";
 export { rackMacroRange, defineRackEffect } from "./rack-preset";
-export { rackDeviceId, splitRackDeviceId } from "./device-parameters";
+export { rackDeviceId, splitRackDeviceId, mixerDeviceId, splitMixerDeviceId } from "./device-parameters";
 export type { DeviceParameter, DeviceParameterRecord } from "./device-parameters";
 export { TempoMap } from "./tempo-map";
 export type { TempoChange } from "./tempo-map";

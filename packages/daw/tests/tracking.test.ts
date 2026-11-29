@@ -177,6 +177,22 @@ const rows: Array<{ name: string; read: (ctx: Ctx) => unknown; mutate: (ctx: Ctx
     mutate: (c) => c.project.setTrackRouting(c.trackId, { outputBusId: c.busId, sends: [] }),
   },
   {
+    name: "Project.tracks (setTrackSendGain)",
+    read: (c) => c.project.tracks[0].routing,
+    mutate: (c) => {
+      c.project.setTrackRouting(c.trackId, { outputBusId: null, sends: [{ busId: c.busId, gain: 0.5 }] });
+      c.project.setTrackSendGain(c.trackId, c.busId, 0.25);
+    },
+  },
+  {
+    name: "Project.tracks (parameterAutomationTarget)",
+    read: (c) => c.project.tracks[0].parameterAutomation,
+    mutate: (c) => {
+      const target = c.project.parameterAutomationTarget(`${c.trackId}::mixer`, "pan");
+      c.project.setParameterAutomation(`${c.trackId}::mixer`, "pan", [{ time: 0, value: target.max, shape: "hold" }]);
+    },
+  },
+  {
     name: "Project.tracks (setTrackRackPreset)",
     read: (c) => c.project.tracks[0].effectMacros,
     mutate: (c) => c.project.setTrackRackPreset(c.trackId, { effects: [filter], macros }),

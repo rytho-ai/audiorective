@@ -4,6 +4,8 @@ import { Channel, SendBus } from "@audiorective/effects";
 import { soloRouting } from "./mixer-routing";
 import { solveLatency, type LatencyEdge } from "./mixer-latency";
 import type { Project, ProjectTrack } from "./model";
+import { mixerDeviceId } from "./device-parameters";
+import { laneId } from "./lane-targets";
 import type { TrackRuntime } from "./track-runtime";
 
 /** The mixer strip a track plays through: its Channel and its receive point on the shared SendBus. */
@@ -191,13 +193,15 @@ export class Mixer {
       const { params } = runtime.channel;
       batch(() => {
         params.gain.value = track.volume;
-        params.pan.value = track.pan;
+        // A parameter an automation lane drives keeps what the lane gives it.
+        const driven = (parameterId: string) => runtime.automated.has(laneId(mixerDeviceId(track.id), parameterId));
+        if (!driven("pan")) params.pan.value = track.pan;
         params.muted.value = track.muted || !solo.strip(track);
         params.outputEnabled.value = solo.edge(track, track.routing.outputBusId);
         for (const { busId, gain } of track.routing.sends) {
           const send = runtime.sends.get(busId)?.send;
           if (!send) continue;
-          send.params.gain.value = gain;
+          if (!driven(`send:${busId}`)) send.params.gain.value = gain;
           send.params.enabled.value = solo.edge(track, busId);
         }
       });

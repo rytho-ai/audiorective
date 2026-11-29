@@ -83,6 +83,8 @@ const DAW_RUNTIME = [
   "track-reconcile.ts",
   "track-rack.ts",
   "device-parameter-link.ts",
+  "lane-targets.ts",
+  "gesture.ts",
   "rack-macro.ts",
   "project-lookup.ts",
   "session-notes.ts",

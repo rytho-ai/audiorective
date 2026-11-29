@@ -17,7 +17,7 @@ const host = await WebClapHost.load(context, {
 host.output.connect(mixGain);
 const on = host.noteOn(60, { velocity: 0.8, when: context.currentTime + 0.1 });
 host.noteOff(60, context.currentTime + 0.5);
-// on.cancel() revokes a future event; host.allNotesOff() releases every sounding note and clears scheduled messages.
+// on.cancel() revokes a future event; host.allNotesOff() releases every sounding note and clears scheduled MIDI messages.
 
 const state = await host.saveState();
 await host.loadState(state);
@@ -45,7 +45,13 @@ Keep the copied worklet in step with the installed package version, for example 
 - `noteOn(note, { velocity?, when?, channel? })` sends a MIDI note-on: `note` is an integer 0-127, `velocity` 0..1 (default 1), `when` absolute AudioContext seconds (default now), `channel` 0-15 (default 0). It returns the cancellable event.
 - `noteOff(note, when?)` releases `note` at `when` (default now) on every channel it was started on.
 - `scheduleMidi(bytes, when)` sends any other raw message (controllers, program change, pitch bend); use the note methods for notes.
-- `allNotesOff()` sends MIDI All Notes Off on every channel and drops scheduled messages not yet played. `dispose()` calls it.
+- `allNotesOff()` sends MIDI All Notes Off on every channel and drops scheduled MIDI messages not yet played; timed parameter values (below) stay scheduled. `dispose()` calls it.
+
+## Timed parameter values
+
+`host.scheduleParam(id, value, when)` gives CLAP parameter `id` (a number or its decimal string) `value`, in the plug-in's own units from the parameter's `min` to `max`, at `when` (absolute `AudioContext` seconds). The worklet hands the plug-in a parameter value event whose time is the sample of `when` inside its render quantum, so a change lands to the sample, live and in an offline render alike. A time already past applies at the next quantum. It returns a cancellable event; `host.params[id]` is not changed and the plug-in's own report of a value the host scheduled is not copied into it.
+
+`host.scheduleParams(id, points)` takes many `{ when, value }` pairs of one parameter in time order in one message and returns a `WebClapParamRun`: `cancel()` withdraws all of them and `cancelFrom(when)` the ones at or after `when`. An automation lane plays through it ([parameter automation](./daw.md#parameter-automation)): a value at each curve point and, along a linear ramp, one every 10 ms. A plug-in parameter is an event, not a signal, so a ramp is a staircase of those steps; a stepped parameter is rounded to its grid by the caller.
 
 ## Parameters and state
 
@@ -88,6 +94,8 @@ Repeated editor mounting, state requests after disposal, pending requests interr
 | `WebCLAP velocity must be 0..1.`                                                                                                                                    | `noteOn()` velocity is outside 0..1 (not a MIDI 0-127 byte). Pass a fraction.                                                                                                                                                                               |
 | `WebCLAP channel must be an integer 0-15.`                                                                                                                          | `noteOn()` channel is outside 0-15.                                                                                                                                                                                                                         |
 | `WebCLAP MIDI needs a finite non-negative audio time.`                                                                                                              | Schedule with an absolute, non-negative `AudioContext` time.                                                                                                                                                                                                |
+| `WebCLAP parameter schedule needs a known id, finite values from its min to max and non-negative times in order.`                                                   | `scheduleParam` or `scheduleParams` got an id the plug-in does not have, a value outside the parameter's `min`..`max`, a time that is not finite and non-negative, times out of order, or no points. Read `host.parameterInfo` for the ids and ranges.      |
+| `WebCLAP parameter schedule needs a live host.`                                                                                                                     | The host is disposed; load a new one before scheduling parameter values.                                                                                                                                                                                    |
 | `WebCLAP parameter needs a finite value.`                                                                                                                           | `host.params[id].value` was set to NaN or Infinity; the Param reverts to its last good value. Pass a finite number within `min`..`max`.                                                                                                                     |
 | `WebCLAP plug-in error: …`                                                                                                                                          | The plug-in reported an error while a `saveState()`, `loadState()` or `mountEditor()` call was pending; the message follows the colon. `host.cells.error` holds the same text even when no call was pending. Check the plug-in's console output and bundle. |
 | `WebCLAP host is disposed.`                                                                                                                                         | Create a new host instance before requesting state or opening an editor. Pending `saveState()`/`loadState()`/`mountEditor()` calls reject with this message when `dispose()` runs.                                                                          |

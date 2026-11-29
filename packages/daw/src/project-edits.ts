@@ -3,7 +3,7 @@ import type { BusRole, Project, ProjectClip, ProjectMarker, ProjectTrack, TrackK
 import { unityClipEnvelope } from "./clip-envelope";
 import { controllerExpressions, controllerMax, controllerPointsAfterInsert, type ControllerExpression } from "./controller-lane";
 import type { RackEffect, RackPreset } from "./rack-preset";
-import { rackDeviceId, rackSlotParameters, splitRackDeviceId } from "./device-parameters";
+import { rackDeviceId, rackSlotParameters, splitMixerDeviceId, splitRackDeviceId } from "./device-parameters";
 import { sessionFor } from "./session";
 import { TempoMap, type TempoChange } from "./tempo-map";
 import type { TimeSignatureChange } from "./meter-map";
@@ -383,12 +383,15 @@ export type ParameterPointEdit = Readonly<{
   shape?: "linear" | "hold";
 }> &
   EditPosition;
-/** Replace the automation lane of one custom rack effect parameter (positions unique); an empty list removes the lane. Built-in rack effects and WebCLAP devices take none. */
+/**
+ * Replace the automation lane of one parameter (positions unique); an empty list removes the lane. The device is a built-in or custom rack effect (`"trackId:slotId"`; any parameter but the switches `enabled` and a filter's `mode`, `wet` included, and none a rack macro drives),
+ * a WebCLAP device (its ID, a parameter of its table) or a track's mixer (`"trackId::mixer"`; `pan` or `send:<busId>`). A track's volume keeps `setVolumeAutomation`.
+ */
 export type SetParameterAutomationEdit = Readonly<{
   type: "setParameterAutomation";
-  /** `rackDeviceId(trackId, slotId)` of a custom rack effect, as `effectDevices` in read_project lists it. */
+  /** `rackDeviceId(trackId, slotId)` of a rack effect as `effectDevices` in read_project lists it, a WebCLAP device ID from `devices`, or `mixerDeviceId(trackId)` (`"trackId::mixer"`). */
   deviceId: string;
-  /** ID of a row of the effect's parameter table, as read_device_params lists it (not `wet` or `enabled`). */
+  /** ID of a parameter row as read_device_params lists it (not `enabled`, or a filter's `mode`); `pan` or `send:<busId>` on a mixer device. */
   parameterId: string;
   /** Replacement lane at project positions; empty to remove it and duplicate positions are rejected. */
   points: readonly ParameterPointEdit[];
@@ -1187,7 +1190,7 @@ function copyRange(ctx: Ctx, op: CopyRangeEdit): void {
         insertedAutomation(track.volumeAutomation, { start: startSeconds, end: endSeconds, at: atSeconds, atAfter }, copiedSeconds, laterSeconds),
       );
 
-  // A custom effect's parameter lanes move exactly like the volume curve.
+  // Every parameter lane (rack effect, WebCLAP device, mixer) moves exactly like the volume curve.
   for (const track of project.tracks)
     for (const lane of track.parameterAutomation)
       project.setParameterAutomation(
@@ -1528,6 +1531,8 @@ export const EDIT_METHODS_NOT_OFFERED: Readonly<Record<string, string>> = {
   "Project.undo": "history control, not an edit; the person's Undo undoes an agent's step",
   "Project.redo": "history control, not an edit",
   "Project.clearHistory": "history control, not an edit",
+  "Project.setTrackSendGain": "a live direct send-level write (a gesture's `set`); `setTrackRouting` carries each send's gain",
+  "Project.parameterAutomationTarget": "read: the track and value range a lane would have; `read_automation` shows a lane",
   "Project.extension": "app data owned by registered extensions; the app offers `defineOperation` operations for it",
   "Project.snapshot": "makes a copy, not an edit",
   "Project.dispose": "releases the Project, not an edit",
@@ -1851,13 +1856,17 @@ function parameterAutomationOp(ctx: Ctx, op: SetParameterAutomationEdit): void {
   const deviceId = requiredString(rec, "deviceId");
   const parameterId = requiredString(rec, "parameterId");
   const at = splitRackDeviceId(deviceId);
+  const mixer = splitMixerDeviceId(deviceId);
   const known = ctx.project.tracks.some(
-    (track) => track.devices.some(({ id }) => id === deviceId) || (track.id === at?.trackId && track.effects.some(({ id }) => id === at.slotId)),
+    (track) =>
+      track.id === mixer?.trackId ||
+      track.devices.some(({ id }) => id === deviceId) ||
+      (track.id === at?.trackId && track.effects.some(({ id }) => id === at.slotId)),
   );
   if (!known)
     fail(
       "device-not-found",
-      `Device "${deviceId}" does not exist; a custom rack effect is addressed as "trackId:slotId" (effectDevices in read_project).`,
+      `Device "${deviceId}" does not exist; a rack effect is addressed as "trackId:slotId" (effectDevices in read_project), a plug-in by its device ID (devices) and a track's mixer as "trackId::mixer".`,
     );
   const points = listFor(rec, "points").map((point, index) => {
     const where = `setParameterAutomation points[${index}]`;
