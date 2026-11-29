@@ -12,6 +12,7 @@ import type { WidthPath } from "./width-path";
 import type { DeviceParameterLink } from "./device-parameter-link";
 import type { LaneTarget } from "./lane-targets";
 import type { GeneratorPlayback } from "./generator-playback";
+import type { Tuning } from "./tuning";
 
 /** Seconds of media decoded and scheduled as one chunk. */
 export const audioChunkSeconds = 2;
@@ -62,6 +63,8 @@ export type TrackRuntime = {
   clips: ProjectTrack["clips"];
   /** The track's MIDI controller lanes: Arrangement plays them beside its clips. */
   controllerLanes: readonly ControllerLane[];
+  /** The table this track's notes sound with now: its own, else the song's, else `null` (12-TET). Notes keep their keys; playback sends the sounding pitch and cents. */
+  tuning: Tuning | null;
   /** The notes the track's generator makes while Arrangement plays, beside its clips; MIDI tracks only. */
   generator?: GeneratorPlayback;
   /** Device topology keys used to detect when the live plug-in chain needs rebuilding. */

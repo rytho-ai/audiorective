@@ -7,6 +7,7 @@ import { controllerExpressions, controllerMax, controllerPointsAfterInsert, type
 import type { RackEffect, RackPreset } from "./rack-preset";
 import { rackDeviceId, rackSlotParameters, splitGeneratorDeviceId, splitMixerDeviceId, splitRackDeviceId } from "./device-parameters";
 import type { TrackGenerator } from "./generator";
+import type { Tuning } from "./tuning";
 import { sessionFor } from "./session";
 import { TempoMap, type TempoChange } from "./tempo-map";
 import type { TimeSignatureChange } from "./meter-map";
@@ -78,12 +79,16 @@ export type ProjectOverview = Readonly<{
   tempoChanges: readonly TempoChange[];
   /** Named positions in project seconds, ordered by time. */
   markers: readonly ProjectMarker[];
+  /** The song's tuning table: `{ reference: { key, hz }, period, degrees }` (cents), or `null` for 12-TET (A4 = 440 Hz). */
+  tuning: Tuning | null;
   /** The timeline clips of each track. Session slot clips are in `session`, not here. */
   tracks: readonly Readonly<{
     id: string;
     name: string;
     /** Track role: audio, MIDI, or a routing bus. */
     kind: TrackKind;
+    /** This track's own tuning table, or `null` when it follows the song's (a track sounds `tuning ?? the song's tuning`). */
+    tuning: Tuning | null;
     /** Arrangement clips on this track; empty for a bus or an empty track. */
     clips: readonly ProjectClipSummary[];
   }>[];
@@ -588,6 +593,20 @@ export type SetTrackGeneratorEdit = Readonly<{
   /** The generator settings as read_project shows them under `generators`, or `null` to remove the track's generator. */
   generator: TrackGenerator | null;
 }>;
+/** Give a track its own tuning table, or `null` to follow the song's again. A track's own table wins over the song's. */
+export type SetTrackTuningEdit = Readonly<{
+  type: "setTrackTuning";
+  /** Opaque track ID or an earlier addTrack alias; the referenced track must exist. */
+  trackId: EditTrackRef;
+  /** The table as read_project shows it: `{ reference: { key, hz }, period, degrees }` (cents; degrees start at 0 and ascend below `period`), or `null`. */
+  tuning: Tuning | null;
+}>;
+/** Set the song's tuning table, or clear it (`null`, 12-TET with A4 at 440 Hz). Notes keep their keys. */
+export type SetTuningEdit = Readonly<{
+  type: "setTuning";
+  /** The table as read_project shows it: `{ reference: { key, hz }, period, degrees }` (cents; degrees start at 0 and ascend below `period`), or `null`. */
+  tuning: Tuning | null;
+}>;
 /** Replace a track's inserts and macros together: `{ effects, macros? }`. */
 export type SetTrackRackPresetEdit = Readonly<{
   type: "setTrackRackPreset";
@@ -800,9 +819,11 @@ export type ProjectEditOperation =
   | SetTrackRoutingEdit
   | SetTrackEffectsEdit
   | SetTrackGeneratorEdit
+  | SetTrackTuningEdit
   | SetTrackRackPresetEdit
   | SetTrackMacroValueEdit
   | SetMasterVolumeEdit
+  | SetTuningEdit
   | SetTitleEdit
   | SetTempoChangesEdit
   | SetTimeSignatureChangesEdit
@@ -847,7 +868,7 @@ export type ProjectEditRejection =
   | "edit-failed";
 
 /** A song-level setting a receipt can report as changed. */
-export type ProjectEditSongPart = "tempo" | "timeSignature" | "markers" | "title" | "masterVolume";
+export type ProjectEditSongPart = "tempo" | "timeSignature" | "markers" | "title" | "masterVolume" | "tuning";
 
 /** One undo or redo step as `project.cells.historyEntries` lists it. JSON-safe. */
 export type HistoryEntrySummary = Readonly<{
@@ -913,7 +934,7 @@ export type ProjectEditReceipt = Readonly<
       changedScenes: readonly string[];
       /** IDs of the scenes this edit removed. */
       removedScenes: readonly string[];
-      /** The song-level settings this edit changed, from "tempo", "timeSignature", "markers", "title" and "masterVolume". */
+      /** The song-level settings this edit changed, from "tempo", "timeSignature", "markers", "title", "masterVolume" and "tuning". */
       song: readonly ProjectEditSongPart[];
       /** Per `as` name given to a clip-making operation: the clips it made (`from` is the clip a copy or piece came from, when there is one). */
       copies: Readonly<
@@ -1050,10 +1071,12 @@ export function projectOverview(project: Project, version: ProjectVersion): Proj
     signatureChanges: project.meterMap.changes,
     tempoChanges: tempo.changes,
     markers: project.markers,
+    tuning: project.tuning,
     tracks: project.tracks.map((track) => ({
       id: track.id,
       name: track.name,
       kind: track.kind,
+      tuning: track.tuning,
       clips: track.clips.map((clip) => summary(project, tempo, track, clip)),
     })),
     session: readSession(project).scenes.map((scene) => ({
@@ -1508,9 +1531,11 @@ export const PROJECT_EDIT_FIELDS: Readonly<Record<ProjectEditOperation["type"], 
   setTrackRouting: ["trackId", "routing"],
   setTrackEffects: ["trackId", "effects"],
   setTrackGenerator: ["trackId", "generator"],
+  setTrackTuning: ["trackId", "tuning"],
   setTrackRackPreset: ["trackId", "preset"],
   setTrackMacroValue: ["trackId", "macroId", "value"],
   setMasterVolume: ["volume"],
+  setTuning: ["tuning"],
   setTitle: ["title"],
   setTempoChanges: ["changes"],
   setTimeSignatureChanges: ["changes"],
@@ -1561,9 +1586,11 @@ export const EDIT_OPERATION_FOR_METHOD: Readonly<Record<string, ProjectEditOpera
   "Project.setTrackRouting": "setTrackRouting",
   "Project.setTrackEffects": "setTrackEffects",
   "Project.setTrackGenerator": "setTrackGenerator",
+  "Project.setTrackTuning": "setTrackTuning",
   "Project.setTrackRackPreset": "setTrackRackPreset",
   "Project.setTrackMacroValue": "setTrackMacroValue",
   "Project.setMasterVolume": "setMasterVolume",
+  "Project.setTuning": "setTuning",
   "Project.setTitle": "setTitle",
   "Project.setTempoChanges": "setTempoChanges",
   "Project.setTimeSignatureChanges": "setTimeSignatureChanges",
@@ -1764,6 +1791,16 @@ function resolveRef(
   return id!;
 }
 
+/** The `tuning` field of a tuning operation: a table object or `null`; the table itself is validated by the Project. */
+function tuningOf(op: Rec, type: string): Tuning | null {
+  if (op.tuning !== null && !isRec(op.tuning))
+    fail("invalid-operation", `${type} needs tuning as { reference: { key, hz }, period, degrees } or null (null clears it).`);
+  if (isRec(op.tuning)) {
+    onlyFields(op.tuning, ["reference", "period", "degrees"], `${type} tuning`);
+    if (isRec(op.tuning.reference)) onlyFields(op.tuning.reference, ["key", "hz"], `${type} tuning.reference`);
+  }
+  return op.tuning as unknown as Tuning | null;
+}
 function trackRef(ctx: Ctx, value: unknown, where: string): string {
   return resolveRef(ctx, value, where, ctx.tracks, (id) => ctx.project.tracks.some((track) => track.id === id), "track-not-found", "track");
 }
@@ -2177,6 +2214,10 @@ const RUNNERS: Runners = {
     if (isRec(op.generator)) onlyFields(op.generator, ["generator", "seed", "parameters"], "setTrackGenerator generator");
     ctx.project.setTrackGenerator(trackId, op.generator);
   },
+  setTrackTuning: (ctx, op) => {
+    const trackId = trackRef(ctx, op.trackId, "setTrackTuning trackId");
+    ctx.project.setTrackTuning(trackId, tuningOf(op, "setTrackTuning"));
+  },
   setTrackRackPreset: (ctx, op) => {
     const trackId = trackRef(ctx, op.trackId, "setTrackRackPreset trackId");
     if (!isRec(op.preset)) fail("invalid-operation", "setTrackRackPreset needs preset as { effects, macros? }.");
@@ -2189,6 +2230,7 @@ const RUNNERS: Runners = {
       requiredNumber(op, "value", { min: 0, max: 1 }),
     ),
   setMasterVolume: (ctx, op) => ctx.project.setMasterVolume(requiredNumber(op, "volume", { min: 0 })),
+  setTuning: (ctx, op) => ctx.project.setTuning(tuningOf(op, "setTuning")),
   setTitle: (ctx, op) => ctx.project.setTitle(requiredString(op, "title")),
   setTempoChanges: (ctx, op) => ctx.project.setTempoChanges(changesOp(op, ["beat", "bpm"]) as unknown as TempoChange[]),
   setTimeSignatureChanges: (ctx, op) =>

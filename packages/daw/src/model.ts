@@ -22,6 +22,7 @@ import {
   type DeviceParameterRecord,
 } from "./device-parameters";
 import { normalizeTrackGenerator, type TrackGenerator } from "./generator";
+import { normalizeTuning, type Tuning } from "./tuning";
 import {
   normalizeRackEffects,
   normalizeRackPreset,
@@ -670,6 +671,8 @@ export type ProjectTrack = Readonly<{
    * (`WorkspaceOptions.generators`), not stored: `workspace.generatedNotes` reads them, for an app to write into a clip.
    */
   generator: TrackGenerator | null;
+  /** This track's own tuning table, or `null` when it follows the song's (`project.tuning`; with neither, 12-TET). Set with `setTrackTuning`. Tracked. */
+  tuning: Tuning | null;
   /** Ordered WebCLAP device chain; empty when no plug-ins are assigned. */
   devices: readonly ProjectDevice[];
   /** Ordered built-in insert settings; empty for a dry rack. */
@@ -713,6 +716,8 @@ type ProjectState = Readonly<{
   clipNames: ReadonlyMap<string, string>;
   title: string;
   masterVolume: number;
+  /** The song-wide tuning table; `null` is 12-TET with A4 at 440 Hz. */
+  tuning: Tuning | null;
   tempoMap: TempoMap;
   meterMap: MeterMap;
   tracks: readonly ProjectTrack[];
@@ -806,6 +811,7 @@ type EditSide = Readonly<{
   routing: ReadonlyMap<string, TrackRouting>;
   title: string;
   masterVolume: number;
+  tuning: Tuning | null;
 }>;
 type EditEntry = {
   /** Opaque and stable for the life of the entry. */
@@ -830,6 +836,7 @@ type EditEntry = {
   readonly shells: ReadonlyMap<string, readonly TrackShellKey[]>;
   readonly title: boolean;
   readonly masterVolume: boolean;
+  readonly tuning: boolean;
   /** IDs of the devices this edit gave another state; every other device keeps the state it has now when the step is applied. */
   readonly deviceStates: ReadonlySet<string>;
   /** For each device this edit changed parameter values of, the IDs of those parameters; every other parameter keeps the value it has now when the step is applied. */
@@ -1074,7 +1081,7 @@ function laneTargetOf(tracks: readonly ProjectTrack[], deviceId: string, paramet
 /** The parameter ID of one send's level lane on the mixer device: `send:` and the bus ID. */
 const SEND_PREFIX = "send:";
 /** The mixer-facing fields of a track that an edit records for Undo (routing has its own record). */
-const trackShellKeys = ["name", "volume", "muted", "solo", "pan", "effects", "effectMacros", "generator"] as const;
+const trackShellKeys = ["name", "volume", "muted", "solo", "pan", "effects", "effectMacros", "generator", "tuning"] as const;
 /** A shell field, or one controller lane of the track (`lane:` + its `controllerLaneKey`): lanes are recorded one by one, so an edit to one lane does not conflict with a later change to another. */
 type TrackShellKey = (typeof trackShellKeys)[number] | `lane:${string}` | `rack:${string}` | `plane:${string}`;
 /** The shell key of one parameter automation lane (`plane:` + device ID + NUL + parameter ID; a parameter ID may hold `:`, as `send:<busId>` does), so lanes are recorded one by one like controller lanes. */
@@ -1401,6 +1408,7 @@ export class Project {
         clipNames: new Map(),
         title: options.title ?? "Untitled",
         masterVolume: 1,
+        tuning: null,
         tempoMap: new TempoMap(bpm),
         meterMap: new MeterMap(signature),
         tracks: Object.freeze([]),
@@ -1823,6 +1831,7 @@ export class Project {
       routing: new Map(state.tracks.map((track) => [track.id, track.routing] as const)),
       title: state.title,
       masterVolume: state.masterVolume,
+      tuning: state.tuning,
     };
   }
 
@@ -1867,6 +1876,7 @@ export class Project {
           }
           const title = before.title !== after.title;
           const masterVolume = before.masterVolume !== after.masterVolume;
+          const tuning = before.tuning !== after.tuning;
           const tempo = before.tempoMap !== after.tempoMap;
           const meter = before.meterMap !== after.meterMap;
           const markers = before.markers !== after.markers;
@@ -1896,7 +1906,8 @@ export class Project {
             !routing.length &&
             !shells.size &&
             !title &&
-            !masterVolume
+            !masterVolume &&
+            !tuning
           ) {
             keptContent.commit(this, undefined);
             // The version follows the history decision: an edit that records no entry leaves `cells.version` where it found it, so a
@@ -1939,6 +1950,7 @@ export class Project {
             shells,
             title,
             masterVolume,
+            tuning,
             deviceStates,
             deviceParameters,
             before,
@@ -2025,6 +2037,7 @@ export class Project {
     if (entry.markers) song.push("markers");
     if (entry.title) song.push("title");
     if (entry.masterVolume) song.push("masterVolume");
+    if (entry.tuning) song.push("tuning");
     return {
       status: "applied",
       version,
@@ -2149,6 +2162,7 @@ export class Project {
       [...entry.shells].every(([id, keys]) => sameShellKeys(current.tracks.get(id), side.tracks.get(id), keys)) &&
       (!entry.title || current.title === side.title) &&
       (!entry.masterVolume || current.masterVolume === side.masterVolume) &&
+      (!entry.tuning || sameJson(current.tuning, side.tuning)) &&
       entry.tracks.every((id) => {
         const there = current.tracks.get(id);
         if (!there) return !side.tracks.has(id);
@@ -2363,6 +2377,7 @@ export class Project {
       ...(session ? { session } : {}),
       ...(entry.title ? { title: side.title } : {}),
       ...(entry.masterVolume ? { masterVolume: side.masterVolume } : {}),
+      ...(entry.tuning ? { tuning: side.tuning } : {}),
       ...(entry.tempo ? { tempoMap: side.tempoMap } : {}),
       ...(entry.meter ? { meterMap: side.meterMap } : {}),
       ...(entry.markers ? { markers: side.markers } : {}),
@@ -2406,6 +2421,26 @@ export class Project {
     if (!Number.isFinite(volume) || volume < 0) throw new RangeError("Project master volume needs a finite non-negative value.");
     if (volume === this.s.masterVolume) return;
     this.commit({ masterVolume: volume }, this.valueWriteIsEdit);
+  }
+
+  /**
+   * The song-wide tuning table, used by every track without its own (`ProjectTrack.tuning`); `null` is 12-TET with A4 (key 69) at 440 Hz. Tracked.
+   * A track sounds `track.tuning ?? project.tuning`.
+   */
+  get tuning(): Tuning | null {
+    return this.store.value.tuning;
+  }
+
+  /**
+   * Set the song's tuning table, or clear it (`null`, 12-TET). Notes keep their keys; only what the keys sound like changes. Validated like `Tuning` says
+   * (integer `reference.key` 0-127, `reference.hz` > 0, `period` > 0, `degrees` from 0, strictly ascending, each below `period`); an invalid table throws a RangeError and changes nothing.
+   * Writing the table the song already has changes nothing. One Undo step and a new version, like any song edit; operation `setTuning`.
+   */
+  setTuning(tuning: Tuning | null): void {
+    assertProjectActive(this);
+    const next = tuning === null ? null : normalizeTuning(tuning);
+    if (sameJson(this.s.tuning, next)) return;
+    this.commit({ tuning: next });
   }
 
   /** Beat to seconds conversion for the current tempo changes. Tracked. */
@@ -2514,6 +2549,7 @@ export class Project {
       slots.set(key, clip instanceof MidiClip ? mirror(clip) : borrowAudio ? clip : snapshotAudioClip(clip, recordings));
     copy.commit({
       masterVolume: state.masterVolume,
+      tuning: state.tuning,
       tempoMap: state.tempoMap,
       meterMap: state.meterMap,
       markers: state.markers,
@@ -2614,6 +2650,7 @@ export class Project {
       parameterAutomation: Object.freeze([]),
       controllerLanes: Object.freeze([]),
       generator: null,
+      tuning: null,
       devices: Object.freeze([]),
       effects: Object.freeze([]),
       effectMacros: Object.freeze([]),
@@ -2801,6 +2838,19 @@ export class Project {
     if (sameJson(track.generator, next)) return;
     const parameterAutomation = lanesAfterGenerator(track, next);
     this.replace(track, { generator: next, ...(parameterAutomation === track.parameterAutomation ? {} : { parameterAutomation }) });
+  }
+
+  /**
+   * Give a track its own tuning table, or `null` to make it follow the song's again. A track's own table wins over the song's; an unknown track or an invalid table throws and changes nothing
+   * (same rules as `setTuning`). Writing what the track already has changes nothing. One Undo step and a new version, like any song edit; operation `setTrackTuning`.
+   */
+  setTrackTuning(trackId: string, tuning: Tuning | null): void {
+    assertProjectActive(this);
+    const track = this.s.tracks.find((item) => item.id === trackId);
+    if (!track) throw new Error("Project track tuning needs an existing track.");
+    const next = tuning === null ? null : normalizeTuning(tuning);
+    if (sameJson(track.tuning, next)) return;
+    this.replace(track, { tuning: next });
   }
 
   /** Remove a track with its clips, Session slot clips and devices; routes that pointed at a removed bus are cleared. Inside `project.edit` it joins that Undo step. */

@@ -151,6 +151,16 @@ const rows: Array<{ name: string; read: (ctx: Ctx) => unknown; mutate: (ctx: Ctx
   },
   { name: "Project.masterVolume", read: (c) => c.project.masterVolume, mutate: (c) => c.project.setMasterVolume(0.3) },
   {
+    name: "Project.tuning",
+    read: (c) => c.project.tuning,
+    mutate: (c) => c.project.setTuning({ reference: { key: 60, hz: 261.6256 }, period: 1200, degrees: [0, 600] }),
+  },
+  {
+    name: "Project.tracks (setTrackTuning)",
+    read: (c) => c.project.tracks[0].tuning,
+    mutate: (c) => c.project.setTrackTuning(c.trackId, { reference: { key: 60, hz: 261.6256 }, period: 1200, degrees: [0, 600] }),
+  },
+  {
     name: "Project.hasFileBackedAudio",
     read: (c) => c.project.hasFileBackedAudio,
     mutate: (c) => void c.project.addAudioMediaClip(c.audioTrackId, media(), 0),

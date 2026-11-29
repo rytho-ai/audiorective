@@ -25,6 +25,7 @@ import { validateNote, type NoteExpression, type NoteInit } from "@audiorective/
 import type { RackEffect, RackMacroSettings } from "./rack-preset";
 import { splitGeneratorDeviceId, splitMixerDeviceId, splitRackDeviceId, type DeviceParameterRecord } from "./device-parameters";
 import type { TrackGenerator } from "./generator";
+import type { Tuning } from "./tuning";
 import {
   MidiClip,
   Project,
@@ -113,6 +114,10 @@ type PrivateState = {
   parameterAutomation?: Record<string, readonly ParameterLane[]>;
   /** The generator of each MIDI track that has one, by track ID; a file without it has no generated track. */
   generators?: Record<string, TrackGenerator>;
+  /** The song's tuning table, when it has one: no standard element holds it. */
+  tuning?: Tuning;
+  /** The tuning table of each track that has its own, by track ID. */
+  trackTunings?: Record<string, Tuning>;
 };
 type HostManifest = {
   version: 1;
@@ -833,6 +838,9 @@ function prepareDawProject(
   if (racks.length) state.rackMacros = Object.fromEntries(racks.map((track) => [track.id, track.effectMacros]));
   const generated = project.tracks.filter((track) => track.generator);
   if (generated.length) state.generators = Object.fromEntries(generated.map((track) => [track.id, track.generator!]));
+  if (project.tuning) state.tuning = project.tuning;
+  const tuned = project.tracks.filter((track) => track.tuning);
+  if (tuned.length) state.trackTunings = Object.fromEntries(tuned.map((track) => [track.id, track.tuning!]));
   const laned = project.tracks.filter((track) => track.parameterAutomation.length);
   if (laned.length) state.parameterAutomation = Object.fromEntries(laned.map((track) => [track.id, track.parameterAutomation]));
   const renders = new RenderCollector();
@@ -2216,6 +2224,13 @@ function parseProjectEntries(entries: ArchiveEntries, kept: string[], browserAud
           warnings.push(`Invalid Audiorective generator on ${track.name} was skipped.`);
         }
       }
+      if (stored?.trackTunings && Object.hasOwn(stored.trackTunings, track.id)) {
+        try {
+          project.setTrackTuning(track.id, stored.trackTunings[track.id]!);
+        } catch {
+          warnings.push(`Invalid Audiorective tuning on ${track.name} was skipped.`);
+        }
+      }
       if (stored?.rackMacros && Object.hasOwn(stored.rackMacros, track.id)) {
         try {
           const macros = stored.rackMacros[track.id];
@@ -2225,6 +2240,13 @@ function parseProjectEntries(entries: ArchiveEntries, kept: string[], browserAud
         } catch {
           warnings.push(`Invalid Audiorective rack macros on ${track.name} were skipped.`);
         }
+      }
+    }
+    if (stored?.tuning) {
+      try {
+        project.setTuning(stored.tuning);
+      } catch {
+        warnings.push("Invalid Audiorective song tuning was skipped.");
       }
     }
     // A destination can name a folder or a track the model does not carry: follow it to the first channel the model has.
@@ -3149,6 +3171,9 @@ export function portabilityReport(project: Project, warnings: readonly string[] 
         ? [
             "A generated track's notes are made by the app that defines its generator and are not stored in the file; freeze the generator to write them as a clip first.",
           ]
+        : []),
+      ...(project.tuning || tracks.some((track) => track.tuning)
+        ? ["Tuning tables are stored in Audiorective metadata; another DAW plays the notes as plain 12-TET."]
         : []),
       ...(tracks.some((track) => track.parameterAutomation.length)
         ? ["Automation of effect, plug-in and mixer parameters other than volume is stored in Audiorective metadata; another DAW does not play it."]

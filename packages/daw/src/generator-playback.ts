@@ -18,6 +18,8 @@ import {
 import { laneId } from "./lane-targets";
 import { MidiClip, type Project, type ProjectTrack } from "./model";
 import { clipTimedEvents } from "./clip-events";
+import { mpeEvents } from "@audiorective/midi";
+import { soundingPitch, type Tuning } from "./tuning";
 
 /** What a track's `GeneratorPlayback` needs from the Workspace. */
 export type GeneratorHost = Readonly<{
@@ -31,8 +33,28 @@ export type GeneratorHost = Readonly<{
   warn(message: string): void;
 }>;
 
-/** A MIDI message of a generated note at a project beat. */
-export type GeneratedEvent = Readonly<{ beat: number; data: Uint8Array }>;
+/** A MIDI message of a generated note at a project beat; `expressive` is on the note-on of a note a table left cents on, for a device that applies them itself. */
+export type GeneratedEvent = Readonly<{ beat: number; data: Uint8Array; expressive?: Readonly<{ detune: number }> }>;
+
+/** How a generated note is sent under a table: the device it plays into and the table in force. */
+export type GeneratedSound = Readonly<{
+  tuning: Tuning | null;
+  /** True for a device that applies a note's cents itself (the built-in sampler); the others get the cents as MPE messages on a channel of their own. */
+  applies: boolean;
+}>;
+
+/** One generated note as it is sent: the messages that start it (the note-on, and for MPE the setup and bend before it) and the note-off. */
+type Voice = Readonly<{
+  tuning: Tuning | null;
+  applies: boolean;
+  on: readonly Uint8Array[];
+  off: Uint8Array;
+  detune?: number;
+  pitch: number;
+  channel: number;
+}>;
+/** Timing for `mpeEvents` when the caller's axis is beats and nothing depends on seconds (a note has a constant bend). */
+const identity = { beatToSeconds: (beat: number) => beat, secondsToBeat: (seconds: number) => seconds };
 
 /** Rounding below source precision removes round-off at ties, as `compileMidiPlaybackEvents` does for clip notes. */
 const playbackBeat = (beat: number) => Math.round(beat * 1e9) / 1e9;
@@ -62,6 +84,10 @@ export class GeneratorPlayback {
   private seen: readonly [TrackGenerator | null | undefined, unknown] = [undefined, undefined];
   /** Windows kept across a change to the song or the settings: they may have notes sounding, so they stay as they were asked and every note-off still matches its note-on. */
   private readonly stale = new Set<number>();
+  /** How each note is sent, kept so its note-off matches its note-on whenever the window is read again. */
+  private readonly voices = new WeakMap<CheckedNote, Voice>();
+  /** Per MPE channel, the beat its latest generated note ends at. */
+  private readonly busyUntil = new Array<number>(16).fill(-Infinity);
 
   constructor(
     private readonly trackId: string,
@@ -112,6 +138,54 @@ export class GeneratorPlayback {
   reset(): void {
     this.windows.clear();
     this.stale.clear();
+    this.busyUntil.fill(-Infinity);
+  }
+
+  /** The MPE channel (1-15) for a note that starts at `on`: the free one released longest ago, else the one whose note ends first. */
+  private channelFor(on: number): number {
+    let best = -1;
+    for (let channel = 1; channel <= 15; channel++)
+      if (this.busyUntil[channel]! <= on + 1e-9 && (best < 0 || this.busyUntil[channel]! < this.busyUntil[best]!)) best = channel;
+    if (best >= 0) return best;
+    best = 1;
+    for (let channel = 2; channel <= 15; channel++) if (this.busyUntil[channel]! < this.busyUntil[best]!) best = channel;
+    return best;
+  }
+
+  /** How `note` is sent under `sound`: the sounding pitch and, when the table leaves cents, the cents (a device that applies them) or the MPE messages on a free channel. */
+  private voice(note: CheckedNote, sound: GeneratedSound): Voice {
+    const kept = this.voices.get(note);
+    if (kept && kept.tuning === sound.tuning && kept.applies === sound.applies) return kept;
+    const { pitch, cents } = soundingPitch(sound.tuning, note.pitch);
+    const velocity = midiVelocityByte(note.velocity);
+    const on = playbackBeat(note.start);
+    const off = playbackBeat(note.start + note.duration);
+    let voice: Voice;
+    if (!cents) voice = { ...sound, on: [Uint8Array.of(0x90, pitch, velocity)], off: Uint8Array.of(0x80, pitch, 0), pitch, channel: 0 };
+    else if (sound.applies)
+      voice = { ...sound, on: [Uint8Array.of(0x90, pitch, velocity)], off: Uint8Array.of(0x80, pitch, 0), detune: cents, pitch, channel: 0 };
+    else {
+      // The note goes out on a channel of its own with a bend for its cents: the library's MPE projection builds the messages, on the channel it picks first, and they are moved to a free one.
+      const channel = this.channelFor(on);
+      this.busyUntil[channel] = off;
+      const projected = mpeEvents(
+        [
+          { beat: on, data: Uint8Array.of(0x90, pitch, velocity), noteId: "n", expressive: { detune: cents } },
+          { beat: off, data: Uint8Array.of(0x80, pitch, 0), noteId: "n" },
+        ],
+        identity,
+      );
+      const moved = (data: Uint8Array) => Uint8Array.of((data[0] & 0xf0) | channel, ...data.subarray(1));
+      voice = {
+        ...sound,
+        on: projected.filter((event) => event.beat === on).map((event) => moved(event.data)),
+        off: moved(projected[projected.length - 1]!.data),
+        pitch,
+        channel,
+      };
+    }
+    this.voices.set(note, voice);
+    return voice;
   }
 
   /**
@@ -265,7 +339,7 @@ export class GeneratorPlayback {
    * The note-on and note-off messages whose beat falls in `[from, to)` of arrangement beats, in the order they sound. A note-off belongs to the span its note ends in, even when
    * the note started in an earlier window, so a refill that begins mid-note still ends it; a note whose end is at or past `to` has no message here.
    */
-  eventsIn(from: number, to: number): GeneratedEvent[] {
+  eventsIn(from: number, to: number, sound: GeneratedSound = { tuning: null, applies: true }): GeneratedEvent[] {
     const state = this.prepared();
     if (!state) return [];
     const events: GeneratedEvent[] = [];
@@ -281,24 +355,31 @@ export class GeneratorPlayback {
       for (const note of this.window(index, state.definition, state.track, state.settings, state.stamp, false)) {
         const on = playbackBeat(note.start);
         const off = playbackBeat(note.start + note.duration);
-        if (on >= from - EDGE && on < to - EDGE) events.push({ beat: on, data: Uint8Array.of(0x90, note.pitch, midiVelocityByte(note.velocity)) });
-        if (off >= from - EDGE && off < to - EDGE) events.push({ beat: off, data: Uint8Array.of(0x80, note.pitch, 0) });
+        if (!(on >= from - EDGE && on < to - EDGE) && !(off >= from - EDGE && off < to - EDGE)) continue;
+        const voice = this.voice(note, sound);
+        if (on >= from - EDGE && on < to - EDGE)
+          voice.on.forEach((data, at) =>
+            events.push({ beat: on, data, ...(voice.detune && at === voice.on.length - 1 ? { expressive: { detune: voice.detune } } : {}) }),
+          );
+        if (off >= from - EDGE && off < to - EDGE) events.push({ beat: off, data: voice.off });
       }
     }
     return events;
   }
 
   /** The note-offs of the notes still sounding at `beat`, which a loop region ends there: started before it and ending at or after it. */
-  heldAt(beat: number): Uint8Array[] {
+  heldAt(beat: number, sound: GeneratedSound = { tuning: null, applies: true }): Uint8Array[] {
     const state = this.prepared();
     if (!state) return [];
-    const held = new Map<number, Uint8Array>();
+    const held = new Map<string, Uint8Array>();
     const first = Math.max(0, Math.floor(beat / GENERATOR_WINDOW_BEATS) - LOOKBACK);
     const last = Math.ceil(beat / GENERATOR_WINDOW_BEATS) - 1;
     for (let index = first; index <= last; index++)
       for (const note of this.window(index, state.definition, state.track, state.settings, state.stamp, false))
-        if (playbackBeat(note.start) < beat - 1e-9 && playbackBeat(note.start + note.duration) >= beat - 1e-9)
-          held.set(note.pitch, Uint8Array.of(0x80, note.pitch, 0));
+        if (playbackBeat(note.start) < beat - 1e-9 && playbackBeat(note.start + note.duration) >= beat - 1e-9) {
+          const voice = this.voice(note, sound);
+          held.set(`${voice.channel}:${voice.pitch}`, voice.off);
+        }
     return [...held.values()];
   }
 

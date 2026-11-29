@@ -17,6 +17,7 @@ import {
   type SamplerOptions,
 } from "@audiorective/core";
 import { SamplerSink, midiVelocityByte } from "./midi-sink";
+import { tuneNote, type Tuning } from "./tuning";
 import type { MidiNote } from "@audiorective/midi";
 import { AutomationBinding, AutomationCurve, audioParamTarget, type AutomationPoint, type AutomationTarget } from "@audiorective/core/automation";
 import { WebClapHost } from "@audiorective/host/webclap";
@@ -227,6 +228,8 @@ export class Workspace {
   /** The Project scene id of each launcher scene slot, in order. */
   private sessionSceneIds: string[] = [];
   private readonly sessionSources = new WeakMap<SessionClip, ProjectClip>();
+  /** The tuning table a Session MIDI clip was built with: a clip whose track now sounds another table is built again. */
+  private readonly sessionTunings = new WeakMap<SessionClip, Tuning | null>();
   /** Bumped when `reconcileSession` replaces a session clip, so `sessionClip` readers re-run. */
   private readonly sessionClipEdits = cell(0);
 
@@ -1154,6 +1157,7 @@ export class Workspace {
       kind: track.kind,
       clips: track.clips,
       controllerLanes: track.controllerLanes,
+      tuning: track.tuning ?? untracked(() => this.project.tuning),
       deviceKeys: deviceKeys(track),
       deviceStates: new Map(track.devices.map((device) => [device.id, device.state])),
       links: new Map(),
@@ -1380,6 +1384,16 @@ export class Workspace {
         runtime.controllerLanes = track.controllerLanes;
         // The messages already queued came from the old lanes: refill the look-ahead from the new ones.
         refreshClips = true;
+      }
+      const tuning = track.tuning ?? project.tuning;
+      if (runtime.tuning !== tuning) {
+        runtime.tuning = tuning;
+        // The messages already queued came from the old table, and a sounding note's note-off would name another pitch: end them and refill the look-ahead.
+        if (this.clock.state.value === "playing") {
+          runtime.midi?.allNotesOff();
+          runtime.generator?.reset();
+          refreshClips = true;
+        }
       }
       if (runtime.generator) {
         runtime.generator.check((message) => this.warn(message), track);
@@ -1705,8 +1719,18 @@ export class Workspace {
     grid.scenes.forEach((scene, index) => {
       const clip = grid.clipAt({ trackId: track.id, sceneId: scene.id });
       const sessionClip = launcher.tracks[track.id]?.clips[index];
-      if (clip && sessionClip) this.sessionSources.set(sessionClip, clip);
+      if (clip && sessionClip) this.recordSessionSource(sessionClip, clip, track.id);
     });
+  }
+
+  private recordSessionSource(sessionClip: SessionClip, clip: ProjectClip, trackId: string): void {
+    this.sessionSources.set(sessionClip, clip);
+    this.sessionTunings.set(sessionClip, this.tuningOf(trackId));
+  }
+
+  /** The table a track sounds with: its own, else the song's, else `null` (12-TET). */
+  private tuningOf(trackId: string): Tuning | null {
+    return untracked(() => this.project.tracks.find((track) => track.id === trackId)?.tuning ?? this.project.tuning);
   }
 
   /** Bring the session clips in line with the Project's Session grid: a clip that changed or went away is replaced or removed (stopped at once if it was playing). */
@@ -1744,10 +1768,12 @@ export class Workspace {
         const spec = wanted ? this.sessionSpec(wanted, track.id) : null;
         const existing = sessionTrack.clips[index] ?? null;
         const source = existing ? this.sessionSources.get(existing) : undefined;
-        if ((spec === null && existing === null) || (spec !== null && existing !== null && source === wanted)) continue;
+        // A MIDI clip is built for the table its track sounded; another table plays it again.
+        const tuned = !(wanted instanceof MidiClip) || (existing !== null && this.sessionTunings.get(existing) === this.tuningOf(track.id));
+        if ((spec === null && existing === null) || (spec !== null && existing !== null && source === wanted && tuned)) continue;
         replaced = true;
         const clip = sessionTrack.setClip(index, spec);
-        if (clip && wanted) this.sessionSources.set(clip, wanted);
+        if (clip && wanted) this.recordSessionSource(clip, wanted, track.id);
       }
     }
     if (replaced) this.sessionClipEdits.value++;
@@ -1882,7 +1908,7 @@ export class Workspace {
     return clip.timeBase === "beats" ? beat : this.project.tempoMap.beatToSeconds(beat);
   }
 
-  /** The note-offs that end `note`: on its own channel, and on every MPE channel when it has detune or expression (it may sound on any of them). */
+  /** The note-offs that end `note`, as it sounds (`tuneNote`): on its own channel, and on every MPE channel when it has detune or expression (it may sound on any of them). */
   private noteOffs(note: MidiNote): Uint8Array[] {
     if (!note.detune && !note.expression) return [Uint8Array.of(0x80 | note.channel, note.pitch, 0)];
     return [Uint8Array.of(0x80 | note.channel, note.pitch, 0), ...Array.from({ length: 15 }, (_, i) => Uint8Array.of(0x80 | (i + 1), note.pitch, 0))];
@@ -1895,7 +1921,8 @@ export class Workspace {
    */
   private carryMovedNotes(track: TrackRuntime, clip: MidiClip, from: number, beat: number): void {
     if (!track.midi) return;
-    const notes = untracked(() => clip.midi.notes.value);
+    // Notes are compared and released as they sound under the track's table.
+    const notes = untracked(() => clip.midi.notes.value).map((note) => tuneNote(track.tuning, note));
     const sounding = (time: number) =>
       notes.filter((note) => {
         const start = Math.max(time, time + note.start - clip.sourceOffset);
@@ -1917,6 +1944,8 @@ export class Workspace {
   /** End the notes of `clip` that sound at `beat` and that an edit moved, re-pitched or removed, or shortened to before `beat`. */
   private releaseEditedNotes(track: TrackRuntime, clip: MidiClip, previous: readonly MidiNote[], next: readonly MidiNote[], beat: number): void {
     if (!track.midi) return;
+    previous = previous.map((note) => tuneNote(track.tuning, note));
+    next = next.map((note) => tuneNote(track.tuning, note));
     const byId = new Map(next.map((note) => [note.id, note]));
     for (const note of previous) {
       const start = clip.time + note.start - clip.sourceOffset;

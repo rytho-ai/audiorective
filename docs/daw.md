@@ -139,6 +139,16 @@ setTrackMacroValue(trackId: string, macroId: string, value: number): void
 setMasterVolume(volume: number): void
 ```
 
+**Tuning** ([Tuning tables](#tuning-tables)). On `Project` and `ProjectTrack`; the function is pure:
+
+```ts fragment: signature listing copied from the declarations, not runnable code
+tuning: Tuning | null                                         // the song's table; null = 12-TET, A4 = 440 Hz; tracked
+track.tuning: Tuning | null                                   // a track's own table; null = follow the song's
+setTuning(tuning: Tuning | null): void                        // operation setTuning
+setTrackTuning(trackId: string, tuning: Tuning | null): void  // operation setTrackTuning
+tuningFrequency(tuning: Tuning | null, key: number): number   // the Hz playback gives a key
+```
+
 `Project` only: `setVolumeAutomation(trackId: string, points: readonly AutomationPoint[]): void`, `setParameterAutomation(deviceId: string, parameterId: string, points: readonly AutomationPoint[]): void` ([parameter automation](#parameter-automation) of rack effects, plug-ins and the mixer), `setControllerLane(trackId: string, lane: ControllerLane): void` ([MIDI controller lanes](#midi-controller-lanes)), `setTrackRackPreset(trackId: string, preset: RackPreset): void`, `masterVolume: number`. `Workspace` only, to read and borrow: `trackMacroValue(trackId: string, macroId: string): Readable<number> | undefined`, `trackMacroAutomation(trackId: string, macroId: string): AutomationTarget | undefined`, `trackMixerOutput(trackId: string): AudioNode | undefined`, `trackEffectOutput(trackId: string): AudioNode | undefined`, `trackFilterResponse(...)`, `cells.levels: ReadonlyCell<WorkspaceLevels>`.
 
 **Workspace: playback and sync** ([Live browser workspace](#live-browser-workspace), [Apply Project edits to the live graph](#apply-project-edits-to-the-live-graph), [Mount playback controls](#mount-playback-controls)):
@@ -392,7 +402,7 @@ The request is plain JSON. Operations run in order and publish together. `status
 
 Linked clips share notes, so an edit reaches every placement. A note outside the clip's window is still editable; it just does not play.
 
-**Every edit has an operation.** Each public editing method of `Project` and `ProjectSession` has a JSON operation of the same name (`type` is the method name; fields are its parameters, with positions named `atBeat` or `atSeconds`): clips (`splitClip`, `duplicateClip`, `removeClip`, `moveClip`, `setClipLoop`, `addMidiClip`, `setClipName`, `setAudioClipEnvelope`, `setAudioClipGainAutomation`), tracks and mixer (`addTrack`, `removeTrack`, `setTrackName`, `setTrackVolume`, `setTrackMuted`, `setTrackSolo`, `setTrackPan`, `setTrackRouting`, `setTrackEffects`, `setTrackRackPreset`, `setTrackMacroValue`, `setMasterVolume`, `setVolumeAutomation`, `setControllerLane`), the song (`setTitle`, `setTempoChanges`, `setTimeSignatureChanges`, `setMarkers`), devices (`removeDevice`, `moveDevice`) and the Session grid (`addScene`, `renameScene`, `moveScene`, `removeScene`, `duplicateScene`, `setMidiClip`, `moveSlotClip`, `clearSlot`, `copyToSlot`, `copyToArrangement`). The methods that need PCM, plug-in bytes or are not edits have none; [MCP](./mcp.md#coverage-method-to-operation) lists each with its reason and every operation's fields.
+**Every edit has an operation.** Each public editing method of `Project` and `ProjectSession` has a JSON operation of the same name (`type` is the method name; fields are its parameters, with positions named `atBeat` or `atSeconds`): clips (`splitClip`, `duplicateClip`, `removeClip`, `moveClip`, `setClipLoop`, `addMidiClip`, `setClipName`, `setAudioClipEnvelope`, `setAudioClipGainAutomation`), tracks and mixer (`addTrack`, `removeTrack`, `setTrackName`, `setTrackVolume`, `setTrackMuted`, `setTrackSolo`, `setTrackPan`, `setTrackRouting`, `setTrackEffects`, `setTrackRackPreset`, `setTrackMacroValue`, `setMasterVolume`, `setVolumeAutomation`, `setControllerLane`, `setTrackTuning`), the song (`setTitle`, `setTuning`, `setTempoChanges`, `setTimeSignatureChanges`, `setMarkers`), devices (`removeDevice`, `moveDevice`) and the Session grid (`addScene`, `renameScene`, `moveScene`, `removeScene`, `duplicateScene`, `setMidiClip`, `moveSlotClip`, `clearSlot`, `copyToSlot`, `copyToArrangement`). The methods that need PCM, plug-in bytes or are not edits have none; [MCP](./mcp.md#coverage-method-to-operation) lists each with its reason and every operation's fields.
 
 **Clip selector.** The `clip` field of an operation is an object, never a bare ID string, and takes exactly one of two forms: `{ clipId: "<id>" }` for an existing timeline or slot clip, or `{ fromCopy: "<as name>", trackId?, trackName?, name? }` for the clips an earlier operation made with `as` (the optional fields narrow the match and are not allowed with `clipId`). Example: `{ type: "moveClip", clip: { clipId: "c1" }, position: { atBeat: 8 } }`. Anything else rejects with `Edit needs a clip selector such as { clipId: "…" }.`
 
@@ -404,7 +414,7 @@ Linked clips share notes, so an edit reaches every placement. A note outside the
 
 `{ type: "rippleDelete", range, crossfade? }` removes a time range from the whole song, where `range` is a `TimeRange`: `{ startBeat, endBeat }` or `{ startSeconds, endSeconds }`, half-open. Call it directly as `project.rippleDelete(range, { crossfade })`; unlike single-step Project methods it is always one step: on its own it records one Undo step labelled "Ripple delete" and a failure part-way changes nothing; inside an open `project.edit` it joins that step, and that edit rolls it back if the error leaves the callback. Every clip after the range moves earlier by its length, in the clip's own unit (audio by seconds, MIDI by beats; a range in one unit converts to the other through the tempo map as it was before the edit). A clip across the start keeps the part before it, a clip across the end keeps the part after it, a clip across both becomes two clips, and a clip inside it is removed, all through `splitClip`, `resizeClip` and `removeClip`, so ids, names, untouched fades and the whole recording behind each audio clip stay. Markers inside the range are removed and later ones move earlier. Tempo changes inside it are dropped, later ones move earlier by the beats, and the tempo in effect at the range's end applies from its start, so the music after the cut keeps its tempo and lands at exactly `oldSeconds - length`. Track volume automation drops the points inside the range, moves later ones earlier and adds a point at the range's start with the curve's value at its old end. Clip gain automation is source-relative and stays. `crossfade` (`true` for a short 5 ms crossfade, `false` or omitted for a hard cut, or a length in seconds) overlaps the audio pieces that meet at the range's start, centred on the join: the left piece's end extends by half and the right piece's start moves earlier by half into the real recording, and `fadeOut` and `fadeIn` are set to the overlap. A side with less hidden audio shrinks the overlap to twice what the smaller side can give. MIDI is not crossfaded. Inside `project.edit` the cut joins that Undo step; called alone it changes content without one, and through `applyEdits` it is one labelled step. An invalid range or crossfade throws and changes nothing (`applyEdits` rejects with `invalid-operation`).
 
-`project.edit(label, () => { ... })` groups synchronous calls to the clip, note, tempo, marker, volume-automation and Session grid methods into one edit, and rolls them all back if the callback throws. It is the entry for gestures that need PCM or other non-JSON data. Project methods called outside `edit` or `applyEdits` apply immediately but are not recorded in undo. The mixer value setters (`setTrackVolume`, `setTrackPan`, `setTrackMuted`, `setTrackSolo`, `setTrackMacroValue`, `setDeviceParameter` and `setMasterVolume`) are the one case with a second rule: called directly, outside an edit, they make no Undo step and no new `project.cells.version` (a running Workspace still applies them and `cells.revision` still advances); inside `edit` or `applyEdits` they are part of that edit and the version advances. So an edit that sets the same value overwrites a direct move without a conflict. Everything the song holds joins the step: clips, notes, tempo, meter, markers, scenes, devices, volume automation, adding and removing tracks (with their clips, devices, volume automation and the routes that pointed at a removed bus), and the mixer (title, master volume, track name, volume, mute, solo, pan, routing, inserts and macros). Undo of a step returns `conflict` when a later change touched what the step edited (a clip, device or route on a track it would take away, an ID it would give back, or a mixer value it set).
+`project.edit(label, () => { ... })` groups synchronous calls to the clip, note, tempo, marker, volume-automation and Session grid methods into one edit, and rolls them all back if the callback throws. It is the entry for gestures that need PCM or other non-JSON data. Project methods called outside `edit` or `applyEdits` apply immediately but are not recorded in undo. The mixer value setters (`setTrackVolume`, `setTrackPan`, `setTrackMuted`, `setTrackSolo`, `setTrackMacroValue`, `setDeviceParameter` and `setMasterVolume`) are the one case with a second rule: called directly, outside an edit, they make no Undo step and no new `project.cells.version` (a running Workspace still applies them and `cells.revision` still advances); inside `edit` or `applyEdits` they are part of that edit and the version advances. So an edit that sets the same value overwrites a direct move without a conflict. Everything the song holds joins the step: clips, notes, tempo, meter, markers, scenes, devices, volume automation, adding and removing tracks (with their clips, devices, volume automation and the routes that pointed at a removed bus), and the mixer (title, master volume, tuning tables, track name, volume, mute, solo, pan, routing, inserts and macros). Undo of a step returns `conflict` when a later change touched what the step edited (a clip, device or route on a track it would take away, an ID it would give back, or a mixer value it set).
 
 `project.undo()` and `project.redo()` step through one history shared by every caller, up to 50 edits; `project.cells.history` holds the next labels. Undo returns `conflict` and leaves the Project alone when a later change touched what that edit changed. An unrelated change, such as a fader move, does not block it, and a mixer edit is judged per value: an edit that set a track's level conflicts with a later change to that level only, not with a later mute, macro or insert change on the same track, which Undo leaves in place (the same for the title and the master level). Passing `expectedVersion` makes any later change to the song a conflict. `project.cells.version` covers structure and note edits and every mixer change made inside an edit; a mixer value written directly (a fader, pan, mute, solo, macro, device parameter or master level moved outside `edit` and `applyEdits`) does not advance it, so a continuous fader sweep does not make another writer's `expectedVersion` stale. Capturing live plug-in state during a save does not advance it either.
 
@@ -553,7 +563,7 @@ A MIDI clip is a window over its content, like an audio clip over its recording.
 
 ### Notes beyond twelve tones
 
-A note's `pitch` is a 12-TET integer (a MIDI semitone, 0-127). A note between the semitones, or a note that glides or swells, carries `detune` (cents added to the pitch, -1200 to 1200) and `expression` (`{ pitch?, gain? }`: curves of `{ time, value }` points, `time` from the note's start, `pitch` in cents on top of `detune`, `gain` a linear multiplier of the level; see [MIDI](./midi.md#notes-beyond-twelve-tones) for the rules and a tuning recipe for 19-EDO and just intonation). Everything that handles a note keeps them: `clip.midi.edit` and `setNotes`, `duplicateClip`, linked clips, `project.edit` and undo and redo, the `addNotes` and `editNotes` operations (`detune`, and `expression` with `null` to clear it), and a `.dawproject` file.
+A note's `pitch` is a 12-TET integer (a MIDI semitone, 0-127). A note between the semitones, or a note that glides or swells, carries `detune` (cents added to the pitch, -1200 to 1200) and `expression` (`{ pitch?, gain? }`: curves of `{ time, value }` points, `time` from the note's start, `pitch` in cents on top of `detune`, `gain` a linear multiplier of the level; see [MIDI](./midi.md#notes-beyond-twelve-tones) for the rules and a tuning recipe for 19-EDO and just intonation). To make a whole track or song sound in another tuning without touching the notes, use a [tuning table](#tuning-tables). Everything that handles a note keeps them: `clip.midi.edit` and `setNotes`, `duplicateClip`, linked clips, `project.edit` and undo and redo, the `addNotes` and `editNotes` operations (`detune`, and `expression` with `null` to clear it), and a `.dawproject` file.
 
 ```typescript
 // 19 equal steps per octave from step 0 = MIDI 60; a step's semitone and the cents left over
@@ -581,6 +591,103 @@ const clip = project.addMidiClip(trackId, { duration: 8, notes }, 0);
 - **Split, trim, window.** A clip window cuts a note at playback only; the stored note keeps all its curve. The part that plays has the points outside it dropped and the curve value inserted at its new start, so the right half of a split glide starts where the glide had got to. Note edits that make a note shorter (the piano-roll resize, `editNotes` with a `duration`) do the same to the stored curve.
 - **Playback.** The built-in sampler (`WorkspaceOptions.instruments`, a core `Sampler`) plays `detune` and both curves sample-accurately, live and offline. A WebCLAP plug-in or any device that takes MIDI receives **MPE-style messages**: each sounding note with `detune` or `expression` is sent on its own channel from 2 to 16 (when more than fifteen sound at once, the oldest note's channel is taken over), after the channel's pitch-bend range is set by RPN 0 to **48 semitones**, with a pitch bend for `detune` plus the pitch curve (a bend every 10 ms along a curve) before the note-on, and the note-off on the same channel. The `gain` curve is not sent to a device. Notes without `detune` or `expression` stay on their own channel and send the same messages as before; a run that starts after a channel was first used (a seek, a loop wrap) sends its bend range again first. The plug-in must honour RPN 0 and per-channel pitch bend (MPE mode); a plain mono-timbral synth bends every channel alike.
 - **Files.** A `.dawproject` file stores them as standard note expression, which Bitwig Studio reads as note expressions: each `Note` holds a `Lanes` with a `Points` of `expression="transpose"` (`unit="semitones"`, the `detune` added to the pitch curve) and one of `expression="gain"` (`unit="linear"`), times from the note's start, linear. Audiorective's own details in `audiorective/` keep the exact `detune` and curves by note ID, which the standard points cannot separate; a file without them (or one another program wrote) reads the points back as pitch and gain curves, with the detune folded into the pitch curve. A `Note` with any other expression (`timbre`, `pressure`, ...), a step, or a point outside the note stays in the file as before. A Standard MIDI file export writes only the semitone `pitch`.
+
+### Tuning tables
+
+A tuning table says what each MIDI key sounds like. The notes keep their keys (`pitch` stays an integer 0-127); the table, on the song or on a track, decides the pitch each key plays. Changing a table changes the sound and no note. It is plain JSON, saved with the song:
+
+```ts fragment: the type as declared, copied from the declarations
+interface Tuning {
+  /** `key` (integer 0-127) sounds at `hz` and is degree 0. */
+  readonly reference: { readonly key: number; readonly hz: number };
+  /** Cents of one repeat (1200 = an octave); > 0. */
+  readonly period: number;
+  /** Cents above degree 0 for each degree of one period: first 0, strictly ascending, each < period. */
+  readonly degrees: readonly number[];
+}
+```
+
+- **Where it lives.** `project.tuning` is the song's table and `track.tuning` is a track's own; both are `Tuning | null` and tracked. `project.setTuning(tuning | null)` and `project.setTrackTuning(trackId, tuning | null)` write them, with the operations `{ type: "setTuning", tuning }` and `{ type: "setTrackTuning", trackId, tuning }`. Each is one Undo step and a new version like any song edit, joins `project.edit` groups, takes an `author`, and conflicts on Undo when a later change touched the same table. Writing the table a song or track already has changes nothing, so it makes no version and no history entry. An invalid table throws a `RangeError` (a rejection with `edit-failed` from `applyEdits`) and changes nothing: `reference.key` an integer 0-127, `reference.hz` and `period` finite and above 0, `degrees` finite, non-empty, starting at 0, strictly ascending, each below `period`.
+- **Which table a track sounds.** A track's own table wins over the song's: the effective table is `track.tuning ?? project.tuning`. A track with `tuning: null` follows the song; a song with `tuning: null` is 12-TET with A4 (key 69) at 440 Hz, which is how every song sounds until a table is set.
+- **The mapping.** With `n = degrees.length` and `d = key - reference.key`, a key plays period `floor(d / n)` and degree `((d mod n) + n) mod n` (the modulo is never negative), so its frequency is `reference.hz * 2^((index * period + degrees[degree]) / 1200)`. Key `reference.key + n` is therefore degree `n` for `n` below `degrees.length`, and the keys repeat every `degrees.length` keys, one `period` up. Keys below the reference wrap downward the same way: with seven degrees, key `reference.key - 1` is degree 6 of the period below. `tuningFrequency(tuning, key)` is that function, the one playback uses; call it for a check, a label or a test so it hears what the song plays. With `null` it returns `440 * 2^((key - 69) / 12)`. A note's own `detune` and `expression` add on top of the table.
+
+```typescript
+import { Project, tuningFrequency, type Tuning } from "@audiorective/daw/project";
+
+// A seven-degree pelog scale from key 60 (middle C) at 261.63 Hz, in cents above degree 0.
+const pelog: Tuning = { reference: { key: 60, hz: 261.63 }, period: 1200, degrees: [0, 120, 270, 540, 670, 785, 950] };
+
+const song = new Project({ bpm: 100 });
+const gamelan = song.addTrack("Gamelan", "midi");
+const bass = song.addTrack("Bass", "midi");
+song.setTuning(pelog); // every track without its own table plays pelog
+tuningFrequency(song.tuning, 62); // 305.79 Hz: key 62 is degree 2 (270 cents above 261.63)
+tuningFrequency(song.tuning, 67); // 523.26 Hz: key 67 is degree 0 of the next period
+tuningFrequency(song.tuning, 59); // degree 6 of the period below: 950 - 1200 cents from the reference
+song.setTrackTuning(bass.id, { reference: { key: 36, hz: 65.41 }, period: 1200, degrees: [0, 240, 490, 720, 970] }); // this track has its own
+song.setTrackTuning(bass.id, null); // follow the song's again
+const effective = (trackId: string) => song.tracks.find((track) => track.id === trackId)!.tuning ?? song.tuning;
+effective(gamelan.id); // pelog
+```
+
+**Recipes.** The toolkit does not export table builders; copy and adapt these (they build a `Tuning` value):
+
+```typescript
+import type { Tuning } from "@audiorective/daw/project";
+
+/** N equal divisions of a period (default an octave), with `reference.key` at `reference.hz` as degree 0. */
+function edoTuning(divisions: number, reference: { key: number; hz: number }, period = 1200): Tuning {
+  return { reference, period, degrees: Array.from({ length: divisions }, (_, i) => (i * period) / divisions) };
+}
+
+/** A scale from frequency ratios of one period above degree 0 (degree 0 = 1/1 may be included or left out). */
+function ratioTuning(ratios: readonly number[], reference: { key: number; hz: number }, period = 1200): Tuning {
+  const cents = ratios.map((r) => 1200 * Math.log2(r)).filter((c) => c > 1e-9 && c < period - 1e-9);
+  return { reference, period, degrees: [0, ...cents].sort((a, b) => a - b) };
+}
+
+/** A Scala .scl file: comment lines start with "!", then a description line, a count, and one pitch per line (cents if it has a ".", else a ratio "a/b" or an integer). The last pitch is the period. */
+function scalaTuning(text: string, reference: { key: number; hz: number }): Tuning {
+  const lines = text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => !l.startsWith("!"));
+  const count = Number(lines[1]);
+  const pitches = lines.slice(2, 2 + count).map((l) => {
+    const v = l.split(/\s+/)[0]!;
+    if (v.includes(".")) return Number(v);
+    const [a, b = "1"] = v.split("/");
+    return 1200 * Math.log2(Number(a) / Number(b));
+  });
+  const period = pitches[pitches.length - 1]!;
+  return { reference, period, degrees: [0, ...pitches.slice(0, -1)] };
+}
+
+edoTuning(19, { key: 60, hz: 261.63 }); // 19 steps to the octave: key 60 + n is step n
+ratioTuning([9 / 8, 5 / 4, 4 / 3, 3 / 2, 5 / 3, 15 / 8], { key: 60, hz: 261.63 }); // five-limit just major
+```
+
+- **Steps and keys.** Step `n` of a table is key `reference.key + n`: with 19 degrees, step 7 is key `reference.key + 7`, and step 19 is key `reference.key + 19`, degree 0 one period up. A note at a step is just a note whose `pitch` is that key.
+- **Plain 12-TET on one track while the song has a table.** Give the track a 12-degree table at the standard pitch: `project.setTrackTuning(trackId, edoTuning(12, { key: 69, hz: 440 }))`. Clearing the track's table (`null`) would follow the song's instead. There is no separate "12-TET" value.
+- **What an agent reads.** `project.overview()` and the MCP `read_project` show `tuning` on the song and on every track (its own table, or `null` when it follows the song's). The tables are the JSON above, for example:
+
+```json
+{
+  "tuning": { "reference": { "key": 60, "hz": 261.63 }, "period": 1200, "degrees": [0, 120, 270, 540, 670, 785, 950] },
+  "tracks": [
+    { "id": "t1", "name": "Gamelan", "kind": "midi", "tuning": null },
+    {
+      "id": "t2",
+      "name": "Bass",
+      "kind": "midi",
+      "tuning": { "reference": { "key": 36, "hz": 65.41 }, "period": 1200, "degrees": [0, 240, 490, 720, 970] }
+    }
+  ]
+}
+```
+
+- **Playback.** Notes keep their key in the data; at play time the table's Hz for the key becomes the nearest 12-TET semitone plus the cents left over, the cents are added to the note's own `detune`, and the semitone is what the note-on and its note-off name. A large offset (a key a fifth away from its 12-TET self, a period of two octaves) therefore changes the sounding pitch and bends only by the remainder, so it does not depend on a device's pitch-bend range. The built-in sampler gets the remainder as the note's detune; a device that takes MIDI gets it as the MPE messages of [Notes beyond twelve tones](#notes-beyond-twelve-tones) (its own channel, a bend of the remainder), and a key whose remainder is 0 stays an ordinary note on its own channel. With no table anywhere playback sends exactly what it sent before: no detune, no MPE. This covers Arrangement and Session clips, generated notes (`WorkspaceOptions.generators`), and every offline render (`renderMixRange`, `renderSession`, `renderStems`, `exportAudioFallbackTo`). `workspace.generatedNotes` returns the generator's keys, as written; they sound through the table when written into a clip. Changing a table while the song plays ends the sounding notes of the tracks it affects and plays the next ones in the new tuning. A note-off names a semitone, so two overlapping notes that land on the same semitone on the built-in sampler end together at the first one's note-off, as two overlapping notes of one pitch always have; give such notes to different tracks.
+- **Files.** A `.dawproject` file keeps the song's table and each track's own in Audiorective's own details (`audiorective/state.json`), exactly, with the notes as they are; another DAW plays the notes as 12-TET. A table that fails the rules above when a file opens is skipped with a warning. A Standard MIDI file export writes the keys only, as it does for `detune`.
 
 ### MIDI clips in seconds
 
@@ -1510,7 +1617,7 @@ values: AudioMedia, AudioMediaWriter, ClipTimeMap, GENERATOR_MAX_NOTE_BEATS, GEN
   Project, ProjectSession, TempoMap, audioClipTimeMap, clipGainAt, controllerExpressions, controllerMax,
   controllerRestValue, controllerSampleBeats, defineExtension, defineGenerator, defineOperation, defineRackEffect,
   exportMidiFile, generatorDeviceId, importMidiFile, mixerDeviceId, normalizeClipEnvelope, rackDeviceId, rackMacroRange,
-  sessionFor, splitGeneratorDeviceId, splitMixerDeviceId, splitRackDeviceId, unityClipEnvelope
+  sessionFor, splitGeneratorDeviceId, splitMixerDeviceId, splitRackDeviceId, tuningFrequency, unityClipEnvelope
 types: AddMidiClipEdit, AddNotesEdit, AddSceneEdit, AddTrackEdit, AudioClip, AudioClipBase, AudioClipGainAutomation,
   AudioClipOptions, AudioClipSource, AudioClipStretch, AudioClipStretchInit, AudioMediaChunk, AudioMediaSpan,
   AudioMediaStorage, AudioSourceSpan, BeatRange, BusRole, ClearSlotEdit, ClipEnvelope, ClipGainPointEdit,
@@ -1533,8 +1640,8 @@ types: AddMidiClipEdit, AddNotesEdit, AddSceneEdit, AddTrackEdit, AudioClip, Aud
   SetMarkersEdit, SetMasterVolumeEdit, SetMidiClipEdit, SetParameterAutomationEdit, SetTempoChangesEdit,
   SetTimeSignatureChangesEdit, SetTitleEdit, SetTrackEffectsEdit, SetTrackGeneratorEdit, SetTrackMacroValueEdit,
   SetTrackMutedEdit, SetTrackNameEdit, SetTrackPanEdit, SetTrackRackPresetEdit, SetTrackRoutingEdit, SetTrackSoloEdit,
-  SetTrackVolumeEdit, SetVolumeAutomationEdit, SplitClipEdit, TempoChange, TimeRange, TimeSignatureChange,
-  TrackGenerator, TrackKind, TrackRouting, VolumePointEdit, WebClapDevice
+  SetTrackTuningEdit, SetTrackVolumeEdit, SetTuningEdit, SetVolumeAutomationEdit, SplitClipEdit, TempoChange, TimeRange,
+  TimeSignatureChange, TrackGenerator, TrackKind, TrackRouting, Tuning, VolumePointEdit, WebClapDevice
 ```
 
 ### `@audiorective/daw/selection`
@@ -1657,6 +1764,7 @@ types: McpBridgeOptions, McpBridgeSocket, McpTool, McpToolCategory, McpToolResul
 | `TrackRack macros cannot target a custom effect slot.`                                                                                                                                                                                                                       | Map macros only to built-in slots; a custom slot's `wet` and parameters are set with `setDeviceParameter`.                                                                                                                                                                                                                                            |
 | `Generator needs a non-empty id and name.` / `Generator "…" needs a generate function.`                                                                                                                                                                                      | Give `defineGenerator` an `id`, a `name` and a `generate(request)` function ([Generated tracks](#generated-tracks)).                                                                                                                                                                                                                                  |
 | `Generator "…" needs parameters with unique IDs (not containing ":"), a name, and finite min <= default <= max.` / `Generator "…" has no parameter "…".`                                                                                                                     | Fix the `parameters` table of `defineGenerator`, or the `values` given to `definition.settings(...)`: IDs unique and without `:`, `min <= default <= max`, and only IDs the definition declares.                                                                                                                                                      |
+| `Project tuning needs { reference: { key (integer 0-127), hz (> 0) }, period (cents, > 0), degrees (…) }; …` / `Project track tuning needs an existing track.`                                                                                                               | The table or track `setTuning` / `setTrackTuning` got is not valid; the message ends with the rule it broke. Build the table as in [Tuning tables](#tuning-tables): `degrees` starts at 0, ascends and stays below `period`; `reference.key` is an integer 0-127 and `reference.hz` above 0; use a track ID from `project.tracks`.                    |
 | `Project track generator needs a non-empty generator ID, a finite seed and a parameter table.` / `Project track generator "…" needs a parameter table with unique IDs …` / `Project track generator needs a MIDI track.`                                                     | Build the settings with `definition.settings({ seed, values })` and put them on a MIDI track with `project.setTrackGenerator`; `null` removes a generator.                                                                                                                                                                                            |
 | `Workspace generators need unique IDs.`                                                                                                                                                                                                                                      | Give `WorkspaceOptions.generators` (and `workspace.open`) each definition once.                                                                                                                                                                                                                                                                       |
 | `Workspace generatedNotes needs a range with 0 <= startBeat < endBeat.` / `Workspace generatedNotes needs track "…" to have a generator.` / `Workspace generatedNotes needs the generator "…" in WorkspaceOptions.generators; it is not there.`                              | Pass a beat range inside the song, a track that has a generator, and the Workspace the definition the track names.                                                                                                                                                                                                                                    |

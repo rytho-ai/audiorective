@@ -166,6 +166,29 @@ const TRACK = {
   description: "A track ID, or { fromCopy: <as name> } for a track an earlier addTrack made.",
   oneOf: [{ type: "string" }, REF_OBJECT],
 };
+const TUNING = {
+  type: ["object", "null"],
+  description: "{ reference: { key, hz }, period, degrees } as read_project shows it under tuning, or null.",
+  properties: {
+    reference: {
+      type: "object",
+      properties: {
+        key: NUM("Integer MIDI key 0-127 that sounds at hz and is degree 0.", { minimum: 0, maximum: 127 }),
+        hz: NUM("Frequency of that key, above 0."),
+      },
+      required: ["key", "hz"],
+      additionalProperties: false,
+    },
+    period: NUM("Cents of one repeat, above 0 (1200 = an octave)."),
+    degrees: {
+      type: "array",
+      items: { type: "number" },
+      description: "Cents above degree 0 for each degree of one period: first 0, strictly ascending, each below period.",
+    },
+  },
+  required: ["reference", "period", "degrees"],
+  additionalProperties: false,
+};
 const SCENE = {
   description: "A scene ID, or { fromCopy: <as name> } for a scene an earlier addScene or duplicateScene made.",
   oneOf: [{ type: "string" }, REF_OBJECT],
@@ -515,6 +538,12 @@ export const EDIT_OP_SPECS: Readonly<Record<ProjectEditOperation["type"], OpSpec
     },
     required: ["trackId", "generator"],
   },
+  setTrackTuning: {
+    summary:
+      "Give a track its own tuning table, or null to follow the song's (a track sounds its own table, else the song's, else 12-TET with A4 = 440 Hz). Notes keep their keys. tuning = { reference: { key (integer 0-127), hz }, period (cents, 1200 = octave), degrees: [cents above degree 0 for each degree of one period: first 0, ascending, each below period] } as read_project shows it; key reference.key + n plays degree n, wrapping every degrees.length keys one period up.",
+    properties: { trackId: TRACK, tuning: TUNING },
+    required: ["trackId", "tuning"],
+  },
   setTrackRackPreset: {
     summary: "Replace a track's inserts and macros together.",
     properties: { trackId: TRACK, preset: { type: "object", description: "{ effects, macros? } as read_project shows them under trackEffects." } },
@@ -526,6 +555,12 @@ export const EDIT_OP_SPECS: Readonly<Record<ProjectEditOperation["type"], OpSpec
     required: ["trackId", "macroId", "value"],
   },
   setMasterVolume: { summary: "Set the master level.", properties: { volume: GAIN("Master level") }, required: ["volume"] },
+  setTuning: {
+    summary:
+      "Set the song's tuning table, or null for 12-TET (A4 = 440 Hz). Every track without its own table (setTrackTuning) sounds it. Notes keep their keys. tuning = { reference: { key (integer 0-127), hz }, period (cents, 1200 = octave), degrees: [cents above degree 0 for each degree of one period: first 0, ascending, each below period] } as read_project shows it; key reference.key + n plays degree n, wrapping every degrees.length keys one period up. Example, 24-EDO from middle C: { reference: { key: 60, hz: 261.6256 }, period: 1200, degrees: [0, 50, 100, ... 1150] }.",
+    properties: { tuning: TUNING },
+    required: ["tuning"],
+  },
   setTitle: { summary: "Set the song title.", properties: { title: STR("Non-empty.") }, required: ["title"] },
   setTempoChanges: {
     summary: "Replace all tempo changes (read tempoChanges first); a change at beat 0 sets the starting tempo, without one it stays.",
@@ -735,7 +770,7 @@ function projectView(workspace: Workspace, author?: string) {
     const overview = project.overview();
     const selection = selectionFor(project).state.value;
     const mixer = new Map(project.tracks.map((track) => [track.id, track]));
-    const tracks = overview.tracks.map(({ id, name, kind, clips }) => {
+    const tracks = overview.tracks.map(({ id, name, kind, clips, tuning }) => {
       const track = mixer.get(id)!;
       return {
         id,
@@ -748,6 +783,7 @@ function projectView(workspace: Workspace, author?: string) {
         pan: round(track.pan, 4),
         output: track.routing.outputBusId ?? "master",
         clips: clips.length,
+        tuning,
       };
     });
     const devices = project.tracks.flatMap((track) =>
@@ -873,6 +909,7 @@ function projectView(workspace: Workspace, author?: string) {
       tempoChanges: overview.tempoChanges.map(({ beat, bpm }) => ({ beat, bpm })),
       markers: overview.markers.map(({ name, time }) => ({ name, atBeat: project.tempoMap.secondsToBeat(time), atSeconds: time })),
       masterVolume: round(project.masterVolume, 4),
+      tuning: overview.tuning,
       tracks,
       ...(devices.length ? { devices } : {}),
       ...(effectDevices.length ? { effectDevices } : {}),

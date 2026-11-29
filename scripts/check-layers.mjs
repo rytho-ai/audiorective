@@ -44,6 +44,7 @@ const DAW_PROJECT = [
   "clip-time-map.ts",
   "clip-loop.ts",
   "tempo-map.ts",
+  "tuning.ts",
   "meter-map.ts",
   "midi-file.ts",
   "clip-events.ts",

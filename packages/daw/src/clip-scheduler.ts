@@ -137,7 +137,9 @@ export class ClipScheduler {
           const when = timeline.beatToTime(segment.transportStart);
           for (const data of loopWrapMessages(runtime.clips, fold.region, map, timed)) if (clipOwns(data)) send(data, when);
           // A generated note still held at the region's end ends there too.
-          for (const data of runtime.generator?.heldAt(fold.region.endBeat) ?? []) send(data, when);
+          for (const data of runtime.generator?.heldAt(fold.region.endBeat, { tuning: runtime.tuning, applies: host.appliesExpression === true }) ??
+            [])
+            send(data, when);
         }
         // At one time: note-offs, then program changes, then controllers and bend, then note-ons, so a note always sounds with the program and controllers of its beat.
         const queue: Array<{ when: number; rank: number; data: Uint8Array; expressive?: TimedEvent["expressive"] }> = [];
@@ -169,8 +171,11 @@ export class ClipScheduler {
             enqueue(event.data, timeline.beatToTime(segment.transportStart + event.beat - segment.beatStart), event.expressive);
         }
         // Generated notes are asked for in arrangement beats (canonical windows, whatever the loop fold or tick), then placed on the timeline like a clip's events.
-        for (const { beat, data } of runtime.generator?.eventsIn(segment.beatStart, segment.beatEnd) ?? [])
-          enqueue(data, timeline.beatToTime(segment.transportStart + beat - segment.beatStart));
+        for (const { beat, data, expressive } of runtime.generator?.eventsIn(segment.beatStart, segment.beatEnd, {
+          tuning: runtime.tuning,
+          applies: host.appliesExpression === true,
+        }) ?? [])
+          enqueue(data, timeline.beatToTime(segment.transportStart + beat - segment.beatStart), expressive);
         for (const lane of runtime.controllerLanes) {
           const messages = controllerMessagesIn(lane, segment.beatStart, segment.beatEnd, begins);
           // The first message of a beginning segment is the lane's start value, which the chase already decided.
@@ -194,7 +199,7 @@ export class ClipScheduler {
   /** The events of every MIDI clip of the track on the beat axis, with expressive notes as MPE unless `host` applies them itself. */
   private trackEvents(runtime: TrackRuntime, host: MidiSink, map: TempoMap): readonly TimedEvent[] {
     const events: TimedEvent[] = [];
-    for (const clip of runtime.clips) if (clip.kind === "midi") events.push(...clipTimedEvents(clip, map));
+    for (const clip of runtime.clips) if (clip.kind === "midi") events.push(...clipTimedEvents(clip, map, runtime.tuning));
     return host.appliesExpression ? events : mpeEvents(events, map);
   }
 

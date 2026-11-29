@@ -109,7 +109,9 @@ export type {
   SetTrackRackPresetEdit,
   SetTrackRoutingEdit,
   SetTrackSoloEdit,
+  SetTrackTuningEdit,
   SetTrackVolumeEdit,
+  SetTuningEdit,
   SetVolumeAutomationEdit,
   SetParameterAutomationEdit,
   ParameterPointEdit,
@@ -151,6 +153,8 @@ export type {
   TrackGenerator,
 } from "./generator";
 export type { DeviceParameter, DeviceParameterRecord } from "./device-parameters";
+export { tuningFrequency } from "./tuning";
+export type { Tuning } from "./tuning";
 export { TempoMap } from "./tempo-map";
 export type { TempoChange } from "./tempo-map";
 export { controllerMax, controllerSampleBeats, controllerExpressions } from "./controller-lane";

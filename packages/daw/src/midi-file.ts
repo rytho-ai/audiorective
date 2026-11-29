@@ -129,7 +129,7 @@ export function exportMidiFile(project: Project, options: MidiFileExportOptions 
     for (const clip of track.clips) {
       if (!(clip instanceof MidiClip)) continue;
       end = Math.max(end, clip.timeBase === "beats" ? clip.time + clip.duration : project.tempoMap.secondsToBeat(clip.time + clip.duration));
-      // A seconds clip is placed through the tempo map; detune and expression are not written to the file.
+      // A seconds clip is placed through the tempo map; detune and expression are not written to the file, and neither are tuning tables: notes keep their keys, so another program plays them as 12-TET.
       for (const { beat, data } of clipTimedEvents(clip, project.tempoMap)) {
         const key = messageLaneKey(data);
         if (key === undefined || !laneKeys.has(key)) events.push({ beat, data });
