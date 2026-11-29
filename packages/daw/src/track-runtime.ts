@@ -86,7 +86,7 @@ export type TrackRuntime = {
   automationBinding?: AutomationBinding;
   /** Playing parameter automation lanes, by `laneId(deviceId, parameterId)`; a lane that cannot play (dry slot, plain Param, a send that is not wired yet) has no entry. */
   lanes: Map<string, LaneRuntime>;
-  /** The lanes (`laneId`) whose parameters keep what the lane gives them instead of the stored value: the rack, the mixer and the plug-in links skip them. Updated with the lanes, and not holding a lane a gesture has taken over. */
+  /** The lanes (`laneId`) whose parameters keep what the lane gives them instead of the stored value: the rack, the mixer and the plug-in links skip them. Updated with the lanes, and not holding a lane `workspace.suspendAutomation` has taken over. */
   automated: ReadonlySet<string>;
   /** Currently connected output bus input or master input; omitted before routing is connected. */
   outputDestination?: AudioNode;

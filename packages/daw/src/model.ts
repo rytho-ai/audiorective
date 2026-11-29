@@ -667,7 +667,7 @@ export type ProjectTrack = Readonly<{
   /**
    * The generator that makes this MIDI track's notes while the Arrangement plays, or `null` for none (always `null` on other tracks). Set with `setTrackGenerator`;
    * its parameter values are set with `setDeviceParameter(generatorDeviceId(trackId), ...)` and automated with `setParameterAutomation`. The notes are made by the app's `GeneratorDefinition`
-   * (`WorkspaceOptions.generators`), not stored: `workspace.freezeGenerator` writes them into a clip.
+   * (`WorkspaceOptions.generators`), not stored: `workspace.generatedNotes` reads them, for an app to write into a clip.
    */
   generator: TrackGenerator | null;
   /** Ordered WebCLAP device chain; empty when no plug-ins are assigned. */
@@ -3063,7 +3063,7 @@ export class Project {
 
   /**
    * The track that holds the automation lane of one parameter and the values the lane takes (`min` to `max`; `max` is `Infinity` for a send level), or the error `setParameterAutomation` would throw for it.
-   * Nothing changes. `workspace.gesture` uses it to check the parameter before recording.
+   * Nothing changes. `workspace.suspendAutomation` uses it to check the parameter before recording.
    */
   parameterAutomationTarget(deviceId: string, parameterId: string): Readonly<{ trackId: string; min: number; max: number }> {
     assertProjectActive(this);

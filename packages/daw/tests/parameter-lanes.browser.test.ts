@@ -3,11 +3,12 @@ import { decode } from "@toon-format/toon";
 import { afterEach, describe, expect, test } from "vitest";
 import { Project, Workspace, mixerDeviceId, openWorkspace, rackDeviceId, renderMixRange, saveWorkspace, type ProjectTrack } from "../src";
 import { mcpTools, type McpToolResult } from "../src/mcp";
+import { recordGesture } from "./helpers/gesture-recipe";
 import { LiveCapture, sleep } from "./helpers/live-capture";
 
 /**
  * Lanes of every automatable value, heard: built-in rack effects, the track mixer (pan, sends) and a WebCLAP plug-in, in live play and in offline renders, plus the
- * gesture that records a knob movement into them.
+ * recipe that keeps a knob movement as automation (`workspace.suspendAutomation` plus direct writes, see helpers/gesture-recipe.ts).
  */
 const RATE = 48_000;
 const worklet = "/@fs" + new URL("../../host/dist/webclap-worklet.js", import.meta.url).pathname.replace(/^\/@fs/, "");
@@ -380,7 +381,7 @@ describe("a WebCLAP plug-in lane", () => {
   }, 60_000);
 });
 
-describe("a gesture", () => {
+describe("keeping a knob movement (suspendAutomation and direct writes)", () => {
   const livePan = (workspace: Workspace, trackId: string) =>
     (workspace as unknown as { tracks: Map<string, { channel: { params: { pan: { audioParam: AudioParam } } } }> }).tracks.get(trackId)!.channel
       .params.pan.audioParam.value;
@@ -390,7 +391,7 @@ describe("a gesture", () => {
     await context.resume();
     await workspace.play();
     const version = project.cells.version.value;
-    const gesture = workspace.gesture({ deviceId: mixer, parameterId: "pan", author: "ann" });
+    const gesture = recordGesture(workspace, project, { deviceId: mixer, parameterId: "pan", author: "ann" });
     const values = [-1, -0.6, -0.2, 0.2, 0.6, 1];
     for (const value of values) {
       gesture.set(value);
@@ -401,7 +402,6 @@ describe("a gesture", () => {
     expect(project.cells.history.value.undo).toBeUndefined();
     gesture.keep();
     workspace.stop();
-    expect(gesture.ended).toBe(true);
     expect(project.cells.version.value).not.toBe(version);
     expect(project.cells.history.value.undo).toBe("Keep pan gesture");
     expect(project.cells.historyEntries.value[0]).toMatchObject({ label: "Keep pan gesture", author: "ann", side: "undo" });
@@ -425,7 +425,7 @@ describe("a gesture", () => {
   test("keeping while stopped writes a single point; a second gesture replaces the span and keeps the rest", async () => {
     const { project, workspace, mixer } = await start(() => undefined);
     workspace.seek(1);
-    const one = workspace.gesture({ deviceId: mixer, parameterId: "pan" });
+    const one = recordGesture(workspace, project, { deviceId: mixer, parameterId: "pan" });
     one.set(0.2);
     one.set(0.4);
     one.keep();
@@ -440,7 +440,7 @@ describe("a gesture", () => {
         [4, 0, "hold"],
       ]),
     );
-    const span = workspace.gesture({ deviceId: mixer, parameterId: "pan" });
+    const span = recordGesture(workspace, project, { deviceId: mixer, parameterId: "pan" });
     workspace.seek(1);
     span.set(0.5);
     workspace.seek(2);
@@ -455,21 +455,18 @@ describe("a gesture", () => {
         [4, 0, "hold"],
       ]),
     );
-    expect(() => span.set(0)).toThrow("Workspace gesture has ended.");
-    expect(() => span.keep()).toThrow("Workspace gesture has ended.");
   });
 
   test("discard leaves no lane, no new version and no Undo step; the value last set stays", async () => {
     const { project, workspace, mixer, track } = await start(() => undefined);
     const version = project.cells.version.value;
-    const gesture = workspace.gesture({ deviceId: mixer, parameterId: "pan" });
+    const gesture = recordGesture(workspace, project, { deviceId: mixer, parameterId: "pan" });
     gesture.set(0.7);
     gesture.discard();
     expect(project.tracks[0].parameterAutomation).toEqual([]);
     expect(project.cells.version.value).toBe(version);
     expect(project.cells.history.value.undo).toBeUndefined();
     expect(project.tracks.find((item) => item.id === track.id)!.pan).toBe(0.7);
-    expect(() => gesture.discard()).toThrow("Workspace gesture has ended.");
   });
 
   test("it records on a rack effect, a send, a plug-in parameter and the volume, each as one Undo step", async () => {
@@ -493,7 +490,7 @@ describe("a gesture", () => {
       [mixer, `send:${bus.id}`, 1.5],
       [device.id, "3", 100],
     ] as const) {
-      const gesture = workspace.gesture({ deviceId, parameterId });
+      const gesture = recordGesture(workspace, project, { deviceId, parameterId });
       gesture.set(value);
       gesture.keep();
       const kept = project.tracks[0].parameterAutomation.find((item) => item.deviceId === deviceId && item.parameterId === parameterId)!;
@@ -501,7 +498,7 @@ describe("a gesture", () => {
       expect(project.cells.history.value.undo).toBe(`Keep ${parameterId} gesture`);
     }
     // The volume curve multiplies the fader, so the curve takes the movement relative to where the fader began, and the fader goes back there.
-    const volume = workspace.gesture({ deviceId: mixer, parameterId: "volume" });
+    const volume = recordGesture(workspace, project, { deviceId: mixer, parameterId: "volume" });
     volume.set(0.25);
     volume.set(0.5);
     volume.keep();
@@ -510,21 +507,22 @@ describe("a gesture", () => {
     expect(project.cells.history.value.undo).toBe("Keep volume gesture");
   });
 
-  test("it refuses what a lane refuses, and a value the parameter does not take", async () => {
-    const { workspace, mixer, track } = await start((p, t) =>
+  test("suspendAutomation refuses what a lane refuses, and a direct write refuses a value the parameter does not take", async () => {
+    const { project, workspace, mixer, track } = await start((p, t) =>
       p.setTrackEffects(t.id, [{ id: "lp", type: "filter", enabled: true, wet: 1, mode: "lowpass", frequency: 1000, q: 1 }]),
     );
-    expect(() => workspace.gesture({ deviceId: rackDeviceId(track.id, "lp"), parameterId: "enabled" })).toThrow("is a switch");
-    expect(() => workspace.gesture({ deviceId: "ghost::mixer", parameterId: "volume" })).toThrow(
+    expect(() => workspace.suspendAutomation({ deviceId: rackDeviceId(track.id, "lp"), parameterId: "enabled" })).toThrow("is a switch");
+    expect(() => workspace.suspendAutomation({ deviceId: "ghost::mixer", parameterId: "volume" })).toThrow(
       'needs an existing device; "ghost::mixer" does not exist',
     );
-    expect(() => workspace.gesture({ deviceId: mixer, parameterId: "send:nope" })).toThrow("has no parameter");
-    const gesture = workspace.gesture({ deviceId: mixer, parameterId: "pan" });
+    expect(() => workspace.suspendAutomation({ deviceId: mixer, parameterId: "send:nope" })).toThrow("has no parameter");
+    expect(() => workspace.suspendAutomation({ deviceId: mixer } as never)).toThrow("needs a deviceId and a parameterId");
+    const gesture = recordGesture(workspace, project, { deviceId: mixer, parameterId: "pan" });
     expect(() => gesture.set(2)).toThrow(RangeError);
     gesture.discard();
   });
 
-  test("an open gesture holds the lane off, and the lane plays again when it ends", async () => {
+  test("a suspended lane steps aside and plays again on resume; resuming twice is harmless, and two suspensions hold until both resume", async () => {
     const { project, workspace, mixer, track, context } = await start(() => undefined);
     await context.resume();
     project.setParameterAutomation(mixer, "pan", lane([[0, -1, "hold"]]));
@@ -532,12 +530,43 @@ describe("a gesture", () => {
     // The live AudioParam settles within a few render quanta; polling keeps the test steady on a loaded machine.
     const settles = (value: number) => expect.poll(() => livePan(workspace, track.id), { timeout: 5000, interval: 50 }).toBeCloseTo(value, 2);
     await settles(-1);
-    const gesture = workspace.gesture({ deviceId: mixer, parameterId: "pan" });
-    gesture.set(0.5);
+    const target = { deviceId: mixer, parameterId: "pan" };
+    const resume = workspace.suspendAutomation(target);
+    const second = workspace.suspendAutomation(target);
+    project.setTrackPan(track.id, 0.5);
     await workspace.flush();
     await settles(0.5);
-    gesture.discard();
+    resume();
+    resume();
+    await workspace.flush();
+    project.setTrackPan(track.id, 0.25);
+    await workspace.flush();
+    await settles(0.25); // the second suspension still holds the lane off
+    second();
     await settles(-1);
+    // The lane stayed in the song throughout.
+    expect(project.tracks[0].parameterAutomation).toHaveLength(1);
+  });
+
+  test("suspending the volume curve takes it off the track, and the curve plays again on resume", async () => {
+    const { project, workspace, mixer, track, context } = await start(() => undefined);
+    await context.resume();
+    // The live volume curve is what `automationBinding` of the track's runtime holds; direct fader writes are heard only while it is absent.
+    const curve = () => (workspace as unknown as { tracks: Map<string, { automationBinding?: unknown }> }).tracks.get(track.id)!.automationBinding;
+    project.setVolumeAutomation(track.id, [
+      { time: 0, value: 0, shape: "linear" },
+      { time: 2, value: 1, shape: "hold" },
+    ]);
+    await workspace.flush();
+    expect(curve()).toBeDefined();
+    const resume = workspace.suspendAutomation({ deviceId: mixer, parameterId: "volume" });
+    expect(curve()).toBeUndefined();
+    project.setTrackVolume(track.id, 0.4);
+    await workspace.flush();
+    expect(curve()).toBeUndefined();
+    resume();
+    expect(curve()).toBeDefined();
+    expect(project.tracks[0].volumeAutomation).toHaveLength(2);
   });
 });
 

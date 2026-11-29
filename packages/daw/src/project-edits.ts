@@ -1606,7 +1606,8 @@ export const EDIT_METHODS_NOT_OFFERED: Readonly<Record<string, string>> = {
   "Project.undo": "history control, not an edit; the person's Undo undoes an agent's step",
   "Project.redo": "history control, not an edit",
   "Project.clearHistory": "history control, not an edit",
-  "Project.setTrackSendGain": "a live direct send-level write (a gesture's `set`); `setTrackRouting` carries each send's gain",
+  "Project.setTrackSendGain":
+    "a live direct send-level write (a knob move written while `workspace.suspendAutomation` is held); `setTrackRouting` carries each send's gain",
   "Project.parameterAutomationTarget": "read: the track and value range a lane would have; `read_automation` shows a lane",
   "Project.extension": "app data owned by registered extensions; the app offers `defineOperation` operations for it",
   "Project.snapshot": "makes a copy, not an edit",

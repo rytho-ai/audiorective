@@ -59,7 +59,7 @@ const MIXER_SUFFIX = "::mixer";
 
 /**
  * The device ID of a track's mixer strip, the target of the automation lanes of its `pan` and of each send level (`send:<busId>`): the track ID and `::mixer`. A track's volume
- * has its own curve (`setVolumeAutomation`); a gesture on it uses this ID with the parameter `volume`.
+ * has its own curve (`setVolumeAutomation`); `workspace.suspendAutomation` takes this ID with the parameter `volume`.
  */
 export function mixerDeviceId(trackId: string): string {
   return `${trackId}${MIXER_SUFFIX}`;

@@ -1,16 +1,9 @@
 import { afterEach, describe, expect, test } from "vitest";
 import { Clock, ManualTickSource } from "@audiorective/clock";
-import {
-  MidiClip,
-  edoTuning,
-  ratioTuning,
-  sliceExpression,
-  expressionValue,
-  compileMidiPlaybackEvents,
-  mpeNoteVoice,
-  createMpeState,
-  type Instrument,
-} from "../src";
+import { MidiClip, sliceExpression, compileMidiPlaybackEvents, type Instrument } from "../src";
+import { expressionValue } from "../src/midi-data";
+import { mpeNoteVoice, createMpeState } from "../src/mpe";
+import { edoNote, justNote } from "./tuning-recipe";
 import { driveOffline } from "./offline";
 
 /** Notes beyond the twelve-tone grid: validation, edits, tuning helpers, and the MPE messages an instrument without expression support receives. */
@@ -160,45 +153,40 @@ describe("edits keep or trim expression", () => {
   });
 });
 
-describe("tuning helpers", () => {
+// The recipe in docs/midi.md ("Tune notes outside twelve-tone equal temperament"); `tuning-recipe.ts` is its copy.
+describe("tuning recipe", () => {
   const total = (note: { pitch: number; detune: number }) => note.pitch * 100 + note.detune;
+  const major = [1, 9 / 8, 5 / 4, 4 / 3, 3 / 2, 5 / 3, 15 / 8];
 
   test("19-EDO step 7 is within 0.01 cent", () => {
-    const note = edoTuning(19).note(7);
+    const note = edoNote(19, 7);
     expect(Math.abs(total(note) - (6000 + (7 * 1200) / 19))).toBeLessThanOrEqual(0.01);
     expect(note.pitch).toBe(64);
     expect(Math.abs(note.detune)).toBeLessThanOrEqual(50);
   });
 
-  test("every step of 19-EDO and 31-EDO across the octaves is within 0.01 cent, and the base step is exact", () => {
+  test("every step of 19-EDO, 24-EDO and 31-EDO across the octaves is within 0.01 cent, and the base step is exact", () => {
     for (const steps of [19, 31, 24]) {
-      const tuning = edoTuning(steps, { base: { step: 3, pitch: 62 } });
-      expect(tuning.note(3)).toEqual({ pitch: 62, detune: 0 });
+      const base = { step: 3, pitch: 62 };
+      expect(edoNote(steps, 3, base)).toEqual({ pitch: 62, detune: 0 });
       for (let step = -steps; step <= 2 * steps; step++) {
-        const note = tuning.note(step);
-        expect(Math.abs(total(note) - (6200 + ((step - 3) * 1200) / steps))).toBeLessThanOrEqual(0.01);
+        expect(Math.abs(total(edoNote(steps, step, base)) - (6200 + ((step - 3) * 1200) / steps))).toBeLessThanOrEqual(0.01);
       }
     }
   });
 
   test("just ratios give the cents of each ratio", () => {
-    const just = ratioTuning([1, 9 / 8, 5 / 4, 4 / 3, 3 / 2, 5 / 3, 15 / 8]);
-    expect(just.note(0)).toEqual({ pitch: 60, detune: 0 });
-    expect(Math.abs(total(just.note(2)) - (6000 + 1200 * Math.log2(5 / 4)))).toBeLessThanOrEqual(0.01);
-    expect(just.note(2).pitch).toBe(64);
-    expect(just.note(4)).toMatchObject({ pitch: 67 });
-    expect(Math.abs(total(just.note(7)) - 7200)).toBeLessThanOrEqual(0.01);
-    expect(Math.abs(total(just.note(-1)) - (6000 + 1200 * Math.log2(15 / 8) - 1200))).toBeLessThanOrEqual(0.01);
-    expect(ratioTuning([1, 3 / 2], { base: { pitch: 48 } }).note(2)).toEqual({ pitch: 60, detune: 0 });
+    expect(justNote(major, 0)).toEqual({ pitch: 60, detune: 0 });
+    expect(Math.abs(total(justNote(major, 2)) - (6000 + 1200 * Math.log2(5 / 4)))).toBeLessThanOrEqual(0.01);
+    expect(justNote(major, 2).pitch).toBe(64);
+    expect(justNote(major, 4)).toMatchObject({ pitch: 67 });
+    expect(Math.abs(total(justNote(major, 7)) - 7200)).toBeLessThanOrEqual(0.01);
+    expect(Math.abs(total(justNote(major, -1)) - (6000 + 1200 * Math.log2(15 / 8) - 1200))).toBeLessThanOrEqual(0.01);
+    expect(justNote([1, 3 / 2], 2, 48)).toEqual({ pitch: 60, detune: 0 });
   });
 
-  test("a bad scale or a step off the MIDI range throws", () => {
-    expect(() => edoTuning(0)).toThrow("positive number of steps");
-    expect(() => ratioTuning([])).toThrow("list of ratios");
-    expect(() => ratioTuning([1, 2.5])).toThrow("list of ratios");
-    expect(() => ratioTuning([1.5, 1.75])).toThrow("first ratio to be 1");
-    expect(() => ratioTuning([1, 5 / 4]).note(0.5)).toThrow("whole numbers");
-    expect(() => edoTuning(19).note(1000)).toThrow("outside the MIDI range");
+  test("a step off the MIDI range throws", () => {
+    expect(() => edoNote(19, 1000)).toThrow("outside the MIDI range");
   });
 });
 

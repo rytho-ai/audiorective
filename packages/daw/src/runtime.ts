@@ -25,7 +25,7 @@ import type { WaveStretchAnchor, WaveStretchProcessor } from "@audiorective/play
 import { automatedKey, TrackRack, type RackCustomHost } from "./track-rack";
 import type { RackEffectDefinition } from "./rack-preset";
 import { GeneratorPlayback, type GeneratorHost } from "./generator-playback";
-import type { GeneratorDefinition } from "./generator";
+import type { GeneratedNote, GeneratorDefinition } from "./generator";
 import { AudioTrackSession } from "./audio-track-session";
 import { Audition, type RangeAuditionState } from "./audition";
 import { ClipStretch, renderOpenedStretches, type PreparedClipStretch } from "./clip-stretch";
@@ -47,7 +47,6 @@ import {
   type DeviceParameterRecord,
 } from "./device-parameters";
 import { audioParamLane, laneId, webClapLane, type LaneTarget } from "./lane-targets";
-import { openGesture, type GestureHandle, type GestureOptions } from "./gesture";
 import type { TempoMap } from "./tempo-map";
 import type { AudioClipGainAutomation, MediaAudioClip, PcmAudioClip, ProjectClip, ProjectTrack, WebClapDevice } from "./model";
 import type { BeatRange, ProjectVersion, SecondsRange } from "./project-edits";
@@ -287,8 +286,9 @@ export class Workspace {
   private loopTempo?: { cycle: number; time: number };
   private readonly anchorLoops = new WeakMap<TakeAnchor, Readonly<{ start: number; end: number; wrapped: boolean }>>();
   private commitTail: Promise<void> = Promise.resolve();
-  /** The lanes (`laneId`) an open gesture holds: they step aside while the person moves the value, and play again when it ends. */
+  /** The lanes (`laneId`) `suspendAutomation` holds: they step aside while the app writes the value directly, and play again on resume. */
   private readonly touched = new Set<string>();
+  private readonly suspensions = new Map<string, number>();
   private automaticApply?: Promise<void>;
   private appliedProject?: Project;
   private appliedRevision = -1;
@@ -1432,7 +1432,7 @@ export class Workspace {
   }
 
   private updateAutomation(runtime: TrackRuntime, track: ProjectTrack): void {
-    // While a gesture holds the track's volume the curve steps aside, so the fader is heard as it moves.
+    // While `suspendAutomation` holds the track's volume the curve steps aside, so the fader is heard as it moves.
     const points = this.touched.has(laneId(mixerDeviceId(track.id), "volume")) ? noPoints : track.volumeAutomation;
     if (!points.length) {
       if (!runtime.automationBinding) return;
@@ -1478,7 +1478,7 @@ export class Workspace {
   }
 
   /**
-   * Stops the lanes of `runtime` that `track` no longer holds (or that a gesture has taken over) and tells the rack, the mixer and the plug-in links which parameters its lanes drive, so a removed lane's
+   * Stops the lanes of `runtime` that `track` no longer holds (or that `suspendAutomation` has taken over) and tells the rack, the mixer and the plug-in links which parameters its lanes drive, so a removed lane's
    * parameter takes the stored value again: a rack or mixer parameter when the Workspace next writes it, a plug-in parameter here.
    */
   private releaseLanes(runtime: TrackRuntime, track: ProjectTrack): void {
@@ -1548,7 +1548,7 @@ export class Workspace {
     }
   }
 
-  /** Brings the lanes of every live track back in line with the Project after the routing changed, or a gesture took over or gave back a parameter. */
+  /** Brings the lanes of every live track back in line with the Project after the routing changed, or `suspendAutomation` took over or gave back a parameter. */
   private refreshLanes(): void {
     for (const track of this.project.tracks) {
       const runtime = this.tracks.get(track.id);
@@ -2011,30 +2011,36 @@ export class Workspace {
   }
 
   /**
-   * Starts recording a knob or fader movement on one parameter, so it can be kept as automation: `{ deviceId, parameterId }` as `setParameterAutomation` takes them (a rack effect, a WebCLAP plug-in, or a mixer's
-   * `pan` and `send:<busId>`), or `{ deviceId: mixerDeviceId(trackId), parameterId: "volume" }` for a track's volume (kept into its volume curve). `author` names who made the Undo step `keep()` writes.
-   * Wire a slider as `pointerdown` -> `gesture(...)`, `input` -> `handle.set(value)`, `pointerup` -> `handle.keep()` (or `discard()`). While the gesture is open the parameter's lane steps aside, so the moving value is what
-   * is heard; `set` is a direct value write (no Undo step, no new version) and records the value with the transport position; `keep()` writes the recorded span into the lane as one step. Throws for what
-   * `setParameterAutomation` would refuse (an unknown device or parameter, a switch, a macro-driven parameter).
+   * Takes one value's automation off it until the returned function gives it back, so direct writes (`project.setTrackVolume`, `setTrackPan`, `setTrackSendGain`, `setDeviceParameter`) are heard while the lane would
+   * otherwise overrule them: `{ deviceId, parameterId }` as `setParameterAutomation` takes them, or `{ deviceId: mixerDeviceId(trackId), parameterId: "volume" }` for a track's volume curve.
+   * The lane itself stays in the song; the returned function resumes it and is safe to call twice. Several suspensions of one value hold it until each has resumed, and `dispose()` ends all of them.
+   * Throws for what `setParameterAutomation` would refuse (an unknown device or parameter, a switch, a macro-driven parameter).
    */
-  gesture(options: GestureOptions): GestureHandle {
+  suspendAutomation(target: Readonly<{ deviceId: string; parameterId: string }>): () => void {
     if (this.disposed) throw new Error("Workspace is disposed.");
-    return openGesture(
-      {
-        project: this.project,
-        position: () => untracked(() => this.position),
-        hold: (key) => {
-          this.touched.add(key);
-          this.refreshLanes();
-          this.mixer.applyMixer();
-          return () => {
-            this.touched.delete(key);
-            if (!this.disposed) this.refreshLanes();
-          };
-        },
-      },
-      options,
-    );
+    const { deviceId, parameterId } = target ?? ({} as Partial<typeof target>);
+    if (typeof deviceId !== "string" || typeof parameterId !== "string")
+      throw new TypeError("Workspace suspendAutomation needs a deviceId and a parameterId.");
+    const mixer = splitMixerDeviceId(deviceId);
+    if (mixer && parameterId === "volume") {
+      if (!this.project.tracks.some((track) => track.id === mixer.trackId))
+        throw new Error(`Workspace suspendAutomation needs an existing device; "${deviceId}" does not exist.`);
+    } else this.project.parameterAutomationTarget(deviceId, parameterId);
+    const key = laneId(deviceId, parameterId);
+    this.suspensions.set(key, (this.suspensions.get(key) ?? 0) + 1);
+    this.touched.add(key);
+    this.refreshLanes();
+    this.mixer.applyMixer();
+    let resumed = false;
+    return () => {
+      if (resumed) return;
+      resumed = true;
+      const left = (this.suspensions.get(key) ?? 0) - 1;
+      if (left > 0) return void this.suspensions.set(key, left);
+      this.suspensions.delete(key);
+      this.touched.delete(key);
+      if (!this.disposed) this.refreshLanes();
+    };
   }
 
   /**
@@ -2070,48 +2076,17 @@ export class Workspace {
   }
 
   /**
-   * Write what a track's generator makes in `range` (arrangement beats, half-open) into a new MIDI clip on the track and remove the generator, as one Undo step named `Freeze generator`
-   * (`options.author` names who made it). The clip starts at `range.startBeat` and lasts the range; its notes are exactly the ones playback asks for in the same windows (the generator's parameter lanes
-   * and the song as they are now), so the track sounds the same afterwards, except that a note which would ring past `range.endBeat` is cut there. Undo puts the generator back and removes the clip.
-   * Throws for a track without a generator, a generator that `WorkspaceOptions.generators` does not hold, a `generate` that throws or returns notes that break its rules, an invalid range,
-   * and a range that overlaps another clip of the track; the song is left unchanged then. Returns the new clip.
+   * The notes a track's generator plays in `range` (arrangement beats, half-open; a note belongs to the range its start is in): the same notes, from the same windows, that live play and renders ask
+   * for, with the generator's parameter lanes and the song as they are now, so the same song gives the same notes. A note may ring past `range.endBeat`. Nothing is written and nothing is cached or reported:
+   * a `generate` that throws or returns notes that break its rules throws here, where playback would report it in `cells.error` and drop the notes. Throws for an invalid range, a track without a
+   * generator and a generator that `WorkspaceOptions.generators` does not hold.
    */
-  freezeGenerator(trackId: string, range: BeatRange, options: Readonly<{ author?: string }> = {}): MidiClip {
+  generatedNotes(trackId: string, range: BeatRange): readonly GeneratedNote[] {
     if (this.disposed) throw new Error("Workspace is disposed.");
     if (!range || !Number.isFinite(range.startBeat) || !Number.isFinite(range.endBeat) || range.startBeat < 0 || range.startBeat >= range.endBeat)
-      throw new RangeError("Workspace freezeGenerator needs a range with 0 <= startBeat < endBeat.");
-    const project = this.project;
-    const hindering = untracked(() =>
-      project.tracks
-        .find((item) => item.id === trackId)
-        ?.clips.find((clip) => clip.time < range.endBeat && clip.time + clip.duration > range.startBeat),
-    );
-    if (hindering)
-      throw new RangeError(`Workspace freezeGenerator needs a range that overlaps no clip of the track; clip "${hindering.id}" is in it.`);
+      throw new RangeError("Workspace generatedNotes needs a range with 0 <= startBeat < endBeat.");
     const playback = this.tracks.get(trackId)?.generator ?? new GeneratorPlayback(trackId, this.generatorHost);
-    const notes = untracked(() => playback.notesIn(range.startBeat, range.endBeat));
-    const length = range.endBeat - range.startBeat;
-    return project.edit(
-      "Freeze generator",
-      () => {
-        const clip = project.addMidiClip(
-          trackId,
-          {
-            notes: notes.map(({ pitch, velocity, start, duration }) => ({
-              pitch,
-              velocity,
-              start: start - range.startBeat,
-              duration: Math.min(duration, length - (start - range.startBeat)),
-            })),
-            duration: length,
-          },
-          range.startBeat,
-        );
-        project.setTrackGenerator(trackId, null);
-        return clip;
-      },
-      options.author === undefined ? {} : { author: options.author },
-    );
+    return untracked(() => playback.notesIn(range.startBeat, range.endBeat));
   }
 
   /** The plug-in host of a WebCLAP device by its device ID, or `undefined` when no running track has it (before `sync()`, after removal). */
@@ -2285,6 +2260,7 @@ export class Workspace {
     this.stopWatchingProject?.();
     this.stopWatchingArrangement?.();
     this.touched.clear();
+    this.suspensions.clear();
     // The devices go with the Workspace: there is nothing left to reset.
     this.disposing = true;
     this.stop();

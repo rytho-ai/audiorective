@@ -10,4 +10,3 @@ export type { RenderSessionOptions, RenderSessionResult } from "./render-session
 export { createOpfsAudioMediaWriter } from "./opfs-media";
 export { importAudioFiles, renderStems } from "./exchange";
 export type { AudioFileInput, ImportAudioFilesOptions, ImportAudioFilesResult, RenderStemsOptions, StemsResult } from "./exchange";
-export type { GestureHandle, GestureOptions } from "./gesture";

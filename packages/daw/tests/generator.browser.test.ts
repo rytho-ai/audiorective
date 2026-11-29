@@ -12,6 +12,7 @@ import {
   saveWorkspace,
   sessionFor,
   type GeneratorDefinition,
+  type BeatRange,
   type GeneratorRequest,
   type WorkspaceOptions,
 } from "../src";
@@ -20,6 +21,28 @@ import { LiveCapture, sleep } from "./helpers/live-capture";
 
 const RATE = 48_000;
 const QUANTUM = 128;
+
+/** The "Freeze a generator into a clip" recipe of docs/daw.md, verbatim in behaviour: keep the two in step. */
+function freeze(workspace: Workspace, trackId: string, range: BeatRange, author?: string) {
+  const project = workspace.project;
+  const length = range.endBeat - range.startBeat;
+  const track = project.tracks.find((item) => item.id === trackId);
+  const hindering = track?.clips.find((clip) => clip.time < range.endBeat && clip.time + clip.duration > range.startBeat);
+  if (hindering) throw new RangeError(`Freeze needs a range that overlaps no clip of the track; clip "${hindering.id}" is in it.`);
+  const notes = workspace.generatedNotes(trackId, range).map((note) => {
+    const start = note.start - range.startBeat;
+    return { ...note, start, duration: Math.min(note.duration, length - start) };
+  });
+  return project.edit(
+    "Freeze generator",
+    () => {
+      const clip = project.addMidiClip(trackId, { notes, duration: length }, range.startBeat);
+      project.setTrackGenerator(trackId, null);
+      return clip;
+    },
+    author === undefined ? {} : { author },
+  );
+}
 const cleanups: Array<() => unknown> = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
@@ -311,12 +334,12 @@ describe("generated tracks", () => {
     expect(maxDiff(await mix(reopened, 0, 4), before)).toBe(0);
   });
 
-  test("freeze writes the generated notes into a clip that renders the same, and Undo puts the generator back", async () => {
+  test("the freeze recipe writes the generated notes into a clip that renders the same, and Undo puts the generator back", async () => {
     const definition = pulse();
     const { project, track, instruments } = song(definition, { seed: 4, values: { density: 0.5, length: 0.25 } });
     const { workspace } = await open(project, { generators: [definition], instruments });
     const generated = await mix(workspace, 0, 4);
-    const clip = workspace.freezeGenerator(track.id, { startBeat: 0, endBeat: 8 }, { author: "Ada" });
+    const clip = freeze(workspace, track.id, { startBeat: 0, endBeat: 8 }, "Ada");
     await workspace.flush();
     const frozen = workspace.project.tracks[0];
     expect(frozen.generator).toBeNull();
@@ -335,34 +358,51 @@ describe("generated tracks", () => {
     expect(maxDiff(await mix(workspace, 0, 4), generated)).toBe(0);
   });
 
-  test("freeze refuses what it cannot write and leaves the song as it was", async () => {
+  test("generatedNotes returns the notes that start in the range, uncut, the same on every ask, and writes nothing", async () => {
+    const definition = pulse();
+    const { project, track, instruments } = song(definition, { seed: 4, values: { density: 0.5, length: 0.25 } });
+    const { workspace } = await open(project, { generators: [definition], instruments });
+    const version = project.cells.version.value;
+    const first = workspace.generatedNotes(track.id, { startBeat: 0, endBeat: 8 });
+    expect(first.map((note) => note.start)).toEqual(picked(4, 8, 0.5));
+    expect(workspace.generatedNotes(track.id, { startBeat: 0, endBeat: 8 })).toEqual(first);
+    // A sub-range is the same notes, and a note belongs to the range its start is in.
+    const second = workspace.generatedNotes(track.id, { startBeat: 2, endBeat: 5 });
+    expect(second).toEqual(first.filter((note) => note.start >= 2 && note.start < 5));
+    for (const note of first) expect(Object.keys(note).sort()).toEqual(["duration", "pitch", "start", "velocity"]);
+    expect(project.cells.version.value).toBe(version);
+    expect(project.tracks[0].generator).not.toBeNull();
+    expect(() => workspace.generatedNotes(track.id, { startBeat: 2, endBeat: 2 })).toThrow(RangeError);
+  });
+
+  test("the freeze recipe refuses what it cannot write and leaves the song as it was", async () => {
     const definition = pulse();
     const { project, track, instruments } = song(definition);
     const broken = defineGenerator({ ...pulse(undefined, "test.bad"), generate: () => [{ pitch: 60, velocity: 1, start: 99, duration: 1 }] });
     const { workspace } = await open(project, { generators: [definition, broken], instruments });
     const version = project.cells.version.value;
-    expect(() => workspace.freezeGenerator(track.id, { startBeat: 2, endBeat: 2 })).toThrow(RangeError);
-    expect(() => workspace.freezeGenerator("nope", { startBeat: 0, endBeat: 2 })).toThrow(/needs track "nope" to have a generator/);
+    expect(() => freeze(workspace, track.id, { startBeat: 2, endBeat: 2 })).toThrow(RangeError);
+    expect(() => freeze(workspace, "nope", { startBeat: 0, endBeat: 2 })).toThrow(/generatedNotes needs track "nope" to have a generator/);
     project.setTrackGenerator(track.id, broken.settings());
-    expect(() => workspace.freezeGenerator(track.id, { startBeat: 0, endBeat: 2 })).toThrow(/break its rules/);
+    expect(() => freeze(workspace, track.id, { startBeat: 0, endBeat: 2 })).toThrow(/break its rules/);
     expect(project.tracks[0].clips).toHaveLength(0);
     expect(project.tracks[0].generator?.generator).toBe("test.bad");
     expect(project.cells.version.value).not.toBe(version);
     project.setTrackGenerator(track.id, pulse(undefined, "test.unknown").settings());
-    expect(() => workspace.freezeGenerator(track.id, { startBeat: 0, endBeat: 2 })).toThrow(/in WorkspaceOptions.generators/);
+    expect(() => freeze(workspace, track.id, { startBeat: 0, endBeat: 2 })).toThrow(/in WorkspaceOptions.generators/);
   });
 
-  test("freeze refuses a range that overlaps a clip of the track, and the generator stays", async () => {
+  test("the freeze recipe refuses a range that overlaps a clip of the track, and the generator stays", async () => {
     const definition = pulse();
     const { project, track, instruments } = song(definition);
     project.addMidiClip(track.id, { duration: 2, notes: [] }, 4);
     const { workspace } = await open(project, { generators: [definition], instruments });
     const version = project.cells.version.value;
-    expect(() => workspace.freezeGenerator(track.id, { startBeat: 3, endBeat: 5 })).toThrow(/overlaps no clip of the track/);
+    expect(() => freeze(workspace, track.id, { startBeat: 3, endBeat: 5 })).toThrow(/overlaps no clip of the track/);
     expect(project.cells.version.value).toBe(version);
     expect(project.tracks[0].generator).not.toBeNull();
     expect(project.tracks[0].clips).toHaveLength(1);
-    expect(workspace.freezeGenerator(track.id, { startBeat: 0, endBeat: 4 }).time).toBe(0);
+    expect(freeze(workspace, track.id, { startBeat: 0, endBeat: 4 }).time).toBe(0);
     expect(project.tracks[0].clips).toHaveLength(2);
   });
 

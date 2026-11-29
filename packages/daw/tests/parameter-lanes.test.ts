@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { Project, mixerDeviceId, openDawProject, rackDeviceId, saveDawProject, splitMixerDeviceId, type ParameterLane } from "../src";
-import { mergeGestureSpan } from "../src/gesture";
+import { mergeSpan } from "./helpers/gesture-recipe";
 import { WEBCLAP_LANE_STEP_SECONDS, laneEvents } from "../src/lane-targets";
 
 /**
@@ -470,11 +470,11 @@ describe("the timed values of a WebCLAP lane", () => {
   });
 });
 
-describe("what a gesture writes over a lane", () => {
+describe("what the knob-movement recipe writes over a lane", () => {
   const lane = (list: Array<[number, number]>) => list.map(([time, value]) => ({ time, value, shape: "linear" as const }));
 
   test("replaces the points inside the recorded span and keeps the ones outside", () => {
-    const merged = mergeGestureSpan(
+    const merged = mergeSpan(
       lane([
         [0, 0],
         [1, 1],
@@ -501,7 +501,7 @@ describe("what a gesture writes over a lane", () => {
 
   test("the span's own ends are replaced, and samples at one time collapse to the last", () => {
     expect(
-      mergeGestureSpan(
+      mergeSpan(
         lane([
           [1, 1],
           [2, 2],
@@ -518,7 +518,7 @@ describe("what a gesture writes over a lane", () => {
       ]),
     );
     expect(
-      mergeGestureSpan(
+      mergeSpan(
         [],
         [
           { time: 0, value: 1 },

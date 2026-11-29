@@ -25,7 +25,7 @@ export type GeneratorHost = Readonly<{
   project(): Project;
   /** The definitions the app gave, from `WorkspaceOptions.generators`. */
   definitions(): readonly GeneratorDefinition[] | undefined;
-  /** The lanes (`laneId`) an open gesture holds: they step aside while the person moves the value. */
+  /** The lanes (`laneId`) `workspace.suspendAutomation` holds: they step aside while the app writes the value directly. */
   touched(): ReadonlySet<string>;
   /** Report a problem once. */
   warn(message: string): void;
@@ -304,15 +304,15 @@ export class GeneratorPlayback {
 
   /**
    * The notes that start in `[from, to)`, from the same windows playback asks. Throws what playback only reports (a definition that is not given, a `generate` that throws,
-   * a note that breaks the rules) so a freeze never writes a half-made part.
+   * a note that breaks the rules) so a caller never gets a half-made part.
    */
   notesIn(from: number, to: number): readonly CheckedNote[] {
     const track = this.track();
     const settings = track?.generator;
-    if (!track || !settings) throw new Error(`Workspace freezeGenerator needs track "${this.trackId}" to have a generator.`);
+    if (!track || !settings) throw new Error(`Workspace generatedNotes needs track "${this.trackId}" to have a generator.`);
     const definition = this.definitionOf(track);
     if (!definition)
-      throw new Error(`Workspace freezeGenerator needs the generator "${settings.generator}" in WorkspaceOptions.generators; it is not there.`);
+      throw new Error(`Workspace generatedNotes needs the generator "${settings.generator}" in WorkspaceOptions.generators; it is not there.`);
     const stamp = this.stampOf(this.host.project(), track);
     const out: CheckedNote[] = [];
     const first = Math.max(0, Math.floor(from / GENERATOR_WINDOW_BEATS));
