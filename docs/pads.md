@@ -48,6 +48,17 @@ Choke is carried by a per-event gain gate, so stopping an unstarted hit retracts
 
 `assign(id, sound)` replaces that pad's sound, releases its current and future hits, and retracts their future choke. `stopAll(when?)` releases every voice. `cells.activeVoices` is a read-only reactive count of voices sounding (a hit scheduled ahead joins at its start time), `cells.playing` is the read-only list of pad ids with a sounding voice, in pad order, and `cells.pads` is the read-only list of current pad specs, which changes on `assign`; `params.volume` follows the normal schedulable `.value` / `$` contract. `PadBank` owns its nodes and voices, while the caller owns output routing and the `AudioContext`. It has no polyphony cap or voice-stealing policy. For Clock-owned sequenced hits, wrap the voice as a `CancellableEvent` and pass it to `window.own(event, when)`, then call `clock.refresh()` after pattern edits (a `StepSequencer` attached with `clock.attach` re-queues itself, see [Step Sequencer](./sequencer.md#layer-4-hooks)); manual hits remain unregistered. See [Clock](./clock-advanced.md#own-cancellable-events-when-transport-edits-must-cut-queued-sound).
 
+## Exports
+
+Every name below is exported by the entry named in its heading, and nothing else is. `pnpm check:exports` fails when a list and the package's built declarations differ; `node scripts/check-exports.mjs --write` regenerates it.
+
+### `@audiorective/pads`
+
+```text
+values: PadBank
+types: PadBankOptions, PadSpec
+```
+
 ## Common errors
 
 Empty or duplicate pad IDs throw `TypeError`; an unknown ID passed to `assign` or `routePad` throws `RangeError`. Commands after disposal throw `DOMException` with `name === "InvalidStateError"`.

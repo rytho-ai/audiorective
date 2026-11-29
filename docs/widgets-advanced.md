@@ -466,7 +466,17 @@ Pass `renderer: PlayerRenderer` to replace the markup while keeping these intera
 
 `PlayerActions`, `PlayerFrame`, `PlayerRenderer`, `PlayerRendererInstance`, `PlayerOptions`, `PlayerHandle`, `PlayerTimeline`, `PlayerLike`, and `WritableValue` are exported types from this entry. `PlayerOptions.label` sets the control group's accessible name; its default is `"Player"`.
 
-`formatTime(seconds)` returns `m:ss`, with minutes unwrapped and seconds floored; `null` or a non-finite value returns `--:--`. The default renderer uses `ar-player-*` classes and `--player-font`, `--player-foreground`, `--player-accent`, and `--player-error` CSS variables. Its markup is an implementation detail; use a renderer when an app needs particular elements or text.
+The default renderer shows `m:ss` with minutes unwrapped and seconds floored, and `--:--` for `null` or a non-finite value. A custom renderer formats time itself:
+
+```typescript
+function formatTime(seconds: number | null): string {
+  if (seconds === null || !Number.isFinite(seconds)) return "--:--";
+  const whole = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+}
+```
+
+The default renderer uses `ar-player-*` classes and `--player-font`, `--player-foreground`, `--player-accent`, and `--player-error` CSS variables. Its markup is an implementation detail; use a renderer when an app needs particular elements or text.
 
 ## Arrangement gestures
 

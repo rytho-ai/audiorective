@@ -1,7 +1,7 @@
 import type { PlayerRenderer } from "./types";
 
 /** `m:ss`, floored; minutes are not wrapped into hours. Non-finite input reads `--:--`. */
-export function formatTime(seconds: number | null): string {
+function formatTime(seconds: number | null): string {
   if (seconds === null || !Number.isFinite(seconds)) return "--:--";
   const whole = Math.max(0, Math.floor(seconds));
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;

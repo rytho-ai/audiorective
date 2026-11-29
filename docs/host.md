@@ -78,6 +78,18 @@ The worklet accepts one imported WASM32 memory alongside function imports and al
 
 This first host covers one AudioWorklet instance per plug-in, MIDI note/control input, stereo audio output, CLAP state and the webview bridge. It has been exercised with Oxo Synth2 and, in a browser compatibility probe, [WebCLAP's Clack Gain Example](https://github.com/WebCLAP/examples/tree/main/clack): a 0.2-amplitude oscillator passed through the effect at volume 1 and fell to zero when its volume parameter was set to 0. Other ports, effect input layouts, multi-bus routing and arbitrary CLAP extensions still require compatibility testing.
 
+## Exports
+
+Every name below is exported by the entry named in its heading, and nothing else is. `pnpm check:exports` fails when a list and the package's built declarations differ; `node scripts/check-exports.mjs --write` regenerates it.
+
+### `@audiorective/host/webclap`
+
+```text
+values: WebClapHost
+types: WebClapBundle, WebClapDescriptor, WebClapEvent, WebClapParamAccess, WebClapParamRun, WebClapParameter,
+  WebClapParams
+```
+
 ## Common errors
 
 Repeated editor mounting, state requests after disposal, pending requests interrupted by disposal and MIDI scheduling after disposal use `DOMException` with `name === "InvalidStateError"`. Worklet response expiry and state-confirmation exhaustion use `name === "TimeoutError"`. Numeric MIDI limits retain `RangeError`; HTTP and plug-in failures remain ordinary `Error`. In the MIDI error row, the same message also reports an already disposed host; create a new host before scheduling.

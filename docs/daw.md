@@ -304,7 +304,7 @@ When the app opens a microphone for this take, release that microphone if later 
 
 `AudioMediaWriter` accepts a caller-owned `AudioMediaStorage` as an alternative to OPFS. The storage must write in order and return a readable `Blob` or `File` on finish. `AudioMedia` reads interleaved little-endian float32 frames; `dispose()` releases only storage made by its writer. The application retains `AudioMedia` while any clip or undo entry borrows it. The demo removes its temporary OPFS takes when a project closes; an interrupted browser session can leave temporary files in site storage.
 
-Use `await saveWorkspaceTo(workspace, writableStream)` or `saveDawProjectTo(project, writableStream)` to write a DAWproject ZIP without assembling the whole take or archive in a `Uint8Array`. This stream writes stored ZIP entries with CRC and size in every local header; it reads media twice and stops before classic ZIP's 4 GiB archive boundary. The demo uses a native save-file picker when the browser offers one; its download fallback and `saveWorkspace(workspace)` materialize the full ZIP in memory. Reopen from a `Blob` or `File` with `openWorkspace(context, blob, options)` for a running workspace, or `openDawProjectBlob(blob)` for a project alone, which retains WAV media as Blobs. The synchronous `saveDawProject(project)` accepts in-memory clips only and throws `Project file-backed audio needs saveDawProjectTo().` for a song that holds file-backed audio or archive entries (such as a file opened from a Blob), so no entry is ever dropped; `saveWorkspace(workspace)` streams such a song into memory itself. Each float WAV is limited by RIFF's 4 GiB length field. Both open paths verify the ZIP directory, entry sizes and CRCs before opening a project. The streaming import collects Blob parts under the browser's Blob storage policy, so actual disk versus memory use depends on the browser.
+`saveWorkspaceTo` stays a primitive because it owns the order checkpoint, then `expectedVersion` check, then stream, and aborts the destination when either of the first two fails; an app that skips the abort leaves the picked file's stream open. Use `await saveWorkspaceTo(workspace, writableStream)` or `saveDawProjectTo(project, writableStream)` to write a DAWproject ZIP without assembling the whole take or archive in a `Uint8Array`. This stream writes stored ZIP entries with CRC and size in every local header; it reads media twice and stops before classic ZIP's 4 GiB archive boundary. The demo uses a native save-file picker when the browser offers one; its download fallback and `saveWorkspace(workspace)` materialize the full ZIP in memory. Reopen from a `Blob` or `File` with `openWorkspace(context, blob, options)` for a running workspace, or `openDawProjectBlob(blob)` for a project alone, which retains WAV media as Blobs. The synchronous `saveDawProject(project)` accepts in-memory clips only and throws `Project file-backed audio needs saveDawProjectTo().` for a song that holds file-backed audio or archive entries (such as a file opened from a Blob), so no entry is ever dropped; `saveWorkspace(workspace)` streams such a song into memory itself. Each float WAV is limited by RIFF's 4 GiB length field. Both open paths verify the ZIP directory, entry sizes and CRCs before opening a project. The streaming import collects Blob parts under the browser's Blob storage policy, so actual disk versus memory use depends on the browser.
 
 ## Arrange clips and mix tracks
 
@@ -1490,6 +1490,84 @@ Everything else in a file is kept, not rejected. When the file comes from anothe
 **Studio One.** A PreSonus Studio One 7.0.2 file opens: `<Project version="0.1">` (the label the DAWproject reference library used before 1.0) is read as 1.0 with a warning, the HTML entities of a short fixed table in `metadata.xml` (`&copy;` and the like) are read as their characters (any other entity is an error that names `metadata.xml`), a `Note` without `channel` plays on channel 0 with a warning, and what the model cannot hold stays in the file with a reason: a clip with a note before the start of its content (a negative `time`), volume automation with two points at one time (a step), a clip without `duration`. `pnpm --filter @audiorective/daw probe:studio-one` downloads the public file, checks its hash and prints what it reads.
 
 Every `project.xml` and `metadata.xml` this package writes is validated against the official `Project.xsd` and `MetaData.xsd` in the test suite (the `xmllint-wasm` dev dependency). A public Cubase 14 export ([Steinberg forum](https://forums.steinberg.net/t/import-and-export-of-media-projects-and-dawprojects/1010846), inner `test.dawproject` SHA-256 `b45bdefe6101b58db1aad86757801d816350c9b6c0eb7b9ff5a9f55edea25708`) opens, takes a new clip and writes back its folder track, standalone master channel, EQ devices and presets: after building the daw package, `pnpm --filter @audiorective/daw probe:cubase` downloads the file, verifies its hash and repeats the check; pass a previously downloaded inner `.dawproject` to run offline. The same holds for `probe:studio-one` (a Studio One 7.0.2 export, SHA-256 `d8828597df45c590faa1c73dbfc02cf2aaffc43b924044e73c6a42e0e58675de`; pass the downloaded file to run offline).
+
+## Exports
+
+Every name below is exported by the entry named in its heading, and nothing else is. `pnpm check:exports` fails when a list and the package's built declarations differ; `node scripts/check-exports.mjs --write` regenerates it.
+
+### `@audiorective/daw`
+
+```text
+includes: ./dawproject, ./project, ./runtime, ./selection
+values: openWorkspace, saveWorkspace, saveWorkspaceTo
+types: SaveWorkspaceOptions
+```
+
+### `@audiorective/daw/project`
+
+```text
+values: AudioMedia, AudioMediaWriter, ClipTimeMap, GENERATOR_MAX_NOTE_BEATS, GENERATOR_WINDOW_BEATS, MeterMap, MidiClip,
+  Project, ProjectSession, TempoMap, audioClipTimeMap, clipGainAt, controllerExpressions, controllerMax,
+  controllerRestValue, controllerSampleBeats, defineExtension, defineGenerator, defineOperation, defineRackEffect,
+  exportMidiFile, generatorDeviceId, importMidiFile, mixerDeviceId, normalizeClipEnvelope, rackDeviceId, rackMacroRange,
+  sessionFor, splitGeneratorDeviceId, splitMixerDeviceId, splitRackDeviceId, unityClipEnvelope
+types: AddMidiClipEdit, AddNotesEdit, AddSceneEdit, AddTrackEdit, AudioClip, AudioClipBase, AudioClipGainAutomation,
+  AudioClipOptions, AudioClipSource, AudioClipStretch, AudioClipStretchInit, AudioMediaChunk, AudioMediaSpan,
+  AudioMediaStorage, AudioSourceSpan, BeatRange, BusRole, ClearSlotEdit, ClipEnvelope, ClipGainPointEdit,
+  ClipStretchAnchor, ControllerExpression, ControllerLane, ControllerPoint, ControllerPointEdit, CopyRangeEdit,
+  CopyToArrangementEdit, CopyToSlotEdit, DeviceParameter, DeviceParameterRecord, DuplicateClipEdit, DuplicateSceneEdit,
+  EditClipSelector, EditNotesEdit, EditPosition, EditSceneRef, EditSlotRef, EditTrackRef, EffectSlot,
+  ExtensionDefinition, ExtensionSummary, GeneratedNote, GeneratorDefinition, GeneratorParameter, GeneratorRequest,
+  GeneratorSong, GeneratorSongNote, HistoryEntrySummary, JsonSchema, JsonValue, MakeClipUniqueEdit, MarkerEdit,
+  MediaAudioClip, MediaAudioSource, MidiFileExportOptions, MidiFileImport, MidiFileImportOptions, MidiTimeBase,
+  MoveClipEdit, MoveDeviceEdit, MoveSceneEdit, MoveSlotClipEdit, Mutable, NewDevice, NewNoteEdit, OperationInfo,
+  ParameterLane, ParameterPointEdit, PcmAudioClip, PcmAudioSource, ProjectAudio, ProjectClip, ProjectClipQuery,
+  ProjectClipSummary, ProjectContent, ProjectDevice, ProjectEditOperation, ProjectEditReceipt, ProjectEditRejection,
+  ProjectEditRequest, ProjectEditSongPart, ProjectExtension, ProjectMarker, ProjectMidiData, ProjectMidiEvent,
+  ProjectOperation, ProjectOperations, ProjectOptions, ProjectOverview, ProjectSend, ProjectSlotClipSummary,
+  ProjectTrack, ProjectVersion, RackCustom, RackDelay, RackEffect, RackEffectDefinition, RackEffectInstance,
+  RackEffectParameter, RackEq, RackFilter, RackMacroMapping, RackMacroParameter, RackMacroSettings, RackPreset,
+  RemoveClipEdit, RemoveDeviceEdit, RemoveNotesEdit, RemoveSceneEdit, RemoveTrackEdit, RenameSceneEdit, ResizeClipEdit,
+  RippleDeleteEdit, SecondsRange, SessionScene, SessionSlot, SetAudioClipEnvelopeEdit, SetAudioClipGainAutomationEdit,
+  SetClipLoopEdit, SetClipNameEdit, SetClipSourceRangeEdit, SetControllerLaneEdit, SetDeviceParameterEdit,
+  SetMarkersEdit, SetMasterVolumeEdit, SetMidiClipEdit, SetParameterAutomationEdit, SetTempoChangesEdit,
+  SetTimeSignatureChangesEdit, SetTitleEdit, SetTrackEffectsEdit, SetTrackGeneratorEdit, SetTrackMacroValueEdit,
+  SetTrackMutedEdit, SetTrackNameEdit, SetTrackPanEdit, SetTrackRackPresetEdit, SetTrackRoutingEdit, SetTrackSoloEdit,
+  SetTrackVolumeEdit, SetVolumeAutomationEdit, SplitClipEdit, TempoChange, TimeRange, TimeSignatureChange,
+  TrackGenerator, TrackKind, TrackRouting, VolumePointEdit, WebClapDevice
+```
+
+### `@audiorective/daw/selection`
+
+```text
+values: ProjectSelection, releaseSelection, selectionFor, selectionsOf
+types: ProjectPointer, ProjectSelectionState
+```
+
+### `@audiorective/daw/dawproject`
+
+```text
+values: openDawProject, openDawProjectBlob, portabilityReport, saveDawProject, saveDawProjectTo
+types: OpenDawProjectResult, PortabilityReport
+```
+
+### `@audiorective/daw/runtime`
+
+```text
+values: Workspace, WorkspaceLoop, createOpfsAudioMediaWriter, exportAudioFallbackTo, importAudioFiles, renderMixRange,
+  renderSession, renderStems, scheduleClipEnvelope
+types: AudioFallbackOptions, AudioFileInput, ImportAudioFilesOptions, ImportAudioFilesResult, MixRangeOptions,
+  MixRangeResult, MixSeam, PlaybackEditStatus, PreparedClipStretch, RangeAuditionState, RenderSessionOptions,
+  RenderSessionResult, RenderStemsOptions, StemsResult, TakeAnchor, TrackInstrument, WorkspaceLevels,
+  WorkspaceOpenOptions, WorkspaceOptions, WorkspacePlayer, WorkspaceSource
+```
+
+### `@audiorective/daw/mcp`
+
+```text
+values: EDIT_OP_SPECS, MCP_TOOL_CATEGORIES, connectMcpBridge, mcpTools, opSchema
+types: McpBridgeOptions, McpBridgeSocket, McpTool, McpToolCategory, McpToolResult, McpToolsOptions, OpSpec
+```
 
 ## Common errors
 

@@ -636,7 +636,7 @@ const tail = peakFrameRange(summary, 1);
 
 `PeakSummary` has readonly fields `min: Float32Array`, `max: Float32Array`, `sampleRate`, `frameCount`, `framesPerPeak`, and `duration` (`frameCount / sampleRate`). Empty input produces empty extrema arrays and duration zero. Readonly fields do not freeze typed-array elements; treat shared summaries as read-only.
 
-`peakFrameRange(summary, index)` returns a half-open `[startFrame, endFrame)` range and its `startTime`/`endTime` in seconds. Coordinates are local to the supplied PCM, including a channel created with `subarray`; the final range ends at `frameCount`. Indices must identify existing bins. Source offsets, source/output edit mapping, cache lifetime and rendering density belong to callers.
+`peakFrameRange(summary, index)` returns a half-open `[startFrame, endFrame)` range and its `startTime`/`endTime` in seconds. Coordinates are local to the supplied PCM, including a channel created with `subarray`; the final range ends at `frameCount`. Indices must identify existing bins. It stays a primitive because the last bin is usually short and its end must clamp to `frameCount`, which hand-written index arithmetic gets wrong. Source offsets, source/output edit mapping, cache lifetime and rendering density belong to callers.
 
 ### Encode WAV
 
@@ -709,6 +709,25 @@ cache.clear(); // drop all cached entries
 ```
 
 `AudioBufferCache.load()` is safe to call multiple times with the same URL — concurrent callers share the in-flight request and receive the same resolved `AudioBuffer`.
+
+#### Recipe: reverse a buffer
+
+Reversal is a few lines of public Web Audio, so the toolkit has no helper. Copy each channel before reversing it so the source buffer is untouched, then pass the result as the `sound` of a `Sampler` or the buffer of a `BufferPlayer`:
+
+```typescript
+import { Sampler } from "@audiorective/core";
+
+function reverseBuffer(buffer: AudioBuffer): AudioBuffer {
+  const out = new AudioBuffer({ length: buffer.length, numberOfChannels: buffer.numberOfChannels, sampleRate: buffer.sampleRate });
+  for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
+    out.copyToChannel(buffer.getChannelData(channel).slice().reverse(), channel);
+  }
+  return out;
+}
+
+declare const snare: AudioBuffer;
+const reversed = new Sampler(ctx, { sound: reverseBuffer(snare) });
+```
 
 ### Sampler
 
@@ -1441,81 +1460,38 @@ signals/src/
 
 ## Exports
 
-Every name below is exported from the `@audiorective/core` root. `scripts/check-core-exports.test.mjs` fails when this list and `packages/core/src/index.ts` differ.
+Every name below is exported by the entry named in its heading, and nothing else is. `pnpm check:exports` fails when a list and the package's built declarations differ; `node scripts/check-exports.mjs --write` regenerates it.
 
-```typescript fragment: signature listing, not runnable code
-// Classes
-export { Param, SchedulableParam, ParamSync, AudioProcessor, AudioEngine, Cell, ReadonlyCell, Spatial, Analyser };
-export { Sampler, BufferPlayer, FilePlayer };
-export { AudioBufferCache };
-export { EngineEnvironmentError, LatencyUnknownError, WorkletUnavailableError };
+### `@audiorective/core`
 
-// Factories and functions
-export { createEngine, cell, readonlyCell, defineGraph };
-export { batch, untracked, effect, computed };
-export { loadAudioBuffer, registerWorklet, reverseBuffer, renderOffline, playSound, assertSound, noteNumber };
-export { applyEventTransforms, resolveHitEdit, withCancel, hash01 };
-export { encodeWav, encodeWavBytes, resamplePCM };
+```text
+values: Analyser, AudioBufferCache, AudioEngine, AudioProcessor, BufferPlayer, Cell, DEFAULT_SYNC_INTERVAL_MS,
+  EngineEnvironmentError, FilePlayer, LatencyUnknownError, Param, ParamSync, ReadonlyCell, Sampler, SchedulableParam,
+  Spatial, WorkletUnavailableError, applyEventTransforms, assertSound, batch, cell, computed, createEngine, defineGraph,
+  effect, encodeWav, encodeWavBytes, hash01, loadAudioBuffer, noteNumber, playSound, readonlyCell, registerWorklet,
+  renderOffline, resamplePCM, resolveHitEdit, untracked, withCancel
+types: AnalyserOptions, AudioEngineOptions, BeatEvent, BeatTiming, BufferPlayerOptions, BuildHelpers, BuildResult,
+  CancellableEvent, CellOptions, ComputedAccessor, EdgeList, EdgeOptions, EncodeWavOptions, EventTransform,
+  EventTransformContext, EventTransformInput, EventTransformUnit, FilePlayerOptions, GraphEdge, GraphHandle,
+  GraphOptions, GraphSink, GraphSnapshot, GraphSource, HitExpression, HitPoint, HitTiming, NoteName, PCMData, ParamBind,
+  ParamOptions, ParamRange, ParamSpec, PlayOptions, PlaySoundOptions, Random, Readable, RenderOfflineOptions,
+  ResamplePCMOptions, ResampleQuality, SamplerOptions, ScheduledEvent, SecondsOf, SignalAccessor, Sound, SoundFactory,
+  SoundHit, SoundVoice, SpatialOptions, TimedBeatEvent, TimedEvent, ValueRange, Voice
+```
 
-// Constants
-export { DEFAULT_SYNC_INTERVAL_MS };
+### `@audiorective/core/peaks`
 
-// Types
-export type {
-  AudioEngineOptions,
-  ValueRange,
-  ParamRange,
-  ParamSpec,
-  ParamBind,
-  ParamOptions,
-  CellOptions,
-  Readable,
-  SignalAccessor,
-  ComputedAccessor,
-  BuildHelpers,
-  BuildResult,
-  SpatialOptions,
-  AnalyserOptions,
-  SamplerOptions,
-  NoteName,
-  Sound,
-  SoundFactory,
-  SoundHit,
-  HitExpression,
-  HitPoint,
-  SoundVoice,
-  PlayOptions,
-  PlaySoundOptions,
-  Voice,
-  BufferPlayerOptions,
-  FilePlayerOptions,
-  CancellableEvent,
-  BeatTiming,
-  ScheduledEvent,
-  TimedEvent,
-  BeatEvent,
-  TimedBeatEvent,
-  SecondsOf,
-  EventTransformUnit,
-  Random,
-  HitTiming,
-  EventTransformContext,
-  EventTransformInput,
-  EventTransform,
-  RenderOfflineOptions,
-  GraphEdge,
-  EdgeList,
-  EdgeOptions,
-  GraphHandle,
-  GraphOptions,
-  GraphSource,
-  GraphSink,
-  GraphSnapshot,
-  PCMData,
-  EncodeWavOptions,
-  ResamplePCMOptions,
-  ResampleQuality,
-};
+```text
+values: peakFrameRange, summarizePeaks
+types: PeakSummary
+```
+
+### `@audiorective/core/automation`
+
+```text
+values: AutomationBinding, AutomationClip, AutomationCurve, audioParamTarget
+types: AutomationClipOptions, AutomationClipTransport, AutomationClipWindow, AutomationPoint, AutomationStartOptions,
+  AutomationTarget
 ```
 
 ## Common errors

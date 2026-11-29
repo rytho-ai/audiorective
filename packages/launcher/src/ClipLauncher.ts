@@ -58,7 +58,7 @@ function draw(seed: number, id: string, count: number, key: string | number): nu
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 }
 /** Length of a note value in transport beats: "4n" a beat, "8n" half a beat, "1m" a bar of the meter, "2m" two bars. */
-export function noteBeats(value: string, barBeats: number): number {
+function noteBeats(value: string, barBeats: number): number {
   const m = /^(\d+(?:\.\d+)?)([mn])$/.exec(value);
   if (!m) throw new RangeError(`Clip Launcher requires a note value such as "4n" or "1m", got "${value}".`);
   const n = Number(m[1]);

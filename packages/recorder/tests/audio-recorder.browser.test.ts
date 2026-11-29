@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { AudioRecorder, toAudioBuffer } from "../src/AudioRecorder";
+import { AudioRecorder } from "../src/AudioRecorder";
 
 const disposers: Array<() => void | Promise<void>> = [];
 afterEach(async () => {
@@ -274,16 +274,6 @@ test("an AbortSignal discards the take with AbortError, and aborting the recorde
   const bound = new AudioRecorder(context, { channels: 1, signal: owner.signal });
   owner.abort();
   expect(bound.cells.state.value).toBe("disposed");
-});
-
-test("toAudioBuffer copies a take's PCM into an AudioBuffer", async () => {
-  const context = new OfflineAudioContext(2, 100, 44_100);
-  const left = Float32Array.from({ length: 100 }, (_, index) => index / 100);
-  const right = Float32Array.from({ length: 100 }, (_, index) => -index / 100);
-  const buffer = toAudioBuffer({ channels: [left, right], sampleRate: 44_100 }, context);
-  expect([buffer.numberOfChannels, buffer.length, buffer.sampleRate]).toEqual([2, 100, 44_100]);
-  expect(Array.from(buffer.getChannelData(1).slice(0, 3))).toEqual(Array.from(right.slice(0, 3)));
-  expect(buffer.getChannelData(0)).not.toBe(left);
 });
 
 test("stop asked while the capture graph is still being built ends the take as soon as it starts", async () => {

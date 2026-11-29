@@ -981,7 +981,7 @@
       "expectations": [
         "Opens the microphone from the click handler with MicrophoneInput.open(context) from @audiorective/recorder and connects it with mic.connect(recorder), instead of hand-wiring getUserMedia and a MediaStreamAudioSourceNode",
         "Attaches the recorder to the existing Clock with clock.attach(recorder) and uses record({ quantize: \"1m\", length: \"4m\" }); does not compute the next bar line or the 8 seconds by hand and does not use setTimeout",
-        "Takes the audio from the resolved take (channels, sampleRate, startTime) and its placement from take.startBeat; may use toAudioBuffer(take, context) for an AudioBuffer",
+        "Takes the audio from the resolved take (channels, sampleRate, startTime) and its placement from take.startBeat; may copy the take into an AudioBuffer with new AudioBuffer and copyToChannel",
         "Catches the rejection of MicrophoneInput.open and branches on error.name (for example NotAllowedError) to tell the user",
         "Releases the microphone with mic.dispose() (or using) in a finally, and disposes the recorder"
       ]

@@ -9,7 +9,7 @@
     "build": "pnpm -r run build",
     "check:layers": "node scripts/check-layers.mjs && node --test scripts/check-layers.test.mjs",
     "check:errors": "node scripts/check-errors.mjs && node --test scripts/check-errors.test.mjs",
-    "check:exports": "node --test scripts/check-core-exports.test.mjs",
+    "check:exports": "node scripts/check-exports.mjs && node --test scripts/check-exports.test.mjs",
     "check:declarations": "node scripts/check-declarations.mjs && node --test scripts/check-declarations.test.mjs",
     "check:jsdoc": "node scripts/check-jsdoc.mjs && node --test scripts/check-jsdoc.test.mjs",
     "check:single-entry": "node scripts/check-single-entry.mjs && node --test scripts/check-single-entry.test.mjs",

@@ -338,6 +338,17 @@ A rejected page sees only a failed connection: `onStatus(false)` and a retry wit
 | `This app does not let the agent read through operation "…" …`                       | A `readOnly` operation with `allow` lacking `read`                       | Tell the person; the app owner adds `read`                                         |
 | `No tool named "…". This page serves: …`                                             | The tool is outside `allow`, or does not exist                           | Use a listed tool; ask the person if the action needs a wider `allow`              |
 
+## Exports
+
+Every name below is exported by the entry named in its heading, and nothing else is. `pnpm check:exports` fails when a list and the package's built declarations differ; `node scripts/check-exports.mjs --write` regenerates it.
+
+### `@audiorective/mcp`
+
+```text
+values: PageBridge, REPLACED_CODE, createMcpServer, createToken
+types: AudiorectiveMcpOptions, BridgeToolInfo, BridgeToolResult
+```
+
 ## Common errors
 
 | Message or result                                           | Cause                                                                                                                     | Fix                                                                       |

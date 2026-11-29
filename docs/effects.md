@@ -411,7 +411,19 @@ ducker.params.bypass.value = true; // auto-duck off: audio and meter recover tog
 
 ## Channel and SendBus
 
-`Channel` is a gain → pan → mute → output-gate strip: `gain` and `pan` are `SchedulableParam`s that ramp over 10 ms (`gain` is linear, not dB — convert with `dbToGain`/`gainToDb` from this package), `muted` is a boolean `Param`. `channel.cells.level` is the post-fader peak in dBFS over the last ~45 ms (`-Infinity` when silent), refreshed every animation frame while the channel lives: bind a meter to it, no analyser needed. `channel.send(bus, name, gain?)` taps the channel's post-mute `tap` node into a named receive point on a `SendBus` and returns a `Send`, an `AudioProcessor` with `params.gain: SchedulableParam` (linear) and `params.enabled: Param<boolean>` (default `true`, gates that one send without touching its gain); `send.dispose()` removes it. A `SendBus` is instance-scoped — define receive points with `bus.define(name)`, read them back with `bus.receive(name)` (throws if undefined) — not a global registry. A receive point is a processor too, so `bus.receive(name).connect(reverb)` works like any `connect`. Sends and receive points join the context's latency graph, so a limiter's lookahead on one strip is compensated on the sends and the dry paths alike. `SendBus.dispose()` disconnects every receive node; it cannot see the sends still feeding them, so call it only after every dependent `Send` has been disposed. `channel.params.outputEnabled` (default `true`) gates only the main `output`; sends tap `channel.tap` ahead of that gate, so each edge is controllable on its own. The input is `channelCount` channels in `"explicit"` mode, so a mono source is upmixed before the panner. Pass `channelCountMode: "max"` to follow the connected sources: a mono source reaches the panner as mono and gets its equal-power law (about -3 dB per side at centre), while a stereo source is unchanged. `bus.undefine(name)` disconnects and forgets one receive point.
+`Channel` is a gain → pan → mute → output-gate strip: `gain` and `pan` are `SchedulableParam`s that ramp over 10 ms (`gain` is linear, not dB — convert with the [recipe](#recipe-decibels-and-linear-gain) below), `muted` is a boolean `Param`. `channel.cells.level` is the post-fader peak in dBFS over the last ~45 ms (`-Infinity` when silent), refreshed every animation frame while the channel lives: bind a meter to it, no analyser needed. `channel.send(bus, name, gain?)` taps the channel's post-mute `tap` node into a named receive point on a `SendBus` and returns a `Send`, an `AudioProcessor` with `params.gain: SchedulableParam` (linear) and `params.enabled: Param<boolean>` (default `true`, gates that one send without touching its gain); `send.dispose()` removes it. A `SendBus` is instance-scoped — define receive points with `bus.define(name)`, read them back with `bus.receive(name)` (throws if undefined) — not a global registry. A receive point is a processor too, so `bus.receive(name).connect(reverb)` works like any `connect`. Sends and receive points join the context's latency graph, so a limiter's lookahead on one strip is compensated on the sends and the dry paths alike. `SendBus.dispose()` disconnects every receive node; it cannot see the sends still feeding them, so call it only after every dependent `Send` has been disposed. `channel.params.outputEnabled` (default `true`) gates only the main `output`; sends tap `channel.tap` ahead of that gate, so each edge is controllable on its own. The input is `channelCount` channels in `"explicit"` mode, so a mono source is upmixed before the panner. Pass `channelCountMode: "max"` to follow the connected sources: a mono source reaches the panner as mono and gets its equal-power law (about -3 dB per side at centre), while a stereo source is unchanged. `bus.undefine(name)` disconnects and forgets one receive point.
+
+#### Recipe: decibels and linear gain
+
+Both conversions are one line of arithmetic. Decide what a non-positive gain means in your app; this version reads it as silence:
+
+```typescript
+const dbToGain = (db: number): number => 10 ** (db / 20);
+const gainToDb = (gain: number): number => (gain > 0 ? 20 * Math.log10(gain) : -Infinity);
+
+dbToGain(-6); // 0.501
+gainToDb(0.5); // -6.02
+```
 
 Use processor `connect()` throughout a mixer that uses `Channel.send()`, including the upstream inserts and return routes. These edges share one context-wide latency solve. A separate `defineGraph()` solves only its own edges and cannot see a send's upstream arrival, so mixing the two across a send boundary can misalign tracks. Keep `defineGraph()` for a self-contained processor's internal graph.
 
@@ -419,7 +431,9 @@ An FX rack — five inserts in series, two sends to shared buses, a master limit
 
 ```typescript
 import { AudioProcessor } from "@audiorective/core";
-import { Channel, SendBus, Filter, Compressor, Distortion, Phaser, PingPongDelay, Limiter, dbToGain } from "@audiorective/effects";
+import { Channel, SendBus, Filter, Compressor, Distortion, Phaser, PingPongDelay, Limiter } from "@audiorective/effects";
+
+const dbToGain = (db: number): number => 10 ** (db / 20);
 
 class FxRack extends AudioProcessor<{}, {}> {
   private readonly _output: GainNode;
@@ -545,13 +559,43 @@ const wav = await renderOffline({ seconds: 8, channels: 2, sampleRate: 44100 }, 
 | `Tone.Convolver(url)`                               | `Convolver({ url })`                                               |
 | `Tone.Limiter(-1)`                                  | `Limiter({ threshold: -1 })`                                       |
 | `Tone.Channel` + `send`/`receive(key)`              | `Channel` + `SendBus.define(key)` / `channel.send(bus, key)`       |
-| `channel.set({ volume: dB })` ramp                  | `send.params.gain.linearRampToValueAtTime(dbToGain(dB), t)`        |
+| `channel.set({ volume: dB })` ramp                  | `send.params.gain.linearRampToValueAtTime(10 ** (dB / 20), t)`     |
 | `effect.set({ wet })` / disconnect on min           | `effect.params.wet.linearRampToValueAtTime(v, t)`                  |
 | `Tone.Offline(cb, s, 2, rate)`                      | `renderOffline({ seconds: s, channels: 2, sampleRate: rate }, cb)` |
 
 ## Advanced: pre-warming worklets
 
 `registerWorklet(ctx, name, source)` lives in `@audiorective/core` only (the capability packages use it too); import it from there. It is exported for apps that want to load a worklet module ahead of first use (e.g. during a loading screen) rather than on first construction of `Compressor`, `Limiter`, `Ducker`, or a stretch-engine `PitchShift`. `Compressor`, `Limiter` and `Ducker` call it with the same `(ctx, name)` pair internally, so a pre-warm call and the effect's own call share one `addModule` load.
+
+## Exports
+
+Every name below is exported by the entry named in its heading, and nothing else is. `pnpm check:exports` fails when a list and the package's built declarations differ; `node scripts/check-exports.mjs --write` regenerates it.
+
+### `@audiorective/effects`
+
+```text
+values: Channel, Compressor, Convolver, Distortion, Ducker, Effect, EffectChain, Equalizer, Filter, FrequencyShifter,
+  Limiter, Phaser, PingPongDelay, PitchShift, Send, SendBus, SendReceive
+types: AnyEffect, ChannelOptions, CompressorOptions, ConvolverOptions, DistortionOptions, DuckerOptions,
+  EffectChainFromJSONOptions, EffectChainIssue, EffectChainJSON, EffectChainJSONEffect, EffectChainOptions,
+  EffectChainRestoreOptions, EffectOptions, EffectStatus, EffectType, EqualizerOptions, FilterOptions,
+  FrequencyShifterOptions, LimiterOptions, PhaserOptions, PingPongDelayOptions, PitchShiftEngine, PitchShiftOptions,
+  StretchOptions, WetArm
+```
+
+### `@audiorective/effects/time-stretch`
+
+```text
+values: TimeStretch
+types: TimeStretchAnchor, TimeStretchLoadOptions, TimeStretchOptions
+```
+
+### `@audiorective/effects/equalizer-bands`
+
+```text
+values: normalizeEqualizerBands
+types: EqualizerBand
+```
 
 ## Common errors
 

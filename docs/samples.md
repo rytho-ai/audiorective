@@ -12,6 +12,17 @@ In a secure browser context, identical file bytes share a row based on a content
 
 Use `library.preview(id)` to audition a ready sample independently of the transport and `stopPreview()` to stop. `preview()` resolves once the sound has started, not when it ends: follow `state.previewPlaying` for the end. A new preview replaces the running one, which stops silently; nothing rejects with `AbortError`. Use `acquire(id)` to borrow its decoded `AudioBuffer` and `release()` when finished. Treat borrowed PCM as read-only. Removing a row stops a running audition of that sample (`state.previewId` goes `null`) and leaves the leased samples available. Disposeing the library clears rows and stops preview. Outstanding leases remain valid until released. Projects can copy leased samples into their own clips with `Project.addAudioClip()`.
 
+## Exports
+
+Every name below is exported by the entry named in its heading, and nothing else is. `pnpm check:exports` fails when a list and the package's built declarations differ; `node scripts/check-exports.mjs --write` regenerates it.
+
+### `@audiorective/samples`
+
+```text
+values: SampleLibrary
+types: SampleLease, SampleLibraryOptions, SampleLibraryState, SampleRow
+```
+
 ## Common errors
 
 | Sample Library message                                      | Fix                                                                           |

@@ -196,7 +196,7 @@ export const audioChannelCount = (source: AudioClipSource): number => (source.me
 export const audioFrameCount = (source: AudioClipSource): number => (source.media ? source.frameCount : source.channels[0].length);
 
 /** Seconds in the source before stretch, for this clip's current window. */
-export function audioClipSourceDuration(clip: AudioClip): number {
+function audioClipSourceDuration(clip: AudioClip): number {
   return clip.stretch ? audioFrameCount(clip.stretch.source) / clip.sampleRate : clip.duration;
 }
 

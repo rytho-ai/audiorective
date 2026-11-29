@@ -28,8 +28,12 @@ threejs/src/
 
 ## Exports
 
-```typescript
-export { attach, PannerAnchor };
+Every name below is exported by the entry named in its heading, and nothing else is. `pnpm check:exports` fails when a list and the package's built declarations differ; `node scripts/check-exports.mjs --write` regenerates it.
+
+### `@audiorective/threejs`
+
+```text
+values: PannerAnchor, attach
 ```
 
 ---

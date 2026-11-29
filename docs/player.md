@@ -287,6 +287,18 @@ The [pure waveform selection plugin](./widgets-advanced.md#selection-plugin-api)
 
 See [Core](./core.md#pcm-peak-summaries) for pure PCM summaries, [TimeStretch](./effects.md#timestretch) for offline DSP, and [Widgets: advanced](./widgets-advanced.md) for visual plugins, custom drawing and snapping.
 
+## Exports
+
+Every name below is exported by the entry named in its heading, and nothing else is. `pnpm check:exports` fails when a list and the package's built declarations differ; `node scripts/check-exports.mjs --write` regenerates it.
+
+### `@audiorective/player`
+
+```text
+values: WavePlayer
+types: AudioRange, PlaybackVersion, PlayerResetReason, PlayerTransport, Quantize, WaveLoadProgress, WavePlayOptions,
+  WavePlayerCells, WavePlayerOptions, WavePlayerSource, WaveSourceLoader, WaveStretchAnchor, WaveStretchProcessor
+```
+
 ## Common errors
 
 Loading, selection and playback messages from `WavePlayer`. Stretch and time-mapping messages are listed with [stretch](#committed-versions-and-offline-stretch); waveform view and plugin messages are in [Widgets](./widgets.md#common-errors).

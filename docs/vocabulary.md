@@ -26,18 +26,18 @@ A parameter or property named `time`, `offset`, `duration`, `position` or `lengt
 
 ## Level, pitch, signal
 
-| Concept             | Canonical name                         | Unit and range                                                                                     | Not allowed                                    |
-| ------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| Linear amplitude    | `gain`                                 | Linear factor, 1 is unity                                                                          | `vol`, `amp`, `amplitude`, `gainLinear`        |
-| Decibels            | `gainDb`, `peakDbFS`, `minDb`, `maxDb` | dB; `Db` suffix, `dbToGain` and `gainToDb` convert                                                 | `gainDB`, `volumeDb`, `dB…`, `Decibels` suffix |
-| User volume control | `volume`                               | 0..1 linear                                                                                        | `volumePercent`, `level` for a control         |
-| Pan                 | `pan`                                  | -1 (left) to 1 (right)                                                                             | `panning`, `panValue`, `balance`               |
-| Velocity            | `velocity`                             | 0..1 everywhere; 0..127 exists only on MIDI wire and file data, converted at that boundary         | `vel`, `velocity127`, JSDoc that says 0-127    |
-| Pitch               | `pitch`, `note`                        | MIDI note number, 60 is middle C; a `note` argument may also be a name such as `"C4"`              | `midiNote`, `midiPitch`, `pitchNumber`         |
-| Sample rate         | `sampleRate`                           | Hertz                                                                                              | `samplerate`, `sr`, `fs`, `sampleRateHz`       |
-| Frames              | `frameCount`, `startFrame`, `endFrame` | Sample frames per channel, half-open                                                               | `numFrames`, `nFrames`, `framesCount`          |
-| Channels            | `channelCount`                         | Integer count                                                                                      | `numChannels`, `nChannels`, `numberOfChannels` |
-| Latency             | `latency`                              | Samples (a `Param<number>` on every processor); `inputLatencySeconds` is the measured seconds form | `latencyMs`, `delayMs`                         |
+| Concept             | Canonical name                         | Unit and range                                                                                           | Not allowed                                    |
+| ------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| Linear amplitude    | `gain`                                 | Linear factor, 1 is unity                                                                                | `vol`, `amp`, `amplitude`, `gainLinear`        |
+| Decibels            | `gainDb`, `peakDbFS`, `minDb`, `maxDb` | dB; `Db` suffix, convert with `10 ** (db / 20)` ([recipe](./effects.md#recipe-decibels-and-linear-gain)) | `gainDB`, `volumeDb`, `dB…`, `Decibels` suffix |
+| User volume control | `volume`                               | 0..1 linear                                                                                              | `volumePercent`, `level` for a control         |
+| Pan                 | `pan`                                  | -1 (left) to 1 (right)                                                                                   | `panning`, `panValue`, `balance`               |
+| Velocity            | `velocity`                             | 0..1 everywhere; 0..127 exists only on MIDI wire and file data, converted at that boundary               | `vel`, `velocity127`, JSDoc that says 0-127    |
+| Pitch               | `pitch`, `note`                        | MIDI note number, 60 is middle C; a `note` argument may also be a name such as `"C4"`                    | `midiNote`, `midiPitch`, `pitchNumber`         |
+| Sample rate         | `sampleRate`                           | Hertz                                                                                                    | `samplerate`, `sr`, `fs`, `sampleRateHz`       |
+| Frames              | `frameCount`, `startFrame`, `endFrame` | Sample frames per channel, half-open                                                                     | `numFrames`, `nFrames`, `framesCount`          |
+| Channels            | `channelCount`                         | Integer count                                                                                            | `numChannels`, `nChannels`, `numberOfChannels` |
+| Latency             | `latency`                              | Samples (a `Param<number>` on every processor); `inputLatencySeconds` is the measured seconds form       | `latencyMs`, `delayMs`                         |
 
 ## Lifecycle and state
 

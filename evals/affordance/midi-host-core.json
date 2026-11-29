@@ -52,7 +52,7 @@
         "Each URL is fetched and decoded once, shared across pads, and a reset forgets them, using a cache and not a hand-made map of promises.",
         "The sound field is checked with the toolkit's own validation, and the note name is converted to its MIDI number with the toolkit.",
         "The hit is played through the toolkit's one-voice player at velocity 0.8 and +3 semitones into `out` at the given time.",
-        "The reverse pad plays a reversed copy made by the toolkit and leaves the original unchanged."
+        "The reverse pad plays a reversed copy (each channel copied, then reversed, into a new AudioBuffer) and leaves the original unchanged."
       ],
       "checks": [
         {
@@ -88,7 +88,7 @@
         {
           "expectation": 6,
           "label": "Reverse copy",
-          "all": ["reverseBuffer"]
+          "all": ["\\.reverse\\(\\)", "copyToChannel|\\.slice\\(|\\.from\\("]
         }
       ]
     },

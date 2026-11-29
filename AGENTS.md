@@ -5,7 +5,7 @@ Modular toolkit for web audio development. Independent, composable packages that
 ## Documentation Tiers
 
 - `AGENTS.md` (this file) — contributor conventions for working in this repo
-- `docs/` — full API reference per package, also rendered on the site
+- `docs/` — full API reference per package, also rendered on the site. Each package guide ends its API with an "Exports" section listing every name of every entry; `pnpm check:exports` fails when it drifts from the built declarations, and `node scripts/check-exports.mjs --write` regenerates it
 - `skills/` — consumer-facing skills (install via `npx skills add audiorective/audiorective`): `audiorective` for building apps, `audio-processor-authoring` for writing processors. See "Skills" below.
 - `evals/` — trigger and functional test sets for the skills, and API-affordance suites (`evals/affordance/`)
 

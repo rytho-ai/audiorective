@@ -114,6 +114,22 @@ Read [advanced rulers](./clock-advanced.md#rulers--reading-the-beat-axis) for co
 - Source-second loops: [RangeLoop](./clock-advanced.md#repeat-a-source-second-range).
 - Controlled time and native audio tests: [deterministic tests](./clock-advanced.md#testing-scheduling-deterministically).
 
+## Exports
+
+Every name below is exported by the entry named in its heading, and nothing else is. `pnpm check:exports` fails when a list and the package's built declarations differ; `node scripts/check-exports.mjs --write` regenerates it.
+
+### `@audiorective/clock`
+
+```text
+values: Clock, CycleBarRuler, CycleTimeRuler, IntervalTickSource, LinearBarRuler, LinearTimeRuler, ManualTickSource,
+  RangeLoop, TempoParam, Timeline, WorkerTickSource, beatsPerBar, cycleGridPoints, gridPoints, renderTimeline
+types: BeatTiming, CancellableEvent, ClockOptions, CoreTickWindow, CycleBarPoint, CycleBarRulerOptions, CycleBarWindow,
+  CycleGridPoint, CycleSpan, CycleTimePoint, CycleTimeRulerOptions, GridPoint, LinearBarPoint, LinearBarRulerOptions,
+  LinearBarWindow, LinearTimePoint, LoopRange, LoopSlice, MissedGap, RenderAction, RenderTimelineOptions, ResetReason,
+  Ruler, Scheduler, SchedulerHandle, SchedulerWindow, TempoParamOptions, TickSource, TickWindow, TimeSignature,
+  TimeSource, TimelineLike, TransportChange, TransportChangeType, TransportState
+```
+
 ## Common errors
 
 Invalid constructor option combinations throw `TypeError`; numeric scheduling and meter limits throw `RangeError`. Attaching to a disposed Clock or attaching the same scheduler twice throws `DOMException` with `name === "InvalidStateError"`.

@@ -34,8 +34,12 @@ playcanvas/src/
 
 ## Exports
 
-```typescript
-export { attach, bindPanner };
+Every name below is exported by the entry named in its heading, and nothing else is. `pnpm check:exports` fails when a list and the package's built declarations differ; `node scripts/check-exports.mjs --write` regenerates it.
+
+### `@audiorective/playcanvas`
+
+```text
+values: attach, bindPanner
 ```
 
 ---

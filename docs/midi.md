@@ -489,6 +489,31 @@ Each attachment owns its overlays, listeners and subscriptions. `attachment.disp
 
 This context covers the time axis. Custom note drawing uses the renderer frame's `pitchToY`; plugins do not expose a pitch-editing contract.
 
+## Exports
+
+Every name below is exported by the entry named in its heading, and nothing else is. `pnpm check:exports` fails when a list and the package's built declarations differ; `node scripts/check-exports.mjs --write` regenerates it.
+
+### `@audiorective/midi`
+
+```text
+values: MidiClip, chaseMessages, claimController, compileMidiPlaybackEvents, controllerRestOf, controllerRestValue,
+  controllerStateKey, midiGrid, mpeEvents, noteBeats, parseMidi, sliceExpression, validateNote, visibleMidiNotes,
+  writeMidi
+types: ClipLength, ClipMessage, ClipResetReason, ClipTransport, ClipTransportChange, ClipWindow, DraftNote,
+  ExpressionPoint, HitExpression, Instrument, MidiClipOptions, MidiData, MidiFileEvent, MidiNote, MidiPlaybackEvent,
+  MidiPlaybackSource, MidiPlaybackSourceEvent, MidiRange, MidiTake, MidiTakeEvent, MidiWriteTrack, MpeEvent, MpeTiming,
+  NoteDraft, NoteExpression, NoteHit, NoteInit, NoteTransform, ParsedMidi, ParsedMidiTrack, RestExpression,
+  WriteMidiInput
+```
+
+### `@audiorective/midi/web`
+
+```text
+values: MidiKeyboard, MidiRecorder
+types: MidiKeyboardOptions, MidiRecordOptions, MidiRecorderState, MidiSource, NoteLength, Quantize, RecorderResetReason,
+  RecorderTransport
+```
+
 ## Common errors
 
 | Message                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Cause and fix                                                                                                                                                                                                                                                                                                                     |

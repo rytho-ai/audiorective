@@ -58,16 +58,16 @@ In words:
 
 **Single-voice pad (last trigger wins).** `polyphony: 1` + `steal: "oldest"` + a short `release`. This is the `Tone.Player` shape for sample pads, metronome clicks, and clip players:
 
-| `Tone.Player`                  | `Sampler`                                                             |
-| ------------------------------ | --------------------------------------------------------------------- |
-| `start(when)`                  | `trigger({ when, velocity, pitch })`                                  |
-| `fadeOut`                      | `release` (constructor option or live `params.release`, seconds)      |
-| `reverse`                      | `reverseBuffer(buffer)` as the `sound`                                |
-| `mute`                         | `params.volume.value = 0`                                             |
-| `volume` (dB, schedulable)     | `params.volume` (linear, schedulable; `dbToGain` for dB)              |
-| `onstop`                       | `cells.activeVoices` → `0`, or `voice.playing` on the returned handle |
-| `load(url)` / `loaded`         | `AudioBufferCache.load(url)` then `sampler.sound = …`                 |
-| `new Tone.Player({ context })` | `new Sampler(ctx, { sound })` — live or `OfflineAudioContext`         |
+| `Tone.Player`                  | `Sampler`                                                                                                               |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| `start(when)`                  | `trigger({ when, velocity, pitch })`                                                                                    |
+| `fadeOut`                      | `release` (constructor option or live `params.release`, seconds)                                                        |
+| `reverse`                      | a reversed copy of the buffer as the `sound` ([recipe](./core.md#recipe-reverse-a-buffer))                              |
+| `mute`                         | `params.volume.value = 0`                                                                                               |
+| `volume` (dB, schedulable)     | `params.volume` (linear, schedulable; `10 ** (dB / 20)` for dB, [recipe](./effects.md#recipe-decibels-and-linear-gain)) |
+| `onstop`                       | `cells.activeVoices` → `0`, or `voice.playing` on the returned handle                                                   |
+| `load(url)` / `loaded`         | `AudioBufferCache.load(url)` then `sampler.sound = …`                                                                   |
+| `new Tone.Player({ context })` | `new Sampler(ctx, { sound })` — live or `OfflineAudioContext`                                                           |
 
 For several pads that cut each other off (closed hat chokes open hat) and hits that a sequencer may still cancel, use `PadBank` from [`@audiorective/pads`](./pads.md#pad-bank): one `Sampler` plays one sound polyphonically; one `PadBank` plays many pads with choke groups and returns a `Voice` per trigger.
 
