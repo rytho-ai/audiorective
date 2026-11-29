@@ -1,6 +1,14 @@
-import { Cell, effect, readonlyCell, untracked, type ReadonlyCell } from "@audiorective/core";
+import { Cell, batch, effect, readonlyCell, untracked, type ReadonlyCell } from "@audiorective/core";
 import type { Project, ProjectClip } from "./model";
 import type { BeatRange } from "./project-edits";
+
+/** A place on the timeline a writer is pointing at: a track lane (or the ruler, with `trackId: null`) at a project beat. */
+export type ProjectPointer = Readonly<{
+  /** Opaque track ID of the lane pointed at, or null for the ruler or no lane. */
+  trackId: string | null;
+  /** Finite project beat >= 0. */
+  beat: number;
+}>;
 
 /** What a person or agent has selected. JSON-serializable, never saved, and not part of undo or the Project version. */
 export type ProjectSelectionState = Readonly<{
@@ -14,9 +22,14 @@ export type ProjectSelectionState = Readonly<{
   noteIds: readonly string[];
   /** Half-open project-beat range selected on the ruler, or null when no range is selected. */
   range: BeatRange | null;
+  /** Where the writer is pointing on the timeline, or null. A live position, not a selection of content; `clear()` clears it too. */
+  pointer: ProjectPointer | null;
 }>;
 
-const emptySelection: ProjectSelectionState = Object.freeze({
+/** The part of the state that follows the Project's content; the pointer is kept apart so moving it never rescans clips. */
+type Content = Omit<ProjectSelectionState, "pointer">;
+
+const emptySelection: Content = Object.freeze({
   trackId: null,
   clipIds: Object.freeze([]),
   openClipId: null,
@@ -24,7 +37,9 @@ const emptySelection: ProjectSelectionState = Object.freeze({
   range: null,
 });
 const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((id, index) => id === b[index]);
-const sameSelection = (a: ProjectSelectionState, b: ProjectSelectionState) =>
+const samePointer = (a: ProjectPointer | null, b: ProjectPointer | null) =>
+  a?.trackId === b?.trackId && a?.beat === b?.beat && (a === null) === (b === null);
+const sameSelection = (a: Content, b: Content) =>
   a.trackId === b.trackId &&
   a.openClipId === b.openClipId &&
   sameIds(a.clipIds, b.clipIds) &&
@@ -49,7 +64,8 @@ let stopSelection: (selection: ProjectSelection) => void;
 export class ProjectSelection {
   /** Tracked. Notifies only when the selection really changes. */
   readonly state: ReadonlyCell<ProjectSelectionState>;
-  private readonly store = new Cell<ProjectSelectionState>(emptySelection);
+  private readonly store = new Cell<Content>(emptySelection);
+  private readonly pointerStore = new Cell<ProjectPointer | null>(null);
 
   static {
     createSelection = (project, writer) => new ProjectSelection(project, writer);
@@ -64,7 +80,7 @@ export class ProjectSelection {
     /** The writer this selection belongs to, or null for the one shared by everything working on the Project. */
     readonly writer: string | null,
   ) {
-    this.state = readonlyCell(this.store);
+    this.state = readonlyCell(() => Object.freeze({ ...this.store.value, pointer: this.pointerStore.value }));
     // Detached: the selection lives as long as its Project, even if first requested inside an effect that later re-runs.
     this.stop = untracked(() =>
       effect(() => {
@@ -73,9 +89,21 @@ export class ProjectSelection {
         if (!sameSelection(current, next)) untracked(() => (this.store.value = next));
       }),
     );
+    const stopPointer = untracked(() =>
+      effect(() => {
+        const pointer = this.pointerStore.value;
+        if (pointer?.trackId != null && !this.project.tracks.some(({ id }) => id === pointer.trackId))
+          untracked(() => (this.pointerStore.value = null));
+      }),
+    );
+    const stopContent = this.stop;
+    this.stop = () => {
+      stopContent();
+      stopPointer();
+    };
   }
 
-  private resolve(wanted: ProjectSelectionState): ProjectSelectionState {
+  private resolve(wanted: Content): Content {
     const tracks = this.project.tracks;
     const clips = new Map<string, ProjectClip>(tracks.flatMap((track) => track.clips.map((clip) => [clip.id, clip] as const)));
     const open = wanted.openClipId === null ? undefined : clips.get(wanted.openClipId);
@@ -93,7 +121,7 @@ export class ProjectSelection {
     return this.project.tracks.find((track) => track.clips.some((clip) => clip.id === clipId));
   }
 
-  private write(patch: Partial<ProjectSelectionState>): void {
+  private write(patch: Partial<Content>): void {
     this.store.value = Object.freeze({ ...untracked(() => this.store.value), ...patch });
   }
 
@@ -156,9 +184,34 @@ export class ProjectSelection {
     });
   }
 
-  /** Clear the whole selection and close the open clip. */
+  /**
+   * Set where this writer is pointing on the timeline, or clear it with `null`. Independent of the selected content. Setting an equal pointer does not notify.
+   * Cheap enough to call on every pointer move (it reads only the track IDs and allocates one frozen value); it does not throttle, so an app may.
+   * Throws a `RangeError` for an unknown track ID or a beat that is not finite and >= 0.
+   */
+  point(pointer: ProjectPointer | null): void {
+    if (pointer !== null) {
+      if (!Number.isFinite(pointer.beat) || pointer.beat < 0) throw new RangeError("ProjectSelection pointer needs a finite beat >= 0.");
+      const { trackId } = pointer;
+      if (trackId !== null && !untracked(() => this.project.tracks.some(({ id }) => id === trackId)))
+        throw new RangeError("ProjectSelection pointer needs an existing track.");
+    }
+    if (
+      samePointer(
+        untracked(() => this.pointerStore.value),
+        pointer,
+      )
+    )
+      return;
+    this.pointerStore.value = pointer && Object.freeze({ trackId: pointer.trackId, beat: pointer.beat });
+  }
+
+  /** Clear the whole selection, the pointer and the open clip. */
   clear(): void {
-    this.store.value = emptySelection;
+    batch(() => {
+      this.store.value = emptySelection;
+      this.pointerStore.value = null;
+    });
   }
 }
 

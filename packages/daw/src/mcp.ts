@@ -837,6 +837,7 @@ function projectView(workspace: Workspace, author?: string) {
         openClipId: selection.openClipId,
         noteIds: [...selection.noteIds],
         range: selection.range ? { startBeat: selection.range.startBeat, endBeat: selection.range.endBeat } : null,
+        pointer: selection.pointer ? { trackId: selection.pointer.trackId, beat: selection.pointer.beat } : null,
       },
       playback: {
         playing: workspace.player.isPlaying.value,
@@ -862,6 +863,7 @@ function projectView(workspace: Workspace, author?: string) {
                   openClipId: state.openClipId,
                   noteIds: [...state.noteIds],
                   range: state.range ? { startBeat: state.range.startBeat, endBeat: state.range.endBeat } : null,
+                  pointer: state.pointer ? { trackId: state.pointer.trackId, beat: state.pointer.beat } : null,
                 },
               ]),
             ),
@@ -1386,7 +1388,7 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
     {
       name: "select",
       category: "edit",
-      description: `Set your own selection (as "${author ?? ""}"), which other writers see in read_project under \`selections\` and which never changes the person's selection or the song. Give any of: trackId (string, or null to clear), clipIds (arrangement clip IDs; [] clears; also selects the first clip's track unless trackId is given), openClipId (string or null), noteIds (note IDs of the open MIDI clip; [] clears), range ({ startBeat, endBeat } in project beats, or null). Fields you leave out keep their value. IDs must exist; a wrong one is an error and nothing changes.`,
+      description: `Set your own selection (as "${author ?? ""}"), which other writers see in read_project under \`selections\` and which never changes the person's selection or the song. Give any of: trackId (string, or null to clear), clipIds (arrangement clip IDs; [] clears; also selects the first clip's track unless trackId is given), openClipId (string or null), noteIds (note IDs of the open MIDI clip; [] clears), range ({ startBeat, endBeat } in project beats, or null), pointer ({ beat, trackId? } where you are pointing on the timeline: a track lane, or the ruler with trackId null or left out; beat >= 0; or null to clear). Fields you leave out keep their value. IDs must exist; a wrong one is an error and nothing changes.`,
       inputSchema: {
         type: "object",
         properties: {
@@ -1395,10 +1397,15 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
           openClipId: { type: ["string", "null"] },
           noteIds: { type: "array", items: { type: "string" } },
           range: { type: ["object", "null"], properties: { startBeat: { type: "number" }, endBeat: { type: "number" } } },
+          pointer: {
+            type: ["object", "null"],
+            properties: { trackId: { type: ["string", "null"] }, beat: { type: "number", minimum: 0 } },
+            required: ["beat"],
+          },
         },
       },
       call: guard(async (args) => {
-        const fields = ["trackId", "clipIds", "openClipId", "noteIds", "range"];
+        const fields = ["trackId", "clipIds", "openClipId", "noteIds", "range", "pointer"];
         const unknown = Object.keys(args).find((name) => !fields.includes(name));
         if (unknown !== undefined) return fail(`Unknown field "${unknown}". Allowed: ${fields.join(", ")}.`);
         if (!fields.some((name) => args[name] !== undefined)) return fail(`Give at least one of: ${fields.join(", ")}.`);
@@ -1418,6 +1425,17 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
           if ("content" in checked) return checked;
           range = checked;
         } else if (args.range === null) range = null;
+        let pointer: { trackId: string | null; beat: number } | null | undefined;
+        if (args.pointer === null) pointer = null;
+        else if (args.pointer !== undefined) {
+          const given = args.pointer as { trackId?: unknown; beat?: unknown };
+          if (typeof given !== "object" || Array.isArray(given)) return fail('"pointer" must be { beat, trackId? } or null.');
+          if (typeof given.beat !== "number" || !Number.isFinite(given.beat) || given.beat < 0)
+            return fail('"pointer.beat" must be a finite number >= 0.');
+          if (given.trackId !== undefined && given.trackId !== null && typeof given.trackId !== "string")
+            return fail('"pointer.trackId" must be a track ID string or null.');
+          pointer = { trackId: given.trackId ?? null, beat: given.beat };
+        }
         return untracked(() => {
           const clips = new Set(project.tracks.flatMap((track) => track.clips.map((clip) => clip.id)));
           const missing = [...((args.clipIds as string[] | undefined) ?? []), ...(typeof args.openClipId === "string" ? [args.openClipId] : [])].find(
@@ -1426,6 +1444,7 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
           if (missing !== undefined) return fail(`No arrangement clip "${missing}".`);
           if (typeof args.trackId === "string" && !project.tracks.some(({ id }) => id === args.trackId))
             return fail(`No track "${String(args.trackId)}".`);
+          if (pointer?.trackId != null && !project.tracks.some(({ id }) => id === pointer.trackId)) return fail(`No track "${pointer.trackId}".`);
           const mine = selectionFor(project, author);
           const noteIds = args.noteIds as string[] | undefined;
           if (noteIds?.length) {
@@ -1441,6 +1460,7 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
           if (args.openClipId !== undefined) mine.openClip(args.openClipId as string | null);
           if (args.noteIds !== undefined) mine.selectNotes(args.noteIds as string[]);
           if (range !== undefined) mine.selectRange(range);
+          if (pointer !== undefined) mine.point(pointer);
           const state = mine.state.value;
           return json({
             status: "selected",
@@ -1450,6 +1470,7 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
               openClipId: state.openClipId,
               noteIds: [...state.noteIds],
               range: state.range ? { startBeat: state.range.startBeat, endBeat: state.range.endBeat } : null,
+              pointer: state.pointer ? { trackId: state.pointer.trackId, beat: state.pointer.beat } : null,
             },
           });
         });

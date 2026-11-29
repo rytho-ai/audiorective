@@ -284,3 +284,71 @@ describe("a selection per writer", () => {
     expect(selectionFor(project, "ann").state.value.clipIds).toEqual([]);
   });
 });
+
+describe("a live pointer per writer", () => {
+  test("point sets and clears the pointer, notifying once per real change", () => {
+    const { project, audio, c1 } = song();
+    const ann = selectionFor(project, "ann");
+    expect(ann.state.value.pointer).toBeNull();
+    const seen: unknown[] = [];
+    const stop = effect(() => void seen.push(ann.state.value.pointer));
+    ann.selectClips([c1]);
+    const afterSelect = seen.length;
+    ann.point({ trackId: audio.id, beat: 2 });
+    ann.point({ trackId: audio.id, beat: 2 });
+    ann.point({ trackId: null, beat: 2 });
+    ann.point({ trackId: null, beat: 2.5 });
+    ann.point(null);
+    ann.point(null);
+    stop();
+    expect(seen.slice(afterSelect)).toEqual([{ trackId: audio.id, beat: 2 }, { trackId: null, beat: 2 }, { trackId: null, beat: 2.5 }, null]);
+    expect(seen.length - afterSelect).toBe(4);
+    ann.point({ trackId: audio.id, beat: 0 });
+    expect(Object.isFrozen(ann.state.value.pointer)).toBe(true);
+    expect(ann.state.value.clipIds).toEqual([c1]);
+    expect(JSON.parse(JSON.stringify(ann.state.value)).pointer).toEqual({ trackId: audio.id, beat: 0 });
+  });
+
+  test("an invalid pointer throws and changes nothing", () => {
+    const { project, audio } = song();
+    const ann = selectionFor(project, "ann");
+    ann.point({ trackId: audio.id, beat: 1 });
+    expect(() => ann.point({ trackId: "nope", beat: 1 })).toThrow(new RangeError("ProjectSelection pointer needs an existing track."));
+    for (const beat of [-1, Number.NaN, Number.POSITIVE_INFINITY])
+      expect(() => ann.point({ trackId: null, beat })).toThrow(new RangeError("ProjectSelection pointer needs a finite beat >= 0."));
+    expect(ann.state.value.pointer).toEqual({ trackId: audio.id, beat: 1 });
+  });
+
+  test("removing the pointer's track nulls it, and the ruler pointer stays", () => {
+    const { project, audio, keys } = song();
+    const ann = selectionFor(project, "ann");
+    const bob = selectionFor(project, "bob");
+    ann.point({ trackId: keys.id, beat: 3 });
+    bob.point({ trackId: audio.id, beat: 3 });
+    const ruler = selectionFor(project, "cy");
+    ruler.point({ trackId: null, beat: 3 });
+    project.removeTrack(keys.id);
+    expect(ann.state.value.pointer).toBeNull();
+    expect(bob.state.value.pointer).toEqual({ trackId: audio.id, beat: 3 });
+    expect(ruler.state.value.pointer).toEqual({ trackId: null, beat: 3 });
+  });
+
+  test("the pointer is per writer, shows in selectionsOf, and clear() clears it", () => {
+    const { project, audio, c1 } = song();
+    const shared = selectionFor(project);
+    const ann = selectionFor(project, "ann");
+    const bob = selectionFor(project, "bob");
+    ann.selectClips([c1]);
+    ann.point({ trackId: audio.id, beat: 4 });
+    expect(shared.state.value.pointer).toBeNull();
+    expect(bob.state.value.pointer).toBeNull();
+    expect(selectionsOf(project).value.ann.pointer).toEqual({ trackId: audio.id, beat: 4 });
+    const seen: unknown[] = [];
+    const stop = effect(() => void seen.push(selectionsOf(project).value.ann.pointer));
+    ann.point({ trackId: audio.id, beat: 5 });
+    ann.clear();
+    stop();
+    expect(seen).toEqual([{ trackId: audio.id, beat: 4 }, { trackId: audio.id, beat: 5 }, null]);
+    expect(ann.state.value).toMatchObject({ clipIds: [], pointer: null });
+  });
+});

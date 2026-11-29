@@ -120,7 +120,33 @@ describe("mcpTools with an author", () => {
       openClipId: null,
       noteIds: [],
       range: null,
+      pointer: null,
     });
+  });
+
+  test("select sets the pointer, read_project shows it to others, and a bad pointer is an error", async () => {
+    const { project, a, track, set } = await setup();
+    const bot = set({ author: "bot" });
+    const other = set({ author: "other" });
+    await bot.call("select", { clipIds: [a] });
+    const set1 = await bot.call("select", { pointer: { trackId: track.id, beat: 6 } });
+    expect(JSON.parse(set1.content)).toMatchObject({ selection: { clipIds: [a], pointer: { trackId: track.id, beat: 6 } } });
+    expect(selectionFor(project, "bot").state.value.pointer).toEqual({ trackId: track.id, beat: 6 });
+    expect(selectionFor(project).state.value.pointer).toBeNull();
+    await bot.call("select", { pointer: { beat: 2 } });
+    expect(selectionFor(project, "bot").state.value.pointer).toEqual({ trackId: null, beat: 2 });
+    const view = decode((await other.call("read_project")).content) as { selections: Record<string, { pointer: unknown }> };
+    expect(view.selections.bot.pointer).toEqual({ trackId: null, beat: 2 });
+    const version = project.cells.version.value;
+    for (const pointer of [{ trackId: "nope", beat: 1 }, { beat: -1 }, { beat: Number.NaN }, {}, { beat: "1" }, { trackId: 3, beat: 1 }, 5]) {
+      const result = await bot.call("select", { pointer });
+      expect(result.isError, JSON.stringify(pointer)).toBe(true);
+    }
+    expect(selectionFor(project, "bot").state.value.pointer).toEqual({ trackId: null, beat: 2 });
+    expect(project.cells.version.value).toBe(version);
+    await bot.call("select", { pointer: null });
+    expect(selectionFor(project, "bot").state.value.pointer).toBeNull();
+    expect(selectionFor(project, "bot").state.value.clipIds).toEqual([a]);
   });
 
   test("read_project shows other writers' selections and the history with authors", async () => {
