@@ -176,15 +176,33 @@ const SLOT = {
   required: ["sceneId", "trackId"],
   additionalProperties: false,
 };
+const EXPRESSION_POINTS = (what: string) => ({
+  type: "array",
+  description: `${what} as points [{ time, value }]: time from the note's start (0 to its duration, sorted, unique), linear between points.`,
+  items: {
+    type: "object",
+    properties: { time: { type: "number", minimum: 0 }, value: { type: "number" } },
+    required: ["time", "value"],
+    additionalProperties: false,
+  },
+});
+const EXPRESSION = {
+  type: "object",
+  description: "Per-note curves: pitch in cents (-4800 to 4800, on top of detune) and gain as a linear multiplier (0 or more).",
+  properties: { pitch: EXPRESSION_POINTS("Pitch in cents"), gain: EXPRESSION_POINTS("Level multiplier") },
+  additionalProperties: false,
+};
 const NOTE_PROPS = {
-  pitch: prop("integer", "MIDI note number 0 to 127 (60 is middle C).", { minimum: 0, maximum: 127 }),
-  start: NUM("Content beats, 0 or more.", { minimum: 0 }),
-  duration: NUM("Beats, more than 0.", { exclusiveMinimum: 0 }),
+  pitch: prop("integer", "MIDI note number 0 to 127 (60 is middle C): the 12-TET semitone; use detune for cents.", { minimum: 0, maximum: 127 }),
+  start: NUM("Content beats (seconds in a seconds clip), 0 or more.", { minimum: 0 }),
+  duration: NUM("Beats (seconds in a seconds clip), more than 0.", { exclusiveMinimum: 0 }),
   velocity: NUM("0 to 1. Default 0.8.", { minimum: 0, maximum: 1 }),
+  detune: NUM("Cents added to pitch, -1200 to 1200. Default 0 (editNotes: 0 clears it).", { minimum: -1200, maximum: 1200 }),
+  expression: EXPRESSION,
 };
 const NEW_NOTES = {
   type: "array",
-  description: "Notes in content beats: [{ pitch, start, duration, velocity? }].",
+  description: "Notes in content beats (seconds in a seconds clip): [{ pitch, start, duration, velocity?, detune?, expression? }].",
   items: { type: "object", properties: NOTE_PROPS, required: ["pitch", "start", "duration"], additionalProperties: false },
 };
 const SHAPE = { enum: ["linear", "hold"], description: 'Default "linear".' };
@@ -290,18 +308,20 @@ export const EDIT_OP_SPECS: Readonly<Record<ProjectEditOperation["type"], OpSpec
   },
   addMidiClip: {
     summary:
-      "Add a MIDI clip to a MIDI track at a project beat. notes and sourceOffset are content beats; linkedTo shares another MIDI clip's notes instead of notes.",
+      'Add a MIDI clip to a MIDI track at a project beat. notes and sourceOffset are content beats; linkedTo shares another MIDI clip\'s notes instead of notes. With timeBase "seconds" the clip is placed at atSeconds and duration, notes and sourceOffset are project seconds: it stays where it is when the tempo changes (no loop, not linkable, not for a Session slot).',
     properties: {
       trackId: TRACK,
-      atBeat: NUM("Project beat, 0 or more.", { minimum: 0 }),
-      duration: NUM("Clip length in beats, more than 0.", { exclusiveMinimum: 0 }),
+      atBeat: NUM("Project beat, 0 or more (a beats clip; a seconds clip may give it instead of atSeconds).", { minimum: 0 }),
+      atSeconds: NUM("Project seconds, 0 or more (a seconds clip).", { minimum: 0 }),
+      timeBase: { enum: ["beats", "seconds"], description: 'Unit of the clip\'s position, length and notes. Default "beats".' },
+      duration: NUM("Clip length in beats (seconds for a seconds clip), more than 0.", { exclusiveMinimum: 0 }),
       notes: NEW_NOTES,
       sourceOffset: NUM("Content beat where the clip starts. Default 0."),
       name: STR("Display name."),
       linkedTo: CLIP,
       as: AS,
     },
-    required: ["trackId", "atBeat", "duration"],
+    required: ["trackId", "duration"],
   },
   setAudioClipEnvelope: {
     summary: "Set an audio clip's gain and fades; an omitted field keeps its value.",
@@ -386,12 +406,17 @@ export const EDIT_OP_SPECS: Readonly<Record<ProjectEditOperation["type"], OpSpec
     required: ["clip", "noteIds"],
   },
   editNotes: {
-    summary: "Change notes by ID in content beats; an omitted field stays.",
+    summary: "Change notes by ID in content beats (seconds in a seconds clip); an omitted field stays; expression null clears the curves.",
     properties: {
       clip: CLIP,
       notes: {
         type: "array",
-        items: { type: "object", properties: { id: { type: "string" }, ...NOTE_PROPS }, required: ["id"], additionalProperties: false },
+        items: {
+          type: "object",
+          properties: { id: { type: "string" }, ...NOTE_PROPS, expression: { ...EXPRESSION, type: ["object", "null"] } },
+          required: ["id"],
+          additionalProperties: false,
+        },
       },
     },
     required: ["clip", "notes"],
@@ -638,9 +663,10 @@ function opLine(type: string, spec: OpSpec): string {
 
 /** The part of a clip's content that plays, as flat fields: beats for a MIDI clip, seconds of the recording for an audio clip. */
 function windowFields(clip: ProjectClip | null | undefined) {
-  if (!clip) return { sourceOffset: "", sourceLength: "", loopStart: "", loopEnd: "", stretchRatio: "" };
+  if (!clip) return { timeBase: "", sourceOffset: "", sourceLength: "", loopStart: "", loopEnd: "", stretchRatio: "" };
   if (clip.kind === "midi")
     return {
+      timeBase: clip.timeBase,
       sourceOffset: round(clip.sourceOffset),
       sourceLength: "",
       loopStart: clip.loop ? round(clip.loop.startBeat) : "",
@@ -648,6 +674,7 @@ function windowFields(clip: ProjectClip | null | undefined) {
       stretchRatio: "",
     };
   return {
+    timeBase: "",
     sourceOffset: round(clip.sourceOffset),
     sourceLength: round(clip.sourceLength),
     loopStart: clip.loop ? round(clip.loop.startSeconds) : "",
@@ -1052,7 +1079,7 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
       name: "read_notes",
       category: "read",
       description:
-        "List the notes of one MIDI clip as TOON rows `id,pitch,start,duration,velocity,hidden`. Pass `range` (content beats) when you only need part of a long clip. start and duration are CONTENT beats (the beats addNotes, editNotes and setClipSourceRange use; the clip plays the window starting at `window.sourceOffset`, so a note at start 0 is not at the clip's start when sourceOffset is not 0). `hidden` is true for a note the clip's window or loop does not play. Optional `range` { startBeat, endBeat } (content beats, half-open) keeps only notes that overlap it. Works for timeline and Session clips; linked clips share notes.",
+        "List the notes of one MIDI clip as TOON rows `id,pitch,start,duration,velocity,hidden`, with `detune,expression` before `hidden` when a listed note has them. `pitch` is the 12-TET semitone; `detune` is cents on top of it (empty for none); `expression` is a JSON string of the note's `{ pitch?, gain? }` curves (points `{ time, value }`, time from the note's start; empty for none), sent back as an object to addNotes or editNotes. `window.timeBase` is `beats` or `seconds`: in a seconds clip start, duration and the window are seconds and do not move with the tempo. Pass `range` (content beats) when you only need part of a long clip. start and duration are CONTENT beats (the beats addNotes, editNotes and setClipSourceRange use; the clip plays the window starting at `window.sourceOffset`, so a note at start 0 is not at the clip's start when sourceOffset is not 0). `hidden` is true for a note the clip's window or loop does not play. Optional `range` { startBeat, endBeat } (content beats, half-open) keeps only notes that overlap it. Works for timeline and Session clips; linked clips share notes.",
       inputSchema: {
         type: "object",
         properties: {
@@ -1088,6 +1115,7 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
           clipId,
           version: untracked(() => project.cells.version.value),
           window: {
+            timeBase: clip.timeBase,
             sourceOffset: round(clip.sourceOffset),
             durationBeats: round(clip.duration),
             loopStart: clip.loop ? round(clip.loop.startBeat) : "",
@@ -1101,6 +1129,10 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
             start: round(note.start),
             duration: round(note.duration),
             velocity: round(note.velocity),
+            // The two columns appear when a listed note has them, so a clip of plain notes reads as it always did.
+            ...(shown.some((item) => item.detune || item.expression)
+              ? { detune: note.detune ? round(note.detune) : "", expression: note.expression ? JSON.stringify(note.expression) : "" }
+              : {}),
             hidden: !plays(note),
           })),
         });
@@ -1283,10 +1315,10 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
         `Pass the \`version\` you last read as expectedVersion.`,
         `If the person changed the project since, you get status "conflict" and nothing changes: call read_project, re-plan and send again.`,
         `Operations run in order and the whole request is all-or-nothing: a step that cannot run returns status "rejected" with its opIndex and a code, and nothing changes.`,
-        `Positions: atBeat is project beats (quarter notes from the start), atSeconds is project seconds; give atBeat or atSeconds where an operation takes a position (both are accepted when they name the same moment, within 1e-6 s, so a row from read_project goes back unchanged). resizeClip start/end are absolute project beats for every clip; note start/duration, sourceOffset and setClipLoop beats are CONTENT beats (what read_notes shows); setClipSourceRange is content beats for MIDI and seconds of the recording for audio. Volumes, sends and gains are linear gain (0 or more, 1 is unity); pan is -1 (left) to 1 (right).`,
+        `Positions: atBeat is project beats (quarter notes from the start), atSeconds is project seconds; give atBeat or atSeconds where an operation takes a position (both are accepted when they name the same moment, within 1e-6 s, so a row from read_project goes back unchanged). resizeClip start/end are absolute project beats for every clip; note start/duration, sourceOffset and setClipLoop beats are CONTENT beats (what read_notes shows); setClipSourceRange is content beats for MIDI and seconds of the recording for audio. A seconds MIDI clip (timeBase seconds, addMidiClip) is positioned and measured in project seconds and does not move when the tempo changes; its note and window times are seconds, and it cannot loop, be linked or go in a Session slot. Volumes, sends and gains are linear gain (0 or more, 1 is unity); pan is -1 (left) to 1 (right).`,
         `Naming results: give an operation that makes clips, tracks or scenes \`as: "name"\`; later steps select clips as { fromCopy: "name", trackName? } and tracks and scenes as { fromCopy: "name" } in trackId or sceneId. The receipt lists created, changed and removed clip IDs, createdNotes, deviceParameters (the value each setDeviceParameter applied), copies, createdTracks and createdScenes, changedTracks and removedTracks, changedScenes (scenes renamed or moved in the order; a filled slot is a clip in created or changed) and removedScenes, and song (any of tempo, timeSignature, markers, title, masterVolume).`,
         `Set-style operations (setTempoChanges, setTimeSignatureChanges, setMarkers, setVolumeAutomation, setParameterAutomation, setControllerLane, setTrackEffects, ...) REPLACE the whole list: read the current one from read_project (read_automation for a curve of more than 32 points) and send the full new list; a row from read_project goes back unchanged.`,
-        `Field shapes: clip is always an object, never a bare ID string: { clipId: "<id>" } for an existing clip, or { fromCopy, trackId?, trackName?, name? } for clips an earlier step made with ` as ` (give exactly one of clipId and fromCopy), e.g. { type: "moveClip", clip: { clipId: "c1" }, position: { atBeat: 8 } }; trackId, sceneId, afterSceneId, busId, outputBusId = an ID string or { fromCopy } (outputBusId also null); slot = { sceneId, trackId }; notes = [{ pitch 0-127, start, duration, velocity? 0-1 }] in content beats; editNotes notes = [{ id, pitch?, start?, duration?, velocity? }]; range = { startBeat, endBeat } (rippleDelete also { startSeconds, endSeconds }); moveClip position = { atBeat } or { byBeats }; setClipLoop loop = null, { startBeat, endBeat } (MIDI) or { startSeconds, endSeconds } (audio); routing = { outputBusId, sends: [{ busId, gain }] }; tempo changes = [{ beat, bpm }]; time signature changes = [{ beat, numerator, denominator }]; markers = [{ name, atBeat and/or atSeconds }]; volume points = [{ atBeat and/or atSeconds, value, shape? "linear"|"hold" }]; parameter lane points = the same rows with value in the parameter's own units; controller lane points = [{ atBeat and/or atSeconds, value (integer), shape? }]; clip gain points = [{ atSourceSeconds, value, shape? }]; effects and preset as read_project shows trackEffects.`,
+        `Field shapes: clip is always an object, never a bare ID string: { clipId: "<id>" } for an existing clip, or { fromCopy, trackId?, trackName?, name? } for clips an earlier step made with ` as ` (give exactly one of clipId and fromCopy), e.g. { type: "moveClip", clip: { clipId: "c1" }, position: { atBeat: 8 } }; trackId, sceneId, afterSceneId, busId, outputBusId = an ID string or { fromCopy } (outputBusId also null); slot = { sceneId, trackId }; notes = [{ pitch 0-127, start, duration, velocity? 0-1, detune? cents, expression? { pitch?: [{ time, value cents }], gain?: [{ time, value }] } }] in content beats (seconds in a seconds clip); editNotes notes = [{ id, pitch?, start?, duration?, velocity?, detune?, expression? (null clears) }]; range = { startBeat, endBeat } (rippleDelete also { startSeconds, endSeconds }); moveClip position = { atBeat } or { byBeats }; setClipLoop loop = null, { startBeat, endBeat } (MIDI) or { startSeconds, endSeconds } (audio); routing = { outputBusId, sends: [{ busId, gain }] }; tempo changes = [{ beat, bpm }]; time signature changes = [{ beat, numerator, denominator }]; markers = [{ name, atBeat and/or atSeconds }]; volume points = [{ atBeat and/or atSeconds, value, shape? "linear"|"hold" }]; parameter lane points = the same rows with value in the parameter's own units; controller lane points = [{ atBeat and/or atSeconds, value (integer), shape? }]; clip gain points = [{ atSourceSeconds, value, shape? }]; effects and preset as read_project shows trackEffects.`,
         `Operations (fields ending in ? are optional):`,
         ...PROJECT_EDIT_TYPES.map((type) => opLine(type, EDIT_OP_SPECS[type])),
         `Unknown fields are rejected with the allowed list.`,

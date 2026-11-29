@@ -1,6 +1,9 @@
 /** Pure MIDI note data, the playable `MidiClip`, file parsing and playback-event projection. No DOM, no AudioContext. */
 export type {
   MidiNote,
+  ExpressionPoint,
+  NoteExpression,
+  HitExpression,
   NoteInit,
   DraftNote,
   NoteDraft,
@@ -13,7 +16,21 @@ export type {
   MidiTake,
   MidiTakeEvent,
 } from "./midi-data";
-export { visibleMidiNotes, noteBeats } from "./midi-data";
+export { visibleMidiNotes, noteBeats, noteProblem, expressionValue, sliceExpression } from "./midi-data";
+export { edoTuning, ratioTuning } from "./tuning";
+export type { Tuning, TunedNote } from "./tuning";
+export {
+  mpeNoteVoice,
+  mpeSetupMessages,
+  mpeState,
+  createMpeState,
+  bendValue,
+  MPE_BEND_SEMITONES,
+  MPE_FIRST_CHANNEL,
+  MPE_LAST_CHANNEL,
+  MPE_BEND_INTERVAL,
+} from "./mpe";
+export type { MpeNote, MpeMessage, MpeVoice, MpeState } from "./mpe";
 export { parseMidi } from "./midi-file";
 export { writeMidi } from "./midi-writer";
 export type { WriteMidiInput, MidiWriteTrack } from "./midi-writer";

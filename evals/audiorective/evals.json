@@ -1315,6 +1315,19 @@
         "Automates the density with project.setParameterAutomation(generatorDeviceId(trackId), \"density\", points), or sets it with project.setDeviceParameter on generatorDeviceId(trackId), not by recreating the generator",
         "Does not pre-write unheard bars before renderMixRange: the render plays the generator because the definition is in the Workspace's generators, and says loop wraps and seeks are handled by the Workspace in arrangement beats"
       ]
+    },
+    {
+      "id": 102,
+      "prompt": "I'm writing a 19-EDO song in an Audiorective DAW project. Some notes have to glide up 50 cents while they sound, and one MIDI clip must stay at fixed seconds in the song even if I change the tempo later. Show the code with the audiorective packages, and say how the notes reach a WebCLAP synth. Do not run anything.",
+      "expected_output": "Builds notes with edoTuning(19).note(step) from @audiorective/midi ({ pitch, detune }), puts the glide in the note's expression.pitch points (time from the note's start, value in cents), adds the clip with project.addMidiClip(trackId, { duration, notes, timeBase: \"seconds\" }, startSeconds), and explains that a device that takes MIDI receives MPE-style messages (own channel 2-16, bend range 48 semitones by RPN 0, a bend every 10 ms along the curve) while the built-in Sampler plays detune and curves itself.",
+      "files": [],
+      "expectations": [
+        "Uses edoTuning(19) from @audiorective/midi and its note(step) result ({ pitch, detune }) for the notes, with detune in cents on an integer MIDI pitch, instead of rounding to semitones or writing a private scheduler and synth",
+        "Gives the glide as note.expression.pitch points ({ time, value }, time from the note's start up to its duration, value in cents), for example [{ time: 0, value: 0 }, { time: 1, value: 50 }]",
+        "Adds the fixed clip with timeBase: \"seconds\" (project.addMidiClip data or the addMidiClip operation) and says its position and note times are project seconds that do not move when setTempoChanges changes the tempo; does not loop, link or put it in a Session slot",
+        "Says a WebCLAP device or other MIDI device gets MPE-style output: each detuned or gliding note on its own channel from 2 to 16, a pitch bend range of 48 semitones set by RPN 0, a bend every 10 ms along the pitch curve; the gain curve is not sent",
+        "Does not claim the notes need non-integer MIDI pitch numbers or a hand-written Web Audio synth"
+      ]
     }
   ]
 }

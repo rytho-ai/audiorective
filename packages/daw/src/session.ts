@@ -15,6 +15,7 @@ export type SessionSlot = Readonly<{
 }>;
 
 const unknownSlot = () => new RangeError("Project session has no scene or track with that id.");
+const secondsClip = () => new Error("Project Session slots hold MIDI clips in beats only: a seconds clip stays on the timeline.");
 const wrongKind = () => new RangeError("Project session slot clip must match its track kind.");
 const emptySlot = () => new RangeError("Project session slot has no clip.");
 
@@ -181,6 +182,7 @@ export class ProjectSession {
     return untracked(() => {
       const state = this.bridge.peek();
       if (this.check(state, slot) !== "midi") throw wrongKind();
+      if (data.timeBase === "seconds") throw secondsClip();
       const made = this.bridge.midi(data, options.name);
       this.fill(state, slot, made.clip, made.name);
       return made.clip;
@@ -256,6 +258,7 @@ export class ProjectSession {
       const source = this.bridge.find(clipId);
       if (!source) throw new Error("Project clip does not exist.");
       if (source.kind !== kind) throw wrongKind();
+      if (source.kind === "midi" && source.timeBase === "seconds") throw secondsClip();
       const copy = this.bridge.clone(source, 0, options.linked === true);
       this.fill(state, slot, copy.clip, copy.name);
       return copy.clip;
@@ -281,7 +284,7 @@ export class ProjectSession {
         throw new RangeError("Project session copyToArrangement needs exactly one of atBeat and atSeconds.");
       const tempo = this.bridge.tempoMap();
       const time =
-        clip.kind === "midi"
+        clip.kind === "midi" && clip.timeBase === "beats"
           ? (options.atBeat ?? tempo.secondsToBeat(options.atSeconds!))
           : (options.atSeconds ?? tempo.beatToSeconds(options.atBeat!));
       if (!Number.isFinite(time) || time < 0) throw new RangeError("Project clip time must be finite and non-negative.");

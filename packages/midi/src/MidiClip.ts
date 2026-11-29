@@ -13,7 +13,8 @@ import {
   type Random,
   type ReadonlyCell,
 } from "@audiorective/core";
-import { noteBeats, normalizeNotes, type NoteDraft, type Instrument, type MidiNote, type NoteInit } from "./midi-data";
+import { noteBeats, normalizeNotes, type HitExpression, type NoteDraft, type Instrument, type MidiNote, type NoteInit } from "./midi-data";
+import { mpeNoteVoice, mpeState } from "./mpe";
 import { chaseMessages, controllerStateKey, restOf } from "./midi-rest";
 
 /** A clip length in beats, or a note value of the clock's meter: "2m" two bars, "4n" one beat. */
@@ -135,6 +136,10 @@ type Sent = {
   sendOn?: () => void;
   cancelOn?: () => void;
   cancelOff?: () => void;
+  /** Sends the note-off for this note (an MPE note is released on its own channel). */
+  sendOff: (when: number) => unknown;
+  /** Withdraws the pitch-bend messages of an MPE note that have not played yet. */
+  cancelBends?: () => void;
   /** The beat transport the note was scheduled on: its off is sent in the window that contains it, at whatever tempo then. */
   timing: BeatTiming;
   /** False until the natural note-off is sent; a cut before then sends only the cut. */
@@ -377,11 +382,52 @@ export class MidiClip {
           ended: [],
           timing,
           offSent: false,
+          sendOff: (at) => instrument.noteOff(note.pitch, at, on),
         };
-        sent.sendOn = () => {
-          sent.sendOn = undefined;
-          sent.cancelOn = cancelOf(instrument.noteOn(note.pitch, { velocity, when: on, channel: note.channel }));
-        };
+        const expressive = note.detune || note.expression;
+        const seconds = expressive ? secondsExpression(note, onBeat, timing) : undefined;
+        if (expressive && !instrument.appliesExpression && typeof instrument.scheduleMidi === "function") {
+          // MPE: the note goes out on its own channel with a pitch bend for its cents.
+          const schedule = instrument.scheduleMidi.bind(instrument);
+          sent.sendOn = () => {
+            sent.sendOn = undefined;
+            const voice = mpeNoteVoice(mpeState(instrument), {
+              pitch: note.pitch,
+              velocity: Math.max(1, Math.min(127, Math.round(velocity * 127))),
+              start: on,
+              end: off,
+              detune: note.detune ?? 0,
+              expression: seconds,
+            });
+            const cancels: Array<(() => void) | undefined> = [];
+            const bends: Array<(() => void) | undefined> = [];
+            for (const message of voice.messages) {
+              const cancel = cancelOf(schedule(message.data, message.time));
+              (message.kind === "on" ? cancels : message.kind === "bend" ? bends : cancels).push(cancel);
+            }
+            sent.cancelOn = () => {
+              for (const cancel of cancels) cancel?.();
+              for (const cancel of bends) cancel?.();
+            };
+            sent.cancelBends = () => {
+              for (const cancel of bends) cancel?.();
+            };
+            sent.sendOff = (at) => schedule(voice.noteOff, at);
+          };
+        } else {
+          sent.sendOn = () => {
+            sent.sendOn = undefined;
+            sent.cancelOn = cancelOf(
+              instrument.noteOn(note.pitch, {
+                velocity,
+                when: on,
+                channel: note.channel,
+                ...(note.detune ? { detune: note.detune } : {}),
+                ...(seconds ? { expression: seconds } : {}),
+              }),
+            );
+          };
+        }
         starts.push(sent);
         this.sent.add(sent);
         this.own(window, sent);
@@ -415,7 +461,7 @@ export class MidiClip {
           rank: own ? 4 : 0,
           send: () => {
             // a cut that arrived while the window was being built has already sent its own note-off
-            if (!sent.done && !sent.cancelOff) sent.cancelOff = cancelOf(sent.instrument.noteOff(sent.pitch, sent.off, sent.on));
+            if (!sent.done && !sent.cancelOff) sent.cancelOff = cancelOf(sent.sendOff(sent.off));
           },
         });
       }
@@ -656,12 +702,13 @@ export class MidiClip {
       return this.finish(sent);
     }
     sent.cancelOn = undefined;
+    sent.cancelBends?.();
     const when = Math.max(sent.offSent ? at : Math.min(at, sent.off), sent.on);
     sent.off = when;
     sent.offSent = true;
     sent.cutAt = null;
     try {
-      sent.cancelOff = cancelOf(sent.instrument.noteOff(sent.pitch, when, sent.on));
+      sent.cancelOff = cancelOf(sent.sendOff(when));
     } finally {
       if (final || when <= now) this.finish(sent);
     }
@@ -713,6 +760,18 @@ export class MidiClip {
   [Symbol.dispose](): void {
     this.dispose();
   }
+}
+
+/** A note's curves in seconds from its start, at the tempo around `beat`; undefined for a note with no curves. */
+function secondsExpression(note: MidiNote, beat: number, timing: BeatTiming): HitExpression | undefined {
+  const expression = note.expression;
+  if (!expression) return undefined;
+  const origin = timing.beatToTime(beat);
+  const convert = (points: NonNullable<MidiNote["expression"]>["pitch"]) =>
+    points?.map((point) => ({ time: timing.beatToTime(beat + point.time) - origin, value: point.value }));
+  const pitch = convert(expression.pitch),
+    gain = convert(expression.gain);
+  return { ...(pitch ? { pitch } : {}), ...(gain ? { gain } : {}) };
 }
 
 function normalizeMessages(messages: readonly ClipMessage[]): readonly ClipMessage[] {

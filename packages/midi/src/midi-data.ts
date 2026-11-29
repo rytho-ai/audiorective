@@ -1,6 +1,24 @@
 /** MIDI value types, shared note validation and indexed interval queries. Times are beats (quarter notes), velocity is 0..1. */
 
-/** One MIDI note. Times are in beats (quarter notes), so notes follow the transport's tempo. */
+/** One point of a note's expression curve: `time` counts from the note's start in the clip's unit (beats, or seconds in a seconds clip), 0 up to the note's duration. */
+export type ExpressionPoint = Readonly<{
+  /** From the note's start, 0..`duration`, in the unit of the note's times. */
+  time: number;
+  /** Cents for a `pitch` curve (-4800..4800), a linear multiplier of the note's level (0 or more) for a `gain` curve. */
+  value: number;
+}>;
+/** Per-note curves that move while the note sounds. Points are sorted with unique times; the curve is linear between points, holds the first value before the first point and the last value after the last. */
+export type NoteExpression = Readonly<{
+  /** Cents added to the note's pitch (and its `detune`) over its length. */
+  pitch?: readonly ExpressionPoint[];
+  /** Linear multiplier of the note's level over its length; 1 leaves it alone. */
+  gain?: readonly ExpressionPoint[];
+}>;
+
+/**
+ * One MIDI note. Times are in beats (quarter notes), so notes follow the transport's tempo (in a seconds clip, project seconds).
+ * `pitch` is a 12-TET integer; a note between the semitones or off the grid has `detune` and `expression.pitch` (cents) on top of it.
+ */
 export type MidiNote = Readonly<{
   /** Stable identity; generated when a note is added without one. */
   id: string;
@@ -14,8 +32,12 @@ export type MidiNote = Readonly<{
   duration: number;
   /** MIDI channel 0-15. Default 0. */
   channel: number;
+  /** Cents added to `pitch` for the whole note, -1200..1200. Default 0 (absent). */
+  detune?: number;
+  /** Curves for pitch (cents) and level (linear gain) over the note's length. Default none (absent). */
+  expression?: NoteExpression;
 }>;
-/** A note to add: `id` and `channel` may be omitted. */
+/** A note to add: `id` and `channel` may be omitted; `detune` and `expression` are optional. */
 export type NoteInit = Omit<MidiNote, "id" | "channel"> & Partial<Pick<MidiNote, "id" | "channel">>;
 /** A note inside `clip.edit`: every field but `id` is writable. */
 export type DraftNote = { -readonly [K in keyof Omit<MidiNote, "id">]: MidiNote[K] } & {
@@ -105,6 +127,10 @@ export interface Instrument {
       when?: number;
       /** Zero-based MIDI channel, 0..15; defaults to 0. */
       channel?: number;
+      /** Cents added to `note` for the whole hit (a note's `detune`); default 0. */
+      detune?: number;
+      /** The note's curves with `time` in seconds from `when`: pitch in cents (added to `detune`), gain as a linear multiplier of the level. */
+      expression?: HitExpression;
     }>,
   ): unknown;
   /**
@@ -116,7 +142,20 @@ export interface Instrument {
    * Return a `{ cancel(time?) }` event when the message can be withdrawn.
    */
   scheduleMidi?(data: Uint8Array, when: number): unknown;
+  /**
+   * True when `noteOn` applies `detune` and `expression` itself (the built-in sampler does). A `MidiClip` then passes them to `noteOn`; for an instrument without it that has `scheduleMidi`,
+   * a note with `detune` or `expression` is sent as MPE-style MIDI messages (see `mpeNoteMessages`) on a channel from 2 to 16.
+   */
+  readonly appliesExpression?: boolean;
 }
+
+/** A note's curves as an instrument hears them: points with `time` in seconds from the note's start. */
+export type HitExpression = Readonly<{
+  /** Cents added to the note's pitch and detune over its length. */
+  pitch?: readonly ExpressionPoint[];
+  /** Linear multiplier of the note's level over its length. */
+  gain?: readonly ExpressionPoint[];
+}>;
 
 /** A message other than a note, at a beat from the take's start. */
 export type MidiTakeEvent = Readonly<{
@@ -157,7 +196,89 @@ export function noteProblem(note: NoteInit): string | null {
   if (note.channel !== undefined && (!Number.isInteger(note.channel) || note.channel < 0 || note.channel > 15))
     return "channel must be an integer 0-15";
   if (note.id !== undefined && (typeof note.id !== "string" || !note.id)) return "id must be a non-empty string";
+  if (note.detune !== undefined && (typeof note.detune !== "number" || !Number.isFinite(note.detune) || note.detune < -1200 || note.detune > 1200))
+    return "detune must be finite cents from -1200 to 1200";
+  if (note.expression !== undefined) return expressionProblem(note.expression, note.duration);
   return null;
+}
+
+const EXPRESSION_LIMITS = { pitch: [-4800, 4800], gain: [0, Infinity] } as const;
+function expressionProblem(expression: unknown, duration: number): string | null {
+  if (typeof expression !== "object" || expression === null || Array.isArray(expression))
+    return "expression must be an object with pitch and gain points";
+  for (const [name, points] of Object.entries(expression)) {
+    if (points === undefined && (name === "pitch" || name === "gain")) continue;
+    if (name !== "pitch" && name !== "gain") return `expression has an unknown curve "${name}" (use pitch or gain)`;
+    if (!Array.isArray(points)) return `expression.${name} must be a list of { time, value } points`;
+    const [low, high] = EXPRESSION_LIMITS[name];
+    let last = -Infinity;
+    for (const point of points as unknown[]) {
+      if (typeof point !== "object" || point === null || Array.isArray(point)) return `expression.${name} points must be { time, value } objects`;
+      const { time, value, ...rest } = point as Record<string, unknown>;
+      if (Object.keys(rest).length) return `expression.${name} points hold only time and value`;
+      if (typeof time !== "number" || !Number.isFinite(time) || time < 0 || time > duration)
+        return `expression.${name} point time must be finite and from 0 to the note's duration`;
+      if (typeof value !== "number" || !Number.isFinite(value) || value < low || value > high)
+        return name === "pitch"
+          ? "expression.pitch point value must be finite cents from -4800 to 4800"
+          : "expression.gain point value must be a finite gain of 0 or more";
+      if (!(time > last)) return `expression.${name} point times must be sorted and unique`;
+      last = time;
+    }
+  }
+  return null;
+}
+
+/**
+ * The value of a curve `time` after the note's start: linear between points, the first value before the first point and the last after the last; `fallback` for no points.
+ * @param time Time from the note's start, in the same unit as the points (beats, or seconds in a seconds clip).
+ */
+export function expressionValue(points: readonly ExpressionPoint[] | undefined, time: number, fallback: number): number {
+  if (!points || points.length === 0) return fallback;
+  if (time <= points[0]!.time) return points[0]!.value;
+  const last = points[points.length - 1]!;
+  if (time >= last.time) return last.value;
+  let i = 1;
+  while (points[i]!.time < time) i++;
+  const a = points[i - 1]!,
+    b = points[i]!;
+  return a.value + ((b.value - a.value) * (time - a.time)) / (b.time - a.time);
+}
+
+/** `curve` for the part of a note that starts `offset` into it and lasts `length`: points outside the part are dropped, the value at the new start is inserted, and times count from it. */
+function sliceCurve(curve: readonly ExpressionPoint[], offset: number, length: number): readonly ExpressionPoint[] {
+  if (offset === 0 && curve[curve.length - 1]!.time <= length) return curve;
+  const out: ExpressionPoint[] = [];
+  const first = expressionValue(curve, offset, 0);
+  if (!curve.some((point) => Math.abs(point.time - offset) < 1e-12)) out.push({ time: 0, value: first });
+  for (const point of curve) {
+    const time = point.time - offset;
+    if (time < -1e-12 || time > length + 1e-12) continue;
+    out.push({ time: Math.max(0, Math.min(length, time)), value: point.value });
+  }
+  return out;
+}
+
+/**
+ * The expression of the part of a note from `offset` to `offset + length`: what a cut or trimmed note keeps, with the curve value inserted at the new start. `undefined` when the note has none.
+ * @param offset Where the part starts, from the note's start, in the unit of the curve times (beats, or seconds in a seconds clip); negative for a part that starts earlier.
+ * @param length How long the part is, in the same unit.
+ */
+export function sliceExpression(expression: NoteExpression | undefined, offset: number, length: number): NoteExpression | undefined {
+  if (!expression) return undefined;
+  const out: { pitch?: readonly ExpressionPoint[]; gain?: readonly ExpressionPoint[] } = {};
+  if (expression.pitch?.length) out.pitch = sliceCurve(expression.pitch, offset, length);
+  if (expression.gain?.length) out.gain = sliceCurve(expression.gain, offset, length);
+  return out.pitch || out.gain ? out : undefined;
+}
+
+function freezeExpression(expression: NoteExpression): NoteExpression | undefined {
+  const curve = (points: readonly ExpressionPoint[] | undefined) =>
+    points?.length ? Object.freeze(points.map(({ time, value }) => Object.freeze({ time, value }))) : undefined;
+  const pitch = curve(expression.pitch),
+    gain = curve(expression.gain);
+  if (!pitch && !gain) return undefined;
+  return Object.freeze({ ...(pitch ? { pitch } : {}), ...(gain ? { gain } : {}) });
 }
 
 let generated = 0;
@@ -177,7 +298,17 @@ export function normalizeNotes(notes: readonly NoteInit[], owner: string): reado
     }
     if (seen.has(id)) throw new RangeError(`${owner} notes need unique ids.`);
     seen.add(id);
-    return Object.freeze({ id, pitch: n.pitch, velocity: n.velocity, start: n.start, duration: n.duration, channel: n.channel ?? 0 });
+    const expression = n.expression ? freezeExpression(n.expression) : undefined;
+    return Object.freeze({
+      id,
+      pitch: n.pitch,
+      velocity: n.velocity,
+      start: n.start,
+      duration: n.duration,
+      channel: n.channel ?? 0,
+      ...(n.detune ? { detune: n.detune } : {}),
+      ...(expression ? { expression } : {}),
+    });
   });
   out.sort((a, b) => a.start - b.start || a.pitch - b.pitch);
   return Object.freeze(out);

@@ -1855,11 +1855,13 @@ export class Workspace {
     if (runtime.kind === "midi") {
       if (runtime.midi && this.clock.state.value === "playing") {
         const next = new Set(clips);
-        const beat = this.fold.toBeat(this.timeline.timeToBeat(this.context.currentTime));
+        const arrangementBeat = this.fold.toBeat(this.timeline.timeToBeat(this.context.currentTime));
         let endAll = false;
         for (const clip of runtime.clips) {
           if (!(clip instanceof MidiClip)) continue;
           const time = this.midiClipPositions.get(clip) ?? clip.time;
+          // The playhead in the clip's own unit: a seconds clip is placed in project seconds.
+          const beat = this.inClipUnit(clip, arrangementBeat);
           if (!(time <= beat && beat <= time + clip.duration) || (next.has(clip) && clip.time === time)) continue;
           // A clip that left or loops plays through its pass bookkeeping: everything ends. A clip that only moved keeps the notes it still covers.
           if (!next.has(clip) || clip.loop) endAll = true;
@@ -1873,6 +1875,17 @@ export class Workspace {
     const next = new Set(clips);
     for (const clip of runtime.clips) if (clip.kind === "audio" && !next.has(clip)) invalidatedAudio.add(clip.id);
     return true;
+  }
+
+  /** The arrangement beat `beat` as a position in `clip`'s unit: the same beat for a clip in beats, project seconds for a seconds clip. */
+  private inClipUnit(clip: MidiClip, beat: number): number {
+    return clip.timeBase === "beats" ? beat : this.project.tempoMap.beatToSeconds(beat);
+  }
+
+  /** The note-offs that end `note`: on its own channel, and on every MPE channel when it has detune or expression (it may sound on any of them). */
+  private noteOffs(note: MidiNote): Uint8Array[] {
+    if (!note.detune && !note.expression) return [Uint8Array.of(0x80 | note.channel, note.pitch, 0)];
+    return [Uint8Array.of(0x80 | note.channel, note.pitch, 0), ...Array.from({ length: 15 }, (_, i) => Uint8Array.of(0x80 | (i + 1), note.pitch, 0))];
   }
 
   /**
@@ -1893,9 +1906,12 @@ export class Workspace {
     const after = sounding(clip.time);
     const kept = new Set(after.map(key));
     const was = new Set(before.map(key));
-    for (const note of before) if (!kept.has(key(note))) track.midi.scheduleMidi([0x80 | note.channel, note.pitch, 0], this.context.currentTime);
+    for (const note of before)
+      if (!kept.has(key(note))) for (const off of this.noteOffs(note)) track.midi.scheduleMidi(off, this.context.currentTime);
+    // A note with detune or expression is not started mid-way: it plays from its next start.
     for (const note of after)
-      if (!was.has(key(note))) track.midi.scheduleMidi([0x90 | note.channel, note.pitch, midiVelocityByte(note.velocity)], this.context.currentTime);
+      if (!was.has(key(note)) && !note.detune && !note.expression)
+        track.midi.scheduleMidi([0x90 | note.channel, note.pitch, midiVelocityByte(note.velocity)], this.context.currentTime);
   }
 
   /** End the notes of `clip` that sound at `beat` and that an edit moved, re-pitched or removed, or shortened to before `beat`. */
@@ -1908,7 +1924,7 @@ export class Workspace {
       const edited = byId.get(note.id);
       if (edited && edited.pitch === note.pitch && edited.channel === note.channel && edited.start === note.start && start + edited.duration > beat)
         continue;
-      track.midi.scheduleMidi([0x80 | note.channel, note.pitch, 0], this.context.currentTime);
+      for (const off of this.noteOffs(note)) track.midi.scheduleMidi(off, this.context.currentTime);
     }
     // A note the edit made sound at `beat` (re-pitched, moved or lengthened over the playhead) starts now with its own velocity; the refresh
     // that follows queues its release, and only schedules note-ons that lie ahead.
@@ -1922,7 +1938,8 @@ export class Workspace {
         const oldStart = clip.time + old.start - clip.sourceOffset;
         if (oldStart <= beat && beat < oldStart + old.duration) continue;
       }
-      track.midi.scheduleMidi([0x90 | note.channel, note.pitch, midiVelocityByte(note.velocity)], this.context.currentTime);
+      if (!note.detune && !note.expression)
+        track.midi.scheduleMidi([0x90 | note.channel, note.pitch, midiVelocityByte(note.velocity)], this.context.currentTime);
     }
   }
 
@@ -1943,11 +1960,12 @@ export class Workspace {
             this.noteSnapshots.set(clip, next);
             if (this.clock.state.value !== "playing") return;
             const beat = this.fold.toBeat(this.timeline.timeToBeat(this.context.currentTime));
-            if (clip.time <= beat && beat <= clip.time + clip.duration) {
+            const position = this.inClipUnit(clip, beat);
+            if (clip.time <= position && position <= clip.time + clip.duration) {
               // A looped clip plays through its pass bookkeeping: end everything there. Otherwise only the sounding notes the edit changed or removed end,
               // and the refresh below re-queues the rest, so a held note an edit did not touch keeps sounding.
               if (clip.loop) track.midi?.allNotesOff();
-              else this.releaseEditedNotes(track, clip, previous, next, beat);
+              else this.releaseEditedNotes(track, clip, previous, next, position);
             }
             // The song changed under the generators: the notes already started keep their note-offs, and later windows are asked again.
             for (const other of this.tracks.values()) other.generator?.invalidate(beat);

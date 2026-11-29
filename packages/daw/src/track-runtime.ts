@@ -58,7 +58,7 @@ export type LaneRuntime = {
 export type TrackRuntime = {
   /** Track role used to decide audio, MIDI or bus playback. */
   kind: ProjectTrack["kind"];
-  /** Current arrangement clips; audio uses project seconds and MIDI uses project beats. */
+  /** Current arrangement clips; audio and seconds MIDI clips use project seconds, other MIDI clips project beats. */
   clips: ProjectTrack["clips"];
   /** The track's MIDI controller lanes: Arrangement plays them beside its clips. */
   controllerLanes: readonly ControllerLane[];

@@ -34,7 +34,7 @@ import type { PCMData } from "@audiorective/core";
 import { batch, Cell, readonlyCell, ReadonlyCell, untracked } from "@audiorective/core";
 import { AutomationCurve, type AutomationPoint } from "@audiorective/core/automation";
 import { controllerLaneKey, normalizeControllerLane, type ControllerLane } from "./controller-lane";
-import { compileMidiPlaybackEvents, controllerStateKey, MidiClip as MidiNotes } from "@audiorective/midi";
+import { compileMidiPlaybackEvents, controllerStateKey, MidiClip as MidiNotes, sliceExpression } from "@audiorective/midi";
 import type { MidiNote, MidiPlaybackEvent, MidiTake, NoteInit } from "@audiorective/midi";
 import { AudioMedia } from "./media";
 import {
@@ -438,7 +438,13 @@ export type ProjectMidiData = Readonly<{
   events?: readonly ProjectMidiEvent[];
   /** Content beat at the clip start; default 0, with negative values allowing empty lead-in. */
   sourceOffset?: number;
+  /** `"beats"` (default): the clip's position, duration and note and event times are project beats and follow the tempo. `"seconds"`: they are project seconds and stay put when the tempo changes, like an audio clip; a seconds clip has no loop. */
+  timeBase?: MidiTimeBase;
 }>;
+/** The unit of a MIDI clip's position, duration and content times. */
+export type MidiTimeBase = "beats" | "seconds";
+/** The time base of each note list: linked clips share it. */
+const noteTimeBases = new WeakMap<MidiNotes, MidiTimeBase>();
 
 /**
  * A MIDI clip of the project. Everything is in beats: `time` is the position in project beats, `duration` the clip length in beats, and note and
@@ -451,7 +457,9 @@ export class MidiClip {
   readonly kind = "midi" as const;
   /** The note model: `clip.midi.notes.value`, `clip.midi.edit(draft => ...)`, `clip.midi.setNotes(notes)`. */
   readonly midi: MidiNotes;
-  /** The clip length in beats. */
+  /** The unit of `time`, `duration`, `sourceOffset` and the note and event times: `"beats"` follow the tempo, `"seconds"` stay where they are when it changes (and have no loop). */
+  readonly timeBase: MidiTimeBase;
+  /** The clip length in its time base (beats by default). */
   readonly duration: number;
   /** The content beat where the clip's start sits: the clip plays content `[sourceOffset, sourceOffset + duration)`. 0 for a new clip; may be negative. */
   readonly sourceOffset: number;
@@ -482,15 +490,24 @@ export class MidiClip {
         );
     const offset = data.sourceOffset ?? 0;
     if (!Number.isFinite(offset)) throw new RangeError("Project MIDI sourceOffset must be a finite number of beats.");
+    const requested = data.timeBase;
+    if (requested !== undefined && requested !== "beats" && requested !== "seconds")
+      throw new RangeError('Project MIDI timeBase must be "beats" or "seconds".');
+    const base = shared ? (noteTimeBases.get(shared) ?? "beats") : (requested ?? "beats");
+    if (shared && requested !== undefined && requested !== base)
+      throw new Error(`Project can link only MIDI clips with the same time base: the linked notes are in ${base}.`);
+    if (base === "seconds" && loop) throw new Error("Project seconds MIDI clips cannot loop: a clip loop is in beats.");
+    this.timeBase = base;
     this.duration = data.duration;
     this.sourceOffset = offset;
     if (loop) this.loop = loop;
     this.midi = shared ?? new MidiNotes(data.notes);
+    if (!shared) noteTimeBases.set(this.midi, base);
     if (!shared) sharedEvents.set(this.midi, this.sourceEvents);
     noteOwners.set(this.midi, (noteOwners.get(this.midi) ?? 0) + 1);
   }
 
-  /** The position in project beats. Tracked. */
+  /** The position in project beats, or project seconds for a seconds clip. Tracked. */
   get time(): number {
     return midiClipTimes.get(this)!.value;
   }
@@ -501,7 +518,7 @@ export class MidiClip {
   }
 
   /**
-   * The clip's MIDI messages in order, `beat` in beats from the clip's start: the window `[sourceOffset, sourceOffset + duration)` of the content (or its
+   * The clip's MIDI messages in order, `beat` in the clip's time base (beats, or seconds for a seconds clip) from the clip's start: the window `[sourceOffset, sourceOffset + duration)` of the content (or its
    * loop passes). A note crossing a window edge is shortened, the latest controller, bend, pressure and program values before the window are carried to its start and to each loop pass start (bank select, program change, controllers, then bend and pressure), and a sustain
    * pedal still down at a pass end is released there, whether or not the content goes on. The stored notes are not changed.
    */
@@ -515,13 +532,18 @@ export class MidiClip {
         if (note.start >= pass.to || (!pass.first && note.start < pass.from)) continue;
         const start = Math.max(note.start, pass.from);
         const end = Math.min(note.start + note.duration, pass.to);
-        if (end > start)
+        if (end > start) {
+          // A note cut by the window keeps only its expression inside the part that plays, with the curve value at the new start.
+          const { expression, ...plain } = note;
+          const kept = expression ? sliceExpression(expression, start - note.start, end - start) : undefined;
           notes.push({
-            ...note,
+            ...plain,
+            ...(kept ? { expression: kept } : {}),
             ...(pass.pass ? { id: `${note.id}@${pass.pass}` } : {}),
             start: pass.local + start - pass.from,
             duration: end - start,
           });
+        }
       }
       const priors = new Map<string, { data: Uint8Array; time: number; order: number }>();
       let order = 0;
@@ -711,9 +733,10 @@ export type ExtensionRecord = Readonly<{
 
 const clipSeconds = (tempoMap: TempoMap, clip: ProjectClip, localTime = 0): number => {
   const position = clip.time + localTime;
-  return clip.kind === "midi" ? tempoMap.beatToSeconds(position) : position;
+  return clip.kind === "midi" && clip.timeBase === "beats" ? tempoMap.beatToSeconds(position) : position;
 };
 
+const SECONDS_LINK = "Project seconds MIDI clips cannot be linked: copy it without linked, or make a beats clip.";
 const validTime = (time: number) => Number.isFinite(time) && time >= 0;
 
 /** The same content (shared `midi`) under another window: a new position, `sourceOffset` or length. */
@@ -735,6 +758,7 @@ function midiPiece(clip: MidiClip, id: string, from: number, to: number): MidiCl
     {
       notes: untracked(() => clip.midi.notes.value),
       events: clip.events,
+      timeBase: clip.timeBase,
       duration: to - from,
       sourceOffset: from === 0 ? clip.sourceOffset : midiContentAt(clip.sourceOffset, clip.loop, from),
     },
@@ -875,7 +899,9 @@ const sameNotes = (a: readonly MidiNote[] | undefined, b: readonly MidiNote[] | 
           note.velocity === other.velocity &&
           note.start === other.start &&
           note.duration === other.duration &&
-          note.channel === other.channel)
+          note.channel === other.channel &&
+          note.detune === other.detune &&
+          (note.expression === other.expression || sameJson(note.expression, other.expression)))
       );
     }));
 /** The same clip, or an audio clip record rebuilt with identical fields (a move to its own place rebuilds the record). */
@@ -1615,13 +1641,14 @@ export class Project {
       if (!clip.loop) return built;
       return { clip: Object.freeze({ ...built.clip, duration: clip.duration, loop: Object.freeze({ ...clip.loop }) }), name };
     }
+    if (linked && clip.timeBase === "seconds") throw new Error(SECONDS_LINK);
     const id = this.reserve(undefined, "clip");
     const loop = clip.loop && Object.freeze({ ...clip.loop });
     return {
       clip: new MidiClip(
         id,
         time,
-        { notes: clip.midi.notes.value, duration: clip.duration, events: clip.events, sourceOffset: clip.sourceOffset },
+        { notes: clip.midi.notes.value, duration: clip.duration, events: clip.events, sourceOffset: clip.sourceOffset, timeBase: clip.timeBase },
         loop,
         linked ? clip.midi : undefined,
       ),
@@ -2464,7 +2491,7 @@ export class Project {
       const next = new MidiClip(
         clip.id,
         clip.time,
-        { notes: clip.midi.notes.value, duration: clip.duration, events: clip.events, sourceOffset: clip.sourceOffset },
+        { notes: clip.midi.notes.value, duration: clip.duration, events: clip.events, sourceOffset: clip.sourceOffset, timeBase: clip.timeBase },
         clip.loop,
         shared,
       );
@@ -3222,6 +3249,7 @@ export class Project {
       const source = this.findClip(options.linkedTo);
       if (!source) throw new Error("Project clip does not exist.");
       if (!(source instanceof MidiClip)) throw new Error("Project can link only MIDI clips; an audio clip cannot share content.");
+      if (source.timeBase === "seconds") throw new Error(SECONDS_LINK);
       shared = source.midi;
     }
     const id = this.reserve(options.id, "clip");
@@ -3296,7 +3324,13 @@ export class Project {
     }
     const copy = this.addMidiClip(
       target,
-      { notes: untracked(() => clip.midi.notes.value), duration: clip.duration, events: clip.events, sourceOffset: clip.sourceOffset },
+      {
+        notes: untracked(() => clip.midi.notes.value),
+        duration: clip.duration,
+        events: clip.events,
+        sourceOffset: clip.sourceOffset,
+        timeBase: clip.timeBase,
+      },
       time,
       {
         name,
@@ -3335,7 +3369,13 @@ export class Project {
     const next = new MidiClip(
       clip.id,
       clip.time,
-      { notes: untracked(() => clip.midi.notes.value), duration: clip.duration, events: clip.events, sourceOffset: clip.sourceOffset },
+      {
+        notes: untracked(() => clip.midi.notes.value),
+        duration: clip.duration,
+        events: clip.events,
+        sourceOffset: clip.sourceOffset,
+        timeBase: clip.timeBase,
+      },
       clip.loop,
     );
     this.replaceClip(where, next);
@@ -3409,6 +3449,7 @@ export class Project {
       return;
     }
     const isMidi = clip.kind === "midi";
+    if (clip.kind === "midi" && clip.timeBase === "seconds") throw new Error("Project seconds MIDI clips cannot loop: a clip loop is in beats.");
     const raw = (loop ?? {}) as Partial<BeatRange & SecondsRange>;
     const start = isMidi ? raw.startBeat : raw.startSeconds;
     const end = isMidi ? raw.endBeat : raw.endSeconds;

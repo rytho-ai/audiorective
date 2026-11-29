@@ -17,6 +17,7 @@ import {
 } from "./generator";
 import { laneId } from "./lane-targets";
 import { MidiClip, type Project, type ProjectTrack } from "./model";
+import { clipTimedEvents } from "./clip-events";
 
 /** What a track's `GeneratorPlayback` needs from the Workspace. */
 export type GeneratorHost = Readonly<{
@@ -149,10 +150,10 @@ export class GeneratorPlayback {
       for (const clip of track.clips) {
         if (!(clip instanceof MidiClip)) continue;
         const open = new Map<string, { start: number; velocity: number; pitch: number }>();
-        for (const { beat, data, noteId } of clip.playbackEvents()) {
+        for (const { beat, data, noteId } of clipTimedEvents(clip, project.tempoMap)) {
           if (!noteId) continue;
           const status = data[0] & 0xf0;
-          if (status === 0x90 && data[2] > 0) open.set(noteId, { start: clip.time + beat, velocity: data[2] / 127, pitch: data[1] });
+          if (status === 0x90 && data[2] > 0) open.set(noteId, { start: beat, velocity: data[2] / 127, pitch: data[1] });
           else if (status === 0x80 || status === 0x90) {
             const started = open.get(noteId);
             if (!started) continue;
@@ -163,7 +164,7 @@ export class GeneratorPlayback {
                 pitch: started.pitch,
                 velocity: started.velocity,
                 start: playbackBeat(started.start),
-                duration: playbackBeat(clip.time + beat) - playbackBeat(started.start),
+                duration: playbackBeat(beat) - playbackBeat(started.start),
               }),
             );
           }

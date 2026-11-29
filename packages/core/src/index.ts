@@ -17,7 +17,7 @@ export type { ParamBind, ParamOptions, SignalAccessor, ComputedAccessor, Readabl
 export type { BuildHelpers, BuildResult } from "./AudioProcessor";
 export { loadAudioBuffer, AudioBufferCache } from "./loadAudioBuffer";
 export { playSound, assertSound, noteNumber } from "./sound";
-export type { NoteName, Sound, SoundFactory, SoundHit, SoundVoice, PlayOptions, PlaySoundOptions, Voice } from "./sound";
+export type { HitExpression, HitPoint, NoteName, Sound, SoundFactory, SoundHit, SoundVoice, PlayOptions, PlaySoundOptions, Voice } from "./sound";
 export { Sampler } from "./Sampler";
 export { reverseBuffer } from "./reverseBuffer";
 export type { SamplerOptions } from "./Sampler";

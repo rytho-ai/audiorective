@@ -771,6 +771,8 @@ type PlayOptions = Readonly<{
   pitch?: number; // semitones added to the hit's transposition (default 0)
   offset?: number; // seconds into a buffer where playback starts (default 0)
   duration?: number; // seconds to play: a buffer's portion (default to its end) or hit.duration for a factory or tone (default held until stop)
+  detune?: number; // cents added to the pitch for the whole hit (default 0)
+  expression?: HitExpression; // pitch (cents) and gain (linear) curves in seconds from `when`
 }>;
 ```
 
@@ -786,7 +788,8 @@ type PlayOptions = Readonly<{
 
 ```typescript
 type SoundFactory = (context: BaseAudioContext, hit: SoundHit) => AudioScheduledSourceNode | SoundVoice;
-type SoundHit = Readonly<{ when: number; velocity: number; pitch: number; duration: number }>;
+type SoundHit = Readonly<{ when: number; velocity: number; pitch: number; duration: number; detune?: number; expression?: HitExpression }>;
+type HitExpression = Readonly<{ pitch?: readonly HitPoint[]; gain?: readonly HitPoint[] }>; // HitPoint: { time: seconds from `when`, value }
 type SoundVoice = Readonly<{ output: AudioNode; sources: readonly AudioScheduledSourceNode[]; duration?: number }>;
 ```
 
@@ -813,6 +816,7 @@ The voice rules, the same for every player:
 - A voice without its own `duration` is held for `hit.duration`, then faded out over `release`. `hit.duration` is the step length for a sequencer lane, the clip length for a launcher clip, and `Infinity` for `trigger` and `noteOn`, which are held until `voice.stop()` or `noteOff`.
 - A `SoundVoice` with `duration` is a one-shot: its sources stop that many seconds after `hit.when` however long the hit is held.
 - `hit.pitch` is semitones from the natural pitch. A factory applies it itself; a buffer follows it as `playbackRate = 2 ** (pitch / 12)`. A buffer plays from `offset` for `duration` seconds of buffer (default to its end, its length divided by the rate), mirroring `AudioBufferSourceNode.start(when, offset, duration)`; a sequencer step's or clip's length does not cut it. For a factory or tone the `duration` option becomes `hit.duration`.
+- `hit.detune` (cents) and `hit.expression` (curves in seconds from `hit.when`: `pitch` in cents on top of `detune`, linear between points with the first value held before the first point and the last after the last; `gain` a multiplier of the level) are absent for a plain hit. A buffer and a note name follow them sample-accurately (`detune` on the source, a gain stage for the `gain` curve); a factory reads them itself, as it reads `hit.pitch`. `Sampler.noteOn(note, { detune, expression })` and `playSound` pass them on; a `MidiClip` hands a note's `detune` and `expression` to a `Sampler` this way (see `midi.md`).
 - A note name plays a triangle oscillator at that note's frequency times `2 ** (hit.pitch / 12)` through a 4 ms attack and, for a finite `hit.duration` (at least 50 ms), an exponential decay over it; with `Infinity` it sustains at the tone's peak (0.5, headroom for several voices) until stopped.
 - `hit.when` is never in the past.
 
@@ -1477,6 +1481,8 @@ export type {
   Sound,
   SoundFactory,
   SoundHit,
+  HitExpression,
+  HitPoint,
   SoundVoice,
   PlayOptions,
   PlaySoundOptions,
@@ -1523,6 +1529,8 @@ export type {
 | `Sound factory duration needs finite seconds from 0.`                                                        | A `SoundVoice.duration` is negative or not finite.                                                                                               | Return finite seconds from 0, or omit it to hold for `hit.duration`.                                                |
 | `Sound hit needs a finite time in seconds.`                                                                  | `when` is NaN or infinite.                                                                                                                       | Pass finite audio-context seconds, or omit it for now.                                                              |
 | `Sound hit needs a velocity from 0 to 1.`                                                                    | `velocity` is NaN or infinite.                                                                                                                   | Pass a number from 0 to 1.                                                                                          |
+| `Sound hit needs finite cents for detune.`                                                                   | `detune` is NaN or infinite.                                                                                                                     | Pass finite cents, or omit it.                                                                                      |
+| `Sound hit needs expression curves of finite points with times from 0.`                                      | An `expression.pitch` or `expression.gain` is not a list of `{ time, value }` points with finite numbers and `time` 0 or more.                   | Pass points with finite values and seconds from 0, or omit the curve.                                               |
 | `Sound hit needs finite semitones for pitch.`                                                                | `pitch` is NaN or infinite.                                                                                                                      | Pass finite semitones.                                                                                              |
 | `Sampler is disposed.`                                                                                       | `trigger` or `noteOn` after `dispose()` or an aborted `signal`.                                                                                  | Create a new `Sampler`.                                                                                             |
 | `AudioEngine disposed before it became ready`                                                                | `untilReady()` was called on, or was pending when, a disposed engine.                                                                            | Create a new engine; `dispose()` is final. Do not await readiness across a teardown.                                |

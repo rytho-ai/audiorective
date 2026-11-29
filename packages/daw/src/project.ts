@@ -14,6 +14,7 @@ export type {
 } from "./extensions";
 export type {
   ProjectMidiData,
+  MidiTimeBase,
   ProjectOptions,
   ProjectContent,
   ProjectTrack,

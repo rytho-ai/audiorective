@@ -3,6 +3,21 @@ import { cell, readonlyCell, type Cell, type ReadonlyCell } from "./Cell";
 /** A note name such as "C4" or "F#3" (C4 is MIDI 60). */
 export type NoteName = `${"A" | "B" | "C" | "D" | "E" | "F" | "G"}${"#" | "b" | ""}${number}`;
 
+/** One point of a hit's curve: seconds from the hit's start and the value there. */
+export type HitPoint = Readonly<{
+  /** Seconds from the hit's `when`, 0 or more. */
+  time: number;
+  /** Cents for the `pitch` curve, a linear multiplier of the voice level for the `gain` curve. */
+  value: number;
+}>;
+/** A note's curves as a sound hears them: linear between points, the first value held before the first point and the last value after the last. */
+export type HitExpression = Readonly<{
+  /** Cents added to the hit's pitch and `detune` over time. */
+  pitch?: readonly HitPoint[];
+  /** Linear multiplier of the voice's level over time. */
+  gain?: readonly HitPoint[];
+}>;
+
 /** One hit as a sound factory sees it. */
 export type SoundHit = Readonly<{
   /** Audio-context seconds the voice starts; never in the past. */
@@ -13,6 +28,10 @@ export type SoundHit = Readonly<{
   pitch: number;
   /** Seconds the hit is held: a step's or clip's length, or Infinity for `trigger` and `noteOn` (held until `noteOff` or `stop`). */
   duration: number;
+  /** Cents added to `pitch` for the whole hit (a note's `detune`); absent or 0 for none. A buffer follows it automatically; a factory applies it itself. */
+  detune?: number;
+  /** Curves over the hit's length (seconds from `when`): `pitch` in cents on top of `pitch` and `detune`, `gain` a multiplier of the level. A buffer and a built-in tone follow both automatically; a factory reads them itself. Absent for none. */
+  expression?: HitExpression;
 }>;
 
 /** A voice made of several nodes, returned unconnected and unstarted. */
@@ -46,6 +65,10 @@ export type PlayOptions = Readonly<{
   offset?: number;
   /** Seconds to play: a buffer's portion length (default to its end), or `hit.duration` for a factory or tone (default held until stop). */
   duration?: number;
+  /** Cents added to the hit's pitch, -1200..1200 for a note's `detune` (any finite value here). Default 0. */
+  detune?: number;
+  /** Pitch (cents) and gain (linear) curves in seconds from `when`; see `HitExpression`. A built-in tone or buffer applies them sample-accurately. */
+  expression?: HitExpression;
 }>;
 
 /** One sounding hit, returned by `trigger` and `noteOn`. Freed by the player when it ends. */
@@ -127,31 +150,62 @@ const TONE_ATTACK = 0.004;
 const TONE_MIN_BODY = 0.05;
 const TONE_RELEASE = 0.02;
 
+/** Schedules `points` on `param` from `when`: the first value at the start, a linear ramp to each later point. */
+function scheduleCurve(param: AudioParam, points: readonly HitPoint[], when: number, offset: number): void {
+  param.setValueAtTime(offset + points[0]!.value, when);
+  for (const point of points) if (point.time > 0) param.linearRampToValueAtTime(offset + point.value, when + point.time);
+}
+
 function resolveVoice(
   context: BaseAudioContext,
   sound: Sound,
   hit: SoundHit,
   region: { offset: number; span: number | undefined },
-): { output: AudioNode; sources: readonly AudioScheduledSourceNode[]; own: number | undefined; start?: [number, number | undefined] } {
+): {
+  output: AudioNode;
+  sources: readonly AudioScheduledSourceNode[];
+  own: number | undefined;
+  start?: [number, number | undefined];
+} {
+  const bent = (hit.detune ?? 0) !== 0 || !!hit.expression?.pitch?.length;
+  const shaped = !!hit.expression?.gain?.length;
+  /** The curve's gain stage after the source, when the hit has a gain curve. */
+  const shape = (output: AudioNode): AudioNode => {
+    if (!shaped) return output;
+    const stage = new GainNode(context, { gain: 0 });
+    scheduleCurve(stage.gain, hit.expression!.gain!, hit.when, 0);
+    output.connect(stage);
+    return stage;
+  };
+  /** Applies detune and the pitch curve to a source's own `detune` parameter. */
+  const bend = (source: { detune: AudioParam }) => {
+    if (!bent) return;
+    scheduleCurve(source.detune, hit.expression?.pitch?.length ? hit.expression.pitch : [{ time: 0, value: 0 }], hit.when, hit.detune ?? 0);
+  };
   if (typeof sound === "string") {
     const osc = new OscillatorNode(context, { type: "triangle", frequency: noteHz(sound)! * 2 ** (hit.pitch / 12) });
+    bend(osc);
     const env = new GainNode(context);
     osc.connect(env);
     const { when } = hit;
+    const out = shape(env);
     env.gain.setValueAtTime(0, when);
     env.gain.linearRampToValueAtTime(TONE_PEAK, when + TONE_ATTACK);
-    if (!Number.isFinite(hit.duration)) return { output: env, sources: [osc], own: undefined };
+    if (!Number.isFinite(hit.duration)) return { output: out, sources: [osc], own: undefined };
     const body = Math.max(hit.duration, TONE_MIN_BODY);
     env.gain.exponentialRampToValueAtTime(Math.max(TONE_PEAK * 0.001, 1e-5), when + body);
     env.gain.setValueAtTime(0, when + body + 1e-4);
-    return { output: env, sources: [osc], own: body + TONE_RELEASE };
+    return { output: out, sources: [osc], own: body + TONE_RELEASE };
   }
   if (typeof sound !== "function") {
     const rate = 2 ** (hit.pitch / 12);
     const source = new AudioBufferSourceNode(context, { buffer: sound, playbackRate: rate });
+    bend(source);
     const left = Math.max(0, sound.duration - region.offset);
     const played = region.span === undefined ? left : Math.min(region.span, left);
-    return { output: source, sources: [source], own: played / rate, start: [region.offset, region.span] };
+    // A pitch curve changes the speed along the way: the source then ends by itself when its buffer does.
+    const own = hit.expression?.pitch?.length ? undefined : played / (rate * 2 ** ((hit.detune ?? 0) / 1200));
+    return { output: shape(source), sources: [source], own, start: [region.offset, region.span] };
   }
   const made = sound(context, hit) as unknown;
   if (isSourceNode(made)) return { output: made, sources: [made], own: undefined };
@@ -313,6 +367,10 @@ export function playSound(context: BaseAudioContext, sound: Sound, destination: 
   if (!Number.isFinite(hit.when)) throw new Error("Sound hit needs a finite time in seconds.");
   if (!Number.isFinite(hit.velocity)) throw new Error("Sound hit needs a velocity from 0 to 1.");
   if (!Number.isFinite(hit.pitch)) throw new Error("Sound hit needs finite semitones for pitch.");
+  if (hit.detune !== undefined && !Number.isFinite(hit.detune)) throw new Error("Sound hit needs finite cents for detune.");
+  for (const curve of [hit.expression?.pitch, hit.expression?.gain])
+    if (curve !== undefined && !(Array.isArray(curve) && curve.every((p) => Number.isFinite(p?.time) && p.time >= 0 && Number.isFinite(p?.value))))
+      throw new Error("Sound hit needs expression curves of finite points with times from 0.");
   for (const seconds of [options.offset, options.span])
     if (seconds !== undefined && (!Number.isFinite(seconds) || seconds < 0))
       throw new Error("Sound hit needs finite seconds from 0 for offset and duration.");

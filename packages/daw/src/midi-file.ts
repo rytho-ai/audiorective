@@ -1,6 +1,7 @@
 import { parseMidi, writeMidi, type MidiFileEvent, type MidiWriteTrack } from "@audiorective/midi";
 import { compileControllerLane, controllerLaneKey, controllerMessage, messageLaneKey } from "./controller-lane";
 import { MidiClip, type Project, type ProjectTrack } from "./model";
+import { clipTimedEvents } from "./clip-events";
 
 /** What `importMidiFile` did. */
 export type MidiFileImport = Readonly<{
@@ -127,10 +128,11 @@ export function exportMidiFile(project: Project, options: MidiFileExportOptions 
       }
     for (const clip of track.clips) {
       if (!(clip instanceof MidiClip)) continue;
-      end = Math.max(end, clip.time + clip.duration);
-      for (const { beat, data } of clip.playbackEvents()) {
+      end = Math.max(end, clip.timeBase === "beats" ? clip.time + clip.duration : project.tempoMap.secondsToBeat(clip.time + clip.duration));
+      // A seconds clip is placed through the tempo map; detune and expression are not written to the file.
+      for (const { beat, data } of clipTimedEvents(clip, project.tempoMap)) {
         const key = messageLaneKey(data);
-        if (key === undefined || !laneKeys.has(key)) events.push({ beat: clip.time + beat, data });
+        if (key === undefined || !laneKeys.has(key)) events.push({ beat, data });
       }
     }
     const isProgram = ({ data }: MidiFileEvent) => (data[0] & 0xf0) === 0xc0;

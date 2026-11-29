@@ -33,6 +33,8 @@ export class Sampler extends AudioProcessor<
   { volume: SchedulableParam; release: Param<number>; sustain: Param<boolean> },
   { activeVoices: ReadonlyCell<number>; heldNotes: ReadonlyCell<readonly number[]> }
 > {
+  /** `noteOn` applies `detune` and `expression` itself, so a `MidiClip` hands them over instead of sending MPE messages. */
+  readonly appliesExpression = true;
   private readonly _output: GainNode;
   private readonly _active: Cell<number>;
   private readonly _held: Cell<readonly number[]>;
@@ -185,7 +187,14 @@ export class Sampler extends AudioProcessor<
       this.context,
       sound,
       this._output,
-      { when: options.when ?? this.context.currentTime, velocity: options.velocity ?? 1, pitch, duration: options.duration ?? Infinity },
+      {
+        when: options.when ?? this.context.currentTime,
+        velocity: options.velocity ?? 1,
+        pitch,
+        duration: options.duration ?? Infinity,
+        ...(options.detune ? { detune: options.detune } : {}),
+        ...(options.expression ? { expression: options.expression } : {}),
+      },
       {
         release: () => untracked(() => this.params.release.value),
         note,
