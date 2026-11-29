@@ -1276,6 +1276,19 @@
         "Does not add its own save or render code: the lane is saved in the file and the offline renders play it",
         "Does not use setTrackMacroValue or a macro, which cannot target a custom effect"
       ]
+    },
+    {
+      "id": 99,
+      "prompt": "My DAW page has the person editing and two AI agents (a drums agent and a bass agent) working on the same Project at once. I want each agent's edits to carry its name, the drums agent to be able to undo only its own last edit without touching what the bass agent did after it, and each agent to show where it is working so the others can see. Show the code with the audiorective packages. Do not run anything.",
+      "expected_output": "Uses author on project.edit/applyEdits, project.undo({ author }) with conflict handling, selectionFor(project, writer) and selectionsOf, and mcpTools(workspace, { author }) for the agents.",
+      "files": [],
+      "expectations": [
+        "Passes the agent's name as `author` (project.edit(label, fn, { author }), applyEdits({ author }) or mcpTools(workspace, { author })) instead of encoding it in the label or keeping a separate log",
+        "Undoes one writer's own edit with project.undo({ author }) and handles status \"conflict\" (a later edit touched the same thing, nothing changed) and \"rejected\" with code nothing-to-undo",
+        "Gives each agent its own selection with selectionFor(project, writer) and reads all of them with selectionsOf(project), releasing a writer with releaseSelection when it leaves",
+        "Uses one Project for all writers, not one Project or Workspace per writer",
+        "With mcpTools, relies on the author-only `undo` and `select` tools, which are listed only when `author` is set, and does not claim agents can undo without an author"
+      ]
     }
   ]
 }

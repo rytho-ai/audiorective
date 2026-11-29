@@ -10,7 +10,7 @@ import { renderStems } from "./exchange";
 import { exportMidiFile } from "./midi-file";
 import type { ControllerExpression } from "./controller-lane";
 import type { Workspace } from "./runtime";
-import { selectionFor } from "./selection";
+import { selectionFor, selectionsOf } from "./selection";
 import { sessionFor } from "./session";
 import type { Project, ProjectClip } from "./model";
 import { rackDeviceId, rackSlotParameters, splitRackDeviceId } from "./device-parameters";
@@ -54,8 +54,14 @@ export type McpToolsOptions = Readonly<{
   /** Text added to the `Agent: ` prefix of an undo label. Default none. */
   labelPrefix?: string;
   /**
+   * Who this tool set works as (a non-empty name such as "drums-agent"). Every edit, operation and undo made through it is recorded under this author,
+   * `undo` takes back only this author's newest edit, and `select` moves this author's own selection. Without it neither `undo` nor `select` is listed.
+   * `mcpTools` throws on an empty or non-string author.
+   */
+  author?: string;
+  /**
    * The kinds of tool the agent may use; the rest do not appear in the tool list and are refused if called. `read`: queries and `listen`;
-   * `edit`: `apply_edits`; `export`: `save_as`, `export_midi`, `export_stems`; `operations`: `run_operation` for the app's operations (a
+   * `edit`: `apply_edits`, and with `author` `undo` and `select`; `export`: `save_as`, `export_midi`, `export_stems`; `operations`: `run_operation` for the app's operations (a
    * `readOnly` operation needs `read` instead). Default: all four, so an existing app keeps working; the origin check and pairing token
    * of `@audiorective/mcp` are what keep other web pages out. Restrict it for an agent that should only look, such as `["read"]`.
    */
@@ -677,8 +683,11 @@ function curveRows(key: string, id: string, points: readonly CurvePoint[], shape
   return { [key]: id, count: points.length, first: shape.position(points[0]), last: shape.position(points[points.length - 1]) };
 }
 
+/** How many history entries `read_project` lists (newest undo steps first, then redo steps); `historyEntriesTruncated` counts the rest. */
+const HISTORY_ENTRY_LIMIT = 20;
+
 /** A compact, readable view of the project for `read_project`. */
-function projectView(workspace: Workspace) {
+function projectView(workspace: Workspace, author?: string) {
   return untracked(() => {
     const project = workspace.project;
     const overview = project.overview();
@@ -787,6 +796,8 @@ function projectView(workspace: Workspace) {
       })),
     );
     const history = project.cells.history.value;
+    const entries = project.cells.historyEntries.value;
+    const others = Object.entries(selectionsOf(project).value).filter(([name]) => name !== author);
     let extensions: { extensions?: unknown; extensionsError?: string } = {};
     try {
       const summaries = project.extensionSummaries();
@@ -834,6 +845,28 @@ function projectView(workspace: Workspace) {
         error: workspace.cells.error.value,
       },
       history: { undo: history.undo ?? null, redo: history.redo ?? null },
+      ...(entries.length
+        ? {
+            historyEntries: entries.slice(0, HISTORY_ENTRY_LIMIT).map(({ id, label, author: by, side }) => ({ id, label, author: by ?? "", side })),
+            ...(entries.length > HISTORY_ENTRY_LIMIT ? { historyEntriesTruncated: entries.length - HISTORY_ENTRY_LIMIT } : {}),
+          }
+        : {}),
+      ...(others.length
+        ? {
+            selections: Object.fromEntries(
+              others.map(([name, state]) => [
+                name,
+                {
+                  trackId: state.trackId,
+                  clipIds: [...state.clipIds],
+                  openClipId: state.openClipId,
+                  noteIds: [...state.noteIds],
+                  range: state.range ? { startBeat: state.range.startBeat, endBeat: state.range.endBeat } : null,
+                },
+              ]),
+            ),
+          }
+        : {}),
       ...extensions,
       operations: project.operations.list().map(({ name, description, input, readOnly }) => ({ name, description, readOnly, input })),
     };
@@ -883,6 +916,8 @@ function silentSpans(channels: readonly Float32Array[], sampleRate: number, star
 export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): readonly McpTool[] {
   const prefix = `Agent: ${options.labelPrefix ?? ""}`;
   const allowed = resolveAllow(options.allow);
+  const author = options.author;
+  if (author !== undefined && (typeof author !== "string" || !author.trim())) throw new Error("mcpTools: author must be a non-empty string.");
   const listenAudio = options.listenAudio;
   if (
     listenAudio !== undefined &&
@@ -907,7 +942,7 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
       description:
         "Read the open project as TOON text: title, tempo and meter, markers, tracks, every clip with its beats and seconds, Session scenes, what the person has SELECTED (selection.clipIds, openClipId, range), the current `version`, playback state, undo labels, the app's own data as `extensions` (each `{ id, summary }`: what the app's data means, such as which pattern sits at which bars; only extensions that publish a summary appear) and the app's named operations (each with its `input` JSON Schema: pass exactly those fields to run_operation; `readOnly: true` ones only answer a question and change nothing). Clips carry sourceOffset, sourceLength (audio) and loopStart/loopEnd: the window of the content that plays, in beats for MIDI clips and seconds of the recording for audio clips. An audio clip that is time-stretched also carries stretchRatio (timeline seconds per second of audio; empty when it is not stretched). Call it first and again after any conflict. Positions are in beats (quarter notes from the start) unless named seconds.",
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
-      call: guard(async () => toon(callableOperations(projectView(workspace), allowed))),
+      call: guard(async () => toon(callableOperations(projectView(workspace, author), allowed))),
     },
     {
       name: "find",
@@ -1255,6 +1290,7 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
         const receipt = project.applyEdits({
           expectedVersion: expectedVersion as ProjectVersion,
           label: `${prefix}${label}`,
+          ...(author === undefined ? {} : { author }),
           ops: args.ops,
         } as unknown as ProjectEditRequest);
         if (receipt.status === "conflict")
@@ -1308,6 +1344,118 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
       }),
     },
     {
+      name: "undo",
+      category: "edit",
+      description: `Undo your own newest edit (made through this connection, as "${author ?? ""}"), even when other people or agents edited after it. Their edits stay. If anything your edit touched was changed since, you get status "conflict" and nothing changes: call read_project and decide. With no edit of yours left you get status "rejected" with code "nothing-to-undo". Takes no arguments.`,
+      inputSchema: { type: "object", properties: {} },
+      call: guard(async () => {
+        const project = workspace.project;
+        const receipt = project.undo({ author });
+        if (receipt.status === "conflict")
+          return json(
+            {
+              status: "conflict",
+              currentVersion: receipt.version,
+              reason: receipt.reason,
+              next: "Nothing was changed. Call read_project, see what changed since your edit, and make a new edit instead of undoing.",
+            },
+            true,
+          );
+        if (receipt.status === "rejected")
+          return json(
+            { status: "rejected", currentVersion: receipt.version, code: receipt.code, reason: receipt.reason, next: "Nothing was changed." },
+            true,
+          );
+        return json({
+          status: "applied",
+          version: receipt.version,
+          ...(receipt.id === undefined ? {} : { id: receipt.id }),
+          undone: untracked(() => project.cells.historyEntries.value.find((entry) => entry.id === receipt.id)?.label ?? null),
+          changed: receipt.changed,
+          created: receipt.created,
+          removed: receipt.removed,
+          changedTracks: receipt.changedTracks,
+          removedTracks: receipt.removedTracks,
+          changedScenes: receipt.changedScenes,
+          removedScenes: receipt.removedScenes,
+          song: receipt.song,
+          playback: await playbackState(workspace, receipt.version),
+        });
+      }),
+    },
+    {
+      name: "select",
+      category: "edit",
+      description: `Set your own selection (as "${author ?? ""}"), which other writers see in read_project under \`selections\` and which never changes the person's selection or the song. Give any of: trackId (string, or null to clear), clipIds (arrangement clip IDs; [] clears; also selects the first clip's track unless trackId is given), openClipId (string or null), noteIds (note IDs of the open MIDI clip; [] clears), range ({ startBeat, endBeat } in project beats, or null). Fields you leave out keep their value. IDs must exist; a wrong one is an error and nothing changes.`,
+      inputSchema: {
+        type: "object",
+        properties: {
+          trackId: { type: ["string", "null"] },
+          clipIds: { type: "array", items: { type: "string" } },
+          openClipId: { type: ["string", "null"] },
+          noteIds: { type: "array", items: { type: "string" } },
+          range: { type: ["object", "null"], properties: { startBeat: { type: "number" }, endBeat: { type: "number" } } },
+        },
+      },
+      call: guard(async (args) => {
+        const fields = ["trackId", "clipIds", "openClipId", "noteIds", "range"];
+        const unknown = Object.keys(args).find((name) => !fields.includes(name));
+        if (unknown !== undefined) return fail(`Unknown field "${unknown}". Allowed: ${fields.join(", ")}.`);
+        if (!fields.some((name) => args[name] !== undefined)) return fail(`Give at least one of: ${fields.join(", ")}.`);
+        const project = workspace.project;
+        const idList = (name: string) =>
+          args[name] === undefined || (Array.isArray(args[name]) && args[name].every((id) => typeof id === "string"))
+            ? undefined
+            : fail(`"${name}" must be an array of ID strings.`);
+        const bad = idList("clipIds") ?? idList("noteIds");
+        if (bad) return bad;
+        for (const name of ["trackId", "openClipId"])
+          if (args[name] !== undefined && args[name] !== null && typeof args[name] !== "string")
+            return fail(`"${name}" must be an ID string or null.`);
+        let range: { startBeat: number; endBeat: number } | null | undefined;
+        if (args.range !== undefined && args.range !== null) {
+          const checked = beatRange(args.range, "range");
+          if ("content" in checked) return checked;
+          range = checked;
+        } else if (args.range === null) range = null;
+        return untracked(() => {
+          const clips = new Set(project.tracks.flatMap((track) => track.clips.map((clip) => clip.id)));
+          const missing = [...((args.clipIds as string[] | undefined) ?? []), ...(typeof args.openClipId === "string" ? [args.openClipId] : [])].find(
+            (id) => !clips.has(id),
+          );
+          if (missing !== undefined) return fail(`No arrangement clip "${missing}".`);
+          if (typeof args.trackId === "string" && !project.tracks.some(({ id }) => id === args.trackId))
+            return fail(`No track "${String(args.trackId)}".`);
+          const mine = selectionFor(project, author);
+          const noteIds = args.noteIds as string[] | undefined;
+          if (noteIds?.length) {
+            const open = args.openClipId !== undefined ? (args.openClipId as string | null) : mine.state.value.openClipId;
+            const clip = project.tracks.flatMap((track) => track.clips).find(({ id }) => id === open);
+            if (clip?.kind !== "midi") return fail("noteIds need an open MIDI clip: give openClipId of a MIDI clip too.");
+            const known = new Set(clip.midi.notes.value.map(({ id }) => id));
+            const unknownNote = noteIds.find((id) => !known.has(id));
+            if (unknownNote !== undefined) return fail(`No note "${unknownNote}" in clip "${clip.id}".`);
+          }
+          if (args.clipIds !== undefined) mine.selectClips(args.clipIds as string[]);
+          if (args.trackId !== undefined) mine.selectTrack(args.trackId as string | null);
+          if (args.openClipId !== undefined) mine.openClip(args.openClipId as string | null);
+          if (args.noteIds !== undefined) mine.selectNotes(args.noteIds as string[]);
+          if (range !== undefined) mine.selectRange(range);
+          const state = mine.state.value;
+          return json({
+            status: "selected",
+            selection: {
+              trackId: state.trackId,
+              clipIds: [...state.clipIds],
+              openClipId: state.openClipId,
+              noteIds: [...state.noteIds],
+              range: state.range ? { startBeat: state.range.startBeat, endBeat: state.range.endBeat } : null,
+            },
+          });
+        });
+      }),
+    },
+    {
       name: "run_operation",
       category: "operations",
       description:
@@ -1348,7 +1496,7 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
         } catch (error) {
           return fail(`${error instanceof Error ? error.message : String(error)} Input schema: ${JSON.stringify(input)}`);
         }
-        const result = project.operations.call(name, args.args ?? {});
+        const result = project.operations.call(name, args.args ?? {}, { author });
         if (readOnly) return json({ status: "read", result: result ?? null, version: untracked(() => project.cells.version.value) });
         const version = untracked(() => project.cells.version.value);
         if (version === current)
@@ -1621,7 +1769,7 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
       }),
     },
   ];
-  return Object.freeze(restrictTools(tools, allowed));
+  return Object.freeze(restrictTools(author === undefined ? tools.filter(({ name }) => name !== "undo" && name !== "select") : tools, allowed));
 }
 
 /** What `connectMcpBridge` accepts of a WebSocket: the browser's `WebSocket` or a compatible class. */

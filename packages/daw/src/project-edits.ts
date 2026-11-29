@@ -794,6 +794,8 @@ export type ProjectEditRequest = Readonly<{
   expectedVersion: ProjectVersion;
   /** Shown in undo history. */
   label: string;
+  /** Who made this edit (a person or agent name, non-empty after trimming). The history entry records it and `undo({ author })` can pick it out. */
+  author?: string;
   /** Operations applied in order as one atomic Undo step; any rejected step rolls back the request. */
   ops: readonly ProjectEditOperation[];
 }>;
@@ -815,12 +817,28 @@ export type ProjectEditRejection =
 /** A song-level setting a receipt can report as changed. */
 export type ProjectEditSongPart = "tempo" | "timeSignature" | "markers" | "title" | "masterVolume";
 
+/** One undo or redo step as `project.cells.historyEntries` lists it. JSON-safe. */
+export type HistoryEntrySummary = Readonly<{
+  /** Opaque, stable for the life of the entry (it keeps its ID through undo and redo). */
+  id: string;
+  /** The edit's label, as `cells.history` shows it. */
+  label: string;
+  /** Who made the edit, when it named an author. */
+  author?: string;
+  /** "undo" when the entry can be undone now, "redo" when it was undone and can be redone. */
+  side: "undo" | "redo";
+}>;
+
 export type ProjectEditReceipt = Readonly<
   | {
       /** Outcome tag: applied commits the request, while conflict or rejected changes nothing. */
       status: "applied";
       /** Opaque project version after a successful request, or the unchanged current version on failure. */
       version: ProjectVersion;
+      /** The history entry this edit made, undone or redid; omitted when the edit changed nothing or joined an open edit. */
+      id?: string;
+      /** The author of that history entry, when it has one. */
+      author?: string;
       /** IDs of the clips this edit created (timeline and Session slots), including the copies and pieces other operations made. */
       created: readonly string[];
       /** Per `addNotes` operation, in request order: the clip and the IDs of the notes it created, in the order of the operation's `notes`. */

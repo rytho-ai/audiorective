@@ -55,7 +55,15 @@ import type {
   ProjectMidiEvent,
   ProjectTrack,
 } from "./model";
-import { collectKeptTimed, commitKeptShifts, discardKeptShifts, keptClipSpans, shiftKeptContent, stepKeptShifts } from "./internal/kept-timeline";
+import {
+  collectKeptTimed,
+  commitKeptShifts,
+  discardKeptShifts,
+  keptClipSpans,
+  ownsKeptShifts,
+  shiftKeptContent,
+  stepKeptShifts,
+} from "./internal/kept-timeline";
 import { decodeWav, encodeWav, mediaFromWav, wavMediaEntry } from "./internal/wav";
 import { sourceXml, unmodeledPoints } from "./internal/source-xml";
 import { pendingAudioFiles, registerArchiveReaders, wavPcmFiles } from "./internal/decoded-audio";
@@ -1649,6 +1657,7 @@ registerKeptContent({
   commit: (project, entry) => commitKeptShifts(sourceXml.get(project), entry),
   discard: (project) => discardKeptShifts(sourceXml.get(project)),
   step: (project, entry, applied) => stepKeptShifts(sourceXml.get(project), entry, applied),
+  owns: (project, entry) => ownsKeptShifts(sourceXml.get(project), entry),
 });
 
 function readExtensionRecord(bytes: Uint8Array): ExtensionRecord | undefined {

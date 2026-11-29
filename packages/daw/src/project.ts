@@ -69,6 +69,7 @@ export type {
   MoveSlotClipEdit,
   NewNoteEdit,
   ProjectClipQuery,
+  HistoryEntrySummary,
   ProjectClipSummary,
   ProjectEditOperation,
   ProjectEditReceipt,

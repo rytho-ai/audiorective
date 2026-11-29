@@ -259,6 +259,19 @@ const rows: Array<{ name: string; read: (ctx: Ctx) => unknown; mutate: (ctx: Ctx
     mutate: (c) => c.project.edit("Move", () => c.project.moveClip(c.audioClipId, c.audioTrackId, 3)),
   },
   {
+    name: "Project.cells.historyEntries (edit)",
+    read: (c) => c.project.cells.historyEntries.value,
+    mutate: (c) => c.project.edit("Move", () => c.project.moveClip(c.audioClipId, c.audioTrackId, 3), { author: "ann" }),
+  },
+  {
+    name: "Project.cells.historyEntries (undo by author)",
+    read: (c) => c.project.cells.historyEntries.value,
+    mutate: (c) => {
+      c.project.edit("Move", () => c.project.moveClip(c.audioClipId, c.audioTrackId, 3), { author: "ann" });
+      c.project.undo({ author: "ann" });
+    },
+  },
+  {
     name: "Project.tracks (undo)",
     read: (c) => c.project.tracks[1].clips,
     mutate: (c) => {

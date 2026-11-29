@@ -110,6 +110,21 @@ describe("a ripple delete moves the content a file keeps verbatim with the conte
     project.dispose();
   });
 
+  test("undo by author refuses an edit that moved kept content when later edits sit above it, and leaves everything in place", () => {
+    const project = open(NEGATIVE);
+    project.edit("cut", () => project.rippleDelete({ startBeat: 0, endBeat: 1 }), { author: "A" });
+    project.edit("retitle", () => project.setTitle("Later"), { author: "B" });
+    const before = saveDawProject(project);
+    expect(project.undo({ author: "A" }).status).toBe("conflict");
+    expect(project.title).toBe("Later");
+    expect(times(saveDawProject(project))).toEqual(times(before));
+    // From the top it works as always.
+    expect(project.undo({ author: "B" }).status).toBe("applied");
+    expect(project.undo({ author: "A" }).status).toBe("applied");
+    expect(times(saveDawProject(project))["Pattern 1"]).toBe(4);
+    project.dispose();
+  });
+
   test("two cuts in a row move the kept clip by both, and undoing one leaves the other", () => {
     const project = open(NEGATIVE);
     project.rippleDelete({ startBeat: 0, endBeat: 1 });

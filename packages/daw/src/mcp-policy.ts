@@ -6,7 +6,7 @@
 /**
  * What a tool does, for permission:
  * - `read`: queries that change nothing (`read_project`, `find`, `read_notes`, `read_automation`, `listen`; `listen` returns audio only when `export` is allowed too);
- * - `edit`: changes the open project (`apply_edits`), as one undoable step;
+ * - `edit`: changes the open project (`apply_edits`), as one undoable step, and with an `author` also the `undo` of that author's edits and `select` of its own selection;
  * - `export`: sends the song out of the page: files through the app's `save` handler (`save_as`, `export_midi`, `export_stems`) and the audio of `listen` (`audio: true`, with `listenAudio`);
  * - `operations`: the app's own named operations (`run_operation`). An operation marked `readOnly` counts as `read` instead.
  */

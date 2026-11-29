@@ -260,3 +260,8 @@ export function writeKeptShifts(source: SourceXml): void {
       }
     }
 }
+
+/** Whether the history entry made an edit that moved kept content. */
+export function ownsKeptShifts(source: SourceXml | undefined, entry: object): boolean {
+  return !!source && source.keptShifts.some((record) => record.owner === entry);
+}

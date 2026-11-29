@@ -77,8 +77,17 @@ export type KeptContentHooks = {
   discard(project: Project): void;
   /** Applies or undoes the preserved-content movement associated with a history entry. */
   step(project: Project, entry: object, applied: boolean): void;
+  /** Whether a history entry owns preserved-content movement. */
+  owns(project: Project, entry: object): boolean;
 };
-const idle: KeptContentHooks = { shift: () => undefined, spans: () => [], commit: () => undefined, discard: () => undefined, step: () => undefined };
+const idle: KeptContentHooks = {
+  shift: () => undefined,
+  spans: () => [],
+  commit: () => undefined,
+  discard: () => undefined,
+  step: () => undefined,
+  owns: () => false,
+};
 export const keptContent: KeptContentHooks = { ...idle };
 export function registerKeptContent(hooks: KeptContentHooks): void {
   Object.assign(keptContent, hooks);

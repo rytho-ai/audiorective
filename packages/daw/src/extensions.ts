@@ -160,8 +160,15 @@ export interface ProjectOperations {
   register(operation: ProjectOperation<never, unknown>): () => void;
   /** Every registered operation's name, description, input schema and whether it is read-only. */
   list(): readonly OperationInfo[];
-  /** Check `args` against the operation's input, run it as one Undo step and return its result; a read-only operation makes no Undo step. Unknown names and invalid arguments throw. */
-  call<Result = unknown>(name: string, args?: object): Result;
+  /** Check `args` against the operation's input, run it as one Undo step and return its result; a read-only operation makes no Undo step. Unknown names and invalid arguments throw. `options.author` names who ran it, as `project.edit` does. */
+  call<Result = unknown>(
+    name: string,
+    args?: object,
+    options?: Readonly<{
+      /** Who ran it. */
+      author?: string;
+    }>,
+  ): Result;
 }
 
 /** Throws a RangeError naming the first argument that does not match `schema`, or the first field an object with `properties` does not list. */

@@ -60,6 +60,7 @@ import {
   type ProjectClipQuery,
   type ProjectClipSummary,
   type ProjectEditRun,
+  type HistoryEntrySummary,
   type ProjectEditReceipt,
   type ProjectEditSongPart,
   type ProjectEditRequest,
@@ -773,7 +774,10 @@ type EditSide = Readonly<{
   masterVolume: number;
 }>;
 type EditEntry = {
+  /** Opaque and stable for the life of the entry. */
+  readonly id: string;
   readonly label: string;
+  readonly author?: string;
   readonly ids: readonly string[];
   readonly tempo: boolean;
   readonly meter: boolean;
@@ -1160,9 +1164,13 @@ export class Project {
     version: ReadonlyCell<ProjectVersion>;
     /** The labels of the next undo and redo, when there is one. */
     history: ReadonlyCell<Readonly<{ undo?: string; redo?: string }>>;
+    /** Every undo step (newest first) and then every redo step (newest first), with the author each one names. */
+    historyEntries: ReadonlyCell<readonly HistoryEntrySummary[]>;
     content: ReadonlyCell<ProjectContent>;
   }>;
   private readonly historyLabels = new Cell<Readonly<{ undo?: string; redo?: string }>>(Object.freeze({}));
+  private readonly entrySummaries = new Cell<readonly HistoryEntrySummary[]>(Object.freeze([]));
+  private nextEntry = 1;
   private undoStack: EditEntry[] = [];
   private redoStack: EditEntry[] = [];
   private editing?: { retired: Set<MidiClip>; rack: Map<string, Set<TrackShellKey>> };
@@ -1240,6 +1248,7 @@ export class Project {
         return `${instance}:${state.edits}:${this.noteRevisions(state) - this.spentNoteRevisions}` as ProjectVersion;
       }),
       history: readonlyCell(this.historyLabels),
+      historyEntries: readonlyCell(this.entrySummaries),
       content: readonlyCell<ProjectContent>(() => {
         const state = store.value;
         const midi = new Map<string, { notes: readonly MidiNote[]; duration: number }>();
@@ -1268,13 +1277,13 @@ export class Project {
             Object.freeze({ name, description, input, readOnly: readOnly === true }),
           ),
         ),
-      call: <Result = unknown>(name: string, args: object = {}): Result => {
+      call: <Result = unknown>(name: string, args: object = {}, options: Readonly<{ author?: string }> = {}): Result => {
         assertProjectActive(this);
         const operation = table.get(name) as ProjectOperation<object, Result> | undefined;
         if (!operation) throw new Error(`Project has no operation named "${name}".`);
         checkArguments(name, operation.input, args);
         if (operation.readOnly === true) return this.runQuery(name, () => operation.run(this, args));
-        return this.edit(operation.label ?? operation.description, () => operation.run(this, args));
+        return this.edit(operation.label ?? operation.description, () => operation.run(this, args), options);
       },
     });
   }
@@ -1505,11 +1514,13 @@ export class Project {
       return { status: "conflict", version, reason: "The project changed since this version was read. Read it again and rebuild the edit." };
     if (typeof request.label !== "string" || !request.label.trim())
       return { status: "rejected", version, code: "invalid-request", reason: "applyEdits needs a non-empty label." };
+    if (request.author !== undefined && (typeof request.author !== "string" || !request.author.trim()))
+      return { status: "rejected", version, code: "invalid-request", reason: "applyEdits author must be a non-empty string when given." };
     try {
       // A rehearsal on a borrowed copy finds a failing step before any listener of this Project can observe it.
       const rehearsal = untracked(() => this.snapshotUntracked(true));
       try {
-        rehearsal.runEdit(request.label, () => runProjectEdits(rehearsal, request.ops));
+        rehearsal.runEdit(request.label, () => runProjectEdits(rehearsal, request.ops), request.author);
       } finally {
         rehearsal.dispose();
       }
@@ -1519,9 +1530,13 @@ export class Project {
         run = runProjectEdits(this, request.ops);
         return this.appliedReceipt(undefined, "after", run);
       }
-      const entry = this.runEdit(request.label, () => {
-        run = runProjectEdits(this, request.ops);
-      }).entry;
+      const entry = this.runEdit(
+        request.label,
+        () => {
+          run = runProjectEdits(this, request.ops);
+        },
+        request.author,
+      ).entry;
       return this.appliedReceipt(entry, "after", run);
     } catch (error) {
       if (error instanceof ProjectEditConflict) return { status: "conflict", version, reason: error.message };
@@ -1540,8 +1555,9 @@ export class Project {
   /**
    * Group synchronous calls to this Project's clip, note, tempo, marker and volume-automation methods into one undoable edit.
    * If `action` throws, every step is rolled back and the error is rethrown.
+   * `options.author` names who made the edit (non-empty after trimming); the history entry records it and `undo({ author })` can pick it out.
    */
-  edit<T>(label: string, action: () => T): T {
+  edit<T>(label: string, action: () => T, options: Readonly<{ author?: string }> = {}): T {
     assertProjectActive(this);
     if (this.editing) {
       // Inside an open edit (an operation or another edit) the steps join that edit's Undo step.
@@ -1552,20 +1568,22 @@ export class Project {
       }
       return result;
     }
-    return this.runEdit(label, action).result;
+    return this.runEdit(label, action, options.author).result;
   }
 
   /**
    * Undo the latest edit as one step. Returns `conflict` and changes nothing if something it touched has changed since.
    * With `expectedVersion`, any later change to the Project is a conflict.
+   * With `author`, undo that author's newest edit instead, even when others edited after it; an edit that touches anything a later edit also touched is a `conflict`,
+   * as is one that added or removed a track a later edit used, or moved kept file content. With no edit by that author, `rejected` with `nothing-to-undo`.
    */
-  undo(options: Readonly<{ expectedVersion?: ProjectVersion }> = {}): ProjectEditReceipt {
-    return this.stepHistory("undo", options.expectedVersion);
+  undo(options: Readonly<{ author?: string; expectedVersion?: ProjectVersion }> = {}): ProjectEditReceipt {
+    return this.stepHistory("undo", options.expectedVersion, options.author);
   }
 
-  /** Redo the latest undone edit, under the same conflict rules as `undo`. */
-  redo(options: Readonly<{ expectedVersion?: ProjectVersion }> = {}): ProjectEditReceipt {
-    return this.stepHistory("redo", options.expectedVersion);
+  /** Redo the latest undone edit (with `author`, that author's newest undone edit), under the same conflict rules as `undo`. */
+  redo(options: Readonly<{ author?: string; expectedVersion?: ProjectVersion }> = {}): ProjectEditReceipt {
+    return this.stepHistory("redo", options.expectedVersion, options.author);
   }
 
   /** Forget undo and redo, for example after loading unrelated content into this Project. */
@@ -1583,6 +1601,12 @@ export class Project {
     const undo = this.undoStack.at(-1)?.label;
     const redo = this.redoStack.at(-1)?.label;
     this.historyLabels.value = Object.freeze({ ...(undo === undefined ? {} : { undo }), ...(redo === undefined ? {} : { redo }) });
+    const summary = (entry: EditEntry, side: "undo" | "redo"): HistoryEntrySummary =>
+      Object.freeze({ id: entry.id, label: entry.label, ...(entry.author === undefined ? {} : { author: entry.author }), side });
+    this.entrySummaries.value = Object.freeze([
+      ...[...this.undoStack].reverse().map((entry) => summary(entry, "undo")),
+      ...[...this.redoStack].reverse().map((entry) => summary(entry, "redo")),
+    ]);
   }
 
   private captureSide(): EditSide {
@@ -1630,9 +1654,11 @@ export class Project {
     };
   }
 
-  private runEdit<T>(label: string, action: () => T): { result: T; entry: EditEntry | undefined } {
+  private runEdit<T>(label: string, action: () => T, author?: string): { result: T; entry: EditEntry | undefined } {
     if (this.editing) throw new Error("Project edits cannot be nested.");
     if (typeof label !== "string" || !label.trim()) throw new RangeError("Project edit needs a non-empty label.");
+    if (author !== undefined && (typeof author !== "string" || !author.trim()))
+      throw new RangeError("Project edit author must be a non-empty string when given.");
     return untracked(() =>
       batch(() => {
         const previous = this.s;
@@ -1720,7 +1746,9 @@ export class Project {
             }
           }
           const entry: EditEntry = {
+            id: `h${(this.nextEntry++).toString(36)}`,
             label: label.trim(),
+            ...(author === undefined ? {} : { author: author.trim() }),
             ids,
             tempo,
             meter,
@@ -1823,6 +1851,8 @@ export class Project {
     return {
       status: "applied",
       version,
+      id: entry.id,
+      ...(entry.author === undefined ? {} : { author: entry.author }),
       created: entry.ids.filter((id) => target.clips.has(id) && !source.clips.has(id)),
       createdNotes,
       createdTracks,
@@ -1839,30 +1869,69 @@ export class Project {
     };
   }
 
-  private stepHistory(kind: "undo" | "redo", expectedVersion: ProjectVersion | undefined): ProjectEditReceipt {
+  private stepHistory(kind: "undo" | "redo", expectedVersion: ProjectVersion | undefined, author?: string): ProjectEditReceipt {
     assertProjectActive(this);
     const version = untracked(() => this.cells.version.value);
     if (this.editing) throw new Error("Project history cannot change during an edit.");
+    if (author !== undefined && (typeof author !== "string" || !author.trim()))
+      return { status: "rejected", version, code: "invalid-request", reason: `${kind} author must be a non-empty string when given.` };
     if (expectedVersion !== undefined && expectedVersion !== version)
       return { status: "conflict", version, reason: "The project changed since this version was read." };
     const stack = kind === "undo" ? this.undoStack : this.redoStack;
-    const entry = stack.at(-1);
-    if (!entry) return { status: "rejected", version, code: kind === "undo" ? "nothing-to-undo" : "nothing-to-redo", reason: `Nothing to ${kind}.` };
+    const wanted = author?.trim();
+    const index = wanted === undefined ? stack.length - 1 : stack.findLastIndex((item) => item.author === wanted);
+    const entry = stack[index];
+    if (!entry)
+      return {
+        status: "rejected",
+        version,
+        code: kind === "undo" ? "nothing-to-undo" : "nothing-to-redo",
+        reason: wanted === undefined ? `Nothing to ${kind}.` : `Nothing to ${kind} by "${wanted}".`,
+      };
     const from = kind === "undo" ? "after" : "before";
     const to = kind === "undo" ? "before" : "after";
-    if (!this.sideIsCurrent(entry, entry[from]) || !this.sharersUnchanged(entry, entry[to]) || !this.sideCanApply(entry, entry[to]))
+    if (
+      !this.sideIsCurrent(entry, entry[from]) ||
+      !this.sharersUnchanged(entry, entry[to]) ||
+      !this.sideCanApply(entry, entry[to]) ||
+      !this.outOfOrderSafe(stack, index)
+    )
       return { status: "conflict", version, reason: `A later change touched what "${entry.label}" edited, so it was left in place.` };
     untracked(() =>
       batch(() => {
         this.applySide(entry, entry[to]);
         entry[to] = this.captureSide();
         keptContent.step(this, entry, kind === "redo");
-        stack.pop();
+        stack.splice(index, 1);
         (kind === "undo" ? this.redoStack : this.undoStack).push(entry);
         this.publishHistory();
       }),
     );
     return this.appliedReceipt(entry, to);
+  }
+
+  /**
+   * Extra refusals for a step that is not the top of its stack (the entries above it were made, or undone, after it).
+   * The conflict checks above compare only what the entry touched, which is enough when nothing else touched it. Two cases need more:
+   * an entry that added or removed a track, when an entry above it used that track (the track would go or come back without that entry's changes);
+   * and an entry whose kept file content moved, because those moves are absolute positions that only compose in stack order.
+   */
+  private outOfOrderSafe(stack: readonly EditEntry[], index: number): boolean {
+    const above = stack.slice(index + 1);
+    if (!above.length) return true;
+    const entry = stack[index];
+    if (keptContent.owns(this, entry) || above.some((other) => keptContent.owns(this, other))) return false;
+    if (!entry.tracks.length) return true;
+    const trackIds = new Set(entry.tracks);
+    return above.every((other) => {
+      const used = [...other.shells.keys(), ...other.routing, ...other.devices, ...other.automation, ...other.tracks];
+      if (used.some((id) => trackIds.has(id))) return false;
+      for (const side of [other.before, other.after]) for (const id of other.ids) if (trackIds.has(side.clips.get(id)?.trackId ?? "")) return false;
+      return !other.routing.some(
+        (id) =>
+          trackIds.has(other.after.routing.get(id)?.outputBusId ?? "") || other.after.routing.get(id)?.sends.some(({ busId }) => trackIds.has(busId)),
+      );
+    });
   }
 
   /**

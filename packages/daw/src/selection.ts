@@ -33,10 +33,17 @@ const sameSelection = (a: ProjectSelectionState, b: ProjectSelectionState) =>
   a.range?.endBeat === b.range?.endBeat;
 
 const selections = new WeakMap<Project, ProjectSelection>();
-let createSelection: (project: Project) => ProjectSelection;
+type Writers = {
+  readonly byName: Map<string, ProjectSelection>;
+  readonly list: Cell<readonly ProjectSelection[]>;
+  readonly view: ReadonlyCell<Readonly<Record<string, ProjectSelectionState>>>;
+};
+const writersOf = new WeakMap<Project, Writers>();
+let createSelection: (project: Project, writer: string | null) => ProjectSelection;
+let stopSelection: (selection: ProjectSelection) => void;
 
 /**
- * The selection shared by everything working on one Project. It always names content that exists: a deleted clip, track or note
+ * A selection of one Project: the shared one, or one named writer's own. It always names content that exists: a deleted clip, track or note
  * leaves it for good, even if an undo later restores the content.
  */
 export class ProjectSelection {
@@ -45,16 +52,21 @@ export class ProjectSelection {
   private readonly store = new Cell<ProjectSelectionState>(emptySelection);
 
   static {
-    createSelection = (project) => new ProjectSelection(project);
+    createSelection = (project, writer) => new ProjectSelection(project, writer);
+    stopSelection = (selection) => selection.stop();
   }
+
+  private stop: () => void = () => undefined;
 
   private constructor(
     /** The Project this selection follows; it drops anything that leaves it. */
     readonly project: Project,
+    /** The writer this selection belongs to, or null for the one shared by everything working on the Project. */
+    readonly writer: string | null,
   ) {
     this.state = readonlyCell(this.store);
     // Detached: the selection lives as long as its Project, even if first requested inside an effect that later re-runs.
-    untracked(() =>
+    this.stop = untracked(() =>
       effect(() => {
         const current = this.store.value;
         const next = this.resolve(current);
@@ -150,9 +162,59 @@ export class ProjectSelection {
   }
 }
 
-/** The one shared selection of this Project: every call with the same Project returns the same object. */
-export function selectionFor(project: Project): ProjectSelection {
-  let selection = selections.get(project);
-  if (!selection) selections.set(project, (selection = createSelection(project)));
+function registry(project: Project): Writers {
+  let writers = writersOf.get(project);
+  if (!writers) {
+    const list = new Cell<readonly ProjectSelection[]>(Object.freeze([]));
+    const view = readonlyCell(() => Object.freeze(Object.fromEntries(list.value.map((selection) => [selection.writer!, selection.state.value]))));
+    writersOf.set(project, (writers = { byName: new Map(), list, view }));
+  }
+  return writers;
+}
+
+function checkedWriter(writer: unknown): string {
+  if (typeof writer !== "string" || !writer.trim()) throw new RangeError("ProjectSelection writer needs a non-empty name.");
+  return writer.trim();
+}
+
+/**
+ * The selection of this Project. Without `writer` it is the one shared by everything working on the Project (the person's), and every call returns the same object.
+ * With a `writer` name it is that writer's own selection, created on first use and returned again for the same name. Writers do not see each other's selections.
+ */
+export function selectionFor(project: Project, writer?: string): ProjectSelection {
+  if (writer === undefined) {
+    let selection = selections.get(project);
+    if (!selection) selections.set(project, (selection = createSelection(project, null)));
+    return selection;
+  }
+  const name = checkedWriter(writer);
+  const writers = registry(project);
+  let selection = writers.byName.get(name);
+  if (!selection) {
+    selection = createSelection(project, name);
+    writers.byName.set(name, selection);
+    const created = selection;
+    untracked(() => (writers.list.value = Object.freeze([...writers.list.value, created])));
+  }
   return selection;
+}
+
+/**
+ * Tracked. The state of every named writer's selection, by writer name; it changes when any of them changes or a writer comes or goes.
+ * The shared selection (`selectionFor(project)` without a writer) is not in it. A writer stays until `releaseSelection`, even when its selection is cleared.
+ */
+export function selectionsOf(project: Project): ReadonlyCell<Readonly<Record<string, ProjectSelectionState>>> {
+  return registry(project).view;
+}
+
+/** Forget a named writer's selection: it leaves `selectionsOf` and stops following the Project. Returns false when that writer had none. */
+export function releaseSelection(project: Project, writer: string): boolean {
+  const name = checkedWriter(writer);
+  const writers = registry(project);
+  const selection = writers.byName.get(name);
+  if (!selection) return false;
+  writers.byName.delete(name);
+  stopSelection(selection);
+  untracked(() => (writers.list.value = Object.freeze(writers.list.value.filter((item) => item !== selection))));
+  return true;
 }
