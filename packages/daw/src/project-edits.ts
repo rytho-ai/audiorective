@@ -1,6 +1,6 @@
 import { AutomationCurve, type AutomationPoint } from "@audiorective/core/automation";
 import type { NoteExpression, NoteInit } from "@audiorective/midi";
-import { noteProblem, sliceExpression } from "@audiorective/midi";
+import { validateNote, sliceExpression } from "@audiorective/midi";
 import type { BusRole, Project, ProjectClip, ProjectMarker, ProjectTrack, TrackKind } from "./model";
 import { unityClipEnvelope } from "./clip-envelope";
 import { controllerExpressions, controllerMax, controllerPointsAfterInsert, type ControllerExpression } from "./controller-lane";
@@ -1363,8 +1363,8 @@ function expressionFieldProblem(expression: unknown, duration: number, clears: b
   if (expression === null && clears) return null;
   if (typeof expression !== "object" || expression === null || Array.isArray(expression))
     return clears ? "expression must be { pitch?, gain? } or null" : "expression must be { pitch?, gain? }";
-  const problem = noteProblem({ pitch: 60, velocity: 1, start: 0, duration, expression: expression as NoteExpression });
-  return problem;
+  const problem = validateNote({ pitch: 60, velocity: 1, start: 0, duration, expression: expression as NoteExpression });
+  return problem ?? null;
 }
 
 function midiClipOf(project: Project, op: { type: string; clip: EditClipSelector }, copies: ProjectEditCopies) {

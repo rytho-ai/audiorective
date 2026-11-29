@@ -164,7 +164,34 @@ clip.edit((notes) => {
 - Each sounding note with `detune` or `expression` takes its own channel from the pool 2-16 (the free channel released longest ago; when all fifteen sound, the one whose note began first). Notes with neither stay on their own channel (channel 1 by default) and send exactly what they always did, so a song without them produces the same messages.
 - Before a channel's first use the clip sets its pitch-bend range by RPN 0 to **48 semitones** either side of centre (CC101 0, CC100 0, CC6 48, CC38 0, then the RPN is deselected), and before each note-on it sends the bend for `detune` plus the curve's first value, so 1 cent is 1.7 steps of the 14-bit bend. A bend range other than 48 on the device is not supported; the device must honour RPN 0.
 - A `pitch` curve is sent as a bend every 10 ms along it, to its last point; `detune` alone is one bend. Bend values clamp to the range (4800 cents).
-- The `gain` curve is not sent to a MIDI device (no channel pressure or CC74 is used); only a sampler or sound factory plays it. A note-off goes to the note's own channel. This is behaviour of `MidiClip` and the arrangement, not an API: there are no functions to call. An instrument of your own that wants the curves takes `appliesExpression: true` and reads them from `noteOn`.
+- The `gain` curve is not sent to a MIDI device (no channel pressure or CC74 is used); only a sampler or sound factory plays it. A note-off goes to the note's own channel. `MidiClip` and the Arrangement send this themselves. An instrument of your own that wants the curves takes `appliesExpression: true` and reads them from `noteOn`.
+
+### Send expressive notes to an external device, and check a note first
+
+Two root functions cover what an app does outside a clip. `mpeEvents(events, timing)` turns one track's messages on a beat axis into the MPE form above, with the same channel pool and the same RPN setup, so a note with `detune` or `expression` can go to a MIDI output or a plug-in without a `MidiClip`. `events` are `{ beat, data, noteId?, expressive? }` (a note-on carries `expressive: { detune, expression }`, curves in seconds from the note; a note-off carries the same `noteId`), and `timing` maps beats to seconds and back (`{ beatToSeconds, secondsToBeat }`, as a tempo map has). The result is sorted by beat; the messages that set a channel's bend range carry `mpeSetup: true`, so a player that starts mid-song can send them again for a channel already in use. When no event is expressive the same array comes back.
+
+`validateNote(note)` returns why a note cannot be added (the message `MidiClip` would throw, without a prefix) or `undefined`, and never throws.
+
+```typescript
+import { mpeEvents, validateNote } from "@audiorective/midi";
+
+const access = await navigator.requestMIDIAccess();
+const port = access.outputs.values().next().value;
+if (!port) throw new Error("Connect a MIDI output first.");
+const note = { pitch: 60, velocity: 1, start: 0, duration: 1, detune: 50 };
+if (validateNote(note) === undefined) {
+  const secondsPerBeat = 0.5; // 120 bpm
+  const timing = { beatToSeconds: (beat: number) => beat * secondsPerBeat, secondsToBeat: (seconds: number) => seconds / secondsPerBeat };
+  const messages = mpeEvents(
+    [
+      { beat: 0, data: Uint8Array.of(0x90, 60, 100), noteId: "a", expressive: { detune: note.detune } },
+      { beat: 1, data: Uint8Array.of(0x80, 60, 0), noteId: "a" },
+    ],
+    timing,
+  );
+  for (const message of messages) port.send(message.data, performance.now() + message.beat * secondsPerBeat * 1000);
+}
+```
 
 Standard MIDI files carry neither: `writeMidi` and the project's MIDI export write the semitone `pitch` only.
 

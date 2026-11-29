@@ -141,3 +141,85 @@ export function mpeNoteVoice(state: MpeState, note: MpeNote): MpeVoice {
   }
   return { channel, messages, noteOff: Uint8Array.of(0x80 | channel, note.pitch, 0) };
 }
+
+/** One message of a track's arrangement, placed on a beat axis. `mpeEvents` takes and returns these. */
+export type MpeEvent = Readonly<{
+  /** Beats on the caller's axis (for example quarter notes from the song's start). */
+  beat: number;
+  /** MIDI wire bytes. */
+  data: Uint8Array;
+  /** The note a note-on or note-off belongs to; a note-off is paired with its note-on by this id. */
+  noteId?: string;
+  /** True on the messages that set an MPE channel's bend range (RPN 0). A caller that starts playing mid-song sends these again for a channel already in use. */
+  mpeSetup?: true;
+  /** On the note-on of a note with detune or expression: its cents and curves, times in seconds from the note's start. */
+  expressive?: Readonly<{
+    /** Cents added for the whole note. */
+    detune: number;
+    /** The note's curves, times in seconds from the note's start; only `pitch` is sent. */
+    expression?: HitExpression;
+  }>;
+}>;
+/** The two-way mapping between a caller's beats and seconds that `mpeEvents` needs (a tempo map). */
+export type MpeTiming = Readonly<{
+  /** Seconds at a beat. */
+  beatToSeconds(beat: number): number;
+  /** The beat at a time in seconds; the inverse of `beatToSeconds`. */
+  secondsToBeat(seconds: number): number;
+}>;
+
+/**
+ * Turns `events`, one track's messages on a beat axis, into MPE output: each note-on that has `expressive` and a `noteId` is replaced by the messages that start it on its own channel from the pool 2-16
+ * (the bend-range setup, a bend for `detune` plus the pitch curve's first value, the note-on, then a bend every 10 ms along the pitch curve), and the note-off of that `noteId` goes to the same channel.
+ * Channels are allocated across all of `events` in the order the notes start (ties keep input order), so overlapping notes get different channels; `expressive.expression.gain` is not sent.
+ * Bend times are computed in seconds (`timing.beatToSeconds` of the note's beats) and mapped back with `timing.secondsToBeat`. Returns the result sorted by beat, equal beats in input order.
+ * Setup messages carry `mpeSetup: true`. When no event is expressive, returns `events` itself, unchanged. A note whose note-off is missing ends at its start. Other messages pass through.
+ */
+export function mpeEvents(events: readonly MpeEvent[], timing: MpeTiming): readonly MpeEvent[] {
+  if (!events.some((event) => event.expressive)) return events;
+  const offs = new Map<string, number>();
+  for (const event of events) {
+    const status = event.data[0] & 0xf0;
+    if (event.noteId && (status === 0x80 || (status === 0x90 && event.data[2] === 0))) offs.set(event.noteId, event.beat);
+  }
+  // Notes are given channels in the order they start.
+  const ordered = events.map((event, index) => ({ event, index })).sort((a, b) => a.event.beat - b.event.beat || a.index - b.index);
+  const state = createMpeState();
+  const channels = new Map<string, number>();
+  const made = new Map<number, MpeEvent[]>();
+  for (const { event, index } of ordered) {
+    if (!event.expressive || !event.noteId) continue;
+    const on = timing.beatToSeconds(event.beat);
+    const off = timing.beatToSeconds(offs.get(event.noteId) ?? event.beat);
+    const voice = mpeNoteVoice(state, {
+      pitch: event.data[1],
+      velocity: event.data[2],
+      start: on,
+      end: off,
+      detune: event.expressive.detune,
+      expression: event.expressive.expression,
+    });
+    channels.set(event.noteId, voice.channel);
+    made.set(
+      index,
+      voice.messages.map((message) => ({
+        beat: message.time === on ? event.beat : timing.secondsToBeat(message.time),
+        data: message.data,
+        ...(message.kind === "setup" ? { mpeSetup: true as const } : {}),
+      })),
+    );
+  }
+  const out: MpeEvent[] = [];
+  events.forEach((event, index) => {
+    const replaced = made.get(index);
+    if (replaced) return void out.push(...replaced);
+    const channel = event.noteId ? channels.get(event.noteId) : undefined;
+    const status = event.data[0] & 0xf0;
+    if (channel !== undefined && (status === 0x80 || status === 0x90)) out.push({ ...event, data: Uint8Array.of(0x80 | channel, event.data[1], 0) });
+    else out.push(event);
+  });
+  return out
+    .map((event, index) => ({ event, index }))
+    .sort((a, b) => a.event.beat - b.event.beat || a.index - b.index)
+    .map(({ event }) => event);
+}

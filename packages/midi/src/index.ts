@@ -17,11 +17,9 @@ export type {
   MidiTakeEvent,
 } from "./midi-data";
 export { visibleMidiNotes, noteBeats, sliceExpression } from "./midi-data";
-// Not for apps: `noteProblem`, `mpeNoteVoice` and `createMpeState` cross the package boundary only because `@audiorective/daw` validates notes and plays the same MPE form on the arrangement.
-// A package cannot share names tagged internal with a sibling (`stripInternal` removes them from the declarations the sibling compiles against), so they stay exported, undocumented.
-export { noteProblem } from "./midi-data";
-export { mpeNoteVoice, createMpeState } from "./mpe";
-export type { MpeNote, MpeMessage, MpeVoice, MpeState } from "./mpe";
+export { validateNote } from "./midi-data";
+export { mpeEvents } from "./mpe";
+export type { MpeEvent, MpeTiming } from "./mpe";
 export { parseMidi } from "./midi-file";
 export { writeMidi } from "./midi-writer";
 export type { WriteMidiInput, MidiWriteTrack } from "./midi-writer";

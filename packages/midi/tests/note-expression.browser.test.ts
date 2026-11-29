@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "vitest";
 import { Clock, ManualTickSource } from "@audiorective/clock";
-import { MidiClip, sliceExpression, compileMidiPlaybackEvents, type Instrument } from "../src";
+import { MidiClip, sliceExpression, compileMidiPlaybackEvents, mpeEvents, validateNote, type MpeEvent, type Instrument } from "../src";
 import { expressionValue } from "../src/midi-data";
 import { mpeNoteVoice, createMpeState } from "../src/mpe";
 import { edoNote, justNote } from "./tuning-recipe";
@@ -333,5 +333,59 @@ describe("MPE messages for an instrument that takes MIDI", () => {
     const again = mpeNoteVoice(fresh, note(100, 101));
     expect(again.channel).toBe(1);
     expect(again.messages.some((message) => message.kind === "setup")).toBe(false);
+  });
+});
+
+describe("mpeEvents", () => {
+  const timing = { beatToSeconds: (beat: number) => beat * 0.5, secondsToBeat: (seconds: number) => seconds / 0.5 };
+  const on = (beat: number, pitch: number, noteId: string, expressive?: MpeEvent["expressive"]): MpeEvent => ({
+    beat,
+    data: Uint8Array.of(0x90, pitch, 100),
+    noteId,
+    ...(expressive ? { expressive } : {}),
+  });
+  const off = (beat: number, pitch: number, noteId: string): MpeEvent => ({ beat, data: Uint8Array.of(0x80, pitch, 0), noteId });
+
+  test("a track without expressive notes comes back as the same array", () => {
+    const events = [on(0, 60, "a"), off(1, 60, "a")];
+    expect(mpeEvents(events, timing)).toBe(events);
+  });
+
+  test("overlapping expressive notes take their own channels, the note-offs follow, and the setup is tagged", () => {
+    const out = mpeEvents(
+      [
+        on(0, 60, "a", { detune: 50 }),
+        on(0, 67, "p"),
+        on(1, 64, "b", {
+          detune: 0,
+          expression: {
+            pitch: [
+              { time: 0, value: 0 },
+              { time: 1, value: 100 },
+            ],
+          },
+        }),
+        off(1, 67, "p"),
+        off(2, 60, "a"),
+        off(3, 64, "b"),
+      ],
+      timing,
+    );
+    const channel = (pitch: number, status: number) => out.find((event) => event.data[0] >> 4 === status && event.data[1] === pitch)!.data[0] & 15;
+    expect([channel(60, 9), channel(60, 8), channel(64, 9), channel(64, 8), channel(67, 9), channel(67, 8)]).toEqual([1, 1, 2, 2, 0, 0]);
+    expect(out.filter((event) => event.mpeSetup).map((event) => event.data[0] & 15)).toEqual([1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2]);
+    expect(out.findIndex((event) => event.mpeSetup && (event.data[0] & 15) === 2)).toBeLessThan(out.findIndex((event) => event.data[0] === 0x92));
+    expect(out.map((event) => event.beat)).toEqual([...out.map((event) => event.beat)].sort((a, b) => a - b));
+    // The curve runs 1 s from beat 1: a bend every 10 ms (beats of 0.5 s), so about 100 bends on channel 3.
+    expect(out.filter((event) => event.data[0] === 0xe2).length).toBeGreaterThan(40);
+  });
+});
+
+describe("validateNote", () => {
+  test("returns the problem or undefined and never throws", () => {
+    expect(validateNote(base)).toBeUndefined();
+    expect(validateNote({ ...base, pitch: 128 })).toBe("pitch must be an integer 0-127");
+    expect(validateNote({ ...base, detune: 2000 })).toBe("detune must be finite cents from -1200 to 1200");
+    expect(() => validateNote({ ...base, expression: null as never })).not.toThrow();
   });
 });

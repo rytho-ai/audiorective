@@ -2,7 +2,8 @@ import { describe, expect, test } from "vitest";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { MidiClip, Project, exportMidiFile, openDawProject, saveDawProject, sessionFor, type ProjectEditOperation } from "../src";
 import { TempoMap } from "../src/tempo-map";
-import { clipTimedEvents, mpeTimedEvents } from "../src/clip-events";
+import { mpeEvents } from "@audiorective/midi";
+import { clipTimedEvents } from "../src/clip-events";
 import { apply, applyAndUndo, reject } from "./edit-ops-support";
 import { projectXmlOf } from "./helpers/xml-tree";
 
@@ -118,7 +119,7 @@ describe("detune and expression through the project model", () => {
     expect(events.some((event) => "expressive" in event)).toBe(false);
     const tempo = new TempoMap(120);
     const timed = clipTimedEvents(asMidi(clip), tempo);
-    expect(mpeTimedEvents(timed, tempo)).toBe(timed);
+    expect(mpeEvents(timed, tempo)).toBe(timed);
     expect(timed.map((event) => [event.beat, ...event.data])).toEqual(events.map((event) => [event.beat, ...event.data]));
     // The file bytes do not depend on the new fields: the same notes written in a project that never heard of them.
     const twin = song("beats", plain, 4);
@@ -134,7 +135,7 @@ describe("detune and expression through the project model", () => {
       { id: "p", pitch: 67, velocity: 1, start: 0, duration: 1 },
     ]);
     const tempo = new TempoMap(120);
-    const out = mpeTimedEvents(clipTimedEvents(asMidi(clip), tempo), tempo);
+    const out = mpeEvents(clipTimedEvents(asMidi(clip), tempo), tempo);
     const channel = (pitch: number, status: number) => out.find((event) => event.data[0] >> 4 === status && event.data[1] === pitch)!.data[0] & 15;
     expect(channel(60, 9)).toBe(1);
     expect(channel(60, 8)).toBe(1);

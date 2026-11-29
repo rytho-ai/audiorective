@@ -2,10 +2,10 @@ import { SamplerSink, type MidiSink } from "./midi-sink";
 import { fadeSeconds, minLead, playbackLead, stopSource, VoiceGain } from "./internal/playback-gain";
 import type { TickWindow, Timeline } from "@audiorective/clock";
 import { AutomationBinding, AutomationCurve, audioParamTarget, type AutomationPoint } from "@audiorective/core/automation";
-import { chaseMessages, claimController, controllerRestOf, controllerStateKey } from "@audiorective/midi";
+import { chaseMessages, claimController, mpeEvents, controllerRestOf, controllerStateKey } from "@audiorective/midi";
 import { controllerLaneKey, controllerMessagesIn, controllerStartMessage, messageLaneKey } from "./controller-lane";
 import { loopWrapMessages, type LoopFold, type LoopSegment } from "./arrangement-loop";
-import { clipTimedEvents, mpeTimedEvents, type TimedEvent } from "./clip-events";
+import { clipTimedEvents, type TimedEvent } from "./clip-events";
 import { clipGainAt } from "./clip-envelope";
 import { scheduleClipEnvelope } from "./schedule-clip-envelope";
 import { audioClipTimeMap, audioRecording } from "./model";
@@ -195,7 +195,7 @@ export class ClipScheduler {
   private trackEvents(runtime: TrackRuntime, host: MidiSink, map: TempoMap): readonly TimedEvent[] {
     const events: TimedEvent[] = [];
     for (const clip of runtime.clips) if (clip.kind === "midi") events.push(...clipTimedEvents(clip, map));
-    return host.appliesExpression ? events : mpeTimedEvents(events, map);
+    return host.appliesExpression ? events : mpeEvents(events, map);
   }
 
   private neededAt(runtime: TrackRuntime, beat: number): Map<string, Uint8Array> {

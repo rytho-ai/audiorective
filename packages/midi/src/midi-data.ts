@@ -187,6 +187,14 @@ export function noteBeats(value: string, barBeats: number): number {
   return m[2] === "m" ? Number(m[1]) * barBeats : 4 / Number(m[1]);
 }
 
+/**
+ * Why `note` cannot be a note, or `undefined` when it can: the first failed rule as a short message with no prefix (for example `"pitch must be an integer 0-127"`).
+ * Checks the same rules as `MidiClip` and `addNotes`, including `detune` and `expression` against the note's `duration`. Never throws.
+ */
+export function validateNote(note: NoteInit): string | undefined {
+  return noteProblem(note) ?? undefined;
+}
+
 /** Why a note is invalid, or null. Callers keep their own error prefix. */
 export function noteProblem(note: NoteInit): string | null {
   if (!Number.isInteger(note.pitch) || note.pitch < 0 || note.pitch > 127) return "pitch must be an integer 0-127";

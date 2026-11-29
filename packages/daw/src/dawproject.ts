@@ -21,7 +21,7 @@ import {
   type ControllerLane,
   type ControllerPoint,
 } from "./controller-lane";
-import { noteProblem, type NoteExpression, type NoteInit } from "@audiorective/midi";
+import { validateNote, type NoteExpression, type NoteInit } from "@audiorective/midi";
 import type { RackEffect, RackMacroSettings } from "./rack-preset";
 import { splitGeneratorDeviceId, splitMixerDeviceId, splitRackDeviceId, type DeviceParameterRecord } from "./device-parameters";
 import type { TrackGenerator } from "./generator";
@@ -509,7 +509,7 @@ function readNoteExpression(element: Element, unit: "seconds" | "beats", duratio
     if (!list.length) return "unmodeled";
     out[name] = list;
   }
-  return noteProblem({ pitch: 60, velocity: 1, start: 0, duration, expression: out }) === null ? out : "unmodeled";
+  return validateNote({ pitch: 60, velocity: 1, start: 0, duration, expression: out }) === undefined ? out : "unmodeled";
 }
 
 function writeClip(
@@ -1556,7 +1556,7 @@ function readMidi(
       note.id = match.noteIds![i];
       // Audiorective's own details hold the exact detune and curves; the standard points alone fold the detune into the pitch curve.
       const exact = match.noteExpression?.[note.id];
-      if (exact && noteProblem({ ...note, ...exact }) === null) {
+      if (exact && validateNote({ ...note, ...exact }) === undefined) {
         delete (note as { expression?: NoteExpression }).expression;
         Object.assign(note, exact);
       }
