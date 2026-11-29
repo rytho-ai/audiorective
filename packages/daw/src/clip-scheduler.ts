@@ -132,6 +132,8 @@ export class ClipScheduler {
         if (fold.region && segment.cycle >= 0 && segment.beatStart <= fold.region.startBeat + 1e-9) {
           const when = timeline.beatToTime(segment.transportStart);
           for (const data of loopWrapMessages(runtime.clips, fold.region)) if (clipOwns(data)) send(data, when);
+          // A generated note still held at the region's end ends there too.
+          for (const data of runtime.generator?.heldAt(fold.region.endBeat) ?? []) send(data, when);
         }
         // At one time: note-offs, then program changes, then controllers and bend, then note-ons, so a note always sounds with the program and controllers of its beat.
         const queue: Array<{ when: number; rank: number; data: Uint8Array }> = [];
@@ -162,6 +164,9 @@ export class ClipScheduler {
             if (clipOwns(event.data)) enqueue(event.data, timeline.beatToTime(segment.transportStart + beat - segment.beatStart));
           }
         }
+        // Generated notes are asked for in arrangement beats (canonical windows, whatever the loop fold or tick), then placed on the timeline like a clip's events.
+        for (const { beat, data } of runtime.generator?.eventsIn(segment.beatStart, segment.beatEnd) ?? [])
+          enqueue(data, timeline.beatToTime(segment.transportStart + beat - segment.beatStart));
         for (const lane of runtime.controllerLanes) {
           const messages = controllerMessagesIn(lane, segment.beatStart, segment.beatEnd, begins);
           // The first message of a beginning segment is the lane's start value, which the chase already decided.

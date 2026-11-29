@@ -77,6 +77,8 @@ export async function renderSession(workspace: Workspace, options: RenderSession
 
     snapshot = renderSnapshot(live);
     for (const track of snapshot.tracks) for (const clip of [...track.clips]) snapshot.removeClip(clip.id);
+    // The Arrangement is not heard here, and a generator plays the Arrangement's beats.
+    for (const track of snapshot.tracks) if (track.generator) snapshot.setTrackGenerator(track.id, null);
     const grid = sessionFor(snapshot);
     const tempo = snapshot.tempoMap;
     const [numerator, denominator] = snapshot.signature;

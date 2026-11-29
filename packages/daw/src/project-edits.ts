@@ -3,7 +3,8 @@ import type { BusRole, Project, ProjectClip, ProjectMarker, ProjectTrack, TrackK
 import { unityClipEnvelope } from "./clip-envelope";
 import { controllerExpressions, controllerMax, controllerPointsAfterInsert, type ControllerExpression } from "./controller-lane";
 import type { RackEffect, RackPreset } from "./rack-preset";
-import { rackDeviceId, rackSlotParameters, splitMixerDeviceId, splitRackDeviceId } from "./device-parameters";
+import { rackDeviceId, rackSlotParameters, splitGeneratorDeviceId, splitMixerDeviceId, splitRackDeviceId } from "./device-parameters";
+import type { TrackGenerator } from "./generator";
 import { sessionFor } from "./session";
 import { TempoMap, type TempoChange } from "./tempo-map";
 import type { TimeSignatureChange } from "./meter-map";
@@ -560,6 +561,17 @@ export type SetTrackEffectsEdit = Readonly<{
   /** Replacement ordered inserts; empty removes all inserts. */
   effects: readonly RackEffect[];
 }>;
+/**
+ * Give a MIDI track a generator, replace its settings or remove it (`null`). The notes are made while the Arrangement plays, by the app's generator definition named by `generator.generator`
+ * (listed in read_project under `generators`); `parameters` is the table `definition.settings()` builds, with the song's values. Its parameters take `setDeviceParameter` and `setParameterAutomation` on `"trackId::generator"`.
+ */
+export type SetTrackGeneratorEdit = Readonly<{
+  type: "setTrackGenerator";
+  /** Opaque track ID or an earlier addTrack alias; the referenced track must exist and be a MIDI track. */
+  trackId: EditTrackRef;
+  /** The generator settings as read_project shows them under `generators`, or `null` to remove the track's generator. */
+  generator: TrackGenerator | null;
+}>;
 /** Replace a track's inserts and macros together: `{ effects, macros? }`. */
 export type SetTrackRackPresetEdit = Readonly<{
   type: "setTrackRackPreset";
@@ -771,6 +783,7 @@ export type ProjectEditOperation =
   | SetTrackPanEdit
   | SetTrackRoutingEdit
   | SetTrackEffectsEdit
+  | SetTrackGeneratorEdit
   | SetTrackRackPresetEdit
   | SetTrackMacroValueEdit
   | SetMasterVolumeEdit
@@ -1434,6 +1447,7 @@ export const PROJECT_EDIT_FIELDS: Readonly<Record<ProjectEditOperation["type"], 
   setTrackPan: ["trackId", "pan"],
   setTrackRouting: ["trackId", "routing"],
   setTrackEffects: ["trackId", "effects"],
+  setTrackGenerator: ["trackId", "generator"],
   setTrackRackPreset: ["trackId", "preset"],
   setTrackMacroValue: ["trackId", "macroId", "value"],
   setMasterVolume: ["volume"],
@@ -1486,6 +1500,7 @@ export const EDIT_OPERATION_FOR_METHOD: Readonly<Record<string, ProjectEditOpera
   "Project.setTrackPan": "setTrackPan",
   "Project.setTrackRouting": "setTrackRouting",
   "Project.setTrackEffects": "setTrackEffects",
+  "Project.setTrackGenerator": "setTrackGenerator",
   "Project.setTrackRackPreset": "setTrackRackPreset",
   "Project.setTrackMacroValue": "setTrackMacroValue",
   "Project.setMasterVolume": "setMasterVolume",
@@ -1857,16 +1872,18 @@ function parameterAutomationOp(ctx: Ctx, op: SetParameterAutomationEdit): void {
   const parameterId = requiredString(rec, "parameterId");
   const at = splitRackDeviceId(deviceId);
   const mixer = splitMixerDeviceId(deviceId);
+  const generated = splitGeneratorDeviceId(deviceId);
   const known = ctx.project.tracks.some(
     (track) =>
       track.id === mixer?.trackId ||
+      (track.id === generated?.trackId && track.generator !== null) ||
       track.devices.some(({ id }) => id === deviceId) ||
       (track.id === at?.trackId && track.effects.some(({ id }) => id === at.slotId)),
   );
   if (!known)
     fail(
       "device-not-found",
-      `Device "${deviceId}" does not exist; a rack effect is addressed as "trackId:slotId" (effectDevices in read_project), a plug-in by its device ID (devices) and a track's mixer as "trackId::mixer".`,
+      `Device "${deviceId}" does not exist; a rack effect is addressed as "trackId:slotId" (effectDevices in read_project), a plug-in by its device ID (devices), a track's mixer as "trackId::mixer" and its generator as "trackId::generator" (generators in read_project).`,
     );
   const points = listFor(rec, "points").map((point, index) => {
     const where = `setParameterAutomation points[${index}]`;
@@ -1977,14 +1994,16 @@ function deviceParameterOp(project: Project, op: SetDeviceParameterEdit, applied
   const value = requiredNumber(op as unknown as Rec, "value");
   const expected = optionalNumber(op as unknown as Rec, "expectedValue");
   const device = project.tracks.flatMap((track) => track.devices).find((item) => item.id === deviceId);
-  const at = splitRackDeviceId(deviceId);
+  const generated = splitGeneratorDeviceId(deviceId);
+  const generator = generated && project.tracks.find((item) => item.id === generated.trackId)?.generator;
+  const at = generated ? undefined : splitRackDeviceId(deviceId);
   const track = at && project.tracks.find((item) => item.id === at.trackId);
   const slot = track?.effects.find((item) => item.id === at!.slotId);
-  if (!device && !slot) {
+  if (!device && !slot && !generator) {
     const hint = project.tracks.flatMap((item) => item.effects.filter(({ id }) => id === deviceId).map(({ id }) => `"${rackDeviceId(item.id, id)}"`));
     fail("device-not-found", `Device "${deviceId}" does not exist${hint.length ? `; a built-in effect is addressed as ${hint.join(" or ")}` : ""}.`);
   }
-  const rows = device ? device.parameters : rackSlotParameters(slot!);
+  const rows = device ? device.parameters : generator ? generator.parameters : rackSlotParameters(slot!);
   const row = rows.find((item) => item.id === parameterId);
   if (!row)
     fail(
@@ -2081,6 +2100,13 @@ const RUNNERS: Runners = {
     const trackId = trackRef(ctx, op.trackId, "setTrackEffects trackId");
     if (!Array.isArray(op.effects)) fail("invalid-operation", "setTrackEffects needs effects as an array.");
     ctx.project.setTrackEffects(trackId, op.effects);
+  },
+  setTrackGenerator: (ctx, op) => {
+    const trackId = trackRef(ctx, op.trackId, "setTrackGenerator trackId");
+    if (op.generator !== null && !isRec(op.generator))
+      fail("invalid-operation", "setTrackGenerator needs generator as { generator, seed, parameters } or null.");
+    if (isRec(op.generator)) onlyFields(op.generator, ["generator", "seed", "parameters"], "setTrackGenerator generator");
+    ctx.project.setTrackGenerator(trackId, op.generator);
   },
   setTrackRackPreset: (ctx, op) => {
     const trackId = trackRef(ctx, op.trackId, "setTrackRackPreset trackId");

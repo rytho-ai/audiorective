@@ -13,7 +13,7 @@ import type { Workspace } from "./runtime";
 import { selectionFor, selectionsOf } from "./selection";
 import { sessionFor } from "./session";
 import type { Project, ProjectClip } from "./model";
-import { rackDeviceId, rackSlotParameters } from "./device-parameters";
+import { generatorDeviceId, rackDeviceId, rackSlotParameters } from "./device-parameters";
 import { bridgeProtocols, callableOperations, operationRefusal, resolveAllow, restrictTools, type McpToolCategory } from "./mcp-policy";
 
 export { MCP_TOOL_CATEGORIES, type McpToolCategory } from "./mcp-policy";
@@ -344,9 +344,11 @@ export const EDIT_OP_SPECS: Readonly<Record<ProjectEditOperation["type"], OpSpec
   },
   setParameterAutomation: {
     summary:
-      "Replace the automation lane of one parameter (empty list removes it). Three kinds of target: a rack effect, built-in or custom (deviceId \"trackId:slotId\" from read_project effectDevices; parameterId a read_device_params row id, wet included, but not the switches enabled and a filter's mode, and not a parameter a rack macro drives), a WebCLAP plug-in (deviceId its id from read_project devices; parameterId a row of its table), and a track's mixer (deviceId \"trackId::mixer\"; parameterId pan, -1 to 1, or send:<busId> for the level of one of its sends, 0 or more). A track's volume is not here: use setVolumeAutomation. Each point is at a unique project position, atBeat or atSeconds, with a value in the parameter's units within its min and max; shape hold keeps the value to the next point. The lane plays instead of the stored value while it exists, and follows its target: removing the slot, the device or the send removes the lane.",
+      'Replace the automation lane of one parameter (empty list removes it). Four kinds of target: a rack effect, built-in or custom (deviceId "trackId:slotId" from read_project effectDevices; parameterId a read_device_params row id, wet included, but not the switches enabled and a filter\'s mode, and not a parameter a rack macro drives), a WebCLAP plug-in (deviceId its id from read_project devices; parameterId a row of its table), a track\'s mixer (deviceId "trackId::mixer"; parameterId pan, -1 to 1, or send:<busId> for the level of one of its sends, 0 or more), and a track\'s generator (deviceId "trackId::generator" from read_project generators; parameterId a row of its parameters; the lane is sampled at the start of each generated beat). A track\'s volume is not here: use setVolumeAutomation. Each point is at a unique project position, atBeat or atSeconds, with a value in the parameter\'s units within its min and max; shape hold keeps the value to the next point. The lane plays instead of the stored value while it exists, and follows its target: removing the slot, the device or the send removes the lane.',
     properties: {
-      deviceId: STR('"trackId:slotId" of a rack effect (read_project effectDevices), a WebCLAP device ID (devices), or "trackId::mixer".'),
+      deviceId: STR(
+        '"trackId:slotId" of a rack effect (read_project effectDevices), a WebCLAP device ID (devices), "trackId::mixer", or "trackId::generator".',
+      ),
       parameterId: STR('The `id` of a read_device_params row of that device; "pan" or "send:<busId>" on a mixer.'),
       points: {
         type: "array",
@@ -475,6 +477,18 @@ export const EDIT_OP_SPECS: Readonly<Record<ProjectEditOperation["type"], OpSpec
     properties: { trackId: TRACK, effects: { type: "array", items: { type: "object" } } },
     required: ["trackId", "effects"],
   },
+  setTrackGenerator: {
+    summary:
+      'Give a MIDI track a generator, replace its settings, or remove it with generator null. A generated track\'s notes are made while the Arrangement plays, by an app-defined generator the page\'s Workspace knows (read_project `generators` lists each track\'s generator ID, seed and parameter values); an ID the page does not know leaves the track playing its clips only and warns. generator = { generator: "<definition id>", seed: number, parameters: [{ id, name, min, max, default, value, step?, unit? }] } as read_project shows it. Set one parameter value with setDeviceParameter and automate one with setParameterAutomation, both on deviceId "<trackId>::generator". The notes are not stored in the song: to turn them into a clip, the app calls workspace.freezeGenerator.',
+    properties: {
+      trackId: TRACK,
+      generator: {
+        type: ["object", "null"],
+        description: "{ generator, seed, parameters } as read_project shows it under generators, or null to remove.",
+      },
+    },
+    required: ["trackId", "generator"],
+  },
   setTrackRackPreset: {
     summary: "Replace a track's inserts and macros together.",
     properties: { trackId: TRACK, preset: { type: "object", description: "{ effects, macros? } as read_project shows them under trackEffects." } },
@@ -539,7 +553,7 @@ export const EDIT_OP_SPECS: Readonly<Record<ProjectEditOperation["type"], OpSpec
   },
   setDeviceParameter: {
     summary:
-      "Set one parameter of a device: a WebCLAP plug-in or a built-in effect (read_device_params lists deviceId, each row's id and its range). Send `expectedValue` (the row's value you read) so a value the person changed meanwhile returns conflict instead of being overwritten (equal within a relative 1e-6 counts as unchanged). Joins the same undo step as the other operations.",
+      "Set one parameter of a device: a WebCLAP plug-in, a built-in effect or a track's generator (deviceId trackId::generator; read_device_params lists deviceId, each row's id and its range). Send `expectedValue` (the row's value you read) so a value the person changed meanwhile returns conflict instead of being overwritten (equal within a relative 1e-6 counts as unchanged). Joins the same undo step as the other operations.",
     properties: {
       deviceId: STR(
         'A device ID from read_project (devices), or "trackId:slotId" for a built-in effect (read_project effectDevices, which names a custom effect under `effect`).',
@@ -731,6 +745,19 @@ function projectView(workspace: Workspace, author?: string) {
     const trackEffects = project.tracks
       .filter((track) => track.effects.length || track.effectMacros.length)
       .map((track) => ({ trackId: track.id, effects: track.effects, macros: track.effectMacros }));
+    const generators = project.tracks.flatMap((track) =>
+      track.generator
+        ? [
+            {
+              trackId: track.id,
+              deviceId: generatorDeviceId(track.id),
+              generator: track.generator.generator,
+              seed: track.generator.seed,
+              parameters: track.generator.parameters.map((row) => ({ ...row })),
+            },
+          ]
+        : [],
+    );
     const routing = project.tracks
       .filter((track) => track.routing.outputBusId !== null || track.routing.sends.length)
       .map((track) => ({
@@ -823,6 +850,7 @@ function projectView(workspace: Workspace, author?: string) {
       ...(effectDevices.length ? { effectDevices } : {}),
       ...(routing.length ? { routing } : {}),
       ...(trackEffects.length ? { trackEffects } : {}),
+      ...(generators.length ? { generators } : {}),
       ...(volumeAutomation.length ? { volumeAutomation } : {}),
       ...(parameterAutomation.length ? { parameterAutomation } : {}),
       ...(controllerLanes.length ? { controllerLanes } : {}),
@@ -1229,7 +1257,7 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
       name: "read_device_params",
       category: "read",
       description:
-        "List the parameters of one device in one shape for a WebCLAP plug-in and a built-in effect: `deviceId` is an ID from read_project `devices`, or `trackId:slotId` from `effectDevices`. Each row has `id`, `name`, `kind` (webclap or rack), `min`, `max`, `default`, `value` (what plays now, in the row's units), and where known `unit`, `step` (1: whole numbers; a set value snaps to the nearest one) and `text` (the plug-in's display string of the value). To change one, send apply_edits `{ type: \"setDeviceParameter\", deviceId, parameterId: row.id, value, expectedValue: row.value }`; `expectedValue` makes a value the person moved meanwhile come back as a conflict instead of being overwritten. A plug-in that has not loaded yet has no rows (ask the person to open the project in the page). The returned `version` is the project version the rows were read at.",
+        "List the parameters of one device in one shape for a WebCLAP plug-in and a built-in effect: `deviceId` is an ID from read_project `devices`, `trackId:slotId` from `effectDevices`, or `trackId::generator` from `generators`. Each row has `id`, `name`, `kind` (webclap, rack or generator), `min`, `max`, `default`, `value` (what plays now, in the row's units), and where known `unit`, `step` (1: whole numbers; a set value snaps to the nearest one) and `text` (the plug-in's display string of the value). To change one, send apply_edits `{ type: \"setDeviceParameter\", deviceId, parameterId: row.id, value, expectedValue: row.value }`; `expectedValue` makes a value the person moved meanwhile come back as a conflict instead of being overwritten. A plug-in that has not loaded yet has no rows (ask the person to open the project in the page). The returned `version` is the project version the rows were read at.",
       inputSchema: { type: "object", properties: { deviceId: { type: "string" } }, required: ["deviceId"], additionalProperties: false },
       call: guard((args) => {
         const unknown = Object.keys(args).find((key) => key !== "deviceId");

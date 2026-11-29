@@ -67,6 +67,16 @@ const rows: Array<{ name: string; read: (ctx: Ctx) => unknown; mutate: (ctx: Ctx
     mutate: (c) => c.project.setTrackEffects(c.trackId, [{ id: "f", type: "filter", enabled: true, wet: 1, mode: "lowpass", frequency: 800, q: 1 }]),
   },
   {
+    name: "Project.tracks (setTrackGenerator)",
+    read: (c) => c.project.tracks[0].generator,
+    mutate: (c) =>
+      c.project.setTrackGenerator(c.trackId, {
+        generator: "test.gen",
+        seed: 1,
+        parameters: [{ id: "density", name: "Density", min: 0, max: 1, default: 0.5, value: 0.5 }],
+      }),
+  },
+  {
     name: "Project.tracks (setVolumeAutomation)",
     read: (c) => c.project.tracks[0].volumeAutomation,
     mutate: (c) => c.project.setVolumeAutomation(c.trackId, [{ time: 0, value: 1, shape: "linear" }]),

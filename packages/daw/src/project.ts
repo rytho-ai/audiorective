@@ -100,6 +100,7 @@ export type {
   SetTimeSignatureChangesEdit,
   SetTitleEdit,
   SetTrackEffectsEdit,
+  SetTrackGeneratorEdit,
   SetTrackMacroValueEdit,
   SetTrackMutedEdit,
   SetTrackNameEdit,
@@ -137,7 +138,17 @@ export type {
   RackPreset,
 } from "./rack-preset";
 export { rackMacroRange, defineRackEffect } from "./rack-preset";
-export { rackDeviceId, splitRackDeviceId, mixerDeviceId, splitMixerDeviceId } from "./device-parameters";
+export { rackDeviceId, splitRackDeviceId, mixerDeviceId, splitMixerDeviceId, generatorDeviceId, splitGeneratorDeviceId } from "./device-parameters";
+export { defineGenerator, GENERATOR_WINDOW_BEATS, GENERATOR_MAX_NOTE_BEATS } from "./generator";
+export type {
+  GeneratorDefinition,
+  GeneratorParameter,
+  GeneratorRequest,
+  GeneratorSong,
+  GeneratorSongNote,
+  GeneratedNote,
+  TrackGenerator,
+} from "./generator";
 export type { DeviceParameter, DeviceParameterRecord } from "./device-parameters";
 export { TempoMap } from "./tempo-map";
 export type { TempoChange } from "./tempo-map";

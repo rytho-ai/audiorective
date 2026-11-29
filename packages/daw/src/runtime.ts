@@ -24,6 +24,8 @@ import { ClipLauncher, type Clip as SessionClip, type ClipSpec } from "@audiorec
 import type { WaveStretchAnchor, WaveStretchProcessor } from "@audiorective/player";
 import { automatedKey, TrackRack, type RackCustomHost } from "./track-rack";
 import type { RackEffectDefinition } from "./rack-preset";
+import { GeneratorPlayback, type GeneratorHost } from "./generator-playback";
+import type { GeneratorDefinition } from "./generator";
 import { AudioTrackSession } from "./audio-track-session";
 import { Audition, type RangeAuditionState } from "./audition";
 import { ClipStretch, renderOpenedStretches, type PreparedClipStretch } from "./clip-stretch";
@@ -34,8 +36,10 @@ import { LevelMeters, type WorkspaceLevels } from "./level-meters";
 import { audioChannelCount, captureDeviceParameters, captureDeviceState, MidiClip, Project } from "./model";
 import { DeviceParameterLink } from "./device-parameter-link";
 import {
+  generatorParameters,
   mixerDeviceId,
   rackSlotParameters,
+  splitGeneratorDeviceId,
   splitMixerDeviceId,
   splitRackDeviceId,
   tableParameters,
@@ -86,7 +90,7 @@ export type WorkspaceSource = Uint8Array | Blob;
  */
 export type WorkspaceOpenOptions = Pick<
   WorkspaceOptions,
-  "workletUrl" | "resolveBundle" | "instruments" | "stretch" | "effects" | "warnings" | "ownsProject"
+  "workletUrl" | "resolveBundle" | "instruments" | "stretch" | "effects" | "generators" | "warnings" | "ownsProject"
 >;
 
 export type WorkspaceOptions = {
@@ -117,6 +121,12 @@ export type WorkspaceOptions = {
    * (`deviceOptions`), and not saved in the file: pass it again when opening. A slot whose ID is not listed passes dry audio and adds a warning to `cells.warnings`. IDs must be unique.
    */
   effects?: readonly RackEffectDefinition[];
+  /**
+   * App-defined note generators, from `defineGenerator`: a MIDI track whose `generator` names one has its notes made while the Arrangement plays, asked for in windows of arrangement beats
+   * and played on the track's instrument beside its clips. Passed on to every offline render (`deviceOptions`: `renderMixRange`, `renderStems`, `renderSession`, `exportAudioFallbackTo`), so what is heard live is what is rendered,
+   * and not saved in the file: pass it again when opening. A track whose generator is not listed plays its clips only and adds a warning to `cells.warnings`. IDs must be unique. Session clips do not use generators.
+   */
+  generators?: readonly GeneratorDefinition[];
   /** Initial value of `workspace.arrangement`. Default true; false for an app that only plays Session clips. */
   arrangement?: boolean;
   /** Messages produced before the workspace existed, such as file-open warnings; they precede the workspace's own. */
@@ -128,6 +138,9 @@ export type WorkspaceOptions = {
 };
 function assertUniqueEffects(effects: readonly RackEffectDefinition[] | undefined): void {
   if (effects && new Set(effects.map(({ id }) => id)).size !== effects.length) throw new RangeError("Workspace effects need unique IDs.");
+}
+function assertUniqueGenerators(generators: readonly GeneratorDefinition[] | undefined): void {
+  if (generators && new Set(generators.map(({ id }) => id)).size !== generators.length) throw new RangeError("Workspace generators need unique IDs.");
 }
 const isOfflineContext = (context: BaseAudioContext): boolean => typeof OfflineAudioContext !== "undefined" && context instanceof OfflineAudioContext;
 
@@ -228,7 +241,7 @@ export class Workspace {
    * What another workspace needs to load the same devices and instruments: a render workspace, or this project saved and opened again.
    * Its `resolveBundle` asks this workspace's own `resolveBundle` first, then approves a bundle URL this workspace has loaded for the same CLAP ID.
    */
-  get deviceOptions(): Pick<WorkspaceOptions, "workletUrl" | "resolveBundle" | "instruments" | "stretch" | "effects"> {
+  get deviceOptions(): Pick<WorkspaceOptions, "workletUrl" | "resolveBundle" | "instruments" | "stretch" | "effects" | "generators"> {
     const resolve = this.options.resolveBundle;
     const loaded = this.loadedBundles;
     return {
@@ -236,12 +249,20 @@ export class Workspace {
       instruments: this.options.instruments,
       stretch: this.options.stretch,
       effects: this.options.effects,
+      generators: this.options.generators,
       resolveBundle: async (device) =>
         (resolve ? await resolve(device) : undefined) ??
         (device.bundleUrl && loaded.get(device.pluginId)?.has(device.bundleUrl) ? device.bundleUrl : undefined),
     };
   }
   private readonly tracks = new Map<string, TrackRuntime>();
+  /** What every track's generator playback reads from this Workspace. */
+  private readonly generatorHost: GeneratorHost = {
+    project: () => this.project,
+    definitions: () => this.options.generators,
+    touched: () => this.touched,
+    warn: (message) => this.warn(message),
+  };
   private readonly scheduler: ClipScheduler;
   private readonly noteOff: Array<() => void> = [];
   private readonly midiClipPositions = new WeakMap<MidiClip, number>();
@@ -291,6 +312,7 @@ export class Workspace {
     if (options.ownsProject) this.ownedProject = project;
     this.activeTempoMap = project.tempoMap;
     assertUniqueEffects(options.effects);
+    assertUniqueGenerators(options.generators);
     this.options = options;
     this.scheduler = new ClipScheduler(context, (error) => {
       this.mediaError.value = error?.message ?? null;
@@ -415,6 +437,8 @@ export class Workspace {
 
   /** Clock tempo events are absolute AudioContext times; rebase them at each transport anchor. */
   private rebaseTempo(atBeat: number, anchorTime = this.context.currentTime): void {
+    // A start or a seek jumps: the generators are asked fresh for what plays from here.
+    for (const runtime of this.tracks.values()) runtime.generator?.reset();
     this.fold = new LoopFold(atBeat, atBeat, this.activeLoopRegion());
     this.programTempo(atBeat, anchorTime, false);
   }
@@ -723,6 +747,7 @@ export class Workspace {
     const warnings = [...opened.warnings, ...(options.warnings ?? [])];
     const { warnings: _creationWarnings, ownsProject: _ownership, ...given } = options;
     assertUniqueEffects(options.effects);
+    assertUniqueGenerators(options.generators);
     const stage: TrackStage = {
       project,
       options: { ...this.options, ...Object.fromEntries(Object.entries(given).filter(([, value]) => value !== undefined)) },
@@ -1144,6 +1169,11 @@ export class Workspace {
       input,
       hosts: new Map(),
     };
+    if (track.kind === "midi") {
+      runtime.generator = new GeneratorPlayback(track.id, this.generatorHost);
+      runtime.generator.changed(track);
+      runtime.generator.check(stage.warn, track, stage.options.generators);
+    }
     try {
       runtime.rack.output.connect(automationGain);
       for (const device of track.devices) {
@@ -1351,11 +1381,32 @@ export class Workspace {
         // The messages already queued came from the old lanes: refill the look-ahead from the new ones.
         refreshClips = true;
       }
+      if (runtime.generator) {
+        runtime.generator.check((message) => this.warn(message), track);
+        const change = runtime.generator.changed(track);
+        if (change !== "none" && this.clock.state.value === "playing") {
+          if (change === "replaced") {
+            // Notes the old generator started have no note-off from the new one: end them, and ask the new one fresh.
+            runtime.midi?.allNotesOff();
+            runtime.generator.reset();
+          } else runtime.generator.invalidate(this.fold.toBeat(this.timeline.timeToBeat(this.context.currentTime)));
+          refreshClips = true;
+        } else if (change === "replaced") runtime.generator.reset();
+      }
       // A lane that goes lets its parameter take the table value again before the rack writes the new table.
       this.releaseLanes(runtime, track);
       updateRack(runtime, track);
       this.updateAutomation(runtime, track);
       this.updateLanes(runtime, track);
+    }
+    if (clipsChanged) {
+      // The clips of the other tracks are what generators follow: the windows that can sound keep their notes, the rest are asked again.
+      const generated = [...this.tracks.values()].filter((runtime) => runtime.generator?.active);
+      if (generated.length && this.clock.state.value === "playing") {
+        const beat = this.fold.toBeat(this.timeline.timeToBeat(this.context.currentTime));
+        for (const runtime of generated) runtime.generator!.invalidate(beat);
+        refreshClips = true;
+      }
     }
     this.mixer.applyRouting(tracks);
     this.refreshLanes();
@@ -1417,6 +1468,8 @@ export class Workspace {
         lane.parameterId === "pan" ? runtime.channel.params.pan : runtime.sends.get(lane.parameterId.slice("send:".length))?.send.params.gain;
       return param && audioParamLane(param.audioParam, this.context);
     }
+    // A generator's lanes are read when a window is asked for, not played on a node.
+    if (splitGeneratorDeviceId(lane.deviceId)?.trackId === track.id) return undefined;
     const host = runtime.hosts.get(lane.deviceId);
     if (host) return webClapLane(host, lane.parameterId, this.context);
     const slotId = splitRackDeviceId(lane.deviceId)?.slotId;
@@ -1442,7 +1495,9 @@ export class Workspace {
     for (const lane of track.parameterAutomation) {
       const key = laneId(lane.deviceId, lane.parameterId);
       const slotId =
-        wanted.has(key) && lane.deviceId.includes(":") && !splitMixerDeviceId(lane.deviceId) ? splitRackDeviceId(lane.deviceId)?.slotId : undefined;
+        wanted.has(key) && lane.deviceId.includes(":") && !splitMixerDeviceId(lane.deviceId) && !splitGeneratorDeviceId(lane.deviceId)
+          ? splitRackDeviceId(lane.deviceId)?.slotId
+          : undefined;
       if (slotId !== undefined) rack.add(automatedKey(slotId, lane.parameterId));
     }
     runtime.rack.setAutomated(rack);
@@ -1894,6 +1949,8 @@ export class Workspace {
               if (clip.loop) track.midi?.allNotesOff();
               else this.releaseEditedNotes(track, clip, previous, next, beat);
             }
+            // The song changed under the generators: the notes already started keep their note-offs, and later windows are asked again.
+            for (const other of this.tracks.values()) other.generator?.invalidate(beat);
             void this.clock.refresh();
           }),
         );
@@ -1979,10 +2036,64 @@ export class Workspace {
         return reported && record && reported.value === record.value ? reported.text : undefined;
       });
     }
+    const generated = splitGeneratorDeviceId(deviceId);
+    if (generated) {
+      const generator = tracks.find((track) => track.id === generated.trackId)?.generator;
+      if (!generator) throw new Error(`Workspace device "${deviceId}" does not exist; the track has no generator.`);
+      return generatorParameters(generator.parameters);
+    }
     const at = splitRackDeviceId(deviceId);
     const slot = at && tracks.find((track) => track.id === at.trackId)?.effects.find((item) => item.id === at.slotId);
-    if (!slot) throw new Error(`Workspace device "${deviceId}" does not exist; a built-in effect is addressed as "trackId:slotId".`);
+    if (!slot)
+      throw new Error(
+        `Workspace device "${deviceId}" does not exist; a built-in effect is addressed as "trackId:slotId" and a track's generator as "trackId::generator".`,
+      );
     return rackSlotParameters(slot);
+  }
+
+  /**
+   * Write what a track's generator makes in `range` (arrangement beats, half-open) into a new MIDI clip on the track and remove the generator, as one Undo step named `Freeze generator`
+   * (`options.author` names who made it). The clip starts at `range.startBeat` and lasts the range; its notes are exactly the ones playback asks for in the same windows (the generator's parameter lanes
+   * and the song as they are now), so the track sounds the same afterwards, except that a note which would ring past `range.endBeat` is cut there. Undo puts the generator back and removes the clip.
+   * Throws for a track without a generator, a generator that `WorkspaceOptions.generators` does not hold, a `generate` that throws or returns notes that break its rules, an invalid range,
+   * and a range that overlaps another clip of the track; the song is left unchanged then. Returns the new clip.
+   */
+  freezeGenerator(trackId: string, range: BeatRange, options: Readonly<{ author?: string }> = {}): MidiClip {
+    if (this.disposed) throw new Error("Workspace is disposed.");
+    if (!range || !Number.isFinite(range.startBeat) || !Number.isFinite(range.endBeat) || range.startBeat < 0 || range.startBeat >= range.endBeat)
+      throw new RangeError("Workspace freezeGenerator needs a range with 0 <= startBeat < endBeat.");
+    const project = this.project;
+    const hindering = untracked(() =>
+      project.tracks
+        .find((item) => item.id === trackId)
+        ?.clips.find((clip) => clip.time < range.endBeat && clip.time + clip.duration > range.startBeat),
+    );
+    if (hindering)
+      throw new RangeError(`Workspace freezeGenerator needs a range that overlaps no clip of the track; clip "${hindering.id}" is in it.`);
+    const playback = this.tracks.get(trackId)?.generator ?? new GeneratorPlayback(trackId, this.generatorHost);
+    const notes = untracked(() => playback.notesIn(range.startBeat, range.endBeat));
+    const length = range.endBeat - range.startBeat;
+    return project.edit(
+      "Freeze generator",
+      () => {
+        const clip = project.addMidiClip(
+          trackId,
+          {
+            notes: notes.map(({ pitch, velocity, start, duration }) => ({
+              pitch,
+              velocity,
+              start: start - range.startBeat,
+              duration: Math.min(duration, length - (start - range.startBeat)),
+            })),
+            duration: length,
+          },
+          range.startBeat,
+        );
+        project.setTrackGenerator(trackId, null);
+        return clip;
+      },
+      options.author === undefined ? {} : { author: options.author },
+    );
   }
 
   /** The plug-in host of a WebCLAP device by its device ID, or `undefined` when no running track has it (before `sync()`, after removal). */

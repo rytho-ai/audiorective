@@ -17,9 +17,11 @@ import {
   sameParameterTables,
   splitRackDeviceId,
   splitMixerDeviceId,
+  splitGeneratorDeviceId,
   withRackParameter,
   type DeviceParameterRecord,
 } from "./device-parameters";
+import { normalizeTrackGenerator, type TrackGenerator } from "./generator";
 import {
   normalizeRackEffects,
   normalizeRackPreset,
@@ -603,11 +605,11 @@ export type NewDevice = Omit<WebClapDevice, "id" | "state" | "parameters"> & {
 };
 /**
  * One automation lane of one parameter, on the track that owns it: `deviceId` is `rackDeviceId(trackId, slotId)` of a rack effect on that track (any built-in or custom insert), the ID of a WebCLAP
- * device of that track, or `mixerDeviceId(trackId)` (its `pan` and each send level `send:<busId>`); `parameterId` is a row of that device's parameters, and `points`
+ * device of that track, `mixerDeviceId(trackId)` (its `pan` and each send level `send:<busId>`) or `generatorDeviceId(trackId)` (a parameter of the track's generator); `parameterId` is a row of that device's parameters, and `points`
  * are in project seconds with values from the row's `min` to `max` (the same point rules as `volumeAutomation`; the last point is stored as `"hold"`). While a lane exists it plays instead of the stored value.
  */
 export type ParameterLane = Readonly<{
-  /** `rackDeviceId(trackId, slotId)` of a rack effect, a WebCLAP device ID, or `mixerDeviceId(trackId)`, on the track that holds this lane. */
+  /** `rackDeviceId(trackId, slotId)` of a rack effect, a WebCLAP device ID, `mixerDeviceId(trackId)` or `generatorDeviceId(trackId)`, on the track that holds this lane. */
   deviceId: string;
   /** ID of a parameter of that device: a rack or plug-in parameter row, `pan`, or `send:<busId>`. */
   parameterId: string;
@@ -640,6 +642,12 @@ export type ProjectTrack = Readonly<{
    * controller), points in project beats. It plays in Arrangement alongside the track's clips; empty for other tracks. Set with `setControllerLane`.
    */
   controllerLanes: readonly ControllerLane[];
+  /**
+   * The generator that makes this MIDI track's notes while the Arrangement plays, or `null` for none (always `null` on other tracks). Set with `setTrackGenerator`;
+   * its parameter values are set with `setDeviceParameter(generatorDeviceId(trackId), ...)` and automated with `setParameterAutomation`. The notes are made by the app's `GeneratorDefinition`
+   * (`WorkspaceOptions.generators`), not stored: `workspace.freezeGenerator` writes them into a clip.
+   */
+  generator: TrackGenerator | null;
   /** Ordered WebCLAP device chain; empty when no plug-ins are assigned. */
   devices: readonly ProjectDevice[];
   /** Ordered built-in insert settings; empty for a dry rack. */
@@ -896,8 +904,33 @@ const rackAutomationRow = (slot: RackEffect, parameterId: string) =>
     ? undefined
     : rackSlotParameters(slot).find((item) => item.id === parameterId);
 /** The kind of target a lane of `track` has: its mixer strip, a rack effect slot (the ID holds a `:`, which a Project ID never does), or a WebCLAP device. */
-const laneKindOf = (trackId: string, deviceId: string): "mixer" | "rack" | "device" =>
-  splitMixerDeviceId(deviceId)?.trackId === trackId ? "mixer" : deviceId.includes(":") ? "rack" : "device";
+const laneKindOf = (trackId: string, deviceId: string): "mixer" | "generator" | "rack" | "device" =>
+  splitMixerDeviceId(deviceId)?.trackId === trackId
+    ? "mixer"
+    : splitGeneratorDeviceId(deviceId)?.trackId === trackId
+      ? "generator"
+      : deviceId.includes(":")
+        ? "rack"
+        : "device";
+/**
+ * The lanes of `track` that remain once its generator becomes `next`: a lane on a generator parameter follows it, so one whose generator is gone, is another definition or no longer has the parameter is dropped.
+ * A lane whose parameter keeps its row but with a range that excludes one of its points is refused. Returns `track.parameterAutomation` itself when nothing changes.
+ */
+function lanesAfterGenerator(track: ProjectTrack, next: TrackGenerator | null): readonly ParameterLane[] {
+  const kept = track.parameterAutomation.filter((lane) => {
+    if (laneKindOf(track.id, lane.deviceId) !== "generator") return true;
+    if (!next || !track.generator || next.generator !== track.generator.generator) return false;
+    const row = next.parameters.find((item) => item.id === lane.parameterId);
+    if (!row) return false;
+    const outside = lane.points.find((point) => point.value < row.min || point.value > row.max);
+    if (outside)
+      throw new RangeError(
+        `Project generator parameter "${row.id}" cannot change its range to ${row.min}..${row.max} while its automation lane has ${outside.value} at ${outside.time} s; change or remove the lane first.`,
+      );
+    return true;
+  });
+  return kept.length === track.parameterAutomation.length ? track.parameterAutomation : Object.freeze(kept);
+}
 /**
  * The lanes of `track` that remain once its rack becomes `effects`: a lane on a rack effect follows its slot, so one whose slot is gone, now holds another effect, or no longer has the parameter is dropped.
  * A lane whose parameter keeps its row but with a range that excludes one of its points is refused (nothing is clamped silently). Lanes of the mixer and of WebCLAP devices are untouched.
@@ -959,6 +992,18 @@ function laneTargetOf(tracks: readonly ProjectTrack[], deviceId: string, paramet
       `Project mixer "${deviceId}" has no parameter "${parameterId}" to automate; it has ${["pan", ...mixerTrack.routing.sends.map(({ busId }) => `${SEND_PREFIX}${busId}`)].map((id) => `"${id}"`).join(", ")}.`,
     );
   }
+  const generated = typeof deviceId === "string" ? splitGeneratorDeviceId(deviceId) : undefined;
+  if (generated) {
+    const generatorTrack = tracks.find((item) => item.id === generated.trackId);
+    if (!generatorTrack?.generator)
+      throw new Error(`Project parameter automation needs an existing device; "${deviceId}" does not exist because the track has no generator.`);
+    const row = generatorTrack.generator.parameters.find((item) => item.id === parameterId);
+    if (!row)
+      throw new Error(
+        `Project generator "${generatorTrack.generator.generator}" has no parameter "${parameterId}" to automate; it has ${generatorTrack.generator.parameters.map(({ id }) => `"${id}"`).join(", ")}.`,
+      );
+    return { track: generatorTrack, min: row.min, max: row.max };
+  }
   const owner = tracks.find((item) => item.devices.some((device) => device.id === deviceId));
   if (owner) {
     const device = owner.devices.find((item) => item.id === deviceId)!;
@@ -1003,7 +1048,7 @@ function laneTargetOf(tracks: readonly ProjectTrack[], deviceId: string, paramet
 /** The parameter ID of one send's level lane on the mixer device: `send:` and the bus ID. */
 const SEND_PREFIX = "send:";
 /** The mixer-facing fields of a track that an edit records for Undo (routing has its own record). */
-const trackShellKeys = ["name", "volume", "muted", "solo", "pan", "effects", "effectMacros"] as const;
+const trackShellKeys = ["name", "volume", "muted", "solo", "pan", "effects", "effectMacros", "generator"] as const;
 /** A shell field, or one controller lane of the track (`lane:` + its `controllerLaneKey`): lanes are recorded one by one, so an edit to one lane does not conflict with a later change to another. */
 type TrackShellKey = (typeof trackShellKeys)[number] | `lane:${string}` | `rack:${string}` | `plane:${string}`;
 /** The shell key of one parameter automation lane (`plane:` + device ID + NUL + parameter ID; a parameter ID may hold `:`, as `send:<busId>` does), so lanes are recorded one by one like controller lanes. */
@@ -2541,6 +2586,7 @@ export class Project {
       volumeAutomation: Object.freeze([]),
       parameterAutomation: Object.freeze([]),
       controllerLanes: Object.freeze([]),
+      generator: null,
       devices: Object.freeze([]),
       effects: Object.freeze([]),
       effectMacros: Object.freeze([]),
@@ -2713,6 +2759,23 @@ export class Project {
     );
   }
 
+  /**
+   * Give a MIDI track a generator, replace its settings or remove it (`null`): the track's notes are then made while the Arrangement plays, by the `GeneratorDefinition` named by `settings.generator`
+   * (`definition.settings({ seed, values })` builds valid settings). One Undo step and a new version, like any song edit; the same settings change nothing. A parameter lane follows the generator: replacing it with
+   * another definition, or removing it, removes the lanes of its parameters in the same edit, and a table whose new range excludes a lane's point is refused. Throws for an unknown track, a track that is not a MIDI track
+   * (`null` on any track clears nothing and is accepted) and invalid settings.
+   */
+  setTrackGenerator(trackId: string, settings: TrackGenerator | null): void {
+    assertProjectActive(this);
+    const track = this.s.tracks.find((item) => item.id === trackId);
+    if (!track) throw new Error("Project track generator needs an existing track.");
+    if (settings !== null && track.kind !== "midi") throw new Error("Project track generator needs a MIDI track.");
+    const next = settings === null ? null : normalizeTrackGenerator(settings);
+    if (sameJson(track.generator, next)) return;
+    const parameterAutomation = lanesAfterGenerator(track, next);
+    this.replace(track, { generator: next, ...(parameterAutomation === track.parameterAutomation ? {} : { parameterAutomation }) });
+  }
+
   /** Remove a track with its clips, Session slot clips and devices; routes that pointed at a removed bus are cleared. Inside `project.edit` it joins that Undo step. */
   removeTrack(trackId: string): void {
     assertProjectActive(this);
@@ -2845,7 +2908,7 @@ export class Project {
 
   /**
    * Set one parameter of a device to `value`, in the parameter's own units and range (`workspace.deviceParameters(deviceId)` lists the IDs, ranges and values). `deviceId` is a
-   * WebCLAP device's ID or, for a built-in rack effect, `rackDeviceId(trackId, slotId)`; a rack effect parameter writes the same Project data `setTrackEffects` does. The value is
+   * WebCLAP device's ID or, for a built-in rack effect, `rackDeviceId(trackId, slotId)`, or `generatorDeviceId(trackId)` for a parameter of the track's generator; a rack effect parameter writes the same Project data `setTrackEffects` does. The value is
    * song content: it is saved, joins the Undo step and version of the surrounding `project.edit` or `applyEdits` (called directly it makes no step and no new `cells.version`) and a running Workspace applies it without a rebuild. Setting the value it
    * already has changes nothing. A stepped parameter (`step: 1`) snaps the value to the nearest whole step from `min` (a tie goes up), so `53.9` applies as `54`; the method returns the value applied. Throws for an unknown device or parameter, a value outside the range, a WebCLAP device whose
    * parameter table is still empty (no Workspace has loaded it yet) and a rack parameter that a macro drives (set the macro with `setTrackMacroValue`).
@@ -2876,6 +2939,22 @@ export class Project {
         {},
         this.valueWriteIsEdit,
       );
+      return value;
+    }
+    const generated = splitGeneratorDeviceId(deviceId);
+    if (generated) {
+      const holder = this.s.tracks.find((item) => item.id === generated.trackId);
+      const generator = holder?.generator;
+      if (!holder || !generator) throw new Error(`Project device "${deviceId}" does not exist; the track has no generator.`);
+      const record = generator.parameters.find((item) => item.id === parameterId);
+      if (!record)
+        throw new Error(
+          `Project generator "${generator.generator}" has no parameter "${parameterId}"; it has ${generator.parameters.map(({ id }) => `"${id}"`).join(", ")}.`,
+        );
+      value = snapParameterValue(record, value);
+      if (record.value === value) return value;
+      const parameters = generator.parameters.map((item) => (item === record ? Object.freeze({ ...item, value }) : item));
+      this.replace(holder, { generator: Object.freeze({ ...generator, parameters: Object.freeze(parameters) }) }, {}, this.valueWriteIsEdit);
       return value;
     }
     const at = splitRackDeviceId(deviceId);
@@ -2966,7 +3045,7 @@ export class Project {
   }
 
   /**
-   * Replace the automation lane of one parameter. `deviceId` names the device: `rackDeviceId(trackId, slotId)` for a built-in or custom rack effect (`parameterId` as `workspace.deviceParameters` lists it,
+   * Replace the automation lane of one parameter. `deviceId` names the device: `generatorDeviceId(trackId)` for a parameter of the track's generator (the lane is sampled at the start of each generator window), `rackDeviceId(trackId, slotId)` for a built-in or custom rack effect (`parameterId` as `workspace.deviceParameters` lists it,
    * including `wet`; not the switches `enabled` and a filter's `mode`, and not a parameter a rack macro drives), the ID of a WebCLAP device (a row of its parameter table), or `mixerDeviceId(trackId)` for the track's mixer
    * (`pan`, from -1 to 1, or `send:<busId>` for the level of a send of that track, 0 or more). A track's volume has its own curve: `setVolumeAutomation`. Points take
    * the rules of `setVolumeAutomation` (`time` in project seconds, 0 or more and unique; `shape` "linear" or "hold"; the last point is stored as "hold"), with a `value` from the parameter's `min` to `max`.

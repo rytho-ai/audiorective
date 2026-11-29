@@ -134,8 +134,11 @@ export type RackPreset = Readonly<{
 const between = (value: number, min: number, max: number) => Number.isFinite(value) && value >= min && value <= max;
 const reservedParameter = (id: string) => id === "wet" || id === "enabled" || id.includes(":");
 
-/** A frozen copy of a custom slot's parameter table, or `undefined` when a row is malformed, reserved or repeated. */
-function normalizeParameterTable(table: unknown): readonly DeviceParameterRecord[] | undefined {
+/** A frozen copy of a parameter table (a custom slot's, or a generator's with `reserved` as `(id) => id.includes(":")`), or `undefined` when a row is malformed, reserved or repeated. */
+export function normalizeParameterTable(
+  table: unknown,
+  reserved: (id: string) => boolean = reservedParameter,
+): readonly DeviceParameterRecord[] | undefined {
   if (!Array.isArray(table)) return undefined;
   const ids = new Set<string>();
   const rows: DeviceParameterRecord[] = [];
@@ -144,7 +147,7 @@ function normalizeParameterTable(table: unknown): readonly DeviceParameterRecord
       !row ||
       typeof row.id !== "string" ||
       !row.id ||
-      reservedParameter(row.id) ||
+      reserved(row.id) ||
       ids.has(row.id) ||
       typeof row.name !== "string" ||
       !row.name ||

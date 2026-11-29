@@ -23,7 +23,8 @@ import {
 } from "./controller-lane";
 import type { NoteInit } from "@audiorective/midi";
 import type { RackEffect, RackMacroSettings } from "./rack-preset";
-import { splitMixerDeviceId, splitRackDeviceId, type DeviceParameterRecord } from "./device-parameters";
+import { splitGeneratorDeviceId, splitMixerDeviceId, splitRackDeviceId, type DeviceParameterRecord } from "./device-parameters";
+import type { TrackGenerator } from "./generator";
 import {
   MidiClip,
   Project,
@@ -108,6 +109,8 @@ type PrivateState = {
   rackMacros?: Record<string, readonly RackMacroSettings[]>;
   /** Automation lanes of rack effect, WebCLAP device and mixer parameters by track ID; their points are in project seconds. */
   parameterAutomation?: Record<string, readonly ParameterLane[]>;
+  /** The generator of each MIDI track that has one, by track ID; a file without it has no generated track. */
+  generators?: Record<string, TrackGenerator>;
 };
 type HostManifest = {
   version: 1;
@@ -761,6 +764,8 @@ function prepareDawProject(
   const state: PrivateState = { version: ARRIVAL_STATE_VERSION, nextId: nextProjectId.get(project) ?? 1, clips: [] };
   const racks = project.tracks.filter((track) => track.effectMacros.length);
   if (racks.length) state.rackMacros = Object.fromEntries(racks.map((track) => [track.id, track.effectMacros]));
+  const generated = project.tracks.filter((track) => track.generator);
+  if (generated.length) state.generators = Object.fromEntries(generated.map((track) => [track.id, track.generator!]));
   const laned = project.tracks.filter((track) => track.parameterAutomation.length);
   if (laned.length) state.parameterAutomation = Object.fromEntries(laned.map((track) => [track.id, track.parameterAutomation]));
   const renders = new RenderCollector();
@@ -2115,6 +2120,13 @@ function parseProjectEntries(entries: ArchiveEntries, kept: string[], browserAud
         }
         if (effects.length) project.setTrackEffects(track.id, effects);
       }
+      if (stored?.generators && Object.hasOwn(stored.generators, track.id)) {
+        try {
+          project.setTrackGenerator(track.id, stored.generators[track.id]);
+        } catch {
+          warnings.push(`Invalid Audiorective generator on ${track.name} was skipped.`);
+        }
+      }
       if (stored?.rackMacros && Object.hasOwn(stored.rackMacros, track.id)) {
         try {
           const macros = stored.rackMacros[track.id];
@@ -2174,6 +2186,7 @@ function parseProjectEntries(entries: ArchiveEntries, kept: string[], browserAud
             const owned =
               splitRackDeviceId(lane?.deviceId)?.trackId === track.id ||
               splitMixerDeviceId(lane?.deviceId)?.trackId === track.id ||
+              splitGeneratorDeviceId(lane?.deviceId)?.trackId === track.id ||
               track.devices.some(({ id }) => id === lane?.deviceId);
             if (!owned) throw new Error();
             project.setParameterAutomation(lane.deviceId, lane.parameterId, lane.points);
@@ -3034,6 +3047,11 @@ export function portabilityReport(project: Project, warnings: readonly string[] 
           ]
         : []),
       ...(tracks.some((track) => track.effects.length) ? ["Audiorective built-in inserts require Audiorective or the rendered audio fallback."] : []),
+      ...(tracks.some((track) => track.generator)
+        ? [
+            "A generated track's notes are made by the app that defines its generator and are not stored in the file; freeze the generator to write them as a clip first.",
+          ]
+        : []),
       ...(tracks.some((track) => track.parameterAutomation.length)
         ? ["Automation of effect, plug-in and mixer parameters other than volume is stored in Audiorective metadata; another DAW does not play it."]
         : []),
