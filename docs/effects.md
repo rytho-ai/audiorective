@@ -73,6 +73,158 @@ The same class can be a track insert in a DAW `Project`: see [custom rack effect
 
 `AnyEffect` is the exported common type for heterogeneous insert lists and shared controls over `params.wet`, `params.bypass`, `cells.status` and `ready`. Effect-specific params remain typed on each concrete effect.
 
+### An effect that runs on the audio thread
+
+When the sound needs per-sample code that no built-in node provides, put it in an AudioWorklet. This bit crusher has `bits` (1 to 16) and `rate` (Hz, sample-and-hold) params. The pieces:
+
+- **Register before you construct the node.** `registerWorklet(ctx, name, source)` takes the processor as a JavaScript string, loads it once per context and works on an `OfflineAudioContext`. The module is not there yet when the constructor returns, so the `AudioWorkletNode` is created when the promise resolves.
+- **Wrap the node in an `AudioProcessor` that declares `latency: 0`.** An `AudioWorkletNode` can hide any amount of delay, so the graph cannot know it and refuses a bare one. The wrapper states the latency, and its `input` and `output` are the wet arm.
+- **Mute the wet arm until the module is there.** `loading: true` plus `this.track(readyPromise)` keeps the wet arm silent (the dry share stays `1 − wet`) and drives `cells.status`, `cells.error` and `ready`.
+- **Bind params to the node's `AudioParam`s.** The wrapper makes `schedulableParam`s at once, so `bits` and `rate` can be set before loading; `rebind` points them at `node.parameters` when the node exists and re-applies the current values.
+- **Derive hold state from `currentFrame`.** The processor decides when to take a new sample from the frame number, not from a counter it increments, because state derived from an accumulator drifts between renders and two offline renders of the same song would differ.
+
+```typescript
+import { AudioProcessor, registerWorklet, type SchedulableParam } from "@audiorective/core";
+import { Effect, type EffectOptions } from "@audiorective/effects";
+
+const CRUSHER_NAME = "crusher";
+// Plain JavaScript that runs on the audio thread. `currentFrame` and `sampleRate` are worklet globals.
+const CRUSHER_SOURCE = `
+class CrusherProcessor extends AudioWorkletProcessor {
+  static get parameterDescriptors() {
+    return [
+      { name: "bits", defaultValue: 8, minValue: 1, maxValue: 16, automationRate: "k-rate" },
+      { name: "rate", defaultValue: 11025, minValue: 100, maxValue: 48000, automationRate: "k-rate" },
+    ];
+  }
+  constructor() {
+    super();
+    this.held = [0, 0];
+    this.lastPeriod = -1;
+    this.done = false;
+    this.port.onmessage = () => { this.done = true; };
+  }
+  process(inputs, outputs, parameters) {
+    const input = inputs[0];
+    const output = outputs[0];
+    const steps = Math.pow(2, parameters.bits[0] - 1);
+    const period = sampleRate / parameters.rate[0]; // frames each held sample lasts
+    for (let i = 0; i < output[0].length; i++) {
+      // The hold position comes from the frame number, not a running counter, so every render starts the same way.
+      const slot = Math.floor((currentFrame + i) / period);
+      const fresh = slot !== this.lastPeriod;
+      this.lastPeriod = slot;
+      for (let c = 0; c < output.length; c++) {
+        if (fresh) this.held[c] = Math.round((input[c] ? input[c][i] : 0) * steps) / steps;
+        output[c][i] = this.held[c];
+      }
+    }
+    return !this.done;
+  }
+}
+registerProcessor("crusher", CrusherProcessor);
+`;
+
+type CrusherParams = { bits: SchedulableParam; rate: SchedulableParam };
+
+/** An `AudioWorkletNode` has unknowable latency, so the graph cannot wire it directly: this processor wraps it and declares `latency: 0`. */
+class CrusherCore extends AudioProcessor<CrusherParams> {
+  readonly ready: Promise<void>;
+  private readonly gate = new GainNode(this.context);
+  private readonly sink = new GainNode(this.context);
+  private node: AudioWorkletNode | null = null;
+  private disposed = false;
+
+  constructor(ctx: BaseAudioContext) {
+    super(ctx, ({ schedulableParam }) => ({
+      params: {
+        bits: schedulableParam({ default: 8, min: 1, max: 16 }),
+        rate: schedulableParam({ default: 11025, min: 100, max: 48000 }),
+      },
+      latency: 0,
+    }));
+    // Registered once per context; a second effect on the same context shares the load.
+    this.ready = registerWorklet(ctx, CRUSHER_NAME, CRUSHER_SOURCE).then(() => {
+      if (this.disposed) return;
+      const node = new AudioWorkletNode(ctx, CRUSHER_NAME, { outputChannelCount: [2], channelCount: 2, channelCountMode: "explicit" });
+      // TypeScript's AudioParamMap only declares forEach; at runtime it is a ReadonlyMap.
+      const nodeParams = node.parameters as unknown as ReadonlyMap<string, AudioParam>;
+      this.params.bits.rebind(nodeParams.get("bits")!);
+      this.params.rate.rebind(nodeParams.get("rate")!);
+      this.gate.connect(node).connect(this.sink);
+      this.node = node;
+    });
+    this.ready.catch(() => {}); // the Effect reports the failure through `cells.error`
+  }
+
+  override get input(): GainNode {
+    return this.gate;
+  }
+
+  get output(): GainNode {
+    return this.sink;
+  }
+
+  override dispose(): void {
+    this.disposed = true;
+    this.node?.port.postMessage("dispose"); // lets process() return false so the node can be collected
+    this.node?.disconnect();
+    super.dispose();
+  }
+}
+
+/** Bit crusher: `bits` (1 to 16) is the resolution, `rate` (Hz) how often the signal is sampled and held. */
+export class Crusher extends Effect<CrusherParams> {
+  static override readonly type: string = "Crusher";
+  private readonly core: CrusherCore;
+
+  constructor(ctx: BaseAudioContext, opts: EffectOptions = {}) {
+    const core = new CrusherCore(ctx);
+    // `loading: true` mutes the wet arm until `track()` settles; the dry share stays at 1 - wet.
+    super(ctx, { input: core, output: core, loading: true }, () => ({ params: { ...core.params }, cells: {} }), opts);
+    this.core = core;
+    this.track(core.ready);
+  }
+
+  override dispose(): void {
+    this.core.dispose();
+    super.dispose();
+  }
+}
+```
+
+`packages/effects/tests/worklet-effect-example.browser.test.ts` runs this code in an `OfflineAudioContext`: it checks the effect becomes `ready`, `bits: 3` quantises a sine, two renders are sample-identical, `latency` is 0 and bypass passes the input.
+
+To use it on a DAW track, wrap it in a rack effect definition. `Workspace` waits for `ready` before it plays or renders, and bounces include the effect ([custom rack effects](./daw.md#custom-rack-effects)):
+
+```typescript
+import { Project, defineRackEffect } from "@audiorective/daw/project";
+import { Workspace } from "@audiorective/daw/runtime";
+import type { SchedulableParam } from "@audiorective/core";
+import type { Effect, EffectOptions } from "@audiorective/effects";
+
+/** The `Crusher` class from the example above. */
+declare class Crusher extends Effect<{ bits: SchedulableParam; rate: SchedulableParam }> {
+  constructor(ctx: BaseAudioContext, opts?: EffectOptions);
+}
+
+const crusher = defineRackEffect({
+  id: "myapp.crusher",
+  name: "Bit crusher",
+  parameters: [
+    { id: "bits", name: "Bits", min: 1, max: 16, default: 8, step: 1 },
+    { id: "rate", name: "Rate", min: 100, max: 48000, default: 11025, unit: "Hz" },
+  ],
+  create: (context) => new Crusher(context),
+});
+
+const song = new Project({ bpm: 120 });
+const drums = song.addTrack("Drums", "audio");
+song.setTrackEffects(drums.id, [crusher.slot({ id: "crush", wet: 0.6, values: { bits: 5, rate: 8000 } })]);
+
+const live = await Workspace.create(audioContext, song, { effects: [crusher] });
+```
+
 ## Effects
 
 | Class              | Constructor options (defaults)                                                                                                | Params                                                                            | Cells                                                 | Latency                                                                                                                 |

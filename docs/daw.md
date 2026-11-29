@@ -1032,6 +1032,8 @@ Use `workspace.trackEffectOutput(trackId)` to connect a borrowed spectrum analys
 
 An app puts its own effect on a track or bus by defining it, giving the definition to the Workspace, and adding a `custom` slot. The definition is a `defineRackEffect({ id, name, parameters, create })` from `@audiorective/daw/project` (no DOM needed). `parameters` lists the numeric parameters a slot carries (`{ id, name, min, max, default, step?, unit? }`); `create(context, slot)` returns an [`Effect`](./effects.md#writing-your-own-effect) (or a Promise of one) whose `params` has one numeric param per parameter `id`. `definition.slot({ id, enabled?, wet?, values? })` builds the slot, with the table filled from the defaults, so you never write it by hand.
 
+For an effect backed by an AudioWorklet, see the worked [bit crusher](./effects.md#an-effect-that-runs-on-the-audio-thread).
+
 ```typescript
 import type { SchedulableParam } from "@audiorective/core";
 import { Project, defineRackEffect, rackDeviceId } from "@audiorective/daw/project";
