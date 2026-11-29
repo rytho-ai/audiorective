@@ -559,6 +559,20 @@ A MIDI clip is a window over its content, like an audio clip over its recording.
 - A `copyRange` copy and a `rippleDelete` piece are windows too, so they keep the content their source had behind the window.
 - Note edits through `clip.midi` edit the content, wherever the window is. Show the window in the piano roll with `pianoRollModel(clip.midi, { duration, window: { start: clip.sourceOffset, end: clip.sourceOffset + clip.duration } })`: notes outside it are drawn dimmed and the rest is shaded (see [MIDI](./midi.md)).
 - `project.overview()` and `findClips()` list `sourceOffset` (and `loop`) on every MIDI clip; `applyEdits` has `{ type: "resizeClip", clip, start?, end? }` (absolute project beats) and `{ type: "setClipSourceRange", clip, start, end }` (content beats for MIDI, recording seconds for audio, seconds of the stretched audio for a time-stretched clip). Both are one undo step and, on a timeline clip, reject a request that ends with the clip on top of another (`code: "overlap"`).
+- **Add a note at a song beat.** `findClips()` returns `ProjectClipSummary` rows: `id`, `name?`, `kind` (`"audio"` or `"midi"`), `trackId`, `trackName`, `startBeat` and `durationBeats` (project beats), `startSeconds` and `durationSeconds`, and on MIDI clips `timeBase`, `sourceOffset`, `loop?` and `linkedTo?`. Note `start` is a content beat, so a song beat `b` inside a beats clip without a loop is content beat `b - startBeat + sourceOffset` (a looped clip repeats its loop; a seconds clip uses `startSeconds` and seconds):
+
+  ```ts
+  const b = 4;
+  const clip = project.findClips({ trackId, range: { startBeat: b, endBeat: b + 1 } }).find((c) => c.kind === "midi");
+  if (clip && !clip.loop) {
+    project.applyEdits({
+      expectedVersion: project.overview().version,
+      label: "Add a note at beat 4",
+      ops: [{ type: "addNotes", clip: { clipId: clip.id }, notes: [{ pitch: 67, start: b - clip.startBeat + clip.sourceOffset!, duration: 1 }] }],
+    });
+  } else if (!clip) project.addMidiClip(trackId, { duration: 1, notes: [{ pitch: 67, velocity: 0.8, start: 0, duration: 1 }] }, b);
+  ```
+
 - A `.dawproject` file stores a window that does not start at content beat 0 as `playStart` (the clip's `sourceOffset`) and `playStop` (`sourceOffset + duration`) on the `Clip`, in beats; a clip with `sourceOffset` 0 writes neither. Opening reads `playStart` (default 0, may be negative) and takes the length from `duration`; `playStop` only has to lie after `playStart`, so a file from another program that writes `playStart` on a `Notes` clip opens as a window over those notes.
 
 ### Notes beyond twelve tones
