@@ -1230,7 +1230,7 @@ function resolveAnyClip(project: Project, selector: EditClipSelector, copies: Pr
 }
 
 function selectedClipId(project: Project, selector: EditClipSelector, copies: ProjectEditCopies): string | undefined {
-  if (!selector || typeof selector !== "object") fail("invalid-operation", "Edit needs a clip selector.");
+  if (!selector || typeof selector !== "object") fail("invalid-operation", 'Edit needs a clip selector such as { clipId: "…" }.');
   const hasId = selector.clipId !== undefined;
   const hasCopy = selector.fromCopy !== undefined;
   if (hasId === hasCopy) fail("invalid-operation", "A clip selector needs exactly one of clipId and fromCopy.");

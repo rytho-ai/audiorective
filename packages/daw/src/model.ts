@@ -868,13 +868,20 @@ const sameNotes = (a: readonly MidiNote[] | undefined, b: readonly MidiNote[] | 
           note.channel === other.channel)
       );
     }));
+/** The same clip, or an audio clip record rebuilt with identical fields (a move to its own place rebuilds the record). */
+const sameClipRecord = (a: ProjectClip, b: ProjectClip): boolean => {
+  if (a === b) return true;
+  if (a instanceof MidiClip || b instanceof MidiClip) return false;
+  const left = Object.entries(a);
+  return left.length === Object.keys(b).length && left.every(([key, value]) => Object.is((b as unknown as Record<string, unknown>)[key], value));
+};
 const samePlacement = (a: EditPlacement | undefined, b: EditPlacement | undefined): boolean =>
   a === b ||
   (!!a &&
     !!b &&
     a.trackId === b.trackId &&
     a.sceneId === b.sceneId &&
-    a.clip === b.clip &&
+    sameClipRecord(a.clip, b.clip) &&
     a.time === b.time &&
     a.name === b.name &&
     sameNotes(a.notes, b.notes));
@@ -1727,6 +1734,11 @@ export class Project {
             !masterVolume
           ) {
             keptContent.commit(this, undefined);
+            // The version follows the history decision: an edit that records no entry leaves `cells.version` where it found it, so a
+            // redundant edit never stales another writer's `expectedVersion`. `revision` may have advanced (a Workspace re-applies, harmlessly).
+            const now = this.s;
+            if (now.edits !== previous.edits) this.store.value = Object.freeze({ ...now, edits: previous.edits });
+            this.spentNoteRevisions += this.noteRevisions(this.s) - previousRevisions;
             return { result, entry: undefined };
           }
           const deviceStates = new Set<string>();
