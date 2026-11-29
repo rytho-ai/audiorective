@@ -1,7 +1,8 @@
 import { request } from "node:http";
 import { afterEach, describe, expect, test } from "vitest";
 import { WebSocket } from "ws";
-import { PageBridge, REPLACED_CODE, checkOriginPatterns, createToken, originAllowed, tokenProtocols } from "../src/index";
+import { PageBridge, REPLACED_CODE, createToken } from "../src/index";
+import { checkOriginPatterns, originAllowed, tokenProtocols } from "../src/security";
 
 const BRIDGE = ["audiorective.v1"];
 const TOKEN = "test-pairing-token-0123456789";

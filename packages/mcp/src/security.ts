@@ -4,8 +4,10 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
  * The WebSocket subprotocol a page offers to say it speaks the bridge protocol. The server selects this one and never echoes the token
  * subprotocol back, so the token does not appear in the response.
  */
+// Duplicated in packages/daw/src/mcp-policy.ts (daw must not import mcp); scripts/check-mcp-protocol.test.mjs keeps them equal.
 export const BRIDGE_PROTOCOL = "audiorective.v1";
 /** The prefix of the subprotocol that carries the pairing token: `audiorective.token.<token>`. */
+// Duplicated in packages/daw/src/mcp-policy.ts; scripts/check-mcp-protocol.test.mjs keeps them equal.
 export const TOKEN_PROTOCOL_PREFIX = "audiorective.token.";
 
 /**

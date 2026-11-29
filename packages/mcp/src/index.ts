@@ -14,7 +14,7 @@ import {
   tokensEqual,
 } from "./security";
 
-export * from "./security";
+export { createToken } from "./security";
 
 /** One tool as the page reports it. */
 export type BridgeToolInfo = {
@@ -74,6 +74,7 @@ export type AudiorectiveMcpOptions = {
 type Pending = { socket: WebSocket; resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> };
 
 /** The WebSocket close code the server sends to a page that a newer page replaced. `connectMcpBridge` does not reconnect on it. */
+// Duplicated in packages/daw/src/mcp.ts; scripts/check-mcp-protocol.test.mjs keeps them equal.
 export const REPLACED_CODE = 4000;
 const REPLACED_REASON = "replaced by another page";
 

@@ -184,8 +184,6 @@ portabilityReport(project: Project, warnings?: readonly string[]): PortabilityRe
 renderMixRange(workspace: Workspace, options: MixRangeOptions): Promise<MixRangeResult>
 renderSession(workspace: Workspace, options: RenderSessionOptions): Promise<RenderSessionResult>
 exportAudioFallbackTo(workspace: Workspace, destination: WritableStream<Uint8Array>, options?: AudioFallbackOptions): Promise<void>
-encodeWav(pcm: PCMData, options?: { bitDepth?: 16 | 24 | 32 }): Blob          // from @audiorective/core, re-exported
-encodeWavBytes(pcm: PCMData, options?: { bitDepth?: 16 | 24 | 32 }): Uint8Array
 importMidiFile(project: Project, bytes: Uint8Array, options?: { tempo?: "file" | "song" }): { tracks, tempoMapUsed: "file" | "song", warnings }   // pure, daw/project
 exportMidiFile(project: Project, options?: { ppq?, runningStatus? }): Uint8Array                                                                  // pure, daw/project
 importAudioFiles(workspace: Workspace, files: readonly (Blob | File | { name, bytes })[], options?: { atBeat? }): Promise<{ tracks, sampleRate }>   // daw/runtime
@@ -469,11 +467,11 @@ Clips can have a non-unique name, saved as the standard DAWproject clip name. Re
 
 Scenes follow the rule of the live `playChain`, so an export equals what the chain plays: each scene starts where the previous one ends and lasts as long as its longest slot clip (a bar when no slot has a clip), which puts scenes on bar lines when the clips are whole bars. A clip shorter than its scene repeats until the scene ends, as a launched clip loops; an empty slot is silent for that scene. Track volume automation applies as under a live chain with `workspace.arrangement.value = false`: it follows the song time counted from 0, while the Arrangement's clips are not heard.
 
-`encodeWav` (from `@audiorective/daw`, re-exported from `@audiorective/core`) turns any rendered PCM into a file; see [Encode WAV](./core.md#encode-wav).
+`encodeWav` (from `@audiorective/core`) turns any rendered PCM into a file; see [Encode WAV](./core.md#encode-wav).
 
 ```ts
 import { sessionFor } from "@audiorective/daw/project";
-import { encodeWav } from "@audiorective/daw";
+import { encodeWav } from "@audiorective/core";
 import { renderSession } from "@audiorective/daw/runtime";
 
 const [verse, chorus] = sessionFor(project).scenes;
@@ -1454,7 +1452,7 @@ Adding tracks makes the Workspace report `cells.needsSync`; run `await workspace
 `await renderStems(workspace, { range?, tailSeconds?, includeMix?, expectedVersion?, signal? })` renders every audio and MIDI track to PCM of its own and the full mix, offline, without touching playback or the song:
 
 ```typescript
-import { encodeWav } from "@audiorective/daw";
+import { encodeWav } from "@audiorective/core";
 import { renderStems } from "@audiorective/daw/runtime";
 
 declare function save(name: string, blob: Blob): void; // your download helper

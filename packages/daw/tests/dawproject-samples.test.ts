@@ -4,7 +4,8 @@ import { describe, expect, test } from "vitest";
 import { DOMParser } from "@xmldom/xmldom";
 import type { Element } from "@xmldom/xmldom";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
-import { MidiClip, Project, encodeWavBytes, openDawProject, openDawProjectBlob, saveDawProject, saveDawProjectTo, sessionFor } from "../src";
+import { encodeWavBytes } from "@audiorective/core";
+import { MidiClip, Project, openDawProject, openDawProjectBlob, saveDawProject, saveDawProjectTo, sessionFor } from "../src";
 import type { ProjectClip } from "../src";
 import { xsdViolations, xsdViolationsOfXml } from "./helpers/xsd";
 

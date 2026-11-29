@@ -80,6 +80,7 @@ export type McpToolsOptions = Readonly<{
 }>;
 
 /** The WebSocket close code `@audiorective/mcp` sends to a page that a newer page replaced. */
+// Twin of packages/mcp/src/index.ts; scripts/check-mcp-protocol.test.mjs keeps them equal.
 const REPLACED_CODE = 4000;
 
 type Args = Record<string, unknown>;

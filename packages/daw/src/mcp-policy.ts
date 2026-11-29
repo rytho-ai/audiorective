@@ -16,8 +16,10 @@ export type McpToolCategory = "read" | "edit" | "export" | "operations";
 export const MCP_TOOL_CATEGORIES: readonly McpToolCategory[] = ["read", "edit", "export", "operations"];
 
 /** The WebSocket subprotocol that says a page speaks the bridge protocol; the same string `@audiorective/mcp` selects. */
+// Twin of packages/mcp/src/security.ts (daw must not import mcp); scripts/check-mcp-protocol.test.mjs keeps them equal.
 const BRIDGE_PROTOCOL = "audiorective.v1";
 /** The prefix of the subprotocol that carries the pairing token. */
+// Twin of packages/mcp/src/security.ts; scripts/check-mcp-protocol.test.mjs keeps them equal.
 const TOKEN_PROTOCOL_PREFIX = "audiorective.token.";
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{22,}$/;
 
