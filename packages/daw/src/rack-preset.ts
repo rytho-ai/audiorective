@@ -3,7 +3,18 @@ import type { AudioProcessor, Param, SchedulableParam, ValueRange } from "@audio
 import { normalizeEqualizerBands, type EqualizerBand } from "@audiorective/effects/equalizer-bands";
 import type { DeviceParameterRecord } from "./device-parameters";
 
-export type RackMacroParameter = "wet" | "frequency" | "q" | "delayTime" | "feedback";
+export type RackMacroParameter =
+  | "wet"
+  | "frequency"
+  | "q"
+  | "delayTime"
+  | "feedback"
+  | "threshold"
+  | "ratio"
+  | "knee"
+  | "attack"
+  | "release"
+  | "preDelay";
 export type RackMacroMapping = ValueRange &
   Readonly<{
     /** Opaque ID of the target insert slot within this track rack. */
@@ -56,9 +67,39 @@ export type RackEq = EffectSlot &
     /** Ordered equalizer bands, each validated in its own frequency, gain-in-dB and Q ranges. */
     bands: readonly EqualizerBand[];
   }>;
+export type RackCompressor = EffectSlot &
+  Readonly<{
+    type: "compressor";
+    /** Level in dBFS above which gain reduction starts, -100..0. */
+    threshold: number;
+    /** Input:output slope above the threshold, 1..20. */
+    ratio: number;
+    /** Soft-knee width in dB, 0..40. */
+    knee: number;
+    /** Seconds to reach the reduction, 0..1. */
+    attack: number;
+    /** Seconds to let go of the reduction, 0.001..5. */
+    release: number;
+  }>;
+export type RackLimiter = EffectSlot &
+  Readonly<{
+    type: "limiter";
+    /** Ceiling in dBFS, -100..0. */
+    threshold: number;
+    /** Seconds to let go of the reduction, 0.001..5. */
+    release: number;
+  }>;
+export type RackReverb = EffectSlot &
+  Readonly<{
+    type: "reverb";
+    /** Seconds for the tail to fall 60 dB, 0.1..10. The tail is generated from this number, so no audio is saved. */
+    decay: number;
+    /** Seconds of silence before the tail starts, 0..1. */
+    preDelay: number;
+  }>;
 /**
  * An app-defined insert: `effect` names a `RackEffectDefinition` the app gives the Workspace (`WorkspaceOptions.effects`), and `parameters` is the table of its numeric
- * parameters with the song's current values. Build one with `definition.slot(...)`. Automation and macros cannot target its parameters; `enabled` and `wet` work as on the built-in kinds.
+ * parameters with the song's current values. Build one with `definition.slot(...)`. Macros cannot target its parameters (automation lanes can); `enabled` and `wet` work as on the built-in kinds.
  */
 export type RackCustom = EffectSlot &
   Readonly<{
@@ -68,8 +109,8 @@ export type RackCustom = EffectSlot &
     /** The effect's parameters in definition order; IDs are unique and never `wet` or `enabled`, and each value lies within its row's `min` to `max`. */
     parameters: readonly DeviceParameterRecord[];
   }>;
-/** The built-in kinds (filter, delay, EQ) and the app-defined custom kind. */
-export type RackEffect = RackFilter | RackDelay | RackEq | RackCustom;
+/** The built-in kinds (filter, delay, EQ, compressor, limiter, reverb) and the app-defined custom kind. */
+export type RackEffect = RackFilter | RackDelay | RackEq | RackCompressor | RackLimiter | RackReverb | RackCustom;
 
 /** What a custom rack effect's `create` returns: an `Effect` from `@audiorective/effects` (or a subclass of it), whose `params` hold one numeric param per table parameter ID. */
 export type RackEffectInstance = AudioProcessor &
@@ -228,7 +269,7 @@ export function defineRackEffect(definition: {
 
 /** Validate a complete ordered settings snapshot before changing effects or routing. */
 export function normalizeRackEffects(effects: readonly RackEffect[]): readonly RackEffect[] {
-  const invalid = () => new RangeError("TrackRack needs unique slot IDs and valid Filter, Delay or EQ settings.");
+  const invalid = () => new RangeError("TrackRack needs unique slot IDs and valid Filter, Delay, EQ, Compressor, Limiter or Reverb settings.");
   if (!Array.isArray(effects)) throw invalid();
   const ids = new Set<string>();
   return Object.freeze(
@@ -255,6 +296,30 @@ export function normalizeRackEffects(effects: readonly RackEffect[]): readonly R
       if (slot.type === "delay" && between(slot.delayTime, 0.01, 1) && between(slot.feedback, 0, 0.95)) {
         return Object.freeze({ ...base, type: slot.type, delayTime: slot.delayTime, feedback: slot.feedback });
       }
+      if (
+        slot.type === "compressor" &&
+        between(slot.threshold, -100, 0) &&
+        between(slot.ratio, 1, 20) &&
+        between(slot.knee, 0, 40) &&
+        between(slot.attack, 0, 1) &&
+        between(slot.release, 0.001, 5)
+      ) {
+        return Object.freeze({
+          ...base,
+          type: slot.type,
+          threshold: slot.threshold,
+          ratio: slot.ratio,
+          knee: slot.knee,
+          attack: slot.attack,
+          release: slot.release,
+        });
+      }
+      if (slot.type === "limiter" && between(slot.threshold, -100, 0) && between(slot.release, 0.001, 5)) {
+        return Object.freeze({ ...base, type: slot.type, threshold: slot.threshold, release: slot.release });
+      }
+      if (slot.type === "reverb" && between(slot.decay, 0.1, 10) && between(slot.preDelay, 0, 1)) {
+        return Object.freeze({ ...base, type: slot.type, decay: slot.decay, preDelay: slot.preDelay });
+      }
       if (slot.type === "eq") return Object.freeze({ ...base, type: slot.type, bands: normalizeEqualizerBands(slot.bands) });
       if (slot.type === "custom") {
         const parameters = typeof slot.effect === "string" && slot.effect.trim() ? normalizeParameterTable(slot.parameters) : undefined;
@@ -274,10 +339,13 @@ const ranges = {
   filter: { frequency: [20, 20_000], q: [0.1, 20] },
   delay: { delayTime: [0.01, 1], feedback: [0, 0.95] },
   eq: {},
+  compressor: { threshold: [-100, 0], ratio: [1, 20], knee: [0, 40], attack: [0, 1], release: [0.001, 5] },
+  limiter: { threshold: [-100, 0], release: [0.001, 5] },
+  reverb: { preDelay: [0, 1] },
   custom: {},
 } satisfies Record<RackEffect["type"], Partial<Record<RackMacroParameter, readonly [number, number]>>>;
 
-/** The `[min, max]` a macro can drive for one rack slot's parameter (`wet` is 0 to 1; a custom slot has no macro range; Filter `frequency` 20 to 20000 Hz and `q` 0.1 to 20; Delay `delayTime` 0.01 to 1 s and `feedback` 0 to 0.95), or `undefined` when the slot's type has no such parameter. */
+/** The `[min, max]` a macro can drive for one rack slot's parameter (`wet` is 0 to 1; a custom slot has no macro range; Filter `frequency` 20 to 20000 Hz and `q` 0.1 to 20; Delay `delayTime` 0.01 to 1 s and `feedback` 0 to 0.95; Compressor `threshold` -100 to 0 dB, `ratio` 1 to 20, `knee` 0 to 40 dB, `attack` 0 to 1 s and `release` 0.001 to 5 s; Limiter `threshold` -100 to 0 dB and `release` 0.001 to 5 s; Reverb `preDelay` 0 to 1 s, since its `decay` is not audio-rate and has no macro range), or `undefined` when the slot's type has no such parameter. */
 export function rackMacroRange(slot: RackEffect, parameter: RackMacroParameter): readonly [number, number] | undefined {
   if (slot.type === "custom") return undefined;
   if (parameter === "wet") return [0, 1];

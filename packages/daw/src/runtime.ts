@@ -23,7 +23,8 @@ import { AutomationBinding, AutomationCurve, audioParamTarget, type AutomationPo
 import { WebClapHost } from "@audiorective/host/webclap";
 import { ClipLauncher, type Clip as SessionClip, type ClipSpec } from "@audiorective/launcher";
 import type { WaveStretchAnchor, WaveStretchProcessor } from "@audiorective/player";
-import { automatedKey, TrackRack, type RackCustomHost } from "./track-rack";
+import { rackInsertWarning } from "./internal/rack-warning";
+import { automatedKey, rackNeedsPrepare, TrackRack, type RackCustomHost } from "./track-rack";
 import type { RackEffectDefinition } from "./rack-preset";
 import { GeneratorPlayback, type GeneratorHost } from "./generator-playback";
 import type { GeneratedNote, GeneratorDefinition } from "./generator";
@@ -1134,13 +1135,13 @@ export class Workspace {
       definition: (id) => (live() ? this.options : stage.options).effects?.find((definition) => definition.id === id),
       warn: (slotId, effectId, problem) => {
         const name = (live() ? this.project : stage.project).tracks.find((item) => item.id === track.id)?.name ?? track.name;
-        (live() ? (message: string) => this.warn(message) : stage.warn)(`Track "${name}" insert "${slotId}": effect "${effectId}" ${problem}.`);
+        (live() ? (message: string) => this.warn(message) : stage.warn)(rackInsertWarning(name, slotId, effectId, problem));
       },
     };
     try {
       strip = this.mixer.createStrip(track.id, automationGain, track);
-      if (track.effects.some(({ type }) => type === "custom")) {
-        // A custom insert may build asynchronously: build them first so the settings go in as one synchronous step.
+      if (rackNeedsPrepare(track.effects)) {
+        // A custom insert may build asynchronously, and a compressor or limiter waits for its worklet: build them first so the settings go in as one synchronous step.
         rack = new TrackRack(this.context, [], [], host);
         await rack.prepare(track.effects);
         rack.setPreset({ effects: track.effects, macros: track.effectMacros });
@@ -1291,7 +1292,7 @@ export class Workspace {
     const tracks = project.tracks;
     for (const track of tracks) {
       const runtime = this.tracks.get(track.id);
-      if (runtime && track.effects.some(({ type }) => type === "custom")) await runtime.rack.prepare(track.effects);
+      if (runtime && rackNeedsPrepare(track.effects)) await runtime.rack.prepare(track.effects);
       if (this.disposed) return;
     }
     const ids = new Set(tracks.map(({ id }) => id));

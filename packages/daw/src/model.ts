@@ -12,6 +12,7 @@ import {
 import {
   snapParameterValue,
   mergeParameterValues,
+  isRackLaneParameter,
   rackSlotParameters,
   rackDeviceId,
   sameParameterTables,
@@ -931,11 +932,9 @@ const samePlacement = (a: EditPlacement | undefined, b: EditPlacement | undefine
 const clipFrameTolerance = (clip: ProjectClip) => (clip.kind === "audio" ? 1 / clip.sampleRate : 1e-9);
 /** Whether two plain data values have the same content (key order included, which the Project's own normalisers keep stable). */
 const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
-/** Parameters of a rack slot that an automation lane can drive: every row of `rackSlotParameters` except the switches `enabled` and a filter's `mode`. */
+/** Parameters of a rack slot that an automation lane can drive: every row of `rackSlotParameters` except the switches `enabled` and a filter's `mode` and a reverb's `decay` (not audio-rate). */
 const rackAutomationRow = (slot: RackEffect, parameterId: string) =>
-  parameterId === "enabled" || (slot.type === "filter" && parameterId === "mode")
-    ? undefined
-    : rackSlotParameters(slot).find((item) => item.id === parameterId);
+  isRackLaneParameter(slot, parameterId) ? rackSlotParameters(slot).find((item) => item.id === parameterId) : undefined;
 /** The kind of target a lane of `track` has: its mixer strip, a rack effect slot (the ID holds a `:`, which a Project ID never does), or a WebCLAP device. */
 const laneKindOf = (trackId: string, deviceId: string): "mixer" | "generator" | "rack" | "device" =>
   splitMixerDeviceId(deviceId)?.trackId === trackId
@@ -1006,7 +1005,7 @@ type LaneTarget = Readonly<{ track: ProjectTrack; min: number; max: number }>;
 const rangeText = (min: number, max: number) => (max === Infinity ? `of ${min} or more` : `from ${min} to ${max}`);
 /**
  * Where a lane for `deviceId` and `parameterId` lives and what values it takes, or the reason it cannot exist. `deviceId` is a WebCLAP device's ID (a row of its parameter table),
- * `rackDeviceId(trackId, slotId)` (a row of `rackSlotParameters` except `enabled` and a filter's `mode`, and not one a rack macro drives) or `mixerDeviceId(trackId)` (`pan`, or `send:<busId>` for a send of that track).
+ * `rackDeviceId(trackId, slotId)` (a row of `rackSlotParameters` except `enabled`, a filter's `mode` and a reverb's `decay`, and not one a rack macro drives) or `mixerDeviceId(trackId)` (`pan`, or `send:<busId>` for a send of that track).
  */
 function laneTargetOf(tracks: readonly ProjectTrack[], deviceId: string, parameterId: string): LaneTarget {
   const mixer = typeof deviceId === "string" ? splitMixerDeviceId(deviceId) : undefined;
@@ -1063,11 +1062,15 @@ function laneTargetOf(tracks: readonly ProjectTrack[], deviceId: string, paramet
     throw new Error(
       `Project effect "${slot.id}" parameter "${parameterId}" is a switch and cannot take an automation lane; set it with setDeviceParameter.`,
     );
+  if (!isRackLaneParameter(slot, parameterId))
+    throw new Error(
+      `Project effect "${slot.id}" parameter "${parameterId}" is not audio-rate (changing it regenerates the reverb's impulse response) and cannot take an automation lane; set it with setDeviceParameter.`,
+    );
   const row = rackAutomationRow(slot, parameterId);
   if (!row)
     throw new Error(
       `Project effect "${slot.id}" has no parameter "${parameterId}" to automate; it has ${rackSlotParameters(slot)
-        .filter(({ id }) => id !== "enabled" && id !== "mode")
+        .filter(({ id }) => isRackLaneParameter(slot, id))
         .map(({ id }) => `"${id}"`)
         .join(", ")}.`,
     );
@@ -2770,7 +2773,7 @@ export class Project {
     this.replace(track, { routing: Object.freeze({ outputBusId: track.routing.outputBusId, sends }) }, {}, this.valueWriteIsEdit);
   }
 
-  /** Replace the ordered inserts (built-in filter, delay, EQ, or app-defined custom effects) after the track's WebCLAP devices. */
+  /** Replace the ordered inserts (built-in filter, delay, EQ, compressor, limiter, reverb, or app-defined custom effects) after the track's WebCLAP devices. */
   setTrackEffects(trackId: string, effects: readonly RackEffect[]): void {
     this.writeTrackEffects(trackId, effects, true);
   }

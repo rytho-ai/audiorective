@@ -3,7 +3,7 @@ import type { PCMData } from "@audiorective/core";
 import { integratedLoudness, measureSeam, peakDbFS } from "./internal/mix-measure";
 import type { BeatRange, ProjectVersion, TimeRange } from "./project-edits";
 import { timeRangeKind } from "./ripple-delete";
-import { RenderControl, renderSnapshotFrames } from "./offline-render";
+import { mergeWarnings, RenderControl, renderSnapshotFrames } from "./offline-render";
 import type { Workspace } from "./runtime";
 
 export type MixRangeOptions = Readonly<{
@@ -63,6 +63,8 @@ export type MixRangeResult = Readonly<
       seams: readonly MixSeam[];
       /** MIDI started before the rendered audio, so held notes and controllers in this range may be missing. */
       historyTruncated: boolean;
+      /** One sentence per custom rack insert that passed dry in the render (no definition in the Workspace, a failing `create` or load, a lane it cannot follow); empty when every insert played. */
+      warnings: readonly string[];
     }
   | {
       /** Outcome tag; rendered carries audio and conflict carries the current version without rendering. */
@@ -132,11 +134,12 @@ export async function renderMixRange(workspace: Workspace, options: MixRangeOpti
     }
     const renderFrames = (from: number, frameCount: number) => renderSnapshotFrames(workspace, rendering, control, from, frameCount);
 
-    const rendered = await renderFrames(firstFrame, endFrame + margin - firstFrame);
+    const { channels: rendered, warnings: renderWarnings } = await renderFrames(firstFrame, endFrame + margin - firstFrame);
     const offset = startFrame - firstFrame;
     const channels = rendered.map((channel) => channel.slice(offset, offset + endFrame - startFrame));
-    const seamAudio =
-      seamBeats.length && seamFirstFrame < firstFrame ? await renderFrames(seamFirstFrame, endFrame + margin - seamFirstFrame) : rendered;
+    const seamRender =
+      seamBeats.length && seamFirstFrame < firstFrame ? await renderFrames(seamFirstFrame, endFrame + margin - seamFirstFrame) : undefined;
+    const seamAudio = seamRender ? seamRender.channels : rendered;
     const seamOrigin = seamAudio === rendered ? firstFrame : seamFirstFrame;
     const seams = seamBeats.map((beat) => {
       const absolute = Math.round(tempo.beatToSeconds(beat) * sampleRate);
@@ -152,6 +155,7 @@ export async function renderMixRange(workspace: Workspace, options: MixRangeOpti
       loudnessLUFS: integratedLoudness(channels, sampleRate),
       seams,
       historyTruncated: firstMidiFrame < firstFrame,
+      warnings: mergeWarnings(renderWarnings, seamRender?.warnings ?? []),
     };
   } finally {
     control.dispose();

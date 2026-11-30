@@ -1,7 +1,7 @@
 import { resamplePCM, type PCMData } from "@audiorective/core";
 import { decodeWav } from "./internal/wav";
 import { xmlSafeName } from "./midi-file";
-import { RenderControl, renderSnapshotFrames } from "./offline-render";
+import { mergeWarnings, RenderControl, renderSnapshotFrames } from "./offline-render";
 import { renderSnapshot, type Project, type ProjectAudio, type ProjectTrack } from "./model";
 import type { ProjectVersion, TimeRange } from "./project-edits";
 import { timeRangeKind } from "./ripple-delete";
@@ -127,7 +127,7 @@ export type StemsResult = Readonly<
       mix?: PCMData;
       /** Duration in seconds of every stem and the optional mix, including the effect tail. */
       durationSeconds: number;
-      /** One sentence per silent stem with its reason (muted, or a MIDI track with no instrument or plug-in); empty when every stem can sound. */
+      /** One sentence per silent stem with its reason (muted, or a MIDI track with no instrument or plug-in), then one per custom rack insert that passed dry in the render (no definition in the Workspace, a failing `create` or load, a lane it cannot follow); empty when every stem can sound and every insert played. */
       warnings: readonly string[];
     }
   | {
@@ -183,14 +183,16 @@ export async function renderStems(workspace: Workspace, options: RenderStemsOpti
     const startFrame = Math.round(startSeconds * sampleRate);
     const frames = Math.round(endSeconds * sampleRate) - startFrame + Math.round(tailSeconds * sampleRate);
     if (frames < 1) throw new RangeError("renderStems needs at least one frame to render: the song is empty and tailSeconds is 0.");
+    const passedDry: string[] = [];
     const render = async (prepare?: (copy: Project) => void) => {
       const copy = renderSnapshot(live);
       snapshots.push(copy);
       prepare?.(copy);
-      const channels = await renderSnapshotFrames(workspace, copy, control, startFrame, frames);
+      const { channels, warnings: dry } = await renderSnapshotFrames(workspace, copy, control, startFrame, frames);
       checkAbort();
       snapshots.pop();
       copy.dispose();
+      passedDry.push(...dry);
       return { sampleRate, channels } satisfies PCMData;
     };
     const stems: { trackId: string; name: string; audio: PCMData }[] = [];
@@ -218,7 +220,7 @@ export async function renderStems(workspace: Workspace, options: RenderStemsOpti
       stems,
       ...(mix ? { mix } : {}),
       durationSeconds: frames / sampleRate,
-      warnings,
+      warnings: [...warnings, ...mergeWarnings(passedDry)],
     };
   } finally {
     control.dispose();

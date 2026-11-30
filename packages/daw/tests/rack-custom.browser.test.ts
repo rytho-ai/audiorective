@@ -302,7 +302,7 @@ describe("custom rack effect in a Workspace", () => {
       const broken = defineRackEffect({ id: "test.broken", name: "Broken", parameters: [], create: (context) => new Loader(context, 10, true) });
       const { workspace, context } = await play(broken);
       expect(workspace.cells.warnings.value).toEqual(['Track "Drums" insert "c": effect "test.broken" could not load: no worklet.']);
-      // An offline render refuses a song with an unresolved slot, so listen live: the first note passes dry at full level.
+      // Listen live: the first note passes dry at full level.
       await context.resume();
       const capture = await LiveCapture.on(context, workspace.output);
       await workspace.play();
