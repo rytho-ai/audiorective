@@ -51,10 +51,23 @@ export interface StepGridLane {
   readonly steps: readonly StepGridStep[];
 }
 
+/** A drag as one edit: the writes between `beginGesture()` and `commit()` form a single change. */
+export interface StepGridGesture {
+  /** Ends the gesture and applies its writes as one change. */
+  commit(): void;
+  /** Ends the gesture and drops its writes. */
+  cancel(): void;
+}
+
 /** What the grid reads and drives. A `StepSequencer` satisfies it, and so can any model with these members. */
 export interface StepGridSequencer {
   /** Borrowed lanes keyed by stable identifiers; display order follows the widget's lane configuration. */
   readonly lanes: Readonly<Record<string, StepGridLane>>;
+  /**
+   * Optional. The grid calls it when a value drag starts and ends the returned gesture when the pointer is released (`commit`) or cancelled (`cancel`), so a model that records history
+   * can make the whole drag one entry. A model without it takes each write of the drag as it comes. `stepGridModel` implements it.
+   */
+  beginGesture?(): StepGridGesture;
 }
 
 /** User-facing strings; each key overrides the English default. */

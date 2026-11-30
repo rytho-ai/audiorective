@@ -222,6 +222,8 @@ clock.attach(clip);
 - `length`: seconds, or a note value measured at the clock's tempo from the start (`"4m"` four bars). A note value needs the attached, playing clock. Default: until `stop()`.
 - `signal`: aborting discards the take and rejects with `AbortError`, like `cancel()`.
 
+**Closing a take after the clock stopped.** Stopping, pausing or seeking the transport does not end a running take; `stop()` does, in any order. A take that is running or armed when the transport moves keeps the beat mapping the clock had until then (and the tempo it ended on after that), so a `stop()` that arrives after `clock.stop()` or `workspace.stop()` still returns the notes at the beats they were played, `duration` of the real length and `startBeat` of the start. A stopped clock maps every time to one beat, so a recorder that read the clock afterwards would put every note at the same place. The same holds for an `AudioRecorder` take (its length is frames, and `workspace.takeAnchor()` keeps the start). Place the take with the anchor captured before `record()`.
+
 `stop({ when? })` ends the active take at `when` (default now) and resolves it, the same take `record()` resolves. `cancel()` discards it and rejects `record()` with `AbortError`. `cells.state` is `"idle" | "armed" | "recording" | "disposed"`; `cells.startsAt` is the AudioContext time an armed take starts at (else null); `cells.startedAt` is when the recording began (else null). A recorder makes repeated takes; `dispose()` cancels an active take and removes its listener.
 
 A `MidiTake` holds:
