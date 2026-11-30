@@ -298,3 +298,147 @@ test("Escape cancels a lane drag, then restores an idle field without blocking i
   expect(field.valueAsNumber).toBe(0.5);
   expect(commit).not.toHaveBeenCalled();
 });
+
+async function click(graph: HTMLCanvasElement, fx: number, fy: number) {
+  const rect = graph.getBoundingClientRect();
+  await pointer({ action: "down", x: rect.left + rect.width * fx, y: rect.top + rect.height * fy });
+  await pointer({ action: "up" });
+}
+
+test("minValue lets a pan lane edit -1..1 in its own units, with a linear click shape", async () => {
+  const curve = new AutomationCurve([{ time: 0, value: 0, shape: "linear" }]);
+  const root = host();
+  const lane = mountAutomationLane(root, {
+    duration: () => 4,
+    points: curve,
+    minValue: -1,
+    maxValue: 1,
+    defaultValue: 0,
+    onCommit: (next) => {
+      curve.value = next;
+    },
+  });
+  own(() => lane.dispose());
+  const value = root.querySelector<HTMLInputElement>('[aria-label="Value"]')!;
+  expect(value.min).toBe("-1");
+  expect(value.max).toBe("1");
+  // Half way across, at the top: pan +1.
+  await click(root.querySelector("canvas")!, 0.5, 0);
+  expect(curve.value.at(-1)).toEqual({ time: 2, value: 1, shape: "linear" });
+  await click(root.querySelector("canvas")!, 0.75, 0.9);
+  expect(curve.value.at(-1)).toEqual({ time: 3, value: -0.8, shape: "linear" });
+  await click(root.querySelector("canvas")!, 0.25, 0.75);
+  expect(curve.value.find((point) => point.time === 1)).toEqual({ time: 1, value: -0.5, shape: "linear" });
+  // The numeric field takes native values below zero.
+  value.value = "-0.25";
+  value.dispatchEvent(new Event("change"));
+  expect(curve.value.map((point) => point.value)).toContain(-0.25);
+});
+
+test("a log axis gives each octave the same height, and newPointShape sets what a click makes", async () => {
+  const curve = new AutomationCurve([{ time: 0, value: 200, shape: "hold" }]);
+  const root = host();
+  const lane = mountAutomationLane(root, {
+    duration: () => 4,
+    points: curve,
+    minValue: 20,
+    maxValue: 20000,
+    scale: "log",
+    newPointShape: "hold",
+    defaultValue: 200,
+    onCommit: (next) => {
+      curve.value = next;
+    },
+  });
+  own(() => lane.dispose());
+  const graph = root.querySelector("canvas")!;
+  // The middle of a 20..20000 log axis is the geometric mean, 632.5 Hz (rounded to four digits), not 10010.
+  await click(graph, 0.5, 0.5);
+  expect(curve.value.find((point) => point.time === 2)).toEqual({ time: 2, value: 632.5, shape: "hold" });
+  await click(graph, 0.75, 0);
+  expect(curve.value.find((point) => point.time === 3)).toEqual({ time: 3, value: 20000, shape: "hold" });
+  // A click on an existing point's marker still grabs it, at its log position.
+  await click(graph, 0.5, 0.5);
+  expect(curve.value).toHaveLength(3);
+});
+
+test("the default new point is linear and unusable ranges are refused at mount", () => {
+  const root = host();
+  const curve = new AutomationCurve([{ time: 0, value: 1, shape: "linear" }]);
+  const base = { duration: () => 4, points: curve, defaultValue: 1, onCommit() {} };
+  expect(() => mountAutomationLane(root, { ...base, minValue: 0, maxValue: 2, scale: "log" })).toThrowError(
+    new RangeError("Automation lane range needs a minimum below the maximum, and above 0 for a log scale."),
+  );
+  expect(() => mountAutomationLane(root, { ...base, minValue: 2, maxValue: 2 })).toThrowError(
+    new RangeError("Automation lane needs a positive duration and maximum value."),
+  );
+  expect(root.children).toHaveLength(0);
+});
+
+test("the add button makes the newPointShape, not the shape of the point before it", () => {
+  const curve = new AutomationCurve([{ time: 0, value: 1, shape: "hold" }]);
+  const root = host();
+  const lane = mountAutomationLane(root, {
+    duration: () => 4,
+    points: curve,
+    maxValue: 2,
+    defaultValue: 1,
+    onCommit: (next) => {
+      curve.value = next;
+    },
+  });
+  own(() => lane.dispose());
+  root.querySelector<HTMLButtonElement>('[aria-label="Add point"]')!.click();
+  // The old last point's "hold" only marked the end of the curve, so adding after it frees it.
+  expect(curve.value.map((point) => point.shape)).toEqual(["linear", "linear"]);
+});
+
+// The project stores the last point of a curve as "hold" (nothing follows it); the lane must not keep that shape once a point is added after it.
+const endsHeld = (next: readonly AutomationPoint[]): readonly AutomationPoint[] =>
+  next.map((point, i) => (i === next.length - 1 ? { ...point, shape: "hold" as const } : point));
+
+test("clicking points left to right leaves every point but the last linear, even when the owner stores the last as hold", async () => {
+  const curve = new AutomationCurve([{ time: 0, value: 0, shape: "hold" }]);
+  const root = host();
+  const lane = mountAutomationLane(root, {
+    duration: () => 4,
+    points: curve,
+    minValue: -1,
+    maxValue: 1,
+    defaultValue: 0,
+    onCommit: (next) => {
+      curve.value = endsHeld(next);
+    },
+  });
+  own(() => lane.dispose());
+  const graph = root.querySelector("canvas")!;
+  await click(graph, 0.25, 0.3);
+  await click(graph, 0.5, 0.6);
+  await click(graph, 0.75, 0.4);
+  expect(curve.value.map((point) => [point.time, point.shape])).toEqual([
+    [0, "linear"],
+    [1, "linear"],
+    [2, "linear"],
+    [3, "hold"],
+  ]);
+});
+
+test("the add button after the last point also frees the old end's hold", () => {
+  const curve = new AutomationCurve([
+    { time: 0, value: 0, shape: "linear" },
+    { time: 1, value: 1, shape: "hold" },
+  ]);
+  const root = host();
+  const lane = mountAutomationLane(root, {
+    duration: () => 4,
+    points: curve,
+    maxValue: 2,
+    defaultValue: 1,
+    onCommit: (next) => {
+      curve.value = endsHeld(next);
+    },
+  });
+  own(() => lane.dispose());
+  root.querySelector<HTMLButtonElement>('[aria-label="Add point"]')!.click();
+  expect(curve.value.map((point) => point.shape)).toEqual(["linear", "linear", "hold"]);
+});

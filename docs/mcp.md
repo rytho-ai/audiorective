@@ -231,6 +231,7 @@ Each public method of `Project` and `ProjectSession` either has an operation or 
 | `ProjectSession.clipAt`              | not offered: read: `read_project` lists slot clips                                                                                                                                |
 | `ProjectSession.midiClipAt`          | not offered: read: `read_project` lists slot clips                                                                                                                                |
 | `ProjectSession.audioClipAt`         | not offered: read: `read_project` lists slot clips                                                                                                                                |
+| `ProjectSession.sceneBeats`          | not offered: read: derived from the slot clips `read_project` lists                                                                                                               |
 
 ## The TOON summary
 

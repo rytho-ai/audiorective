@@ -1672,6 +1672,7 @@ export const EDIT_METHODS_NOT_OFFERED: Readonly<Record<string, string>> = {
   "ProjectSession.clipAt": "read: `read_project` lists slot clips",
   "ProjectSession.midiClipAt": "read: `read_project` lists slot clips",
   "ProjectSession.audioClipAt": "read: `read_project` lists slot clips",
+  "ProjectSession.sceneBeats": "read: derived from the slot clips `read_project` lists",
 };
 
 function checkFields(op: ProjectEditOperation): void {

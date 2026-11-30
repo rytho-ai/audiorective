@@ -942,13 +942,14 @@ function prepareDawProject(
       append(points, "Target", { parameter: `${track.id}-volume` });
       const arrival = arrivalShapes(track.volumeAutomation);
       for (const [i, point] of track.volumeAutomation.entries())
-        append(points, "RealPoint", { time: inBeats ? toBeat(point.time) : point.time, value: point.value, interpolation: arrival[i] });
+        append(points, "RealPoint", { time: inBeats ? exactBeat(toBeat(point.time)) : point.time, value: point.value, interpolation: arrival[i] });
     }
   }
   if (project.markers.length) {
     const markers = append(arrangement, "Markers", { id: "projectMarkers", timeUnit: inBeats ? "beats" : "seconds" });
     index.set("markers", markers);
-    for (const marker of project.markers) append(markers, "Marker", { time: inBeats ? toBeat(marker.time) : marker.time, name: marker.name });
+    for (const marker of project.markers)
+      append(markers, "Marker", { time: inBeats ? exactBeat(toBeat(marker.time)) : marker.time, name: marker.name });
   }
   if (project.tempoMap.changes.length) {
     const points = append(arrangement, "TempoAutomation", { id: "projectTempo", timeUnit: "beats", unit: "bpm" });
@@ -1290,6 +1291,11 @@ function gainCurveUnit(points: Element, lanes: Element, fallback: "seconds" | "b
 
 /** Times converted through the tempo map, in either direction, are exact to 1e-12 (seconds or beats): finer float noise is dropped. */
 const snap12 = (seconds: number) => Math.round(seconds * 1e12) / 1e12;
+/** A marker or automation beat written to the file. A time saved in seconds converts back to the beat it was made from plus float noise (16.000000000001); a value within 3e-12 of a billionth-of-a-beat step is that step, any other beat keeps its 12 digits. */
+const exactBeat = (beat: number) => {
+  const step = Math.round(beat * 1e9) / 1e9;
+  return Math.abs(beat - step) < 3e-12 ? step : beat;
+};
 
 function readPrivate(bytes: Uint8Array | undefined, warnings: string[]): PrivateState | undefined {
   if (!bytes) return undefined;
@@ -2957,7 +2963,7 @@ function parseProjectEntries(entries: ArchiveEntries, kept: string[], browserAud
             const shape = point.getAttribute("interpolation") ?? "linear";
             const at = numberAttr(point, "time");
             return {
-              time: unit === "beats" ? snap12(project.tempoMap.beatToSeconds(at)) : at,
+              time: unit === "beats" ? project.tempoMap.beatToSeconds(at) : at,
               value: numberAttr(point, "value"),
               shape: shape === "hold" ? ("hold" as const) : shape === "linear" ? ("linear" as const) : null,
             };
@@ -2998,7 +3004,7 @@ function parseProjectEntries(entries: ArchiveEntries, kept: string[], browserAud
           attributesOnly(marker, ["time", "name", "color", "comment"]);
           childrenOnly(marker, []);
           const time = numberAttr(marker, "time");
-          return { time: inBeats ? snap12(map.beatToSeconds(time)) : time, name: attr(marker, "name") };
+          return { time: inBeats ? map.beatToSeconds(time) : time, name: attr(marker, "name") };
         }),
       );
       source.markers = markers;

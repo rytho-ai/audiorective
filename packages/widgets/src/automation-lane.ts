@@ -1,6 +1,7 @@
 import { untracked } from "@audiorective/core";
 import { effect } from "./detached-effect";
 import type { AutomationPoint } from "@audiorective/core/automation";
+import { automationAxis, type AutomationPointShape, type AutomationScale } from "./automation-axis";
 
 type LaneLabels = Readonly<{
   /** Position-input caption; defaults to "Time (s)" or "Time (beats)" according to timeUnit. */
@@ -22,9 +23,15 @@ type LaneLabels = Readonly<{
 export interface AutomationLaneOptions {
   /** Positive length in timeUnit (seconds or beats) at mount. Tracked changes cancel previews; later non-positive/non-finite lengths disable input until valid. */
   readonly duration: () => number;
-  /** Inclusive upper editing bound in the target parameter's native units. */
+  /** Inclusive upper editing bound in the target parameter's native units; above `minValue`. */
   readonly maxValue: number;
-  /** Amount shown when the curve has no points, in the target parameter's native units. */
+  /** Inclusive lower editing bound in the target parameter's native units, for example -1 for pan or 20 for a frequency. Default 0. Must be above 0 with `scale: "log"`. */
+  readonly minValue?: number;
+  /** Vertical axis: "linear" (default) spaces values evenly; "log" spaces them by ratio, so a 20 to 20000 Hz cutoff gives every octave the same height. "log" needs `minValue` above 0. */
+  readonly scale?: AutomationScale;
+  /** Shape of a point added by clicking the graph or pressing the add button: "linear" (default) ramps to the next point, "hold" steps. Existing points keep their shape and the picker changes it. */
+  readonly newPointShape?: AutomationPointShape;
+  /** Amount shown when the curve has no points, in the target parameter's native units, between `minValue` and `maxValue`. */
   readonly defaultValue: number;
   /** Borrowed tracked snapshots; AutomationCurve and readonlyCell projections fit directly. */
   readonly points: {
@@ -51,12 +58,17 @@ const round = (value: number) => Math.round(value * 100) / 100;
 
 /** Draw and edit a borrowed envelope, committing once per gesture. */
 export function mountAutomationLane(root: HTMLElement, options: AutomationLaneOptions): AutomationLaneHandle {
-  const { maxValue, defaultValue } = options;
+  const { maxValue } = options;
+  const newShape: AutomationPointShape = options.newPointShape === "hold" ? "hold" : "linear";
   let duration = untracked(() => options.duration());
   const doc = root.ownerDocument;
   const unit = options.timeUnit === "beats" ? "beats" : "s";
-  if (!(Number.isFinite(duration) && duration > 0 && Number.isFinite(maxValue) && maxValue > 0))
+  if (!(Number.isFinite(duration) && duration > 0 && Number.isFinite(maxValue) && maxValue > (options.minValue ?? 0)))
     throw new RangeError("Automation lane needs a positive duration and maximum value.");
+  const defaultValue = Math.max(options.minValue ?? 0, Math.min(options.defaultValue, maxValue));
+  const range = automationAxis(options.minValue, maxValue, options.scale);
+  if (!range) throw new RangeError("Automation lane range needs a minimum below the maximum, and above 0 for a log scale.");
+  const axis = range;
   const labels = options.labels ?? {
     time: `Time (${unit})`,
     value: "Value",
@@ -77,17 +89,17 @@ export function mountAutomationLane(root: HTMLElement, options: AutomationLaneOp
   if (!drawing) throw new Error("Automation lane needs a 2D canvas.");
   const controls = doc.createElement("div");
   controls.className = "ar-automation-controls";
-  const numberInput = (name: string, max: number) => {
+  const numberInput = (name: string, min: number, max: number) => {
     const node = doc.createElement("input");
     node.type = "number";
-    node.min = "0";
+    node.min = String(min);
     node.max = String(max);
     node.step = "any";
     node.setAttribute("aria-label", name);
     return node;
   };
-  const time = numberInput(labels.time, duration);
-  const value = numberInput(labels.value, maxValue);
+  const time = numberInput(labels.time, 0, duration);
+  const value = numberInput(labels.value, axis.min, maxValue);
   const shape = doc.createElement("select");
   shape.setAttribute("aria-label", labels.shape);
   const option = (text: string, value: string) => {
@@ -148,8 +160,14 @@ export function mountAutomationLane(root: HTMLElement, options: AutomationLaneOp
   function replace(point: AutomationPoint, previous?: AutomationPoint): readonly AutomationPoint[] {
     const collision = points.find((item) => item.time === point.time && item !== previous);
     if (collision) return points;
-    if (points.length === 0 && point.time > 0) return [{ time: 0, value: defaultValue, shape: "linear" }, point];
-    return [...points.filter((item) => item !== previous), point].sort((a, b) => a.time - b.time);
+    if (points.length === 0 && point.time > 0) return [{ time: 0, value: defaultValue, shape: newShape }, point];
+    const others = points.filter((item) => item !== previous);
+    const last = others.at(-1);
+    // A point placed after every other one ends the curve: the "hold" the owner stored on the old last point only marked the end, so it takes the new-point shape.
+    const wasLast = previous !== undefined && previous === points.at(-1);
+    if (last && last.shape === "hold" && newShape !== "hold" && point.time > last.time && !wasLast)
+      return [...others.slice(0, -1), { ...last, shape: newShape }, point];
+    return [...others, point].sort((a, b) => a.time - b.time);
   }
 
   function draw(): void {
@@ -165,7 +183,7 @@ export function mountAutomationLane(root: HTMLElement, options: AutomationLaneOp
       graph.height = height;
     }
     const x = (seconds: number) => (seconds / duration) * width;
-    const y = (gain: number) => height * (1 - clamp(gain, maxValue) / maxValue);
+    const y = (value: number) => height * (1 - axis.position(value));
     const color = getComputedStyle(graph).color;
     const preview = gesture ? replace(gesture.point, gesture.previous) : points;
     ctx.clearRect(0, 0, width, height);
@@ -249,7 +267,7 @@ export function mountAutomationLane(root: HTMLElement, options: AutomationLaneOp
     const rect = graph.getBoundingClientRect();
     return {
       time: clamp(round(((event.clientX - rect.left) / rect.width) * duration), duration),
-      value: clamp(round(((rect.bottom - event.clientY) / rect.height) * maxValue), maxValue),
+      value: axis.pick((rect.bottom - event.clientY) / rect.height),
       shape: mode,
     };
   }
@@ -263,12 +281,12 @@ export function mountAutomationLane(root: HTMLElement, options: AutomationLaneOp
       (point) =>
         Math.hypot(
           event.clientX - rect.left - (point.time / duration) * rect.width,
-          event.clientY - rect.bottom + (point.value / maxValue) * rect.height,
+          event.clientY - rect.bottom + axis.position(point.value) * rect.height,
         ) < 10,
     );
     graph.focus({ preventScroll: true });
     graph.setPointerCapture(event.pointerId);
-    gesture = { pointerId: event.pointerId, previous, point: previous ?? projectPoint(event, "linear") };
+    gesture = { pointerId: event.pointerId, previous, point: previous ?? projectPoint(event, newShape) };
     doc.addEventListener("keydown", escape, true);
     draw();
   };
@@ -320,7 +338,7 @@ export function mountAutomationLane(root: HTMLElement, options: AutomationLaneOp
       left?.shape === "linear" && right
         ? left.value + ((right.value - left.value) * (t - left.time)) / (right.time - left.time)
         : (left?.value ?? right?.value ?? defaultValue);
-    commit({ time: t, value: v, shape: left?.shape ?? "linear" });
+    commit({ time: t, value: v, shape: newShape });
   };
   remove.onclick = () => {
     if (disposed || !enabled) return;

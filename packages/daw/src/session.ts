@@ -2,7 +2,7 @@ import { untracked } from "@audiorective/core";
 import type { AudioClip, MidiClip, Project, ProjectAudio, ProjectClip, ProjectMidiData } from "./model";
 import { sessionBridge, type SessionBridge } from "./model";
 import { assertProjectActive, validateXmlText } from "./project-persistence";
-import { slotKey, splitSlotKey, type SessionScene, type SessionState } from "./session-state";
+import { sessionWindow, slotKey, splitSlotKey, type SessionScene, type SessionState } from "./session-state";
 
 export type { SessionScene } from "./session-state";
 
@@ -67,6 +67,29 @@ export class ProjectSession {
   audioClipAt(slot: SessionSlot): AudioClip | null {
     const clip = this.clipAt(slot);
     return clip?.kind === "audio" ? clip : null;
+  }
+
+  /**
+   * How long a scene lasts, in beats: its longest slot clip, or one bar of the song's meter when no slot has a clip. This is the rule `renderSession` and the live
+   * `playChain` share, so scenes played back to back sit on bar lines when their clips are whole bars. A MIDI clip counts one pass of its content (its window, or
+   * its loop alone: see `sessionWindow` in the MIDI clip windows section); an audio clip counts its duration in seconds read through the tempo map from `atBeat`,
+   * the beat the scene starts at (default 0, which matters only when the tempo changes). A clip with no length does not count. Throws when the scene does not exist. Tracked.
+   */
+  sceneBeats(sceneId: string, options: { atBeat?: number } = {}): number {
+    const state = this.bridge.state();
+    this.position(state, sceneId);
+    const atBeat = options.atBeat ?? 0;
+    if (!Number.isFinite(atBeat) || atBeat < 0) throw new RangeError("Project session sceneBeats atBeat must be finite and non-negative.");
+    const tempo = this.project.tempoMap;
+    const start = tempo.beatToSeconds(atBeat);
+    let longest = 0;
+    for (const [key, clip] of state.slots) {
+      if (splitSlotKey(key).sceneId !== sceneId || !(clip.duration > 0)) continue;
+      const beats = clip.kind === "midi" ? sessionWindow(clip).length : tempo.secondsToBeat(start + clip.duration) - atBeat;
+      longest = Math.max(longest, beats);
+    }
+    const [numerator, denominator] = this.project.signature;
+    return longest > 1e-9 ? longest : (numerator * 4) / denominator;
   }
 
   private position(state: SessionState, sceneId: string): number {

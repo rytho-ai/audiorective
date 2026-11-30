@@ -50,6 +50,10 @@ export function directCurveAndOwnerProjection(
     disabled,
   };
   createAutomationOverlay(overlay);
+  mountAutomationLane(root, { ...options, minValue: -1, maxValue: 1, defaultValue: 0, scale: "linear", newPointShape: "hold" });
+  createAutomationOverlay({ ...overlay, minValue: 20, maxValue: 20000, defaultValue: 440, scale: "log", newPointShape: "linear" });
+  // @ts-expect-error The scale is linear or log.
+  mountAutomationLane(root, { ...options, scale: "exp" });
   createAutomationOverlay({ ...overlay, points: projection });
   // @ts-expect-error Duration is a tracked callback, not a captured number.
   mountAutomationLane(root, { ...options, duration: 4 });

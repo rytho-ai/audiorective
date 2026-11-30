@@ -770,3 +770,28 @@ describe("tracking", () => {
     expect(runs).toBe(1);
   });
 });
+
+describe("sceneBeats", () => {
+  test("is the longest slot clip, or one bar when the scene is empty", () => {
+    const { project, session, keys, bass, vocal, a, b, slot } = song();
+    expect(session.sceneBeats(a.id)).toBe(4);
+    session.setMidiClip(slot(keys, a), { notes: notes(60), duration: 6 });
+    session.setMidiClip(slot(bass, a), { notes: notes(40), duration: 2 });
+    expect(session.sceneBeats(a.id)).toBe(6);
+    // Audio counts seconds through the tempo map: 4 s at 120 BPM is 8 beats.
+    session.setAudioClip(slot(vocal, a), { sampleRate: RATE, channels: [recording()] });
+    expect(session.sceneBeats(a.id)).toBe(8);
+    expect(session.sceneBeats(b.id)).toBe(4);
+    project.setTimeSignatureChanges([{ beat: 0, numerator: 3, denominator: 4 }]);
+    expect(session.sceneBeats(b.id)).toBe(3);
+  });
+
+  test("a looped MIDI clip counts its loop, and an unknown scene throws", () => {
+    const { project, session, keys, a, slot } = song();
+    const clip = session.setMidiClip(slot(keys, a), { notes: notes(60), duration: 8 });
+    project.setClipLoop(clip.id, { startBeat: 2, endBeat: 4 });
+    expect(session.sceneBeats(a.id)).toBe(2);
+    expect(() => session.sceneBeats("nope")).toThrow(UNKNOWN);
+    expect(() => session.sceneBeats(a.id, { atBeat: -1 })).toThrow(RangeError);
+  });
+});
