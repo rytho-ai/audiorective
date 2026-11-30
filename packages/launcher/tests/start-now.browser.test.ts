@@ -2,7 +2,6 @@ import { Clock } from "@audiorective/clock";
 import { expect, test } from "vitest";
 import { ClipLauncher } from "../src/ClipLauncher";
 
-const QUANTUM = 128 / 48000;
 // Scheduling-jitter allowance for "starts now": far below the next `1m` boundary (2 s at the default 120 BPM).
 const START_NOW_JITTER = 0.05;
 
@@ -53,7 +52,9 @@ function expectContract({ started, scheduled, beat0 }: Awaited<ReturnType<typeof
   // beat 0 had already passed (slow machine). `audioNow` and the launcher's own commit-time read are two reads of a live
   // clock the audio thread advances, so under load they can differ by several quanta; assert the contract instead of equality.
   expect(started[0]).toBeGreaterThanOrEqual(beat0); // never in the past
-  expect(started[0]).toBeGreaterThanOrEqual(audioNow - QUANTUM); // not before the launch was decided
+  // Not before the launch was decided. The launcher reads currentTime before `onSchedule` runs, and on a loaded CI runner the
+  // audio thread moved 4 quanta between the two reads (started 0.1307 s, audioNow 0.1413 s), so allow the start-now jitter here too.
+  expect(started[0]).toBeGreaterThanOrEqual(audioNow - START_NOW_JITTER);
   expect(started[0] - audioNow).toBeLessThan(START_NOW_JITTER); // starts now, not at the next boundary
   return "late";
 }
