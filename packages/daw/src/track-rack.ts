@@ -1,13 +1,15 @@
 import { batch, cell, readonlyCell, SchedulableParam, untracked, type Cell, type ReadonlyCell } from "@audiorective/core";
-import { Effect, EffectChain, Equalizer, Filter, PingPongDelay, type AnyEffect } from "@audiorective/effects";
+import { Compressor, Effect, EffectChain, Equalizer, Filter, Limiter, PingPongDelay, Reverb, type AnyEffect } from "@audiorective/effects";
 import {
   noMacros,
   normalizeRackPreset,
   normalizeRackEffects,
   retainRackMacroTargets,
+  type RackCompressor,
   type RackCustom,
   type RackEffect,
   type RackEffectDefinition,
+  type RackLimiter,
   type RackMacroParameter,
   type RackMacroSettings,
   type RackPreset,
@@ -32,6 +34,9 @@ type RackNode =
   | { type: "filter"; processor: Filter }
   | { type: "delay"; processor: PingPongDelay }
   | { type: "eq"; processor: Equalizer }
+  | { type: "compressor"; processor: Compressor }
+  | { type: "limiter"; processor: Limiter }
+  | { type: "reverb"; processor: Reverb }
   | CustomNode;
 type CustomOutcome = { effect: AnyEffect } | { problem: string };
 
@@ -48,23 +53,36 @@ const describe = (error: unknown) => (error instanceof Error ? error.message : S
 function bindMacroTarget(mapping: RackMacroSettings["targets"][number], node: RackNode, slot: RackEffect): MacroTarget {
   const { parameter } = mapping;
   if (node.type === "custom") throw new Error("TrackRack macro target is unavailable.");
-  if (parameter === "wet") return { mapping, param: node.processor.params.wet, muted: !slot.enabled };
-  if (node.type === "filter" && (parameter === "frequency" || parameter === "q"))
-    return { mapping, param: node.processor.params[parameter === "q" ? "Q" : "frequency"], muted: false };
-  if (node.type === "delay" && (parameter === "delayTime" || parameter === "feedback"))
-    return { mapping, param: node.processor.params[parameter], muted: false };
-  throw new Error("TrackRack macro target is unavailable.");
+  const param = builtinParam(node, parameter);
+  if (!param) throw new Error("TrackRack macro target is unavailable.");
+  return { mapping, param, muted: parameter === "wet" && !slot.enabled };
 }
+
+const compressorParameters = ["threshold", "ratio", "knee", "attack", "release"] as const;
+const limiterParameters = ["threshold", "release"] as const;
+const isOneOf = <T extends string>(list: readonly T[], value: string): value is T => (list as readonly string[]).includes(value);
+
+/** Whether `prepare` builds this kind ahead: a custom effect, or a dynamics effect whose worklet loads asynchronously. */
+const buildsAhead = (slot: RackEffect): slot is RackCustom | RackCompressor | RackLimiter =>
+  slot.type === "custom" || slot.type === "compressor" || slot.type === "limiter";
+/** What a prepared effect was built for: a custom slot's effect ID, or a built-in kind; the prefix keeps an effect ID from standing for a kind. */
+const preparedKind = (slot: RackCustom | RackCompressor | RackLimiter) => (slot.type === "custom" ? `custom:${slot.effect}` : `builtin:${slot.type}`);
+/** Whether any slot of `effects` is one `prepare` builds ahead, so a caller knows to await it before applying the settings. */
+export const rackNeedsPrepare = (effects: readonly RackEffect[]): boolean => effects.some(buildsAhead);
 
 /**
  * The schedulable parameter of a built-in slot's processor that the rack parameter `parameterId` (as `rackSlotParameters` names it) drives, or `undefined` when the slot has no such automatable parameter:
- * `wet` on every effect, `frequency` and `q` on a filter, `delayTime` and `feedback` on a delay, `band<i>.frequency`, `band<i>.gain` and `band<i>.q` on an equalizer.
+ * `wet` on every effect, `frequency` and `q` on a filter, `delayTime` and `feedback` on a delay, `band<i>.frequency`, `band<i>.gain` and `band<i>.q` on an equalizer,
+ * `threshold`, `ratio`, `knee`, `attack` and `release` on a compressor, `threshold` and `release` on a limiter, `preDelay` on a reverb (its `decay` is a plain parameter, not audio-rate).
  */
 function builtinParam(node: Exclude<RackNode, CustomNode>, parameterId: string): SchedulableParam | undefined {
   if (parameterId === "wet") return node.processor.params.wet;
   if (node.type === "filter")
     return parameterId === "frequency" ? node.processor.params.frequency : parameterId === "q" ? node.processor.params.Q : undefined;
   if (node.type === "delay") return parameterId === "delayTime" || parameterId === "feedback" ? node.processor.params[parameterId] : undefined;
+  if (node.type === "compressor") return isOneOf(compressorParameters, parameterId) ? node.processor.params[parameterId] : undefined;
+  if (node.type === "limiter") return isOneOf(limiterParameters, parameterId) ? node.processor.params[parameterId] : undefined;
+  if (node.type === "reverb") return parameterId === "preDelay" ? node.processor.params.preDelay : undefined;
   const band = /^band(\d+)\.(frequency|gain|q)$/.exec(parameterId);
   return band ? node.processor.bands[Number(band[1])]?.[band[2] as "frequency" | "gain" | "q"] : undefined;
 }
@@ -162,28 +180,58 @@ export class TrackRack {
   }
 
   /**
-   * Builds the custom effects `effects` names that the rack does not hold yet, and waits for each one's `ready`, so the next `setEffects` or `setPreset` can place them in one synchronous step even when a definition's
-   * `create` is asynchronous. It never rejects: a missing definition or a failing `create` or an effect that fails to load becomes a dry slot with a warning when the settings are applied.
+   * Builds the custom effects `effects` names that the rack does not hold yet, and the compressor and limiter slots (whose worklet loads asynchronously), and waits for each one's `ready`, so the next `setEffects`
+   * or `setPreset` can place them in one synchronous step even when a definition's `create` is asynchronous. It never rejects: a missing definition or a failing `create` or an effect that fails to load
+   * becomes a dry slot with a warning when the settings are applied (a compressor or limiter that cannot load keeps the dry share only, with the same warning).
    */
   async prepare(effects: readonly RackEffect[]): Promise<void> {
     this.assertAlive();
-    const wanted = effects.filter((slot): slot is RackCustom => {
-      if (slot.type !== "custom") return false;
+    const wanted = effects.filter((slot): slot is RackCustom | RackCompressor | RackLimiter => {
+      if (!buildsAhead(slot)) return false;
       const node = this.nodes.get(slot.id);
-      return !(node?.type === "custom" && node.effectId === slot.effect) && this.prepared.get(slot.id)?.effectId !== slot.effect;
+      const kind = preparedKind(slot);
+      const held = slot.type === "custom" ? node?.type === "custom" && node.effectId === slot.effect : node?.type === slot.type;
+      return !held && this.prepared.get(slot.id)?.effectId !== kind;
     });
     await Promise.all(
       wanted.map(async (slot) => {
-        const outcome = await this.resolveCustom(slot);
+        const kind = preparedKind(slot);
+        const outcome = slot.type === "custom" ? await this.resolveCustom(slot) : await this.resolveDynamics(slot);
         if (this.disposed) {
           if ("effect" in outcome) outcome.effect.dispose();
           return;
         }
         const stale = this.prepared.get(slot.id);
         if (stale && "effect" in stale.outcome) stale.outcome.effect.dispose();
-        this.prepared.set(slot.id, { effectId: slot.effect, outcome });
+        this.prepared.set(slot.id, { effectId: kind, outcome });
       }),
     );
+  }
+
+  /** Builds a compressor or limiter with the slot's settings and waits for its worklet. */
+  private async resolveDynamics(slot: RackCompressor | RackLimiter): Promise<CustomOutcome> {
+    const effect = this.buildDynamics(slot);
+    try {
+      await effect.ready;
+      return { effect };
+    } catch (error) {
+      effect.dispose();
+      return { problem: `could not load: ${describe(error)}` };
+    }
+  }
+
+  private buildDynamics(slot: RackCompressor | RackLimiter): AnyEffect {
+    const wet = slot.enabled ? slot.wet : 0;
+    if (slot.type === "compressor")
+      return new Compressor(this.context, {
+        threshold: slot.threshold,
+        ratio: slot.ratio,
+        knee: slot.knee,
+        attack: slot.attack,
+        release: slot.release,
+        wet,
+      }) as unknown as AnyEffect;
+    return new Limiter(this.context, { threshold: slot.threshold, release: slot.release, wet }) as unknown as AnyEffect;
   }
 
   private async resolveCustom(slot: RackCustom): Promise<CustomOutcome> {
@@ -247,8 +295,8 @@ export class TrackRack {
             continue;
           }
           const ready = this.prepared.get(slot.id);
-          const outcome = ready?.effectId === slot.effect ? ready.outcome : this.resolveCustomNow(slot);
-          if (ready?.effectId === slot.effect) this.prepared.delete(slot.id);
+          const outcome = ready?.effectId === preparedKind(slot) ? ready.outcome : this.resolveCustomNow(slot);
+          if (ready?.effectId === preparedKind(slot)) this.prepared.delete(slot.id);
           const node: CustomNode = { type: "custom", effectId: slot.effect, applied: new Map(), missing: new Set(), laneWarned: new Set() };
           if ("effect" in outcome) node.processor = outcome.effect;
           else warnings.push([slot.id, slot.effect, outcome.problem]);
@@ -265,7 +313,19 @@ export class TrackRack {
         }
         const wet = slot.enabled ? slot.wet : 0;
         let node: RackNode;
-        if (slot.type === "filter")
+        if (slot.type === "compressor" || slot.type === "limiter") {
+          const ready = this.prepared.get(slot.id);
+          const taken = ready?.effectId === preparedKind(slot) ? ready : undefined;
+          if (taken) this.prepared.delete(slot.id);
+          if (taken && "problem" in taken.outcome) warnings.push([slot.id, slot.type, taken.outcome.problem]);
+          const effect = taken && "effect" in taken.outcome ? taken.outcome.effect : this.buildDynamics(slot);
+          node =
+            slot.type === "compressor"
+              ? { type: "compressor", processor: effect as unknown as Compressor }
+              : { type: "limiter", processor: effect as unknown as Limiter };
+        } else if (slot.type === "reverb")
+          node = { type: "reverb", processor: new Reverb(this.context, { decay: slot.decay, preDelay: slot.preDelay, wet }) };
+        else if (slot.type === "filter")
           node = { type: "filter", processor: new Filter(this.context, { frequency: slot.frequency, Q: slot.q, type: slot.mode, wet }) };
         else if (slot.type === "delay")
           node = { type: "delay", processor: new PingPongDelay(this.context, { delayTime: slot.delayTime, feedback: slot.feedback, wet }) };
@@ -324,6 +384,13 @@ export class TrackRack {
         } else if (node.type === "delay" && slot.type === "delay") {
           if (free("delayTime")) node.processor.params.delayTime.value = slot.delayTime;
           if (free("feedback")) node.processor.params.feedback.value = slot.feedback;
+        } else if (node.type === "compressor" && slot.type === "compressor") {
+          for (const key of compressorParameters) if (free(key)) node.processor.params[key].value = slot[key];
+        } else if (node.type === "limiter" && slot.type === "limiter") {
+          for (const key of limiterParameters) if (free(key)) node.processor.params[key].value = slot[key];
+        } else if (node.type === "reverb" && slot.type === "reverb") {
+          node.processor.params.decay.value = slot.decay;
+          if (free("preDelay")) node.processor.params.preDelay.value = slot.preDelay;
         } else if (node.type === "eq" && slot.type === "eq") {
           if (this.automatedSlot(slot.id)) {
             // A band parameter a lane drives keeps what the lane gives it; the others take the song's values.

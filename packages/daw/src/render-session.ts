@@ -34,6 +34,8 @@ export type RenderSessionResult = Readonly<
       peakDbFS: number | null;
       /** BS.1770 gated integrated loudness in LUFS; null below 0.4 seconds or for silence. */
       loudnessLUFS: number | null;
+      /** One sentence per custom rack insert that passed dry in the render (no definition in the Workspace, a failing `create` or load, a lane it cannot follow); empty when every insert played. */
+      warnings: readonly string[];
     }
   | {
       /** Outcome tag; rendered carries audio and conflict carries the current version without rendering. */
@@ -127,7 +129,7 @@ export async function renderSession(workspace: Workspace, options: RenderSession
 
     const totalSeconds = tempo.beatToSeconds(cursor) + tailSeconds;
     const frames = Math.max(1, Math.round(totalSeconds * sampleRate));
-    const channels = await renderSnapshotFrames(workspace, snapshot, control, 0, frames);
+    const { channels, warnings } = await renderSnapshotFrames(workspace, snapshot, control, 0, frames);
     return {
       status: "rendered",
       version,
@@ -136,6 +138,7 @@ export async function renderSession(workspace: Workspace, options: RenderSession
       starts,
       peakDbFS: peakDbFS(channels),
       loudnessLUFS: integratedLoudness(channels, sampleRate),
+      warnings,
     };
   } finally {
     control.dispose();

@@ -8,13 +8,27 @@ import {
   type Workspace,
 } from "@audiorective/daw";
 
-const effectName = { filter: "Filter", delay: "Delay", eq: "EQ", custom: "自訂" } as const;
+const effectName = {
+  filter: "Filter",
+  delay: "Delay",
+  eq: "EQ",
+  compressor: "Compressor",
+  limiter: "Limiter",
+  reverb: "Reverb",
+  custom: "自訂",
+} as const;
 const macroParameterNames: Record<RackMacroParameter, string> = {
   wet: "Mix",
   frequency: "頻率",
   q: "Q",
   delayTime: "時間",
   feedback: "回授",
+  threshold: "臨界",
+  ratio: "比例",
+  knee: "膝點",
+  attack: "起音",
+  release: "釋放",
+  preDelay: "預延遲",
 };
 const macroParameters = Object.keys(macroParameterNames) as RackMacroParameter[];
 
@@ -69,7 +83,7 @@ export function mountEffectRackView(root: HTMLElement, workspace: Workspace, tra
       report(error);
     }
   };
-  const add = (type: Exclude<RackEffect["type"], "custom">) => {
+  const add = (type: "filter" | "delay" | "eq") => {
     const base = { id: crypto.randomUUID(), enabled: true, wet: type === "delay" ? 0.35 : 1 };
     let effect: RackEffect;
     if (type === "filter") effect = { ...base, type, mode: "lowpass", frequency: 1200, q: 0.7 };

@@ -67,10 +67,21 @@ class DynamicsProcessor extends AudioWorkletProcessor {
       const gr = xdb - ydb;
       this.env = gr > this.env ? aA * this.env + (1 - aA) * gr : aR * this.env + (1 - aR) * gr;
       if (this.env > this.maxEnv) this.maxEnv = this.env;
-      const gain = Math.pow(10, (makeup - this.env) / 20);
       const r = (w - L + size) % size;
-      output[0][i] = rings[0][r] * gain;
-      output[1][i] = rings[1][r] * gain;
+      const sL = rings[0][r], sR = rings[1][r];
+      let red = this.env;
+      if (R === Infinity) {
+        // brickwall: the smoothed envelope only shapes the gain; this sample is also held at or
+        // below the ceiling (reduction it needs itself, clamped locally, not fed back into env)
+        const pk = Math.max(Math.abs(sL), Math.abs(sR));
+        if (pk > 0) {
+          const need = 20 * Math.log10(pk) - T + makeup;
+          if (need > red) red = need;
+        }
+      }
+      const gain = Math.pow(10, (makeup - red) / 20);
+      output[0][i] = sL * gain;
+      output[1][i] = sR * gain;
     }
     this.write = (this.write + n) % size;
     this.sinceReport += n;

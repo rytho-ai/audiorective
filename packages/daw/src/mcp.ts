@@ -388,7 +388,7 @@ export const EDIT_OP_SPECS: Readonly<Record<ProjectEditOperation["type"], OpSpec
   },
   setParameterAutomation: {
     summary:
-      'Replace the automation lane of one parameter (empty list removes it). Four kinds of target: a rack effect, built-in or custom (deviceId "trackId:slotId" from read_project effectDevices; parameterId a read_device_params row id, wet included, but not the switches enabled and a filter\'s mode, and not a parameter a rack macro drives), a WebCLAP plug-in (deviceId its id from read_project devices; parameterId a row of its table), a track\'s mixer (deviceId "trackId::mixer"; parameterId pan, -1 to 1, or send:<busId> for the level of one of its sends, 0 or more), and a track\'s generator (deviceId "trackId::generator" from read_project generators; parameterId a row of its parameters; the lane is sampled at the start of each generated beat). A track\'s volume is not here: use setVolumeAutomation. Each point is at a unique project position, atBeat or atSeconds, with a value in the parameter\'s units within its min and max; shape hold keeps the value to the next point. The lane plays instead of the stored value while it exists, and follows its target: removing the slot, the device or the send removes the lane.',
+      "Replace the automation lane of one parameter (empty list removes it). Four kinds of target: a rack effect, built-in or custom (deviceId \"trackId:slotId\" from read_project effectDevices; parameterId a read_device_params row id, wet included, but not the switches enabled and a filter's mode, not a reverb's decay (not audio-rate), and not a parameter a rack macro drives), a WebCLAP plug-in (deviceId its id from read_project devices; parameterId a row of its table), a track's mixer (deviceId \"trackId::mixer\"; parameterId pan, -1 to 1, or send:<busId> for the level of one of its sends, 0 or more), and a track's generator (deviceId \"trackId::generator\" from read_project generators; parameterId a row of its parameters; the lane is sampled at the start of each generated beat). A track's volume is not here: use setVolumeAutomation. Each point is at a unique project position, atBeat or atSeconds, with a value in the parameter's units within its min and max; shape hold keeps the value to the next point. The lane plays instead of the stored value while it exists, and follows its target: removing the slot, the device or the send removes the lane.",
     properties: {
       deviceId: STR(
         '"trackId:slotId" of a rack effect (read_project effectDevices), a WebCLAP device ID (devices), "trackId::mixer", or "trackId::generator".',
@@ -522,7 +522,7 @@ export const EDIT_OP_SPECS: Readonly<Record<ProjectEditOperation["type"], OpSpec
   },
   setTrackEffects: {
     summary:
-      "Replace a track's ordered inserts. Each is { id, type: filter|delay|eq|custom, enabled, wet 0..1, ...settings } as read_project shows them under trackEffects; a custom slot is { id, type: \"custom\", enabled, wet, effect (an app-defined effect ID), parameters: [{ id, name, min, max, default, value, step?, unit? }] } and plays only when the page's Workspace knows that effect (else it passes dry audio and warns).",
+      "Replace a track's ordered inserts. Each is { id, type: filter|delay|eq|compressor|limiter|reverb|custom, enabled, wet 0..1, ...settings } as read_project shows them under trackEffects (compressor: threshold -100..0 dB, ratio 1..20, knee 0..40 dB, attack 0..1 s, release 0.001..5 s; limiter: threshold -100..0 dB, release 0.001..5 s, with a 5 ms lookahead the mix compensates; reverb: decay 0.1..10 s, preDelay 0..1 s, generated from these two numbers so no audio is saved, and decay cannot take an automation lane); a custom slot is { id, type: \"custom\", enabled, wet, effect (an app-defined effect ID), parameters: [{ id, name, min, max, default, value, step?, unit? }] } and plays only when the page's Workspace knows that effect (else it passes dry audio and warns).",
     properties: { trackId: TRACK, effects: { type: "array", items: { type: "object" } } },
     required: ["trackId", "effects"],
   },
@@ -1746,6 +1746,7 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
             localJump: round(localJump, 4),
           })),
           historyTruncated: result.historyTruncated,
+          ...(result.warnings.length ? { warnings: result.warnings } : {}),
         };
         return audio ? { ...json(evidence), audio } : json(evidence);
       }),

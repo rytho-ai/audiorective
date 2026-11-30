@@ -1,4 +1,5 @@
 import { ManualTickSource } from "@audiorective/clock";
+import { isRackInsertWarning } from "./internal/rack-warning";
 import type { Project } from "./model";
 import { Workspace } from "./runtime";
 
@@ -32,10 +33,19 @@ export class RenderControl {
   }
 }
 
+/** What `renderSnapshotFrames` returns: the stereo frames and the warnings of the render's own Workspace that did not stop it (a custom insert that passed dry). */
+export type RenderedFrames = Readonly<{ channels: Float32Array[]; warnings: readonly string[] }>;
+
+/** The warnings of several renders as one list, each sentence once, in order. */
+export const mergeWarnings = (...lists: readonly (readonly string[])[]): readonly string[] => [...new Set(lists.flat())];
+
 /**
  * Render `frameCount` stereo frames of `snapshot` from frame `from`, on a fresh OfflineAudioContext with the live workspace's devices. Frame 0 of the result is the timeline frame `from`
  * even when tracks carry latency: the context runs `workspace.cells.latency` extra frames and the render workspace's own lag is dropped from the front. A render workspace that reports more
  * latency than the live one throws, because the context could not be sized for it.
+ *
+ * A custom rack insert that cannot be built (no definition, a failing `create` or load, a lane it cannot follow) passes dry in the render exactly as it does live, and its warning is returned in `warnings`.
+ * Every other warning (a WebCLAP plug-in with no bundle, one that fails to load, a missing generator, a clamped compensation) still refuses the render, because the result would silently lack that part of the song.
  */
 export async function renderSnapshotFrames(
   workspace: Workspace,
@@ -43,7 +53,7 @@ export async function renderSnapshotFrames(
   control: RenderControl,
   from: number,
   frameCount: number,
-): Promise<Float32Array[]> {
+): Promise<RenderedFrames> {
   const { hold, checkAbort, name } = control;
   const { signal } = control;
   const sampleRate = workspace.context.sampleRate;
@@ -63,7 +73,8 @@ export async function renderSnapshotFrames(
     });
     creating.then((created) => (signal?.aborted ? created.dispose() : undefined)).catch(() => undefined);
     render = await hold(creating);
-    if (render.cells.warnings.value.length) throw new Error(`${name} has unresolved devices: ${render.cells.warnings.value.join(" ")}`);
+    const unresolved = render.cells.warnings.value.filter((message) => !isRackInsertWarning(message));
+    if (unresolved.length) throw new Error(`${name} has unresolved devices: ${unresolved.join(" ")}`);
     lag = Math.ceil(render.cells.latency.value);
     if (lag > allowed)
       throw new Error(
@@ -98,7 +109,10 @@ export async function renderSnapshotFrames(
     const buffer = await hold(rendering);
     checkAbort();
     const channels = [buffer.getChannelData(0), buffer.getChannelData(1)];
-    return lag === 0 && allowed === 0 ? channels : channels.map((channel) => channel.slice(lag, lag + frameCount));
+    return {
+      channels: lag === 0 && allowed === 0 ? channels : channels.map((channel) => channel.slice(lag, lag + frameCount)),
+      warnings: render.cells.warnings.value.filter(isRackInsertWarning),
+    };
   } finally {
     render?.dispose();
     if (rendering && context.state === "suspended") await context.resume().catch(() => undefined);

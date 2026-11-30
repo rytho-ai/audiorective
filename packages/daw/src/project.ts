@@ -128,7 +128,10 @@ export type { ClipEnvelope } from "./clip-envelope";
 export type {
   RackEffect,
   RackFilter,
+  RackCompressor,
   RackDelay,
+  RackLimiter,
+  RackReverb,
   RackEq,
   RackCustom,
   RackEffectDefinition,

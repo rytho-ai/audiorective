@@ -402,7 +402,7 @@ export type ParameterPointEdit = Readonly<{
 }> &
   EditPosition;
 /**
- * Replace the automation lane of one parameter (positions unique); an empty list removes the lane. The device is a built-in or custom rack effect (`"trackId:slotId"`; any parameter but the switches `enabled` and a filter's `mode`, `wet` included, and none a rack macro drives),
+ * Replace the automation lane of one parameter (positions unique); an empty list removes the lane. The device is a built-in or custom rack effect (`"trackId:slotId"`; any parameter but the switches `enabled` and a filter's `mode` and a reverb's `decay`, `wet` included, and none a rack macro drives),
  * a WebCLAP device (its ID, a parameter of its table) or a track's mixer (`"trackId::mixer"`; `pan` or `send:<busId>`). A track's volume keeps `setVolumeAutomation`.
  */
 export type SetParameterAutomationEdit = Readonly<{
@@ -574,7 +574,7 @@ export type SetTrackRoutingEdit = Readonly<{
     }>[];
   }>;
 }>;
-/** Replace a track's ordered inserts (built-in filter, delay or eq, or an app-defined custom effect, as `read_project` lists them). */
+/** Replace a track's ordered inserts (built-in filter, delay, eq, compressor, limiter or reverb, or an app-defined custom effect, as `read_project` lists them). */
 export type SetTrackEffectsEdit = Readonly<{
   type: "setTrackEffects";
   /** Opaque track ID or an earlier addTrack alias; the referenced track must exist. */

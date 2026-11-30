@@ -106,6 +106,8 @@ type Spec = Readonly<{
 }>;
 
 const onOff = (value: number) => (value ? "on" : "off");
+/** The reader of a numeric setting a built-in slot stores under `key`. */
+const own = (key: string) => (slot: RackEffect) => ((slot as unknown as Record<string, number>)[key] as number | undefined) ?? 0;
 const band = (slot: RackEffect, index: number) => (slot.type === "eq" ? slot.bands[index] : undefined);
 
 function specs(slot: RackEffect): ReadonlyMap<string, Spec> {
@@ -134,6 +136,24 @@ function specs(slot: RackEffect): ReadonlyMap<string, Spec> {
     list.push(
       ["delayTime", { name: "delay time", min: 0.01, max: 1, default: 0.25, unit: "seconds", read: (s) => (s.type === "delay" ? s.delayTime : 0) }],
       ["feedback", { name: "feedback", min: 0, max: 0.95, default: 0.2, read: (s) => (s.type === "delay" ? s.feedback : 0) }],
+    );
+  } else if (slot.type === "compressor") {
+    list.push(
+      ["threshold", { name: "threshold", min: -100, max: 0, default: -24, unit: "decibel", read: own("threshold") }],
+      ["ratio", { name: "ratio", min: 1, max: 20, default: 4, read: own("ratio") }],
+      ["knee", { name: "knee", min: 0, max: 40, default: 6, unit: "decibel", read: own("knee") }],
+      ["attack", { name: "attack", min: 0, max: 1, default: 0.003, unit: "seconds", read: own("attack") }],
+      ["release", { name: "release", min: 0.001, max: 5, default: 0.25, unit: "seconds", read: own("release") }],
+    );
+  } else if (slot.type === "limiter") {
+    list.push(
+      ["threshold", { name: "threshold", min: -100, max: 0, default: -1, unit: "decibel", read: own("threshold") }],
+      ["release", { name: "release", min: 0.001, max: 5, default: 0.05, unit: "seconds", read: own("release") }],
+    );
+  } else if (slot.type === "reverb") {
+    list.push(
+      ["decay", { name: "decay", min: 0.1, max: 10, default: 1.5, unit: "seconds", read: own("decay") }],
+      ["preDelay", { name: "pre-delay", min: 0, max: 1, default: 0.01, unit: "seconds", read: own("preDelay") }],
     );
   } else if (slot.type === "custom") {
     for (const row of slot.parameters) {
@@ -167,7 +187,7 @@ function specs(slot: RackEffect): ReadonlyMap<string, Spec> {
 
 /**
  * The parameters of a built-in rack effect slot as device-parameter rows: `enabled` (0 or 1) and `wet` (0 to 1) on every effect; `mode` (0 lowpass, 1 highpass), `frequency` (20 to 20000 Hz) and `q`
- * (0.1 to 20) on a filter; `delayTime` (0.01 to 1 s) and `feedback` (0 to 0.95) on a delay; `band<i>.frequency`, `band<i>.gain` (dB, -24 to 24) and `band<i>.q` on an equalizer; a custom effect lists the rows of its parameter table after `enabled` and `wet`.
+ * (0.1 to 20) on a filter; `delayTime` (0.01 to 1 s) and `feedback` (0 to 0.95) on a delay; `threshold` (-100 to 0 dB), `ratio` (1 to 20), `knee` (0 to 40 dB), `attack` (0 to 1 s) and `release` (0.001 to 5 s) on a compressor; `threshold` (-100 to 0 dB) and `release` on a limiter; `decay` (0.1 to 10 s) and `preDelay` (0 to 1 s) on a reverb; `band<i>.frequency`, `band<i>.gain` (dB, -24 to 24) and `band<i>.q` on an equalizer; a custom effect lists the rows of its parameter table after `enabled` and `wet`.
  * `default` is the value a new effect of that type starts with.
  */
 export function rackSlotParameters(slot: RackEffect): readonly DeviceParameter[] {
@@ -186,6 +206,14 @@ export function rackSlotParameters(slot: RackEffect): readonly DeviceParameter[]
       ...(spec.text ? { text: spec.text(value) } : {}),
     });
   });
+}
+
+/**
+ * Whether an automation lane can drive the rack slot's parameter `parameterId`: every row of `rackSlotParameters` except the switches `enabled` and a filter's `mode`, and a reverb's `decay`,
+ * which regenerates the impulse response when it changes and so is not audio-rate.
+ */
+export function isRackLaneParameter(slot: RackEffect, parameterId: string): boolean {
+  return parameterId !== "enabled" && !(slot.type === "filter" && parameterId === "mode") && !(slot.type === "reverb" && parameterId === "decay");
 }
 
 /**
@@ -215,7 +243,8 @@ export function withRackParameter(slot: RackEffect, parameterId: string, value: 
   if (parameterId === "wet") return Object.freeze({ ...slot, wet: value });
   if (slot.type === "filter")
     return Object.freeze({ ...slot, ...(parameterId === "mode" ? { mode: value === 1 ? "highpass" : "lowpass" } : { [parameterId]: value }) });
-  if (slot.type === "delay") return Object.freeze({ ...slot, [parameterId]: value });
+  if (slot.type === "delay" || slot.type === "compressor" || slot.type === "limiter" || slot.type === "reverb")
+    return Object.freeze({ ...slot, [parameterId]: value });
   if (slot.type === "custom")
     return Object.freeze({
       ...slot,
