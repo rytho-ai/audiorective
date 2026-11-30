@@ -16,9 +16,13 @@ import {
   rackDeviceId,
   sameParameterTables,
   splitRackDeviceId,
+  splitMixerDeviceId,
+  splitGeneratorDeviceId,
   withRackParameter,
   type DeviceParameterRecord,
 } from "./device-parameters";
+import { normalizeTrackGenerator, type TrackGenerator } from "./generator";
+import { normalizeTuning, type Tuning } from "./tuning";
 import {
   normalizeRackEffects,
   normalizeRackPreset,
@@ -31,7 +35,7 @@ import type { PCMData } from "@audiorective/core";
 import { batch, Cell, readonlyCell, ReadonlyCell, untracked } from "@audiorective/core";
 import { AutomationCurve, type AutomationPoint } from "@audiorective/core/automation";
 import { controllerLaneKey, normalizeControllerLane, type ControllerLane } from "./controller-lane";
-import { compileMidiPlaybackEvents, controllerStateKey, MidiClip as MidiNotes } from "@audiorective/midi";
+import { compileMidiPlaybackEvents, controllerStateKey, MidiClip as MidiNotes, sliceExpression } from "@audiorective/midi";
 import type { MidiNote, MidiPlaybackEvent, MidiTake, NoteInit } from "@audiorective/midi";
 import { AudioMedia } from "./media";
 import {
@@ -60,6 +64,7 @@ import {
   type ProjectClipQuery,
   type ProjectClipSummary,
   type ProjectEditRun,
+  type HistoryEntrySummary,
   type ProjectEditReceipt,
   type ProjectEditSongPart,
   type ProjectEditRequest,
@@ -192,7 +197,7 @@ export const audioChannelCount = (source: AudioClipSource): number => (source.me
 export const audioFrameCount = (source: AudioClipSource): number => (source.media ? source.frameCount : source.channels[0].length);
 
 /** Seconds in the source before stretch, for this clip's current window. */
-export function audioClipSourceDuration(clip: AudioClip): number {
+function audioClipSourceDuration(clip: AudioClip): number {
   return clip.stretch ? audioFrameCount(clip.stretch.source) / clip.sampleRate : clip.duration;
 }
 
@@ -434,7 +439,13 @@ export type ProjectMidiData = Readonly<{
   events?: readonly ProjectMidiEvent[];
   /** Content beat at the clip start; default 0, with negative values allowing empty lead-in. */
   sourceOffset?: number;
+  /** `"beats"` (default): the clip's position, duration and note and event times are project beats and follow the tempo. `"seconds"`: they are project seconds and stay put when the tempo changes, like an audio clip; a seconds clip has no loop. */
+  timeBase?: MidiTimeBase;
 }>;
+/** The unit of a MIDI clip's position, duration and content times. */
+export type MidiTimeBase = "beats" | "seconds";
+/** The time base of each note list: linked clips share it. */
+const noteTimeBases = new WeakMap<MidiNotes, MidiTimeBase>();
 
 /**
  * A MIDI clip of the project. Everything is in beats: `time` is the position in project beats, `duration` the clip length in beats, and note and
@@ -447,7 +458,9 @@ export class MidiClip {
   readonly kind = "midi" as const;
   /** The note model: `clip.midi.notes.value`, `clip.midi.edit(draft => ...)`, `clip.midi.setNotes(notes)`. */
   readonly midi: MidiNotes;
-  /** The clip length in beats. */
+  /** The unit of `time`, `duration`, `sourceOffset` and the note and event times: `"beats"` follow the tempo, `"seconds"` stay where they are when it changes (and have no loop). */
+  readonly timeBase: MidiTimeBase;
+  /** The clip length in its time base (beats by default). */
   readonly duration: number;
   /** The content beat where the clip's start sits: the clip plays content `[sourceOffset, sourceOffset + duration)`. 0 for a new clip; may be negative. */
   readonly sourceOffset: number;
@@ -478,15 +491,24 @@ export class MidiClip {
         );
     const offset = data.sourceOffset ?? 0;
     if (!Number.isFinite(offset)) throw new RangeError("Project MIDI sourceOffset must be a finite number of beats.");
+    const requested = data.timeBase;
+    if (requested !== undefined && requested !== "beats" && requested !== "seconds")
+      throw new RangeError('Project MIDI timeBase must be "beats" or "seconds".');
+    const base = shared ? (noteTimeBases.get(shared) ?? "beats") : (requested ?? "beats");
+    if (shared && requested !== undefined && requested !== base)
+      throw new Error(`Project can link only MIDI clips with the same time base: the linked notes are in ${base}.`);
+    if (base === "seconds" && loop) throw new Error("Project seconds MIDI clips cannot loop: a clip loop is in beats.");
+    this.timeBase = base;
     this.duration = data.duration;
     this.sourceOffset = offset;
     if (loop) this.loop = loop;
     this.midi = shared ?? new MidiNotes(data.notes);
+    if (!shared) noteTimeBases.set(this.midi, base);
     if (!shared) sharedEvents.set(this.midi, this.sourceEvents);
     noteOwners.set(this.midi, (noteOwners.get(this.midi) ?? 0) + 1);
   }
 
-  /** The position in project beats. Tracked. */
+  /** The position in project beats, or project seconds for a seconds clip. Tracked. */
   get time(): number {
     return midiClipTimes.get(this)!.value;
   }
@@ -497,7 +519,7 @@ export class MidiClip {
   }
 
   /**
-   * The clip's MIDI messages in order, `beat` in beats from the clip's start: the window `[sourceOffset, sourceOffset + duration)` of the content (or its
+   * The clip's MIDI messages in order, `beat` in the clip's time base (beats, or seconds for a seconds clip) from the clip's start: the window `[sourceOffset, sourceOffset + duration)` of the content (or its
    * loop passes). A note crossing a window edge is shortened, the latest controller, bend, pressure and program values before the window are carried to its start and to each loop pass start (bank select, program change, controllers, then bend and pressure), and a sustain
    * pedal still down at a pass end is released there, whether or not the content goes on. The stored notes are not changed.
    */
@@ -511,13 +533,18 @@ export class MidiClip {
         if (note.start >= pass.to || (!pass.first && note.start < pass.from)) continue;
         const start = Math.max(note.start, pass.from);
         const end = Math.min(note.start + note.duration, pass.to);
-        if (end > start)
+        if (end > start) {
+          // A note cut by the window keeps only its expression inside the part that plays, with the curve value at the new start.
+          const { expression, ...plain } = note;
+          const kept = expression ? sliceExpression(expression, start - note.start, end - start) : undefined;
           notes.push({
-            ...note,
+            ...plain,
+            ...(kept ? { expression: kept } : {}),
             ...(pass.pass ? { id: `${note.id}@${pass.pass}` } : {}),
             start: pass.local + start - pass.from,
             duration: end - start,
           });
+        }
       }
       const priors = new Map<string, { data: Uint8Array; time: number; order: number }>();
       let order = 0;
@@ -600,13 +627,14 @@ export type NewDevice = Omit<WebClapDevice, "id" | "state" | "parameters"> & {
   parameters?: readonly DeviceParameterRecord[];
 };
 /**
- * One automation lane of a custom rack effect's parameter: `deviceId` is `rackDeviceId(trackId, slotId)` of a custom slot on the same track, `parameterId` a row of its table, and `points`
- * are in project seconds with values from the row's `min` to `max` (the same point rules as `volumeAutomation`; the last point is stored as `"hold"`). While a lane exists it plays instead of the table value.
+ * One automation lane of one parameter, on the track that owns it: `deviceId` is `rackDeviceId(trackId, slotId)` of a rack effect on that track (any built-in or custom insert), the ID of a WebCLAP
+ * device of that track, `mixerDeviceId(trackId)` (its `pan` and each send level `send:<busId>`) or `generatorDeviceId(trackId)` (a parameter of the track's generator); `parameterId` is a row of that device's parameters, and `points`
+ * are in project seconds with values from the row's `min` to `max` (the same point rules as `volumeAutomation`; the last point is stored as `"hold"`). While a lane exists it plays instead of the stored value.
  */
 export type ParameterLane = Readonly<{
-  /** `rackDeviceId(trackId, slotId)` of a custom insert on the track that holds this lane. */
+  /** `rackDeviceId(trackId, slotId)` of a rack effect, a WebCLAP device ID, `mixerDeviceId(trackId)` or `generatorDeviceId(trackId)`, on the track that holds this lane. */
   deviceId: string;
-  /** ID of a row of that insert's parameter table. */
+  /** ID of a parameter of that device: a rack or plug-in parameter row, `pan`, or `send:<busId>`. */
   parameterId: string;
   /** Lane points in project seconds, sorted by time and never empty. */
   points: readonly AutomationPoint[];
@@ -630,13 +658,21 @@ export type ProjectTrack = Readonly<{
   pan: number;
   /** Track gain points in project seconds with linear gains 0..∞; empty for no automation. */
   volumeAutomation: readonly AutomationPoint[];
-  /** Automation lanes of this track's custom rack effect parameters, in the order they were added; empty for none. Set with `setParameterAutomation`. */
+  /** Automation lanes of this track's rack effect, WebCLAP device and mixer parameters, in the order they were added; empty for none. Set with `setParameterAutomation`. */
   parameterAutomation: readonly ParameterLane[];
   /**
    * MIDI controller movement of a MIDI track (sustain, mod wheel, any controller, pitch bend, pressure, program), one lane per (expression, channel,
    * controller), points in project beats. It plays in Arrangement alongside the track's clips; empty for other tracks. Set with `setControllerLane`.
    */
   controllerLanes: readonly ControllerLane[];
+  /**
+   * The generator that makes this MIDI track's notes while the Arrangement plays, or `null` for none (always `null` on other tracks). Set with `setTrackGenerator`;
+   * its parameter values are set with `setDeviceParameter(generatorDeviceId(trackId), ...)` and automated with `setParameterAutomation`. The notes are made by the app's `GeneratorDefinition`
+   * (`WorkspaceOptions.generators`), not stored: `workspace.generatedNotes` reads them, for an app to write into a clip.
+   */
+  generator: TrackGenerator | null;
+  /** This track's own tuning table, or `null` when it follows the song's (`project.tuning`; with neither, 12-TET). Set with `setTrackTuning`. Tracked. */
+  tuning: Tuning | null;
   /** Ordered WebCLAP device chain; empty when no plug-ins are assigned. */
   devices: readonly ProjectDevice[];
   /** Ordered built-in insert settings; empty for a dry rack. */
@@ -680,6 +716,8 @@ type ProjectState = Readonly<{
   clipNames: ReadonlyMap<string, string>;
   title: string;
   masterVolume: number;
+  /** The song-wide tuning table; `null` is 12-TET with A4 at 440 Hz. */
+  tuning: Tuning | null;
   tempoMap: TempoMap;
   meterMap: MeterMap;
   tracks: readonly ProjectTrack[];
@@ -700,9 +738,10 @@ export type ExtensionRecord = Readonly<{
 
 const clipSeconds = (tempoMap: TempoMap, clip: ProjectClip, localTime = 0): number => {
   const position = clip.time + localTime;
-  return clip.kind === "midi" ? tempoMap.beatToSeconds(position) : position;
+  return clip.kind === "midi" && clip.timeBase === "beats" ? tempoMap.beatToSeconds(position) : position;
 };
 
+const SECONDS_LINK = "Project seconds MIDI clips cannot be linked: copy it without linked, or make a beats clip.";
 const validTime = (time: number) => Number.isFinite(time) && time >= 0;
 
 /** The same content (shared `midi`) under another window: a new position, `sourceOffset` or length. */
@@ -724,6 +763,7 @@ function midiPiece(clip: MidiClip, id: string, from: number, to: number): MidiCl
     {
       notes: untracked(() => clip.midi.notes.value),
       events: clip.events,
+      timeBase: clip.timeBase,
       duration: to - from,
       sourceOffset: from === 0 ? clip.sourceOffset : midiContentAt(clip.sourceOffset, clip.loop, from),
     },
@@ -771,9 +811,13 @@ type EditSide = Readonly<{
   routing: ReadonlyMap<string, TrackRouting>;
   title: string;
   masterVolume: number;
+  tuning: Tuning | null;
 }>;
 type EditEntry = {
+  /** Opaque and stable for the life of the entry. */
+  readonly id: string;
   readonly label: string;
+  readonly author?: string;
   readonly ids: readonly string[];
   readonly tempo: boolean;
   readonly meter: boolean;
@@ -792,6 +836,7 @@ type EditEntry = {
   readonly shells: ReadonlyMap<string, readonly TrackShellKey[]>;
   readonly title: boolean;
   readonly masterVolume: boolean;
+  readonly tuning: boolean;
   /** IDs of the devices this edit gave another state; every other device keeps the state it has now when the step is applied. */
   readonly deviceStates: ReadonlySet<string>;
   /** For each device this edit changed parameter values of, the IDs of those parameters; every other parameter keeps the value it has now when the step is applied. */
@@ -861,33 +906,77 @@ const sameNotes = (a: readonly MidiNote[] | undefined, b: readonly MidiNote[] | 
           note.velocity === other.velocity &&
           note.start === other.start &&
           note.duration === other.duration &&
-          note.channel === other.channel)
+          note.channel === other.channel &&
+          note.detune === other.detune &&
+          (note.expression === other.expression || sameJson(note.expression, other.expression)))
       );
     }));
+/** The same clip, or an audio clip record rebuilt with identical fields (a move to its own place rebuilds the record). */
+const sameClipRecord = (a: ProjectClip, b: ProjectClip): boolean => {
+  if (a === b) return true;
+  if (a instanceof MidiClip || b instanceof MidiClip) return false;
+  const left = Object.entries(a);
+  return left.length === Object.keys(b).length && left.every(([key, value]) => Object.is((b as unknown as Record<string, unknown>)[key], value));
+};
 const samePlacement = (a: EditPlacement | undefined, b: EditPlacement | undefined): boolean =>
   a === b ||
   (!!a &&
     !!b &&
     a.trackId === b.trackId &&
     a.sceneId === b.sceneId &&
-    a.clip === b.clip &&
+    sameClipRecord(a.clip, b.clip) &&
     a.time === b.time &&
     a.name === b.name &&
     sameNotes(a.notes, b.notes));
 const clipFrameTolerance = (clip: ProjectClip) => (clip.kind === "audio" ? 1 / clip.sampleRate : 1e-9);
 /** Whether two plain data values have the same content (key order included, which the Project's own normalisers keep stable). */
 const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+/** Parameters of a rack slot that an automation lane can drive: every row of `rackSlotParameters` except the switches `enabled` and a filter's `mode`. */
+const rackAutomationRow = (slot: RackEffect, parameterId: string) =>
+  parameterId === "enabled" || (slot.type === "filter" && parameterId === "mode")
+    ? undefined
+    : rackSlotParameters(slot).find((item) => item.id === parameterId);
+/** The kind of target a lane of `track` has: its mixer strip, a rack effect slot (the ID holds a `:`, which a Project ID never does), or a WebCLAP device. */
+const laneKindOf = (trackId: string, deviceId: string): "mixer" | "generator" | "rack" | "device" =>
+  splitMixerDeviceId(deviceId)?.trackId === trackId
+    ? "mixer"
+    : splitGeneratorDeviceId(deviceId)?.trackId === trackId
+      ? "generator"
+      : deviceId.includes(":")
+        ? "rack"
+        : "device";
 /**
- * The lanes of `track` that remain once its rack becomes `effects`: a lane follows its slot, so one whose slot is gone, now holds another effect, or no longer has the parameter is dropped.
- * A lane whose parameter keeps its row but with a range that excludes one of its points is refused (nothing is clamped silently). Returns `track.parameterAutomation` itself when nothing changes.
+ * The lanes of `track` that remain once its generator becomes `next`: a lane on a generator parameter follows it, so one whose generator is gone, is another definition or no longer has the parameter is dropped.
+ * A lane whose parameter keeps its row but with a range that excludes one of its points is refused. Returns `track.parameterAutomation` itself when nothing changes.
+ */
+function lanesAfterGenerator(track: ProjectTrack, next: TrackGenerator | null): readonly ParameterLane[] {
+  const kept = track.parameterAutomation.filter((lane) => {
+    if (laneKindOf(track.id, lane.deviceId) !== "generator") return true;
+    if (!next || !track.generator || next.generator !== track.generator.generator) return false;
+    const row = next.parameters.find((item) => item.id === lane.parameterId);
+    if (!row) return false;
+    const outside = lane.points.find((point) => point.value < row.min || point.value > row.max);
+    if (outside)
+      throw new RangeError(
+        `Project generator parameter "${row.id}" cannot change its range to ${row.min}..${row.max} while its automation lane has ${outside.value} at ${outside.time} s; change or remove the lane first.`,
+      );
+    return true;
+  });
+  return kept.length === track.parameterAutomation.length ? track.parameterAutomation : Object.freeze(kept);
+}
+/**
+ * The lanes of `track` that remain once its rack becomes `effects`: a lane on a rack effect follows its slot, so one whose slot is gone, now holds another effect, or no longer has the parameter is dropped.
+ * A lane whose parameter keeps its row but with a range that excludes one of its points is refused (nothing is clamped silently). Lanes of the mixer and of WebCLAP devices are untouched.
+ * Returns `track.parameterAutomation` itself when nothing changes.
  */
 function lanesAfterEffects(track: ProjectTrack, effects: readonly RackEffect[]): readonly ParameterLane[] {
   const kept = track.parameterAutomation.filter((lane) => {
+    if (laneKindOf(track.id, lane.deviceId) !== "rack") return true;
     const slotId = splitRackDeviceId(lane.deviceId)?.slotId;
     const was = track.effects.find((item) => item.id === slotId);
     const slot = effects.find((item) => item.id === slotId);
-    if (slot?.type !== "custom" || was?.type !== "custom" || slot.effect !== was.effect) return false;
-    const row = slot.parameters.find((item) => item.id === lane.parameterId);
+    if (!slot || !was || slot.type !== was.type || (slot.type === "custom" && was.type === "custom" && slot.effect !== was.effect)) return false;
+    const row = rackAutomationRow(slot, lane.parameterId);
     if (!row) return false;
     const outside = lane.points.find((point) => point.value < row.min || point.value > row.max);
     if (outside)
@@ -898,14 +987,107 @@ function lanesAfterEffects(track: ProjectTrack, effects: readonly RackEffect[]):
   });
   return kept.length === track.parameterAutomation.length ? track.parameterAutomation : Object.freeze(kept);
 }
+/** `lanes` without the ones `drop` names; `lanes` itself when none is dropped. */
+const withoutLanes = (lanes: readonly ParameterLane[], drop: (lane: ParameterLane) => boolean): readonly ParameterLane[] => {
+  const kept = lanes.filter((lane) => !drop(lane));
+  return kept.length === lanes.length ? lanes : Object.freeze(kept);
+};
+/** The lanes of `track` once its sends are `sends`: the level lane of a send that went goes with it. */
+const lanesAfterSends = (track: ProjectTrack, sends: readonly ProjectSend[]): readonly ParameterLane[] =>
+  withoutLanes(
+    track.parameterAutomation,
+    (lane) =>
+      laneKindOf(track.id, lane.deviceId) === "mixer" &&
+      lane.parameterId.startsWith(SEND_PREFIX) &&
+      !sends.some(({ busId }) => lane.parameterId === `${SEND_PREFIX}${busId}`),
+  );
+/** The range and name of the parameter a lane drives, with the track that holds the lane. */
+type LaneTarget = Readonly<{ track: ProjectTrack; min: number; max: number }>;
+const rangeText = (min: number, max: number) => (max === Infinity ? `of ${min} or more` : `from ${min} to ${max}`);
+/**
+ * Where a lane for `deviceId` and `parameterId` lives and what values it takes, or the reason it cannot exist. `deviceId` is a WebCLAP device's ID (a row of its parameter table),
+ * `rackDeviceId(trackId, slotId)` (a row of `rackSlotParameters` except `enabled` and a filter's `mode`, and not one a rack macro drives) or `mixerDeviceId(trackId)` (`pan`, or `send:<busId>` for a send of that track).
+ */
+function laneTargetOf(tracks: readonly ProjectTrack[], deviceId: string, parameterId: string): LaneTarget {
+  const mixer = typeof deviceId === "string" ? splitMixerDeviceId(deviceId) : undefined;
+  const mixerTrack = mixer && tracks.find((item) => item.id === mixer.trackId);
+  if (mixerTrack) {
+    if (parameterId === "pan") return { track: mixerTrack, min: -1, max: 1 };
+    if (parameterId === "volume")
+      throw new Error(`Project parameter automation: the volume of "${deviceId}" has its own curve; use setVolumeAutomation.`);
+    if (
+      typeof parameterId === "string" &&
+      parameterId.startsWith(SEND_PREFIX) &&
+      mixerTrack.routing.sends.some(({ busId }) => parameterId === `${SEND_PREFIX}${busId}`)
+    )
+      return { track: mixerTrack, min: 0, max: Infinity };
+    throw new Error(
+      `Project mixer "${deviceId}" has no parameter "${parameterId}" to automate; it has ${["pan", ...mixerTrack.routing.sends.map(({ busId }) => `${SEND_PREFIX}${busId}`)].map((id) => `"${id}"`).join(", ")}.`,
+    );
+  }
+  const generated = typeof deviceId === "string" ? splitGeneratorDeviceId(deviceId) : undefined;
+  if (generated) {
+    const generatorTrack = tracks.find((item) => item.id === generated.trackId);
+    if (!generatorTrack?.generator)
+      throw new Error(`Project parameter automation needs an existing device; "${deviceId}" does not exist because the track has no generator.`);
+    const row = generatorTrack.generator.parameters.find((item) => item.id === parameterId);
+    if (!row)
+      throw new Error(
+        `Project generator "${generatorTrack.generator.generator}" has no parameter "${parameterId}" to automate; it has ${generatorTrack.generator.parameters.map(({ id }) => `"${id}"`).join(", ")}.`,
+      );
+    return { track: generatorTrack, min: row.min, max: row.max };
+  }
+  const owner = tracks.find((item) => item.devices.some((device) => device.id === deviceId));
+  if (owner) {
+    const device = owner.devices.find((item) => item.id === deviceId)!;
+    if (!device.parameters.length)
+      throw new Error(`Project device "${deviceId}" has no parameter table yet; a Workspace lists it once the plug-in has loaded.`);
+    const row = device.parameters.find((item) => item.id === parameterId);
+    if (!row) throw new Error(`Project device "${deviceId}" has no parameter "${parameterId}" to automate.`);
+    if (row.normalized)
+      throw new Error(
+        `Project device "${deviceId}" parameter "${parameterId}" has no known range until the plug-in has loaded; a Workspace lists it then.`,
+      );
+    return { track: owner, min: row.min, max: row.max };
+  }
+  const at = typeof deviceId === "string" ? splitRackDeviceId(deviceId) : undefined;
+  const track = at && tracks.find((item) => item.id === at.trackId);
+  const slot = track?.effects.find((item) => item.id === at!.slotId);
+  if (!track || !slot) {
+    const hint = tracks.flatMap((item) => item.effects.filter(({ id }) => id === deviceId).map(({ id }) => rackDeviceId(item.id, id)));
+    throw new Error(
+      `Project parameter automation needs an existing device; "${deviceId}" does not exist${hint.length ? `; a rack effect is addressed as ${hint.map((id) => `"${id}"`).join(" or ")}` : ""}.`,
+    );
+  }
+  if (parameterId === "enabled" || (slot.type === "filter" && parameterId === "mode"))
+    throw new Error(
+      `Project effect "${slot.id}" parameter "${parameterId}" is a switch and cannot take an automation lane; set it with setDeviceParameter.`,
+    );
+  const row = rackAutomationRow(slot, parameterId);
+  if (!row)
+    throw new Error(
+      `Project effect "${slot.id}" has no parameter "${parameterId}" to automate; it has ${rackSlotParameters(slot)
+        .filter(({ id }) => id !== "enabled" && id !== "mode")
+        .map(({ id }) => `"${id}"`)
+        .join(", ")}.`,
+    );
+  const macro = track.effectMacros.find(({ targets }) => targets.some((target) => target.slotId === slot.id && target.parameter === parameterId));
+  if (macro)
+    throw new Error(
+      `Project effect parameter "${parameterId}" is driven by macro "${macro.id}" and cannot take an automation lane; move the macro's target first.`,
+    );
+  return { track, min: row.min, max: row.max };
+}
+/** The parameter ID of one send's level lane on the mixer device: `send:` and the bus ID. */
+const SEND_PREFIX = "send:";
 /** The mixer-facing fields of a track that an edit records for Undo (routing has its own record). */
-const trackShellKeys = ["name", "volume", "muted", "solo", "pan", "effects", "effectMacros"] as const;
+const trackShellKeys = ["name", "volume", "muted", "solo", "pan", "effects", "effectMacros", "generator", "tuning"] as const;
 /** A shell field, or one controller lane of the track (`lane:` + its `controllerLaneKey`): lanes are recorded one by one, so an edit to one lane does not conflict with a later change to another. */
 type TrackShellKey = (typeof trackShellKeys)[number] | `lane:${string}` | `rack:${string}` | `plane:${string}`;
-/** The shell key of one parameter automation lane (`plane:` + device ID + `:` + parameter ID; parameter IDs hold no `:`), so lanes are recorded one by one like controller lanes. */
-const laneKey = (deviceId: string, parameterId: string): TrackShellKey => `plane:${deviceId}:${parameterId}`;
+/** The shell key of one parameter automation lane (`plane:` + device ID + NUL + parameter ID; a parameter ID may hold `:`, as `send:<busId>` does), so lanes are recorded one by one like controller lanes. */
+const laneKey = (deviceId: string, parameterId: string): TrackShellKey => `plane:${deviceId}\u0000${parameterId}`;
 const splitLaneKey = (key: string) => {
-  const at = key.lastIndexOf(":");
+  const at = key.indexOf("\u0000");
   return { deviceId: key.slice(6, at), parameterId: key.slice(at + 1) };
 };
 const parameterLaneOf = (track: ProjectTrack, key: string) => {
@@ -1160,9 +1342,13 @@ export class Project {
     version: ReadonlyCell<ProjectVersion>;
     /** The labels of the next undo and redo, when there is one. */
     history: ReadonlyCell<Readonly<{ undo?: string; redo?: string }>>;
+    /** Every undo step (newest first) and then every redo step (newest first), with the author each one names. */
+    historyEntries: ReadonlyCell<readonly HistoryEntrySummary[]>;
     content: ReadonlyCell<ProjectContent>;
   }>;
   private readonly historyLabels = new Cell<Readonly<{ undo?: string; redo?: string }>>(Object.freeze({}));
+  private readonly entrySummaries = new Cell<readonly HistoryEntrySummary[]>(Object.freeze([]));
+  private nextEntry = 1;
   private undoStack: EditEntry[] = [];
   private redoStack: EditEntry[] = [];
   private editing?: { retired: Set<MidiClip>; rack: Map<string, Set<TrackShellKey>> };
@@ -1222,6 +1408,7 @@ export class Project {
         clipNames: new Map(),
         title: options.title ?? "Untitled",
         masterVolume: 1,
+        tuning: null,
         tempoMap: new TempoMap(bpm),
         meterMap: new MeterMap(signature),
         tracks: Object.freeze([]),
@@ -1240,6 +1427,7 @@ export class Project {
         return `${instance}:${state.edits}:${this.noteRevisions(state) - this.spentNoteRevisions}` as ProjectVersion;
       }),
       history: readonlyCell(this.historyLabels),
+      historyEntries: readonlyCell(this.entrySummaries),
       content: readonlyCell<ProjectContent>(() => {
         const state = store.value;
         const midi = new Map<string, { notes: readonly MidiNote[]; duration: number }>();
@@ -1268,13 +1456,13 @@ export class Project {
             Object.freeze({ name, description, input, readOnly: readOnly === true }),
           ),
         ),
-      call: <Result = unknown>(name: string, args: object = {}): Result => {
+      call: <Result = unknown>(name: string, args: object = {}, options: Readonly<{ author?: string }> = {}): Result => {
         assertProjectActive(this);
         const operation = table.get(name) as ProjectOperation<object, Result> | undefined;
         if (!operation) throw new Error(`Project has no operation named "${name}".`);
         checkArguments(name, operation.input, args);
         if (operation.readOnly === true) return this.runQuery(name, () => operation.run(this, args));
-        return this.edit(operation.label ?? operation.description, () => operation.run(this, args));
+        return this.edit(operation.label ?? operation.description, () => operation.run(this, args), options);
       },
     });
   }
@@ -1461,13 +1649,14 @@ export class Project {
       if (!clip.loop) return built;
       return { clip: Object.freeze({ ...built.clip, duration: clip.duration, loop: Object.freeze({ ...clip.loop }) }), name };
     }
+    if (linked && clip.timeBase === "seconds") throw new Error(SECONDS_LINK);
     const id = this.reserve(undefined, "clip");
     const loop = clip.loop && Object.freeze({ ...clip.loop });
     return {
       clip: new MidiClip(
         id,
         time,
-        { notes: clip.midi.notes.value, duration: clip.duration, events: clip.events, sourceOffset: clip.sourceOffset },
+        { notes: clip.midi.notes.value, duration: clip.duration, events: clip.events, sourceOffset: clip.sourceOffset, timeBase: clip.timeBase },
         loop,
         linked ? clip.midi : undefined,
       ),
@@ -1505,11 +1694,13 @@ export class Project {
       return { status: "conflict", version, reason: "The project changed since this version was read. Read it again and rebuild the edit." };
     if (typeof request.label !== "string" || !request.label.trim())
       return { status: "rejected", version, code: "invalid-request", reason: "applyEdits needs a non-empty label." };
+    if (request.author !== undefined && (typeof request.author !== "string" || !request.author.trim()))
+      return { status: "rejected", version, code: "invalid-request", reason: "applyEdits author must be a non-empty string when given." };
     try {
       // A rehearsal on a borrowed copy finds a failing step before any listener of this Project can observe it.
       const rehearsal = untracked(() => this.snapshotUntracked(true));
       try {
-        rehearsal.runEdit(request.label, () => runProjectEdits(rehearsal, request.ops));
+        rehearsal.runEdit(request.label, () => runProjectEdits(rehearsal, request.ops), request.author);
       } finally {
         rehearsal.dispose();
       }
@@ -1519,9 +1710,13 @@ export class Project {
         run = runProjectEdits(this, request.ops);
         return this.appliedReceipt(undefined, "after", run);
       }
-      const entry = this.runEdit(request.label, () => {
-        run = runProjectEdits(this, request.ops);
-      }).entry;
+      const entry = this.runEdit(
+        request.label,
+        () => {
+          run = runProjectEdits(this, request.ops);
+        },
+        request.author,
+      ).entry;
       return this.appliedReceipt(entry, "after", run);
     } catch (error) {
       if (error instanceof ProjectEditConflict) return { status: "conflict", version, reason: error.message };
@@ -1540,8 +1735,9 @@ export class Project {
   /**
    * Group synchronous calls to this Project's clip, note, tempo, marker and volume-automation methods into one undoable edit.
    * If `action` throws, every step is rolled back and the error is rethrown.
+   * `options.author` names who made the edit (non-empty after trimming); the history entry records it and `undo({ author })` can pick it out.
    */
-  edit<T>(label: string, action: () => T): T {
+  edit<T>(label: string, action: () => T, options: Readonly<{ author?: string }> = {}): T {
     assertProjectActive(this);
     if (this.editing) {
       // Inside an open edit (an operation or another edit) the steps join that edit's Undo step.
@@ -1552,20 +1748,22 @@ export class Project {
       }
       return result;
     }
-    return this.runEdit(label, action).result;
+    return this.runEdit(label, action, options.author).result;
   }
 
   /**
    * Undo the latest edit as one step. Returns `conflict` and changes nothing if something it touched has changed since.
    * With `expectedVersion`, any later change to the Project is a conflict.
+   * With `author`, undo that author's newest edit instead, even when others edited after it; an edit that touches anything a later edit also touched is a `conflict`,
+   * as is one that added or removed a track a later edit used, or moved kept file content. With no edit by that author, `rejected` with `nothing-to-undo`.
    */
-  undo(options: Readonly<{ expectedVersion?: ProjectVersion }> = {}): ProjectEditReceipt {
-    return this.stepHistory("undo", options.expectedVersion);
+  undo(options: Readonly<{ author?: string; expectedVersion?: ProjectVersion }> = {}): ProjectEditReceipt {
+    return this.stepHistory("undo", options.expectedVersion, options.author);
   }
 
-  /** Redo the latest undone edit, under the same conflict rules as `undo`. */
-  redo(options: Readonly<{ expectedVersion?: ProjectVersion }> = {}): ProjectEditReceipt {
-    return this.stepHistory("redo", options.expectedVersion);
+  /** Redo the latest undone edit (with `author`, that author's newest undone edit), under the same conflict rules as `undo`. */
+  redo(options: Readonly<{ author?: string; expectedVersion?: ProjectVersion }> = {}): ProjectEditReceipt {
+    return this.stepHistory("redo", options.expectedVersion, options.author);
   }
 
   /** Forget undo and redo, for example after loading unrelated content into this Project. */
@@ -1583,6 +1781,12 @@ export class Project {
     const undo = this.undoStack.at(-1)?.label;
     const redo = this.redoStack.at(-1)?.label;
     this.historyLabels.value = Object.freeze({ ...(undo === undefined ? {} : { undo }), ...(redo === undefined ? {} : { redo }) });
+    const summary = (entry: EditEntry, side: "undo" | "redo"): HistoryEntrySummary =>
+      Object.freeze({ id: entry.id, label: entry.label, ...(entry.author === undefined ? {} : { author: entry.author }), side });
+    this.entrySummaries.value = Object.freeze([
+      ...[...this.undoStack].reverse().map((entry) => summary(entry, "undo")),
+      ...[...this.redoStack].reverse().map((entry) => summary(entry, "redo")),
+    ]);
   }
 
   private captureSide(): EditSide {
@@ -1627,12 +1831,15 @@ export class Project {
       routing: new Map(state.tracks.map((track) => [track.id, track.routing] as const)),
       title: state.title,
       masterVolume: state.masterVolume,
+      tuning: state.tuning,
     };
   }
 
-  private runEdit<T>(label: string, action: () => T): { result: T; entry: EditEntry | undefined } {
+  private runEdit<T>(label: string, action: () => T, author?: string): { result: T; entry: EditEntry | undefined } {
     if (this.editing) throw new Error("Project edits cannot be nested.");
     if (typeof label !== "string" || !label.trim()) throw new RangeError("Project edit needs a non-empty label.");
+    if (author !== undefined && (typeof author !== "string" || !author.trim()))
+      throw new RangeError("Project edit author must be a non-empty string when given.");
     return untracked(() =>
       batch(() => {
         const previous = this.s;
@@ -1669,6 +1876,7 @@ export class Project {
           }
           const title = before.title !== after.title;
           const masterVolume = before.masterVolume !== after.masterVolume;
+          const tuning = before.tuning !== after.tuning;
           const tempo = before.tempoMap !== after.tempoMap;
           const meter = before.meterMap !== after.meterMap;
           const markers = before.markers !== after.markers;
@@ -1698,9 +1906,15 @@ export class Project {
             !routing.length &&
             !shells.size &&
             !title &&
-            !masterVolume
+            !masterVolume &&
+            !tuning
           ) {
             keptContent.commit(this, undefined);
+            // The version follows the history decision: an edit that records no entry leaves `cells.version` where it found it, so a
+            // redundant edit never stales another writer's `expectedVersion`. `revision` may have advanced (a Workspace re-applies, harmlessly).
+            const now = this.s;
+            if (now.edits !== previous.edits) this.store.value = Object.freeze({ ...now, edits: previous.edits });
+            this.spentNoteRevisions += this.noteRevisions(this.s) - previousRevisions;
             return { result, entry: undefined };
           }
           const deviceStates = new Set<string>();
@@ -1720,7 +1934,9 @@ export class Project {
             }
           }
           const entry: EditEntry = {
+            id: `h${(this.nextEntry++).toString(36)}`,
             label: label.trim(),
+            ...(author === undefined ? {} : { author: author.trim() }),
             ids,
             tempo,
             meter,
@@ -1734,6 +1950,7 @@ export class Project {
             shells,
             title,
             masterVolume,
+            tuning,
             deviceStates,
             deviceParameters,
             before,
@@ -1820,9 +2037,12 @@ export class Project {
     if (entry.markers) song.push("markers");
     if (entry.title) song.push("title");
     if (entry.masterVolume) song.push("masterVolume");
+    if (entry.tuning) song.push("tuning");
     return {
       status: "applied",
       version,
+      id: entry.id,
+      ...(entry.author === undefined ? {} : { author: entry.author }),
       created: entry.ids.filter((id) => target.clips.has(id) && !source.clips.has(id)),
       createdNotes,
       createdTracks,
@@ -1839,30 +2059,69 @@ export class Project {
     };
   }
 
-  private stepHistory(kind: "undo" | "redo", expectedVersion: ProjectVersion | undefined): ProjectEditReceipt {
+  private stepHistory(kind: "undo" | "redo", expectedVersion: ProjectVersion | undefined, author?: string): ProjectEditReceipt {
     assertProjectActive(this);
     const version = untracked(() => this.cells.version.value);
     if (this.editing) throw new Error("Project history cannot change during an edit.");
+    if (author !== undefined && (typeof author !== "string" || !author.trim()))
+      return { status: "rejected", version, code: "invalid-request", reason: `${kind} author must be a non-empty string when given.` };
     if (expectedVersion !== undefined && expectedVersion !== version)
       return { status: "conflict", version, reason: "The project changed since this version was read." };
     const stack = kind === "undo" ? this.undoStack : this.redoStack;
-    const entry = stack.at(-1);
-    if (!entry) return { status: "rejected", version, code: kind === "undo" ? "nothing-to-undo" : "nothing-to-redo", reason: `Nothing to ${kind}.` };
+    const wanted = author?.trim();
+    const index = wanted === undefined ? stack.length - 1 : stack.findLastIndex((item) => item.author === wanted);
+    const entry = stack[index];
+    if (!entry)
+      return {
+        status: "rejected",
+        version,
+        code: kind === "undo" ? "nothing-to-undo" : "nothing-to-redo",
+        reason: wanted === undefined ? `Nothing to ${kind}.` : `Nothing to ${kind} by "${wanted}".`,
+      };
     const from = kind === "undo" ? "after" : "before";
     const to = kind === "undo" ? "before" : "after";
-    if (!this.sideIsCurrent(entry, entry[from]) || !this.sharersUnchanged(entry, entry[to]) || !this.sideCanApply(entry, entry[to]))
+    if (
+      !this.sideIsCurrent(entry, entry[from]) ||
+      !this.sharersUnchanged(entry, entry[to]) ||
+      !this.sideCanApply(entry, entry[to]) ||
+      !this.outOfOrderSafe(stack, index)
+    )
       return { status: "conflict", version, reason: `A later change touched what "${entry.label}" edited, so it was left in place.` };
     untracked(() =>
       batch(() => {
         this.applySide(entry, entry[to]);
         entry[to] = this.captureSide();
         keptContent.step(this, entry, kind === "redo");
-        stack.pop();
+        stack.splice(index, 1);
         (kind === "undo" ? this.redoStack : this.undoStack).push(entry);
         this.publishHistory();
       }),
     );
     return this.appliedReceipt(entry, to);
+  }
+
+  /**
+   * Extra refusals for a step that is not the top of its stack (the entries above it were made, or undone, after it).
+   * The conflict checks above compare only what the entry touched, which is enough when nothing else touched it. Two cases need more:
+   * an entry that added or removed a track, when an entry above it used that track (the track would go or come back without that entry's changes);
+   * and an entry whose kept file content moved, because those moves are absolute positions that only compose in stack order.
+   */
+  private outOfOrderSafe(stack: readonly EditEntry[], index: number): boolean {
+    const above = stack.slice(index + 1);
+    if (!above.length) return true;
+    const entry = stack[index];
+    if (keptContent.owns(this, entry) || above.some((other) => keptContent.owns(this, other))) return false;
+    if (!entry.tracks.length) return true;
+    const trackIds = new Set(entry.tracks);
+    return above.every((other) => {
+      const used = [...other.shells.keys(), ...other.routing, ...other.devices, ...other.automation, ...other.tracks];
+      if (used.some((id) => trackIds.has(id))) return false;
+      for (const side of [other.before, other.after]) for (const id of other.ids) if (trackIds.has(side.clips.get(id)?.trackId ?? "")) return false;
+      return !other.routing.some(
+        (id) =>
+          trackIds.has(other.after.routing.get(id)?.outputBusId ?? "") || other.after.routing.get(id)?.sends.some(({ busId }) => trackIds.has(busId)),
+      );
+    });
   }
 
   /**
@@ -1903,6 +2162,7 @@ export class Project {
       [...entry.shells].every(([id, keys]) => sameShellKeys(current.tracks.get(id), side.tracks.get(id), keys)) &&
       (!entry.title || current.title === side.title) &&
       (!entry.masterVolume || current.masterVolume === side.masterVolume) &&
+      (!entry.tuning || sameJson(current.tuning, side.tuning)) &&
       entry.tracks.every((id) => {
         const there = current.tracks.get(id);
         if (!there) return !side.tracks.has(id);
@@ -2117,6 +2377,7 @@ export class Project {
       ...(session ? { session } : {}),
       ...(entry.title ? { title: side.title } : {}),
       ...(entry.masterVolume ? { masterVolume: side.masterVolume } : {}),
+      ...(entry.tuning ? { tuning: side.tuning } : {}),
       ...(entry.tempo ? { tempoMap: side.tempoMap } : {}),
       ...(entry.meter ? { meterMap: side.meterMap } : {}),
       ...(entry.markers ? { markers: side.markers } : {}),
@@ -2160,6 +2421,26 @@ export class Project {
     if (!Number.isFinite(volume) || volume < 0) throw new RangeError("Project master volume needs a finite non-negative value.");
     if (volume === this.s.masterVolume) return;
     this.commit({ masterVolume: volume }, this.valueWriteIsEdit);
+  }
+
+  /**
+   * The song-wide tuning table, used by every track without its own (`ProjectTrack.tuning`); `null` is 12-TET with A4 (key 69) at 440 Hz. Tracked.
+   * A track sounds `track.tuning ?? project.tuning`.
+   */
+  get tuning(): Tuning | null {
+    return this.store.value.tuning;
+  }
+
+  /**
+   * Set the song's tuning table, or clear it (`null`, 12-TET). Notes keep their keys; only what the keys sound like changes. Validated like `Tuning` says
+   * (integer `reference.key` 0-127, `reference.hz` > 0, `period` > 0, `degrees` from 0, strictly ascending, each below `period`); an invalid table throws a RangeError and changes nothing.
+   * Writing the table the song already has changes nothing. One Undo step and a new version, like any song edit; operation `setTuning`.
+   */
+  setTuning(tuning: Tuning | null): void {
+    assertProjectActive(this);
+    const next = tuning === null ? null : normalizeTuning(tuning);
+    if (sameJson(this.s.tuning, next)) return;
+    this.commit({ tuning: next });
   }
 
   /** Beat to seconds conversion for the current tempo changes. Tracked. */
@@ -2245,7 +2526,7 @@ export class Project {
       const next = new MidiClip(
         clip.id,
         clip.time,
-        { notes: clip.midi.notes.value, duration: clip.duration, events: clip.events, sourceOffset: clip.sourceOffset },
+        { notes: clip.midi.notes.value, duration: clip.duration, events: clip.events, sourceOffset: clip.sourceOffset, timeBase: clip.timeBase },
         clip.loop,
         shared,
       );
@@ -2268,6 +2549,7 @@ export class Project {
       slots.set(key, clip instanceof MidiClip ? mirror(clip) : borrowAudio ? clip : snapshotAudioClip(clip, recordings));
     copy.commit({
       masterVolume: state.masterVolume,
+      tuning: state.tuning,
       tempoMap: state.tempoMap,
       meterMap: state.meterMap,
       markers: state.markers,
@@ -2367,6 +2649,8 @@ export class Project {
       volumeAutomation: Object.freeze([]),
       parameterAutomation: Object.freeze([]),
       controllerLanes: Object.freeze([]),
+      generator: null,
+      tuning: null,
       devices: Object.freeze([]),
       effects: Object.freeze([]),
       effectMacros: Object.freeze([]),
@@ -2470,7 +2754,20 @@ export class Project {
       sends: Object.freeze(routing.sends.map(({ busId, gain }) => Object.freeze({ busId, gain }))),
     });
     if (sameJson(track.routing, next)) return;
-    this.replace(track, { routing: next });
+    this.replace(track, { routing: next, parameterAutomation: lanesAfterSends(track, next.sends) });
+  }
+
+  /**
+   * Set the level of one existing send of a track as linear gain (a finite number, 0 or more, 1 is unity). Called outside `project.edit` it makes no Undo step and no new `cells.version`; inside one it is part of that edit.
+   * Throws for an unknown track, a track with no send to `busId`, or a gain that is not 0 or more.
+   */
+  setTrackSendGain(trackId: string, busId: string, gain: number): void {
+    assertProjectActive(this);
+    const track = this.s.tracks.find((item) => item.id === trackId);
+    if (!track?.routing.sends.some((send) => send.busId === busId) || !Number.isFinite(gain) || gain < 0)
+      throw new RangeError("Project send gain needs an existing send and a non-negative value.");
+    const sends = Object.freeze(track.routing.sends.map((send) => (send.busId === busId ? Object.freeze({ busId, gain }) : send)));
+    this.replace(track, { routing: Object.freeze({ outputBusId: track.routing.outputBusId, sends }) }, {}, this.valueWriteIsEdit);
   }
 
   /** Replace the ordered inserts (built-in filter, delay, EQ, or app-defined custom effects) after the track's WebCLAP devices. */
@@ -2501,6 +2798,12 @@ export class Project {
     if (!track) throw new Error("Project effects need an existing track.");
     const { effects, macros } = normalizeRackPreset(preset);
     const parameterAutomation = lanesAfterEffects(track, effects);
+    for (const macro of macros)
+      for (const { slotId, parameter } of macro.targets)
+        if (parameterAutomation.some((lane) => lane.deviceId === rackDeviceId(track.id, slotId) && lane.parameterId === parameter))
+          throw new Error(
+            `Project macro "${macro.id}" cannot drive effect parameter "${parameter}" of "${slotId}" while it has an automation lane; remove the lane first.`,
+          );
     this.replace(track, { effects, effectMacros: macros, ...(parameterAutomation === track.parameterAutomation ? {} : { parameterAutomation }) });
   }
 
@@ -2518,6 +2821,36 @@ export class Project {
       {},
       this.valueWriteIsEdit,
     );
+  }
+
+  /**
+   * Give a MIDI track a generator, replace its settings or remove it (`null`): the track's notes are then made while the Arrangement plays, by the `GeneratorDefinition` named by `settings.generator`
+   * (`definition.settings({ seed, values })` builds valid settings). One Undo step and a new version, like any song edit; the same settings change nothing. A parameter lane follows the generator: replacing it with
+   * another definition, or removing it, removes the lanes of its parameters in the same edit, and a table whose new range excludes a lane's point is refused. Throws for an unknown track, a track that is not a MIDI track
+   * (`null` on any track clears nothing and is accepted) and invalid settings.
+   */
+  setTrackGenerator(trackId: string, settings: TrackGenerator | null): void {
+    assertProjectActive(this);
+    const track = this.s.tracks.find((item) => item.id === trackId);
+    if (!track) throw new Error("Project track generator needs an existing track.");
+    if (settings !== null && track.kind !== "midi") throw new Error("Project track generator needs a MIDI track.");
+    const next = settings === null ? null : normalizeTrackGenerator(settings);
+    if (sameJson(track.generator, next)) return;
+    const parameterAutomation = lanesAfterGenerator(track, next);
+    this.replace(track, { generator: next, ...(parameterAutomation === track.parameterAutomation ? {} : { parameterAutomation }) });
+  }
+
+  /**
+   * Give a track its own tuning table, or `null` to make it follow the song's again. A track's own table wins over the song's; an unknown track or an invalid table throws and changes nothing
+   * (same rules as `setTuning`). Writing what the track already has changes nothing. One Undo step and a new version, like any song edit; operation `setTrackTuning`.
+   */
+  setTrackTuning(trackId: string, tuning: Tuning | null): void {
+    assertProjectActive(this);
+    const track = this.s.tracks.find((item) => item.id === trackId);
+    if (!track) throw new Error("Project track tuning needs an existing track.");
+    const next = tuning === null ? null : normalizeTuning(tuning);
+    if (sameJson(track.tuning, next)) return;
+    this.replace(track, { tuning: next });
   }
 
   /** Remove a track with its clips, Session slot clips and devices; routes that pointed at a removed bus are cleared. Inside `project.edit` it joins that Undo step. */
@@ -2546,12 +2879,11 @@ export class Project {
         .map((item) => {
           const { outputBusId, sends } = item.routing;
           if (outputBusId !== trackId && !sends.some(({ busId }) => busId === trackId)) return item;
+          const remaining = Object.freeze(sends.filter(({ busId }) => busId !== trackId));
           return Object.freeze({
             ...item,
-            routing: Object.freeze({
-              outputBusId: outputBusId === trackId ? null : outputBusId,
-              sends: Object.freeze(sends.filter(({ busId }) => busId !== trackId)),
-            }),
+            routing: Object.freeze({ outputBusId: outputBusId === trackId ? null : outputBusId, sends: remaining }),
+            parameterAutomation: lanesAfterSends(item, remaining),
           });
         }),
     );
@@ -2653,7 +2985,7 @@ export class Project {
 
   /**
    * Set one parameter of a device to `value`, in the parameter's own units and range (`workspace.deviceParameters(deviceId)` lists the IDs, ranges and values). `deviceId` is a
-   * WebCLAP device's ID or, for a built-in rack effect, `rackDeviceId(trackId, slotId)`; a rack effect parameter writes the same Project data `setTrackEffects` does. The value is
+   * WebCLAP device's ID or, for a built-in rack effect, `rackDeviceId(trackId, slotId)`, or `generatorDeviceId(trackId)` for a parameter of the track's generator; a rack effect parameter writes the same Project data `setTrackEffects` does. The value is
    * song content: it is saved, joins the Undo step and version of the surrounding `project.edit` or `applyEdits` (called directly it makes no step and no new `cells.version`) and a running Workspace applies it without a rebuild. Setting the value it
    * already has changes nothing. A stepped parameter (`step: 1`) snaps the value to the nearest whole step from `min` (a tie goes up), so `53.9` applies as `54`; the method returns the value applied. Throws for an unknown device or parameter, a value outside the range, a WebCLAP device whose
    * parameter table is still empty (no Workspace has loaded it yet) and a rack parameter that a macro drives (set the macro with `setTrackMacroValue`).
@@ -2684,6 +3016,22 @@ export class Project {
         {},
         this.valueWriteIsEdit,
       );
+      return value;
+    }
+    const generated = splitGeneratorDeviceId(deviceId);
+    if (generated) {
+      const holder = this.s.tracks.find((item) => item.id === generated.trackId);
+      const generator = holder?.generator;
+      if (!holder || !generator) throw new Error(`Project device "${deviceId}" does not exist; the track has no generator.`);
+      const record = generator.parameters.find((item) => item.id === parameterId);
+      if (!record)
+        throw new Error(
+          `Project generator "${generator.generator}" has no parameter "${parameterId}"; it has ${generator.parameters.map(({ id }) => `"${id}"`).join(", ")}.`,
+        );
+      value = snapParameterValue(record, value);
+      if (record.value === value) return value;
+      const parameters = generator.parameters.map((item) => (item === record ? Object.freeze({ ...item, value }) : item));
+      this.replace(holder, { generator: Object.freeze({ ...generator, parameters: Object.freeze(parameters) }) }, {}, this.valueWriteIsEdit);
       return value;
     }
     const at = splitRackDeviceId(deviceId);
@@ -2721,7 +3069,10 @@ export class Project {
     this.ids.delete(deviceId);
     // Inside an edit the device may come back with Undo, and it is still an imported one then.
     if (!this.editing) importedBundles.get(this)?.delete(deviceId);
-    this.replace(track, { devices: Object.freeze(track.devices.filter((device) => device.id !== deviceId)) });
+    this.replace(track, {
+      devices: Object.freeze(track.devices.filter((device) => device.id !== deviceId)),
+      parameterAutomation: withoutLanes(track.parameterAutomation, (lane) => lane.deviceId === deviceId),
+    });
   }
 
   /** Put a device at position `index` of its track's chain (0 is first; the others shift). The same position is no change. Inside `project.edit` it is part of that Undo step. */
@@ -2761,35 +3112,28 @@ export class Project {
   }
 
   /**
-   * Replace the automation lane of one custom rack effect parameter: `deviceId` is `rackDeviceId(trackId, slotId)` of a custom insert, `parameterId` a row of its parameter table. Points take
-   * the rules of `setVolumeAutomation` (`time` in project seconds, 0 or more and unique; `shape` "linear" or "hold"; the last point is stored as "hold"), with a `value` from the row's `min` to `max`.
-   * An empty list removes the lane, and a lane that does not exist yet is added after the others. While a lane exists a running Workspace plays it instead of the table value. It is one Undo step
-   * and a new version. Throws for an unknown device, a built-in rack or WebCLAP device (only custom rack effects take parameter automation), an unknown parameter or an invalid point.
-   * A lane follows its slot: `setTrackEffects` drops the lanes of a slot it removes or gives another effect, and refuses a table whose new range excludes a lane's point.
+   * The track that holds the automation lane of one parameter and the values the lane takes (`min` to `max`; `max` is `Infinity` for a send level), or the error `setParameterAutomation` would throw for it.
+   * Nothing changes. `workspace.suspendAutomation` uses it to check the parameter before recording.
+   */
+  parameterAutomationTarget(deviceId: string, parameterId: string): Readonly<{ trackId: string; min: number; max: number }> {
+    assertProjectActive(this);
+    const { track, min, max } = laneTargetOf(this.s.tracks, deviceId, parameterId);
+    return Object.freeze({ trackId: track.id, min, max });
+  }
+
+  /**
+   * Replace the automation lane of one parameter. `deviceId` names the device: `generatorDeviceId(trackId)` for a parameter of the track's generator (the lane is sampled at the start of each generator window), `rackDeviceId(trackId, slotId)` for a built-in or custom rack effect (`parameterId` as `workspace.deviceParameters` lists it,
+   * including `wet`; not the switches `enabled` and a filter's `mode`, and not a parameter a rack macro drives), the ID of a WebCLAP device (a row of its parameter table), or `mixerDeviceId(trackId)` for the track's mixer
+   * (`pan`, from -1 to 1, or `send:<busId>` for the level of a send of that track, 0 or more). A track's volume has its own curve: `setVolumeAutomation`. Points take
+   * the rules of `setVolumeAutomation` (`time` in project seconds, 0 or more and unique; `shape` "linear" or "hold"; the last point is stored as "hold"), with a `value` from the parameter's `min` to `max`.
+   * An empty list removes the lane, and a lane that does not exist yet is added after the others. While a lane exists a running Workspace plays it instead of the stored value. It is one Undo step
+   * and a new version. Throws for an unknown device or parameter, a parameter a lane cannot drive and an invalid point.
+   * A lane follows its target: removing a rack slot, a WebCLAP device or a send (`setTrackRouting`) removes its lanes in the same edit, `setTrackEffects` drops the lanes of a slot it gives another effect, and it refuses
+   * a table whose new range excludes a lane's point.
    */
   setParameterAutomation(deviceId: string, parameterId: string, points: readonly AutomationPoint[]): void {
     assertProjectActive(this);
-    const at = typeof deviceId === "string" ? splitRackDeviceId(deviceId) : undefined;
-    const track = at && this.s.tracks.find((item) => item.id === at.trackId);
-    const slot = track?.effects.find((item) => item.id === at!.slotId);
-    if (!track || !slot) {
-      const webclap = this.s.tracks.some((item) => item.devices.some((device) => device.id === deviceId));
-      if (webclap)
-        throw new Error(`Project parameter automation: only custom rack effects take parameter automation; "${deviceId}" is a WebCLAP device.`);
-      const hint = this.s.tracks.flatMap((item) => item.effects.filter(({ id }) => id === deviceId).map(({ id }) => rackDeviceId(item.id, id)));
-      throw new Error(
-        `Project parameter automation needs an existing custom rack effect; "${deviceId}" does not exist${hint.length ? `; a rack effect is addressed as ${hint.map((id) => `"${id}"`).join(" or ")}` : ""}.`,
-      );
-    }
-    if (slot.type !== "custom")
-      throw new Error(
-        `Project parameter automation: only custom rack effects take parameter automation; "${deviceId}" is a built-in ${slot.type} effect.`,
-      );
-    const row = slot.parameters.find((item) => item.id === parameterId);
-    if (!row)
-      throw new Error(
-        `Project effect "${slot.id}" has no parameter "${parameterId}" to automate; it has ${slot.parameters.map(({ id }) => `"${id}"`).join(", ") || "none"}.`,
-      );
+    const { track, min, max } = laneTargetOf(this.s.tracks, deviceId, parameterId);
     const sorted = Array.from(points, (point) => Object.freeze({ ...point })).sort((a, b) => a.time - b.time);
     if (
       sorted.some(
@@ -2797,13 +3141,13 @@ export class Project {
           !point ||
           !validTime(point.time) ||
           !Number.isFinite(point.value) ||
-          point.value < row.min ||
-          point.value > row.max ||
+          point.value < min ||
+          point.value > max ||
           (point.shape !== "linear" && point.shape !== "hold") ||
           (i > 0 && sorted[i - 1].time === point.time),
       )
     )
-      throw new RangeError(`Project parameter automation needs finite unique times and values from ${row.min} to ${row.max} for "${parameterId}".`);
+      throw new RangeError(`Project parameter automation needs finite unique times and values ${rangeText(min, max)} for "${parameterId}".`);
     const existing = track.parameterAutomation.findIndex((lane) => lane.deviceId === deviceId && lane.parameterId === parameterId);
     const lanes = [...track.parameterAutomation];
     if (!sorted.length) {
@@ -2955,6 +3299,7 @@ export class Project {
       const source = this.findClip(options.linkedTo);
       if (!source) throw new Error("Project clip does not exist.");
       if (!(source instanceof MidiClip)) throw new Error("Project can link only MIDI clips; an audio clip cannot share content.");
+      if (source.timeBase === "seconds") throw new Error(SECONDS_LINK);
       shared = source.midi;
     }
     const id = this.reserve(options.id, "clip");
@@ -3029,7 +3374,13 @@ export class Project {
     }
     const copy = this.addMidiClip(
       target,
-      { notes: untracked(() => clip.midi.notes.value), duration: clip.duration, events: clip.events, sourceOffset: clip.sourceOffset },
+      {
+        notes: untracked(() => clip.midi.notes.value),
+        duration: clip.duration,
+        events: clip.events,
+        sourceOffset: clip.sourceOffset,
+        timeBase: clip.timeBase,
+      },
       time,
       {
         name,
@@ -3068,7 +3419,13 @@ export class Project {
     const next = new MidiClip(
       clip.id,
       clip.time,
-      { notes: untracked(() => clip.midi.notes.value), duration: clip.duration, events: clip.events, sourceOffset: clip.sourceOffset },
+      {
+        notes: untracked(() => clip.midi.notes.value),
+        duration: clip.duration,
+        events: clip.events,
+        sourceOffset: clip.sourceOffset,
+        timeBase: clip.timeBase,
+      },
       clip.loop,
     );
     this.replaceClip(where, next);
@@ -3142,6 +3499,7 @@ export class Project {
       return;
     }
     const isMidi = clip.kind === "midi";
+    if (clip.kind === "midi" && clip.timeBase === "seconds") throw new Error("Project seconds MIDI clips cannot loop: a clip loop is in beats.");
     const raw = (loop ?? {}) as Partial<BeatRange & SecondsRange>;
     const start = isMidi ? raw.startBeat : raw.startSeconds;
     const end = isMidi ? raw.endBeat : raw.endSeconds;

@@ -1,5 +1,5 @@
 /** The Project model and its pure helpers. Loads without a DOM or AudioContext. */
-export { Project, MidiClip, audioClipSourceDuration, audioClipTimeMap } from "./model";
+export { Project, MidiClip, audioClipTimeMap } from "./model";
 export { defineExtension, defineOperation } from "./extensions";
 export type {
   ExtensionDefinition,
@@ -14,6 +14,7 @@ export type {
 } from "./extensions";
 export type {
   ProjectMidiData,
+  MidiTimeBase,
   ProjectOptions,
   ProjectContent,
   ProjectTrack,
@@ -69,6 +70,7 @@ export type {
   MoveSlotClipEdit,
   NewNoteEdit,
   ProjectClipQuery,
+  HistoryEntrySummary,
   ProjectClipSummary,
   ProjectEditOperation,
   ProjectEditReceipt,
@@ -99,6 +101,7 @@ export type {
   SetTimeSignatureChangesEdit,
   SetTitleEdit,
   SetTrackEffectsEdit,
+  SetTrackGeneratorEdit,
   SetTrackMacroValueEdit,
   SetTrackMutedEdit,
   SetTrackNameEdit,
@@ -106,7 +109,9 @@ export type {
   SetTrackRackPresetEdit,
   SetTrackRoutingEdit,
   SetTrackSoloEdit,
+  SetTrackTuningEdit,
   SetTrackVolumeEdit,
+  SetTuningEdit,
   SetVolumeAutomationEdit,
   SetParameterAutomationEdit,
   ParameterPointEdit,
@@ -136,8 +141,20 @@ export type {
   RackPreset,
 } from "./rack-preset";
 export { rackMacroRange, defineRackEffect } from "./rack-preset";
-export { rackDeviceId, splitRackDeviceId } from "./device-parameters";
+export { rackDeviceId, splitRackDeviceId, mixerDeviceId, splitMixerDeviceId, generatorDeviceId, splitGeneratorDeviceId } from "./device-parameters";
+export { defineGenerator, GENERATOR_WINDOW_BEATS, GENERATOR_MAX_NOTE_BEATS } from "./generator";
+export type {
+  GeneratorDefinition,
+  GeneratorParameter,
+  GeneratorRequest,
+  GeneratorSong,
+  GeneratorSongNote,
+  GeneratedNote,
+  TrackGenerator,
+} from "./generator";
 export type { DeviceParameter, DeviceParameterRecord } from "./device-parameters";
+export { tuningFrequency } from "./tuning";
+export type { Tuning } from "./tuning";
 export { TempoMap } from "./tempo-map";
 export type { TempoChange } from "./tempo-map";
 export { controllerMax, controllerSampleBeats, controllerExpressions } from "./controller-lane";

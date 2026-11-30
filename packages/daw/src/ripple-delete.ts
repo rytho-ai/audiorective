@@ -132,8 +132,9 @@ export function rippleDelete(project: Project, range: TimeRange, options?: { cro
     const rights: string[] = [];
     for (const clip of [...track.clips]) {
       const midi = clip.kind === "midi";
-      const [from, to, length] = midi ? [startBeat, endBeat, lengthBeats] : [startSeconds, endSeconds, lengthSeconds];
-      const epsilon = midi ? EPSILON : 0.5 / clip.sampleRate;
+      // A seconds MIDI clip is cut by seconds like audio, but has no frames and no crossfade.
+      const [from, to, length] = midi && clip.timeBase === "beats" ? [startBeat, endBeat, lengthBeats] : [startSeconds, endSeconds, lengthSeconds];
+      const epsilon = clip.kind === "audio" ? 0.5 / clip.sampleRate : EPSILON;
       const clipStart = clip.time;
       const clipEnd = clipStart + clip.duration;
       if (clipEnd <= from + epsilon) {

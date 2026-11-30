@@ -1,5 +1,5 @@
 export { mountPlayer } from "./player";
-export { defaultRenderer, formatTime } from "./renderer";
+export { defaultRenderer } from "./renderer";
 export { fromFilePlayer, fromWavePlayer, fromBufferPlayer } from "./adapters";
 export type {
   PlayerLike,

@@ -2,7 +2,7 @@
  * Reads: public MIDI note types, piano-roll gesture contracts and shared time plugin context.
  * Pointer capture lives on the stable surface, so renderers can replace note DOM during a drag.
  */
-import type { MidiData, MidiNote } from "@audiorective/midi";
+import { sliceExpression, type MidiData, type MidiNote } from "@audiorective/midi";
 import type { WaveformPlugin, WaveformPluginContext } from "./types";
 import type { PianoRollEditKind, PianoRollNoteEdit, PitchRange } from "./piano-roll-types";
 const clamp = (n: number, a: number, b: number) => Math.max(a, Math.min(b, n));
@@ -70,7 +70,10 @@ export function createNoteEditor(options: {
       if (g.kind === "resize-start") start = clamp(options.snap(original.start + delta, event.altKey), 0, end - minimum);
       else end = clamp(options.snap(originalEnd + delta, event.altKey), start + minimum, v.duration);
     }
-    g.preview = Object.freeze({ ...original, start, duration: end - start, pitch });
+    // A resized note keeps the part of its expression that is still inside it.
+    const { expression: _expression, ...plain } = original;
+    const expression = sliceExpression(original.expression, g.kind === "resize-start" ? start - original.start : 0, end - start);
+    g.preview = Object.freeze({ ...plain, ...(expression ? { expression } : {}), start, duration: end - start, pitch });
     options.redraw();
   }
   const plugin: WaveformPlugin = {

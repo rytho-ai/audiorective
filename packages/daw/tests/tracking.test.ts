@@ -67,6 +67,16 @@ const rows: Array<{ name: string; read: (ctx: Ctx) => unknown; mutate: (ctx: Ctx
     mutate: (c) => c.project.setTrackEffects(c.trackId, [{ id: "f", type: "filter", enabled: true, wet: 1, mode: "lowpass", frequency: 800, q: 1 }]),
   },
   {
+    name: "Project.tracks (setTrackGenerator)",
+    read: (c) => c.project.tracks[0].generator,
+    mutate: (c) =>
+      c.project.setTrackGenerator(c.trackId, {
+        generator: "test.gen",
+        seed: 1,
+        parameters: [{ id: "density", name: "Density", min: 0, max: 1, default: 0.5, value: 0.5 }],
+      }),
+  },
+  {
     name: "Project.tracks (setVolumeAutomation)",
     read: (c) => c.project.tracks[0].volumeAutomation,
     mutate: (c) => c.project.setVolumeAutomation(c.trackId, [{ time: 0, value: 1, shape: "linear" }]),
@@ -141,6 +151,16 @@ const rows: Array<{ name: string; read: (ctx: Ctx) => unknown; mutate: (ctx: Ctx
   },
   { name: "Project.masterVolume", read: (c) => c.project.masterVolume, mutate: (c) => c.project.setMasterVolume(0.3) },
   {
+    name: "Project.tuning",
+    read: (c) => c.project.tuning,
+    mutate: (c) => c.project.setTuning({ reference: { key: 60, hz: 261.6256 }, period: 1200, degrees: [0, 600] }),
+  },
+  {
+    name: "Project.tracks (setTrackTuning)",
+    read: (c) => c.project.tracks[0].tuning,
+    mutate: (c) => c.project.setTrackTuning(c.trackId, { reference: { key: 60, hz: 261.6256 }, period: 1200, degrees: [0, 600] }),
+  },
+  {
     name: "Project.hasFileBackedAudio",
     read: (c) => c.project.hasFileBackedAudio,
     mutate: (c) => void c.project.addAudioMediaClip(c.audioTrackId, media(), 0),
@@ -175,6 +195,22 @@ const rows: Array<{ name: string; read: (ctx: Ctx) => unknown; mutate: (ctx: Ctx
     name: "Project.tracks (setTrackRouting)",
     read: (c) => c.project.tracks[0].routing,
     mutate: (c) => c.project.setTrackRouting(c.trackId, { outputBusId: c.busId, sends: [] }),
+  },
+  {
+    name: "Project.tracks (setTrackSendGain)",
+    read: (c) => c.project.tracks[0].routing,
+    mutate: (c) => {
+      c.project.setTrackRouting(c.trackId, { outputBusId: null, sends: [{ busId: c.busId, gain: 0.5 }] });
+      c.project.setTrackSendGain(c.trackId, c.busId, 0.25);
+    },
+  },
+  {
+    name: "Project.tracks (parameterAutomationTarget)",
+    read: (c) => c.project.tracks[0].parameterAutomation,
+    mutate: (c) => {
+      const target = c.project.parameterAutomationTarget(`${c.trackId}::mixer`, "pan");
+      c.project.setParameterAutomation(`${c.trackId}::mixer`, "pan", [{ time: 0, value: target.max, shape: "hold" }]);
+    },
   },
   {
     name: "Project.tracks (setTrackRackPreset)",
@@ -257,6 +293,19 @@ const rows: Array<{ name: string; read: (ctx: Ctx) => unknown; mutate: (ctx: Ctx
     name: "Project.cells.history (edit)",
     read: (c) => c.project.cells.history.value,
     mutate: (c) => c.project.edit("Move", () => c.project.moveClip(c.audioClipId, c.audioTrackId, 3)),
+  },
+  {
+    name: "Project.cells.historyEntries (edit)",
+    read: (c) => c.project.cells.historyEntries.value,
+    mutate: (c) => c.project.edit("Move", () => c.project.moveClip(c.audioClipId, c.audioTrackId, 3), { author: "ann" }),
+  },
+  {
+    name: "Project.cells.historyEntries (undo by author)",
+    read: (c) => c.project.cells.historyEntries.value,
+    mutate: (c) => {
+      c.project.edit("Move", () => c.project.moveClip(c.audioClipId, c.audioTrackId, 3), { author: "ann" });
+      c.project.undo({ author: "ann" });
+    },
   },
   {
     name: "Project.tracks (undo)",

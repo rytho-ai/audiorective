@@ -239,6 +239,16 @@ The early `return` means the pre-power-on render registers no cleanup at all, so
 
 There is no worked example of this in the repo, deliberately: `apps/web/src/demos/sequencer` was written this way first, hit exactly this bug, and was rewritten onto `createEngine`. Reach for the pattern above only when `createEngine`'s `context` option genuinely cannot express what you need.
 
+## Exports
+
+Every name below is exported by the entry named in its heading, and nothing else is. `pnpm check:exports` fails when a list and the package's built declarations differ; `node scripts/check-exports.mjs --write` regenerates it.
+
+### `@audiorective/react`
+
+```text
+values: createEngineContext, useValue
+```
+
 ## Common errors
 
 | Message                                           | Cause                                                                            | Fix                                               |

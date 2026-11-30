@@ -61,6 +61,7 @@ export function fingerprint(project: Project): string {
   return JSON.stringify({
     title: project.title,
     master: project.masterVolume,
+    tuning: project.tuning,
     tempo: [project.bpm, project.tempoMap.changes],
     meter: [project.signature, project.meterMap.changes],
     markers: project.markers,
@@ -79,6 +80,8 @@ export function fingerprint(project: Project): string {
       automation: track.volumeAutomation,
       parameters: track.parameterAutomation,
       controllers: track.controllerLanes,
+      generator: track.generator,
+      tuning: track.tuning,
       devices: track.devices.map((device) => device.id),
       clips: track.clips.map(clip),
     })),

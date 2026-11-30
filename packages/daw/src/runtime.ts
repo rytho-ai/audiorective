@@ -17,13 +17,16 @@ import {
   type SamplerOptions,
 } from "@audiorective/core";
 import { SamplerSink, midiVelocityByte } from "./midi-sink";
+import { tuneNote, type Tuning } from "./tuning";
 import type { MidiNote } from "@audiorective/midi";
-import { AutomationBinding, AutomationCurve, audioParamTarget, type AutomationTarget } from "@audiorective/core/automation";
+import { AutomationBinding, AutomationCurve, audioParamTarget, type AutomationPoint, type AutomationTarget } from "@audiorective/core/automation";
 import { WebClapHost } from "@audiorective/host/webclap";
 import { ClipLauncher, type Clip as SessionClip, type ClipSpec } from "@audiorective/launcher";
 import type { WaveStretchAnchor, WaveStretchProcessor } from "@audiorective/player";
 import { automatedKey, TrackRack, type RackCustomHost } from "./track-rack";
 import type { RackEffectDefinition } from "./rack-preset";
+import { GeneratorPlayback, type GeneratorHost } from "./generator-playback";
+import type { GeneratedNote, GeneratorDefinition } from "./generator";
 import { AudioTrackSession } from "./audio-track-session";
 import { Audition, type RangeAuditionState } from "./audition";
 import { ClipStretch, renderOpenedStretches, type PreparedClipStretch } from "./clip-stretch";
@@ -33,7 +36,18 @@ import { Mixer, ownLatency, type MixerStrip } from "./mixer";
 import { LevelMeters, type WorkspaceLevels } from "./level-meters";
 import { audioChannelCount, captureDeviceParameters, captureDeviceState, MidiClip, Project } from "./model";
 import { DeviceParameterLink } from "./device-parameter-link";
-import { rackSlotParameters, splitRackDeviceId, tableParameters, type DeviceParameter, type DeviceParameterRecord } from "./device-parameters";
+import {
+  generatorParameters,
+  mixerDeviceId,
+  rackSlotParameters,
+  splitGeneratorDeviceId,
+  splitMixerDeviceId,
+  splitRackDeviceId,
+  tableParameters,
+  type DeviceParameter,
+  type DeviceParameterRecord,
+} from "./device-parameters";
+import { audioParamLane, laneId, webClapLane, type LaneTarget } from "./lane-targets";
 import type { TempoMap } from "./tempo-map";
 import type { AudioClipGainAutomation, MediaAudioClip, PcmAudioClip, ProjectClip, ProjectTrack, WebClapDevice } from "./model";
 import type { BeatRange, ProjectVersion, SecondsRange } from "./project-edits";
@@ -50,6 +64,8 @@ export type { WorkspaceLevels } from "./level-meters";
 import { collectGainAutomationEdits, deviceKeys, updateRack } from "./track-reconcile";
 import { assertTakeAudioTime, placeTake, type TakeAnchor } from "./take-placement";
 import type { LaneRuntime, TrackRuntime } from "./track-runtime";
+
+const noPoints: readonly AutomationPoint[] = Object.freeze([]);
 
 export type PlaybackEditStatus = "applied" | "needs-sync" | "failed" | "superseded";
 
@@ -74,7 +90,7 @@ export type WorkspaceSource = Uint8Array | Blob;
  */
 export type WorkspaceOpenOptions = Pick<
   WorkspaceOptions,
-  "workletUrl" | "resolveBundle" | "instruments" | "stretch" | "effects" | "warnings" | "ownsProject"
+  "workletUrl" | "resolveBundle" | "instruments" | "stretch" | "effects" | "generators" | "warnings" | "ownsProject"
 >;
 
 export type WorkspaceOptions = {
@@ -105,6 +121,12 @@ export type WorkspaceOptions = {
    * (`deviceOptions`), and not saved in the file: pass it again when opening. A slot whose ID is not listed passes dry audio and adds a warning to `cells.warnings`. IDs must be unique.
    */
   effects?: readonly RackEffectDefinition[];
+  /**
+   * App-defined note generators, from `defineGenerator`: a MIDI track whose `generator` names one has its notes made while the Arrangement plays, asked for in windows of arrangement beats
+   * and played on the track's instrument beside its clips. Passed on to every offline render (`deviceOptions`: `renderMixRange`, `renderStems`, `renderSession`, `exportAudioFallbackTo`), so what is heard live is what is rendered,
+   * and not saved in the file: pass it again when opening. A track whose generator is not listed plays its clips only and adds a warning to `cells.warnings`. IDs must be unique. Session clips do not use generators.
+   */
+  generators?: readonly GeneratorDefinition[];
   /** Initial value of `workspace.arrangement`. Default true; false for an app that only plays Session clips. */
   arrangement?: boolean;
   /** Messages produced before the workspace existed, such as file-open warnings; they precede the workspace's own. */
@@ -116,6 +138,9 @@ export type WorkspaceOptions = {
 };
 function assertUniqueEffects(effects: readonly RackEffectDefinition[] | undefined): void {
   if (effects && new Set(effects.map(({ id }) => id)).size !== effects.length) throw new RangeError("Workspace effects need unique IDs.");
+}
+function assertUniqueGenerators(generators: readonly GeneratorDefinition[] | undefined): void {
+  if (generators && new Set(generators.map(({ id }) => id)).size !== generators.length) throw new RangeError("Workspace generators need unique IDs.");
 }
 const isOfflineContext = (context: BaseAudioContext): boolean => typeof OfflineAudioContext !== "undefined" && context instanceof OfflineAudioContext;
 
@@ -203,6 +228,8 @@ export class Workspace {
   /** The Project scene id of each launcher scene slot, in order. */
   private sessionSceneIds: string[] = [];
   private readonly sessionSources = new WeakMap<SessionClip, ProjectClip>();
+  /** The tuning table a Session MIDI clip was built with: a clip whose track now sounds another table is built again. */
+  private readonly sessionTunings = new WeakMap<SessionClip, Tuning | null>();
   /** Bumped when `reconcileSession` replaces a session clip, so `sessionClip` readers re-run. */
   private readonly sessionClipEdits = cell(0);
 
@@ -216,7 +243,7 @@ export class Workspace {
    * What another workspace needs to load the same devices and instruments: a render workspace, or this project saved and opened again.
    * Its `resolveBundle` asks this workspace's own `resolveBundle` first, then approves a bundle URL this workspace has loaded for the same CLAP ID.
    */
-  get deviceOptions(): Pick<WorkspaceOptions, "workletUrl" | "resolveBundle" | "instruments" | "stretch" | "effects"> {
+  get deviceOptions(): Pick<WorkspaceOptions, "workletUrl" | "resolveBundle" | "instruments" | "stretch" | "effects" | "generators"> {
     const resolve = this.options.resolveBundle;
     const loaded = this.loadedBundles;
     return {
@@ -224,12 +251,20 @@ export class Workspace {
       instruments: this.options.instruments,
       stretch: this.options.stretch,
       effects: this.options.effects,
+      generators: this.options.generators,
       resolveBundle: async (device) =>
         (resolve ? await resolve(device) : undefined) ??
         (device.bundleUrl && loaded.get(device.pluginId)?.has(device.bundleUrl) ? device.bundleUrl : undefined),
     };
   }
   private readonly tracks = new Map<string, TrackRuntime>();
+  /** What every track's generator playback reads from this Workspace. */
+  private readonly generatorHost: GeneratorHost = {
+    project: () => this.project,
+    definitions: () => this.options.generators,
+    touched: () => this.touched,
+    warn: (message) => this.warn(message),
+  };
   private readonly scheduler: ClipScheduler;
   private readonly noteOff: Array<() => void> = [];
   private readonly midiClipPositions = new WeakMap<MidiClip, number>();
@@ -254,6 +289,9 @@ export class Workspace {
   private loopTempo?: { cycle: number; time: number };
   private readonly anchorLoops = new WeakMap<TakeAnchor, Readonly<{ start: number; end: number; wrapped: boolean }>>();
   private commitTail: Promise<void> = Promise.resolve();
+  /** The lanes (`laneId`) `suspendAutomation` holds: they step aside while the app writes the value directly, and play again on resume. */
+  private readonly touched = new Set<string>();
+  private readonly suspensions = new Map<string, number>();
   private automaticApply?: Promise<void>;
   private appliedProject?: Project;
   private appliedRevision = -1;
@@ -277,6 +315,7 @@ export class Workspace {
     if (options.ownsProject) this.ownedProject = project;
     this.activeTempoMap = project.tempoMap;
     assertUniqueEffects(options.effects);
+    assertUniqueGenerators(options.generators);
     this.options = options;
     this.scheduler = new ClipScheduler(context, (error) => {
       this.mediaError.value = error?.message ?? null;
@@ -401,6 +440,8 @@ export class Workspace {
 
   /** Clock tempo events are absolute AudioContext times; rebase them at each transport anchor. */
   private rebaseTempo(atBeat: number, anchorTime = this.context.currentTime): void {
+    // A start or a seek jumps: the generators are asked fresh for what plays from here.
+    for (const runtime of this.tracks.values()) runtime.generator?.reset();
     this.fold = new LoopFold(atBeat, atBeat, this.activeLoopRegion());
     this.programTempo(atBeat, anchorTime, false);
   }
@@ -465,14 +506,14 @@ export class Workspace {
     void refilled;
   }
 
-  /** Volume automation and custom effect parameter lanes restart from the region's start at a wrap. */
+  /** Volume automation and parameter lanes (rack effects, plug-ins, the mixer) restart from the region's start at a wrap. */
   private programLoopAutomation(when: number): void {
     const { region } = this.fold;
     if (!region) return;
     const map = this.activeTempoMap;
     const from = map.beatToSeconds(region.startBeat);
     const to = map.beatToSeconds(region.endBeat);
-    const wrap = (curve: AutomationCurve, param: AudioParam) => {
+    const wrap = (curve: AutomationCurve, drives: AutomationTarget) => {
       const points = untracked(() => curve.value);
       const shape = points.findLast((point) => point.time <= from)?.shape ?? "hold";
       const run = [
@@ -480,11 +521,11 @@ export class Workspace {
         ...points.filter(({ time }) => time > from && time < to).map((point) => ({ ...point, time: point.time - from })),
         { time: to - from, value: curve.valueAt(to), shape: "hold" as const },
       ];
-      audioParamTarget(param).program(run, when);
+      drives.program(run, when);
     };
     for (const runtime of this.tracks.values()) {
-      if (runtime.automationCurve && runtime.automationBinding) wrap(runtime.automationCurve, runtime.automationGain.gain);
-      for (const lane of runtime.lanes.values()) wrap(lane.curve, lane.param);
+      if (runtime.automationCurve && runtime.automationBinding) wrap(runtime.automationCurve, audioParamTarget(runtime.automationGain.gain));
+      for (const lane of runtime.lanes.values()) wrap(lane.curve, lane.drives.target);
     }
   }
 
@@ -709,6 +750,7 @@ export class Workspace {
     const warnings = [...opened.warnings, ...(options.warnings ?? [])];
     const { warnings: _creationWarnings, ownsProject: _ownership, ...given } = options;
     assertUniqueEffects(options.effects);
+    assertUniqueGenerators(options.generators);
     const stage: TrackStage = {
       project,
       options: { ...this.options, ...Object.fromEntries(Object.entries(given).filter(([, value]) => value !== undefined)) },
@@ -755,6 +797,7 @@ export class Workspace {
       this.mixer.applyRouting(
         project.tracks.filter(({ id, routing }) => built.has(id) && wired(routing.outputBusId) && routing.sends.every(({ busId }) => wired(busId))),
       );
+      this.refreshLanes();
       this.mixer.applyMixer();
       this.sessionRevision.value++;
       this.sessionClipEdits.value++;
@@ -794,6 +837,7 @@ export class Workspace {
       }
       if (this.project.tracks !== tracks) return await this.rebuildTracks(position);
       this.mixer.applyRouting(tracks);
+      this.refreshLanes();
       this.mixer.applyLatency();
       this.mixer.applyMixer();
       this.sessionRevision.value++;
@@ -907,7 +951,9 @@ export class Workspace {
   private applyDeviceParameters(tracks: readonly ProjectTrack[]): void {
     for (const track of tracks) {
       const runtime = this.tracks.get(track.id);
-      if (runtime) for (const device of track.devices) runtime.links.get(device.id)?.apply(device.parameters);
+      if (runtime)
+        for (const device of track.devices)
+          runtime.links.get(device.id)?.apply(device.parameters, false, (id) => runtime.automated.has(laneId(device.id, id)));
     }
   }
 
@@ -1111,6 +1157,7 @@ export class Workspace {
       kind: track.kind,
       clips: track.clips,
       controllerLanes: track.controllerLanes,
+      tuning: track.tuning ?? untracked(() => this.project.tuning),
       deviceKeys: deviceKeys(track),
       deviceStates: new Map(track.devices.map((device) => [device.id, device.state])),
       links: new Map(),
@@ -1126,6 +1173,11 @@ export class Workspace {
       input,
       hosts: new Map(),
     };
+    if (track.kind === "midi") {
+      runtime.generator = new GeneratorPlayback(track.id, this.generatorHost);
+      runtime.generator.changed(track);
+      runtime.generator.check(stage.warn, track, stage.options.generators);
+    }
     try {
       runtime.rack.output.connect(automationGain);
       for (const device of track.devices) {
@@ -1333,13 +1385,45 @@ export class Workspace {
         // The messages already queued came from the old lanes: refill the look-ahead from the new ones.
         refreshClips = true;
       }
+      const tuning = track.tuning ?? project.tuning;
+      if (runtime.tuning !== tuning) {
+        runtime.tuning = tuning;
+        // The messages already queued came from the old table, and a sounding note's note-off would name another pitch: end them and refill the look-ahead.
+        if (this.clock.state.value === "playing") {
+          runtime.midi?.allNotesOff();
+          runtime.generator?.reset();
+          refreshClips = true;
+        }
+      }
+      if (runtime.generator) {
+        runtime.generator.check((message) => this.warn(message), track);
+        const change = runtime.generator.changed(track);
+        if (change !== "none" && this.clock.state.value === "playing") {
+          if (change === "replaced") {
+            // Notes the old generator started have no note-off from the new one: end them, and ask the new one fresh.
+            runtime.midi?.allNotesOff();
+            runtime.generator.reset();
+          } else runtime.generator.invalidate(this.fold.toBeat(this.timeline.timeToBeat(this.context.currentTime)));
+          refreshClips = true;
+        } else if (change === "replaced") runtime.generator.reset();
+      }
       // A lane that goes lets its parameter take the table value again before the rack writes the new table.
       this.releaseLanes(runtime, track);
       updateRack(runtime, track);
       this.updateAutomation(runtime, track);
       this.updateLanes(runtime, track);
     }
+    if (clipsChanged) {
+      // The clips of the other tracks are what generators follow: the windows that can sound keep their notes, the rest are asked again.
+      const generated = [...this.tracks.values()].filter((runtime) => runtime.generator?.active);
+      if (generated.length && this.clock.state.value === "playing") {
+        const beat = this.fold.toBeat(this.timeline.timeToBeat(this.context.currentTime));
+        for (const runtime of generated) runtime.generator!.invalidate(beat);
+        refreshClips = true;
+      }
+    }
     this.mixer.applyRouting(tracks);
+    this.refreshLanes();
     this.mixer.applyLatency();
     this.mixer.applyMixer();
     if (clipsChanged) {
@@ -1362,7 +1446,8 @@ export class Workspace {
   }
 
   private updateAutomation(runtime: TrackRuntime, track: ProjectTrack): void {
-    const points = track.volumeAutomation;
+    // While `suspendAutomation` holds the track's volume the curve steps aside, so the fader is heard as it moves.
+    const points = this.touched.has(laneId(mixerDeviceId(track.id), "volume")) ? noPoints : track.volumeAutomation;
     if (!points.length) {
       if (!runtime.automationBinding) return;
       runtime.automationBinding?.dispose();
@@ -1390,35 +1475,73 @@ export class Workspace {
       runtime.automationGain.gain.setValueAtTime(runtime.automationCurve.valueAt(this.position), this.context.currentTime);
   }
 
-  /** Stops the lanes of `runtime` that `track` no longer holds and tells its rack which parameters its lanes drive, so a removed lane's parameter takes the table value again. */
+  /** The `LaneTarget` of `lane` on `runtime`, or `undefined` when it cannot be played now: a dry slot, a plain Param, a plug-in that is not loaded, a send that is not wired yet. */
+  private laneDrives(runtime: TrackRuntime, track: ProjectTrack, lane: ProjectTrack["parameterAutomation"][number]): LaneTarget | undefined {
+    if (splitMixerDeviceId(lane.deviceId)?.trackId === track.id) {
+      const param =
+        lane.parameterId === "pan" ? runtime.channel.params.pan : runtime.sends.get(lane.parameterId.slice("send:".length))?.send.params.gain;
+      return param && audioParamLane(param.audioParam, this.context);
+    }
+    // A generator's lanes are read when a window is asked for, not played on a node.
+    if (splitGeneratorDeviceId(lane.deviceId)?.trackId === track.id) return undefined;
+    const host = runtime.hosts.get(lane.deviceId);
+    if (host) return webClapLane(host, lane.parameterId, this.context);
+    const slotId = splitRackDeviceId(lane.deviceId)?.slotId;
+    const param = slotId === undefined ? undefined : runtime.rack.automationTarget(slotId, lane.parameterId);
+    return param && audioParamLane(param, this.context);
+  }
+
+  /**
+   * Stops the lanes of `runtime` that `track` no longer holds (or that `suspendAutomation` has taken over) and tells the rack, the mixer and the plug-in links which parameters its lanes drive, so a removed lane's
+   * parameter takes the stored value again: a rack or mixer parameter when the Workspace next writes it, a plug-in parameter here.
+   */
   private releaseLanes(runtime: TrackRuntime, track: ProjectTrack): void {
-    const wanted = new Set(track.parameterAutomation.map((lane) => automatedKey(splitRackDeviceId(lane.deviceId)!.slotId, lane.parameterId)));
+    const wanted = new Set(track.parameterAutomation.map((lane) => laneId(lane.deviceId, lane.parameterId)).filter((key) => !this.touched.has(key)));
     for (const [key, lane] of runtime.lanes)
       if (!wanted.has(key)) {
         lane.binding.dispose();
         runtime.lanes.delete(key);
+        this.restoreDeviceParameter(runtime, track, key, lane);
       }
     if (wanted.size === runtime.automated.size && [...wanted].every((key) => runtime.automated.has(key))) return;
     runtime.automated = wanted;
-    runtime.rack.setAutomated(wanted);
+    const rack = new Set<string>();
+    for (const lane of track.parameterAutomation) {
+      const key = laneId(lane.deviceId, lane.parameterId);
+      const slotId =
+        wanted.has(key) && lane.deviceId.includes(":") && !splitMixerDeviceId(lane.deviceId) && !splitGeneratorDeviceId(lane.deviceId)
+          ? splitRackDeviceId(lane.deviceId)?.slotId
+          : undefined;
+      if (slotId !== undefined) rack.add(automatedKey(slotId, lane.parameterId));
+    }
+    runtime.rack.setAutomated(rack);
   }
 
-  /** Builds, re-points or reprograms the parameter lanes of a custom rack effect to match `track`, like the volume curve. */
+  /** A plug-in parameter whose lane went takes the song's value again: the plug-in holds the lane's last value until it is told. */
+  private restoreDeviceParameter(runtime: TrackRuntime, track: ProjectTrack, key: string, lane: LaneRuntime): void {
+    const [deviceId, parameterId] = key.split("\u0000");
+    const row = track.devices.find((device) => device.id === deviceId)?.parameters.find((item) => item.id === parameterId);
+    if (!row || !runtime.hosts.has(deviceId)) return;
+    lane.drives.set(row.value);
+    runtime.links.get(deviceId)?.restored(parameterId, row.value);
+  }
+
+  /** Builds, re-points or reprograms the parameter lanes of `track` to match it, like the volume curve. */
   private updateLanes(runtime: TrackRuntime, track: ProjectTrack): void {
     const playing = this.clock.state.value === "playing";
     for (const lane of track.parameterAutomation) {
-      const slotId = splitRackDeviceId(lane.deviceId)!.slotId;
-      const key = automatedKey(slotId, lane.parameterId);
-      const param = runtime.rack.automationTarget(slotId, lane.parameterId);
+      const key = laneId(lane.deviceId, lane.parameterId);
+      if (!runtime.automated.has(key)) continue;
+      const drives = this.laneDrives(runtime, track, lane);
       const live = runtime.lanes.get(key);
-      if (!param) {
-        // A dry slot or a parameter that is not schedulable: the lane stays in the song and is not played.
+      if (!drives) {
+        // A dry slot, a parameter that is not schedulable or a send not wired yet: the lane stays in the song and is not played.
         live?.binding.dispose();
         runtime.lanes.delete(key);
         continue;
       }
       let current: LaneRuntime;
-      if (live && live.param === param) {
+      if (live && live.drives.source === drives.source) {
         if (live.points === lane.points) continue;
         live.points = lane.points;
         live.curve.value = lane.points;
@@ -1431,11 +1554,22 @@ export class Workspace {
       } else {
         live?.binding.dispose();
         const curve = new AutomationCurve(lane.points);
-        current = { points: lane.points, curve, binding: new AutomationBinding(this.context, curve, audioParamTarget(param)), param };
+        current = { points: lane.points, curve, binding: new AutomationBinding(this.context, curve, drives.target), drives };
         runtime.lanes.set(key, current);
         if (playing) current.binding.start({ from: this.position });
       }
-      if (!playing) param.setValueAtTime(current.curve.valueAt(this.position), this.context.currentTime);
+      if (!playing) current.drives.set(current.curve.valueAt(this.position));
+    }
+  }
+
+  /** Brings the lanes of every live track back in line with the Project after the routing changed, or `suspendAutomation` took over or gave back a parameter. */
+  private refreshLanes(): void {
+    for (const track of this.project.tracks) {
+      const runtime = this.tracks.get(track.id);
+      if (!runtime) continue;
+      this.releaseLanes(runtime, track);
+      this.updateAutomation(runtime, track);
+      this.updateLanes(runtime, track);
     }
   }
 
@@ -1452,7 +1586,7 @@ export class Workspace {
         if (playing) lane.binding.start({ from: seconds, when });
         else {
           lane.binding.stop();
-          lane.param.setValueAtTime(lane.curve.valueAt(seconds), this.context.currentTime);
+          lane.drives.set(lane.curve.valueAt(seconds));
         }
       }
     }
@@ -1585,8 +1719,18 @@ export class Workspace {
     grid.scenes.forEach((scene, index) => {
       const clip = grid.clipAt({ trackId: track.id, sceneId: scene.id });
       const sessionClip = launcher.tracks[track.id]?.clips[index];
-      if (clip && sessionClip) this.sessionSources.set(sessionClip, clip);
+      if (clip && sessionClip) this.recordSessionSource(sessionClip, clip, track.id);
     });
+  }
+
+  private recordSessionSource(sessionClip: SessionClip, clip: ProjectClip, trackId: string): void {
+    this.sessionSources.set(sessionClip, clip);
+    this.sessionTunings.set(sessionClip, this.tuningOf(trackId));
+  }
+
+  /** The table a track sounds with: its own, else the song's, else `null` (12-TET). */
+  private tuningOf(trackId: string): Tuning | null {
+    return untracked(() => this.project.tracks.find((track) => track.id === trackId)?.tuning ?? this.project.tuning);
   }
 
   /** Bring the session clips in line with the Project's Session grid: a clip that changed or went away is replaced or removed (stopped at once if it was playing). */
@@ -1624,10 +1768,12 @@ export class Workspace {
         const spec = wanted ? this.sessionSpec(wanted, track.id) : null;
         const existing = sessionTrack.clips[index] ?? null;
         const source = existing ? this.sessionSources.get(existing) : undefined;
-        if ((spec === null && existing === null) || (spec !== null && existing !== null && source === wanted)) continue;
+        // A MIDI clip is built for the table its track sounded; another table plays it again.
+        const tuned = !(wanted instanceof MidiClip) || (existing !== null && this.sessionTunings.get(existing) === this.tuningOf(track.id));
+        if ((spec === null && existing === null) || (spec !== null && existing !== null && source === wanted && tuned)) continue;
         replaced = true;
         const clip = sessionTrack.setClip(index, spec);
-        if (clip && wanted) this.sessionSources.set(clip, wanted);
+        if (clip && wanted) this.recordSessionSource(clip, wanted, track.id);
       }
     }
     if (replaced) this.sessionClipEdits.value++;
@@ -1735,11 +1881,13 @@ export class Workspace {
     if (runtime.kind === "midi") {
       if (runtime.midi && this.clock.state.value === "playing") {
         const next = new Set(clips);
-        const beat = this.fold.toBeat(this.timeline.timeToBeat(this.context.currentTime));
+        const arrangementBeat = this.fold.toBeat(this.timeline.timeToBeat(this.context.currentTime));
         let endAll = false;
         for (const clip of runtime.clips) {
           if (!(clip instanceof MidiClip)) continue;
           const time = this.midiClipPositions.get(clip) ?? clip.time;
+          // The playhead in the clip's own unit: a seconds clip is placed in project seconds.
+          const beat = this.inClipUnit(clip, arrangementBeat);
           if (!(time <= beat && beat <= time + clip.duration) || (next.has(clip) && clip.time === time)) continue;
           // A clip that left or loops plays through its pass bookkeeping: everything ends. A clip that only moved keeps the notes it still covers.
           if (!next.has(clip) || clip.loop) endAll = true;
@@ -1755,6 +1903,17 @@ export class Workspace {
     return true;
   }
 
+  /** The arrangement beat `beat` as a position in `clip`'s unit: the same beat for a clip in beats, project seconds for a seconds clip. */
+  private inClipUnit(clip: MidiClip, beat: number): number {
+    return clip.timeBase === "beats" ? beat : this.project.tempoMap.beatToSeconds(beat);
+  }
+
+  /** The note-offs that end `note`, as it sounds (`tuneNote`): on its own channel, and on every MPE channel when it has detune or expression (it may sound on any of them). */
+  private noteOffs(note: MidiNote): Uint8Array[] {
+    if (!note.detune && !note.expression) return [Uint8Array.of(0x80 | note.channel, note.pitch, 0)];
+    return [Uint8Array.of(0x80 | note.channel, note.pitch, 0), ...Array.from({ length: 15 }, (_, i) => Uint8Array.of(0x80 | (i + 1), note.pitch, 0))];
+  }
+
   /**
    * `clip` moved from `from` to its current time while it plays. A note that sounds at `beat` before and after the move, at the same pitch and channel,
    * keeps sounding (the refresh that follows queues its release where the moved note ends); a sounding note the new place no longer covers ends with its
@@ -1762,7 +1921,8 @@ export class Workspace {
    */
   private carryMovedNotes(track: TrackRuntime, clip: MidiClip, from: number, beat: number): void {
     if (!track.midi) return;
-    const notes = untracked(() => clip.midi.notes.value);
+    // Notes are compared and released as they sound under the track's table.
+    const notes = untracked(() => clip.midi.notes.value).map((note) => tuneNote(track.tuning, note));
     const sounding = (time: number) =>
       notes.filter((note) => {
         const start = Math.max(time, time + note.start - clip.sourceOffset);
@@ -1773,14 +1933,19 @@ export class Workspace {
     const after = sounding(clip.time);
     const kept = new Set(after.map(key));
     const was = new Set(before.map(key));
-    for (const note of before) if (!kept.has(key(note))) track.midi.scheduleMidi([0x80 | note.channel, note.pitch, 0], this.context.currentTime);
+    for (const note of before)
+      if (!kept.has(key(note))) for (const off of this.noteOffs(note)) track.midi.scheduleMidi(off, this.context.currentTime);
+    // A note with detune or expression is not started mid-way: it plays from its next start.
     for (const note of after)
-      if (!was.has(key(note))) track.midi.scheduleMidi([0x90 | note.channel, note.pitch, midiVelocityByte(note.velocity)], this.context.currentTime);
+      if (!was.has(key(note)) && !note.detune && !note.expression)
+        track.midi.scheduleMidi([0x90 | note.channel, note.pitch, midiVelocityByte(note.velocity)], this.context.currentTime);
   }
 
   /** End the notes of `clip` that sound at `beat` and that an edit moved, re-pitched or removed, or shortened to before `beat`. */
   private releaseEditedNotes(track: TrackRuntime, clip: MidiClip, previous: readonly MidiNote[], next: readonly MidiNote[], beat: number): void {
     if (!track.midi) return;
+    previous = previous.map((note) => tuneNote(track.tuning, note));
+    next = next.map((note) => tuneNote(track.tuning, note));
     const byId = new Map(next.map((note) => [note.id, note]));
     for (const note of previous) {
       const start = clip.time + note.start - clip.sourceOffset;
@@ -1788,7 +1953,7 @@ export class Workspace {
       const edited = byId.get(note.id);
       if (edited && edited.pitch === note.pitch && edited.channel === note.channel && edited.start === note.start && start + edited.duration > beat)
         continue;
-      track.midi.scheduleMidi([0x80 | note.channel, note.pitch, 0], this.context.currentTime);
+      for (const off of this.noteOffs(note)) track.midi.scheduleMidi(off, this.context.currentTime);
     }
     // A note the edit made sound at `beat` (re-pitched, moved or lengthened over the playhead) starts now with its own velocity; the refresh
     // that follows queues its release, and only schedules note-ons that lie ahead.
@@ -1802,7 +1967,8 @@ export class Workspace {
         const oldStart = clip.time + old.start - clip.sourceOffset;
         if (oldStart <= beat && beat < oldStart + old.duration) continue;
       }
-      track.midi.scheduleMidi([0x90 | note.channel, note.pitch, midiVelocityByte(note.velocity)], this.context.currentTime);
+      if (!note.detune && !note.expression)
+        track.midi.scheduleMidi([0x90 | note.channel, note.pitch, midiVelocityByte(note.velocity)], this.context.currentTime);
     }
   }
 
@@ -1823,12 +1989,15 @@ export class Workspace {
             this.noteSnapshots.set(clip, next);
             if (this.clock.state.value !== "playing") return;
             const beat = this.fold.toBeat(this.timeline.timeToBeat(this.context.currentTime));
-            if (clip.time <= beat && beat <= clip.time + clip.duration) {
+            const position = this.inClipUnit(clip, beat);
+            if (clip.time <= position && position <= clip.time + clip.duration) {
               // A looped clip plays through its pass bookkeeping: end everything there. Otherwise only the sounding notes the edit changed or removed end,
               // and the refresh below re-queues the rest, so a held note an edit did not touch keeps sounding.
               if (clip.loop) track.midi?.allNotesOff();
-              else this.releaseEditedNotes(track, clip, previous, next, beat);
+              else this.releaseEditedNotes(track, clip, previous, next, position);
             }
+            // The song changed under the generators: the notes already started keep their note-offs, and later windows are asked again.
+            for (const other of this.tracks.values()) other.generator?.invalidate(beat);
             void this.clock.refresh();
           }),
         );
@@ -1871,6 +2040,39 @@ export class Workspace {
   }
 
   /**
+   * Takes one value's automation off it until the returned function gives it back, so direct writes (`project.setTrackVolume`, `setTrackPan`, `setTrackSendGain`, `setDeviceParameter`) are heard while the lane would
+   * otherwise overrule them: `{ deviceId, parameterId }` as `setParameterAutomation` takes them, or `{ deviceId: mixerDeviceId(trackId), parameterId: "volume" }` for a track's volume curve.
+   * The lane itself stays in the song; the returned function resumes it and is safe to call twice. Several suspensions of one value hold it until each has resumed, and `dispose()` ends all of them.
+   * Throws for what `setParameterAutomation` would refuse (an unknown device or parameter, a switch, a macro-driven parameter).
+   */
+  suspendAutomation(target: Readonly<{ deviceId: string; parameterId: string }>): () => void {
+    if (this.disposed) throw new Error("Workspace is disposed.");
+    const { deviceId, parameterId } = target ?? ({} as Partial<typeof target>);
+    if (typeof deviceId !== "string" || typeof parameterId !== "string")
+      throw new TypeError("Workspace suspendAutomation needs a deviceId and a parameterId.");
+    const mixer = splitMixerDeviceId(deviceId);
+    if (mixer && parameterId === "volume") {
+      if (!this.project.tracks.some((track) => track.id === mixer.trackId))
+        throw new Error(`Workspace suspendAutomation needs an existing device; "${deviceId}" does not exist.`);
+    } else this.project.parameterAutomationTarget(deviceId, parameterId);
+    const key = laneId(deviceId, parameterId);
+    this.suspensions.set(key, (this.suspensions.get(key) ?? 0) + 1);
+    this.touched.add(key);
+    this.refreshLanes();
+    this.mixer.applyMixer();
+    let resumed = false;
+    return () => {
+      if (resumed) return;
+      resumed = true;
+      const left = (this.suspensions.get(key) ?? 0) - 1;
+      if (left > 0) return void this.suspensions.set(key, left);
+      this.suspensions.delete(key);
+      this.touched.delete(key);
+      if (!this.disposed) this.refreshLanes();
+    };
+  }
+
+  /**
    * The parameters of a device, one row shape for a WebCLAP plug-in (its device ID) and a built-in rack effect (`rackDeviceId(trackId, slotId)`): `id`, `name`, `min`, `max`,
    * `default`, `value` and, where known, `unit`, `step` and the display `text`. The values are the song's (the Project's), which a running plug-in keeps equal to what it reports;
    * `text` is the plug-in's own display string and appears while it matches `value`. Tracked: an effect that reads it re-runs when a value changes. Change one with
@@ -1887,10 +2089,33 @@ export class Workspace {
         return reported && record && reported.value === record.value ? reported.text : undefined;
       });
     }
+    const generated = splitGeneratorDeviceId(deviceId);
+    if (generated) {
+      const generator = tracks.find((track) => track.id === generated.trackId)?.generator;
+      if (!generator) throw new Error(`Workspace device "${deviceId}" does not exist; the track has no generator.`);
+      return generatorParameters(generator.parameters);
+    }
     const at = splitRackDeviceId(deviceId);
     const slot = at && tracks.find((track) => track.id === at.trackId)?.effects.find((item) => item.id === at.slotId);
-    if (!slot) throw new Error(`Workspace device "${deviceId}" does not exist; a built-in effect is addressed as "trackId:slotId".`);
+    if (!slot)
+      throw new Error(
+        `Workspace device "${deviceId}" does not exist; a built-in effect is addressed as "trackId:slotId" and a track's generator as "trackId::generator".`,
+      );
     return rackSlotParameters(slot);
+  }
+
+  /**
+   * The notes a track's generator plays in `range` (arrangement beats, half-open; a note belongs to the range its start is in): the same notes, from the same windows, that live play and renders ask
+   * for, with the generator's parameter lanes and the song as they are now, so the same song gives the same notes. A note may ring past `range.endBeat`. Nothing is written and nothing is cached or reported:
+   * a `generate` that throws or returns notes that break its rules throws here, where playback would report it in `cells.error` and drop the notes. Throws for an invalid range, a track without a
+   * generator and a generator that `WorkspaceOptions.generators` does not hold.
+   */
+  generatedNotes(trackId: string, range: BeatRange): readonly GeneratedNote[] {
+    if (this.disposed) throw new Error("Workspace is disposed.");
+    if (!range || !Number.isFinite(range.startBeat) || !Number.isFinite(range.endBeat) || range.startBeat < 0 || range.startBeat >= range.endBeat)
+      throw new RangeError("Workspace generatedNotes needs a range with 0 <= startBeat < endBeat.");
+    const playback = this.tracks.get(trackId)?.generator ?? new GeneratorPlayback(trackId, this.generatorHost);
+    return untracked(() => playback.notesIn(range.startBeat, range.endBeat));
   }
 
   /** The plug-in host of a WebCLAP device by its device ID, or `undefined` when no running track has it (before `sync()`, after removal). */
@@ -2063,6 +2288,8 @@ export class Workspace {
     if (this.disposed) return;
     this.stopWatchingProject?.();
     this.stopWatchingArrangement?.();
+    this.touched.clear();
+    this.suspensions.clear();
     // The devices go with the Workspace: there is nothing left to reset.
     this.disposing = true;
     this.stop();

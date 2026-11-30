@@ -1,6 +1,14 @@
-import { Cell, effect, readonlyCell, untracked, type ReadonlyCell } from "@audiorective/core";
+import { Cell, batch, effect, readonlyCell, untracked, type ReadonlyCell } from "@audiorective/core";
 import type { Project, ProjectClip } from "./model";
 import type { BeatRange } from "./project-edits";
+
+/** A place on the timeline a writer is pointing at: a track lane (or the ruler, with `trackId: null`) at a project beat. */
+export type ProjectPointer = Readonly<{
+  /** Opaque track ID of the lane pointed at, or null for the ruler or no lane. */
+  trackId: string | null;
+  /** Finite project beat >= 0. */
+  beat: number;
+}>;
 
 /** What a person or agent has selected. JSON-serializable, never saved, and not part of undo or the Project version. */
 export type ProjectSelectionState = Readonly<{
@@ -14,9 +22,14 @@ export type ProjectSelectionState = Readonly<{
   noteIds: readonly string[];
   /** Half-open project-beat range selected on the ruler, or null when no range is selected. */
   range: BeatRange | null;
+  /** Where the writer is pointing on the timeline, or null. A live position, not a selection of content; `clear()` clears it too. */
+  pointer: ProjectPointer | null;
 }>;
 
-const emptySelection: ProjectSelectionState = Object.freeze({
+/** The part of the state that follows the Project's content; the pointer is kept apart so moving it never rescans clips. */
+type Content = Omit<ProjectSelectionState, "pointer">;
+
+const emptySelection: Content = Object.freeze({
   trackId: null,
   clipIds: Object.freeze([]),
   openClipId: null,
@@ -24,7 +37,9 @@ const emptySelection: ProjectSelectionState = Object.freeze({
   range: null,
 });
 const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((id, index) => id === b[index]);
-const sameSelection = (a: ProjectSelectionState, b: ProjectSelectionState) =>
+const samePointer = (a: ProjectPointer | null, b: ProjectPointer | null) =>
+  a?.trackId === b?.trackId && a?.beat === b?.beat && (a === null) === (b === null);
+const sameSelection = (a: Content, b: Content) =>
   a.trackId === b.trackId &&
   a.openClipId === b.openClipId &&
   sameIds(a.clipIds, b.clipIds) &&
@@ -33,37 +48,62 @@ const sameSelection = (a: ProjectSelectionState, b: ProjectSelectionState) =>
   a.range?.endBeat === b.range?.endBeat;
 
 const selections = new WeakMap<Project, ProjectSelection>();
-let createSelection: (project: Project) => ProjectSelection;
+type Writers = {
+  readonly byName: Map<string, ProjectSelection>;
+  readonly list: Cell<readonly ProjectSelection[]>;
+  readonly view: ReadonlyCell<Readonly<Record<string, ProjectSelectionState>>>;
+};
+const writersOf = new WeakMap<Project, Writers>();
+let createSelection: (project: Project, writer: string | null) => ProjectSelection;
+let stopSelection: (selection: ProjectSelection) => void;
 
 /**
- * The selection shared by everything working on one Project. It always names content that exists: a deleted clip, track or note
+ * A selection of one Project: the shared one, or one named writer's own. It always names content that exists: a deleted clip, track or note
  * leaves it for good, even if an undo later restores the content.
  */
 export class ProjectSelection {
   /** Tracked. Notifies only when the selection really changes. */
   readonly state: ReadonlyCell<ProjectSelectionState>;
-  private readonly store = new Cell<ProjectSelectionState>(emptySelection);
+  private readonly store = new Cell<Content>(emptySelection);
+  private readonly pointerStore = new Cell<ProjectPointer | null>(null);
 
   static {
-    createSelection = (project) => new ProjectSelection(project);
+    createSelection = (project, writer) => new ProjectSelection(project, writer);
+    stopSelection = (selection) => selection.stop();
   }
+
+  private stop: () => void = () => undefined;
 
   private constructor(
     /** The Project this selection follows; it drops anything that leaves it. */
     readonly project: Project,
+    /** The writer this selection belongs to, or null for the one shared by everything working on the Project. */
+    readonly writer: string | null,
   ) {
-    this.state = readonlyCell(this.store);
+    this.state = readonlyCell(() => Object.freeze({ ...this.store.value, pointer: this.pointerStore.value }));
     // Detached: the selection lives as long as its Project, even if first requested inside an effect that later re-runs.
-    untracked(() =>
+    this.stop = untracked(() =>
       effect(() => {
         const current = this.store.value;
         const next = this.resolve(current);
         if (!sameSelection(current, next)) untracked(() => (this.store.value = next));
       }),
     );
+    const stopPointer = untracked(() =>
+      effect(() => {
+        const pointer = this.pointerStore.value;
+        if (pointer?.trackId != null && !this.project.tracks.some(({ id }) => id === pointer.trackId))
+          untracked(() => (this.pointerStore.value = null));
+      }),
+    );
+    const stopContent = this.stop;
+    this.stop = () => {
+      stopContent();
+      stopPointer();
+    };
   }
 
-  private resolve(wanted: ProjectSelectionState): ProjectSelectionState {
+  private resolve(wanted: Content): Content {
     const tracks = this.project.tracks;
     const clips = new Map<string, ProjectClip>(tracks.flatMap((track) => track.clips.map((clip) => [clip.id, clip] as const)));
     const open = wanted.openClipId === null ? undefined : clips.get(wanted.openClipId);
@@ -81,7 +121,7 @@ export class ProjectSelection {
     return this.project.tracks.find((track) => track.clips.some((clip) => clip.id === clipId));
   }
 
-  private write(patch: Partial<ProjectSelectionState>): void {
+  private write(patch: Partial<Content>): void {
     this.store.value = Object.freeze({ ...untracked(() => this.store.value), ...patch });
   }
 
@@ -144,15 +184,90 @@ export class ProjectSelection {
     });
   }
 
-  /** Clear the whole selection and close the open clip. */
+  /**
+   * Set where this writer is pointing on the timeline, or clear it with `null`. Independent of the selected content. Setting an equal pointer does not notify.
+   * Cheap enough to call on every pointer move (it reads only the track IDs and allocates one frozen value); it does not throttle, so an app may.
+   * Throws a `RangeError` for an unknown track ID or a beat that is not finite and >= 0.
+   */
+  point(pointer: ProjectPointer | null): void {
+    if (pointer !== null) {
+      if (!Number.isFinite(pointer.beat) || pointer.beat < 0) throw new RangeError("ProjectSelection pointer needs a finite beat >= 0.");
+      const { trackId } = pointer;
+      if (trackId !== null && !untracked(() => this.project.tracks.some(({ id }) => id === trackId)))
+        throw new RangeError("ProjectSelection pointer needs an existing track.");
+    }
+    if (
+      samePointer(
+        untracked(() => this.pointerStore.value),
+        pointer,
+      )
+    )
+      return;
+    this.pointerStore.value = pointer && Object.freeze({ trackId: pointer.trackId, beat: pointer.beat });
+  }
+
+  /** Clear the whole selection, the pointer and the open clip. */
   clear(): void {
-    this.store.value = emptySelection;
+    batch(() => {
+      this.store.value = emptySelection;
+      this.pointerStore.value = null;
+    });
   }
 }
 
-/** The one shared selection of this Project: every call with the same Project returns the same object. */
-export function selectionFor(project: Project): ProjectSelection {
-  let selection = selections.get(project);
-  if (!selection) selections.set(project, (selection = createSelection(project)));
+function registry(project: Project): Writers {
+  let writers = writersOf.get(project);
+  if (!writers) {
+    const list = new Cell<readonly ProjectSelection[]>(Object.freeze([]));
+    const view = readonlyCell(() => Object.freeze(Object.fromEntries(list.value.map((selection) => [selection.writer!, selection.state.value]))));
+    writersOf.set(project, (writers = { byName: new Map(), list, view }));
+  }
+  return writers;
+}
+
+function checkedWriter(writer: unknown): string {
+  if (typeof writer !== "string" || !writer.trim()) throw new RangeError("ProjectSelection writer needs a non-empty name.");
+  return writer.trim();
+}
+
+/**
+ * The selection of this Project. Without `writer` it is the one shared by everything working on the Project (the person's), and every call returns the same object.
+ * With a `writer` name it is that writer's own selection, created on first use and returned again for the same name. Writers do not see each other's selections.
+ */
+export function selectionFor(project: Project, writer?: string): ProjectSelection {
+  if (writer === undefined) {
+    let selection = selections.get(project);
+    if (!selection) selections.set(project, (selection = createSelection(project, null)));
+    return selection;
+  }
+  const name = checkedWriter(writer);
+  const writers = registry(project);
+  let selection = writers.byName.get(name);
+  if (!selection) {
+    selection = createSelection(project, name);
+    writers.byName.set(name, selection);
+    const created = selection;
+    untracked(() => (writers.list.value = Object.freeze([...writers.list.value, created])));
+  }
   return selection;
+}
+
+/**
+ * Tracked. The state of every named writer's selection, by writer name; it changes when any of them changes or a writer comes or goes.
+ * The shared selection (`selectionFor(project)` without a writer) is not in it. A writer stays until `releaseSelection`, even when its selection is cleared.
+ */
+export function selectionsOf(project: Project): ReadonlyCell<Readonly<Record<string, ProjectSelectionState>>> {
+  return registry(project).view;
+}
+
+/** Forget a named writer's selection: it leaves `selectionsOf` and stops following the Project. Returns false when that writer had none. */
+export function releaseSelection(project: Project, writer: string): boolean {
+  const name = checkedWriter(writer);
+  const writers = registry(project);
+  const selection = writers.byName.get(name);
+  if (!selection) return false;
+  writers.byName.delete(name);
+  stopSelection(selection);
+  untracked(() => (writers.list.value = Object.freeze(writers.list.value.filter((item) => item !== selection))));
+  return true;
 }

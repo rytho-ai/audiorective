@@ -51,6 +51,11 @@ export type WebClapBundle = Readonly<{
   workletUrl?: string;
 }>;
 export type WebClapEvent = CancellableEvent;
+/** A run of timed parameter values (`scheduleParams`): `cancel()` withdraws all of them. `onEnded` fires once the last one has been given to the plug-in. */
+export type WebClapParamRun = WebClapEvent & {
+  /** Withdraws the values of the run at or after `when` (audio seconds) and keeps the earlier ones. */
+  cancelFrom(when: number): void;
+};
 
 type LoadedMessage = {
   type: "loaded";
@@ -115,6 +120,8 @@ export class WebClapHost extends AudioProcessor<
   private editorListener?: (event: MessageEvent) => void;
   private nextId = 1;
   private readonly pending = new Map<number, Set<() => void>>();
+  /** Timed parameter runs (`scheduleParams`) not yet executed, which `allNotesOff` leaves alone. */
+  private readonly paramRuns = new Map<number, Set<() => void>>();
   /** Last value known to both sides, per CLAP id. Param writes equal to it are not echoed to the worklet. */
   private readonly synced: Map<number, number>;
   /**
@@ -301,7 +308,68 @@ export class WebClapHost extends AudioProcessor<
     };
   }
 
-  /** Releases every sounding note now (MIDI All Notes Off on every channel) and drops scheduled messages not yet played. */
+  /**
+   * Gives CLAP parameter `id` (a number or its decimal string) `value` (the plug-in's own units, from its `min` to `max`) at `when` (audio seconds): the plug-in receives a parameter value event whose time is the sample of
+   * `when` inside its render quantum, so the change lands to the sample on a live context and in an offline render alike. The `Param` for `id` is not changed, and the plug-in's own report of the value is not mirrored to it.
+   * A time already past is applied at the next quantum.
+   */
+  scheduleParam(id: number | string, value: number, when: number): WebClapEvent {
+    return this.scheduleParams(id, [{ when, value }]);
+  }
+
+  /**
+   * `scheduleParam` for many values of one parameter in one message, in time order: one handle withdraws them all (`cancel`) or those from a time on (`cancelFrom`), which is how an automation lane reprograms itself.
+   * Throws a RangeError for an unknown `id`, a value outside the parameter's range, a time that is not finite and non-negative, or times out of order.
+   */
+  scheduleParams(id: number | string, points: readonly Readonly<{ when: number; value: number }>[]): WebClapParamRun {
+    if (this.disposed) throw new DOMException("WebCLAP parameter schedule needs a live host.", "InvalidStateError");
+    const info = this.parameterInfo.find((item) => String(item.id) === String(id));
+    if (
+      !info ||
+      !points.length ||
+      points.some(
+        ({ when, value }, index) =>
+          !Number.isFinite(when) ||
+          when < 0 ||
+          !Number.isFinite(value) ||
+          value < info.min ||
+          value > info.max ||
+          (index > 0 && when < points[index - 1].when),
+      )
+    )
+      throw new RangeError("WebCLAP parameter schedule needs a known id, finite values from its min to max and non-negative times in order.");
+    const key = info.id;
+    const run = this.nextId++;
+    const listeners = new Set<() => void>();
+    this.paramRuns.set(run, listeners);
+    // The plug-in holds the run's last value, so that is what the host knows of it until a report says otherwise.
+    this.synced.set(key, points[points.length - 1].value);
+    this.unconfirmed.delete(key);
+    this.node.port.postMessage({
+      type: "scheduleParams",
+      id: run,
+      param: key,
+      times: points.map(({ when }) => when),
+      values: points.map(({ value }) => value),
+    });
+    const withdraw = (from?: number) => {
+      if (!this.paramRuns.has(run)) return;
+      if (from === undefined || from <= points[0].when) this.paramRuns.delete(run);
+      // What the plug-in holds after a cancelled run is not known to the host.
+      this.synced.delete(key);
+      this.node.port.postMessage({ type: "cancelScheduled", id: run, ...(from === undefined ? {} : { from }) });
+    };
+    return {
+      cancel: () => withdraw(),
+      cancelFrom: (when) => withdraw(when),
+      onEnded: (listener) => {
+        if (this.paramRuns.has(run)) listeners.add(listener);
+        else listener();
+      },
+    };
+  }
+
+  /** Releases every sounding note now (MIDI All Notes Off on every channel) and drops scheduled MIDI messages not yet played; timed parameter values (`scheduleParam`) stay scheduled. */
   allNotesOff(): void {
     this.noteChannels.clear();
     this.node.port.postMessage({ type: "clearScheduled" });
@@ -459,8 +527,10 @@ export class WebClapHost extends AudioProcessor<
         break;
       }
       case "executed": {
-        const listeners = this.pending.get(message.id as number);
-        this.pending.delete(message.id as number);
+        const id = message.id as number;
+        const listeners = this.pending.get(id) ?? this.paramRuns.get(id);
+        this.pending.delete(id);
+        this.paramRuns.delete(id);
         if (listeners) for (const listener of listeners) listener();
         break;
       }

@@ -2,7 +2,8 @@ import { afterEach, expect, test } from "vitest";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { TimeStretch } from "@audiorective/effects/time-stretch";
 import type { WaveStretchAnchor, WaveStretchProcessor } from "@audiorective/player";
-import { Project, Workspace, encodeWavBytes, openDawProject, openWorkspace, renderMixRange, saveDawProject } from "../src";
+import { encodeWavBytes } from "@audiorective/core";
+import { Project, Workspace, openDawProject, openWorkspace, renderMixRange, saveDawProject } from "../src";
 import type { AudioClip } from "../src";
 
 /**

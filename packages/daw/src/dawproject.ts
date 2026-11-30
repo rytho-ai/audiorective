@@ -21,9 +21,11 @@ import {
   type ControllerLane,
   type ControllerPoint,
 } from "./controller-lane";
-import type { NoteInit } from "@audiorective/midi";
+import { validateNote, type NoteExpression, type NoteInit } from "@audiorective/midi";
 import type { RackEffect, RackMacroSettings } from "./rack-preset";
-import { splitRackDeviceId, type DeviceParameterRecord } from "./device-parameters";
+import { splitGeneratorDeviceId, splitMixerDeviceId, splitRackDeviceId, type DeviceParameterRecord } from "./device-parameters";
+import type { TrackGenerator } from "./generator";
+import type { Tuning } from "./tuning";
 import {
   MidiClip,
   Project,
@@ -55,7 +57,15 @@ import type {
   ProjectMidiEvent,
   ProjectTrack,
 } from "./model";
-import { collectKeptTimed, commitKeptShifts, discardKeptShifts, keptClipSpans, shiftKeptContent, stepKeptShifts } from "./internal/kept-timeline";
+import {
+  collectKeptTimed,
+  commitKeptShifts,
+  discardKeptShifts,
+  keptClipSpans,
+  ownsKeptShifts,
+  shiftKeptContent,
+  stepKeptShifts,
+} from "./internal/kept-timeline";
 import { decodeWav, encodeWav, mediaFromWav, wavMediaEntry } from "./internal/wav";
 import { sourceXml, unmodeledPoints } from "./internal/source-xml";
 import { pendingAudioFiles, registerArchiveReaders, wavPcmFiles } from "./internal/decoded-audio";
@@ -85,6 +95,8 @@ type StoredClip = {
   id: string;
   fingerprint: string;
   noteIds?: string[];
+  /** Detune and curves of the notes that have them, by note ID: the exact values, where the standard `Note/Points` hold only the folded pitch curve and the gain curve. */
+  noteExpression?: Record<string, { detune?: number; expression?: NoteExpression }>;
   events?: StoredEvent[];
   audioGain?: number;
   stretchRatio?: number;
@@ -98,8 +110,14 @@ type PrivateState = {
   nextId?: number;
   clips: StoredClip[];
   rackMacros?: Record<string, readonly RackMacroSettings[]>;
-  /** Automation lanes of custom rack effect parameters by track ID; their points are in project seconds. */
+  /** Automation lanes of rack effect, WebCLAP device and mixer parameters by track ID; their points are in project seconds. */
   parameterAutomation?: Record<string, readonly ParameterLane[]>;
+  /** The generator of each MIDI track that has one, by track ID; a file without it has no generated track. */
+  generators?: Record<string, TrackGenerator>;
+  /** The song's tuning table, when it has one: no standard element holds it. */
+  tuning?: Tuning;
+  /** The tuning table of each track that has its own, by track ID. */
+  trackTunings?: Record<string, Tuning>;
 };
 type HostManifest = {
   version: 1;
@@ -442,6 +460,63 @@ function writeStretchedAudio(clip: AudioClip, stretch: NonNullable<AudioClip["st
   renders.add(clip, path, stored);
 }
 
+/**
+ * A note's detune and curves in the standard form: `Note` holds a `Lanes` of `Points`, `transpose` in semitones (the detune added to the pitch curve, so a reader without
+ * Audiorective's details still hears the note) and `gain` linear, times from the note's start in the clip's content unit.
+ */
+function writeNoteExpression(element: Element, id: string, note: NoteInit & { id: string }, unit: "seconds" | "beats"): void {
+  const lanes = append(element, "Lanes", { id: `${id}-expression`, timeUnit: unit });
+  const detune = note.detune ?? 0;
+  const pitch = note.expression?.pitch;
+  const curve = pitch?.length ? pitch : detune ? [{ time: 0, value: 0 }, ...(note.duration > 0 ? [{ time: note.duration, value: 0 }] : [])] : [];
+  if (curve.length) {
+    const points = append(lanes, "Points", { id: `${id}-transpose`, timeUnit: unit, unit: "semitones" });
+    append(points, "Target", { expression: "transpose" });
+    for (const point of curve) append(points, "RealPoint", { time: point.time, value: (point.value + detune) / 100, interpolation: "linear" });
+  }
+  const gain = note.expression?.gain;
+  if (gain?.length) {
+    const points = append(lanes, "Points", { id: `${id}-gain`, timeUnit: unit, unit: "linear" });
+    append(points, "Target", { expression: "gain" });
+    for (const point of gain) append(points, "RealPoint", { time: point.time, value: point.value, interpolation: "linear" });
+  }
+}
+
+/**
+ * The curves a `Note` holds in the standard form (`transpose` in semitones and `gain` linear, linear segments, times from the note's start), as cents and a gain multiplier.
+ * `undefined` when the note holds anything else (another expression, a step, a point outside the note): the clip is then kept as it is, as before.
+ */
+function readNoteExpression(element: Element, unit: "seconds" | "beats", duration: number): NoteExpression | undefined | "unmodeled" {
+  const found: Element[] = [];
+  for (const child of kids(element)) {
+    if (child.tagName === "Points") found.push(child);
+    else if (child.tagName === "Lanes") {
+      if (kids(child).some((item) => item.tagName !== "Points")) return "unmodeled";
+      found.push(...direct(child, "Points"));
+    } else return "unmodeled";
+  }
+  if (!found.length) return undefined;
+  const out: { pitch?: { time: number; value: number }[]; gain?: { time: number; value: number }[] } = {};
+  for (const points of found) {
+    const kind = one(points, "Target", false)?.getAttribute("expression");
+    const name = kind === "transpose" ? "pitch" : kind === "gain" ? "gain" : undefined;
+    const pointUnit = points.getAttribute("unit");
+    if (!name || out[name] || (points.getAttribute("timeUnit") ?? unit) !== unit) return "unmodeled";
+    if (name === "pitch" ? pointUnit !== "semitones" : pointUnit !== null && pointUnit !== "linear") return "unmodeled";
+    const list: { time: number; value: number }[] = [];
+    for (const child of kids(points)) {
+      if (child.tagName === "Target") continue;
+      if (child.tagName !== "RealPoint" || (child.getAttribute("interpolation") ?? "linear") !== "linear") return "unmodeled";
+      const time = Number(child.getAttribute("time")),
+        raw = Number(child.getAttribute("value"));
+      list.push({ time, value: name === "pitch" ? raw * 100 : raw });
+    }
+    if (!list.length) return "unmodeled";
+    out[name] = list;
+  }
+  return validateNote({ pitch: 60, velocity: 1, start: 0, duration, expression: out }) === undefined ? out : "unmodeled";
+}
+
 function writeClip(
   clip: AudioClip | MidiClip,
   clips: Element,
@@ -459,10 +534,11 @@ function writeClip(
   tempo: TempoMap,
   renders: RenderCollector,
 ): void {
-  const unit = clip.kind === "midi" ? "beats" : "seconds";
-  // An audio clip on a beats timeline keeps its content in seconds: only its place and length move to beats.
-  const start = inBeats && clip.kind === "audio" && toBeat ? toBeat(clip.time) : clip.time;
-  const length = inBeats && clip.kind === "audio" && toBeat ? snap12(toBeat(clip.time + clip.duration) - start) : clip.duration;
+  // A seconds MIDI clip is placed like an audio clip: its content stays in seconds and only its place and length are written in beats.
+  const inSeconds = clip.kind === "audio" || clip.timeBase === "seconds";
+  const unit = inSeconds ? "seconds" : "beats";
+  const start = inBeats && inSeconds && toBeat ? toBeat(clip.time) : clip.time;
+  const length = inBeats && inSeconds && toBeat ? snap12(toBeat(clip.time + clip.duration) - start) : clip.duration;
   const element = append(clips, "Clip", { ...(name === undefined ? {} : { name }), time: start, duration: length, contentTimeUnit: unit });
   if (clip.kind === "audio") {
     // A clip writes its whole recording once, named after the first clip that uses it.
@@ -581,14 +657,20 @@ function writeClip(
   const content = append(element, "Lanes", { id: `${clip.id}-content`, timeUnit: unit });
   const notes = untracked(() => clip.midi.notes.value);
   const notesNode = append(content, "Notes", { id: `${clip.id}-notes`, timeUnit: unit });
-  for (const note of notes)
-    append(notesNode, "Note", {
+  const expressive: Record<string, { detune?: number; expression?: NoteExpression }> = {};
+  for (const note of notes) {
+    const element = append(notesNode, "Note", {
       time: note.start,
       duration: note.duration,
       channel: note.channel,
       key: note.pitch,
       vel: note.velocity,
     });
+    if (note.detune || note.expression) {
+      writeNoteExpression(element, `${clip.id}-${note.id}`, note, unit);
+      expressive[note.id] = { ...(note.detune ? { detune: note.detune } : {}), ...(note.expression ? { expression: note.expression } : {}) };
+    }
+  }
   const controls = controlsFromEvents(clip.events);
   const groups = new Map<string, ControlPoint[]>();
   for (const control of controls) {
@@ -615,8 +697,9 @@ function writeClip(
     track: track.id,
     index,
     id: clip.id,
-    fingerprint: fingerprint(notes, controls, clip.time, clip.duration, unit),
+    fingerprint: fingerprint(notes, controls, start, length, unit),
     noteIds: notes.map((note) => note.id),
+    ...(Object.keys(expressive).length ? { noteExpression: expressive } : {}),
     events: clip.events.map(({ time, data, noteId }) => ({ time, data: [...data], ...(noteId ? { noteId } : {}) })),
   });
 }
@@ -753,6 +836,11 @@ function prepareDawProject(
   const state: PrivateState = { version: ARRIVAL_STATE_VERSION, nextId: nextProjectId.get(project) ?? 1, clips: [] };
   const racks = project.tracks.filter((track) => track.effectMacros.length);
   if (racks.length) state.rackMacros = Object.fromEntries(racks.map((track) => [track.id, track.effectMacros]));
+  const generated = project.tracks.filter((track) => track.generator);
+  if (generated.length) state.generators = Object.fromEntries(generated.map((track) => [track.id, track.generator!]));
+  if (project.tuning) state.tuning = project.tuning;
+  const tuned = project.tracks.filter((track) => track.tuning);
+  if (tuned.length) state.trackTunings = Object.fromEntries(tuned.map((track) => [track.id, track.tuning!]));
   const laned = project.tracks.filter((track) => track.parameterAutomation.length);
   if (laned.length) state.parameterAutomation = Object.fromEntries(laned.map((track) => [track.id, track.parameterAutomation]));
   const renders = new RenderCollector();
@@ -762,6 +850,8 @@ function prepareDawProject(
     const lane = append(lanes, "Lanes", { id: `${track.id}-lane`, track: track.id, timeUnit: inBeats ? "beats" : "seconds" });
     index.set(`lane:${track.id}`, lane);
     let clipIndex = 0;
+    if (!inBeats && track.clips.some((clip) => clip.kind === "midi" && clip.timeBase === "seconds"))
+      throw new Error("Project cannot save a seconds MIDI clip into a file whose arrangement is in seconds: save it as a new file.");
     for (const unit of inBeats ? (["beats"] as const) : (["seconds", "beats"] as const)) {
       const group = inBeats ? track.clips : track.clips.filter((clip) => (clip.kind === "audio" ? unit === "seconds" : unit === "beats"));
       if (!group.length && (inBeats ? track.clips.length : unit === "beats" || track.clips.length)) continue;
@@ -1362,12 +1452,22 @@ function readMidi(
   stored: PrivateState | undefined,
   fail: (error: Error) => never,
   warn: (message: string) => void,
+  /** Set when a file this package wrote may hold a seconds clip on its beats timeline: the tempo map that places it. */
+  seconds?: TempoMap,
 ) {
   if (direct(clip, "Audio").length) fail(new Error("Project MIDI clip has unsupported audio content."));
-  const time = numberAttr(clip, "time");
-  const duration = numberAttr(clip, "duration");
+  const timeAttr = numberAttr(clip, "time");
+  const durationAttr = numberAttr(clip, "duration");
   const contentUnit = clip.getAttribute("contentTimeUnit") ?? unit;
-  if (contentUnit !== unit) fail(new Error("Project MIDI clip content time must match its clip lane."));
+  // A seconds clip sits on the beats timeline like an audio clip: its place and length are beats, its content stays in seconds.
+  const inSeconds = !!seconds && unit === "beats" && contentUnit === "seconds";
+  if (contentUnit !== unit && !inSeconds) fail(new Error("Project MIDI clip content time must match its clip lane."));
+  if (inSeconds && readLoop(clip)) skip("MIDI clip in seconds with a loop");
+  const first = inSeconds ? snap12(seconds.beatToSeconds(timeAttr)) : timeAttr;
+  const time = first;
+  const duration = inSeconds ? snap12(seconds.beatToSeconds(timeAttr + durationAttr) - first) : durationAttr;
+  // What the clip's content is in from here on.
+  unit = contentUnit as "seconds" | "beats";
   // The notes sit in a Lanes (this package's files, which can also hold controller points) or directly in the Clip (Bitwig's).
   const content = one(clip, "Lanes", false);
   const holder = content ?? clip;
@@ -1387,9 +1487,11 @@ function readMidi(
   const notes = notesNode
     ? direct(notesNode, "Note").map((element, noteIndex) => {
         attributesOnly(element, ["time", "duration", "channel", "key", "vel", "rel"]);
-        childrenOnly(element, []);
         const start = numberAttr(element, "time", -Infinity),
           duration = numberAttr(element, "duration");
+        // Standard note expression (`transpose`, `gain`) is read; anything else inside a Note stays in the file as before.
+        const curves = readNoteExpression(element, unit, duration);
+        if (curves === "unmodeled") childrenOnly(element, []);
         // The model's notes start at content beat 0 or later and the clip window (sourceOffset) cannot reach back past a note: a clip whose content
         // begins before beat 0 would have to move its origin, which a save could not undo for the source's own timelines. It stays in the file.
         if (start < 0) fail(new Error("Clip with a note before the start of its content (a negative time)"));
@@ -1403,7 +1505,8 @@ function readMidi(
           pitch: integerAttr(element, "key", 0, 127),
           velocity: element.hasAttribute("vel") ? numberAttr(element, "vel", 0, 1) : 1,
           channel: element.hasAttribute("channel") ? integerAttr(element, "channel", 0, 15) : 0,
-        };
+          ...(curves && curves !== "unmodeled" ? { expression: curves } : {}),
+        } as NoteInit & { id: string };
       })
     : [];
   const controls: ControlPoint[] = [];
@@ -1435,7 +1538,7 @@ function readMidi(
       item.track === trackId &&
       ((lanesId !== null && lanesId === `${item.id}-content`) || (item.index === index && !String(item.fingerprint).startsWith("reference:"))),
   );
-  const expected = fingerprint(notes, controls, time, duration, unit);
+  const expected = fingerprint(notes, controls, timeAttr, durationAttr, unit);
   const usable =
     match &&
     stored !== undefined &&
@@ -1459,6 +1562,12 @@ function readMidi(
   if (usable)
     notes.forEach((note, i) => {
       note.id = match.noteIds![i];
+      // Audiorective's own details hold the exact detune and curves; the standard points alone fold the detune into the pitch curve.
+      const exact = match.noteExpression?.[note.id];
+      if (exact && validateNote({ ...note, ...exact }) === undefined) {
+        delete (note as { expression?: NoteExpression }).expression;
+        Object.assign(note, exact);
+      }
     });
   const events: ProjectMidiEvent[] = usable
     ? match.events!.map((event) => ({ time: event.time, data: new Uint8Array(event.data), noteId: event.noteId }))
@@ -1473,6 +1582,7 @@ function readMidi(
     unmatched: !usable,
     sourceOffset: readMidiWindow(clip),
     loop: readLoop(clip),
+    timeBase: inSeconds ? ("seconds" as const) : ("beats" as const),
     timelines: [content?.getAttribute("id") ?? null, notesNode?.getAttribute("id") ?? null] as const,
   };
 }
@@ -1649,6 +1759,7 @@ registerKeptContent({
   commit: (project, entry) => commitKeptShifts(sourceXml.get(project), entry),
   discard: (project) => discardKeptShifts(sourceXml.get(project)),
   step: (project, entry, applied) => stepKeptShifts(sourceXml.get(project), entry, applied),
+  owns: (project, entry) => ownsKeptShifts(sourceXml.get(project), entry),
 });
 
 function readExtensionRecord(bytes: Uint8Array): ExtensionRecord | undefined {
@@ -2106,6 +2217,20 @@ function parseProjectEntries(entries: ArchiveEntries, kept: string[], browserAud
         }
         if (effects.length) project.setTrackEffects(track.id, effects);
       }
+      if (stored?.generators && Object.hasOwn(stored.generators, track.id)) {
+        try {
+          project.setTrackGenerator(track.id, stored.generators[track.id]);
+        } catch {
+          warnings.push(`Invalid Audiorective generator on ${track.name} was skipped.`);
+        }
+      }
+      if (stored?.trackTunings && Object.hasOwn(stored.trackTunings, track.id)) {
+        try {
+          project.setTrackTuning(track.id, stored.trackTunings[track.id]!);
+        } catch {
+          warnings.push(`Invalid Audiorective tuning on ${track.name} was skipped.`);
+        }
+      }
       if (stored?.rackMacros && Object.hasOwn(stored.rackMacros, track.id)) {
         try {
           const macros = stored.rackMacros[track.id];
@@ -2116,18 +2241,12 @@ function parseProjectEntries(entries: ArchiveEntries, kept: string[], browserAud
           warnings.push(`Invalid Audiorective rack macros on ${track.name} were skipped.`);
         }
       }
-      if (stored?.parameterAutomation && Object.hasOwn(stored.parameterAutomation, track.id)) {
-        const lanes = stored.parameterAutomation[track.id];
-        if (!Array.isArray(lanes)) warnings.push(`Invalid Audiorective effect parameter automation on ${track.name} was skipped.`);
-        else
-          for (const lane of lanes) {
-            try {
-              if (splitRackDeviceId(lane?.deviceId)?.trackId !== track.id) throw new Error();
-              project.setParameterAutomation(lane.deviceId, lane.parameterId, lane.points);
-            } catch {
-              warnings.push(`Invalid Audiorective effect parameter automation on ${track.name} was skipped.`);
-            }
-          }
+    }
+    if (stored?.tuning) {
+      try {
+        project.setTuning(stored.tuning);
+      } catch {
+        warnings.push("Invalid Audiorective song tuning was skipped.");
       }
     }
     // A destination can name a folder or a track the model does not carry: follow it to the first channel the model has.
@@ -2166,6 +2285,26 @@ function parseProjectEntries(entries: ArchiveEntries, kept: string[], browserAud
       } catch {
         note("Routing that forms a cycle");
       }
+    }
+    // Parameter lanes come last: a send lane needs its send, and a plug-in lane the device's parameter table.
+    for (const track of project.tracks) {
+      if (!stored?.parameterAutomation || !Object.hasOwn(stored.parameterAutomation, track.id)) continue;
+      const lanes = stored.parameterAutomation[track.id];
+      if (!Array.isArray(lanes)) warnings.push(`Invalid Audiorective parameter automation on ${track.name} was skipped.`);
+      else
+        for (const lane of lanes) {
+          try {
+            const owned =
+              splitRackDeviceId(lane?.deviceId)?.trackId === track.id ||
+              splitMixerDeviceId(lane?.deviceId)?.trackId === track.id ||
+              splitGeneratorDeviceId(lane?.deviceId)?.trackId === track.id ||
+              track.devices.some(({ id }) => id === lane?.deviceId);
+            if (!owned) throw new Error();
+            project.setParameterAutomation(lane.deviceId, lane.parameterId, lane.points);
+          } catch {
+            warnings.push(`Invalid Audiorective parameter automation on ${track.name} was skipped.`);
+          }
+        }
     }
     const foreign = application.getAttribute("name") !== "Audiorective";
     // A clip the model cannot carry is kept in the file as it is. In a file this package wrote itself the same content is an error.
@@ -2225,9 +2364,18 @@ function parseProjectEntries(entries: ArchiveEntries, kept: string[], browserAud
             referenced.push({ trackId, clip, index, unit, container, sceneId });
             return true;
           }
-          const midi = readMidi(clip, trackId, index, unit, stored, fail, (message) => {
-            if (!warnings.includes(message)) warnings.push(message);
-          });
+          const midi = readMidi(
+            clip,
+            trackId,
+            index,
+            unit,
+            stored,
+            fail,
+            (message) => {
+              if (!warnings.includes(message)) warnings.push(message);
+            },
+            foreign ? undefined : project.tempoMap,
+          );
           if (midi.unmatched && !foreign)
             warnings.push(`MIDI clip on ${trackId} has no matching Audiorective event details; original same-time order is unavailable.`);
           // Seconds content converts to beats once the tempo map is known, after the arrangement is read.
@@ -3019,8 +3167,16 @@ export function portabilityReport(project: Project, warnings: readonly string[] 
           ]
         : []),
       ...(tracks.some((track) => track.effects.length) ? ["Audiorective built-in inserts require Audiorective or the rendered audio fallback."] : []),
+      ...(tracks.some((track) => track.generator)
+        ? [
+            "A generated track's notes are made by the app that defines its generator and are not stored in the file; freeze the generator to write them as a clip first.",
+          ]
+        : []),
+      ...(project.tuning || tracks.some((track) => track.tuning)
+        ? ["Tuning tables are stored in Audiorective metadata; another DAW plays the notes as plain 12-TET."]
+        : []),
       ...(tracks.some((track) => track.parameterAutomation.length)
-        ? ["Automation of custom effect parameters is stored in Audiorective metadata; another DAW does not play it."]
+        ? ["Automation of effect, plug-in and mixer parameters other than volume is stored in Audiorective metadata; another DAW does not play it."]
         : []),
       ...(clips.some((clip) => clip.kind === "audio" && clip.stretch)
         ? [

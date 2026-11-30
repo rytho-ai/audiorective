@@ -41,6 +41,7 @@ describe("ProjectSelection", () => {
       openClipId: null,
       noteIds: [],
       range: null,
+      pointer: null,
     });
     selection.toggleClip(vocal.id);
     expect(selection.state.value.clipIds).toEqual([keys.id]);
@@ -96,7 +97,7 @@ describe("ProjectSelection", () => {
     selection.openClip(vocal.id);
     expect(selection.state.value).toMatchObject({ openClipId: vocal.id, noteIds: [] });
     selection.clear();
-    expect(selection.state.value).toEqual({ trackId: null, clipIds: [], openClipId: null, noteIds: [], range: null });
+    expect(selection.state.value).toEqual({ trackId: null, clipIds: [], openClipId: null, noteIds: [], range: null, pointer: null });
   });
 
   it("rejects content that does not exist", () => {

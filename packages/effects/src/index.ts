@@ -1,4 +1,3 @@
-export { dbToGain, gainToDb } from "./db";
 export { Effect } from "./Effect";
 export type { WetArm, EffectOptions, EffectStatus } from "./Effect";
 export { EffectChain } from "./EffectChain";

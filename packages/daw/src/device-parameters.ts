@@ -37,7 +37,7 @@ export type DeviceParameterRecord = Readonly<{
  */
 export type DeviceParameter = DeviceParameterRecord &
   Readonly<{
-    kind: "webclap" | "rack";
+    kind: "webclap" | "rack" | "generator";
     /** Known value unit such as hertz, seconds, decibel or normalized; omitted for plug-in-specific scales. */
     unit?: string;
     /** Formatted current value from the live plug-in or rack; omitted when no formatter is available. */
@@ -53,6 +53,45 @@ export function rackDeviceId(trackId: string, slotId: string): string {
 export function splitRackDeviceId(deviceId: string): Readonly<{ trackId: string; slotId: string }> | undefined {
   const at = deviceId.indexOf(":");
   return at > 0 ? { trackId: deviceId.slice(0, at), slotId: deviceId.slice(at + 1) } : undefined;
+}
+
+const MIXER_SUFFIX = "::mixer";
+
+/**
+ * The device ID of a track's mixer strip, the target of the automation lanes of its `pan` and of each send level (`send:<busId>`): the track ID and `::mixer`. A track's volume
+ * has its own curve (`setVolumeAutomation`); `workspace.suspendAutomation` takes this ID with the parameter `volume`.
+ */
+export function mixerDeviceId(trackId: string): string {
+  return `${trackId}${MIXER_SUFFIX}`;
+}
+
+const GENERATOR_SUFFIX = "::generator";
+
+/**
+ * The device ID of a track's generator, the target of the automation lanes of its parameters (`setParameterAutomation`) and of `setDeviceParameter` on them: the track ID and `::generator`.
+ * A track has at most one generator, so the ID needs no slot.
+ */
+export function generatorDeviceId(trackId: string): string {
+  return `${trackId}${GENERATOR_SUFFIX}`;
+}
+
+/** The track a `generatorDeviceId` names, or `undefined` when `deviceId` is not one (a Project track ID never contains `:`, so it cannot be the rack slot of another track's ID). */
+export function splitGeneratorDeviceId(deviceId: string): Readonly<{ trackId: string }> | undefined {
+  if (typeof deviceId !== "string" || !deviceId.endsWith(GENERATOR_SUFFIX)) return undefined;
+  const trackId = deviceId.slice(0, -GENERATOR_SUFFIX.length);
+  return trackId && !trackId.includes(":") ? { trackId } : undefined;
+}
+
+/** The track a `mixerDeviceId` names, or `undefined` when `deviceId` is not one (a Project track ID never contains `:`, so `::mixer` cannot be a rack slot of another track's ID). */
+export function splitMixerDeviceId(deviceId: string): Readonly<{ trackId: string }> | undefined {
+  if (typeof deviceId !== "string" || !deviceId.endsWith(MIXER_SUFFIX)) return undefined;
+  const trackId = deviceId.slice(0, -MIXER_SUFFIX.length);
+  return trackId && !trackId.includes(":") ? { trackId } : undefined;
+}
+
+/** The parameters of a track's generator as device-parameter rows (`kind: "generator"`): the table the track stores, with the values the song sets. */
+export function generatorParameters(table: readonly DeviceParameterRecord[]): readonly DeviceParameter[] {
+  return table.map((row) => Object.freeze({ ...row, kind: "generator" as const }));
 }
 
 type Spec = Readonly<{

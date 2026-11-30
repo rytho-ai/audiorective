@@ -268,6 +268,71 @@ Continue with [waveform/selection](./widgets-advanced.md#waveform-api), [custom 
 
 Default waveform styles mount with the widget. Set `--waveform-accent` on its host; [all theme variables](./widgets-advanced.md#style) and step-grid properties are listed in advanced. Mixer ships no stylesheet and keeps its documented generic CSS hooks; [style the mixer](./widgets-advanced.md#mixer-markup-and-extension-controls) within your own container.
 
+## Exports
+
+Every name below is exported by the entry named in its heading, and nothing else is. `pnpm check:exports` fails when a list and the package's built declarations differ; `node scripts/check-exports.mjs --write` regenerates it.
+
+### `@audiorective/widgets`
+
+```text
+values: createAutomationOverlay, createWarpMarkers, mountAutomationLane, mountClipEnvelopeEditor, mountClipGrid,
+  mountEqEditor, mountLevelMeter, mountMixer, mountPadGrid, mountParameter, mountSampleBrowser, mountSpectrum,
+  mountStepGrid, mountWaveformSelector, stepGridModel
+types: AutomationLaneHandle, AutomationLaneOptions, AutomationOverlayOptions, ClipEnvelope, ClipEnvelopeEditorOptions,
+  ClipGridClip, ClipGridLauncher, ClipGridLayout, ClipGridOptions, ClipGridTrack, EqBand, EqEditorOptions,
+  FrequencyRange, LevelMeterHandle, LevelMeterOptions, LevelMeterPCMSource, LevelMeterSource, LevelSnapshot, MixerMeter,
+  MixerOptions, MixerState, MixerStrip, MixerStripSettings, MountWaveformSelector, PadControl, PadGridOptions,
+  ParameterHandle, ParameterOptions, ParameterValue, PluginAttachment, PluginTarget, SampleBrowserOptions,
+  SampleBrowserState, SampleRow, SelectorPlayer, SelectorVersion, SpectrumOptions, StepGridBuiltInParameter,
+  StepGridCellContext, StepGridDirection, StepGridHandle, StepGridLabels, StepGridLane, StepGridModel,
+  StepGridModelOptions, StepGridNoteSource, StepGridOptions, StepGridParamSpec, StepGridPlugin, StepGridPluginContext,
+  StepGridRate, StepGridSequencer, StepGridStep, TimeViewPlugin, TimeViewPluginContext, WarpMarkerOptions,
+  WaveStretchAnchor, WaveformPlugin, WaveformPluginContext, WaveformSelectorHandle, WaveformSelectorOptions,
+  WaveformSelectorState, WidgetPlugin, WidgetPluginContext
+```
+
+### `@audiorective/widgets/waveform`
+
+```text
+values: createSelectionPlugin, mountWaveform
+types: Selection, SelectionCommit, SelectionModel, SelectionPlugin, SelectionPluginOptions, SnapMode, Unsubscribe,
+  WaveformData, WaveformHandle, WaveformOptions, WaveformPeaks, WaveformRenderFrame, WaveformRenderer,
+  WaveformRendererInstance, WaveformViewport
+```
+
+### `@audiorective/widgets/piano-roll`
+
+```text
+values: mountPianoRoll, pianoRollModel
+types: ClipPianoRollModel, PianoRollControls, PianoRollEditKind, PianoRollHandle, PianoRollLayout, PianoRollLayoutFrame,
+  PianoRollModel, PianoRollModelOptions, PianoRollNewNote, PianoRollNoteEdit, PianoRollOptions, PianoRollRenderFrame,
+  PianoRollRenderer, PianoRollViewport, PitchRange
+```
+
+### `@audiorective/widgets/player`
+
+```text
+values: defaultRenderer, fromBufferPlayer, fromFilePlayer, fromWavePlayer, mountPlayer
+types: PlayerActions, PlayerFrame, PlayerHandle, PlayerLike, PlayerOptions, PlayerRenderer, PlayerRendererInstance,
+  PlayerTimeline, WritableValue
+```
+
+### `@audiorective/widgets/clip`
+
+```text
+values: attachClipGesture, attachClipTrim, attachClipWaveform
+types: ArrangementTimeMap, ClipGestureHandle, ClipGestureOptions, ClipMove, ClipTrimEdge, ClipTrimHandle,
+  ClipTrimOptions, ClipWaveformHandle, ClipWaveformOptions, ClipWaveformSource
+```
+
+### `@audiorective/widgets/arrangement`
+
+```text
+values: attachTimeRangeGesture, attachTimelineZoom, mountBarRuler
+types: BarRulerHandle, BarRulerOptions, BarRulerTempoMap, TimeRangeGestureOptions, TimelineRange, TimelineZoomHandle,
+  TimelineZoomOptions
+```
+
 ## Common errors
 
 | Frequency widget message                                            | Fix                                                                                                       |

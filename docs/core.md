@@ -636,7 +636,7 @@ const tail = peakFrameRange(summary, 1);
 
 `PeakSummary` has readonly fields `min: Float32Array`, `max: Float32Array`, `sampleRate`, `frameCount`, `framesPerPeak`, and `duration` (`frameCount / sampleRate`). Empty input produces empty extrema arrays and duration zero. Readonly fields do not freeze typed-array elements; treat shared summaries as read-only.
 
-`peakFrameRange(summary, index)` returns a half-open `[startFrame, endFrame)` range and its `startTime`/`endTime` in seconds. Coordinates are local to the supplied PCM, including a channel created with `subarray`; the final range ends at `frameCount`. Indices must identify existing bins. Source offsets, source/output edit mapping, cache lifetime and rendering density belong to callers.
+`peakFrameRange(summary, index)` returns a half-open `[startFrame, endFrame)` range and its `startTime`/`endTime` in seconds. Coordinates are local to the supplied PCM, including a channel created with `subarray`; the final range ends at `frameCount`. Indices must identify existing bins. It stays a primitive because the last bin is usually short and its end must clamp to `frameCount`, which hand-written index arithmetic gets wrong. Source offsets, source/output edit mapping, cache lifetime and rendering density belong to callers.
 
 ### Encode WAV
 
@@ -710,6 +710,25 @@ cache.clear(); // drop all cached entries
 
 `AudioBufferCache.load()` is safe to call multiple times with the same URL — concurrent callers share the in-flight request and receive the same resolved `AudioBuffer`.
 
+#### Recipe: reverse a buffer
+
+Reversal is a few lines of public Web Audio, so the toolkit has no helper. Copy each channel before reversing it so the source buffer is untouched, then pass the result as the `sound` of a `Sampler` or the buffer of a `BufferPlayer`:
+
+```typescript
+import { Sampler } from "@audiorective/core";
+
+function reverseBuffer(buffer: AudioBuffer): AudioBuffer {
+  const out = new AudioBuffer({ length: buffer.length, numberOfChannels: buffer.numberOfChannels, sampleRate: buffer.sampleRate });
+  for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
+    out.copyToChannel(buffer.getChannelData(channel).slice().reverse(), channel);
+  }
+  return out;
+}
+
+declare const snare: AudioBuffer;
+const reversed = new Sampler(ctx, { sound: reverseBuffer(snare) });
+```
+
 ### Sampler
 
 Polyphonic player of one `Sound`. Each `trigger()` or `noteOn()` starts a new voice that layers over the others, up to `polyphony`. Its output is not connected: `sampler.connect(context.destination)`.
@@ -771,6 +790,8 @@ type PlayOptions = Readonly<{
   pitch?: number; // semitones added to the hit's transposition (default 0)
   offset?: number; // seconds into a buffer where playback starts (default 0)
   duration?: number; // seconds to play: a buffer's portion (default to its end) or hit.duration for a factory or tone (default held until stop)
+  detune?: number; // cents added to the pitch for the whole hit (default 0)
+  expression?: HitExpression; // pitch (cents) and gain (linear) curves in seconds from `when`
 }>;
 ```
 
@@ -786,7 +807,8 @@ type PlayOptions = Readonly<{
 
 ```typescript
 type SoundFactory = (context: BaseAudioContext, hit: SoundHit) => AudioScheduledSourceNode | SoundVoice;
-type SoundHit = Readonly<{ when: number; velocity: number; pitch: number; duration: number }>;
+type SoundHit = Readonly<{ when: number; velocity: number; pitch: number; duration: number; detune?: number; expression?: HitExpression }>;
+type HitExpression = Readonly<{ pitch?: readonly HitPoint[]; gain?: readonly HitPoint[] }>; // HitPoint: { time: seconds from `when`, value }
 type SoundVoice = Readonly<{ output: AudioNode; sources: readonly AudioScheduledSourceNode[]; duration?: number }>;
 ```
 
@@ -813,6 +835,7 @@ The voice rules, the same for every player:
 - A voice without its own `duration` is held for `hit.duration`, then faded out over `release`. `hit.duration` is the step length for a sequencer lane, the clip length for a launcher clip, and `Infinity` for `trigger` and `noteOn`, which are held until `voice.stop()` or `noteOff`.
 - A `SoundVoice` with `duration` is a one-shot: its sources stop that many seconds after `hit.when` however long the hit is held.
 - `hit.pitch` is semitones from the natural pitch. A factory applies it itself; a buffer follows it as `playbackRate = 2 ** (pitch / 12)`. A buffer plays from `offset` for `duration` seconds of buffer (default to its end, its length divided by the rate), mirroring `AudioBufferSourceNode.start(when, offset, duration)`; a sequencer step's or clip's length does not cut it. For a factory or tone the `duration` option becomes `hit.duration`.
+- `hit.detune` (cents) and `hit.expression` (curves in seconds from `hit.when`: `pitch` in cents on top of `detune`, linear between points with the first value held before the first point and the last after the last; `gain` a multiplier of the level) are absent for a plain hit. A buffer and a note name follow them sample-accurately (`detune` on the source, a gain stage for the `gain` curve); a factory reads them itself, as it reads `hit.pitch`. `Sampler.noteOn(note, { detune, expression })` and `playSound` pass them on; a `MidiClip` hands a note's `detune` and `expression` to a `Sampler` this way (see `midi.md`).
 - A note name plays a triangle oscillator at that note's frequency times `2 ** (hit.pitch / 12)` through a 4 ms attack and, for a finite `hit.duration` (at least 50 ms), an exponential decay over it; with `Infinity` it sustains at the tone's peak (0.5, headroom for several voices) until stopped.
 - `hit.when` is never in the past.
 
@@ -1437,79 +1460,38 @@ signals/src/
 
 ## Exports
 
-Every name below is exported from the `@audiorective/core` root. `scripts/check-core-exports.test.mjs` fails when this list and `packages/core/src/index.ts` differ.
+Every name below is exported by the entry named in its heading, and nothing else is. `pnpm check:exports` fails when a list and the package's built declarations differ; `node scripts/check-exports.mjs --write` regenerates it.
 
-```typescript fragment: signature listing, not runnable code
-// Classes
-export { Param, SchedulableParam, ParamSync, AudioProcessor, AudioEngine, Cell, ReadonlyCell, Spatial, Analyser };
-export { Sampler, BufferPlayer, FilePlayer };
-export { AudioBufferCache };
-export { EngineEnvironmentError, LatencyUnknownError, WorkletUnavailableError };
+### `@audiorective/core`
 
-// Factories and functions
-export { createEngine, cell, readonlyCell, defineGraph };
-export { batch, untracked, effect, computed };
-export { loadAudioBuffer, registerWorklet, reverseBuffer, renderOffline, playSound, assertSound, noteNumber };
-export { applyEventTransforms, resolveHitEdit, withCancel, hash01 };
-export { encodeWav, encodeWavBytes, resamplePCM };
+```text
+values: Analyser, AudioBufferCache, AudioEngine, AudioProcessor, BufferPlayer, Cell, DEFAULT_SYNC_INTERVAL_MS,
+  EngineEnvironmentError, FilePlayer, LatencyUnknownError, Param, ParamSync, ReadonlyCell, Sampler, SchedulableParam,
+  Spatial, WorkletUnavailableError, applyEventTransforms, assertSound, batch, cell, computed, createEngine, defineGraph,
+  effect, encodeWav, encodeWavBytes, hash01, loadAudioBuffer, noteNumber, playSound, readonlyCell, registerWorklet,
+  renderOffline, resamplePCM, resolveHitEdit, untracked, withCancel
+types: AnalyserOptions, AudioEngineOptions, BeatEvent, BeatTiming, BufferPlayerOptions, BuildHelpers, BuildResult,
+  CancellableEvent, CellOptions, ComputedAccessor, EdgeList, EdgeOptions, EncodeWavOptions, EventTransform,
+  EventTransformContext, EventTransformInput, EventTransformUnit, FilePlayerOptions, GraphEdge, GraphHandle,
+  GraphOptions, GraphSink, GraphSnapshot, GraphSource, HitExpression, HitPoint, HitTiming, NoteName, PCMData, ParamBind,
+  ParamOptions, ParamRange, ParamSpec, PlayOptions, PlaySoundOptions, Random, Readable, RenderOfflineOptions,
+  ResamplePCMOptions, ResampleQuality, SamplerOptions, ScheduledEvent, SecondsOf, SignalAccessor, Sound, SoundFactory,
+  SoundHit, SoundVoice, SpatialOptions, TimedBeatEvent, TimedEvent, ValueRange, Voice
+```
 
-// Constants
-export { DEFAULT_SYNC_INTERVAL_MS };
+### `@audiorective/core/peaks`
 
-// Types
-export type {
-  AudioEngineOptions,
-  ValueRange,
-  ParamRange,
-  ParamSpec,
-  ParamBind,
-  ParamOptions,
-  CellOptions,
-  Readable,
-  SignalAccessor,
-  ComputedAccessor,
-  BuildHelpers,
-  BuildResult,
-  SpatialOptions,
-  AnalyserOptions,
-  SamplerOptions,
-  NoteName,
-  Sound,
-  SoundFactory,
-  SoundHit,
-  SoundVoice,
-  PlayOptions,
-  PlaySoundOptions,
-  Voice,
-  BufferPlayerOptions,
-  FilePlayerOptions,
-  CancellableEvent,
-  BeatTiming,
-  ScheduledEvent,
-  TimedEvent,
-  BeatEvent,
-  TimedBeatEvent,
-  SecondsOf,
-  EventTransformUnit,
-  Random,
-  HitTiming,
-  EventTransformContext,
-  EventTransformInput,
-  EventTransform,
-  RenderOfflineOptions,
-  GraphEdge,
-  EdgeList,
-  EdgeOptions,
-  GraphHandle,
-  GraphOptions,
-  GraphSource,
-  GraphSink,
-  GraphSnapshot,
-  PCMData,
-  EncodeWavOptions,
-  ResamplePCMOptions,
-  ResampleQuality,
-};
+```text
+values: peakFrameRange, summarizePeaks
+types: PeakSummary
+```
+
+### `@audiorective/core/automation`
+
+```text
+values: AutomationBinding, AutomationClip, AutomationCurve, audioParamTarget
+types: AutomationClipOptions, AutomationClipTransport, AutomationClipWindow, AutomationPoint, AutomationStartOptions,
+  AutomationTarget
 ```
 
 ## Common errors
@@ -1523,6 +1505,8 @@ export type {
 | `Sound factory duration needs finite seconds from 0.`                                                        | A `SoundVoice.duration` is negative or not finite.                                                                                               | Return finite seconds from 0, or omit it to hold for `hit.duration`.                                                |
 | `Sound hit needs a finite time in seconds.`                                                                  | `when` is NaN or infinite.                                                                                                                       | Pass finite audio-context seconds, or omit it for now.                                                              |
 | `Sound hit needs a velocity from 0 to 1.`                                                                    | `velocity` is NaN or infinite.                                                                                                                   | Pass a number from 0 to 1.                                                                                          |
+| `Sound hit needs finite cents for detune.`                                                                   | `detune` is NaN or infinite.                                                                                                                     | Pass finite cents, or omit it.                                                                                      |
+| `Sound hit needs expression curves of finite points with times from 0.`                                      | An `expression.pitch` or `expression.gain` is not a list of `{ time, value }` points with finite numbers and `time` 0 or more.                   | Pass points with finite values and seconds from 0, or omit the curve.                                               |
 | `Sound hit needs finite semitones for pitch.`                                                                | `pitch` is NaN or infinite.                                                                                                                      | Pass finite semitones.                                                                                              |
 | `Sampler is disposed.`                                                                                       | `trigger` or `noteOn` after `dispose()` or an aborted `signal`.                                                                                  | Create a new `Sampler`.                                                                                             |
 | `AudioEngine disposed before it became ready`                                                                | `untilReady()` was called on, or was pending when, a disposed engine.                                                                            | Create a new engine; `dispose()` is final. Do not await readiness across a teardown.                                |

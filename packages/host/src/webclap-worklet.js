@@ -241,7 +241,8 @@ class ClapHost extends AudioWorkletProcessor {
     this.ready = false;
     this.disposed = false;
     this.events = []; // [{type, ...}] for the next process call
-    this.scheduled = []; // prototype: absolute AudioContext times from Audiorective Clock
+    this.scheduled = []; // absolute AudioContext times from Audiorective Clock: MIDI messages `{id, when, data}` and timed parameter values `{id, when, param, value, last}`
+    this.sentNow = new Map(); // CLAP id -> the scheduled values given to the plug-in in the current process call, so its echo of them is not reported
     this.paramValues = new Map(); // CLAP id -> the last value this host sent, so a ramp starts where the plug-in is
     this.ramps = new Map(); // CLAP id -> { from, to, length, elapsed } of a continuous parameter moving to its new value
     this.mainThreadRequested = false;
@@ -345,11 +346,17 @@ class ClapHost extends AudioWorkletProcessor {
       case "schedule":
         this.scheduled.push(m);
         break;
+      case "scheduleParams":
+        // One message carries a whole run of values of one parameter; the last entry reports the run as executed.
+        m.times.forEach((when, i) => this.scheduled.push({ id: m.id, when, param: m.param, value: m.values[i], last: i === m.times.length - 1 }));
+        break;
       case "cancelScheduled":
-        this.scheduled = this.scheduled.filter((e) => e.id !== m.id);
+        // `from` withdraws only the entries of the run at or after that time.
+        this.scheduled = this.scheduled.filter((e) => e.id !== m.id || (m.from !== undefined && e.when < m.from));
         break;
       case "clearScheduled":
-        this.scheduled = [];
+        // Notes and controllers only: a parameter run belongs to an automation lane, which cancels it itself.
+        this.scheduled = this.scheduled.filter((e) => e.param !== undefined);
         break;
       case "sync":
         return this.port.postMessage({ type: "synced" });
@@ -780,6 +787,8 @@ class ClapHost extends AudioWorkletProcessor {
     if (type === EVENT.PARAM_VALUE) {
       const id = v.getUint32(ptr + 16, true),
         value = v.getFloat64(ptr + 40, true);
+      // The plug-in echoing a value this host scheduled for it (an automation lane) is not news either.
+      if ((this.sentNow.get(id) ?? []).some((sent) => Math.abs(sent - value) <= 1e-9 * Math.max(1, Math.abs(sent)))) return;
       // The plug-in echoing the steps of a ramp is not news: the page hears of the value when the ramp is done.
       // A value that is not one of those steps is the plug-in's own change (its automation, the person at its GUI): it ends the ramp and is reported.
       const ramp = this.ramps.get(id);
@@ -919,12 +928,21 @@ class ClapHost extends AudioWorkletProcessor {
       const end = currentTime + QUANTUM / sampleRate;
       const due = this.scheduled.filter((e) => e.when < end);
       this.scheduled = this.scheduled.filter((e) => e.when >= end);
-      for (const e of due)
-        this.events.push({
-          type: EVENT.MIDI,
-          data: e.data,
-          offset: Math.max(0, Math.min(QUANTUM - 1, Math.round((e.when - currentTime) * sampleRate))),
-        });
+      this.sentNow.clear();
+      for (const e of due) {
+        const offset = Math.max(0, Math.min(QUANTUM - 1, Math.round((e.when - currentTime) * sampleRate)));
+        if (e.param === undefined) {
+          this.events.push({ type: EVENT.MIDI, data: e.data, offset });
+          continue;
+        }
+        // A timed parameter value replaces a ramp the parameter was in the middle of.
+        this.ramps.delete(e.param);
+        this.paramValues.set(e.param, e.value);
+        this.events.push({ type: EVENT.PARAM_VALUE, id: e.param, value: e.value, offset });
+        const sent = this.sentNow.get(e.param);
+        if (sent) sent.push(e.value);
+        else this.sentNow.set(e.param, [e.value]);
+      }
       this.rampEvents();
       this.writeEvents();
       v.setBigUint64(this.processPtr, this.steadyTime, true);
@@ -943,7 +961,9 @@ class ClapHost extends AudioWorkletProcessor {
       this.fn(this.plugin + 36)(this.plugin, this.processPtr);
       this.inProcess = false;
       for (const e of due)
-        this.port.postMessage({ type: "executed", id: e.id, when: e.when, data: e.data, lateMs: Math.max(0, currentTime - e.when) * 1000 });
+        if (e.param === undefined || e.last)
+          this.port.postMessage({ type: "executed", id: e.id, when: e.when, data: e.data, lateMs: Math.max(0, currentTime - e.when) * 1000 });
+      this.sentNow.clear();
       this.eventCount = 0;
       this.flushRequested = false;
       this.steadyTime += BigInt(QUANTUM);

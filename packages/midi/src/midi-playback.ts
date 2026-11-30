@@ -1,5 +1,5 @@
 /** Pure projection of an edited MIDI take into ordered, take-relative playback messages. */
-import { noteProblem, type MidiData } from "./midi-data";
+import { noteProblem, type MidiData, type NoteExpression } from "./midi-data";
 
 /** A message captured with a take: a beat from the take's start, MIDI bytes and, for a note message, the note it belongs to. */
 export type MidiPlaybackSourceEvent = Readonly<{
@@ -21,6 +21,13 @@ export type MidiPlaybackEvent = Readonly<{
   data: Uint8Array;
   /** Stable voice identity for matched notes; absent for retained control messages. */
   noteId?: string;
+  /** On a note-on of a note with `detune` or `expression`: the cents and curves, in the note's own beats. Absent for a plain note and for every other message. */
+  expressive?: Readonly<{
+    /** Cents added to the pitch for the whole note; 0 when only curves are set. */
+    detune: number;
+    /** The note's curves, times in beats from the note-on. */
+    expression?: NoteExpression;
+  }>;
 }>;
 
 type RankedEvent = MidiPlaybackEvent & { order: number };
@@ -72,6 +79,9 @@ export function compileMidiPlaybackEvents(source: MidiPlaybackSource, sequence: 
       beat: playbackBeat(note.start),
       data: new Uint8Array([0x90 | note.channel, note.pitch, velocityByte(note.velocity)]),
       noteId: note.id,
+      ...(note.detune || note.expression
+        ? { expressive: Object.freeze({ detune: note.detune ?? 0, ...(note.expression ? { expression: note.expression } : {}) }) }
+        : {}),
       order: rank?.on ?? source.events.length + index * 2,
     });
     result.push({

@@ -2,11 +2,18 @@
  * Reads: core `Sampler`/`Voice`, midi `Instrument`. Owns no audio routing; the Workspace connects the sampler.
  */
 import { untracked, type CancellableEvent, type Sampler, type Voice } from "@audiorective/core";
-import type { Instrument } from "@audiorective/midi";
+import type { HitExpression, Instrument } from "@audiorective/midi";
 
 export interface MidiSink extends Instrument {
-  /** One MIDI message at audio-context time `when`; the returned event withdraws it when it can. */
-  scheduleMidi(data: Uint8Array | readonly number[], when: number): CancellableEvent;
+  /**
+   * One MIDI message at audio-context time `when`; the returned event withdraws it when it can. `note` is on a note-on only: the cents and curves of a note that a sink with
+   * `appliesExpression` plays itself (the others receive that note as MPE messages and never see it).
+   */
+  scheduleMidi(
+    data: Uint8Array | readonly number[],
+    when: number,
+    note?: Readonly<{ /** Cents for the whole note. */ detune: number; /** Curves in seconds from the note's start. */ expression?: HitExpression }>,
+  ): CancellableEvent;
   /** Silence every held note now. */
   allNotesOff(): void;
   /** Resolves once every message sent so far has reached the instrument. */
@@ -36,6 +43,8 @@ const done: CancellableEvent = { cancel() {}, onEnded: (listener) => listener() 
  * pitch bend, mod wheel and other controllers, channel and polyphonic pressure, and program change (a sampler plays one sound, at the velocity of the note-on).
  */
 export class SamplerSink implements MidiSink {
+  /** The sampler applies a note's detune and curves itself, so a clip hands them over instead of sending MPE messages. */
+  readonly appliesExpression = true;
   private readonly held = new Set<Held>();
   /** Pending note-offs by note: they release that note's voices started by then. */
   private readonly noteOffs = new Map<number, NoteOff[]>();
@@ -51,11 +60,19 @@ export class SamplerSink implements MidiSink {
     private readonly context: BaseAudioContext,
   ) {}
 
-  noteOn(note: number, options: Readonly<{ velocity?: number; when?: number; channel?: number }> = {}): CancellableEvent {
+  noteOn(
+    note: number,
+    options: Readonly<{ velocity?: number; when?: number; channel?: number; detune?: number; expression?: HitExpression }> = {},
+  ): CancellableEvent {
     this.prune();
     // A note plays at the level its MIDI byte gives, whether it came as bytes or as a velocity, so live and offline renders agree.
     const velocity = options.velocity !== undefined && options.velocity > 0 ? midiVelocityByte(options.velocity) / 127 : options.velocity;
-    const voice = this.sampler.noteOn(note, { when: options.when, velocity });
+    const voice = this.sampler.noteOn(note, {
+      when: options.when,
+      velocity,
+      ...(options.detune ? { detune: options.detune } : {}),
+      ...(options.expression ? { expression: options.expression } : {}),
+    });
     if (!voice) return done;
     const held: Held = { voice, note, release: Infinity, seq: this.seq++ };
     this.held.add(held);
@@ -86,9 +103,18 @@ export class SamplerSink implements MidiSink {
     return this.pending(times, when, (held) => held.note === note, since);
   }
 
-  scheduleMidi(data: Uint8Array | readonly number[], when: number): CancellableEvent {
+  scheduleMidi(
+    data: Uint8Array | readonly number[],
+    when: number,
+    note?: Readonly<{ detune: number; expression?: HitExpression }>,
+  ): CancellableEvent {
     const status = data[0] & 0xf0;
-    if (status === 0x90 && data[2] > 0) return this.noteOn(data[1], { when, velocity: data[2] / 127 });
+    if (status === 0x90 && data[2] > 0)
+      return this.noteOn(data[1], {
+        when,
+        velocity: data[2] / 127,
+        ...(note ? { detune: note.detune, ...(note.expression ? { expression: note.expression } : {}) } : {}),
+      });
     if (status === 0x80 || status === 0x90) return this.noteOff(data[1], when);
     if (status === 0xb0 && (data[1] === 120 || data[1] === 123)) {
       this.prune();

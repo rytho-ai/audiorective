@@ -105,6 +105,37 @@ For lanes of steps use `StepSequencer`; for a one-off sound, a player. A launche
 
 See the `launch({ at })` bullet above; `ClipLauncher` events type `addEventListener` and `removeEventListener` with `ClipEvent`.
 
+## Recipe: note values as beats
+
+`quantize` and clip `length` take note values; an app that needs the same length in beats (to place a clip or size a view) converts it with its bar length in beats:
+
+```typescript
+/** "4n" is one beat, "8n" half a beat, "1m" one bar of `barBeats`, "2m" two bars. */
+function noteBeats(value: string, barBeats: number): number {
+  const match = /^(\d+(?:\.\d+)?)([mn])$/.exec(value);
+  if (!match) throw new RangeError(`Expected a note value such as "4n" or "1m", got "${value}".`);
+  const amount = Number(match[1]);
+  return match[2] === "m" ? amount * barBeats : 4 / amount;
+}
+
+noteBeats("2m", 4); // 8
+noteBeats("8n", 4); // 0.5
+```
+
+## Exports
+
+Every name below is exported by the entry named in its heading, and nothing else is. `pnpm check:exports` fails when a list and the package's built declarations differ; `node scripts/check-exports.mjs --write` regenerates it.
+
+### `@audiorective/launcher`
+
+```text
+values: Clip, ClipEvent, ClipLauncher, Scene, Track
+types: ClipEventType, ClipLength, ClipMode, ClipOptions, ClipPatch, ClipScheduler, ClipSettings, ClipSpec, ClipWarp,
+  FollowSetting, FollowTarget, LaunchOptions, LaunchRequest, LaunchSource, LaunchTransform, LauncherOptions,
+  LoopSetting, Quantize, QueuedChange, Random, ResetReason, SceneChain, SceneSpec, ScheduleHandle, ScheduledChange,
+  Scheduler, TransportAttachment, TransportChange, TransportHandle, TransportTempo, TransportWindow
+```
+
 ## Common errors
 
 <!-- prettier-ignore -->

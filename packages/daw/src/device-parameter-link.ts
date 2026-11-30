@@ -28,13 +28,14 @@ export class DeviceParameterLink {
 
   /**
    * Writes every value of `table` the plug-in does not already hold (all of them with `force`, for after the plug-in loaded other state). Returns how many it wrote.
-   * A parameter the plug-in does not have is skipped.
+   * A parameter the plug-in does not have, or that `skip` names, is skipped.
    */
-  apply(table: readonly DeviceParameterRecord[], force = false): number {
+  apply(table: readonly DeviceParameterRecord[], force = false, skip?: (id: string) => boolean): number {
     let written = 0;
     for (const record of table) {
       const param = this.host.param(record.id);
-      if (!param) continue;
+      // A parameter an automation lane drives keeps what the lane gives it.
+      if (!param || skip?.(record.id)) continue;
       if (!force && this.applied.get(record.id) === record.value) continue;
       this.applied.set(record.id, record.value);
       this.moved.delete(record.id);
@@ -42,6 +43,12 @@ export class DeviceParameterLink {
       written++;
     }
     return written;
+  }
+
+  /** Records that the plug-in was told `value` for `id` by other means (an automation lane handing the parameter back), so a later table write of the same value is not skipped as already applied. */
+  restored(id: string, value: number): void {
+    this.applied.set(id, value);
+    this.moved.delete(id);
   }
 
   /** Stops reporting. The link does not touch the plug-in again. */

@@ -10,10 +10,10 @@ import { renderStems } from "./exchange";
 import { exportMidiFile } from "./midi-file";
 import type { ControllerExpression } from "./controller-lane";
 import type { Workspace } from "./runtime";
-import { selectionFor } from "./selection";
+import { selectionFor, selectionsOf } from "./selection";
 import { sessionFor } from "./session";
 import type { Project, ProjectClip } from "./model";
-import { rackDeviceId, rackSlotParameters, splitRackDeviceId } from "./device-parameters";
+import { generatorDeviceId, rackDeviceId, rackSlotParameters } from "./device-parameters";
 import { bridgeProtocols, callableOperations, operationRefusal, resolveAllow, restrictTools, type McpToolCategory } from "./mcp-policy";
 
 export { MCP_TOOL_CATEGORIES, type McpToolCategory } from "./mcp-policy";
@@ -54,8 +54,14 @@ export type McpToolsOptions = Readonly<{
   /** Text added to the `Agent: ` prefix of an undo label. Default none. */
   labelPrefix?: string;
   /**
+   * Who this tool set works as (a non-empty name such as "drums-agent"). Every edit, operation and undo made through it is recorded under this author,
+   * `undo` takes back only this author's newest edit, and `select` moves this author's own selection. Without it neither `undo` nor `select` is listed.
+   * `mcpTools` throws on an empty or non-string author.
+   */
+  author?: string;
+  /**
    * The kinds of tool the agent may use; the rest do not appear in the tool list and are refused if called. `read`: queries and `listen`;
-   * `edit`: `apply_edits`; `export`: `save_as`, `export_midi`, `export_stems`; `operations`: `run_operation` for the app's operations (a
+   * `edit`: `apply_edits`, and with `author` `undo` and `select`; `export`: `save_as`, `export_midi`, `export_stems`; `operations`: `run_operation` for the app's operations (a
    * `readOnly` operation needs `read` instead). Default: all four, so an existing app keeps working; the origin check and pairing token
    * of `@audiorective/mcp` are what keep other web pages out. Restrict it for an agent that should only look, such as `["read"]`.
    */
@@ -74,6 +80,7 @@ export type McpToolsOptions = Readonly<{
 }>;
 
 /** The WebSocket close code `@audiorective/mcp` sends to a page that a newer page replaced. */
+// Twin of packages/mcp/src/index.ts; scripts/check-mcp-protocol.test.mjs keeps them equal.
 const REPLACED_CODE = 4000;
 
 type Args = Record<string, unknown>;
@@ -159,6 +166,29 @@ const TRACK = {
   description: "A track ID, or { fromCopy: <as name> } for a track an earlier addTrack made.",
   oneOf: [{ type: "string" }, REF_OBJECT],
 };
+const TUNING = {
+  type: ["object", "null"],
+  description: "{ reference: { key, hz }, period, degrees } as read_project shows it under tuning, or null.",
+  properties: {
+    reference: {
+      type: "object",
+      properties: {
+        key: NUM("Integer MIDI key 0-127 that sounds at hz and is degree 0.", { minimum: 0, maximum: 127 }),
+        hz: NUM("Frequency of that key, above 0."),
+      },
+      required: ["key", "hz"],
+      additionalProperties: false,
+    },
+    period: NUM("Cents of one repeat, above 0 (1200 = an octave)."),
+    degrees: {
+      type: "array",
+      items: { type: "number" },
+      description: "Cents above degree 0 for each degree of one period: first 0, strictly ascending, each below period.",
+    },
+  },
+  required: ["reference", "period", "degrees"],
+  additionalProperties: false,
+};
 const SCENE = {
   description: "A scene ID, or { fromCopy: <as name> } for a scene an earlier addScene or duplicateScene made.",
   oneOf: [{ type: "string" }, REF_OBJECT],
@@ -170,15 +200,33 @@ const SLOT = {
   required: ["sceneId", "trackId"],
   additionalProperties: false,
 };
+const EXPRESSION_POINTS = (what: string) => ({
+  type: "array",
+  description: `${what} as points [{ time, value }]: time from the note's start (0 to its duration, sorted, unique), linear between points.`,
+  items: {
+    type: "object",
+    properties: { time: { type: "number", minimum: 0 }, value: { type: "number" } },
+    required: ["time", "value"],
+    additionalProperties: false,
+  },
+});
+const EXPRESSION = {
+  type: "object",
+  description: "Per-note curves: pitch in cents (-4800 to 4800, on top of detune) and gain as a linear multiplier (0 or more).",
+  properties: { pitch: EXPRESSION_POINTS("Pitch in cents"), gain: EXPRESSION_POINTS("Level multiplier") },
+  additionalProperties: false,
+};
 const NOTE_PROPS = {
-  pitch: prop("integer", "MIDI note number 0 to 127 (60 is middle C).", { minimum: 0, maximum: 127 }),
-  start: NUM("Content beats, 0 or more.", { minimum: 0 }),
-  duration: NUM("Beats, more than 0.", { exclusiveMinimum: 0 }),
+  pitch: prop("integer", "MIDI note number 0 to 127 (60 is middle C): the 12-TET semitone; use detune for cents.", { minimum: 0, maximum: 127 }),
+  start: NUM("Content beats (seconds in a seconds clip), 0 or more.", { minimum: 0 }),
+  duration: NUM("Beats (seconds in a seconds clip), more than 0.", { exclusiveMinimum: 0 }),
   velocity: NUM("0 to 1. Default 0.8.", { minimum: 0, maximum: 1 }),
+  detune: NUM("Cents added to pitch, -1200 to 1200. Default 0 (editNotes: 0 clears it).", { minimum: -1200, maximum: 1200 }),
+  expression: EXPRESSION,
 };
 const NEW_NOTES = {
   type: "array",
-  description: "Notes in content beats: [{ pitch, start, duration, velocity? }].",
+  description: "Notes in content beats (seconds in a seconds clip): [{ pitch, start, duration, velocity?, detune?, expression? }].",
   items: { type: "object", properties: NOTE_PROPS, required: ["pitch", "start", "duration"], additionalProperties: false },
 };
 const SHAPE = { enum: ["linear", "hold"], description: 'Default "linear".' };
@@ -284,18 +332,20 @@ export const EDIT_OP_SPECS: Readonly<Record<ProjectEditOperation["type"], OpSpec
   },
   addMidiClip: {
     summary:
-      "Add a MIDI clip to a MIDI track at a project beat. notes and sourceOffset are content beats; linkedTo shares another MIDI clip's notes instead of notes.",
+      'Add a MIDI clip to a MIDI track at a project beat. notes and sourceOffset are content beats; linkedTo shares another MIDI clip\'s notes instead of notes. With timeBase "seconds" the clip is placed at atSeconds and duration, notes and sourceOffset are project seconds: it stays where it is when the tempo changes (no loop, not linkable, not for a Session slot).',
     properties: {
       trackId: TRACK,
-      atBeat: NUM("Project beat, 0 or more.", { minimum: 0 }),
-      duration: NUM("Clip length in beats, more than 0.", { exclusiveMinimum: 0 }),
+      atBeat: NUM("Project beat, 0 or more (a beats clip; a seconds clip may give it instead of atSeconds).", { minimum: 0 }),
+      atSeconds: NUM("Project seconds, 0 or more (a seconds clip).", { minimum: 0 }),
+      timeBase: { enum: ["beats", "seconds"], description: 'Unit of the clip\'s position, length and notes. Default "beats".' },
+      duration: NUM("Clip length in beats (seconds for a seconds clip), more than 0.", { exclusiveMinimum: 0 }),
       notes: NEW_NOTES,
       sourceOffset: NUM("Content beat where the clip starts. Default 0."),
       name: STR("Display name."),
       linkedTo: CLIP,
       as: AS,
     },
-    required: ["trackId", "atBeat", "duration"],
+    required: ["trackId", "duration"],
   },
   setAudioClipEnvelope: {
     summary: "Set an audio clip's gain and fades; an omitted field keeps its value.",
@@ -338,10 +388,12 @@ export const EDIT_OP_SPECS: Readonly<Record<ProjectEditOperation["type"], OpSpec
   },
   setParameterAutomation: {
     summary:
-      'Replace the automation lane of one parameter of a CUSTOM rack effect (empty list removes it); only custom rack effects take parameter automation, not built-in effects or WebCLAP plug-ins. deviceId is "trackId:slotId" from read_project effectDevices (the ones with `effect`), parameterId a read_device_params row id other than wet and enabled. Each point is at a unique project position, atBeat or atSeconds, with a value in the row\'s units within its min and max; shape hold keeps the value to the next point. The lane plays instead of the table value while it exists, and follows its slot: removing the slot or changing its effect removes the lane.',
+      'Replace the automation lane of one parameter (empty list removes it). Four kinds of target: a rack effect, built-in or custom (deviceId "trackId:slotId" from read_project effectDevices; parameterId a read_device_params row id, wet included, but not the switches enabled and a filter\'s mode, and not a parameter a rack macro drives), a WebCLAP plug-in (deviceId its id from read_project devices; parameterId a row of its table), a track\'s mixer (deviceId "trackId::mixer"; parameterId pan, -1 to 1, or send:<busId> for the level of one of its sends, 0 or more), and a track\'s generator (deviceId "trackId::generator" from read_project generators; parameterId a row of its parameters; the lane is sampled at the start of each generated beat). A track\'s volume is not here: use setVolumeAutomation. Each point is at a unique project position, atBeat or atSeconds, with a value in the parameter\'s units within its min and max; shape hold keeps the value to the next point. The lane plays instead of the stored value while it exists, and follows its target: removing the slot, the device or the send removes the lane.',
     properties: {
-      deviceId: STR('"trackId:slotId" of a custom rack effect (read_project effectDevices).'),
-      parameterId: STR("The `id` of a read_device_params row of that effect."),
+      deviceId: STR(
+        '"trackId:slotId" of a rack effect (read_project effectDevices), a WebCLAP device ID (devices), "trackId::mixer", or "trackId::generator".',
+      ),
+      parameterId: STR('The `id` of a read_device_params row of that device; "pan" or "send:<busId>" on a mixer.'),
       points: {
         type: "array",
         items: POSITIONED({ value: NUM("In the parameter's own units, within its min and max."), shape: SHAPE }, ["value"]),
@@ -378,12 +430,17 @@ export const EDIT_OP_SPECS: Readonly<Record<ProjectEditOperation["type"], OpSpec
     required: ["clip", "noteIds"],
   },
   editNotes: {
-    summary: "Change notes by ID in content beats; an omitted field stays.",
+    summary: "Change notes by ID in content beats (seconds in a seconds clip); an omitted field stays; expression null clears the curves.",
     properties: {
       clip: CLIP,
       notes: {
         type: "array",
-        items: { type: "object", properties: { id: { type: "string" }, ...NOTE_PROPS }, required: ["id"], additionalProperties: false },
+        items: {
+          type: "object",
+          properties: { id: { type: "string" }, ...NOTE_PROPS, expression: { ...EXPRESSION, type: ["object", "null"] } },
+          required: ["id"],
+          additionalProperties: false,
+        },
       },
     },
     required: ["clip", "notes"],
@@ -469,6 +526,24 @@ export const EDIT_OP_SPECS: Readonly<Record<ProjectEditOperation["type"], OpSpec
     properties: { trackId: TRACK, effects: { type: "array", items: { type: "object" } } },
     required: ["trackId", "effects"],
   },
+  setTrackGenerator: {
+    summary:
+      'Give a MIDI track a generator, replace its settings, or remove it with generator null. A generated track\'s notes are made while the Arrangement plays, by an app-defined generator the page\'s Workspace knows (read_project `generators` lists each track\'s generator ID, seed and parameter values); an ID the page does not know leaves the track playing its clips only and warns. generator = { generator: "<definition id>", seed: number, parameters: [{ id, name, min, max, default, value, step?, unit? }] } as read_project shows it. Set one parameter value with setDeviceParameter and automate one with setParameterAutomation, both on deviceId "<trackId>::generator". The notes are not stored in the song: to turn them into a clip, the app calls workspace.freezeGenerator.',
+    properties: {
+      trackId: TRACK,
+      generator: {
+        type: ["object", "null"],
+        description: "{ generator, seed, parameters } as read_project shows it under generators, or null to remove.",
+      },
+    },
+    required: ["trackId", "generator"],
+  },
+  setTrackTuning: {
+    summary:
+      "Give a track its own tuning table, or null to follow the song's (a track sounds its own table, else the song's, else 12-TET with A4 = 440 Hz). Notes keep their keys. tuning = { reference: { key (integer 0-127), hz }, period (cents, 1200 = octave), degrees: [cents above degree 0 for each degree of one period: first 0, ascending, each below period] } as read_project shows it; key reference.key + n plays degree n, wrapping every degrees.length keys one period up.",
+    properties: { trackId: TRACK, tuning: TUNING },
+    required: ["trackId", "tuning"],
+  },
   setTrackRackPreset: {
     summary: "Replace a track's inserts and macros together.",
     properties: { trackId: TRACK, preset: { type: "object", description: "{ effects, macros? } as read_project shows them under trackEffects." } },
@@ -480,6 +555,12 @@ export const EDIT_OP_SPECS: Readonly<Record<ProjectEditOperation["type"], OpSpec
     required: ["trackId", "macroId", "value"],
   },
   setMasterVolume: { summary: "Set the master level.", properties: { volume: GAIN("Master level") }, required: ["volume"] },
+  setTuning: {
+    summary:
+      "Set the song's tuning table, or null for 12-TET (A4 = 440 Hz). Every track without its own table (setTrackTuning) sounds it. Notes keep their keys. tuning = { reference: { key (integer 0-127), hz }, period (cents, 1200 = octave), degrees: [cents above degree 0 for each degree of one period: first 0, ascending, each below period] } as read_project shows it; key reference.key + n plays degree n, wrapping every degrees.length keys one period up. Example, 24-EDO from middle C: { reference: { key: 60, hz: 261.6256 }, period: 1200, degrees: [0, 50, 100, ... 1150] }.",
+    properties: { tuning: TUNING },
+    required: ["tuning"],
+  },
   setTitle: { summary: "Set the song title.", properties: { title: STR("Non-empty.") }, required: ["title"] },
   setTempoChanges: {
     summary: "Replace all tempo changes (read tempoChanges first); a change at beat 0 sets the starting tempo, without one it stays.",
@@ -533,7 +614,7 @@ export const EDIT_OP_SPECS: Readonly<Record<ProjectEditOperation["type"], OpSpec
   },
   setDeviceParameter: {
     summary:
-      "Set one parameter of a device: a WebCLAP plug-in or a built-in effect (read_device_params lists deviceId, each row's id and its range). Send `expectedValue` (the row's value you read) so a value the person changed meanwhile returns conflict instead of being overwritten (equal within a relative 1e-6 counts as unchanged). Joins the same undo step as the other operations.",
+      "Set one parameter of a device: a WebCLAP plug-in, a built-in effect or a track's generator (deviceId trackId::generator; read_device_params lists deviceId, each row's id and its range). Send `expectedValue` (the row's value you read) so a value the person changed meanwhile returns conflict instead of being overwritten (equal within a relative 1e-6 counts as unchanged). Joins the same undo step as the other operations.",
     properties: {
       deviceId: STR(
         'A device ID from read_project (devices), or "trackId:slotId" for a built-in effect (read_project effectDevices, which names a custom effect under `effect`).',
@@ -618,9 +699,10 @@ function opLine(type: string, spec: OpSpec): string {
 
 /** The part of a clip's content that plays, as flat fields: beats for a MIDI clip, seconds of the recording for an audio clip. */
 function windowFields(clip: ProjectClip | null | undefined) {
-  if (!clip) return { sourceOffset: "", sourceLength: "", loopStart: "", loopEnd: "", stretchRatio: "" };
+  if (!clip) return { timeBase: "", sourceOffset: "", sourceLength: "", loopStart: "", loopEnd: "", stretchRatio: "" };
   if (clip.kind === "midi")
     return {
+      timeBase: clip.timeBase,
       sourceOffset: round(clip.sourceOffset),
       sourceLength: "",
       loopStart: clip.loop ? round(clip.loop.startBeat) : "",
@@ -628,6 +710,7 @@ function windowFields(clip: ProjectClip | null | undefined) {
       stretchRatio: "",
     };
   return {
+    timeBase: "",
     sourceOffset: round(clip.sourceOffset),
     sourceLength: round(clip.sourceLength),
     loopStart: clip.loop ? round(clip.loop.startSeconds) : "",
@@ -677,14 +760,17 @@ function curveRows(key: string, id: string, points: readonly CurvePoint[], shape
   return { [key]: id, count: points.length, first: shape.position(points[0]), last: shape.position(points[points.length - 1]) };
 }
 
+/** How many history entries `read_project` lists (newest undo steps first, then redo steps); `historyEntriesTruncated` counts the rest. */
+const HISTORY_ENTRY_LIMIT = 20;
+
 /** A compact, readable view of the project for `read_project`. */
-function projectView(workspace: Workspace) {
+function projectView(workspace: Workspace, author?: string) {
   return untracked(() => {
     const project = workspace.project;
     const overview = project.overview();
     const selection = selectionFor(project).state.value;
     const mixer = new Map(project.tracks.map((track) => [track.id, track]));
-    const tracks = overview.tracks.map(({ id, name, kind, clips }) => {
+    const tracks = overview.tracks.map(({ id, name, kind, clips, tuning }) => {
       const track = mixer.get(id)!;
       return {
         id,
@@ -697,6 +783,7 @@ function projectView(workspace: Workspace) {
         pan: round(track.pan, 4),
         output: track.routing.outputBusId ?? "master",
         clips: clips.length,
+        tuning,
       };
     });
     const devices = project.tracks.flatMap((track) =>
@@ -722,6 +809,19 @@ function projectView(workspace: Workspace) {
     const trackEffects = project.tracks
       .filter((track) => track.effects.length || track.effectMacros.length)
       .map((track) => ({ trackId: track.id, effects: track.effects, macros: track.effectMacros }));
+    const generators = project.tracks.flatMap((track) =>
+      track.generator
+        ? [
+            {
+              trackId: track.id,
+              deviceId: generatorDeviceId(track.id),
+              generator: track.generator.generator,
+              seed: track.generator.seed,
+              parameters: track.generator.parameters.map((row) => ({ ...row })),
+            },
+          ]
+        : [],
+    );
     const routing = project.tracks
       .filter((track) => track.routing.outputBusId !== null || track.routing.sends.length)
       .map((track) => ({
@@ -787,6 +887,8 @@ function projectView(workspace: Workspace) {
       })),
     );
     const history = project.cells.history.value;
+    const entries = project.cells.historyEntries.value;
+    const others = Object.entries(selectionsOf(project).value).filter(([name]) => name !== author);
     let extensions: { extensions?: unknown; extensionsError?: string } = {};
     try {
       const summaries = project.extensionSummaries();
@@ -807,11 +909,13 @@ function projectView(workspace: Workspace) {
       tempoChanges: overview.tempoChanges.map(({ beat, bpm }) => ({ beat, bpm })),
       markers: overview.markers.map(({ name, time }) => ({ name, atBeat: project.tempoMap.secondsToBeat(time), atSeconds: time })),
       masterVolume: round(project.masterVolume, 4),
+      tuning: overview.tuning,
       tracks,
       ...(devices.length ? { devices } : {}),
       ...(effectDevices.length ? { effectDevices } : {}),
       ...(routing.length ? { routing } : {}),
       ...(trackEffects.length ? { trackEffects } : {}),
+      ...(generators.length ? { generators } : {}),
       ...(volumeAutomation.length ? { volumeAutomation } : {}),
       ...(parameterAutomation.length ? { parameterAutomation } : {}),
       ...(controllerLanes.length ? { controllerLanes } : {}),
@@ -826,6 +930,7 @@ function projectView(workspace: Workspace) {
         openClipId: selection.openClipId,
         noteIds: [...selection.noteIds],
         range: selection.range ? { startBeat: selection.range.startBeat, endBeat: selection.range.endBeat } : null,
+        pointer: selection.pointer ? { trackId: selection.pointer.trackId, beat: selection.pointer.beat } : null,
       },
       playback: {
         playing: workspace.player.isPlaying.value,
@@ -834,6 +939,29 @@ function projectView(workspace: Workspace) {
         error: workspace.cells.error.value,
       },
       history: { undo: history.undo ?? null, redo: history.redo ?? null },
+      ...(entries.length
+        ? {
+            historyEntries: entries.slice(0, HISTORY_ENTRY_LIMIT).map(({ id, label, author: by, side }) => ({ id, label, author: by ?? "", side })),
+            ...(entries.length > HISTORY_ENTRY_LIMIT ? { historyEntriesTruncated: entries.length - HISTORY_ENTRY_LIMIT } : {}),
+          }
+        : {}),
+      ...(others.length
+        ? {
+            selections: Object.fromEntries(
+              others.map(([name, state]) => [
+                name,
+                {
+                  trackId: state.trackId,
+                  clipIds: [...state.clipIds],
+                  openClipId: state.openClipId,
+                  noteIds: [...state.noteIds],
+                  range: state.range ? { startBeat: state.range.startBeat, endBeat: state.range.endBeat } : null,
+                  pointer: state.pointer ? { trackId: state.pointer.trackId, beat: state.pointer.beat } : null,
+                },
+              ]),
+            ),
+          }
+        : {}),
       ...extensions,
       operations: project.operations.list().map(({ name, description, input, readOnly }) => ({ name, description, readOnly, input })),
     };
@@ -883,6 +1011,8 @@ function silentSpans(channels: readonly Float32Array[], sampleRate: number, star
 export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): readonly McpTool[] {
   const prefix = `Agent: ${options.labelPrefix ?? ""}`;
   const allowed = resolveAllow(options.allow);
+  const author = options.author;
+  if (author !== undefined && (typeof author !== "string" || !author.trim())) throw new Error("mcpTools: author must be a non-empty string.");
   const listenAudio = options.listenAudio;
   if (
     listenAudio !== undefined &&
@@ -907,7 +1037,7 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
       description:
         "Read the open project as TOON text: title, tempo and meter, markers, tracks, every clip with its beats and seconds, Session scenes, what the person has SELECTED (selection.clipIds, openClipId, range), the current `version`, playback state, undo labels, the app's own data as `extensions` (each `{ id, summary }`: what the app's data means, such as which pattern sits at which bars; only extensions that publish a summary appear) and the app's named operations (each with its `input` JSON Schema: pass exactly those fields to run_operation; `readOnly: true` ones only answer a question and change nothing). Clips carry sourceOffset, sourceLength (audio) and loopStart/loopEnd: the window of the content that plays, in beats for MIDI clips and seconds of the recording for audio clips. An audio clip that is time-stretched also carries stretchRatio (timeline seconds per second of audio; empty when it is not stretched). Call it first and again after any conflict. Positions are in beats (quarter notes from the start) unless named seconds.",
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
-      call: guard(async () => toon(callableOperations(projectView(workspace), allowed))),
+      call: guard(async () => toon(callableOperations(projectView(workspace, author), allowed))),
     },
     {
       name: "find",
@@ -987,7 +1117,7 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
       name: "read_notes",
       category: "read",
       description:
-        "List the notes of one MIDI clip as TOON rows `id,pitch,start,duration,velocity,hidden`. Pass `range` (content beats) when you only need part of a long clip. start and duration are CONTENT beats (the beats addNotes, editNotes and setClipSourceRange use; the clip plays the window starting at `window.sourceOffset`, so a note at start 0 is not at the clip's start when sourceOffset is not 0). `hidden` is true for a note the clip's window or loop does not play. Optional `range` { startBeat, endBeat } (content beats, half-open) keeps only notes that overlap it. Works for timeline and Session clips; linked clips share notes.",
+        "List the notes of one MIDI clip as TOON rows `id,pitch,start,duration,velocity,hidden`, with `detune,expression` before `hidden` when a listed note has them. `pitch` is the 12-TET semitone; `detune` is cents on top of it (empty for none); `expression` is a JSON string of the note's `{ pitch?, gain? }` curves (points `{ time, value }`, time from the note's start; empty for none), sent back as an object to addNotes or editNotes. `window.timeBase` is `beats` or `seconds`: in a seconds clip start, duration and the window are seconds and do not move with the tempo. Pass `range` (content beats) when you only need part of a long clip. start and duration are CONTENT beats (the beats addNotes, editNotes and setClipSourceRange use; the clip plays the window starting at `window.sourceOffset`, so a note at start 0 is not at the clip's start when sourceOffset is not 0). `hidden` is true for a note the clip's window or loop does not play. Optional `range` { startBeat, endBeat } (content beats, half-open) keeps only notes that overlap it. Works for timeline and Session clips; linked clips share notes.",
       inputSchema: {
         type: "object",
         properties: {
@@ -1023,6 +1153,7 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
           clipId,
           version: untracked(() => project.cells.version.value),
           window: {
+            timeBase: clip.timeBase,
             sourceOffset: round(clip.sourceOffset),
             durationBeats: round(clip.duration),
             loopStart: clip.loop ? round(clip.loop.startBeat) : "",
@@ -1036,6 +1167,10 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
             start: round(note.start),
             duration: round(note.duration),
             velocity: round(note.velocity),
+            // The two columns appear when a listed note has them, so a clip of plain notes reads as it always did.
+            ...(shown.some((item) => item.detune || item.expression)
+              ? { detune: note.detune ? round(note.detune) : "", expression: note.expression ? JSON.stringify(note.expression) : "" }
+              : {}),
             hidden: !plays(note),
           })),
         });
@@ -1045,7 +1180,7 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
       name: "read_automation",
       category: "read",
       description:
-        "List the points of one automation curve in the shape the replace ops take: `{ trackId }` returns a track's volume curve as rows `atBeat, atSeconds, value, shape` (send them to setVolumeAutomation); `{ trackId, expression, channel, controller? }` returns that MIDI controller lane of the track in the same rows (send them to setControllerLane); `{ clipId }` returns an audio clip's gain curve as rows `atSourceSeconds, value, shape` (send them to setAudioClipGainAutomation); `{ deviceId, parameterId }` returns the automation lane of a custom rack effect parameter (deviceId \"trackId:slotId\") as rows `atBeat, atSeconds, value, shape` (send them to setParameterAutomation). read_project shows only a count with the first and last position for a curve of more than 32 points. Optional `range` keeps the points inside it: for a track or a parameter lane { startBeat, endBeat } or { startSeconds, endSeconds } in project time, for a clip { startSeconds, endSeconds } in seconds of the recording (half-open). A range gives only part of the curve: replace a curve only with its full list.",
+        'List the points of one automation curve in the shape the replace ops take: `{ trackId }` returns a track\'s volume curve as rows `atBeat, atSeconds, value, shape` (send them to setVolumeAutomation); `{ trackId, expression, channel, controller? }` returns that MIDI controller lane of the track in the same rows (send them to setControllerLane); `{ clipId }` returns an audio clip\'s gain curve as rows `atSourceSeconds, value, shape` (send them to setAudioClipGainAutomation); `{ deviceId, parameterId }` returns the automation lane of one parameter (deviceId "trackId:slotId" of a rack effect, a WebCLAP device\'s ID, or "trackId::mixer" with parameterId pan or send:<busId>) as rows `atBeat, atSeconds, value, shape` (send them to setParameterAutomation). read_project shows only a count with the first and last position for a curve of more than 32 points. Optional `range` keeps the points inside it: for a track or a parameter lane { startBeat, endBeat } or { startSeconds, endSeconds } in project time, for a clip { startSeconds, endSeconds } in seconds of the recording (half-open). A range gives only part of the curve: replace a curve only with its full list.',
       inputSchema: {
         type: "object",
         properties: {
@@ -1053,9 +1188,10 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
           clipId: { type: "string" },
           deviceId: {
             type: "string",
-            description: 'With parameterId: "trackId:slotId" of a custom rack effect; reads that parameter\'s automation lane.',
+            description:
+              'With parameterId: "trackId:slotId" of a rack effect, a WebCLAP device ID, or "trackId::mixer"; reads that parameter\'s automation lane.',
           },
-          parameterId: { type: "string", description: "With deviceId: the id of a parameter of that effect." },
+          parameterId: { type: "string", description: "With deviceId: the id of a parameter of that device (pan or send:<busId> on a mixer)." },
           expression: {
             enum: ["channelController", "pitchBend", "channelPressure", "polyPressure", "programChange"],
             description: "With trackId: read a MIDI controller lane instead of the volume curve.",
@@ -1088,16 +1224,13 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
             if (typeof deviceId !== "string") return deviceId!;
             const parameterId = stringArg(args, "parameterId", true);
             if (typeof parameterId !== "string") return parameterId!;
-            const at = splitRackDeviceId(deviceId);
-            const track = at && project.tracks.find((item) => item.id === at.trackId);
-            const slot = track?.effects.find((item) => item.id === at!.slotId);
-            if (!track || !slot) return fail(`No rack effect "${deviceId}". Use read_project effectDevices to get ids ("trackId:slotId").`);
-            if (slot.type !== "custom")
-              return fail(`Only custom rack effects take parameter automation; "${deviceId}" is a built-in ${slot.type} effect.`);
-            if (!slot.parameters.some((row) => row.id === parameterId))
-              return fail(
-                `Effect "${deviceId}" has no parameter "${parameterId}"; it has ${slot.parameters.map(({ id }) => `"${id}"`).join(", ") || "none"}.`,
-              );
+            let target: ReturnType<Project["parameterAutomationTarget"]>;
+            try {
+              target = project.parameterAutomationTarget(deviceId, parameterId);
+            } catch (error) {
+              return fail(error instanceof Error ? error.message : String(error));
+            }
+            const track = project.tracks.find((item) => item.id === target.trackId)!;
             let keep = (_seconds: number) => true;
             if (args.range !== undefined) {
               const range = timeRange(args.range);
@@ -1194,7 +1327,7 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
       name: "read_device_params",
       category: "read",
       description:
-        "List the parameters of one device in one shape for a WebCLAP plug-in and a built-in effect: `deviceId` is an ID from read_project `devices`, or `trackId:slotId` from `effectDevices`. Each row has `id`, `name`, `kind` (webclap or rack), `min`, `max`, `default`, `value` (what plays now, in the row's units), and where known `unit`, `step` (1: whole numbers; a set value snaps to the nearest one) and `text` (the plug-in's display string of the value). To change one, send apply_edits `{ type: \"setDeviceParameter\", deviceId, parameterId: row.id, value, expectedValue: row.value }`; `expectedValue` makes a value the person moved meanwhile come back as a conflict instead of being overwritten. A plug-in that has not loaded yet has no rows (ask the person to open the project in the page). The returned `version` is the project version the rows were read at.",
+        "List the parameters of one device in one shape for a WebCLAP plug-in and a built-in effect: `deviceId` is an ID from read_project `devices`, `trackId:slotId` from `effectDevices`, or `trackId::generator` from `generators`. Each row has `id`, `name`, `kind` (webclap, rack or generator), `min`, `max`, `default`, `value` (what plays now, in the row's units), and where known `unit`, `step` (1: whole numbers; a set value snaps to the nearest one) and `text` (the plug-in's display string of the value). To change one, send apply_edits `{ type: \"setDeviceParameter\", deviceId, parameterId: row.id, value, expectedValue: row.value }`; `expectedValue` makes a value the person moved meanwhile come back as a conflict instead of being overwritten. A plug-in that has not loaded yet has no rows (ask the person to open the project in the page). The returned `version` is the project version the rows were read at.",
       inputSchema: { type: "object", properties: { deviceId: { type: "string" } }, required: ["deviceId"], additionalProperties: false },
       call: guard((args) => {
         const unknown = Object.keys(args).find((key) => key !== "deviceId");
@@ -1220,10 +1353,10 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
         `Pass the \`version\` you last read as expectedVersion.`,
         `If the person changed the project since, you get status "conflict" and nothing changes: call read_project, re-plan and send again.`,
         `Operations run in order and the whole request is all-or-nothing: a step that cannot run returns status "rejected" with its opIndex and a code, and nothing changes.`,
-        `Positions: atBeat is project beats (quarter notes from the start), atSeconds is project seconds; give atBeat or atSeconds where an operation takes a position (both are accepted when they name the same moment, within 1e-6 s, so a row from read_project goes back unchanged). resizeClip start/end are absolute project beats for every clip; note start/duration, sourceOffset and setClipLoop beats are CONTENT beats (what read_notes shows); setClipSourceRange is content beats for MIDI and seconds of the recording for audio. Volumes, sends and gains are linear gain (0 or more, 1 is unity); pan is -1 (left) to 1 (right).`,
+        `Positions: atBeat is project beats (quarter notes from the start), atSeconds is project seconds; give atBeat or atSeconds where an operation takes a position (both are accepted when they name the same moment, within 1e-6 s, so a row from read_project goes back unchanged). resizeClip start/end are absolute project beats for every clip; note start/duration, sourceOffset and setClipLoop beats are CONTENT beats (what read_notes shows); setClipSourceRange is content beats for MIDI and seconds of the recording for audio. A seconds MIDI clip (timeBase seconds, addMidiClip) is positioned and measured in project seconds and does not move when the tempo changes; its note and window times are seconds, and it cannot loop, be linked or go in a Session slot. Volumes, sends and gains are linear gain (0 or more, 1 is unity); pan is -1 (left) to 1 (right).`,
         `Naming results: give an operation that makes clips, tracks or scenes \`as: "name"\`; later steps select clips as { fromCopy: "name", trackName? } and tracks and scenes as { fromCopy: "name" } in trackId or sceneId. The receipt lists created, changed and removed clip IDs, createdNotes, deviceParameters (the value each setDeviceParameter applied), copies, createdTracks and createdScenes, changedTracks and removedTracks, changedScenes (scenes renamed or moved in the order; a filled slot is a clip in created or changed) and removedScenes, and song (any of tempo, timeSignature, markers, title, masterVolume).`,
         `Set-style operations (setTempoChanges, setTimeSignatureChanges, setMarkers, setVolumeAutomation, setParameterAutomation, setControllerLane, setTrackEffects, ...) REPLACE the whole list: read the current one from read_project (read_automation for a curve of more than 32 points) and send the full new list; a row from read_project goes back unchanged.`,
-        `Field shapes: clip = { clipId } or { fromCopy, trackId?, trackName?, name? }; trackId, sceneId, afterSceneId, busId, outputBusId = an ID string or { fromCopy } (outputBusId also null); slot = { sceneId, trackId }; notes = [{ pitch 0-127, start, duration, velocity? 0-1 }] in content beats; editNotes notes = [{ id, pitch?, start?, duration?, velocity? }]; range = { startBeat, endBeat } (rippleDelete also { startSeconds, endSeconds }); moveClip position = { atBeat } or { byBeats }; setClipLoop loop = null, { startBeat, endBeat } (MIDI) or { startSeconds, endSeconds } (audio); routing = { outputBusId, sends: [{ busId, gain }] }; tempo changes = [{ beat, bpm }]; time signature changes = [{ beat, numerator, denominator }]; markers = [{ name, atBeat and/or atSeconds }]; volume points = [{ atBeat and/or atSeconds, value, shape? "linear"|"hold" }]; parameter lane points = the same rows with value in the parameter's own units; controller lane points = [{ atBeat and/or atSeconds, value (integer), shape? }]; clip gain points = [{ atSourceSeconds, value, shape? }]; effects and preset as read_project shows trackEffects.`,
+        `Field shapes: clip is always an object, never a bare ID string: { clipId: "<id>" } for an existing clip, or { fromCopy, trackId?, trackName?, name? } for clips an earlier step made with ` as ` (give exactly one of clipId and fromCopy), e.g. { type: "moveClip", clip: { clipId: "c1" }, position: { atBeat: 8 } }; trackId, sceneId, afterSceneId, busId, outputBusId = an ID string or { fromCopy } (outputBusId also null); slot = { sceneId, trackId }; notes = [{ pitch 0-127, start, duration, velocity? 0-1, detune? cents, expression? { pitch?: [{ time, value cents }], gain?: [{ time, value }] } }] in content beats (seconds in a seconds clip); editNotes notes = [{ id, pitch?, start?, duration?, velocity?, detune?, expression? (null clears) }]; range = { startBeat, endBeat } (rippleDelete also { startSeconds, endSeconds }); moveClip position = { atBeat } or { byBeats }; setClipLoop loop = null, { startBeat, endBeat } (MIDI) or { startSeconds, endSeconds } (audio); routing = { outputBusId, sends: [{ busId, gain }] }; tempo changes = [{ beat, bpm }]; time signature changes = [{ beat, numerator, denominator }]; markers = [{ name, atBeat and/or atSeconds }]; volume points = [{ atBeat and/or atSeconds, value, shape? "linear"|"hold" }]; parameter lane points = the same rows with value in the parameter's own units; controller lane points = [{ atBeat and/or atSeconds, value (integer), shape? }]; clip gain points = [{ atSourceSeconds, value, shape? }]; effects and preset as read_project shows trackEffects.`,
         `Operations (fields ending in ? are optional):`,
         ...PROJECT_EDIT_TYPES.map((type) => opLine(type, EDIT_OP_SPECS[type])),
         `Unknown fields are rejected with the allowed list.`,
@@ -1255,6 +1388,7 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
         const receipt = project.applyEdits({
           expectedVersion: expectedVersion as ProjectVersion,
           label: `${prefix}${label}`,
+          ...(author === undefined ? {} : { author }),
           ops: args.ops,
         } as unknown as ProjectEditRequest);
         if (receipt.status === "conflict")
@@ -1308,6 +1442,137 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
       }),
     },
     {
+      name: "undo",
+      category: "edit",
+      description: `Undo your own newest edit (made through this connection, as "${author ?? ""}"), even when other people or agents edited after it. Their edits stay. If anything your edit touched was changed since, you get status "conflict" and nothing changes: call read_project and decide. With no edit of yours left you get status "rejected" with code "nothing-to-undo". Takes no arguments.`,
+      inputSchema: { type: "object", properties: {} },
+      call: guard(async () => {
+        const project = workspace.project;
+        const receipt = project.undo({ author });
+        if (receipt.status === "conflict")
+          return json(
+            {
+              status: "conflict",
+              currentVersion: receipt.version,
+              reason: receipt.reason,
+              next: "Nothing was changed. Call read_project, see what changed since your edit, and make a new edit instead of undoing.",
+            },
+            true,
+          );
+        if (receipt.status === "rejected")
+          return json(
+            { status: "rejected", currentVersion: receipt.version, code: receipt.code, reason: receipt.reason, next: "Nothing was changed." },
+            true,
+          );
+        return json({
+          status: "applied",
+          version: receipt.version,
+          ...(receipt.id === undefined ? {} : { id: receipt.id }),
+          undone: untracked(() => project.cells.historyEntries.value.find((entry) => entry.id === receipt.id)?.label ?? null),
+          changed: receipt.changed,
+          created: receipt.created,
+          removed: receipt.removed,
+          changedTracks: receipt.changedTracks,
+          removedTracks: receipt.removedTracks,
+          changedScenes: receipt.changedScenes,
+          removedScenes: receipt.removedScenes,
+          song: receipt.song,
+          playback: await playbackState(workspace, receipt.version),
+        });
+      }),
+    },
+    {
+      name: "select",
+      category: "edit",
+      description: `Set your own selection (as "${author ?? ""}"), which other writers see in read_project under \`selections\` and which never changes the person's selection or the song. Give any of: trackId (string, or null to clear), clipIds (arrangement clip IDs; [] clears; also selects the first clip's track unless trackId is given), openClipId (string or null), noteIds (note IDs of the open MIDI clip; [] clears), range ({ startBeat, endBeat } in project beats, or null), pointer ({ beat, trackId? } where you are pointing on the timeline: a track lane, or the ruler with trackId null or left out; beat >= 0; or null to clear). Fields you leave out keep their value. IDs must exist; a wrong one is an error and nothing changes.`,
+      inputSchema: {
+        type: "object",
+        properties: {
+          trackId: { type: ["string", "null"] },
+          clipIds: { type: "array", items: { type: "string" } },
+          openClipId: { type: ["string", "null"] },
+          noteIds: { type: "array", items: { type: "string" } },
+          range: { type: ["object", "null"], properties: { startBeat: { type: "number" }, endBeat: { type: "number" } } },
+          pointer: {
+            type: ["object", "null"],
+            properties: { trackId: { type: ["string", "null"] }, beat: { type: "number", minimum: 0 } },
+            required: ["beat"],
+          },
+        },
+      },
+      call: guard(async (args) => {
+        const fields = ["trackId", "clipIds", "openClipId", "noteIds", "range", "pointer"];
+        const unknown = Object.keys(args).find((name) => !fields.includes(name));
+        if (unknown !== undefined) return fail(`Unknown field "${unknown}". Allowed: ${fields.join(", ")}.`);
+        if (!fields.some((name) => args[name] !== undefined)) return fail(`Give at least one of: ${fields.join(", ")}.`);
+        const project = workspace.project;
+        const idList = (name: string) =>
+          args[name] === undefined || (Array.isArray(args[name]) && args[name].every((id) => typeof id === "string"))
+            ? undefined
+            : fail(`"${name}" must be an array of ID strings.`);
+        const bad = idList("clipIds") ?? idList("noteIds");
+        if (bad) return bad;
+        for (const name of ["trackId", "openClipId"])
+          if (args[name] !== undefined && args[name] !== null && typeof args[name] !== "string")
+            return fail(`"${name}" must be an ID string or null.`);
+        let range: { startBeat: number; endBeat: number } | null | undefined;
+        if (args.range !== undefined && args.range !== null) {
+          const checked = beatRange(args.range, "range");
+          if ("content" in checked) return checked;
+          range = checked;
+        } else if (args.range === null) range = null;
+        let pointer: { trackId: string | null; beat: number } | null | undefined;
+        if (args.pointer === null) pointer = null;
+        else if (args.pointer !== undefined) {
+          const given = args.pointer as { trackId?: unknown; beat?: unknown };
+          if (typeof given !== "object" || Array.isArray(given)) return fail('"pointer" must be { beat, trackId? } or null.');
+          if (typeof given.beat !== "number" || !Number.isFinite(given.beat) || given.beat < 0)
+            return fail('"pointer.beat" must be a finite number >= 0.');
+          if (given.trackId !== undefined && given.trackId !== null && typeof given.trackId !== "string")
+            return fail('"pointer.trackId" must be a track ID string or null.');
+          pointer = { trackId: given.trackId ?? null, beat: given.beat };
+        }
+        return untracked(() => {
+          const clips = new Set(project.tracks.flatMap((track) => track.clips.map((clip) => clip.id)));
+          const missing = [...((args.clipIds as string[] | undefined) ?? []), ...(typeof args.openClipId === "string" ? [args.openClipId] : [])].find(
+            (id) => !clips.has(id),
+          );
+          if (missing !== undefined) return fail(`No arrangement clip "${missing}".`);
+          if (typeof args.trackId === "string" && !project.tracks.some(({ id }) => id === args.trackId))
+            return fail(`No track "${String(args.trackId)}".`);
+          if (pointer?.trackId != null && !project.tracks.some(({ id }) => id === pointer.trackId)) return fail(`No track "${pointer.trackId}".`);
+          const mine = selectionFor(project, author);
+          const noteIds = args.noteIds as string[] | undefined;
+          if (noteIds?.length) {
+            const open = args.openClipId !== undefined ? (args.openClipId as string | null) : mine.state.value.openClipId;
+            const clip = project.tracks.flatMap((track) => track.clips).find(({ id }) => id === open);
+            if (clip?.kind !== "midi") return fail("noteIds need an open MIDI clip: give openClipId of a MIDI clip too.");
+            const known = new Set(clip.midi.notes.value.map(({ id }) => id));
+            const unknownNote = noteIds.find((id) => !known.has(id));
+            if (unknownNote !== undefined) return fail(`No note "${unknownNote}" in clip "${clip.id}".`);
+          }
+          if (args.clipIds !== undefined) mine.selectClips(args.clipIds as string[]);
+          if (args.trackId !== undefined) mine.selectTrack(args.trackId as string | null);
+          if (args.openClipId !== undefined) mine.openClip(args.openClipId as string | null);
+          if (args.noteIds !== undefined) mine.selectNotes(args.noteIds as string[]);
+          if (range !== undefined) mine.selectRange(range);
+          if (pointer !== undefined) mine.point(pointer);
+          const state = mine.state.value;
+          return json({
+            status: "selected",
+            selection: {
+              trackId: state.trackId,
+              clipIds: [...state.clipIds],
+              openClipId: state.openClipId,
+              noteIds: [...state.noteIds],
+              range: state.range ? { startBeat: state.range.startBeat, endBeat: state.range.endBeat } : null,
+              pointer: state.pointer ? { trackId: state.pointer.trackId, beat: state.pointer.beat } : null,
+            },
+          });
+        });
+      }),
+    },
+    {
       name: "run_operation",
       category: "operations",
       description:
@@ -1348,7 +1613,7 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
         } catch (error) {
           return fail(`${error instanceof Error ? error.message : String(error)} Input schema: ${JSON.stringify(input)}`);
         }
-        const result = project.operations.call(name, args.args ?? {});
+        const result = project.operations.call(name, args.args ?? {}, { author });
         if (readOnly) return json({ status: "read", result: result ?? null, version: untracked(() => project.cells.version.value) });
         const version = untracked(() => project.cells.version.value);
         if (version === current)
@@ -1621,7 +1886,7 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
       }),
     },
   ];
-  return Object.freeze(restrictTools(tools, allowed));
+  return Object.freeze(restrictTools(author === undefined ? tools.filter(({ name }) => name !== "undo" && name !== "select") : tools, allowed));
 }
 
 /** What `connectMcpBridge` accepts of a WebSocket: the browser's `WebSocket` or a compatible class. */

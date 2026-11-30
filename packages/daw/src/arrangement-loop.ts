@@ -1,5 +1,7 @@
 import { Cell, readonlyCell, type ReadonlyCell } from "@audiorective/core";
 import type { ProjectClip } from "./model";
+import { clipTimedEvents } from "./clip-events";
+import { TempoMap } from "./tempo-map";
 import type { BeatRange } from "./project-edits";
 
 export type LoopSegment = Readonly<{
@@ -102,12 +104,20 @@ const noteKey = (channel: number, pitch: number) => (channel << 8) | pitch;
  * put back here: the segment that begins the next pass chases the region's start (`ClipScheduler`), which sends the values it needs and the rest value of what
  * nothing there drives.
  */
-export function loopWrapMessages(clips: readonly ProjectClip[], region: BeatRange): Uint8Array[] {
+export function loopWrapMessages(
+  clips: readonly ProjectClip[],
+  region: BeatRange,
+  tempo: TempoMap = new TempoMap(120),
+  /** The track's events after MPE projection, when the caller has them: notes on MPE channels end on their own channel. */
+  projected?: readonly { beat: number; data: Uint8Array }[],
+): Uint8Array[] {
   const events: { beat: number; data: Uint8Array }[] = [];
-  for (const clip of clips) {
-    if (clip.kind !== "midi") continue;
-    for (const event of clip.playbackEvents()) events.push({ beat: clip.time + event.beat, data: event.data });
-  }
+  if (projected) events.push(...projected);
+  else
+    for (const clip of clips) {
+      if (clip.kind !== "midi") continue;
+      for (const event of clipTimedEvents(clip, tempo)) events.push({ beat: event.beat, data: event.data });
+    }
   events.sort((a, b) => a.beat - b.beat);
   const held = new Set<number>();
   for (const { beat, data } of events) {

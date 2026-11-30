@@ -981,7 +981,7 @@
       "expectations": [
         "Opens the microphone from the click handler with MicrophoneInput.open(context) from @audiorective/recorder and connects it with mic.connect(recorder), instead of hand-wiring getUserMedia and a MediaStreamAudioSourceNode",
         "Attaches the recorder to the existing Clock with clock.attach(recorder) and uses record({ quantize: \"1m\", length: \"4m\" }); does not compute the next bar line or the 8 seconds by hand and does not use setTimeout",
-        "Takes the audio from the resolved take (channels, sampleRate, startTime) and its placement from take.startBeat; may use toAudioBuffer(take, context) for an AudioBuffer",
+        "Takes the audio from the resolved take (channels, sampleRate, startTime) and its placement from take.startBeat; may copy the take into an AudioBuffer with new AudioBuffer and copyToChannel",
         "Catches the rejection of MicrophoneInput.open and branches on error.name (for example NotAllowedError) to tell the user",
         "Releases the microphone with mic.dispose() (or using) in a finally, and disposes the recorder"
       ]
@@ -1275,6 +1275,58 @@
         "Says the effect's Bits param must be a SchedulableParam (bound to an AudioParam) for the lane to play, otherwise the Workspace warns and does not play it",
         "Does not add its own save or render code: the lane is saved in the file and the offline renders play it",
         "Does not use setTrackMacroValue or a macro, which cannot target a custom effect"
+      ]
+    },
+    {
+      "id": 99,
+      "prompt": "My DAW page has the person editing and two AI agents (a drums agent and a bass agent) working on the same Project at once. I want each agent's edits to carry its name, the drums agent to be able to undo only its own last edit without touching what the bass agent did after it, and each agent to show where it is working so the others can see. Show the code with the audiorective packages. Do not run anything.",
+      "expected_output": "Uses author on project.edit/applyEdits, project.undo({ author }) with conflict handling, selectionFor(project, writer) and selectionsOf, and mcpTools(workspace, { author }) for the agents.",
+      "files": [],
+      "expectations": [
+        "Passes the agent's name as `author` (project.edit(label, fn, { author }), applyEdits({ author }) or mcpTools(workspace, { author })) instead of encoding it in the label or keeping a separate log",
+        "Undoes one writer's own edit with project.undo({ author }) and handles status \"conflict\" (a later edit touched the same thing, nothing changed) and \"rejected\" with code nothing-to-undo",
+        "Gives each agent its own selection with selectionFor(project, writer) and reads all of them with selectionsOf(project), releasing a writer with releaseSelection when it leaves",
+        "Uses one Project for all writers, not one Project or Workspace per writer",
+        "With mcpTools, relies on the author-only `undo` and `select` tools, which are listed only when `author` is set, and does not claim agents can undo without an author"
+      ]
+    },
+    {
+      "id": 100,
+      "prompt": "In my DAW page, the person drags a pan slider and a filter-cutoff slider on a track while the song plays. I want each drag recorded as automation so the song plays that movement back, as one Undo step per drag, plus a send level that fades in over the first 8 seconds. Show the code with the audiorective packages. Do not run anything.",
+      "expected_output": "Records each drag by calling workspace.suspendAutomation({ deviceId, parameterId }) on pointerdown, the direct setter (project.setTrackPan, setDeviceParameter, setTrackSendGain) on input while pushing { time: workspace.position, value }, and merging the points into the lane with project.edit(…, project.setParameterAutomation(…)) before calling the returned resume on pointerup, uses mixerDeviceId(trackId) with pan and rackDeviceId(trackId, slotId) with frequency, and writes the send fade with project.setParameterAutomation on mixerDeviceId with send:<busId>.",
+      "files": [],
+      "expectations": [
+        "Suspends the lane with workspace.suspendAutomation({ deviceId, parameterId }) on pointerdown, writes with the direct setter and records { time: workspace.position, value } on input, and on pointerup merges the points into the lane, writes it with project.edit(label, () => project.setParameterAutomation(...), { author }) and calls the returned resume (also when the drag is cancelled), instead of a timer or requestAnimationFrame loop that collects slider values",
+        "Names the pan lane with mixerDeviceId(trackId) and parameterId \"pan\", and the filter with rackDeviceId(trackId, slotId) and parameterId \"frequency\", not by passing an AudioParam or writing ramps by hand",
+        "Does not write each slider input into the Project inside project.edit (that would make an Undo step per input event); relies on keep() making one Undo step",
+        "Writes the send fade as project.setParameterAutomation(mixerDeviceId(trackId), `send:${busId}`, points) with points in project seconds ({ time, value, shape }), inside project.edit or applyEdits",
+        "Does not use setVolumeAutomation for the pan, the filter or the send"
+      ]
+    },
+    {
+      "id": 101,
+      "prompt": "In my DAW page I want a lead track inside the song project whose melody is generated while the song plays: a seeded melody that follows the chords on another track, with a density knob I can automate. It must sound the same when I play it, when I render a range of the mix offline, and after I save and reopen the file, and loop and seek must work. Show the code with the audiorective packages. Do not run anything.",
+      "expected_output": "Defines the part with defineGenerator (id, name, parameters, a deterministic generate using request.random and request.song.notes), puts it on a MIDI track with project.setTrackGenerator(trackId, definition.settings({ seed, values })), gives the definition to Workspace.create (and again to openWorkspace) in the generators option, automates the knob with project.setParameterAutomation(generatorDeviceId(trackId), parameterId, points), and offers a freeze that reads workspace.generatedNotes(trackId, range) and writes a clip with project.edit.",
+      "files": [],
+      "expectations": [
+        "Describes the part with defineGenerator({ id, name, parameters, generate }) from @audiorective/daw/project and returns notes { pitch, velocity, start, duration } with start inside [request.fromBeat, request.toBeat), instead of polling workspace.position or the transport and writing each bar into a MIDI clip ahead of time",
+        "Takes all randomness from request.random(key) and reads the chords from request.song.notes, with no Math.random, Date.now or state kept between calls, so the same request always gives the same notes",
+        "Puts the generator on the MIDI track with project.setTrackGenerator(trackId, definition.settings({ seed, values })) and passes the definition in the generators option of Workspace.create, and again when opening a saved file",
+        "Automates the density with project.setParameterAutomation(generatorDeviceId(trackId), \"density\", points), or sets it with project.setDeviceParameter on generatorDeviceId(trackId), not by recreating the generator",
+        "Does not pre-write unheard bars before renderMixRange: the render plays the generator because the definition is in the Workspace's generators, and says loop wraps and seeks are handled by the Workspace in arrangement beats"
+      ]
+    },
+    {
+      "id": 102,
+      "prompt": "I'm writing a 19-EDO song in an Audiorective DAW project. Some notes have to glide up 50 cents while they sound, and one MIDI clip must stay at fixed seconds in the song even if I change the tempo later. Show the code with the audiorective packages, and say how the notes reach a WebCLAP synth. Do not run anything.",
+      "expected_output": "Builds notes with a small app function that turns a 19-EDO step into { pitch, detune } (cents above MIDI 0 split into the nearest semitone and the remainder), puts the glide in the note's expression.pitch points (time from the note's start, value in cents), adds the clip with project.addMidiClip(trackId, { duration, notes, timeBase: \"seconds\" }, startSeconds), and explains that a device that takes MIDI receives MPE-style messages (own channel 2-16, bend range 48 semitones by RPN 0, a bend every 10 ms along the curve) while the built-in Sampler plays detune and curves itself.",
+      "files": [],
+      "expectations": [
+        "Computes { pitch, detune } for each 19-EDO step in a small app function (there is no tuning helper in @audiorective/midi), with detune in cents on an integer MIDI pitch, instead of rounding to semitones or writing a private scheduler and synth",
+        "Gives the glide as note.expression.pitch points ({ time, value }, time from the note's start up to its duration, value in cents), for example [{ time: 0, value: 0 }, { time: 1, value: 50 }]",
+        "Adds the fixed clip with timeBase: \"seconds\" (project.addMidiClip data or the addMidiClip operation) and says its position and note times are project seconds that do not move when setTempoChanges changes the tempo; does not loop, link or put it in a Session slot",
+        "Says a WebCLAP device or other MIDI device gets MPE-style output: each detuned or gliding note on its own channel from 2 to 16, a pitch bend range of 48 semitones set by RPN 0, a bend every 10 ms along the pitch curve; the gain curve is not sent",
+        "Does not claim the notes need non-integer MIDI pitch numbers or a hand-written Web Audio synth"
       ]
     }
   ]

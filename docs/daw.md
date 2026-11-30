@@ -7,7 +7,7 @@ title: DAW project, runtime and DAWproject
 | Entry                          | Owns                                                                                                                                                                                                | Environment                            |
 | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
 | `@audiorective/daw/project`    | `Project`, `MidiClip`, `sessionFor` (the Session grid), tempo map, `AudioMedia`, clip envelope (`ClipEnvelope`, `normalizeClipEnvelope`, `unityClipEnvelope`, `clipGainAt`) and `ClipStretchAnchor` | Node.js and browser, no `AudioContext` |
-| `@audiorective/daw/selection`  | `selectionFor`, `ProjectSelection`: the selection shared by views and agents. Pure, outside the file and undo                                                                                       |
+| `@audiorective/daw/selection`  | `selectionFor`, `selectionsOf`, `releaseSelection`, `ProjectSelection`: the shared selection and one per named writer. Pure, outside the file and undo                                              |
 | `@audiorective/daw/dawproject` | The `.dawproject` codec: `openDawProject`, `openDawProjectBlob`, `saveDawProject`, `saveDawProjectTo`                                                                                               | Node.js and browser, no `AudioContext` |
 | `@audiorective/daw/runtime`    | `Workspace`, `scheduleClipEnvelope`; borrows a caller-owned `AudioContext`, schedules the project through Clock and hosts WebCLAP devices. It does not import the codec                             | Browser                                |
 | `@audiorective/daw`            | Re-exports all four and adds `openWorkspace`, `saveWorkspace`, `saveWorkspaceTo`                                                                                                                    | Browser                                |
@@ -96,13 +96,13 @@ On `Workspace`: `session: ReadonlyCell<ClipLauncher>` and `sessionClip(trackId: 
 **History** ([Edit a project as one undoable step](#edit-a-project-as-one-undoable-step)). `Project`:
 
 ```ts fragment: signature listing copied from the declarations, not runnable code
-edit<T>(label: string, action: () => T): T
-applyEdits(request: ProjectEditRequest): ProjectEditReceipt
-undo(options?: { expectedVersion?: ProjectVersion }): ProjectEditReceipt
-redo(options?: { expectedVersion?: ProjectVersion }): ProjectEditReceipt
+edit<T>(label: string, action: () => T, options?: { author?: string }): T
+applyEdits(request: ProjectEditRequest): ProjectEditReceipt   // request.author?: string
+undo(options?: { author?: string; expectedVersion?: ProjectVersion }): ProjectEditReceipt
+redo(options?: { author?: string; expectedVersion?: ProjectVersion }): ProjectEditReceipt
 clearHistory(): void
 overview(): ProjectOverview
-cells: { revision, version: ReadonlyCell<ProjectVersion>, history: ReadonlyCell<{ undo?, redo? }>, content }
+cells: { revision, version: ReadonlyCell<ProjectVersion>, history: ReadonlyCell<{ undo?, redo? }>, historyEntries: ReadonlyCell<readonly HistoryEntrySummary[]>, content }
 snapshot(): Project
 dispose(): void
 ```
@@ -132,12 +132,24 @@ setTrackMuted(trackId: string, muted: boolean): void
 setTrackSolo(trackId: string, solo: boolean): void
 setTrackPan(trackId: string, pan: number): void
 setTrackRouting(trackId: string, routing: TrackRouting): void
+setTrackSendGain(trackId: string, busId: string, gain: number): void   // a direct send-level write: no Undo step or version outside an edit
 setTrackEffects(trackId: string, effects: readonly RackEffect[]): void
+setTrackGenerator(trackId: string, settings: TrackGenerator | null): void   // a generated MIDI track (Generated tracks)
 setTrackMacroValue(trackId: string, macroId: string, value: number): void
 setMasterVolume(volume: number): void
 ```
 
-`Project` only: `setVolumeAutomation(trackId: string, points: readonly AutomationPoint[]): void`, `setParameterAutomation(deviceId: string, parameterId: string, points: readonly AutomationPoint[]): void` ([custom effect parameter automation](#parameter-automation)), `setControllerLane(trackId: string, lane: ControllerLane): void` ([MIDI controller lanes](#midi-controller-lanes)), `setTrackRackPreset(trackId: string, preset: RackPreset): void`, `masterVolume: number`. `Workspace` only, to read and borrow: `trackMacroValue(trackId: string, macroId: string): Readable<number> | undefined`, `trackMacroAutomation(trackId: string, macroId: string): AutomationTarget | undefined`, `trackMixerOutput(trackId: string): AudioNode | undefined`, `trackEffectOutput(trackId: string): AudioNode | undefined`, `trackFilterResponse(...)`, `cells.levels: ReadonlyCell<WorkspaceLevels>`.
+**Tuning** ([Tuning tables](#tuning-tables)). On `Project` and `ProjectTrack`; the function is pure:
+
+```ts fragment: signature listing copied from the declarations, not runnable code
+tuning: Tuning | null                                         // the song's table; null = 12-TET, A4 = 440 Hz; tracked
+track.tuning: Tuning | null                                   // a track's own table; null = follow the song's
+setTuning(tuning: Tuning | null): void                        // operation setTuning
+setTrackTuning(trackId: string, tuning: Tuning | null): void  // operation setTrackTuning
+tuningFrequency(tuning: Tuning | null, key: number): number   // the Hz playback gives a key
+```
+
+`Project` only: `setVolumeAutomation(trackId: string, points: readonly AutomationPoint[]): void`, `setParameterAutomation(deviceId: string, parameterId: string, points: readonly AutomationPoint[]): void` ([parameter automation](#parameter-automation) of rack effects, plug-ins and the mixer), `setControllerLane(trackId: string, lane: ControllerLane): void` ([MIDI controller lanes](#midi-controller-lanes)), `setTrackRackPreset(trackId: string, preset: RackPreset): void`, `masterVolume: number`. `Workspace` only, to read and borrow: `trackMacroValue(trackId: string, macroId: string): Readable<number> | undefined`, `trackMacroAutomation(trackId: string, macroId: string): AutomationTarget | undefined`, `trackMixerOutput(trackId: string): AudioNode | undefined`, `trackEffectOutput(trackId: string): AudioNode | undefined`, `trackFilterResponse(...)`, `cells.levels: ReadonlyCell<WorkspaceLevels>`.
 
 **Workspace: playback and sync** ([Live browser workspace](#live-browser-workspace), [Apply Project edits to the live graph](#apply-project-edits-to-the-live-graph), [Mount playback controls](#mount-playback-controls)):
 
@@ -160,7 +172,9 @@ workspace.editStatus(version: ProjectVersion): Promise<PlaybackEditStatus>
 workspace.renderSettled(): Promise<void>
 workspace.addWebClapDevice(trackId: string, bundleUrl: string, options?: { pluginId?: string }): Promise<WebClapDevice>
 workspace.host(deviceId: string): WebClapHost | undefined
-workspace.deviceParameters(deviceId: string): readonly DeviceParameter[]   // tracked; a plug-in or a built-in effect
+workspace.deviceParameters(deviceId: string): readonly DeviceParameter[]   // tracked; a plug-in, a built-in effect or a track's generator
+workspace.generatedNotes(trackId: string, range: BeatRange): readonly GeneratedNote[]   // the notes a generated track plays in a range; see Generated tracks
+workspace.suspendAutomation(target: { deviceId: string; parameterId: string }): () => void   // lets direct writes be heard over a lane; returns resume; see Parameter automation
 workspace.open(source: Uint8Array | Blob | Project, options?: WorkspaceOpenOptions): Promise<void>
 workspace.checkpoint(): Promise<Project>
 workspace.cells: { needsSync, error, warnings, session, auditioningClip, auditioningRange, levels }
@@ -180,14 +194,14 @@ portabilityReport(project: Project, warnings?: readonly string[]): PortabilityRe
 renderMixRange(workspace: Workspace, options: MixRangeOptions): Promise<MixRangeResult>
 renderSession(workspace: Workspace, options: RenderSessionOptions): Promise<RenderSessionResult>
 exportAudioFallbackTo(workspace: Workspace, destination: WritableStream<Uint8Array>, options?: AudioFallbackOptions): Promise<void>
-encodeWav(pcm: PCMData, options?: { bitDepth?: 16 | 24 | 32 }): Blob          // from @audiorective/core, re-exported
-encodeWavBytes(pcm: PCMData, options?: { bitDepth?: 16 | 24 | 32 }): Uint8Array
 importMidiFile(project: Project, bytes: Uint8Array, options?: { tempo?: "file" | "song" }): { tracks, tempoMapUsed: "file" | "song", warnings }   // pure, daw/project
 exportMidiFile(project: Project, options?: { ppq?, runningStatus? }): Uint8Array                                                                  // pure, daw/project
 importAudioFiles(workspace: Workspace, files: readonly (Blob | File | { name, bytes })[], options?: { atBeat? }): Promise<{ tracks, sampleRate }>   // daw/runtime
 renderStems(workspace: Workspace, options?: { range?, tailSeconds?, includeMix?, expectedVersion?, signal? }): Promise<StemsResult>                       // daw/runtime
 sessionFor(project: Project): ProjectSession
-selectionFor(project: Project): ProjectSelection
+selectionFor(project: Project, writer?: string): ProjectSelection
+selectionsOf(project: Project): ReadonlyCell<Readonly<Record<string, ProjectSelectionState>>>
+releaseSelection(project: Project, writer: string): boolean
 defineExtension<T>(definition: { id, version?, defaultValue, validate?, summary? }): ExtensionDefinition<T>   // then project.extension(def)
 defineOperation<Args, Result>(operation: ProjectOperation<Args, Result>): ProjectOperation<Args, Result>   // then project.operations
 ```
@@ -233,7 +247,7 @@ A MIDI clip is always in **beats** (quarter notes): `MidiClip.time` is its posit
 
 ### Tempo and arrangement time
 
-`Project.tempoMap` converts musical beats to project seconds and back. `Project.bpm` is the tempo at beat zero. `setTempoChanges` replaces the tempo map: an entry at beat 0 sets the starting tempo, and without one the starting tempo stays. The running Workspace automatically rebases Clock's absolute AudioContext tempo events. Await `workspace.flush()` when a following operation depends on the change. `Workspace.position`, `seek`, audio clips, markers and track-volume automation use **project seconds**. MIDI clips use **beats**.
+`Project.tempoMap` converts musical beats to project seconds and back. `Project.bpm` is the tempo at beat zero. `setTempoChanges` replaces the tempo map: an entry at beat 0 sets the starting tempo, and without one the starting tempo stays. The running Workspace automatically rebases Clock's absolute AudioContext tempo events. Await `workspace.flush()` when a following operation depends on the change. `Workspace.position`, `seek`, audio clips, markers and track-volume automation use **project seconds**. MIDI clips use **beats**, unless a clip is made `timeBase: "seconds"` (see [MIDI clips in seconds](#midi-clips-in-seconds)).
 
 Time signatures work the same way in beats: `project.signature` is the one at beat 0 and `setTimeSignatureChanges([{ beat, numerator, denominator }])` replaces the list (an entry at beat 0 sets the starting signature; the denominator is a power of two). A change starts a new bar where it sits, so a change inside a bar cuts that bar short. `project.meterMap` does the bar arithmetic that does not depend on tempo: `beatToBar(beat)` returns `{ bar, beatInBar, barStart }` (bars count from 1, `beatInBar` in quarter-note beats), `barToBeat(bar)`, `ceilToBar(beat)` and `barBeatsAt(beat)`. Changes are saved as `Arrangement/TimeSignatureAutomation` and are part of `project.edit` history. The live Workspace's clock counts bars (`"1m"` quantization) in the starting signature; the later changes are in the Project, not the clock.
 
@@ -300,7 +314,7 @@ When the app opens a microphone for this take, release that microphone if later 
 
 `AudioMediaWriter` accepts a caller-owned `AudioMediaStorage` as an alternative to OPFS. The storage must write in order and return a readable `Blob` or `File` on finish. `AudioMedia` reads interleaved little-endian float32 frames; `dispose()` releases only storage made by its writer. The application retains `AudioMedia` while any clip or undo entry borrows it. The demo removes its temporary OPFS takes when a project closes; an interrupted browser session can leave temporary files in site storage.
 
-Use `await saveWorkspaceTo(workspace, writableStream)` or `saveDawProjectTo(project, writableStream)` to write a DAWproject ZIP without assembling the whole take or archive in a `Uint8Array`. This stream writes stored ZIP entries with CRC and size in every local header; it reads media twice and stops before classic ZIP's 4 GiB archive boundary. The demo uses a native save-file picker when the browser offers one; its download fallback and `saveWorkspace(workspace)` materialize the full ZIP in memory. Reopen from a `Blob` or `File` with `openWorkspace(context, blob, options)` for a running workspace, or `openDawProjectBlob(blob)` for a project alone, which retains WAV media as Blobs. The synchronous `saveDawProject(project)` accepts in-memory clips only and throws `Project file-backed audio needs saveDawProjectTo().` for a song that holds file-backed audio or archive entries (such as a file opened from a Blob), so no entry is ever dropped; `saveWorkspace(workspace)` streams such a song into memory itself. Each float WAV is limited by RIFF's 4 GiB length field. Both open paths verify the ZIP directory, entry sizes and CRCs before opening a project. The streaming import collects Blob parts under the browser's Blob storage policy, so actual disk versus memory use depends on the browser.
+`saveWorkspaceTo` stays a primitive because it owns the order checkpoint, then `expectedVersion` check, then stream, and aborts the destination when either of the first two fails; an app that skips the abort leaves the picked file's stream open. Use `await saveWorkspaceTo(workspace, writableStream)` or `saveDawProjectTo(project, writableStream)` to write a DAWproject ZIP without assembling the whole take or archive in a `Uint8Array`. This stream writes stored ZIP entries with CRC and size in every local header; it reads media twice and stops before classic ZIP's 4 GiB archive boundary. The demo uses a native save-file picker when the browser offers one; its download fallback and `saveWorkspace(workspace)` materialize the full ZIP in memory. Reopen from a `Blob` or `File` with `openWorkspace(context, blob, options)` for a running workspace, or `openDawProjectBlob(blob)` for a project alone, which retains WAV media as Blobs. The synchronous `saveDawProject(project)` accepts in-memory clips only and throws `Project file-backed audio needs saveDawProjectTo().` for a song that holds file-backed audio or archive entries (such as a file opened from a Blob), so no entry is ever dropped; `saveWorkspace(workspace)` streams such a song into memory itself. Each float WAV is limited by RIFF's 4 GiB length field. Both open paths verify the ZIP directory, entry sizes and CRCs before opening a project. The streaming import collects Blob parts under the browser's Blob storage policy, so actual disk versus memory use depends on the browser.
 
 ## Arrange clips and mix tracks
 
@@ -388,7 +402,11 @@ The request is plain JSON. Operations run in order and publish together. `status
 
 Linked clips share notes, so an edit reaches every placement. A note outside the clip's window is still editable; it just does not play.
 
-**Every edit has an operation.** Each public editing method of `Project` and `ProjectSession` has a JSON operation of the same name (`type` is the method name; fields are its parameters, with positions named `atBeat` or `atSeconds`): clips (`splitClip`, `duplicateClip`, `removeClip`, `moveClip`, `setClipLoop`, `addMidiClip`, `setClipName`, `setAudioClipEnvelope`, `setAudioClipGainAutomation`), tracks and mixer (`addTrack`, `removeTrack`, `setTrackName`, `setTrackVolume`, `setTrackMuted`, `setTrackSolo`, `setTrackPan`, `setTrackRouting`, `setTrackEffects`, `setTrackRackPreset`, `setTrackMacroValue`, `setMasterVolume`, `setVolumeAutomation`, `setControllerLane`), the song (`setTitle`, `setTempoChanges`, `setTimeSignatureChanges`, `setMarkers`), devices (`removeDevice`, `moveDevice`) and the Session grid (`addScene`, `renameScene`, `moveScene`, `removeScene`, `duplicateScene`, `setMidiClip`, `moveSlotClip`, `clearSlot`, `copyToSlot`, `copyToArrangement`). The methods that need PCM, plug-in bytes or are not edits have none; [MCP](./mcp.md#coverage-method-to-operation) lists each with its reason and every operation's fields.
+**Every edit has an operation.** Each public editing method of `Project` and `ProjectSession` has a JSON operation of the same name (`type` is the method name; fields are its parameters, with positions named `atBeat` or `atSeconds`): clips (`splitClip`, `duplicateClip`, `removeClip`, `moveClip`, `setClipLoop`, `addMidiClip`, `setClipName`, `setAudioClipEnvelope`, `setAudioClipGainAutomation`), tracks and mixer (`addTrack`, `removeTrack`, `setTrackName`, `setTrackVolume`, `setTrackMuted`, `setTrackSolo`, `setTrackPan`, `setTrackRouting`, `setTrackEffects`, `setTrackRackPreset`, `setTrackMacroValue`, `setMasterVolume`, `setVolumeAutomation`, `setControllerLane`, `setTrackTuning`), the song (`setTitle`, `setTuning`, `setTempoChanges`, `setTimeSignatureChanges`, `setMarkers`), devices (`removeDevice`, `moveDevice`) and the Session grid (`addScene`, `renameScene`, `moveScene`, `removeScene`, `duplicateScene`, `setMidiClip`, `moveSlotClip`, `clearSlot`, `copyToSlot`, `copyToArrangement`). The methods that need PCM, plug-in bytes or are not edits have none; [MCP](./mcp.md#coverage-method-to-operation) lists each with its reason and every operation's fields.
+
+**Clip selector.** The `clip` field of an operation is an object, never a bare ID string, and takes exactly one of two forms: `{ clipId: "<id>" }` for an existing timeline or slot clip, or `{ fromCopy: "<as name>", trackId?, trackName?, name? }` for the clips an earlier operation made with `as` (the optional fields narrow the match and are not allowed with `clipId`). Example: `{ type: "moveClip", clip: { clipId: "c1" }, position: { atBeat: 8 } }`. Anything else rejects with `Edit needs a clip selector such as { clipId: "…" }.`
+
+**A request that changes nothing.** `applyEdits` returns `status: "applied"` with no `id`, empty change lists and the same `version`, and records no history entry: a volume set to its current value or a clip moved to its own position leaves `cells.version` and history as they were, so another writer holding that version is not in conflict. `apply_edits` reports it as `noop`.
 
 **Naming what a request makes.** An operation that makes clips, tracks or scenes takes `as: "name"`. A later step selects the clips as `{ fromCopy: "name" }` in `clip`, and a track or scene as `{ fromCopy: "name" }` in `trackId` or `sceneId`, so one request can add a track, put a MIDI clip on it and add notes. The receipt has `createdTracks` and `createdScenes` (`[{ id, as? }]` in operation order) next to `created`, `createdNotes` and `copies`.
 
@@ -396,9 +414,17 @@ Linked clips share notes, so an edit reaches every placement. A note outside the
 
 `{ type: "rippleDelete", range, crossfade? }` removes a time range from the whole song, where `range` is a `TimeRange`: `{ startBeat, endBeat }` or `{ startSeconds, endSeconds }`, half-open. Call it directly as `project.rippleDelete(range, { crossfade })`; unlike single-step Project methods it is always one step: on its own it records one Undo step labelled "Ripple delete" and a failure part-way changes nothing; inside an open `project.edit` it joins that step, and that edit rolls it back if the error leaves the callback. Every clip after the range moves earlier by its length, in the clip's own unit (audio by seconds, MIDI by beats; a range in one unit converts to the other through the tempo map as it was before the edit). A clip across the start keeps the part before it, a clip across the end keeps the part after it, a clip across both becomes two clips, and a clip inside it is removed, all through `splitClip`, `resizeClip` and `removeClip`, so ids, names, untouched fades and the whole recording behind each audio clip stay. Markers inside the range are removed and later ones move earlier. Tempo changes inside it are dropped, later ones move earlier by the beats, and the tempo in effect at the range's end applies from its start, so the music after the cut keeps its tempo and lands at exactly `oldSeconds - length`. Track volume automation drops the points inside the range, moves later ones earlier and adds a point at the range's start with the curve's value at its old end. Clip gain automation is source-relative and stays. `crossfade` (`true` for a short 5 ms crossfade, `false` or omitted for a hard cut, or a length in seconds) overlaps the audio pieces that meet at the range's start, centred on the join: the left piece's end extends by half and the right piece's start moves earlier by half into the real recording, and `fadeOut` and `fadeIn` are set to the overlap. A side with less hidden audio shrinks the overlap to twice what the smaller side can give. MIDI is not crossfaded. Inside `project.edit` the cut joins that Undo step; called alone it changes content without one, and through `applyEdits` it is one labelled step. An invalid range or crossfade throws and changes nothing (`applyEdits` rejects with `invalid-operation`).
 
-`project.edit(label, () => { ... })` groups synchronous calls to the clip, note, tempo, marker, volume-automation and Session grid methods into one edit, and rolls them all back if the callback throws. It is the entry for gestures that need PCM or other non-JSON data. Project methods called outside `edit` or `applyEdits` apply immediately but are not recorded in undo. The mixer value setters (`setTrackVolume`, `setTrackPan`, `setTrackMuted`, `setTrackSolo`, `setTrackMacroValue`, `setDeviceParameter` and `setMasterVolume`) are the one case with a second rule: called directly, outside an edit, they make no Undo step and no new `project.cells.version` (a running Workspace still applies them and `cells.revision` still advances); inside `edit` or `applyEdits` they are part of that edit and the version advances. So an edit that sets the same value overwrites a direct move without a conflict. Everything the song holds joins the step: clips, notes, tempo, meter, markers, scenes, devices, volume automation, adding and removing tracks (with their clips, devices, volume automation and the routes that pointed at a removed bus), and the mixer (title, master volume, track name, volume, mute, solo, pan, routing, inserts and macros). Undo of a step returns `conflict` when a later change touched what the step edited (a clip, device or route on a track it would take away, an ID it would give back, or a mixer value it set).
+`project.edit(label, () => { ... })` groups synchronous calls to the clip, note, tempo, marker, volume-automation and Session grid methods into one edit, and rolls them all back if the callback throws. It is the entry for gestures that need PCM or other non-JSON data. Project methods called outside `edit` or `applyEdits` apply immediately but are not recorded in undo. The mixer value setters (`setTrackVolume`, `setTrackPan`, `setTrackMuted`, `setTrackSolo`, `setTrackMacroValue`, `setDeviceParameter` and `setMasterVolume`) are the one case with a second rule: called directly, outside an edit, they make no Undo step and no new `project.cells.version` (a running Workspace still applies them and `cells.revision` still advances); inside `edit` or `applyEdits` they are part of that edit and the version advances. So an edit that sets the same value overwrites a direct move without a conflict. Everything the song holds joins the step: clips, notes, tempo, meter, markers, scenes, devices, volume automation, adding and removing tracks (with their clips, devices, volume automation and the routes that pointed at a removed bus), and the mixer (title, master volume, tuning tables, track name, volume, mute, solo, pan, routing, inserts and macros). Undo of a step returns `conflict` when a later change touched what the step edited (a clip, device or route on a track it would take away, an ID it would give back, or a mixer value it set).
 
 `project.undo()` and `project.redo()` step through one history shared by every caller, up to 50 edits; `project.cells.history` holds the next labels. Undo returns `conflict` and leaves the Project alone when a later change touched what that edit changed. An unrelated change, such as a fader move, does not block it, and a mixer edit is judged per value: an edit that set a track's level conflicts with a later change to that level only, not with a later mute, macro or insert change on the same track, which Undo leaves in place (the same for the title and the master level). Passing `expectedVersion` makes any later change to the song a conflict. `project.cells.version` covers structure and note edits and every mixer change made inside an edit; a mixer value written directly (a fader, pan, mute, solo, macro, device parameter or master level moved outside `edit` and `applyEdits`) does not advance it, so a continuous fader sweep does not make another writer's `expectedVersion` stale. Capturing live plug-in state during a save does not advance it either.
+
+### Several writers on one song
+
+Several people and agents can work on one `Project` in one page. Each names itself as an `author`: `project.edit(label, action, { author })` and `applyEdits({ ..., author })` record it on the history entry (a non-empty string, trimmed; anything else is `invalid-request` from `applyEdits` and a `RangeError` from `edit`). An edit without an author is the person's, as before. Every applied receipt carries the entry's `id` (opaque, stable through undo and redo) and its `author`. `project.cells.historyEntries` is a tracked list of `{ id, label, author?, side }`, JSON-safe: the steps that can be undone, newest first, then the steps that can be redone, newest first (`side` is `"undo"` or `"redo"`). `cells.history` still holds only the next undo and redo labels. Authors are history only: they are not saved in the file, and not in `cells.version`.
+
+`project.undo({ author })` and `project.redo({ author })` take that author's newest entry on the stack, wherever it sits, so one writer takes back its own work without touching the others' later edits. Without `author` they take the top entry as always. An entry undone out of order goes to the top of the redo stack. It follows the same conflict rule as the top entry: the step must still be the last word on everything it touched, so a later edit that touched the same clip, note list, mixer value, track or song setting makes it a `conflict` and nothing changes; edits above it that touched other things stay as they are and stay undoable. An author with no entry on that stack gets `nothing-to-undo` or `nothing-to-redo`. Two cases are refused with `conflict` instead of risking a wrong state: an out-of-order step that added or removed a track that an edit above it also used (it would take that edit's work with it or bring the track back without it), and one involving a file's kept content (a `rippleDelete` or inserting `copyRange` on a song opened from a `.dawproject` that keeps content the model does not carry), whose moves only compose in stack order; undo those from the top. A new edit clears the redo stack, as before.
+
+The scope is one `Project` in one page. There is no merging across machines and no locking: writers share the history, the version and the conflict rules above.
 
 ### Loop a region
 
@@ -416,7 +442,26 @@ The loop is playback state: it is not saved, not in undo, and not in exports or 
 
 ### Share what is selected
 
-`selectionFor(project)` from `@audiorective/daw/selection` returns the one `ProjectSelection` of that Project, so separate views and agent tools share it by passing the Project. `selection.state` is a tracked cell of `{ trackId, clipIds, openClipId, noteIds, range }`, plain JSON. Change it with `selectClips`, `toggleClip`, `selectTrack`, `selectRange`, `openClip`, `selectNotes` and `clear`. It is outside the file, undo and `project.cells.version`. Deleted content leaves the selection by itself and stays out even if an undo restores it. Zoom, scroll and tools stay in the app, and the playhead stays on `Workspace`.
+`selectionFor(project)` from `@audiorective/daw/selection` returns the one shared `ProjectSelection` of that Project, so separate views and agent tools share it by passing the Project; it is the person's. `selection.state` is a tracked cell of `{ trackId, clipIds, openClipId, noteIds, range, pointer }`, plain JSON. Change it with `selectClips`, `toggleClip`, `selectTrack`, `selectRange`, `openClip`, `selectNotes`, `point` and `clear`. It is outside the file, undo and `project.cells.version`. Deleted content leaves the selection by itself and stays out even if an undo restores it. Zoom, scroll and tools stay in the app, and the playhead stays on `Workspace`.
+
+**One selection per writer.** `selectionFor(project, "ann")` returns the selection of the writer named `"ann"` (non-empty, trimmed; created on first use, the same object for the same name afterwards), with the same API, pruning and exclusions as the shared one, and `selection.writer` is that name (`null` on the shared one). Writers do not see each other's selections. `selectionsOf(project)` is a tracked cell of every named writer's state keyed by name; the shared selection is not in it. A writer stays listed, even with an empty selection, until `releaseSelection(project, "ann")` removes it (it returns `false` when that writer had none); a later `selectionFor` with that name starts empty. Deleted content leaves every writer's selection. An agent tool set built with `author` keeps its own selection here (see [MCP](./mcp.md)).
+
+**A live pointer per writer.** `selection.point({ trackId, beat })` records where that writer is pointing on the timeline: a track lane, or the ruler with `trackId: null`, at a finite project beat >= 0. `point(null)` clears it. It lives in the same tracked `state` as `state.value.pointer` (`null` by default), so `selectionsOf` and every subscriber see it, and it is never saved, not undoable and not part of `project.cells.version`. It is independent of the selected content, and setting an equal pointer does not notify. `clear()` clears it too, and removing its track sets it to `null`. An unknown track ID or a beat that is not finite and >= 0 throws a `RangeError` and changes nothing. `point` is cheap (it checks the track ID and allocates one frozen value) but does not throttle: an app that updates it on every mouse move may throttle itself.
+
+```ts fragment: app event wiring, with the app's own hit test and drawing
+const mine = selectionFor(project, "ann");
+lanes.addEventListener("pointermove", (event) => {
+  const { trackId, beat } = laneAt(event); // the app's own hit test; trackId is null over the ruler
+  mine.point({ trackId, beat });
+});
+lanes.addEventListener("pointerleave", () => mine.point(null));
+
+// Draw everyone else's pointer.
+effect(() => {
+  for (const [name, { pointer }] of Object.entries(selectionsOf(project).value))
+    if (name !== "ann" && pointer) drawCursor(name, pointer.trackId, pointer.beat);
+});
+```
 
 ### Check an edit before handing it back
 
@@ -432,11 +477,11 @@ Clips can have a non-unique name, saved as the standard DAWproject clip name. Re
 
 Scenes follow the rule of the live `playChain`, so an export equals what the chain plays: each scene starts where the previous one ends and lasts as long as its longest slot clip (a bar when no slot has a clip), which puts scenes on bar lines when the clips are whole bars. A clip shorter than its scene repeats until the scene ends, as a launched clip loops; an empty slot is silent for that scene. Track volume automation applies as under a live chain with `workspace.arrangement.value = false`: it follows the song time counted from 0, while the Arrangement's clips are not heard.
 
-`encodeWav` (from `@audiorective/daw`, re-exported from `@audiorective/core`) turns any rendered PCM into a file; see [Encode WAV](./core.md#encode-wav).
+`encodeWav` (from `@audiorective/core`) turns any rendered PCM into a file; see [Encode WAV](./core.md#encode-wav).
 
 ```ts
 import { sessionFor } from "@audiorective/daw/project";
-import { encodeWav } from "@audiorective/daw";
+import { encodeWav } from "@audiorective/core";
 import { renderSession } from "@audiorective/daw/runtime";
 
 const [verse, chorus] = sessionFor(project).scenes;
@@ -514,7 +559,167 @@ A MIDI clip is a window over its content, like an audio clip over its recording.
 - A `copyRange` copy and a `rippleDelete` piece are windows too, so they keep the content their source had behind the window.
 - Note edits through `clip.midi` edit the content, wherever the window is. Show the window in the piano roll with `pianoRollModel(clip.midi, { duration, window: { start: clip.sourceOffset, end: clip.sourceOffset + clip.duration } })`: notes outside it are drawn dimmed and the rest is shaded (see [MIDI](./midi.md)).
 - `project.overview()` and `findClips()` list `sourceOffset` (and `loop`) on every MIDI clip; `applyEdits` has `{ type: "resizeClip", clip, start?, end? }` (absolute project beats) and `{ type: "setClipSourceRange", clip, start, end }` (content beats for MIDI, recording seconds for audio, seconds of the stretched audio for a time-stretched clip). Both are one undo step and, on a timeline clip, reject a request that ends with the clip on top of another (`code: "overlap"`).
+- **Add a note at a song beat.** `findClips()` returns `ProjectClipSummary` rows: `id`, `name?`, `kind` (`"audio"` or `"midi"`), `trackId`, `trackName`, `startBeat` and `durationBeats` (project beats), `startSeconds` and `durationSeconds`, and on MIDI clips `timeBase`, `sourceOffset`, `loop?` and `linkedTo?`. Note `start` is a content beat, so a song beat `b` inside a beats clip without a loop is content beat `b - startBeat + sourceOffset` (a looped clip repeats its loop; a seconds clip uses `startSeconds` and seconds):
+
+  ```ts
+  const b = 4;
+  const clip = project.findClips({ trackId, range: { startBeat: b, endBeat: b + 1 } }).find((c) => c.kind === "midi");
+  if (clip && !clip.loop) {
+    project.applyEdits({
+      expectedVersion: project.overview().version,
+      label: "Add a note at beat 4",
+      ops: [{ type: "addNotes", clip: { clipId: clip.id }, notes: [{ pitch: 67, start: b - clip.startBeat + clip.sourceOffset!, duration: 1 }] }],
+    });
+  } else if (!clip) project.addMidiClip(trackId, { duration: 1, notes: [{ pitch: 67, velocity: 0.8, start: 0, duration: 1 }] }, b);
+  ```
+
 - A `.dawproject` file stores a window that does not start at content beat 0 as `playStart` (the clip's `sourceOffset`) and `playStop` (`sourceOffset + duration`) on the `Clip`, in beats; a clip with `sourceOffset` 0 writes neither. Opening reads `playStart` (default 0, may be negative) and takes the length from `duration`; `playStop` only has to lie after `playStart`, so a file from another program that writes `playStart` on a `Notes` clip opens as a window over those notes.
+
+### Notes beyond twelve tones
+
+A note's `pitch` is a 12-TET integer (a MIDI semitone, 0-127). A note between the semitones, or a note that glides or swells, carries `detune` (cents added to the pitch, -1200 to 1200) and `expression` (`{ pitch?, gain? }`: curves of `{ time, value }` points, `time` from the note's start, `pitch` in cents on top of `detune`, `gain` a linear multiplier of the level; see [MIDI](./midi.md#notes-beyond-twelve-tones) for the rules and a tuning recipe for 19-EDO and just intonation). To make a whole track or song sound in another tuning without touching the notes, use a [tuning table](#tuning-tables). Everything that handles a note keeps them: `clip.midi.edit` and `setNotes`, `duplicateClip`, linked clips, `project.edit` and undo and redo, the `addNotes` and `editNotes` operations (`detune`, and `expression` with `null` to clear it), and a `.dawproject` file.
+
+```typescript
+// 19 equal steps per octave from step 0 = MIDI 60; a step's semitone and the cents left over
+const edoNote = (step: number) => {
+  const cents = 6000 + (step * 1200) / 19;
+  const pitch = Math.round(cents / 100);
+  return { pitch, detune: Math.round((cents - pitch * 100) * 100) / 100 };
+};
+const glide = {
+  pitch: [
+    { time: 0, value: 0 },
+    { time: 1, value: -40 },
+  ],
+}; // a falling glide on the third note
+const notes = [0, 4, 7, 11, 16].map((step, i) => ({
+  ...edoNote(step),
+  velocity: 0.8,
+  start: i,
+  duration: 1,
+  ...(i === 2 ? { expression: glide } : {}),
+}));
+const clip = project.addMidiClip(trackId, { duration: 8, notes }, 0);
+```
+
+- **Split, trim, window.** A clip window cuts a note at playback only; the stored note keeps all its curve. The part that plays has the points outside it dropped and the curve value inserted at its new start, so the right half of a split glide starts where the glide had got to. Note edits that make a note shorter (the piano-roll resize, `editNotes` with a `duration`) do the same to the stored curve.
+- **Playback.** The built-in sampler (`WorkspaceOptions.instruments`, a core `Sampler`) plays `detune` and both curves sample-accurately, live and offline. A WebCLAP plug-in or any device that takes MIDI receives **MPE-style messages**: each sounding note with `detune` or `expression` is sent on its own channel from 2 to 16 (when more than fifteen sound at once, the oldest note's channel is taken over), after the channel's pitch-bend range is set by RPN 0 to **48 semitones**, with a pitch bend for `detune` plus the pitch curve (a bend every 10 ms along a curve) before the note-on, and the note-off on the same channel. The `gain` curve is not sent to a device. Notes without `detune` or `expression` stay on their own channel and send the same messages as before; a run that starts after a channel was first used (a seek, a loop wrap) sends its bend range again first. The plug-in must honour RPN 0 and per-channel pitch bend (MPE mode); a plain mono-timbral synth bends every channel alike.
+- **Files.** A `.dawproject` file stores them as standard note expression, which Bitwig Studio reads as note expressions: each `Note` holds a `Lanes` with a `Points` of `expression="transpose"` (`unit="semitones"`, the `detune` added to the pitch curve) and one of `expression="gain"` (`unit="linear"`), times from the note's start, linear. Audiorective's own details in `audiorective/` keep the exact `detune` and curves by note ID, which the standard points cannot separate; a file without them (or one another program wrote) reads the points back as pitch and gain curves, with the detune folded into the pitch curve. A `Note` with any other expression (`timbre`, `pressure`, ...), a step, or a point outside the note stays in the file as before. A Standard MIDI file export writes only the semitone `pitch`.
+
+### Tuning tables
+
+A tuning table says what each MIDI key sounds like. The notes keep their keys (`pitch` stays an integer 0-127); the table, on the song or on a track, decides the pitch each key plays. Changing a table changes the sound and no note. It is plain JSON, saved with the song:
+
+```ts fragment: the type as declared, copied from the declarations
+interface Tuning {
+  /** `key` (integer 0-127) sounds at `hz` and is degree 0. */
+  readonly reference: { readonly key: number; readonly hz: number };
+  /** Cents of one repeat (1200 = an octave); > 0. */
+  readonly period: number;
+  /** Cents above degree 0 for each degree of one period: first 0, strictly ascending, each < period. */
+  readonly degrees: readonly number[];
+}
+```
+
+- **Where it lives.** `project.tuning` is the song's table and `track.tuning` is a track's own; both are `Tuning | null` and tracked. `project.setTuning(tuning | null)` and `project.setTrackTuning(trackId, tuning | null)` write them, with the operations `{ type: "setTuning", tuning }` and `{ type: "setTrackTuning", trackId, tuning }`. Each is one Undo step and a new version like any song edit, joins `project.edit` groups, takes an `author`, and conflicts on Undo when a later change touched the same table. Writing the table a song or track already has changes nothing, so it makes no version and no history entry. An invalid table throws a `RangeError` (a rejection with `edit-failed` from `applyEdits`) and changes nothing: `reference.key` an integer 0-127, `reference.hz` and `period` finite and above 0, `degrees` finite, non-empty, starting at 0, strictly ascending, each below `period`.
+- **Which table a track sounds.** A track's own table wins over the song's: the effective table is `track.tuning ?? project.tuning`. A track with `tuning: null` follows the song; a song with `tuning: null` is 12-TET with A4 (key 69) at 440 Hz, which is how every song sounds until a table is set.
+- **The mapping.** With `n = degrees.length` and `d = key - reference.key`, a key plays period `floor(d / n)` and degree `((d mod n) + n) mod n` (the modulo is never negative), so its frequency is `reference.hz * 2^((index * period + degrees[degree]) / 1200)`. Key `reference.key + n` is therefore degree `n` for `n` below `degrees.length`, and the keys repeat every `degrees.length` keys, one `period` up. Keys below the reference wrap downward the same way: with seven degrees, key `reference.key - 1` is degree 6 of the period below. `tuningFrequency(tuning, key)` is that function, the one playback uses; call it for a check, a label or a test so it hears what the song plays. With `null` it returns `440 * 2^((key - 69) / 12)`. A note's own `detune` and `expression` add on top of the table.
+
+```typescript
+import { Project, tuningFrequency, type Tuning } from "@audiorective/daw/project";
+
+// A seven-degree pelog scale from key 60 (middle C) at 261.63 Hz, in cents above degree 0.
+const pelog: Tuning = { reference: { key: 60, hz: 261.63 }, period: 1200, degrees: [0, 120, 270, 540, 670, 785, 950] };
+
+const song = new Project({ bpm: 100 });
+const gamelan = song.addTrack("Gamelan", "midi");
+const bass = song.addTrack("Bass", "midi");
+song.setTuning(pelog); // every track without its own table plays pelog
+tuningFrequency(song.tuning, 62); // 305.79 Hz: key 62 is degree 2 (270 cents above 261.63)
+tuningFrequency(song.tuning, 67); // 523.26 Hz: key 67 is degree 0 of the next period
+tuningFrequency(song.tuning, 59); // degree 6 of the period below: 950 - 1200 cents from the reference
+song.setTrackTuning(bass.id, { reference: { key: 36, hz: 65.41 }, period: 1200, degrees: [0, 240, 490, 720, 970] }); // this track has its own
+song.setTrackTuning(bass.id, null); // follow the song's again
+const effective = (trackId: string) => song.tracks.find((track) => track.id === trackId)!.tuning ?? song.tuning;
+effective(gamelan.id); // pelog
+```
+
+**Recipes.** The toolkit does not export table builders; copy and adapt these (they build a `Tuning` value):
+
+```typescript
+import type { Tuning } from "@audiorective/daw/project";
+
+/** N equal divisions of a period (default an octave), with `reference.key` at `reference.hz` as degree 0. */
+function edoTuning(divisions: number, reference: { key: number; hz: number }, period = 1200): Tuning {
+  return { reference, period, degrees: Array.from({ length: divisions }, (_, i) => (i * period) / divisions) };
+}
+
+/** A scale from frequency ratios of one period above degree 0 (degree 0 = 1/1 may be included or left out). */
+function ratioTuning(ratios: readonly number[], reference: { key: number; hz: number }, period = 1200): Tuning {
+  const cents = ratios.map((r) => 1200 * Math.log2(r)).filter((c) => c > 1e-9 && c < period - 1e-9);
+  return { reference, period, degrees: [0, ...cents].sort((a, b) => a - b) };
+}
+
+/** A Scala .scl file: comment lines start with "!", then a description line, a count, and one pitch per line (cents if it has a ".", else a ratio "a/b" or an integer). The last pitch is the period. */
+function scalaTuning(text: string, reference: { key: number; hz: number }): Tuning {
+  const lines = text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => !l.startsWith("!"));
+  const count = Number(lines[1]);
+  const pitches = lines.slice(2, 2 + count).map((l) => {
+    const v = l.split(/\s+/)[0]!;
+    if (v.includes(".")) return Number(v);
+    const [a, b = "1"] = v.split("/");
+    return 1200 * Math.log2(Number(a) / Number(b));
+  });
+  const period = pitches[pitches.length - 1]!;
+  return { reference, period, degrees: [0, ...pitches.slice(0, -1)] };
+}
+
+edoTuning(19, { key: 60, hz: 261.63 }); // 19 steps to the octave: key 60 + n is step n
+ratioTuning([9 / 8, 5 / 4, 4 / 3, 3 / 2, 5 / 3, 15 / 8], { key: 60, hz: 261.63 }); // five-limit just major
+```
+
+- **Steps and keys.** Step `n` of a table is key `reference.key + n`: with 19 degrees, step 7 is key `reference.key + 7`, and step 19 is key `reference.key + 19`, degree 0 one period up. A note at a step is just a note whose `pitch` is that key.
+- **Plain 12-TET on one track while the song has a table.** Give the track a 12-degree table at the standard pitch: `project.setTrackTuning(trackId, edoTuning(12, { key: 69, hz: 440 }))`. Clearing the track's table (`null`) would follow the song's instead. There is no separate "12-TET" value.
+- **What an agent reads.** `project.overview()` and the MCP `read_project` show `tuning` on the song and on every track (its own table, or `null` when it follows the song's). The tables are the JSON above, for example:
+
+```json
+{
+  "tuning": { "reference": { "key": 60, "hz": 261.63 }, "period": 1200, "degrees": [0, 120, 270, 540, 670, 785, 950] },
+  "tracks": [
+    { "id": "t1", "name": "Gamelan", "kind": "midi", "tuning": null },
+    {
+      "id": "t2",
+      "name": "Bass",
+      "kind": "midi",
+      "tuning": { "reference": { "key": 36, "hz": 65.41 }, "period": 1200, "degrees": [0, 240, 490, 720, 970] }
+    }
+  ]
+}
+```
+
+- **Playback.** Notes keep their key in the data; at play time the table's Hz for the key becomes the nearest 12-TET semitone plus the cents left over, the cents are added to the note's own `detune`, and the semitone is what the note-on and its note-off name. A large offset (a key a fifth away from its 12-TET self, a period of two octaves) therefore changes the sounding pitch and bends only by the remainder, so it does not depend on a device's pitch-bend range. The built-in sampler gets the remainder as the note's detune; a device that takes MIDI gets it as the MPE messages of [Notes beyond twelve tones](#notes-beyond-twelve-tones) (its own channel, a bend of the remainder), and a key whose remainder is 0 stays an ordinary note on its own channel. With no table anywhere playback sends exactly what it sent before: no detune, no MPE. This covers Arrangement and Session clips, generated notes (`WorkspaceOptions.generators`), and every offline render (`renderMixRange`, `renderSession`, `renderStems`, `exportAudioFallbackTo`). `workspace.generatedNotes` returns the generator's keys, as written; they sound through the table when written into a clip. Changing a table while the song plays ends the sounding notes of the tracks it affects and plays the next ones in the new tuning. A note-off names a semitone, so two overlapping notes that land on the same semitone on the built-in sampler end together at the first one's note-off, as two overlapping notes of one pitch always have; give such notes to different tracks.
+- **Files.** A `.dawproject` file keeps the song's table and each track's own in Audiorective's own details (`audiorective/state.json`), exactly, with the notes as they are; another DAW plays the notes as 12-TET. A table that fails the rules above when a file opens is skipped with a warning. A Standard MIDI file export writes the keys only, as it does for `detune`.
+
+### MIDI clips in seconds
+
+A MIDI clip's `timeBase` is `"beats"` (default) or `"seconds"`. In a **seconds clip** the position (`time`), `duration`, `sourceOffset`, note starts and durations, events and note curves are all **project seconds**, so the clip stays where it is when `setTempoChanges` changes the tempo, like an audio clip, while a beats clip moves. Make one with `project.addMidiClip(trackId, { duration: 8, notes, timeBase: "seconds" }, startSeconds)` or the `addMidiClip` operation (`timeBase: "seconds"`, `atSeconds`).
+
+```typescript
+const clip = project.addMidiClip(
+  trackId,
+  { duration: 6, timeBase: "seconds", notes: [{ pitch: 60, velocity: 0.8, start: 0.5, duration: 0.25 }] },
+  12,
+);
+project.setTempoChanges([{ beat: 4, bpm: 90 }]);
+project.clipTimeSeconds(clip); // still 12
+```
+
+- Everything that moves or cuts clips works in the clip's unit: `moveClip`, `resizeClip`, `splitClip`, `duplicateClip`, `setClipSourceRange`, `copyRange` and `rippleDelete` read their beat or seconds position through the tempo map and write the clip's own unit; `project.overview()`, `findClips` and `read_project` list `timeBase`, with `startSeconds` and `startBeat` both filled.
+- Playback, loop regions, seeks and offline renders place the clip through the tempo map (its notes land on the same seconds at any tempo), and `save`/`open` write it as a clip with `contentTimeUnit="seconds"` on the beats timeline, like an audio clip, and read it back as a seconds clip.
+- **Refused, with an error:** a loop (`setClipLoop`), a link to another clip (`duplicateClip` with `linked`, `linkedTo`), a Session slot (`setMidiClip`, `copyToSlot`), and saving one into a file whose arrangement another application wrote in seconds. A seconds MIDI clip a file from another application holds in its own seconds lane reads as beats, as before. `exportMidiFile` converts the clip's place through the tempo map.
 
 ### Loop a clip
 
@@ -997,6 +1202,8 @@ Use `workspace.trackEffectOutput(trackId)` to connect a borrowed spectrum analys
 
 An app puts its own effect on a track or bus by defining it, giving the definition to the Workspace, and adding a `custom` slot. The definition is a `defineRackEffect({ id, name, parameters, create })` from `@audiorective/daw/project` (no DOM needed). `parameters` lists the numeric parameters a slot carries (`{ id, name, min, max, default, step?, unit? }`); `create(context, slot)` returns an [`Effect`](./effects.md#writing-your-own-effect) (or a Promise of one) whose `params` has one numeric param per parameter `id`. `definition.slot({ id, enabled?, wet?, values? })` builds the slot, with the table filled from the defaults, so you never write it by hand.
 
+For an effect backed by an AudioWorklet, see the worked [bit crusher](./effects.md#an-effect-that-runs-on-the-audio-thread).
+
 ```typescript
 import type { SchedulableParam } from "@audiorective/core";
 import { Project, defineRackEffect, rackDeviceId } from "@audiorective/daw/project";
@@ -1043,33 +1250,119 @@ await live.flush();
 - **A slot it cannot build passes dry audio.** When the Workspace has no definition with the slot's `effect` ID, or `create` throws, rejects or does not return an `Effect`, or the effect's loading fails (its `ready` rejects; the warning reads `effect "myapp.fuzz" could not load: <message>.` and the effect is disposed), the chain stays intact and `workspace.cells.warnings` gets one line such as `Track "Lead" insert "fuzz": effect "myapp.fuzz" has no definition in this Workspace.` The slot stays in the song, so a later Workspace that has the definition plays it.
 - **Renders and files.** `renderMixRange`, `renderStems`, `renderSession` and `exportAudioFallbackTo` build the same effects on their offline contexts, so a render includes them (an offline render stops with the warnings when a slot cannot be built). `saveDawProject` writes the slot as a `BuiltinDevice` with `deviceID="audiorective.insert.custom"` and `deviceName` the effect ID, in the same JSON state entry as the built-in inserts, and `openDawProject` restores order, `enabled`, `wet`, effect ID and table. Other DAWs do not play it; use the audio fallback to share the sound.
 - **Latency.** An effect that declares `latency` in its build callback delays the track, and the Workspace aligns the other tracks to it ([Latency compensation](#latency-compensation)).
-- **Limits.** Parameters are numbers: no macro mapping to one (a macro target on a custom slot throws `TrackRack macros cannot target a custom effect slot.`), no effect state beyond the table, and no custom slot on the master. Parameter IDs cannot be `wet` or `enabled` or contain `:`. Built-in rack effects, WebCLAP parameters and macros take no [parameter automation](#parameter-automation); a knob move is not recorded as automation.
+- **Limits.** Parameters are numbers: no macro mapping to one (a macro target on a custom slot throws `TrackRack macros cannot target a custom effect slot.`), no effect state beyond the table, and no custom slot on the master. Parameter IDs cannot be `wet` or `enabled` or contain `:`. A custom effect's parameters (and its `wet`) take [parameter automation](#parameter-automation), but a parameter a rack macro drives cannot.
 
-#### Parameter automation
+### Parameter automation
 
-A custom effect's parameter can follow a curve over the song, the way a track's volume does. `track.parameterAutomation` holds one lane per automated parameter, `{ deviceId, parameterId, points }`: `deviceId` is `rackDeviceId(trackId, slotId)` of a custom slot on that track, `parameterId` a row of its table, and `points` are `AutomationPoint`s in project seconds with the volume curve's rules (finite, 0 or more, unique times; `shape` `"linear"` ramps to the next point and `"hold"` keeps the value until it; the last point is stored as `"hold"`) and a `value` from the row's `min` to `max`. A track without lanes has `[]`, and a file without lanes opens with none.
+Every value a person can move can follow a curve over the song, the way a track's volume does: a built-in or custom rack effect's parameter, a WebCLAP plug-in's parameter, and a track's pan and send levels. `track.parameterAutomation` holds one lane per automated parameter on the track that owns it, `{ deviceId, parameterId, points }`, and `points` are `AutomationPoint`s in project seconds with the volume curve's rules (finite, 0 or more, unique times; `shape` `"linear"` ramps to the next point and `"hold"` keeps the value until it; the last point is stored as `"hold"`). A track without lanes has `[]`, and a file without lanes opens with none.
+
+| Target               | `deviceId`                      | `parameterId`                                                                                                                                                                     | `value` range                   |
+| -------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| Built-in rack effect | `rackDeviceId(trackId, slotId)` | `wet`; `frequency`, `q` (filter); `delayTime`, `feedback` (delay); `band<i>.frequency`, `band<i>.gain`, `band<i>.q` (equalizer). Not the switches `enabled` and a filter's `mode` | the row's `min` to `max`        |
+| Custom rack effect   | `rackDeviceId(trackId, slotId)` | `wet` and a row of the effect's table                                                                                                                                             | the row's `min` to `max`        |
+| WebCLAP plug-in      | the device's ID                 | a row of its parameter table (`workspace.deviceParameters(deviceId)`), once the plug-in has loaded                                                                                | the row's `min` to `max`        |
+| Track mixer          | `mixerDeviceId(trackId)`        | `pan`, or `send:<busId>` for the level of one of the track's sends                                                                                                                | -1 to 1; a send level 0 or more |
+
+A track's volume keeps its own curve, `setVolumeAutomation`; a lane on `volume` is refused with a pointer to it.
 
 ```typescript
-import { rackDeviceId, type RackEffectDefinition } from "@audiorective/daw/project";
+import { mixerDeviceId, rackDeviceId } from "@audiorective/daw/project";
 
-declare const fuzz: RackEffectDefinition; // the definition above
-
-const fuzzId = rackDeviceId(track.id, "fuzz");
-project.edit("Sweep the drive", () => {
-  project.setTrackEffects(track.id, [fuzz.slot({ id: "fuzz" })]);
-  project.setParameterAutomation(fuzzId, "drive", [
-    { time: 0, value: 1, shape: "linear" },
-    { time: 8, value: 12, shape: "hold" },
+project.edit("Sweep the sound", () => {
+  // A built-in filter opens over eight seconds, the track pans left to right, and a plug-in parameter steps up.
+  project.setParameterAutomation(rackDeviceId(track.id, "lp"), "frequency", [
+    { time: 0, value: 300, shape: "linear" },
+    { time: 8, value: 8000, shape: "hold" },
   ]);
+  project.setParameterAutomation(mixerDeviceId(track.id), "pan", [
+    { time: 0, value: -1, shape: "linear" },
+    { time: 8, value: 1, shape: "hold" },
+  ]);
+  project.setParameterAutomation(device.id, "29", [{ time: 4, value: 90, shape: "hold" }]);
 });
-project.setParameterAutomation(fuzzId, "drive", []); // an empty list removes the lane
+project.setParameterAutomation(mixerDeviceId(track.id), "pan", []); // an empty list removes the lane
 ```
 
-- **Editing.** `project.setParameterAutomation(deviceId, parameterId, points)` replaces one lane, adds it when it does not exist and removes it for an empty list. It is a song edit: it joins the surrounding `project.edit` or `applyEdits` as one Undo step and gives a new `cells.version`. The same lane again changes nothing. The `applyEdits` and MCP operation `setParameterAutomation { deviceId, parameterId, points }` takes the volume points' shape (`atBeat` and/or `atSeconds`, `value`, `shape?`). It throws or rejects for an unknown device, a built-in rack effect or WebCLAP device, a parameter the table does not have (`wet` and `enabled` included) and an invalid point.
-- **A lane follows its slot.** `setTrackEffects` and `setTrackRackPreset` remove the lanes of a slot they remove or give another effect, and the lane of a parameter the new table no longer has, in the same edit; Undo restores the slot and its lanes together. A table whose new range excludes a point of an existing lane is refused instead of clamping it: change or remove the lane first. `setDeviceParameter` keeps the lane. `rippleDelete` and an inserting `copyRange` move lane points exactly like the volume curve, and a lane is recorded per parameter, so Undo of one lane conflicts only with a later change to that lane.
-- **Playing.** For each lane a running Workspace starts, stops, seeks and loops an `AutomationCurve` on the effect parameter's `AudioParam` with the transport, like the volume curve; offline renders and `renderStems` build the same lanes. While a lane exists it wins over the table value, which is written again when the lane is removed. A lane needs the effect's parameter to be a `SchedulableParam` (`param({ bind: audioParam })` or `schedulableParam`); on a plain `Param`, or a parameter the effect does not expose, the lane stays in the song, is not played, and `workspace.cells.warnings` gets one line such as `Track "Lead" insert "fuzz": effect "myapp.fuzz" has no schedulable parameter "drive" (it is not bound to an AudioParam); its automation lane is not played.` A lane on a slot that passes dry (no definition) is kept and ignored.
-- **File.** `saveDawProject` keeps the lanes in Audiorective's own project details beside the slots (by track, in project seconds), and `openDawProject` restores them; a file without lanes opens with none. Other DAWs do not play them.
-- **Agents.** `read_project` lists a lane under `parameterAutomation` (a lane of more than 32 points as its `count` and ends), and `read_automation({ deviceId, parameterId, range? })` returns its rows in the shape `setParameterAutomation` takes. See [MCP](./mcp.md).
+- **Editing.** `project.setParameterAutomation(deviceId, parameterId, points)` replaces one lane, adds it when it does not exist and removes it for an empty list. It is a song edit: it joins the surrounding `project.edit` or `applyEdits` as one Undo step and gives a new `cells.version`. The same lane again changes nothing. The `applyEdits` and MCP operation `setParameterAutomation { deviceId, parameterId, points }` takes the volume points' shape (`atBeat` and/or `atSeconds`, `value`, `shape?`). It throws or rejects for an unknown device, a parameter the device does not have, a switch (`enabled`, a filter's `mode`), a parameter a rack macro drives, a plug-in whose parameter table is still empty and an invalid point. `project.parameterAutomationTarget(deviceId, parameterId)` returns the track and the value range a lane would have, or the same error, without changing anything.
+- **A lane follows its target.** Removing a rack slot, a WebCLAP device or a send (`setTrackRouting`, or removing the bus with `removeTrack`) removes that target's lanes in the same edit, and Undo restores them with it. `setTrackEffects` and `setTrackRackPreset` also remove the lanes of a slot they give another effect and of a parameter the new slot no longer has (an equalizer with fewer bands). A table whose new range excludes a point of an existing lane is refused instead of clamping it: change or remove the lane first. `setTrackRackPreset` refuses a macro that would drive a parameter that has a lane, as a lane on a macro's parameter is refused. `setDeviceParameter` keeps the lane. `rippleDelete` and an inserting `copyRange` move lane points exactly like the volume curve, and a lane is recorded per parameter, so Undo of one lane conflicts only with a later change to that lane.
+- **Playing.** For each lane a running Workspace starts, stops, seeks and loops an `AutomationCurve` with the transport, like the volume curve; offline renders and `renderStems` build the same lanes. While a lane exists it wins over the stored value (the table value, `track.pan`, the send's `gain`), which is written again when the lane is removed. A pan, a send level and a rack effect parameter are **audio-rate**: the lane is scheduled on the parameter's `AudioParam`, sample-accurate. A **WebCLAP** parameter is a value event, not a signal, so the lane gives the plug-in timed values: one at each point, and along a linear segment one every 10 ms (`WEBCLAP_LANE_STEP_SECONDS`, a staircase finer than a control is heard to move; a stepped parameter is rounded to its grid and repeats nothing). Each value reaches the plug-in as a CLAP parameter event whose time is the sample of its moment inside the render quantum, so a live page and an offline render program the same events (`host.scheduleParam(id, value, when)` is the host call). While a plug-in lane plays, the plug-in's reported value is not copied into `host.params` or the table: they keep the stored value, which the plug-in takes again when the lane goes. A custom rack effect's lane needs the parameter to be a `SchedulableParam` (`param({ bind: audioParam })` or `schedulableParam`); on a plain `Param`, or a parameter the effect does not expose, the lane stays in the song, is not played, and `workspace.cells.warnings` gets one line such as `Track "Lead" insert "fuzz": effect "myapp.fuzz" has no schedulable parameter "drive" (it is not bound to an AudioParam); its automation lane is not played.` A lane on a slot that passes dry (no definition) or on a plug-in that is not loaded is kept and ignored. A `wet` lane plays whatever the slot's `enabled` says: it overrides the bypass until the lane is removed.
+- **File.** `saveDawProject` keeps the lanes of every target in Audiorective's own project details beside the slots (by track, in project seconds), and `openDawProject` restores them once the sends and the plug-in tables are in; a file without lanes opens with none. Other DAWs do not play them.
+- **Agents.** `read_project` lists a lane under `parameterAutomation` (a lane of more than 32 points as its `count` and ends), and `read_automation({ deviceId, parameterId, range? })` returns its rows in the shape `setParameterAutomation` takes, for a rack effect (`trackId:slotId`), a plug-in (its device ID) and a mixer (`trackId::mixer`). See [MCP](./mcp.md).
+
+#### Keep a knob movement as automation
+
+A knob that should leave automation behind is app code over three public pieces: `workspace.suspendAutomation({ deviceId, parameterId })` so the lane does not overrule the value you write, the direct setter (`project.setTrackVolume`, `setTrackPan`, `setTrackSendGain`, `setDeviceParameter`) so the move is heard at once, and `project.edit` to write the result into the lane as one Undo step.
+
+`suspendAutomation` takes the same `deviceId` and `parameterId` as a lane, plus `{ deviceId: mixerDeviceId(trackId), parameterId: "volume" }` for a track's volume curve. While it is suspended that lane (or the volume curve) does not drive the parameter, so direct writes are heard; the lane stays in the song. It returns a function that resumes the lane, safe to call twice; two suspensions of one value hold it until both have resumed, and `workspace.dispose()` ends them all. It throws what `setParameterAutomation` would for an unknown device or parameter, a switch or a macro-driven parameter. Always resume (in a `finally`), or the lane stays silent.
+
+The recipe: on pointer down suspend and start a list; on input write the value and push `{ time: workspace.position, value }` (project seconds); on pointer up merge the list into the lane and write it. Merging replaces the lane's points from the first to the last recorded time and keeps the rest, so a take over part of a lane leaves the remainder; points at one time collapse to the last.
+
+```typescript
+import type { AutomationPoint } from "@audiorective/core/automation";
+import { mixerDeviceId } from "@audiorective/daw/project";
+
+type Recorded = { time: number; value: number };
+
+/** `existing` with `recorded` written over its span: points from the first to the last recorded time are replaced, the others stay. */
+function mergeSpan(existing: readonly AutomationPoint[], recorded: readonly Recorded[]): AutomationPoint[] {
+  const byTime = new Map<number, number>();
+  for (const { time, value } of recorded) byTime.set(time, value); // points at one time collapse to the last
+  const times = [...byTime.keys()].sort((a, b) => a - b);
+  if (!times.length) return [...existing];
+  const kept = existing.filter(({ time }) => time < times[0]! || time > times[times.length - 1]!);
+  return [...kept, ...times.map((time) => ({ time, value: byTime.get(time)!, shape: "linear" as const }))].sort((a, b) => a.time - b.time);
+}
+
+/** A pan slider (-1 to 1) that is heard while it moves and kept as one Undo step when released. */
+function keepPanGestures(slider: HTMLInputElement, trackId: string, author: string) {
+  const deviceId = mixerDeviceId(trackId);
+  let resume: (() => void) | undefined;
+  let recorded: Recorded[] = [];
+  slider.addEventListener("pointerdown", () => {
+    recorded = [];
+    resume = workspace.suspendAutomation({ deviceId, parameterId: "pan" });
+  });
+  slider.addEventListener("input", () => {
+    project.setTrackPan(trackId, slider.valueAsNumber); // a direct write: heard at once, no Undo step
+    recorded.push({ time: workspace.position, value: slider.valueAsNumber });
+  });
+  slider.addEventListener("pointerup", () => {
+    try {
+      const lane = project.tracks
+        .find((item) => item.id === trackId)
+        ?.parameterAutomation.find((item) => item.deviceId === deviceId && item.parameterId === "pan");
+      if (recorded.length)
+        project.edit("Keep pan gesture", () => project.setParameterAutomation(deviceId, "pan", mergeSpan(lane?.points ?? [], recorded)), { author });
+    } finally {
+      resume?.();
+      resume = undefined;
+    }
+  });
+}
+
+/**
+ * A track's volume curve multiplies the fader, so a kept movement is the fader's values relative to where it began, and the fader goes back there in the same edit.
+ * `recorded` holds the values written with `project.setTrackVolume` while the volume curve was suspended; a fader that began at 0 cannot be kept.
+ */
+function keepVolumeGesture(trackId: string, recorded: readonly Recorded[], faderAtStart: number, author: string) {
+  const track = project.tracks.find((item) => item.id === trackId)!;
+  const relative = recorded.map(({ time, value }) => ({ time, value: value / faderAtStart }));
+  project.edit(
+    "Keep volume gesture",
+    () => {
+      project.setVolumeAutomation(trackId, mergeSpan(track.volumeAutomation, relative));
+      project.setTrackVolume(trackId, faderAtStart);
+    },
+    { author },
+  );
+}
+```
+
+Other targets differ in the setter and the lane. A rack effect or plug-in parameter uses `project.setDeviceParameter(deviceId, parameterId, value)` (it returns the value the parameter took: push that one) and `setParameterAutomation(deviceId, parameterId, ...)`; a send uses `project.setTrackSendGain(trackId, busId, value)` with `parameterId: "send:" + busId`.
+
+A track's **volume** needs one more step in the last function above, because its curve multiplies the fader: suspend `{ deviceId: mixerDeviceId(trackId), parameterId: "volume" }`, write with `project.setTrackVolume(trackId, value)`, and keep it as the movement relative to the fader's value at pointer down, then put the fader back, in the same edit:
+
+`project.undo({ author })` picks the step out of a shared history by its author.
 
 ### Latency compensation
 
@@ -1139,6 +1432,113 @@ project.setControllerLane(track.id, {
 - **MIDI file.** `exportMidiFile` writes the sampled messages into the track, merged with the clip events by beat, the lane's messages first at one beat. `importMidiFile` keeps controllers as clip events.
 - **`.dawproject`.** A lane is a `Points` with `unit="normalized"` beside the track's `Clips`, in beats, the form Bitwig Studio writes; values are `value / 127` (or `/ 16383` for pitch bend) and read back with `round(normalized × max)`, exact for every integer. A point's `interpolation` in the file says how the value arrives there from the previous point, so the codec shifts the model's `shape` by one point. Clip events are written inside the MIDI clip as `RealPoint` with `unit="normalized"` and `interpolation="hold"`. See [DAWproject support](./dawproject-support.md).
 
+### Generated tracks
+
+A MIDI track can make its notes while the song plays instead of holding them in clips: its `generator` names an app-defined **generator**, the Workspace asks it for the notes of each beat as the Arrangement reaches it, and plays them on the track's instrument (an `instruments` sampler or a WebCLAP plug-in) beside the track's clips. The same notes are heard live, in every offline render and after a save and reopen, because they come from one pure function of the song's beats, never from the transport.
+
+A generator is a `defineGenerator({ id, name, parameters, generate })` from `@audiorective/daw/project` (no DOM needed). `parameters` lists the numeric parameters the track carries (`{ id, name, min, max, default, step?, unit? }`, as for [custom rack effects](#custom-rack-effects)); `generate(request)` returns the notes that start in one window. `definition.settings({ seed?, values? })` builds the track's settings, and `project.setTrackGenerator(trackId, settings | null)` puts them on a MIDI track, as one Undo step and a new version like any song edit.
+
+```typescript
+import { Project, defineGenerator, generatorDeviceId } from "@audiorective/daw/project";
+import { Workspace, renderMixRange } from "@audiorective/daw/runtime";
+
+/** A seeded melody that follows the chords of the other tracks: on each beat it rests or plays a random tone of the chord sounding then. */
+const melody = defineGenerator({
+  id: "myapp.melody",
+  name: "Melody",
+  parameters: [
+    { id: "density", name: "Density", min: 0, max: 1, default: 0.7 },
+    { id: "octave", name: "Octave", min: -1, max: 2, default: 1, step: 1 },
+  ],
+  generate: ({ fromBeat, values, random, song }) => {
+    if (random(`rest:${fromBeat}`) >= values.density) return [];
+    const chord = song.notes.filter((note) => note.start <= fromBeat && note.start + note.duration > fromBeat);
+    if (!chord.length) return [];
+    const tone = chord[Math.floor(random(`tone:${fromBeat}`) * chord.length)];
+    return [
+      {
+        pitch: Math.min(127, (tone.pitch % 12) + 12 * (5 + values.octave)),
+        velocity: 0.6 + 0.3 * random(`velocity:${fromBeat}`),
+        start: fromBeat, // from fromBeat up to but not including toBeat
+        duration: 0.75,
+      },
+    ];
+  },
+});
+
+const song = new Project({ bpm: 120 });
+const chords = song.addTrack("Chords", "midi");
+song.addMidiClip(
+  chords.id,
+  {
+    duration: 8,
+    notes: [
+      { pitch: 60, velocity: 0.5, start: 0, duration: 4 },
+      { pitch: 64, velocity: 0.5, start: 0, duration: 4 },
+      { pitch: 67, velocity: 0.5, start: 0, duration: 4 },
+      { pitch: 57, velocity: 0.5, start: 4, duration: 4 },
+      { pitch: 60, velocity: 0.5, start: 4, duration: 4 },
+      { pitch: 64, velocity: 0.5, start: 4, duration: 4 },
+    ],
+  },
+  0,
+);
+const lead = song.addTrack("Lead", "midi");
+song.edit("Add melody", () => song.setTrackGenerator(lead.id, melody.settings({ seed: 42, values: { density: 0.8 } })));
+// The lead's density follows a curve over the song, sampled at the start of each beat.
+song.setParameterAutomation(generatorDeviceId(lead.id), "density", [
+  { time: 0, value: 0.3, shape: "linear" },
+  { time: 8, value: 1, shape: "hold" },
+]);
+
+const instruments = { [chords.id]: { sound: "C4" as const }, [lead.id]: { sound: "C4" as const } };
+const live = await Workspace.create(new AudioContext(), song, { generators: [melody], instruments });
+await live.play(); // the lead plays its generated notes with the chords
+const heard = await renderMixRange(live, { expectedVersion: song.cells.version.value, range: { startBeat: 0, endBeat: 8 } });
+song.setDeviceParameter(generatorDeviceId(lead.id), "octave", 2); // a direct write: no Undo step, heard from the next beat
+const first = live.generatedNotes(lead.id, { startBeat: 0, endBeat: 8 }); // the notes the lead plays in the first eight beats; the Freeze recipe below writes them into a clip
+```
+
+- **Windows.** The Workspace asks `generate` for whole beats of the Arrangement: `{ fromBeat: k, toBeat: k + 1 }` for each whole `k`, in **arrangement beats**. The transport never reaches the generator: a loop wrap asks again for the loop's beats, a seek asks for the beats of its new position, and a tick that spans two beats asks for both. A window is asked once and kept until playback jumps (a start or a seek), so the same window gives the same notes however many ticks or loop passes reach it.
+- **The request.** `fromBeat`, `toBeat`, `seed`, `values` (each parameter's value by ID at `fromBeat`), `random(key)` and `song`. `values` is the stored value, or the parameter's automation lane sampled at the start of the window (a stepped parameter snapped to its step; a lane suspended with `workspace.suspendAutomation` steps aside). `song` is read-only: `trackId`, the `tempoMap` (and `bpmAt(beat)`) and `notes`, the notes of the Arrangement MIDI clips of the song's other tracks that sound at any time in the window (`{ trackId, pitch, velocity, start, duration }` in project beats, whole notes, sorted by start then pitch; a track with a generator of its own, the track's own clips and the Session grid add nothing).
+- **Notes.** `{ pitch, velocity, start, duration }`: an integer `pitch` 0-127, a `velocity` above 0 up to 1, a `start` from `fromBeat` up to but not including `toBeat` in project beats, and a `duration` above 0 up to 16 beats. A note that breaks a rule is dropped with one warning in `workspace.cells.warnings` (`workspace.generatedNotes` throws instead). A `generate` that throws plays nothing for that window and warns once. Note-offs, stops, seeks and loop ends follow the MIDI clip rules: a note ends at its own end, a loop region's end ends a note still held there, and a stop or seek releases every held note.
+- **Determinism.** `generate` must return the same notes for the same request, so the live song, every offline render and a reopened file agree. Take randomness only from `request.random(key)` (`hash01(seed, key)` from `@audiorective/core`: a repeatable number from 0 up to but not including 1; put the beat in the key for a value that differs per beat), and read nothing that can differ between runs: no `Math.random`, `Date.now`, `performance.now`, counters or state kept between calls, and no reading of the Project other than through `request.song`. Two windows are asked independently and in any order.
+- **Parameters.** A parameter is set with `project.setDeviceParameter(generatorDeviceId(trackId), id, value)` (direct writes make no Undo step or version; inside `project.edit` they join its step) and automated with `project.setParameterAutomation(generatorDeviceId(trackId), id, points)`; `workspace.deviceParameters(generatorDeviceId(trackId))` lists the rows with `kind: "generator"`, and a knob movement becomes a lane with the recipe under [Keep a knob movement as automation](#keep-a-knob-movement-as-automation). A lane follows its generator: replacing it with another definition or removing it removes the lanes. A change while the song plays is heard from the next beat: notes already started keep their note-off, and the windows after the playhead are asked again. Replacing or removing the generator releases its held notes at once.
+- **Renders and files.** `WorkspaceOptions.generators` is passed on to every offline render (`deviceOptions`), so `renderMixRange`, `renderStems`, `renderSession` and `exportAudioFallbackTo` ask the same windows, and an offline render stops with the warnings when a track's generator has no definition. `renderSession` plays Session scenes, not the Arrangement, so it leaves generators out. `saveDawProject` stores each track's `generator`, `seed` and parameter table in Audiorective's private state (a file without generators opens unchanged) and the lanes with the other parameter lanes; the definition is code in the app, so pass `generators` again when you open a file. Other DAWs hear no generated notes: freeze the generator first.
+- **A missing definition.** A track whose `generator` ID is not in `WorkspaceOptions.generators` plays its clips only, and `workspace.cells.warnings` gets one line such as `Track "Lead" generator "myapp.melody" is not in the Workspace's generators; the track plays its clips only.` The settings stay in the song.
+- **Freeze.** `workspace.generatedNotes(trackId, { startBeat, endBeat })` returns the notes the track's generator plays in the range: the same notes, from the same windows, as live play and renders (the parameter lanes and song as they are now), `{ pitch, velocity, start, duration }` in project beats for each note that starts in the range, a note that rings past `endBeat` uncut. It writes nothing and throws what playback would report and drop (a `generate` that throws or breaks the note rules), and for an invalid range, a track without a generator and a definition the Workspace lacks. The recipe below writes them into a clip as one Undo step; Undo puts the generator back and removes the clip. It is an app function, not an `applyEdits` operation: `setTrackGenerator` with `null` is the operation that only removes a generator, and the recipe checks for an overlapping clip itself, because `addMidiClip` accepts one.
+- **Agents.** `read_project` lists each generated track under `generators` (`trackId`, `deviceId`, `generator`, `seed` and the parameter rows); `setTrackGenerator`, `setDeviceParameter` and `setParameterAutomation` on `trackId::generator` change it ([MCP](./mcp.md)).
+- **Limits.** The Session view does not use generators (a Session clip plays its own notes, and a track playing a Session clip is not given generated notes). A note lasts at most 16 beats, and a generator makes notes, not controllers or pitch bend. `song` shows clips of the Arrangement only, as they are now: a chord edited while the song plays reaches the windows after the playhead.
+
+#### Freeze a generator into a clip
+
+```typescript
+import type { BeatRange } from "@audiorective/daw/project";
+
+/** Writes what `trackId`'s generator plays in `range` into a MIDI clip and removes the generator, as one Undo step; the track sounds the same afterwards. */
+function freezeGenerator(trackId: string, range: BeatRange, author: string) {
+  const length = range.endBeat - range.startBeat;
+  const track = project.tracks.find((item) => item.id === trackId);
+  const hindering = track?.clips.find((clip) => clip.time < range.endBeat && clip.time + clip.duration > range.startBeat);
+  if (hindering) throw new RangeError(`Freeze needs a range that overlaps no clip of the track; clip "${hindering.id}" is in it.`);
+  const notes = workspace.generatedNotes(trackId, range).map((note) => {
+    const start = note.start - range.startBeat; // clip notes count from the clip's start
+    return { ...note, start, duration: Math.min(note.duration, length - start) }; // a note that would ring past the range is cut there
+  });
+  return project.edit(
+    "Freeze generator",
+    () => {
+      const clip = project.addMidiClip(trackId, { notes, duration: length }, range.startBeat);
+      project.setTrackGenerator(trackId, null);
+      return clip;
+    },
+    { author },
+  );
+}
+```
+
+The recipe refuses a range that overlaps a clip of the track, and `generatedNotes` throws before anything is written, so a failing generator leaves the song as it was.
+
 ## Exchange with other DAWs
 
 Four functions move material in and out as plain files. None reads a `File` itself or starts a download: pass bytes (`new Uint8Array(await file.arrayBuffer())`) and hand the result to your own save code.
@@ -1173,7 +1573,7 @@ Adding tracks makes the Workspace report `cells.needsSync`; run `await workspace
 `await renderStems(workspace, { range?, tailSeconds?, includeMix?, expectedVersion?, signal? })` renders every audio and MIDI track to PCM of its own and the full mix, offline, without touching playback or the song:
 
 ```typescript
-import { encodeWav } from "@audiorective/daw";
+import { encodeWav } from "@audiorective/core";
 import { renderStems } from "@audiorective/daw/runtime";
 
 declare function save(name: string, blob: Blob): void; // your download helper
@@ -1211,6 +1611,84 @@ Everything else in a file is kept, not rejected. When the file comes from anothe
 **Studio One.** A PreSonus Studio One 7.0.2 file opens: `<Project version="0.1">` (the label the DAWproject reference library used before 1.0) is read as 1.0 with a warning, the HTML entities of a short fixed table in `metadata.xml` (`&copy;` and the like) are read as their characters (any other entity is an error that names `metadata.xml`), a `Note` without `channel` plays on channel 0 with a warning, and what the model cannot hold stays in the file with a reason: a clip with a note before the start of its content (a negative `time`), volume automation with two points at one time (a step), a clip without `duration`. `pnpm --filter @audiorective/daw probe:studio-one` downloads the public file, checks its hash and prints what it reads.
 
 Every `project.xml` and `metadata.xml` this package writes is validated against the official `Project.xsd` and `MetaData.xsd` in the test suite (the `xmllint-wasm` dev dependency). A public Cubase 14 export ([Steinberg forum](https://forums.steinberg.net/t/import-and-export-of-media-projects-and-dawprojects/1010846), inner `test.dawproject` SHA-256 `b45bdefe6101b58db1aad86757801d816350c9b6c0eb7b9ff5a9f55edea25708`) opens, takes a new clip and writes back its folder track, standalone master channel, EQ devices and presets: after building the daw package, `pnpm --filter @audiorective/daw probe:cubase` downloads the file, verifies its hash and repeats the check; pass a previously downloaded inner `.dawproject` to run offline. The same holds for `probe:studio-one` (a Studio One 7.0.2 export, SHA-256 `d8828597df45c590faa1c73dbfc02cf2aaffc43b924044e73c6a42e0e58675de`; pass the downloaded file to run offline).
+
+## Exports
+
+Every name below is exported by the entry named in its heading, and nothing else is. `pnpm check:exports` fails when a list and the package's built declarations differ; `node scripts/check-exports.mjs --write` regenerates it.
+
+### `@audiorective/daw`
+
+```text
+includes: ./dawproject, ./project, ./runtime, ./selection
+values: openWorkspace, saveWorkspace, saveWorkspaceTo
+types: SaveWorkspaceOptions
+```
+
+### `@audiorective/daw/project`
+
+```text
+values: AudioMedia, AudioMediaWriter, ClipTimeMap, GENERATOR_MAX_NOTE_BEATS, GENERATOR_WINDOW_BEATS, MeterMap, MidiClip,
+  Project, ProjectSession, TempoMap, audioClipTimeMap, clipGainAt, controllerExpressions, controllerMax,
+  controllerRestValue, controllerSampleBeats, defineExtension, defineGenerator, defineOperation, defineRackEffect,
+  exportMidiFile, generatorDeviceId, importMidiFile, mixerDeviceId, normalizeClipEnvelope, rackDeviceId, rackMacroRange,
+  sessionFor, splitGeneratorDeviceId, splitMixerDeviceId, splitRackDeviceId, tuningFrequency, unityClipEnvelope
+types: AddMidiClipEdit, AddNotesEdit, AddSceneEdit, AddTrackEdit, AudioClip, AudioClipBase, AudioClipGainAutomation,
+  AudioClipOptions, AudioClipSource, AudioClipStretch, AudioClipStretchInit, AudioMediaChunk, AudioMediaSpan,
+  AudioMediaStorage, AudioSourceSpan, BeatRange, BusRole, ClearSlotEdit, ClipEnvelope, ClipGainPointEdit,
+  ClipStretchAnchor, ControllerExpression, ControllerLane, ControllerPoint, ControllerPointEdit, CopyRangeEdit,
+  CopyToArrangementEdit, CopyToSlotEdit, DeviceParameter, DeviceParameterRecord, DuplicateClipEdit, DuplicateSceneEdit,
+  EditClipSelector, EditNotesEdit, EditPosition, EditSceneRef, EditSlotRef, EditTrackRef, EffectSlot,
+  ExtensionDefinition, ExtensionSummary, GeneratedNote, GeneratorDefinition, GeneratorParameter, GeneratorRequest,
+  GeneratorSong, GeneratorSongNote, HistoryEntrySummary, JsonSchema, JsonValue, MakeClipUniqueEdit, MarkerEdit,
+  MediaAudioClip, MediaAudioSource, MidiFileExportOptions, MidiFileImport, MidiFileImportOptions, MidiTimeBase,
+  MoveClipEdit, MoveDeviceEdit, MoveSceneEdit, MoveSlotClipEdit, Mutable, NewDevice, NewNoteEdit, OperationInfo,
+  ParameterLane, ParameterPointEdit, PcmAudioClip, PcmAudioSource, ProjectAudio, ProjectClip, ProjectClipQuery,
+  ProjectClipSummary, ProjectContent, ProjectDevice, ProjectEditOperation, ProjectEditReceipt, ProjectEditRejection,
+  ProjectEditRequest, ProjectEditSongPart, ProjectExtension, ProjectMarker, ProjectMidiData, ProjectMidiEvent,
+  ProjectOperation, ProjectOperations, ProjectOptions, ProjectOverview, ProjectSend, ProjectSlotClipSummary,
+  ProjectTrack, ProjectVersion, RackCustom, RackDelay, RackEffect, RackEffectDefinition, RackEffectInstance,
+  RackEffectParameter, RackEq, RackFilter, RackMacroMapping, RackMacroParameter, RackMacroSettings, RackPreset,
+  RemoveClipEdit, RemoveDeviceEdit, RemoveNotesEdit, RemoveSceneEdit, RemoveTrackEdit, RenameSceneEdit, ResizeClipEdit,
+  RippleDeleteEdit, SecondsRange, SessionScene, SessionSlot, SetAudioClipEnvelopeEdit, SetAudioClipGainAutomationEdit,
+  SetClipLoopEdit, SetClipNameEdit, SetClipSourceRangeEdit, SetControllerLaneEdit, SetDeviceParameterEdit,
+  SetMarkersEdit, SetMasterVolumeEdit, SetMidiClipEdit, SetParameterAutomationEdit, SetTempoChangesEdit,
+  SetTimeSignatureChangesEdit, SetTitleEdit, SetTrackEffectsEdit, SetTrackGeneratorEdit, SetTrackMacroValueEdit,
+  SetTrackMutedEdit, SetTrackNameEdit, SetTrackPanEdit, SetTrackRackPresetEdit, SetTrackRoutingEdit, SetTrackSoloEdit,
+  SetTrackTuningEdit, SetTrackVolumeEdit, SetTuningEdit, SetVolumeAutomationEdit, SplitClipEdit, TempoChange, TimeRange,
+  TimeSignatureChange, TrackGenerator, TrackKind, TrackRouting, Tuning, VolumePointEdit, WebClapDevice
+```
+
+### `@audiorective/daw/selection`
+
+```text
+values: ProjectSelection, releaseSelection, selectionFor, selectionsOf
+types: ProjectPointer, ProjectSelectionState
+```
+
+### `@audiorective/daw/dawproject`
+
+```text
+values: openDawProject, openDawProjectBlob, portabilityReport, saveDawProject, saveDawProjectTo
+types: OpenDawProjectResult, PortabilityReport
+```
+
+### `@audiorective/daw/runtime`
+
+```text
+values: Workspace, WorkspaceLoop, createOpfsAudioMediaWriter, exportAudioFallbackTo, importAudioFiles, renderMixRange,
+  renderSession, renderStems, scheduleClipEnvelope
+types: AudioFallbackOptions, AudioFileInput, ImportAudioFilesOptions, ImportAudioFilesResult, MixRangeOptions,
+  MixRangeResult, MixSeam, PlaybackEditStatus, PreparedClipStretch, RangeAuditionState, RenderSessionOptions,
+  RenderSessionResult, RenderStemsOptions, StemsResult, TakeAnchor, TrackInstrument, WorkspaceLevels,
+  WorkspaceOpenOptions, WorkspaceOptions, WorkspacePlayer, WorkspaceSource
+```
+
+### `@audiorective/daw/mcp`
+
+```text
+values: EDIT_OP_SPECS, MCP_TOOL_CATEGORIES, connectMcpBridge, mcpTools, opSchema
+types: McpBridgeOptions, McpBridgeSocket, McpTool, McpToolCategory, McpToolResult, McpToolsOptions, OpSpec
+```
 
 ## Common errors
 
@@ -1256,6 +1734,10 @@ Every `project.xml` and `metadata.xml` this package writes is validated against 
 | `ProjectSelection note selection needs an open MIDI clip.` / `ProjectSelection needs existing notes of the open clip.`                                                                                                                            | Call `openClip` on a MIDI clip first, then pass its note IDs.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `ProjectSelection range needs 0 <= startBeat < endBeat.`                                                                                                                                                                                          | Pass a non-empty half-open beat range.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `Project edits cannot be nested.` / `Project history cannot change during an edit.`                                                                                                                                                               | Finish the current `project.edit` callback first.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `Project edit author must be a non-empty string when given.` / `applyEdits author must be a non-empty string when given.` / `undo author must be a non-empty string when given.` / `redo author must be a non-empty string when given.`           | `author` is empty, blank or not a string. Pass a name such as `"drums-agent"`, or leave it out. `applyEdits`, `undo` and `redo` return `rejected` with `invalid-request`; `project.edit` throws.                                                                                                                                                                                                                                                                                                                                                          |
+| `ProjectSelection pointer needs an existing track.` / `ProjectSelection pointer needs a finite beat >= 0.`                                                                                                                                        | `point` got a `trackId` that is not a track of the Project, or a beat that is negative or not finite. Pass a current track ID (or `null` for the ruler) and a beat >= 0.                                                                                                                                                                                                                                                                                                                                                                                  |
+| `ProjectSelection writer needs a non-empty name.`                                                                                                                                                                                                 | `selectionFor(project, writer)` and `releaseSelection(project, writer)` need a non-empty name. Leave `writer` out for the shared selection.                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `Nothing to undo by "<author>".` / `Nothing to redo by "<author>".`                                                                                                                                                                               | That author has no entry on the undo (redo) stack. Read `project.cells.historyEntries`, or undo without `author` for the top entry. Returned as `rejected` with `nothing-to-undo` / `nothing-to-redo`.                                                                                                                                                                                                                                                                                                                                                    |
 | `Project edit needs a non-empty label.` / `Project edit action must be synchronous.`                                                                                                                                                              | Pass a label and a callback that does not return a promise.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `importAudioFiles could not decode "…": the browser does not read this audio format.`                                                                                                                                                             | The file is not a WAV the reader knows and the browser cannot decode it. Convert it to WAV.                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `importAudioFiles atBeat must be finite beats >= 0.` / `importAudioFiles needs a list of files.` / `importAudioFiles takes Blobs, Files or { name, bytes }.` / `importAudioFiles found no audio in "…".`                                          | Pass an array of `Blob`, `File` or `{ name, bytes: Uint8Array }`, a finite `atBeat`, and files with at least one frame.                                                                                                                                                                                                                                                                                                                                                                                                                                   |
@@ -1284,31 +1766,45 @@ Every `project.xml` and `metadata.xml` this package writes is validated against 
 | `Project has duplicate channel IDs.` / `Project bus tracks cannot contain clips.` | Use unique channel IDs and put clips on source tracks.                |
 | `Project has unsupported send settings.`                                          | Use post-fader sends with linear gain.                                |
 
-| Effect rack message                                                                                                                                                                                    | Fix                                                                                                                                                                           |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Project effects need an existing track.`                                                                                                                                                              | Use the track's current ID.                                                                                                                                                   |
-| `Project master volume needs a finite non-negative value.`                                                                                                                                             | Pass a linear gain such as `0.3` or `1` to `setMasterVolume()`.                                                                                                               |
-| `Project has an unsupported built-in effect.` / `Project built-in effects must follow WebCLAP devices.`                                                                                                | Import supported Audiorective Filter, Delay and EQ inserts after the hosted devices.                                                                                          |
-| `Project built-in effect state is missing or reused.` / `Project built-in effect state is invalid.`                                                                                                    | Restore the matching, versioned insert state entries.                                                                                                                         |
-| `Project macro needs an existing track and macro.`                                                                                                                                                     | Use IDs from the track's current effectMacros.                                                                                                                                |
-| `TrackRack needs unique slot IDs and valid Filter, Delay or EQ settings.`                                                                                                                              | Use distinct nonempty slot IDs and settings inside the [rack ranges](#effect-rack).                                                                                           |
-| `TrackRack custom effect slot "…" needs a non-empty effect ID and a parameter table with unique IDs (not "wet", "enabled" or containing ":") and finite min <= default <= max, value within min..max.` | Build the slot with `definition.slot({ id })`, or give a non-empty `effect` and a table whose rows are inside their own ranges ([custom rack effects](#custom-rack-effects)). |
-| `TrackRack macros cannot target a custom effect slot.`                                                                                                                                                 | Map macros only to built-in slots; a custom slot's `wet` and parameters are set with `setDeviceParameter`.                                                                    |
-| `Rack effect needs a non-empty id and name.` / `Rack effect "…" needs a create function.`                                                                                                              | Pass `id`, `name` and `create` to `defineRackEffect`.                                                                                                                         |
-| `Rack effect "…" needs parameters with unique IDs (not "wet", "enabled" or containing ":"), a name, and finite min <= default <= max.`                                                                 | Fix the `parameters` list of the definition.                                                                                                                                  |
-| `Project parameter automation needs an existing custom rack effect; "…" does not exist…`                                                                                                               | Use `rackDeviceId(trackId, slotId)` of a slot on the song, as `effectDevices` in `read_project` lists it.                                                                     |
-| `Project parameter automation: only custom rack effects take parameter automation; "…" is a built-in … effect.` / `… is a WebCLAP device.`                                                             | Automate only the parameters of a `custom` slot; set a built-in or plug-in parameter with `setDeviceParameter`.                                                               |
-| `Project effect "…" has no parameter "…" to automate; it has …`                                                                                                                                        | Name a row of the custom slot's parameter table (not `wet` or `enabled`).                                                                                                     |
-| `Project parameter automation needs finite unique times and values from … to … for "…".`                                                                                                               | Give finite, unique, 0-or-more times, a `linear` or `hold` shape and values inside the parameter's `min` and `max`.                                                           |
-| `Project effect "…" parameter "…" cannot change its range to … while its automation lane has … at … s; change or remove the lane first.`                                                               | Edit or remove the lane (`setParameterAutomation(deviceId, parameterId, [])`) before narrowing the parameter's range in the table.                                            |
-| `Rack effect "…" has no parameter "…".`                                                                                                                                                                | `definition.slot({ values })` names only parameters the definition lists.                                                                                                     |
-| `Workspace effects need unique IDs.`                                                                                                                                                                   | Give each `defineRackEffect` definition passed in `WorkspaceOptions.effects` its own `id`.                                                                                    |
-| `TrackRack preset version must be 1.`                                                                                                                                                                  | Pass a version 1 snapshot or omit the version when authoring a preset.                                                                                                        |
-| `TrackRack macros need unique IDs, normalized values, and distinct valid targets.`                                                                                                                     | Use positions from 0 to 1 and assign a supported slot parameter to at most one macro.                                                                                         |
-| `TrackRack macro target is unavailable.`                                                                                                                                                               | Rebuild the preset against the current rack slots and supported ranges.                                                                                                       |
-| `TrackRack macro value needs a number from 0 to 1.`                                                                                                                                                    | Pass a finite normalized position.                                                                                                                                            |
-| `TrackRack macro automation needs a time and a normalized curve starting at zero.`                                                                                                                     | Use absolute audio seconds for the start and a relative curve beginning at zero.                                                                                              |
-| `TrackRack macro is disposed.`                                                                                                                                                                         | Look up the replacement control on the live rack.                                                                                                                             |
+| Effect rack message                                                                                                                                                                                                                                                          | Fix                                                                                                                                                                                                                                                                                                                                                   |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Project effects need an existing track.`                                                                                                                                                                                                                                    | Use the track's current ID.                                                                                                                                                                                                                                                                                                                           |
+| `Project master volume needs a finite non-negative value.`                                                                                                                                                                                                                   | Pass a linear gain such as `0.3` or `1` to `setMasterVolume()`.                                                                                                                                                                                                                                                                                       |
+| `Project has an unsupported built-in effect.` / `Project built-in effects must follow WebCLAP devices.`                                                                                                                                                                      | Import supported Audiorective Filter, Delay and EQ inserts after the hosted devices.                                                                                                                                                                                                                                                                  |
+| `Project built-in effect state is missing or reused.` / `Project built-in effect state is invalid.`                                                                                                                                                                          | Restore the matching, versioned insert state entries.                                                                                                                                                                                                                                                                                                 |
+| `Project macro needs an existing track and macro.`                                                                                                                                                                                                                           | Use IDs from the track's current effectMacros.                                                                                                                                                                                                                                                                                                        |
+| `TrackRack needs unique slot IDs and valid Filter, Delay or EQ settings.`                                                                                                                                                                                                    | Use distinct nonempty slot IDs and settings inside the [rack ranges](#effect-rack).                                                                                                                                                                                                                                                                   |
+| `TrackRack custom effect slot "…" needs a non-empty effect ID and a parameter table with unique IDs (not "wet", "enabled" or containing ":") and finite min <= default <= max, value within min..max.`                                                                       | Build the slot with `definition.slot({ id })`, or give a non-empty `effect` and a table whose rows are inside their own ranges ([custom rack effects](#custom-rack-effects)).                                                                                                                                                                         |
+| `TrackRack macros cannot target a custom effect slot.`                                                                                                                                                                                                                       | Map macros only to built-in slots; a custom slot's `wet` and parameters are set with `setDeviceParameter`.                                                                                                                                                                                                                                            |
+| `Generator needs a non-empty id and name.` / `Generator "…" needs a generate function.`                                                                                                                                                                                      | Give `defineGenerator` an `id`, a `name` and a `generate(request)` function ([Generated tracks](#generated-tracks)).                                                                                                                                                                                                                                  |
+| `Generator "…" needs parameters with unique IDs (not containing ":"), a name, and finite min <= default <= max.` / `Generator "…" has no parameter "…".`                                                                                                                     | Fix the `parameters` table of `defineGenerator`, or the `values` given to `definition.settings(...)`: IDs unique and without `:`, `min <= default <= max`, and only IDs the definition declares.                                                                                                                                                      |
+| `Project tuning needs { reference: { key (integer 0-127), hz (> 0) }, period (cents, > 0), degrees (…) }; …` / `Project track tuning needs an existing track.`                                                                                                               | The table or track `setTuning` / `setTrackTuning` got is not valid; the message ends with the rule it broke. Build the table as in [Tuning tables](#tuning-tables): `degrees` starts at 0, ascends and stays below `period`; `reference.key` is an integer 0-127 and `reference.hz` above 0; use a track ID from `project.tracks`.                    |
+| `Project track generator needs a non-empty generator ID, a finite seed and a parameter table.` / `Project track generator "…" needs a parameter table with unique IDs …` / `Project track generator needs a MIDI track.`                                                     | Build the settings with `definition.settings({ seed, values })` and put them on a MIDI track with `project.setTrackGenerator`; `null` removes a generator.                                                                                                                                                                                            |
+| `Workspace generators need unique IDs.`                                                                                                                                                                                                                                      | Give `WorkspaceOptions.generators` (and `workspace.open`) each definition once.                                                                                                                                                                                                                                                                       |
+| `Workspace generatedNotes needs a range with 0 <= startBeat < endBeat.` / `Workspace generatedNotes needs track "…" to have a generator.` / `Workspace generatedNotes needs the generator "…" in WorkspaceOptions.generators; it is not there.`                              | Pass a beat range inside the song, a track that has a generator, and the Workspace the definition the track names.                                                                                                                                                                                                                                    |
+| `Workspace generator "…" threw for beats …` / `Workspace generator "…" returned notes for beats … that break its rules: …`                                                                                                                                                   | `freezeGenerator` found a window whose `generate` threw or returned a note that breaks the rules (integer `pitch` 0-127, `velocity` above 0 up to 1, `start` inside the window, `duration` above 0 up to 16 beats). While playing, the same problems are warnings in `workspace.cells.warnings` and the window plays nothing or only its valid notes. |
+| `Track "…" generator "…" is not in the Workspace's generators; the track plays its clips only.`                                                                                                                                                                              | A warning, not an error: pass the definition in `WorkspaceOptions.generators` (and again when you open a file). An offline render stops with it.                                                                                                                                                                                                      |
+| `Rack effect needs a non-empty id and name.` / `Rack effect "…" needs a create function.`                                                                                                                                                                                    | Pass `id`, `name` and `create` to `defineRackEffect`.                                                                                                                                                                                                                                                                                                 |
+| `Rack effect "…" needs parameters with unique IDs (not "wet", "enabled" or containing ":"), a name, and finite min <= default <= max.`                                                                                                                                       | Fix the `parameters` list of the definition.                                                                                                                                                                                                                                                                                                          |
+| `Project parameter automation needs an existing device; "…" does not exist…`                                                                                                                                                                                                 | Use `rackDeviceId(trackId, slotId)` of a slot on the song (`effectDevices` in `read_project`), a WebCLAP device's ID (`devices`) or `mixerDeviceId(trackId)`.                                                                                                                                                                                         |
+| `Project effect "…" parameter "…" is a switch and cannot take an automation lane; set it with setDeviceParameter.`                                                                                                                                                           | `enabled` and a filter's `mode` are on/off choices: set them with `setDeviceParameter`.                                                                                                                                                                                                                                                               |
+| `Project effect "…" has no parameter "…" to automate; it has …`                                                                                                                                                                                                              | Name a parameter the slot has: `wet`, a built-in's own parameters, or a row of a custom slot's table.                                                                                                                                                                                                                                                 |
+| `Project effect parameter "…" is driven by macro "…" and cannot take an automation lane; move the macro's target first.`                                                                                                                                                     | A rack macro owns that parameter: map the macro to another parameter (`setTrackRackPreset`), then add the lane.                                                                                                                                                                                                                                       |
+| `Project macro "…" cannot drive effect parameter "…" of "…" while it has an automation lane; remove the lane first.`                                                                                                                                                         | Remove the lane with `setParameterAutomation(deviceId, parameterId, [])` before mapping a macro to that parameter.                                                                                                                                                                                                                                    |
+| `Project device "…" has no parameter table yet; a Workspace lists it once the plug-in has loaded.` / `Project device "…" has no parameter "…" to automate.` / `Project device "…" parameter "…" has no known range until the plug-in has loaded; a Workspace lists it then.` | Load the plug-in in a Workspace first (`workspace.deviceParameters(deviceId)` lists the rows), then name a row of its table.                                                                                                                                                                                                                          |
+| `Project mixer "…" has no parameter "…" to automate; it has "pan", …` / `Project parameter automation: the volume of "…" has its own curve; use setVolumeAutomation.`                                                                                                        | A mixer lane is `pan` or `send:<busId>` of a send the track has; a track's volume uses `setVolumeAutomation`.                                                                                                                                                                                                                                         |
+| `Project parameter automation needs finite unique times and values from … to … for "…".` / `… values of 0 or more for "…".`                                                                                                                                                  | Give finite, unique, 0-or-more times, a `linear` or `hold` shape and values inside the parameter's `min` and `max` (a send level is 0 or more).                                                                                                                                                                                                       |
+| `Project effect "…" parameter "…" cannot change its range to … while its automation lane has … at … s; change or remove the lane first.`                                                                                                                                     | Edit or remove the lane (`setParameterAutomation(deviceId, parameterId, [])`) before narrowing the parameter's range in the table.                                                                                                                                                                                                                    |
+| `Project send gain needs an existing send and a non-negative value.`                                                                                                                                                                                                         | `setTrackSendGain(trackId, busId, gain)` names a bus the track sends to (`routing.sends`) and a gain of 0 or more.                                                                                                                                                                                                                                    |
+| `Workspace suspendAutomation needs a deviceId and a parameterId.` / `Workspace suspendAutomation needs an existing device; "…" does not exist.`                                                                                                                              | Name a device and parameter as `setParameterAutomation` takes them, or `mixerDeviceId(trackId)` with `volume`, that exist in the song.                                                                                                                                                                                                                |
+| `Rack effect "…" has no parameter "…".`                                                                                                                                                                                                                                      | `definition.slot({ values })` names only parameters the definition lists.                                                                                                                                                                                                                                                                             |
+| `Workspace effects need unique IDs.`                                                                                                                                                                                                                                         | Give each `defineRackEffect` definition passed in `WorkspaceOptions.effects` its own `id`.                                                                                                                                                                                                                                                            |
+| `TrackRack preset version must be 1.`                                                                                                                                                                                                                                        | Pass a version 1 snapshot or omit the version when authoring a preset.                                                                                                                                                                                                                                                                                |
+| `TrackRack macros need unique IDs, normalized values, and distinct valid targets.`                                                                                                                                                                                           | Use positions from 0 to 1 and assign a supported slot parameter to at most one macro.                                                                                                                                                                                                                                                                 |
+| `TrackRack macro target is unavailable.`                                                                                                                                                                                                                                     | Rebuild the preset against the current rack slots and supported ranges.                                                                                                                                                                                                                                                                               |
+| `TrackRack macro value needs a number from 0 to 1.`                                                                                                                                                                                                                          | Pass a finite normalized position.                                                                                                                                                                                                                                                                                                                    |
+| `TrackRack macro automation needs a time and a normalized curve starting at zero.`                                                                                                                                                                                           | Use absolute audio seconds for the start and a relative curve beginning at zero.                                                                                                                                                                                                                                                                      |
+| `TrackRack macro is disposed.`                                                                                                                                                                                                                                               | Look up the replacement control on the live rack.                                                                                                                                                                                                                                                                                                     |
 
 | Message                                                                                                                                                                                                                   | Cause and fix                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1325,6 +1821,11 @@ Every `project.xml` and `metadata.xml` this package writes is validated against 
 | `Project session copyToArrangement needs exactly one of atBeat and atSeconds.`                                                                                                                                            | Pass one position.                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `Project session scene name must be a string.` / `Project session scene name must not be empty.`                                                                                                                          | Pass non-blank text.                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `Project can link only MIDI clips; an audio clip cannot share content.`                                                                                                                                                   | Use `duplicateClip(id, time, { linked: true })` on a MIDI clip; duplicate an audio clip without `linked`.                                                                                                                                                                                                                                                                                                                                    |
+| `Project seconds MIDI clips cannot be linked: copy it without linked, or make a beats clip.` / `Project can link only MIDI clips with the same time base: the linked notes are in …`                                      | `duplicateClip({ linked: true })`, `linkedTo` or `copyToSlot({ linked: true })` on a seconds MIDI clip, or a clip of the other time base.                                                                                                                                                                                                                                                                                                    | Copy it without linking, or make the clip a beats clip.                                                                                                  |
+| `Project seconds MIDI clips cannot loop: a clip loop is in beats.` / `setClipLoop cannot loop a seconds MIDI clip: a clip loop is in beats.` / `Project MIDI clip loop …`                                                 | A loop was set on a clip with `timeBase: "seconds"`.                                                                                                                                                                                                                                                                                                                                                                                         | Repeat the notes yourself, or use a beats clip for a loop.                                                                                               |
+| `Project Session slots hold MIDI clips in beats only: a seconds clip stays on the timeline.`                                                                                                                              | `setMidiClip` with `timeBase: "seconds"`, or `copyToSlot` of a seconds clip.                                                                                                                                                                                                                                                                                                                                                                 | Put a beats clip in the slot.                                                                                                                            |
+| `Project MIDI timeBase must be "beats" or "seconds".` / `addMidiClip timeBase must be "beats" or "seconds".` / `addMidiClip takes atSeconds only with timeBase "seconds": give atBeat.`                                   | `timeBase` is something else, or `atSeconds` was given for a beats clip.                                                                                                                                                                                                                                                                                                                                                                     | Use `"beats"` or `"seconds"`; give `atBeat` for a beats clip.                                                                                            |
+| `Project cannot save a seconds MIDI clip into a file whose arrangement is in seconds: save it as a new file.`                                                                                                             | `saveDawProject` patched a file another application wrote with a seconds arrangement while the song holds a seconds MIDI clip.                                                                                                                                                                                                                                                                                                               | Save as a new file (`saveDawProject` without the opened source), or make the clip a beats clip.                                                          |
 | `Project clip reference "…" does not match any MIDI notes in the arrangement or a Session scene.` / `Project MIDI clip reference needs beats time.` / `Project MIDI clip reference cannot also hold content.`             | A `.dawproject` clip's `reference` must name the `Notes` or `Lanes` id of a MIDI clip in a beats-time arrangement lane or Session clip slot, and a reference clip holds no content of its own. Fix or remove the reference in the file.                                                                                                                                                                                                      |
 | `Project clip does not exist.` / `Project track does not exist.`                                                                                                                                                          | Use a clip or track ID still present in the project.                                                                                                                                                                                                                                                                                                                                                                                         |
 | `Project split needs a time inside the clip.`                                                                                                                                                                             | Pass a finite clip-local offset strictly between zero and clip duration.                                                                                                                                                                                                                                                                                                                                                                     |

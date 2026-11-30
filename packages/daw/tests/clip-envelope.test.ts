@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { unzipSync, zipSync } from "fflate";
-import { Project, audioClipSourceDuration, openDawProject, saveDawProject } from "../src";
+import { Project, audioClipTimeMap, openDawProject, saveDawProject } from "../src";
 
 test("audio clip fades travel in standard XML and clip gain round-trips with Audiorective metadata", async () => {
   const project = new Project();
@@ -58,7 +58,7 @@ test("clip gain automation retains source coordinates across stretch, trim, move
   expect(stretched.gainAutomation).toBe(edited.gainAutomation);
   const [, tail] = project.splitClip(stretched.id, 1);
   if (tail.kind !== "audio") throw new Error("Expected audio");
-  expect(audioClipSourceDuration(tail)).toBe(1.5);
+  expect(audioClipTimeMap(tail).sourceDuration).toBe(1.5);
   expect(tail.gainAutomation).toEqual({ sourceStart: 0.5, points });
   expect(project.duplicateClip(tail.id, 7)).toMatchObject({ gainAutomation: tail.gainAutomation });
 

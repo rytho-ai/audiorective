@@ -1,9 +1,13 @@
 import { AutomationCurve, type AutomationPoint } from "@audiorective/core/automation";
+import type { NoteExpression, NoteInit } from "@audiorective/midi";
+import { validateNote, sliceExpression } from "@audiorective/midi";
 import type { BusRole, Project, ProjectClip, ProjectMarker, ProjectTrack, TrackKind } from "./model";
 import { unityClipEnvelope } from "./clip-envelope";
 import { controllerExpressions, controllerMax, controllerPointsAfterInsert, type ControllerExpression } from "./controller-lane";
 import type { RackEffect, RackPreset } from "./rack-preset";
-import { rackDeviceId, rackSlotParameters, splitRackDeviceId } from "./device-parameters";
+import { rackDeviceId, rackSlotParameters, splitGeneratorDeviceId, splitMixerDeviceId, splitRackDeviceId } from "./device-parameters";
+import type { TrackGenerator } from "./generator";
+import type { Tuning } from "./tuning";
 import { sessionFor } from "./session";
 import { TempoMap, type TempoChange } from "./tempo-map";
 import type { TimeSignatureChange } from "./meter-map";
@@ -50,7 +54,9 @@ export type ProjectClipSummary = Readonly<{
   startBeat: number;
   /** Clip-window duration in beats, including tempo changes across an audio clip. */
   durationBeats: number;
-  /** MIDI only: the content beat where the clip's start sits; the clip plays content `[sourceOffset, sourceOffset + durationBeats)` (or its loop). */
+  /** MIDI only: `"beats"` (follows the tempo) or `"seconds"` (stays put when the tempo changes; `sourceOffset` is then seconds and the clip has no loop). */
+  timeBase?: "beats" | "seconds";
+  /** MIDI only: the content beat (content second in a seconds clip) where the clip's start sits; the clip plays content `[sourceOffset, sourceOffset + durationBeats)` (or its loop). */
   sourceOffset?: number;
   /** MIDI only: the part of the content that repeats, in content beats; omitted without a loop. */
   loop?: BeatRange;
@@ -73,12 +79,16 @@ export type ProjectOverview = Readonly<{
   tempoChanges: readonly TempoChange[];
   /** Named positions in project seconds, ordered by time. */
   markers: readonly ProjectMarker[];
+  /** The song's tuning table: `{ reference: { key, hz }, period, degrees }` (cents), or `null` for 12-TET (A4 = 440 Hz). */
+  tuning: Tuning | null;
   /** The timeline clips of each track. Session slot clips are in `session`, not here. */
   tracks: readonly Readonly<{
     id: string;
     name: string;
     /** Track role: audio, MIDI, or a routing bus. */
     kind: TrackKind;
+    /** This track's own tuning table, or `null` when it follows the song's (a track sounds `tuning ?? the song's tuning`). */
+    tuning: Tuning | null;
     /** Arrangement clips on this track; empty for a bus or an empty track. */
     clips: readonly ProjectClipSummary[];
   }>[];
@@ -103,7 +113,7 @@ export type ProjectSlotClipSummary = Readonly<{
   trackName: string;
   /** Clip length in seconds for audio or beats for MIDI, as identified by unit; MIDI permits zero. */
   duration: number;
-  /** Unit of duration: seconds for audio, quarter-note beats for MIDI. */
+  /** Unit of duration: seconds for audio, quarter-note beats for MIDI (a Session slot never holds a seconds MIDI clip). */
   unit: "seconds" | "beats";
   /** MIDI only: the content beat where the clip's start sits (see `ProjectClipSummary`). */
   sourceOffset?: number;
@@ -198,6 +208,10 @@ export type NewNoteEdit = Readonly<{
   duration: number;
   /** 0 to 1. Default 0.8. */
   velocity?: number;
+  /** Cents added to `pitch` for the whole note, -1200 to 1200. Default 0. */
+  detune?: number;
+  /** Per-note curves: `pitch` in cents (-4800 to 4800) and `gain` as a linear multiplier (0 or more); points `{ time, value }` with `time` from the note's start (0 to its duration), sorted and unique. */
+  expression?: NoteExpression;
 }>;
 
 /** Copy a beat range and insert the copy at `atBeat`, opening room on every track; later clips, tempo, markers and volume automation move later. Names the copies with `as`. */
@@ -310,16 +324,20 @@ export type SetClipLoopEdit = Readonly<{
       }>
     | null;
 }>;
-/** Add a MIDI clip to a MIDI track at `atBeat` (project beats, 0 or more) and `duration` beats (more than 0). `notes` are in content beats; `sourceOffset` is the content beat where the clip starts (default 0). `linkedTo` shares another MIDI clip's notes instead of `notes`. */
+/** Add a MIDI clip to a MIDI track at `atBeat` (project beats, 0 or more) and `duration` beats (more than 0); with `timeBase: "seconds"` the clip is placed at `atSeconds` (or `atBeat` converted at the current tempo) and `duration`, `notes` and `sourceOffset` are seconds, and it does not move when the tempo changes. `notes` are in content beats; `sourceOffset` is the content beat where the clip starts (default 0). `linkedTo` shares another MIDI clip's notes instead of `notes`. */
 export type AddMidiClipEdit = Readonly<{
   type: "addMidiClip";
   /** Opaque track ID or an earlier addTrack alias; the referenced track must exist. */
   trackId: EditTrackRef;
-  /** Non-negative project beat at which the new arrangement clip starts. */
-  atBeat: number;
-  /** Positive clip-window duration in beats. */
+  /** Non-negative project beat at which the new arrangement clip starts. Required unless the clip is in seconds, which can give `atSeconds` instead. */
+  atBeat?: number;
+  /** Non-negative project seconds at which a seconds clip starts. */
+  atSeconds?: number;
+  /** `"beats"` (default) or `"seconds"`: the unit of the clip's position, duration, notes and sourceOffset. A seconds clip stays where it is when the tempo changes and cannot loop or go in a Session slot. */
+  timeBase?: "beats" | "seconds";
+  /** Positive clip-window duration in beats (seconds for a seconds clip). */
   duration: number;
-  /** Notes in content beats; omitted for an empty clip unless linkedTo supplies shared notes. */
+  /** Notes in content beats (seconds for a seconds clip); omitted for an empty clip unless linkedTo supplies shared notes. */
   notes?: readonly NewNoteEdit[];
   /** Content beat at the clip start; default 0, with negative values allowing empty lead-in. */
   sourceOffset?: number;
@@ -383,12 +401,15 @@ export type ParameterPointEdit = Readonly<{
   shape?: "linear" | "hold";
 }> &
   EditPosition;
-/** Replace the automation lane of one custom rack effect parameter (positions unique); an empty list removes the lane. Built-in rack effects and WebCLAP devices take none. */
+/**
+ * Replace the automation lane of one parameter (positions unique); an empty list removes the lane. The device is a built-in or custom rack effect (`"trackId:slotId"`; any parameter but the switches `enabled` and a filter's `mode`, `wet` included, and none a rack macro drives),
+ * a WebCLAP device (its ID, a parameter of its table) or a track's mixer (`"trackId::mixer"`; `pan` or `send:<busId>`). A track's volume keeps `setVolumeAutomation`.
+ */
 export type SetParameterAutomationEdit = Readonly<{
   type: "setParameterAutomation";
-  /** `rackDeviceId(trackId, slotId)` of a custom rack effect, as `effectDevices` in read_project lists it. */
+  /** `rackDeviceId(trackId, slotId)` of a rack effect as `effectDevices` in read_project lists it, a WebCLAP device ID from `devices`, or `mixerDeviceId(trackId)` (`"trackId::mixer"`). */
   deviceId: string;
-  /** ID of a row of the effect's parameter table, as read_device_params lists it (not `wet` or `enabled`). */
+  /** ID of a parameter row as read_device_params lists it (not `enabled`, or a filter's `mode`); `pan` or `send:<busId>` on a mixer device. */
   parameterId: string;
   /** Replacement lane at project positions; empty to remove it and duplicate positions are rejected. */
   points: readonly ParameterPointEdit[];
@@ -464,6 +485,10 @@ export type EditNotesEdit = Readonly<{
     duration?: number;
     /** Normalized strength 0..1; omitted to retain the current velocity. */
     velocity?: number;
+    /** Cents added to the pitch, -1200 to 1200; 0 clears it. */
+    detune?: number;
+    /** New curves replacing the note's expression; `null` clears them. */
+    expression?: NoteExpression | null;
   }>[];
 }>;
 
@@ -556,6 +581,31 @@ export type SetTrackEffectsEdit = Readonly<{
   trackId: EditTrackRef;
   /** Replacement ordered inserts; empty removes all inserts. */
   effects: readonly RackEffect[];
+}>;
+/**
+ * Give a MIDI track a generator, replace its settings or remove it (`null`). The notes are made while the Arrangement plays, by the app's generator definition named by `generator.generator`
+ * (listed in read_project under `generators`); `parameters` is the table `definition.settings()` builds, with the song's values. Its parameters take `setDeviceParameter` and `setParameterAutomation` on `"trackId::generator"`.
+ */
+export type SetTrackGeneratorEdit = Readonly<{
+  type: "setTrackGenerator";
+  /** Opaque track ID or an earlier addTrack alias; the referenced track must exist and be a MIDI track. */
+  trackId: EditTrackRef;
+  /** The generator settings as read_project shows them under `generators`, or `null` to remove the track's generator. */
+  generator: TrackGenerator | null;
+}>;
+/** Give a track its own tuning table, or `null` to follow the song's again. A track's own table wins over the song's. */
+export type SetTrackTuningEdit = Readonly<{
+  type: "setTrackTuning";
+  /** Opaque track ID or an earlier addTrack alias; the referenced track must exist. */
+  trackId: EditTrackRef;
+  /** The table as read_project shows it: `{ reference: { key, hz }, period, degrees }` (cents; degrees start at 0 and ascend below `period`), or `null`. */
+  tuning: Tuning | null;
+}>;
+/** Set the song's tuning table, or clear it (`null`, 12-TET with A4 at 440 Hz). Notes keep their keys. */
+export type SetTuningEdit = Readonly<{
+  type: "setTuning";
+  /** The table as read_project shows it: `{ reference: { key, hz }, period, degrees }` (cents; degrees start at 0 and ascend below `period`), or `null`. */
+  tuning: Tuning | null;
 }>;
 /** Replace a track's inserts and macros together: `{ effects, macros? }`. */
 export type SetTrackRackPresetEdit = Readonly<{
@@ -768,9 +818,12 @@ export type ProjectEditOperation =
   | SetTrackPanEdit
   | SetTrackRoutingEdit
   | SetTrackEffectsEdit
+  | SetTrackGeneratorEdit
+  | SetTrackTuningEdit
   | SetTrackRackPresetEdit
   | SetTrackMacroValueEdit
   | SetMasterVolumeEdit
+  | SetTuningEdit
   | SetTitleEdit
   | SetTempoChangesEdit
   | SetTimeSignatureChangesEdit
@@ -794,6 +847,8 @@ export type ProjectEditRequest = Readonly<{
   expectedVersion: ProjectVersion;
   /** Shown in undo history. */
   label: string;
+  /** Who made this edit (a person or agent name, non-empty after trimming). The history entry records it and `undo({ author })` can pick it out. */
+  author?: string;
   /** Operations applied in order as one atomic Undo step; any rejected step rolls back the request. */
   ops: readonly ProjectEditOperation[];
 }>;
@@ -813,7 +868,19 @@ export type ProjectEditRejection =
   | "edit-failed";
 
 /** A song-level setting a receipt can report as changed. */
-export type ProjectEditSongPart = "tempo" | "timeSignature" | "markers" | "title" | "masterVolume";
+export type ProjectEditSongPart = "tempo" | "timeSignature" | "markers" | "title" | "masterVolume" | "tuning";
+
+/** One undo or redo step as `project.cells.historyEntries` lists it. JSON-safe. */
+export type HistoryEntrySummary = Readonly<{
+  /** Opaque, stable for the life of the entry (it keeps its ID through undo and redo). */
+  id: string;
+  /** The edit's label, as `cells.history` shows it. */
+  label: string;
+  /** Who made the edit, when it named an author. */
+  author?: string;
+  /** "undo" when the entry can be undone now, "redo" when it was undone and can be redone. */
+  side: "undo" | "redo";
+}>;
 
 export type ProjectEditReceipt = Readonly<
   | {
@@ -821,6 +888,10 @@ export type ProjectEditReceipt = Readonly<
       status: "applied";
       /** Opaque project version after a successful request, or the unchanged current version on failure. */
       version: ProjectVersion;
+      /** The history entry this edit made, undone or redid; omitted when the edit changed nothing or joined an open edit. */
+      id?: string;
+      /** The author of that history entry, when it has one. */
+      author?: string;
       /** IDs of the clips this edit created (timeline and Session slots), including the copies and pieces other operations made. */
       created: readonly string[];
       /** Per `addNotes` operation, in request order: the clip and the IDs of the notes it created, in the order of the operation's `notes`. */
@@ -863,7 +934,7 @@ export type ProjectEditReceipt = Readonly<
       changedScenes: readonly string[];
       /** IDs of the scenes this edit removed. */
       removedScenes: readonly string[];
-      /** The song-level settings this edit changed, from "tempo", "timeSignature", "markers", "title" and "masterVolume". */
+      /** The song-level settings this edit changed, from "tempo", "timeSignature", "markers", "title", "masterVolume" and "tuning". */
       song: readonly ProjectEditSongPart[];
       /** Per `as` name given to a clip-making operation: the clips it made (`from` is the clip a copy or piece came from, when there is one). */
       copies: Readonly<
@@ -959,8 +1030,13 @@ const fail = (code: ProjectEditRejection, message: string): never => {
 };
 const validBeat = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
 
+/** Whether a clip's position, duration and content are project beats: a MIDI clip in beats. Audio clips and seconds MIDI clips are in project seconds. */
+const inBeats = (clip: ProjectClip): boolean => clip.kind === "midi" && clip.timeBase === "beats";
+/** The smallest span a clip can hold: one frame of an audio clip, a rounding step otherwise. */
+const clipStep = (clip: ProjectClip): number => (clip.kind === "audio" ? 1 / clip.sampleRate : EPSILON);
+
 function clipBeats(tempo: TempoMap, clip: ProjectClip): readonly [number, number] {
-  if (clip.kind === "midi") return [clip.time, clip.time + clip.duration];
+  if (inBeats(clip)) return [clip.time, clip.time + clip.duration];
   return [tempo.secondsToBeat(clip.time), tempo.secondsToBeat(clip.time + clip.duration)];
 }
 
@@ -968,8 +1044,8 @@ function summary(project: Project, tempo: TempoMap, track: ProjectTrack, clip: P
   const linked = project.linkedClips(clip.id).map(({ id }) => id);
   const name = project.clipName(clip.id);
   const [startBeat, endBeat] = clipBeats(tempo, clip);
-  const startSeconds = clip.kind === "midi" ? tempo.beatToSeconds(clip.time) : clip.time;
-  const endSeconds = clip.kind === "midi" ? tempo.beatToSeconds(clip.time + clip.duration) : clip.time + clip.duration;
+  const startSeconds = inBeats(clip) ? tempo.beatToSeconds(clip.time) : clip.time;
+  const endSeconds = inBeats(clip) ? tempo.beatToSeconds(clip.time + clip.duration) : clip.time + clip.duration;
   return {
     id: clip.id,
     ...(name === undefined ? {} : { name }),
@@ -980,7 +1056,7 @@ function summary(project: Project, tempo: TempoMap, track: ProjectTrack, clip: P
     durationSeconds: endSeconds - startSeconds,
     startBeat,
     durationBeats: endBeat - startBeat,
-    ...(clip.kind === "midi" ? { sourceOffset: clip.sourceOffset, ...(clip.loop ? { loop: { ...clip.loop } } : {}) } : {}),
+    ...(clip.kind === "midi" ? { timeBase: clip.timeBase, sourceOffset: clip.sourceOffset, ...(clip.loop ? { loop: { ...clip.loop } } : {}) } : {}),
     ...(linked.length ? { linkedTo: linked } : {}),
   };
 }
@@ -995,10 +1071,12 @@ export function projectOverview(project: Project, version: ProjectVersion): Proj
     signatureChanges: project.meterMap.changes,
     tempoChanges: tempo.changes,
     markers: project.markers,
+    tuning: project.tuning,
     tracks: project.tracks.map((track) => ({
       id: track.id,
       name: track.name,
       kind: track.kind,
+      tuning: track.tuning,
       clips: track.clips.map((clip) => summary(project, tempo, track, clip)),
     })),
     session: readSession(project).scenes.map((scene) => ({
@@ -1017,7 +1095,7 @@ export function projectOverview(project: Project, version: ProjectVersion): Proj
             trackId: track.id,
             trackName: track.name,
             duration: clip.duration,
-            unit: clip.kind === "midi" ? ("beats" as const) : ("seconds" as const),
+            unit: inBeats(clip) ? ("beats" as const) : ("seconds" as const),
             ...(clip.kind === "midi" ? { sourceOffset: clip.sourceOffset, ...(clip.loop ? { loop: { ...clip.loop } } : {}) } : {}),
             ...(linked.length ? { linkedTo: linked } : {}),
           },
@@ -1133,10 +1211,10 @@ function copyRange(ctx: Ctx, op: CopyRangeEdit): void {
 
   const made: ProjectEditCopies[string] = [];
   for (const { trackId, clip } of originals) {
-    const isMidi = clip.kind === "midi";
+    const isMidi = inBeats(clip);
     const from = Math.max((isMidi ? start : startSeconds) - clip.time, 0);
     const to = Math.min((isMidi ? end : endSeconds) - clip.time, clip.duration);
-    if (to - from <= (isMidi ? EPSILON : 0.5 / clip.sampleRate)) continue;
+    if (to - from <= (clip.kind === "audio" ? 0.5 / clip.sampleRate : EPSILON)) continue;
     const copy = project.duplicateClip(clip.id, clip.time);
     const whole = from <= EPSILON && to >= clip.duration - EPSILON;
     const placed = whole ? copy : project.resizeClip(copy.id, { start: copy.time + from, end: copy.time + to });
@@ -1146,9 +1224,9 @@ function copyRange(ctx: Ctx, op: CopyRangeEdit): void {
   }
 
   for (const { trackId, clip } of originals) {
-    const boundary = clip.kind === "midi" ? at : atSeconds;
+    const boundary = inBeats(clip) ? at : atSeconds;
     const offset = boundary - clip.time;
-    const minimum = clip.kind === "midi" ? EPSILON : 1 / clip.sampleRate;
+    const minimum = clipStep(clip);
     // A start within one frame of the boundary is on it: audio positions round to frames.
     if (offset >= minimum && clip.duration - offset < minimum) continue;
     if (offset >= clip.duration) continue;
@@ -1158,7 +1236,7 @@ function copyRange(ctx: Ctx, op: CopyRangeEdit): void {
         const owner = list.find(({ id }) => id === clip.id);
         if (owner) list.push({ from: owner.from, id: moving.id, trackId });
       }
-    project.moveClip(moving.id, trackId, moving.kind === "midi" ? moving.time + length : laterSeconds(moving.time));
+    project.moveClip(moving.id, trackId, inBeats(moving) ? moving.time + length : laterSeconds(moving.time));
   }
 
   const atAfter = after.beatToSeconds(at + length);
@@ -1169,7 +1247,7 @@ function copyRange(ctx: Ctx, op: CopyRangeEdit): void {
         insertedAutomation(track.volumeAutomation, { start: startSeconds, end: endSeconds, at: atSeconds, atAfter }, copiedSeconds, laterSeconds),
       );
 
-  // A custom effect's parameter lanes move exactly like the volume curve.
+  // Every parameter lane (rack effect, WebCLAP device, mixer) moves exactly like the volume curve.
   for (const track of project.tracks)
     for (const lane of track.parameterAutomation)
       project.setParameterAutomation(
@@ -1212,7 +1290,7 @@ function resolveAnyClip(project: Project, selector: EditClipSelector, copies: Pr
 }
 
 function selectedClipId(project: Project, selector: EditClipSelector, copies: ProjectEditCopies): string | undefined {
-  if (!selector || typeof selector !== "object") fail("invalid-operation", "Edit needs a clip selector.");
+  if (!selector || typeof selector !== "object") fail("invalid-operation", 'Edit needs a clip selector such as { clipId: "…" }.');
   const hasId = selector.clipId !== undefined;
   const hasCopy = selector.fromCopy !== undefined;
   if (hasId === hasCopy) fail("invalid-operation", "A clip selector needs exactly one of clipId and fromCopy.");
@@ -1248,7 +1326,7 @@ function moveClip(ctx: Ctx, op: MoveClipEdit): void {
   const [startBeat] = clipBeats(tempo, clip);
   const beat = hasAt ? op.position.atBeat! : startBeat + op.position.byBeats!;
   if (!validBeat(beat)) fail("invalid-operation", "moveClip needs a finite target at or after beat 0.");
-  const time = clip.kind === "midi" ? beat : tempo.beatToSeconds(beat);
+  const time = inBeats(clip) ? beat : tempo.beatToSeconds(beat);
   project.moveClip(clip.id, op.trackId === undefined ? track.id : trackRef(ctx, op.trackId, "moveClip trackId"), time);
   ctx.moved.set(clip.id, ctx.index);
 }
@@ -1262,7 +1340,7 @@ function resizeClipOp(project: Project, op: ResizeClipEdit, copies: ProjectEditC
   )
     fail("invalid-operation", "resizeClip needs a finite start, a finite end or both, in project beats.");
   const tempo = project.tempoMap;
-  const unit = (beat: number | undefined) => (beat === undefined || clip.kind === "midi" ? beat : tempo.beatToSeconds(Math.max(0, beat)));
+  const unit = (beat: number | undefined) => (beat === undefined || inBeats(clip) ? beat : tempo.beatToSeconds(Math.max(0, beat)));
   project.resizeClip(clip.id, { start: unit(start), end: unit(end) });
   moved.set(clip.id, index);
 }
@@ -1281,7 +1359,8 @@ function setClipSourceRangeOp(
   moved.set(clip.id, index);
 }
 
-const NOTE_FIELDS = ["pitch", "start", "duration", "velocity"] as const;
+const NOTE_FIELDS = ["pitch", "start", "duration", "velocity", "detune"] as const;
+const NOTE_KEYS = [...NOTE_FIELDS, "expression"] as const;
 
 /** Rejects a field of `value` that `allowed` does not list, naming the ones it does. */
 function onlyFields(value: unknown, allowed: readonly string[], where: string): void {
@@ -1298,7 +1377,17 @@ function noteFieldProblem(note: Record<string, unknown>, field: (typeof NOTE_FIE
   if (field === "velocity" && (value < 0 || value > 1)) return "velocity must be 0 to 1";
   if (field === "start" && value < 0) return "start must be 0 or more content beats";
   if (field === "duration" && value <= 0) return "duration must be more than 0 beats";
+  if (field === "detune" && (value < -1200 || value > 1200)) return "detune must be cents from -1200 to 1200";
   return null;
+}
+
+/** Why `expression` cannot go on a note of `duration`, or null; `null` itself clears (editNotes only). */
+function expressionFieldProblem(expression: unknown, duration: number, clears: boolean): string | null {
+  if (expression === null && clears) return null;
+  if (typeof expression !== "object" || expression === null || Array.isArray(expression))
+    return clears ? "expression must be { pitch?, gain? } or null" : "expression must be { pitch?, gain? }";
+  const problem = validateNote({ pitch: 60, velocity: 1, start: 0, duration, expression: expression as NoteExpression });
+  return problem ?? null;
 }
 
 function midiClipOf(project: Project, op: { type: string; clip: EditClipSelector }, copies: ProjectEditCopies) {
@@ -1317,11 +1406,15 @@ function validateNewNotes(type: string, notes: Record<string, unknown>[]): void 
   for (const [index, note] of notes.entries()) {
     if (typeof note !== "object" || note === null)
       fail("invalid-operation", `${type} notes[${index}] must be { pitch, start, duration, velocity? }.`);
-    onlyFields(note, NOTE_FIELDS, `${type} notes[${index}]`);
+    onlyFields(note, NOTE_KEYS, `${type} notes[${index}]`);
     for (const field of ["pitch", "start", "duration"] as const)
       if (note[field] === undefined) fail("invalid-operation", `${type} notes[${index}] needs ${field}.`);
     for (const field of NOTE_FIELDS) {
       const problem = noteFieldProblem(note, field);
+      if (problem) fail("invalid-operation", `${type} notes[${index}]: ${problem}.`);
+    }
+    if (note.expression !== undefined) {
+      const problem = expressionFieldProblem(note.expression, note.duration as number, false);
       if (problem) fail("invalid-operation", `${type} notes[${index}]: ${problem}.`);
     }
   }
@@ -1335,7 +1428,14 @@ function addNotesOp(project: Project, op: AddNotesEdit, copies: ProjectEditCopie
   const velocities = notes.map((note) => (note.velocity as number | undefined) ?? 0.8);
   clip.midi.edit((draft) => {
     for (const [index, note] of notes.entries())
-      draft.push({ pitch: note.pitch as number, start: note.start as number, duration: note.duration as number, velocity: velocities[index] });
+      draft.push({
+        pitch: note.pitch as number,
+        start: note.start as number,
+        duration: note.duration as number,
+        velocity: velocities[index],
+        ...(note.detune === undefined ? {} : { detune: note.detune as number }),
+        ...(note.expression === undefined ? {} : { expression: note.expression as NoteExpression }),
+      });
   });
   // The clip sorts its notes, so match each requested note to its new one; equal notes are interchangeable and keep push order.
   const fresh = clip.midi.notes.value.filter(({ id }) => !before.has(id));
@@ -1365,19 +1465,36 @@ function editNotesOp(project: Project, op: EditNotesEdit, copies: ProjectEditCop
   const present = new Set(clip.midi.notes.value.map(({ id }) => id));
   for (const [index, edit] of edits.entries()) {
     if (typeof edit !== "object" || edit === null || typeof edit.id !== "string") fail("invalid-operation", `editNotes notes[${index}] needs an id.`);
-    onlyFields(edit, ["id", ...NOTE_FIELDS], `editNotes notes[${index}]`);
+    onlyFields(edit, ["id", ...NOTE_KEYS], `editNotes notes[${index}]`);
     if (!present.has(edit.id as string)) fail("note-not-found", `Clip "${clip.id}" has no note "${edit.id}".`);
-    if (NOTE_FIELDS.every((field) => edit[field] === undefined))
-      fail("invalid-operation", `editNotes notes[${index}] changes nothing: give pitch, start, duration or velocity.`);
+    if (NOTE_KEYS.every((field) => edit[field] === undefined))
+      fail("invalid-operation", `editNotes notes[${index}] changes nothing: give pitch, start, duration, velocity, detune or expression.`);
     for (const field of NOTE_FIELDS) {
       const problem = noteFieldProblem(edit, field);
+      if (problem) fail("invalid-operation", `editNotes notes[${index}]: ${problem}.`);
+    }
+    if (edit.expression !== undefined) {
+      const current = clip.midi.notes.value.find(({ id }) => id === edit.id)!;
+      const problem = expressionFieldProblem(edit.expression, (edit.duration as number | undefined) ?? current.duration, true);
       if (problem) fail("invalid-operation", `editNotes notes[${index}]: ${problem}.`);
     }
   }
   clip.midi.edit((draft) => {
     for (const edit of edits) {
       const note = draft.find(({ id }) => id === edit.id)!;
-      for (const field of NOTE_FIELDS) if (edit[field] !== undefined) note[field] = edit[field] as number;
+      for (const field of ["pitch", "start", "duration", "velocity"] as const) if (edit[field] !== undefined) note[field] = edit[field] as number;
+      if (edit.detune !== undefined) {
+        if (edit.detune === 0) delete note.detune;
+        else note.detune = edit.detune as number;
+      }
+      if (edit.expression === null) delete note.expression;
+      else if (edit.expression !== undefined) note.expression = edit.expression as NoteExpression;
+      // A shorter note keeps only the part of its curves that is still inside it.
+      else if (edit.duration !== undefined && note.expression) {
+        const kept = sliceExpression(note.expression, 0, note.duration);
+        if (kept) note.expression = kept;
+        else delete note.expression;
+      }
     }
   });
 }
@@ -1393,7 +1510,7 @@ export const PROJECT_EDIT_FIELDS: Readonly<Record<ProjectEditOperation["type"], 
   duplicateClip: ["clip", "atBeat", "atSeconds", "trackId", "linked", "as"],
   removeClip: ["clip"],
   setClipLoop: ["clip", "loop"],
-  addMidiClip: ["trackId", "atBeat", "duration", "notes", "sourceOffset", "name", "linkedTo", "as"],
+  addMidiClip: ["trackId", "atBeat", "atSeconds", "timeBase", "duration", "notes", "sourceOffset", "name", "linkedTo", "as"],
   setAudioClipEnvelope: ["clip", "gain", "fadeIn", "fadeOut"],
   setAudioClipGainAutomation: ["clip", "points"],
   setVolumeAutomation: ["trackId", "points"],
@@ -1413,9 +1530,12 @@ export const PROJECT_EDIT_FIELDS: Readonly<Record<ProjectEditOperation["type"], 
   setTrackPan: ["trackId", "pan"],
   setTrackRouting: ["trackId", "routing"],
   setTrackEffects: ["trackId", "effects"],
+  setTrackGenerator: ["trackId", "generator"],
+  setTrackTuning: ["trackId", "tuning"],
   setTrackRackPreset: ["trackId", "preset"],
   setTrackMacroValue: ["trackId", "macroId", "value"],
   setMasterVolume: ["volume"],
+  setTuning: ["tuning"],
   setTitle: ["title"],
   setTempoChanges: ["changes"],
   setTimeSignatureChanges: ["changes"],
@@ -1465,9 +1585,12 @@ export const EDIT_OPERATION_FOR_METHOD: Readonly<Record<string, ProjectEditOpera
   "Project.setTrackPan": "setTrackPan",
   "Project.setTrackRouting": "setTrackRouting",
   "Project.setTrackEffects": "setTrackEffects",
+  "Project.setTrackGenerator": "setTrackGenerator",
+  "Project.setTrackTuning": "setTrackTuning",
   "Project.setTrackRackPreset": "setTrackRackPreset",
   "Project.setTrackMacroValue": "setTrackMacroValue",
   "Project.setMasterVolume": "setMasterVolume",
+  "Project.setTuning": "setTuning",
   "Project.setTitle": "setTitle",
   "Project.setTempoChanges": "setTempoChanges",
   "Project.setTimeSignatureChanges": "setTimeSignatureChanges",
@@ -1510,6 +1633,9 @@ export const EDIT_METHODS_NOT_OFFERED: Readonly<Record<string, string>> = {
   "Project.undo": "history control, not an edit; the person's Undo undoes an agent's step",
   "Project.redo": "history control, not an edit",
   "Project.clearHistory": "history control, not an edit",
+  "Project.setTrackSendGain":
+    "a live direct send-level write (a knob move written while `workspace.suspendAutomation` is held); `setTrackRouting` carries each send's gain",
+  "Project.parameterAutomationTarget": "read: the track and value range a lane would have; `read_automation` shows a lane",
   "Project.extension": "app data owned by registered extensions; the app offers `defineOperation` operations for it",
   "Project.snapshot": "makes a copy, not an edit",
   "Project.dispose": "releases the Project, not an edit",
@@ -1665,6 +1791,16 @@ function resolveRef(
   return id!;
 }
 
+/** The `tuning` field of a tuning operation: a table object or `null`; the table itself is validated by the Project. */
+function tuningOf(op: Rec, type: string): Tuning | null {
+  if (op.tuning !== null && !isRec(op.tuning))
+    fail("invalid-operation", `${type} needs tuning as { reference: { key, hz }, period, degrees } or null (null clears it).`);
+  if (isRec(op.tuning)) {
+    onlyFields(op.tuning, ["reference", "period", "degrees"], `${type} tuning`);
+    if (isRec(op.tuning.reference)) onlyFields(op.tuning.reference, ["key", "hz"], `${type} tuning.reference`);
+  }
+  return op.tuning as unknown as Tuning | null;
+}
 function trackRef(ctx: Ctx, value: unknown, where: string): string {
   return resolveRef(ctx, value, where, ctx.tracks, (id) => ctx.project.tracks.some((track) => track.id === id), "track-not-found", "track");
 }
@@ -1711,9 +1847,8 @@ function positionOf(project: Project, item: Rec, where: string): { beat: number;
   }
   return beat !== undefined ? { beat, seconds: tempo.beatToSeconds(beat) } : { beat: tempo.secondsToBeat(seconds!), seconds: seconds! };
 }
-/** The position in a clip kind's own unit: seconds for audio, beats for MIDI. */
-const nativeOf = (kind: ProjectClip["kind"], position: { beat: number; seconds: number }): number =>
-  kind === "midi" ? position.beat : position.seconds;
+/** The position in a clip's own unit: seconds for audio and seconds MIDI clips, beats for MIDI clips in beats. */
+const nativeOf = (clip: ProjectClip, position: { beat: number; seconds: number }): number => (inBeats(clip) ? position.beat : position.seconds);
 
 const POINT_SHAPES = ["linear", "hold"];
 function shapeOf(item: Rec, where: string): "linear" | "hold" {
@@ -1723,7 +1858,7 @@ function shapeOf(item: Rec, where: string): "linear" | "hold" {
 }
 
 /** Notes for a new clip, validated like `addNotes`; each gets the default velocity when it has none. */
-function newNotes(type: string, value: unknown): { pitch: number; start: number; duration: number; velocity: number }[] {
+function newNotes(type: string, value: unknown): NoteInit[] {
   if (value === undefined) return [];
   if (!Array.isArray(value)) fail("invalid-operation", `${type} needs notes as an array.`);
   const notes = value as Rec[];
@@ -1733,6 +1868,8 @@ function newNotes(type: string, value: unknown): { pitch: number; start: number;
     start: note.start as number,
     duration: note.duration as number,
     velocity: (note.velocity as number | undefined) ?? 0.8,
+    ...(note.detune === undefined ? {} : { detune: note.detune as number }),
+    ...(note.expression === undefined ? {} : { expression: note.expression as NoteExpression }),
   }));
 }
 
@@ -1740,7 +1877,12 @@ function addMidiClipOp(ctx: Ctx, op: AddMidiClipEdit): void {
   const { project } = ctx;
   const as = claimName(ctx, op);
   const trackId = trackRef(ctx, op.trackId, "addMidiClip trackId");
-  const atBeat = requiredNumber(op, "atBeat", { min: 0 });
+  const timeBase = op.timeBase ?? "beats";
+  if (timeBase !== "beats" && timeBase !== "seconds") fail("invalid-operation", 'addMidiClip timeBase must be "beats" or "seconds".');
+  if (timeBase === "beats" && op.atSeconds !== undefined)
+    fail("invalid-operation", 'addMidiClip takes atSeconds only with timeBase "seconds": give atBeat.');
+  // A seconds clip sits at a project second; a beats clip at a project beat.
+  const at = timeBase === "seconds" ? positionOf(project, op as unknown as Rec, "addMidiClip").seconds : requiredNumber(op, "atBeat", { min: 0 });
   const duration = requiredNumber(op, "duration", { above: 0 });
   const sourceOffset = optionalNumber(op, "sourceOffset");
   const name = optionalString(op, "name");
@@ -1752,8 +1894,8 @@ function addMidiClipOp(ctx: Ctx, op: AddMidiClipEdit): void {
   }
   const clip = project.addMidiClip(
     trackId,
-    { notes: newNotes("addMidiClip", op.notes), duration, ...(sourceOffset === undefined ? {} : { sourceOffset }) },
-    atBeat,
+    { notes: newNotes("addMidiClip", op.notes), duration, timeBase, ...(sourceOffset === undefined ? {} : { sourceOffset }) },
+    at,
     { ...(name === undefined ? {} : { name }), ...(linkedTo === undefined ? {} : { linkedTo }) },
   );
   nameClips(ctx, as, [{ ...(linkedTo === undefined ? {} : { from: linkedTo }), id: clip.id, trackId }]);
@@ -1763,7 +1905,7 @@ function splitClipOp(ctx: Ctx, op: SplitClipEdit): void {
   const { project } = ctx;
   const as = claimName(ctx, op);
   const { track, clip } = resolveClip(project, op.clip, ctx.copies);
-  const offset = nativeOf(clip.kind, positionOf(project, op as unknown as Rec, "splitClip")) - clip.time;
+  const offset = nativeOf(clip, positionOf(project, op as unknown as Rec, "splitClip")) - clip.time;
   const [, right] = project.splitClip(clip.id, offset);
   nameClips(ctx, as, [{ from: clip.id, id: right.id, trackId: track.id }]);
 }
@@ -1772,7 +1914,7 @@ function duplicateClipOp(ctx: Ctx, op: DuplicateClipEdit): void {
   const { project } = ctx;
   const as = claimName(ctx, op);
   const { track, clip } = resolveClip(project, op.clip, ctx.copies);
-  const time = nativeOf(clip.kind, positionOf(project, op as unknown as Rec, "duplicateClip"));
+  const time = nativeOf(clip, positionOf(project, op as unknown as Rec, "duplicateClip"));
   const trackId = op.trackId === undefined ? undefined : trackRef(ctx, op.trackId, "duplicateClip trackId");
   const linked = booleanFor(op as unknown as Rec, "linked", false);
   const copy = project.duplicateClip(clip.id, time, { ...(trackId === undefined ? {} : { trackId }), ...(linked === undefined ? {} : { linked }) });
@@ -1784,6 +1926,8 @@ function setClipLoopOp(ctx: Ctx, op: SetClipLoopEdit): void {
   if (op.loop !== null) {
     if (!isRec(op.loop))
       fail("invalid-operation", "setClipLoop needs loop as null or { startBeat, endBeat } (MIDI) or { startSeconds, endSeconds } (audio).");
+    if (clip.kind === "midi" && clip.timeBase === "seconds")
+      fail("invalid-operation", "setClipLoop cannot loop a seconds MIDI clip: a clip loop is in beats.");
     onlyFields(op.loop, clip.kind === "midi" ? ["startBeat", "endBeat"] : ["startSeconds", "endSeconds"], `setClipLoop loop for a ${clip.kind} clip`);
   }
   ctx.project.setClipLoop(clip.id, op.loop);
@@ -1833,13 +1977,19 @@ function parameterAutomationOp(ctx: Ctx, op: SetParameterAutomationEdit): void {
   const deviceId = requiredString(rec, "deviceId");
   const parameterId = requiredString(rec, "parameterId");
   const at = splitRackDeviceId(deviceId);
+  const mixer = splitMixerDeviceId(deviceId);
+  const generated = splitGeneratorDeviceId(deviceId);
   const known = ctx.project.tracks.some(
-    (track) => track.devices.some(({ id }) => id === deviceId) || (track.id === at?.trackId && track.effects.some(({ id }) => id === at.slotId)),
+    (track) =>
+      track.id === mixer?.trackId ||
+      (track.id === generated?.trackId && track.generator !== null) ||
+      track.devices.some(({ id }) => id === deviceId) ||
+      (track.id === at?.trackId && track.effects.some(({ id }) => id === at.slotId)),
   );
   if (!known)
     fail(
       "device-not-found",
-      `Device "${deviceId}" does not exist; a custom rack effect is addressed as "trackId:slotId" (effectDevices in read_project).`,
+      `Device "${deviceId}" does not exist; a rack effect is addressed as "trackId:slotId" (effectDevices in read_project), a plug-in by its device ID (devices), a track's mixer as "trackId::mixer" and its generator as "trackId::generator" (generators in read_project).`,
     );
   const points = listFor(rec, "points").map((point, index) => {
     const where = `setParameterAutomation points[${index}]`;
@@ -1950,14 +2100,16 @@ function deviceParameterOp(project: Project, op: SetDeviceParameterEdit, applied
   const value = requiredNumber(op as unknown as Rec, "value");
   const expected = optionalNumber(op as unknown as Rec, "expectedValue");
   const device = project.tracks.flatMap((track) => track.devices).find((item) => item.id === deviceId);
-  const at = splitRackDeviceId(deviceId);
+  const generated = splitGeneratorDeviceId(deviceId);
+  const generator = generated && project.tracks.find((item) => item.id === generated.trackId)?.generator;
+  const at = generated ? undefined : splitRackDeviceId(deviceId);
   const track = at && project.tracks.find((item) => item.id === at.trackId);
   const slot = track?.effects.find((item) => item.id === at!.slotId);
-  if (!device && !slot) {
+  if (!device && !slot && !generator) {
     const hint = project.tracks.flatMap((item) => item.effects.filter(({ id }) => id === deviceId).map(({ id }) => `"${rackDeviceId(item.id, id)}"`));
     fail("device-not-found", `Device "${deviceId}" does not exist${hint.length ? `; a built-in effect is addressed as ${hint.join(" or ")}` : ""}.`);
   }
-  const rows = device ? device.parameters : rackSlotParameters(slot!);
+  const rows = device ? device.parameters : generator ? generator.parameters : rackSlotParameters(slot!);
   const row = rows.find((item) => item.id === parameterId);
   if (!row)
     fail(
@@ -2055,6 +2207,17 @@ const RUNNERS: Runners = {
     if (!Array.isArray(op.effects)) fail("invalid-operation", "setTrackEffects needs effects as an array.");
     ctx.project.setTrackEffects(trackId, op.effects);
   },
+  setTrackGenerator: (ctx, op) => {
+    const trackId = trackRef(ctx, op.trackId, "setTrackGenerator trackId");
+    if (op.generator !== null && !isRec(op.generator))
+      fail("invalid-operation", "setTrackGenerator needs generator as { generator, seed, parameters } or null.");
+    if (isRec(op.generator)) onlyFields(op.generator, ["generator", "seed", "parameters"], "setTrackGenerator generator");
+    ctx.project.setTrackGenerator(trackId, op.generator);
+  },
+  setTrackTuning: (ctx, op) => {
+    const trackId = trackRef(ctx, op.trackId, "setTrackTuning trackId");
+    ctx.project.setTrackTuning(trackId, tuningOf(op, "setTrackTuning"));
+  },
   setTrackRackPreset: (ctx, op) => {
     const trackId = trackRef(ctx, op.trackId, "setTrackRackPreset trackId");
     if (!isRec(op.preset)) fail("invalid-operation", "setTrackRackPreset needs preset as { effects, macros? }.");
@@ -2067,6 +2230,7 @@ const RUNNERS: Runners = {
       requiredNumber(op, "value", { min: 0, max: 1 }),
     ),
   setMasterVolume: (ctx, op) => ctx.project.setMasterVolume(requiredNumber(op, "volume", { min: 0 })),
+  setTuning: (ctx, op) => ctx.project.setTuning(tuningOf(op, "setTuning")),
   setTitle: (ctx, op) => ctx.project.setTitle(requiredString(op, "title")),
   setTempoChanges: (ctx, op) => ctx.project.setTempoChanges(changesOp(op, ["beat", "bpm"]) as unknown as TempoChange[]),
   setTimeSignatureChanges: (ctx, op) =>
@@ -2156,7 +2320,7 @@ export function runProjectEdits(project: Project, ops: readonly ProjectEditOpera
     );
     if (blocker) throw new ProjectEditFailure("overlap", `Clip "${clipId}" would overlap clip "${blocker.id}".`, index);
     // Clips the opened file keeps as they are occupy their place on the track too.
-    const seconds = (value: number) => (clip.kind === "midi" ? project.tempoMap.beatToSeconds(value) : value);
+    const seconds = (value: number) => (inBeats(clip) ? project.tempoMap.beatToSeconds(value) : value);
     const kept = keptContent
       .spans(project, track.id)
       .find((span) => span.start < seconds(end) - tolerance && span.end > seconds(clip.time) + tolerance);

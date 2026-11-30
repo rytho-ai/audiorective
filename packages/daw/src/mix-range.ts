@@ -115,7 +115,9 @@ export async function renderMixRange(workspace: Workspace, options: MixRangeOpti
     if (endFrame <= startFrame) throw new RangeError("renderMixRange needs a range at least one frame long.");
     const firstMidiSeconds = Math.min(
       Infinity,
-      ...live.tracks.flatMap((track) => track.clips.flatMap((clip) => (clip.kind === "midi" ? [tempo.beatToSeconds(clip.time)] : []))),
+      ...live.tracks.flatMap((track) =>
+        track.clips.flatMap((clip) => (clip.kind === "midi" ? [clip.timeBase === "beats" ? tempo.beatToSeconds(clip.time) : clip.time] : [])),
+      ),
     );
     const firstMidiFrame = firstMidiSeconds === Infinity ? Infinity : Math.floor(firstMidiSeconds * sampleRate);
     const defaultFirst = Math.min(startFrame - Math.round(2 * sampleRate), firstMidiFrame);

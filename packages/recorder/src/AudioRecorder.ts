@@ -752,11 +752,3 @@ export class AudioRecorder extends AudioProcessor<{}, AudioRecorderCells> {
     super.dispose();
   }
 }
-
-/** Copies a take's PCM into a new `AudioBuffer`, ready for `BufferPlayer`, a clip launcher or `decodeAudioData`-style code. */
-export function toAudioBuffer(audio: PCMData, context: BaseAudioContext): AudioBuffer {
-  const length = audio.channels[0]?.length ?? 0;
-  const buffer = context.createBuffer(audio.channels.length, length, audio.sampleRate);
-  audio.channels.forEach((channel, index) => buffer.copyToChannel(channel as Float32Array<ArrayBuffer>, index));
-  return buffer;
-}

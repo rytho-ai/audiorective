@@ -134,6 +134,18 @@ The same wiring runs in `packages/sequencer/tests/drum-machine-doc.browser.test.
 
 `StepSequencer` fits lanes of steps with per-step velocity, offset, length, repeat, pitch and chance. For per-lane state machines, polyrhythm rules of your own or note logic that is not a step edit, schedule directly: iterate `window.rulers.<name>.grid(division)` in a `Clock` `onTick`, trigger the sound at each point's `when`, and register the handle with `window.own(hit, when)` so transport edits cut it. See [Clock](./clock-advanced.md#own-cancellable-events-when-transport-edits-must-cut-queued-sound).
 
+## Exports
+
+Every name below is exported by the entry named in its heading, and nothing else is. `pnpm check:exports` fails when a list and the package's built declarations differ; `node scripts/check-exports.mjs --write` regenerates it.
+
+### `@audiorective/sequencer`
+
+```text
+values: HitEvent, Lane, StepSequencer
+types: Hit, HitTransform, LaneOptions, NoteName, ParamRange, Pattern, Random, Sound, SoundFactory, SoundHit, Step,
+  StepDirection, StepRate, StepSequencerOptions, StepWindow, Time, TransportHandle
+```
+
 ## Common errors
 
 Invalid argument types, callback shapes and parameter specifications throw `TypeError`; numeric limits, unsupported pattern characters, directions and missing lane IDs throw `RangeError`. Attaching a disposed sequencer or requesting audio output from a headless lane throws `DOMException` with `name === "InvalidStateError"`. A missing context in the constructor is an invalid options shape (`TypeError`). Error messages remain the keys in the table. Internal invariant failures remain ordinary `Error`.

@@ -28,6 +28,17 @@ The default sample rates are 44.1 kHz and 48 kHz. Options include `sampleRates`,
 
 See the [latency guide in Core](/docs/core) for declarations and automatic graph compensation. Measurements require Web Audio support, such as Vitest browser mode; a Node-only test environment has no `OfflineAudioContext`.
 
+## Exports
+
+Every name below is exported by the entry named in its heading, and nothing else is. `pnpm check:exports` fails when a list and the package's built declarations differ; `node scripts/check-exports.mjs --write` regenerates it.
+
+### `@audiorective/devtools`
+
+```text
+values: assertLatency, measureLatency
+types: LatencyReport, LatencyRun, MeasureOptions
+```
+
 ## Common errors
 
 | Message                                                                                 | Cause                                                                                                       | Fix                                                                                  |

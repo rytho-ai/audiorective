@@ -84,22 +84,19 @@ describe("Project.setParameterAutomation", () => {
     project.dispose();
   });
 
-  test("rejects an unknown device, a built-in slot, a WebCLAP device, an unknown parameter and an invalid point", () => {
+  test("rejects an unknown device, a switch, a WebCLAP device without a table, an unknown parameter and an invalid point", () => {
     const { project, track, id, builtIn } = song();
     const device = project.addDevice(track.id, { kind: "webclap", pluginId: "a", name: "A", vendor: "v", version: "1", bundleUrl: "/a.wclap" });
     const before = project.cells.version.value;
-    expect(() => project.setParameterAutomation("nope:shape", "drive", ramp)).toThrow(
-      'needs an existing custom rack effect; "nope:shape" does not exist',
-    );
+    expect(() => project.setParameterAutomation("nope:shape", "drive", ramp)).toThrow('needs an existing device; "nope:shape" does not exist');
     expect(() => project.setParameterAutomation("shape", "drive", ramp)).toThrow(`a rack effect is addressed as "${id}"`);
-    expect(() => project.setParameterAutomation(builtIn, "frequency", ramp)).toThrow(
-      `only custom rack effects take parameter automation; "${builtIn}" is a built-in filter effect.`,
+    expect(() => project.setParameterAutomation(builtIn, "enabled", ramp)).toThrow(
+      'parameter "enabled" is a switch and cannot take an automation lane',
     );
-    expect(() => project.setParameterAutomation(device.id, "1", ramp)).toThrow(
-      `only custom rack effects take parameter automation; "${device.id}" is a WebCLAP device.`,
-    );
-    expect(() => project.setParameterAutomation(id, "wet", ramp)).toThrow(
-      'Project effect "shape" has no parameter "wet" to automate; it has "drive", "mix".',
+    expect(() => project.setParameterAutomation(builtIn, "mode", ramp)).toThrow('parameter "mode" is a switch');
+    expect(() => project.setParameterAutomation(device.id, "1", ramp)).toThrow(`Project device "${device.id}" has no parameter table yet`);
+    expect(() => project.setParameterAutomation(id, "nope", ramp)).toThrow(
+      'Project effect "shape" has no parameter "nope" to automate; it has "wet", "drive", "mix".',
     );
     expect(() => project.setParameterAutomation(id, "drive", [{ time: 0, value: 11, shape: "hold" }])).toThrow(
       'needs finite unique times and values from 0 to 10 for "drive"',
@@ -296,9 +293,9 @@ describe("the setParameterAutomation operation", () => {
     const cases: Array<[unknown, string, string]> = [
       [{ type: "setParameterAutomation", deviceId: "x:y", parameterId: "drive", points: [] }, "device-not-found", 'Device "x:y" does not exist'],
       [
-        { type: "setParameterAutomation", deviceId: builtIn, parameterId: "frequency", points: [] },
+        { type: "setParameterAutomation", deviceId: builtIn, parameterId: "enabled", points: [] },
         "edit-failed",
-        "only custom rack effects take parameter automation",
+        "is a switch and cannot take an automation lane",
       ],
       [{ type: "setParameterAutomation", deviceId: id, parameterId: "nope", points: [] }, "edit-failed", 'has no parameter "nope" to automate'],
       [

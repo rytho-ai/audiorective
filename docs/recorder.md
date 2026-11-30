@@ -44,7 +44,25 @@ Stop uses **audio time**, not whether the main thread has received the capture-b
 
 Times must be finite, non-negative seconds. During graph preparation, the first frame is the start requested when `record()` was called (its `when` or the next quantized boundary). A future Stop not after it rejects with `RangeError` and preserves the take, however long preparation takes. If preparation finishes late and moves the start past a Stop that was after the requested start, the take cancels with `AbortError` rather than leave a new recording running. A valid future Stop schedules that later end. The `"armed"` state or a null `cells.startedAt` alone does not prove that no audio has been captured: worklet messages can be queued while native capture continues.
 
-The result reports **actual** inclusive `startFrame` and exclusive `endFrame`; divide by `sampleRate` for `startTime` and `endTime` (AudioContext seconds); `startBeat` is in beats from the clock's beat 0. Each channel's `Float32Array` has exactly `endFrame - startFrame` samples, and the caller may edit or transfer them. A take with no captured frames rejects rather than masquerading as aligned silence. `toAudioBuffer(take, context)` copies a take into an `AudioBuffer` for `BufferPlayer`, a clip launcher or `WavePlayer.load`.
+The result reports **actual** inclusive `startFrame` and exclusive `endFrame`; divide by `sampleRate` for `startTime` and `endTime` (AudioContext seconds); `startBeat` is in beats from the clock's beat 0. Each channel's `Float32Array` has exactly `endFrame - startFrame` samples, and the caller may edit or transfer them. A take with no captured frames rejects rather than masquerading as aligned silence. To play a take, copy it into an `AudioBuffer` for `BufferPlayer`, a clip launcher or `WavePlayer.load` ([recipe](#recipe-a-take-as-an-audiobuffer)).
+
+### Recipe: a take as an AudioBuffer
+
+A take is plain PCM, so the copy is public Web Audio; the toolkit has no helper. The `AudioBuffer` constructor works for a live or an offline context alike:
+
+```typescript
+import type { RecordedAudio } from "@audiorective/recorder";
+
+function takeToBuffer(take: RecordedAudio): AudioBuffer {
+  const buffer = new AudioBuffer({
+    numberOfChannels: take.channels.length,
+    length: take.channels[0].length,
+    sampleRate: take.sampleRate,
+  });
+  take.channels.forEach((channel, index) => buffer.copyToChannel(new Float32Array(channel), index));
+  return buffer;
+}
+```
 
 ### Start on a bar for N bars
 
@@ -137,6 +155,19 @@ const media = await writer.finish(span);
 When the browser skips a short render interval, optional `span.dropouts` holds absolute frame ranges and skipped samples become silence; a gap longer than two seconds rejects. A healthy take omits this field. Check `span.dropouts?.length` or iterate `span.dropouts ?? []` before treating a take as lossless; an unguarded `span.dropouts.length` throws on a healthy take. The span reports `{ channelCount, sampleRate, startFrame, endFrame, startTime, endTime }`. The callback owns external file/database storage. `@audiorective/daw/project` provides `AudioMediaWriter` and `Project.addAudioMediaClip` for file-backed editable clips; see [DAW project and runtime](./daw.md#long-audio-takes-and-media-ownership). AudioWorklet registration uses a Blob URL and needs compatible Content Security Policy settings.
 
 The result preserves the audio clock's raw sample positions. A Track/Clip owner places takes against transport time and applies any measured input/monitor latency adjustment; the recorder does not guess a round-trip offset. `MediaRecorder` can still be suitable for a simple voice memo, but its chunk intervals are not the alignment contract used here.
+
+## Exports
+
+Every name below is exported by the entry named in its heading, and nothing else is. `pnpm check:exports` fails when a list and the package's built declarations differ; `node scripts/check-exports.mjs --write` regenerates it.
+
+### `@audiorective/recorder`
+
+```text
+values: AudioRecorder, MicrophoneInput, overdub, punch
+types: AudioRecorderCells, AudioRecorderOptions, AudioRecorderState, LoopTiming, MicrophoneOptions, MicrophoneState,
+  NoteLength, OverdubOptions, PlacedTake, PunchOptions, Quantize, RecordOptions, RecordedAudio, RecordedAudioChunk,
+  RecordedAudioSpan, RecorderResetReason, RecorderTransport, StreamRecordOptions
+```
 
 ## Common errors
 

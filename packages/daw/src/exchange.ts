@@ -175,7 +175,10 @@ export async function renderStems(workspace: Workspace, options: RenderStemsOpti
     } else {
       for (const track of live.tracks)
         for (const clip of track.clips)
-          endSeconds = Math.max(endSeconds, clip.kind === "midi" ? tempo.beatToSeconds(clip.time + clip.duration) : clip.time + clip.duration);
+          endSeconds = Math.max(
+            endSeconds,
+            clip.kind === "midi" && clip.timeBase === "beats" ? tempo.beatToSeconds(clip.time + clip.duration) : clip.time + clip.duration,
+          );
     }
     const startFrame = Math.round(startSeconds * sampleRate);
     const frames = Math.round(endSeconds * sampleRate) - startFrame + Math.round(tailSeconds * sampleRate);

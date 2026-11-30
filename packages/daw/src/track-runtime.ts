@@ -10,6 +10,9 @@ import type { AudioClipGainAutomation, ProjectTrack } from "./model";
 import type { ControllerLane } from "./controller-lane";
 import type { WidthPath } from "./width-path";
 import type { DeviceParameterLink } from "./device-parameter-link";
+import type { LaneTarget } from "./lane-targets";
+import type { GeneratorPlayback } from "./generator-playback";
+import type { Tuning } from "./tuning";
 
 /** Seconds of media decoded and scheduled as one chunk. */
 export const audioChunkSeconds = 2;
@@ -40,26 +43,30 @@ export type AudioClipWindow = {
   keyPrefix: string;
 };
 
-/** One playing automation lane of a custom rack effect parameter: its curve, the binding that schedules it on the parameter's `AudioParam`, and the points it was built from. */
+/** One playing automation lane of a parameter (rack effect, WebCLAP device or mixer): its curve, the binding that schedules it on the parameter, and the points it was built from. */
 export type LaneRuntime = {
   /** The lane's points as last applied, to tell an edited lane from an unchanged one. */
   points: readonly AutomationPoint[];
   /** The lane's curve in project seconds. */
   curve: AutomationCurve;
-  /** Schedules the curve on `param` on the audio clock. */
+  /** Schedules the curve on the parameter on the audio clock. */
   binding: AutomationBinding;
-  /** The effect parameter's native AudioParam the binding drives. */
-  param: AudioParam;
+  /** What the binding drives: the parameter's `AudioParam` or plug-in host, its scheduling target, and how to give it one value now. */
+  drives: LaneTarget;
 };
 
 /** The live Web Audio and device state of one Project track. The Workspace owns the map of these. */
 export type TrackRuntime = {
   /** Track role used to decide audio, MIDI or bus playback. */
   kind: ProjectTrack["kind"];
-  /** Current arrangement clips; audio uses project seconds and MIDI uses project beats. */
+  /** Current arrangement clips; audio and seconds MIDI clips use project seconds, other MIDI clips project beats. */
   clips: ProjectTrack["clips"];
   /** The track's MIDI controller lanes: Arrangement plays them beside its clips. */
   controllerLanes: readonly ControllerLane[];
+  /** The table this track's notes sound with now: its own, else the song's, else `null` (12-TET). Notes keep their keys; playback sends the sounding pitch and cents. */
+  tuning: Tuning | null;
+  /** The notes the track's generator makes while Arrangement plays, beside its clips; MIDI tracks only. */
+  generator?: GeneratorPlayback;
   /** Device topology keys used to detect when the live plug-in chain needs rebuilding. */
   deviceKeys: readonly string[];
   /** Last applied opaque plug-in state bytes, keyed by device ID. */
@@ -80,9 +87,9 @@ export type TrackRuntime = {
   automationCurve?: AutomationCurve;
   /** Schedules the track gain curve on the audio clock; omitted when no automation is bound. */
   automationBinding?: AutomationBinding;
-  /** Playing parameter automation lanes of custom rack effects, by `automatedKey(slotId, parameterId)`; a lane that cannot play (dry slot, plain Param) has no entry. */
+  /** Playing parameter automation lanes, by `laneId(deviceId, parameterId)`; a lane that cannot play (dry slot, plain Param, a send that is not wired yet) has no entry. */
   lanes: Map<string, LaneRuntime>;
-  /** The parameter keys the rack was last told its lanes drive (`automatedKey`), so it is told again only when they change. */
+  /** The lanes (`laneId`) whose parameters keep what the lane gives them instead of the stored value: the rack, the mixer and the plug-in links skip them. Updated with the lanes, and not holding a lane `workspace.suspendAutomation` has taken over. */
   automated: ReadonlySet<string>;
   /** Currently connected output bus input or master input; omitted before routing is connected. */
   outputDestination?: AudioNode;
