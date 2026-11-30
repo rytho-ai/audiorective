@@ -4,7 +4,7 @@ title: Step Sequencer
 
 Step patterns and lanes from `@audiorective/sequencer`. Signatures, option lists, field ranges and units are in the package's type declarations (`sequencer.d.ts`, JSDoc on every member); this page holds what the types do not say. Deep topics (custom `transform`, per-step field semantics, shared transports, step grid wiring) are on [Step Sequencer: advanced](./sequencer-advanced.md).
 
-`StepSequencer` owns looping lanes of steps and borrows its time from a clock or transport. There is one way to build it: a record of named lanes. It imports only `@audiorective/core`.
+`StepSequencer` owns looping lanes of steps and borrows its time from a clock or transport. It is its own note store, for live patterns an app plays. To edit the notes of a project MIDI clip with the same grid (a pattern saved in the file, shared by linked clips and undoable), use [`stepGridModel(clip.midi, …)`](./widgets-advanced.md#step-grid-over-a-midi-clip) with `mountStepGrid` instead of building a `StepSequencer`. There is one way to build it: a record of named lanes. It imports only `@audiorective/core`.
 
 ## Layer 1: a pattern as strings
 

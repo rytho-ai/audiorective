@@ -53,7 +53,8 @@ import type { AudioClipGainAutomation, MediaAudioClip, PcmAudioClip, ProjectClip
 import type { BeatRange, ProjectVersion, SecondsRange } from "./project-edits";
 import { audioLoopFrames } from "./clip-loop";
 import { sessionFor } from "./session";
-import { sessionNotes, sessionWindow } from "./session-notes";
+import { sessionNotes } from "./session-notes";
+import { sessionWindow } from "./session-state";
 import { songParser } from "./song-parser";
 
 export { scheduleClipEnvelope } from "./schedule-clip-envelope";

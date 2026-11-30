@@ -5,7 +5,7 @@ import { renderSnapshot, type Project, type ProjectClip } from "./model";
 import type { ProjectVersion } from "./project-edits";
 import type { Workspace } from "./runtime";
 import { sessionFor } from "./session";
-import { sessionWindow } from "./session-notes";
+import { sessionWindow } from "./session-state";
 
 export type RenderSessionOptions = Readonly<{
   /** Project scene IDs in play order; a scene may repeat (`[b, b, b, b]`, `[a, a, b, c]`). At least one. */
@@ -81,8 +81,6 @@ export async function renderSession(workspace: Workspace, options: RenderSession
     for (const track of snapshot.tracks) if (track.generator) snapshot.setTrackGenerator(track.id, null);
     const grid = sessionFor(snapshot);
     const tempo = snapshot.tempoMap;
-    const [numerator, denominator] = snapshot.signature;
-    const barBeats = (numerator * 4) / denominator;
     const sampleRate = workspace.context.sampleRate;
 
     let cursor = 0;
@@ -97,8 +95,7 @@ export async function renderSession(workspace: Workspace, options: RenderSession
       // One pass of a slot clip in beats: a MIDI loop ends its pass at the loop end; audio lasts its duration at this point of the tempo map.
       const passBeats = (clip: ProjectClip) =>
         clip.kind === "midi" ? sessionWindow(clip).length : tempo.secondsToBeat(startSeconds + clip.duration) - cursor;
-      const longest = Math.max(0, ...slots.map(({ clip }) => passBeats(clip)));
-      const end = cursor + (longest > EPS ? longest : barBeats);
+      const end = cursor + grid.sceneBeats(sceneId, { atBeat: cursor });
       const endSeconds = tempo.beatToSeconds(end);
       for (const { slot, clip } of slots) {
         if (clip.kind === "midi") {

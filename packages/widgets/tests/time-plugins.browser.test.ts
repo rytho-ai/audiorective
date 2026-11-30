@@ -570,3 +570,60 @@ for (const kind of ["waveform", "piano roll"] as const) {
     expect(root.childElementCount).toBe(0);
   });
 }
+
+test("an overlay edits a range with a minimum and a log axis, and a double click makes the newPointShape", async () => {
+  const root = host();
+  const wave = mountWaveform(root, { data: { peaks: Float32Array.of(0.2, 0.8), duration: 4 } });
+  own(() => wave.dispose());
+  const points = cell<readonly AutomationPoint[]>([{ time: 1, value: 0, shape: "linear" }]);
+  const commit = vi.fn((next: readonly AutomationPoint[]) => {
+    points.value = next;
+  });
+  const overlay = (extra: object) =>
+    wave.attach(
+      createAutomationOverlay({ points, fromView: (time) => time, toView: (time) => time, defaultValue: 0, onCommit: commit, ...extra, maxValue: 1 }),
+    );
+  const handle = overlay({ minValue: -1, newPointShape: "hold" });
+  const dot = root.querySelector<HTMLButtonElement>(".ar-automation-point")!;
+  expect(dot.getAttribute("aria-valuemin")).toBe("-1");
+  expect(dot.getAttribute("aria-valuenow")).toBe("0");
+  dot.focus();
+  await userEvent.keyboard("{ArrowUp}");
+  expect(points.value[0]!.value).toBe(0.1);
+  await userEvent.keyboard("{ArrowDown}{ArrowDown}");
+  expect(points.value[0]!.value).toBe(-0.1);
+  const surface = root.querySelector<HTMLElement>(".ar-automation-overlay")!.parentElement!;
+  const rect = surface.getBoundingClientRect();
+  surface.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, clientX: rect.left + rect.width * 0.75, clientY: rect.top + rect.height / 2 }));
+  const added = points.value.find((point) => point.time > 1)!;
+  expect(added.shape).toBe("hold");
+  expect(Math.abs(added.value)).toBeLessThan(0.2);
+  handle.dispose();
+  expect(() => overlay({ minValue: 0, scale: "log" })).toThrowError(
+    new RangeError("Automation overlay range needs a minimum below the maximum, and above 0 for a log scale."),
+  );
+});
+
+test("a double click after the last point frees the old end's hold", () => {
+  const root = host();
+  const wave = mountWaveform(root, { data: { peaks: Float32Array.of(0.2, 0.8), duration: 4 } });
+  own(() => wave.dispose());
+  const points = cell<readonly AutomationPoint[]>([{ time: 1, value: 0.5, shape: "hold" }]);
+  wave.attach(
+    createAutomationOverlay({
+      points,
+      fromView: (time) => time,
+      toView: (time) => time,
+      maxValue: 1,
+      defaultValue: 0.5,
+      onCommit: (next) => {
+        points.value = next.map((point, i) => (i === next.length - 1 ? { ...point, shape: "hold" as const } : point));
+      },
+    }),
+  );
+  const surface = root.querySelector<HTMLElement>(".ar-automation-overlay")!.parentElement!;
+  const rect = surface.getBoundingClientRect();
+  for (const fx of [0.5, 0.75])
+    surface.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, clientX: rect.left + rect.width * fx, clientY: rect.top + rect.height / 2 }));
+  expect(points.value.map((point) => point.shape)).toEqual(["linear", "linear", "hold"]);
+});

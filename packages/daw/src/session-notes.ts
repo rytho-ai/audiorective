@@ -3,18 +3,8 @@ import type { ClipScheduler } from "@audiorective/launcher";
 import { untracked } from "@audiorective/core";
 import { MidiClip, type Project } from "./model";
 import { sessionFor } from "./session";
+import { sessionWindow } from "./session-state";
 import { tuneNote } from "./tuning";
-
-/**
- * The content a Session MIDI clip plays on every pass, in content beats: its window `[sourceOffset, sourceOffset + duration)`, or for a looped clip the
- * loop (`[start, start + min(loop length, duration))`), so a pass never replays the lead-in before the loop. The Session loops this one stretch.
- */
-export function sessionWindow(clip: Pick<MidiClip, "loop" | "sourceOffset" | "duration">): Readonly<{ from: number; length: number }> {
-  const { loop } = clip;
-  return loop
-    ? { from: loop.startBeat, length: Math.min(loop.endBeat - loop.startBeat, clip.duration) }
-    : { from: clip.sourceOffset, length: clip.duration };
-}
 
 /**
  * The clip's messages other than notes (controllers, pitch bend, program changes, pressure) for one Session pass, in beats from the launch: what the Arrangement sends

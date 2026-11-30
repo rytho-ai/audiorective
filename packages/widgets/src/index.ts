@@ -20,6 +20,7 @@ export * from "./parameter";
 export * from "./level-meter";
 export * from "./automation-lane";
 export { createAutomationOverlay } from "./automation-overlay";
+export type { AutomationPointShape, AutomationScale } from "./automation-axis";
 export type { AutomationOverlayOptions } from "./automation-overlay";
 export { createWarpMarkers } from "./warp-markers";
 export type { WarpMarkerOptions, WaveStretchAnchor } from "./warp-markers";
