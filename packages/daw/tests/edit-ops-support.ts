@@ -82,6 +82,11 @@ export function fingerprint(project: Project): string {
       controllers: track.controllerLanes,
       generator: track.generator,
       tuning: track.tuning,
+      sampler: track.sampler?.zones.map(({ audio, ...zone }) => ({
+        ...zone,
+        rate: audio.sampleRate,
+        channels: audio.channels.map((channel) => [channel.length, channel.reduce((sum, value, i) => sum + value * (i + 1), 0)]),
+      })),
       devices: track.devices.map((device) => device.id),
       clips: track.clips.map(clip),
     })),

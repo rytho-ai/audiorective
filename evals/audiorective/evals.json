@@ -1339,6 +1339,19 @@
         "Passes edit as (recipe) => project.edit(label, () => clip.midi.edit(recipe)) (or equivalent) so one grid edit is one Undo step",
         "Explains that linked clips share the note model, so one edit through the grid changes every placement"
       ]
+    },
+    {
+      "id": 104,
+      "prompt": "My browser DAW has a song `project` with a MIDI track called Drums that has no plug-in. I have three one-shot samples as Float32Array at `sampleRate`: `kick`, `snare` and `hat`. The drum notes use the General MIDI keys 36, 38 and 42. When the user saves the song and another page opens the file in a fresh engine, the drums must still sound without that page passing any sound options. Show the code with the audiorective packages. Do not run anything.",
+      "expected_output": "Gives the Drums track a sampler saved in the song with project.setTrackSampler(trackId, { zones }): one zone per key (lowNote equal to highNote, 36, 38 and 42), each with its sample as audio { sampleRate, channels: [pcm] }; saves with saveWorkspace and opens with openWorkspace without instruments, and says the samples are stored as WAV entries in the file.",
+      "files": [],
+      "expectations": [
+        "Uses project.setTrackSampler (or the setTrackSampler operation) on the Drums track with one zone per drum, each zone limited to its own key with lowNote and highNote equal to 36, 38 and 42",
+        "Gives each zone its sample as audio { sampleRate, channels: [Float32Array] }, not as base64, an AudioBuffer or a SoundFactory",
+        "Does not rely on WorkspaceOptions.instruments for the sound, and does not store the samples in an extension or a private JSON of its own",
+        "Saves with saveWorkspace and opens with openWorkspace (or Workspace.create on the reopened project) without passing any instruments option, and says the drums sound because the samples are in the file",
+        "Does not write its own scheduler, sampler class or Web Audio drum player"
+      ]
     }
   ]
 }

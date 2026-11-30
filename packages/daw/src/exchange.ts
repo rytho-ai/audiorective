@@ -115,7 +115,7 @@ export type StemsResult = Readonly<
       version: ProjectVersion;
       /** Sample rate in hertz shared by every returned stem and the optional mix. */
       sampleRate: number;
-      /** One entry per audio and MIDI track, in track order. A muted track, or a MIDI track with no device and no `instruments` entry, has a silent stem. */
+      /** One entry per audio and MIDI track, in track order. A muted track, or a MIDI track with no device, no `instruments` entry and no saved sampler, has a silent stem. */
       stems: readonly Readonly<{
         /** Opaque ID of the source audio or MIDI track. */
         trackId: string;
@@ -201,7 +201,12 @@ export async function renderStems(workspace: Workspace, options: RenderStemsOpti
     for (const track of live.tracks) {
       if (track.kind === "bus") continue;
       if (track.muted) warnings.push(`Track "${track.name}" is muted, so its stem is silent.`);
-      else if (track.kind === "midi" && !track.devices.length && !(typeof instruments === "function" ? instruments(track) : instruments?.[track.id]))
+      else if (
+        track.kind === "midi" &&
+        !track.devices.length &&
+        !track.sampler &&
+        !(typeof instruments === "function" ? instruments(track) : instruments?.[track.id])
+      )
         warnings.push(`Track "${track.name}" has no instrument or plug-in, so its stem is silent.`);
       const audio = track.muted
         ? { sampleRate, channels: [new Float32Array(frames), new Float32Array(frames)] }

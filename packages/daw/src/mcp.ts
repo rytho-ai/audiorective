@@ -544,6 +544,12 @@ export const EDIT_OP_SPECS: Readonly<Record<ProjectEditOperation["type"], OpSpec
     properties: { trackId: TRACK, tuning: TUNING },
     required: ["trackId", "tuning"],
   },
+  setTrackSampler: {
+    summary:
+      "Give a MIDI track a sampler saved in the song, or null to remove it. sampler = { zones: [{ id?, name?, audio: { sampleRate, channels: number[][] }, rootNote?, lowNote?, highNote?, release?, volume? }] }, 1 to 128 zones (rootNote, lowNote, highNote integers 0-127, defaults 60, 0, 127; release seconds 0-30, default 0.005; volume 0-1, default 1). A note sounds every zone whose lowNote..highNote holds it, layered; a drum kit is one zone per key (lowNote = highNote, rootNote defaults to that key). The track plays its first WebCLAP device, else the page's instruments entry for it, else this sampler. A zone whose id the track already has may leave audio out and keeps its sample, so a key range or level changes without sending samples again; read_project lists each zone's keys and length under the track's sampler, never the samples. Inline samples are for short sounds (planar floats -1..1, 8000-192000 Hz, 1-2 channels, up to 60 s); an app sets longer ones with project.setTrackSampler. Other DAWs do not hear the sampler.",
+    properties: { trackId: TRACK, sampler: { type: ["object", "null"], description: "{ zones } as described, or null." } },
+    required: ["trackId", "sampler"],
+  },
   setTrackRackPreset: {
     summary: "Replace a track's inserts and macros together.",
     properties: { trackId: TRACK, preset: { type: "object", description: "{ effects, macros? } as read_project shows them under trackEffects." } },
@@ -770,7 +776,7 @@ function projectView(workspace: Workspace, author?: string) {
     const overview = project.overview();
     const selection = selectionFor(project).state.value;
     const mixer = new Map(project.tracks.map((track) => [track.id, track]));
-    const tracks = overview.tracks.map(({ id, name, kind, clips, tuning }) => {
+    const tracks = overview.tracks.map(({ id, name, kind, clips, tuning, sampler }) => {
       const track = mixer.get(id)!;
       return {
         id,
@@ -784,6 +790,7 @@ function projectView(workspace: Workspace, author?: string) {
         output: track.routing.outputBusId ?? "master",
         clips: clips.length,
         tuning,
+        ...(sampler ? { sampler } : {}),
       };
     });
     const devices = project.tracks.flatMap((track) =>

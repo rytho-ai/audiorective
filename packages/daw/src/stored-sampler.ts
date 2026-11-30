@@ -1,0 +1,108 @@
+/** Plays a track's saved sampler (`ProjectTrack.sampler`): one core `Sampler` per zone, all into one output, driven as a single MIDI sink.
+ * Reads: core `Sampler`, `midi-sink`'s `SamplerSink`, the model's `TrackSampler`. Owns no routing: the Workspace connects `output`.
+ */
+import { Sampler, type CancellableEvent } from "@audiorective/core";
+import type { HitExpression } from "@audiorective/midi";
+import { SamplerSink, type MidiSink } from "./midi-sink";
+import type { SamplerZone, TrackSampler } from "./track-sampler";
+
+/** The decoded buffer of a zone's audio, made once per context: a rebuilt sampler reuses the buffers of the zones it keeps. */
+const buffers = new WeakMap<BaseAudioContext, WeakMap<object, AudioBuffer>>();
+
+function bufferOf(context: BaseAudioContext, zone: SamplerZone): AudioBuffer {
+  let known = buffers.get(context);
+  if (!known) buffers.set(context, (known = new WeakMap()));
+  let buffer = known.get(zone.audio);
+  if (!buffer) {
+    const { sampleRate, channels } = zone.audio;
+    buffer = context.createBuffer(channels.length, channels[0].length, sampleRate);
+    channels.forEach((samples, channel) => buffer!.copyToChannel(samples as Float32Array<ArrayBuffer>, channel));
+    known.set(zone.audio, buffer);
+  }
+  return buffer;
+}
+
+/** One event standing for several: withdrawing it withdraws each; it has ended when every one has. */
+function together(events: readonly CancellableEvent[]): CancellableEvent {
+  return {
+    cancel: (time) => {
+      for (const event of events) event.cancel(time);
+    },
+    onEnded: (listener) => {
+      let left = events.length;
+      if (!left) return listener();
+      for (const event of events)
+        event.onEnded(() => {
+          if (--left === 0) listener();
+        });
+    },
+  };
+}
+
+/**
+ * The sound of a track's `sampler`: a note sounds every zone whose `lowNote`..`highNote` holds it (the zones layer), each as a core `Sampler` with the zone's
+ * `rootNote`, `release` and `volume`. Messages go to every zone's sink, so releases, the sustain pedal and all-notes-off reach the voices wherever they started.
+ */
+export class StoredSampler implements MidiSink {
+  readonly appliesExpression = true;
+  /** Where the zones sound; the Workspace connects it into the track. */
+  readonly output: GainNode;
+  /** The sampler this was built from: the Workspace compares it with the track's to know when to rebuild. */
+  readonly source: TrackSampler;
+  private readonly zones: readonly { zone: SamplerZone; sampler: Sampler; sink: SamplerSink }[];
+
+  constructor(context: BaseAudioContext, source: TrackSampler) {
+    this.source = source;
+    this.output = new GainNode(context);
+    this.zones = source.zones.map((zone) => {
+      const sampler = new Sampler(context, {
+        sound: bufferOf(context, zone),
+        rootNote: zone.rootNote,
+        lowNote: zone.lowNote,
+        highNote: zone.highNote,
+        release: zone.release,
+        volume: zone.volume,
+      });
+      sampler.connect(this.output);
+      return { zone, sampler, sink: new SamplerSink(sampler, context) };
+    });
+  }
+
+  noteOn(
+    note: number,
+    options: Readonly<{ velocity?: number; when?: number; channel?: number; detune?: number; expression?: HitExpression }> = {},
+  ): CancellableEvent {
+    return together(this.zones.filter(({ zone }) => note >= zone.lowNote && note <= zone.highNote).map(({ sink }) => sink.noteOn(note, options)));
+  }
+
+  noteOff(note: number, when?: number, since?: number): CancellableEvent {
+    return together(this.zones.map(({ sink }) => sink.noteOff(note, when, since)));
+  }
+
+  scheduleMidi(
+    data: Uint8Array | readonly number[],
+    when: number,
+    note?: Readonly<{ detune: number; expression?: HitExpression }>,
+  ): CancellableEvent {
+    // A note-on goes only to the zones that hold its key; everything else (note-offs, pedal, all-notes-off) goes to every zone.
+    const on = (data[0] & 0xf0) === 0x90 && data[2] > 0;
+    return together(
+      this.zones
+        .filter(({ zone }) => !on || (data[1] >= zone.lowNote && data[1] <= zone.highNote))
+        .map(({ sink }) => sink.scheduleMidi(data, when, note)),
+    );
+  }
+
+  allNotesOff(): void {
+    for (const { sink } of this.zones) sink.allNotesOff();
+  }
+
+  messagesHandled(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  dispose(): void {
+    for (const { sampler } of this.zones) sampler.dispose();
+    this.output.disconnect();
+  }
+}

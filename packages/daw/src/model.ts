@@ -24,6 +24,7 @@ import {
 } from "./device-parameters";
 import { normalizeTrackGenerator, type TrackGenerator } from "./generator";
 import { normalizeTuning, type Tuning } from "./tuning";
+import { normalizeTrackSampler, sameTrackSampler, type TrackSampler, type TrackSamplerInput } from "./track-sampler";
 import {
   normalizeRackEffects,
   normalizeRackPreset,
@@ -674,6 +675,11 @@ export type ProjectTrack = Readonly<{
   generator: TrackGenerator | null;
   /** This track's own tuning table, or `null` when it follows the song's (`project.tuning`; with neither, 12-TET). Set with `setTrackTuning`. Tracked. */
   tuning: Tuning | null;
+  /**
+   * The samples this MIDI track plays, saved in the song (`null` for none; always `null` on other tracks). Set with `setTrackSampler`. The track plays its first WebCLAP device;
+   * without one, a `WorkspaceOptions.instruments` entry for the track; without that, this sampler. Tracked.
+   */
+  sampler: TrackSampler | null;
   /** Ordered WebCLAP device chain; empty when no plug-ins are assigned. */
   devices: readonly ProjectDevice[];
   /** Ordered built-in insert settings; empty for a dry rack. */
@@ -1084,7 +1090,7 @@ function laneTargetOf(tracks: readonly ProjectTrack[], deviceId: string, paramet
 /** The parameter ID of one send's level lane on the mixer device: `send:` and the bus ID. */
 const SEND_PREFIX = "send:";
 /** The mixer-facing fields of a track that an edit records for Undo (routing has its own record). */
-const trackShellKeys = ["name", "volume", "muted", "solo", "pan", "effects", "effectMacros", "generator", "tuning"] as const;
+const trackShellKeys = ["name", "volume", "muted", "solo", "pan", "effects", "effectMacros", "generator", "tuning", "sampler"] as const;
 /** A shell field, or one controller lane of the track (`lane:` + its `controllerLaneKey`): lanes are recorded one by one, so an edit to one lane does not conflict with a later change to another. */
 type TrackShellKey = (typeof trackShellKeys)[number] | `lane:${string}` | `rack:${string}` | `plane:${string}`;
 /** The shell key of one parameter automation lane (`plane:` + device ID + NUL + parameter ID; a parameter ID may hold `:`, as `send:<busId>` does), so lanes are recorded one by one like controller lanes. */
@@ -2654,6 +2660,7 @@ export class Project {
       controllerLanes: Object.freeze([]),
       generator: null,
       tuning: null,
+      sampler: null,
       devices: Object.freeze([]),
       effects: Object.freeze([]),
       effectMacros: Object.freeze([]),
@@ -2854,6 +2861,23 @@ export class Project {
     const next = tuning === null ? null : normalizeTuning(tuning);
     if (sameJson(track.tuning, next)) return;
     this.replace(track, { tuning: next });
+  }
+
+  /**
+   * Give a MIDI track a sampler saved in the song, or remove it (`null`). `sampler` is `{ zones }`, 1 to 128 zones, each `{ id?, name?, audio, rootNote?, lowNote?, highNote?, release?, volume? }`
+   * (see `SamplerZoneInput`); a drum kit is one zone per key (`lowNote` equal to `highNote`). The audio is copied. Without a WebCLAP device and without a `WorkspaceOptions.instruments` entry for the
+   * track, a note sounds every zone whose `lowNote`..`highNote` holds it, layered; each zone plays like a core `Sampler` with those options. The samples are saved in the `.dawproject` as WAV entries.
+   * A zone whose `id` the track already has may leave `audio` out and keeps its sample, so a range or level changes without sending the audio again. An unknown or non-MIDI track, or an invalid
+   * zone, throws and changes nothing. Writing what the track already has changes nothing. One Undo step and a new version, like any song edit; operation `setTrackSampler`.
+   */
+  setTrackSampler(trackId: string, sampler: TrackSamplerInput | null): void {
+    assertProjectActive(this);
+    const track = this.s.tracks.find((item) => item.id === trackId);
+    if (!track) throw new Error("Project track sampler needs an existing track.");
+    if (sampler !== null && track.kind !== "midi") throw new Error("Project track sampler needs a MIDI track.");
+    const next = sampler === null ? null : normalizeTrackSampler(sampler, track.sampler);
+    if (sameTrackSampler(track.sampler, next)) return;
+    this.replace(track, { sampler: next });
   }
 
   /** Remove a track with its clips, Session slot clips and devices; routes that pointed at a removed bus are cleared. Inside `project.edit` it joins that Undo step. */
