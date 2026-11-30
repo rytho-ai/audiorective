@@ -1,6 +1,8 @@
 import type { AutomationBinding, AutomationCurve, AutomationPoint } from "@audiorective/core/automation";
 import type { WebClapHost } from "@audiorective/host/webclap";
 import type { Sampler } from "@audiorective/core";
+import type { StoredSampler } from "./stored-sampler";
+import type { TrackSampler } from "./track-sampler";
 import type { MidiSink } from "./midi-sink";
 import type { Channel, Send } from "@audiorective/effects";
 import type { RackEffect, RackMacroSettings } from "./rack-preset";
@@ -128,6 +130,8 @@ export type TrackRuntime = {
   widthPath?: WidthPath;
   /** Where the track's MIDI plays: its first WebCLAP device, or its `instruments` sampler. */
   midi?: MidiSink;
-  /** The sampler built from `WorkspaceOptions.instruments`, when the track plays one. */
-  sampler?: Sampler;
+  /** The sampler the track plays when it has no device: built from `WorkspaceOptions.instruments`, else from the track's saved sampler (a `StoredSampler`). */
+  sampler?: Sampler | StoredSampler;
+  /** The track's saved sampler (`ProjectTrack.sampler`) as last applied, to notice a change. */
+  savedSampler: TrackSampler | null;
 };

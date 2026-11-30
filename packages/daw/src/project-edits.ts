@@ -8,6 +8,7 @@ import type { RackEffect, RackPreset } from "./rack-preset";
 import { rackDeviceId, rackSlotParameters, splitGeneratorDeviceId, splitMixerDeviceId, splitRackDeviceId } from "./device-parameters";
 import type { TrackGenerator } from "./generator";
 import type { Tuning } from "./tuning";
+import { summarizeTrackSampler, type TrackSamplerSummary } from "./track-sampler";
 import { sessionFor } from "./session";
 import { TempoMap, type TempoChange } from "./tempo-map";
 import type { TimeSignatureChange } from "./meter-map";
@@ -89,6 +90,8 @@ export type ProjectOverview = Readonly<{
     kind: TrackKind;
     /** This track's own tuning table, or `null` when it follows the song's (a track sounds `tuning ?? the song's tuning`). */
     tuning: Tuning | null;
+    /** The sampler saved with this MIDI track, without its samples: each zone's keys, level and length; `null` for none. */
+    sampler: TrackSamplerSummary | null;
     /** Arrangement clips on this track; empty for a bus or an empty track. */
     clips: readonly ProjectClipSummary[];
   }>[];
@@ -601,6 +604,21 @@ export type SetTrackTuningEdit = Readonly<{
   /** The table as read_project shows it: `{ reference: { key, hz }, period, degrees }` (cents; degrees start at 0 and ascend below `period`), or `null`. */
   tuning: Tuning | null;
 }>;
+/**
+ * Give a MIDI track a sampler saved in the song, or remove it with `null`. `sampler` is `{ zones: [{ id?, name?, audio, rootNote?, lowNote?, highNote?, release?, volume? }] }`, 1 to 128 zones;
+ * `audio` is `{ sampleRate, channels: number[][] }` (planar samples, -1 to 1; a long sample is better set through `project.setTrackSampler`). A zone whose `id` the track already has may leave `audio` out
+ * and keeps its sample. A note sounds every zone whose `lowNote`..`highNote` holds it; a drum kit is one zone per key.
+ */
+export type SetTrackSamplerEdit = Readonly<{
+  type: "setTrackSampler";
+  /** Opaque track ID or an earlier addTrack alias; the referenced track must exist and be a MIDI track. */
+  trackId: EditTrackRef;
+  /** The zones, or `null` to remove the track's sampler. */
+  sampler: Readonly<{
+    /** The zones, each `{ id?, name?, audio: { sampleRate, channels: number[][] }, rootNote?, lowNote?, highNote?, release?, volume? }`; a zone may leave `audio` out when the track has a zone of that `id`. */
+    zones: readonly Readonly<Record<string, unknown>>[];
+  }> | null;
+}>;
 /** Set the song's tuning table, or clear it (`null`, 12-TET with A4 at 440 Hz). Notes keep their keys. */
 export type SetTuningEdit = Readonly<{
   type: "setTuning";
@@ -820,6 +838,7 @@ export type ProjectEditOperation =
   | SetTrackEffectsEdit
   | SetTrackGeneratorEdit
   | SetTrackTuningEdit
+  | SetTrackSamplerEdit
   | SetTrackRackPresetEdit
   | SetTrackMacroValueEdit
   | SetMasterVolumeEdit
@@ -1077,6 +1096,7 @@ export function projectOverview(project: Project, version: ProjectVersion): Proj
       name: track.name,
       kind: track.kind,
       tuning: track.tuning,
+      sampler: track.sampler ? summarizeTrackSampler(track.sampler) : null,
       clips: track.clips.map((clip) => summary(project, tempo, track, clip)),
     })),
     session: readSession(project).scenes.map((scene) => ({
@@ -1532,6 +1552,7 @@ export const PROJECT_EDIT_FIELDS: Readonly<Record<ProjectEditOperation["type"], 
   setTrackEffects: ["trackId", "effects"],
   setTrackGenerator: ["trackId", "generator"],
   setTrackTuning: ["trackId", "tuning"],
+  setTrackSampler: ["trackId", "sampler"],
   setTrackRackPreset: ["trackId", "preset"],
   setTrackMacroValue: ["trackId", "macroId", "value"],
   setMasterVolume: ["volume"],
@@ -1587,6 +1608,7 @@ export const EDIT_OPERATION_FOR_METHOD: Readonly<Record<string, ProjectEditOpera
   "Project.setTrackEffects": "setTrackEffects",
   "Project.setTrackGenerator": "setTrackGenerator",
   "Project.setTrackTuning": "setTrackTuning",
+  "Project.setTrackSampler": "setTrackSampler",
   "Project.setTrackRackPreset": "setTrackRackPreset",
   "Project.setTrackMacroValue": "setTrackMacroValue",
   "Project.setMasterVolume": "setMasterVolume",
@@ -2217,6 +2239,24 @@ const RUNNERS: Runners = {
   setTrackTuning: (ctx, op) => {
     const trackId = trackRef(ctx, op.trackId, "setTrackTuning trackId");
     ctx.project.setTrackTuning(trackId, tuningOf(op, "setTrackTuning"));
+  },
+  setTrackSampler: (ctx, op) => {
+    const trackId = trackRef(ctx, op.trackId, "setTrackSampler trackId");
+    if (op.sampler === null) return ctx.project.setTrackSampler(trackId, null);
+    if (!isRec(op.sampler) || !Array.isArray(op.sampler.zones))
+      fail(
+        "invalid-operation",
+        "setTrackSampler needs sampler as { zones: [{ id?, name?, audio, rootNote?, lowNote?, highNote?, release?, volume? }] } or null.",
+      );
+    onlyFields(op.sampler, ["zones"], "setTrackSampler sampler");
+    const zones = op.sampler.zones.map((zone, index) => {
+      if (!isRec(zone) || !isRec(zone.audio)) return zone;
+      const { sampleRate, channels } = zone.audio;
+      if (!Array.isArray(channels) || !channels.every((channel) => Array.isArray(channel) && channel.every((value) => typeof value === "number")))
+        fail("invalid-operation", `setTrackSampler zone ${index} audio.channels must be an array of arrays of numbers.`);
+      return { ...zone, audio: { sampleRate, channels: (channels as number[][]).map((channel) => Float32Array.from(channel)) } };
+    });
+    ctx.project.setTrackSampler(trackId, { zones });
   },
   setTrackRackPreset: (ctx, op) => {
     const trackId = trackRef(ctx, op.trackId, "setTrackRackPreset trackId");

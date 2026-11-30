@@ -17,6 +17,7 @@ import {
   type SamplerOptions,
 } from "@audiorective/core";
 import { SamplerSink, midiVelocityByte } from "./midi-sink";
+import { StoredSampler } from "./stored-sampler";
 import { tuneNote, type Tuning } from "./tuning";
 import type { MidiNote } from "@audiorective/midi";
 import { AutomationBinding, AutomationCurve, audioParamTarget, type AutomationPoint, type AutomationTarget } from "@audiorective/core/automation";
@@ -1092,36 +1093,52 @@ export class Workspace {
     return run;
   }
 
-  /** Where a MIDI track plays: its first loaded device, or without devices its `instruments` sampler. */
+  /**
+   * Where a MIDI track plays: its first loaded device; else, without devices, its `instruments` entry; else its saved sampler (`track.sampler`).
+   * A sampler built from `instruments` is kept once built; one built from the saved sampler is rebuilt when the track's sampler changes.
+   */
   private pointMidi(runtime: TrackRuntime, track: ProjectTrack, instruments: WorkspaceOptions["instruments"], fade = false): void {
     // A sampler that goes keeps sounding into the old chain's gate while it fades out.
-    const drop = (sampler: Sampler) => (fade ? this.afterAudio(chainLead + chainFadeSeconds + 0.03, () => sampler.dispose()) : sampler.dispose());
+    const drop = (sampler: Sampler | StoredSampler) =>
+      fade ? this.afterAudio(chainLead + chainFadeSeconds + 0.03, () => sampler.dispose()) : sampler.dispose();
+    const release = () => {
+      if (!runtime.sampler) return;
+      runtime.midi?.allNotesOff();
+      drop(runtime.sampler);
+      runtime.sampler = undefined;
+    };
     if (track.kind !== "midi") return;
     const first = runtime.hosts.values().next().value;
     if (first) {
-      if (runtime.sampler) {
-        runtime.midi?.allNotesOff();
-        drop(runtime.sampler);
-        runtime.sampler = undefined;
-      }
+      release();
       runtime.midi = first;
       return;
     }
     if (runtime.midi && !runtime.sampler) runtime.midi = undefined;
     const instrument = track.devices.length ? undefined : typeof instruments === "function" ? instruments(track) : instruments?.[track.id];
-    if (!instrument) {
+    const stored = instrument || track.devices.length ? undefined : (track.sampler ?? undefined);
+    if (!instrument && !stored) {
       if (runtime.sampler) {
-        runtime.midi?.allNotesOff();
-        drop(runtime.sampler);
-        runtime.sampler = undefined;
+        release();
         runtime.midi = undefined;
       }
       return;
     }
-    if (runtime.sampler) return;
-    runtime.sampler = new Sampler(this.context, instrument);
-    runtime.sampler.connect(runtime.chain!.gate);
-    runtime.midi = new SamplerSink(runtime.sampler, this.context);
+    if (instrument) {
+      if (runtime.sampler && !(runtime.sampler instanceof StoredSampler)) return;
+      release();
+      const sampler = new Sampler(this.context, instrument);
+      sampler.connect(runtime.chain!.gate);
+      runtime.sampler = sampler;
+      runtime.midi = new SamplerSink(sampler, this.context);
+      return;
+    }
+    if (runtime.sampler instanceof StoredSampler && runtime.sampler.source === stored) return;
+    release();
+    const built = new StoredSampler(this.context, stored!);
+    built.output.connect(runtime.chain!.gate);
+    runtime.sampler = built;
+    runtime.midi = built;
   }
 
   private async createTrack(track: ProjectTrack, stage: TrackStage = this.liveStage()): Promise<TrackRuntime> {
@@ -1159,6 +1176,7 @@ export class Workspace {
       clips: track.clips,
       controllerLanes: track.controllerLanes,
       tuning: track.tuning ?? untracked(() => this.project.tuning),
+      savedSampler: track.sampler,
       deviceKeys: deviceKeys(track),
       deviceStates: new Map(track.devices.map((device) => [device.id, device.state])),
       links: new Map(),
@@ -1407,6 +1425,18 @@ export class Workspace {
           } else runtime.generator.invalidate(this.fold.toBeat(this.timeline.timeToBeat(this.context.currentTime)));
           refreshClips = true;
         } else if (change === "replaced") runtime.generator.reset();
+      }
+      if (runtime.savedSampler !== track.sampler) {
+        // The track's saved sampler changed: it plays the new one (unless a device or an `instruments` entry has the track), and what the old one was sounding ends.
+        runtime.savedSampler = track.sampler;
+        const midi = runtime.midi;
+        this.pointMidi(runtime, track, this.options.instruments, !isOfflineContext(this.context));
+        if (runtime.midi !== midi) {
+          midi?.allNotesOff();
+          const slots = this.sessionLauncher?.tracks[track.id];
+          if (slots) for (const clip of slots.clips) if (clip) this.sessionSources.delete(clip);
+          refreshClips = true;
+        }
       }
       // A lane that goes lets its parameter take the table value again before the rack writes the new table.
       this.releaseLanes(runtime, track);

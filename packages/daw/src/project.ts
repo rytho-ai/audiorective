@@ -110,6 +110,7 @@ export type {
   SetTrackRoutingEdit,
   SetTrackSoloEdit,
   SetTrackTuningEdit,
+  SetTrackSamplerEdit,
   SetTrackVolumeEdit,
   SetTuningEdit,
   SetVolumeAutomationEdit,
@@ -122,6 +123,7 @@ export type {
   TimeRange,
   VolumePointEdit,
 } from "./project-edits";
+export type { SamplerZone, SamplerZoneInput, TrackSampler, TrackSamplerInput, TrackSamplerSummary } from "./track-sampler";
 export type { ClipTimeMap, ClipStretchAnchor } from "./clip-time-map";
 export { clipGainAt, normalizeClipEnvelope, unityClipEnvelope } from "./clip-envelope";
 export type { ClipEnvelope } from "./clip-envelope";

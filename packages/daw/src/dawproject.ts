@@ -68,6 +68,7 @@ import {
 } from "./internal/kept-timeline";
 import { decodeWav, encodeWav, mediaFromWav, wavMediaEntry } from "./internal/wav";
 import { sourceXml, unmodeledPoints } from "./internal/source-xml";
+import type { SamplerZoneInput } from "./track-sampler";
 import { pendingAudioFiles, registerArchiveReaders, wavPcmFiles } from "./internal/decoded-audio";
 import type { DecodedAudioFiles } from "./internal/decoded-audio";
 import { encodedAudioMedia } from "./media";
@@ -118,6 +119,19 @@ type PrivateState = {
   tuning?: Tuning;
   /** The tuning table of each track that has its own, by track ID. */
   trackTunings?: Record<string, Tuning>;
+  /** The saved sampler of each MIDI track that has one, by track ID; each zone's audio is a WAV entry at its `path`. */
+  samplers?: Record<string, { zones: StoredSamplerZone[] }>;
+};
+type StoredSamplerZone = {
+  id: string;
+  name?: string;
+  rootNote: number;
+  lowNote: number;
+  highNote: number;
+  release: number;
+  volume: number;
+  /** The WAV entry holding the zone's sample, `audiorective/sampler/<track ID>/<zone ID>.wav`. */
+  path: string;
 };
 type HostManifest = {
   version: 1;
@@ -193,9 +207,11 @@ const rackDeviceNames: Record<RackEffect["type"], string> = {
   custom: "Custom Effect",
 };
 const sourcePrefix = "audiorective/source/";
+const samplerPrefix = "audiorective/sampler/";
 /** XML and JSON entries (project.xml, metadata.xml, `audiorective/*.json`): parsed whole, so the Blob reader holds each to 8 MiB and all of them to 32 MiB. */
 const isTextPath = (path: string) => /\.(?:xml|json)$/i.test(path);
-const isAudioPath = (path: string) => path.startsWith("audio/") || path.startsWith(sourcePrefix) || path.startsWith(renderPrefix);
+const isAudioPath = (path: string) =>
+  path.startsWith("audio/") || path.startsWith(sourcePrefix) || path.startsWith(renderPrefix) || path.startsWith(samplerPrefix);
 
 function append(parent: Element, name: string, attrs: Record<string, string | number | boolean> = {}): Element {
   const node = parent.ownerDocument!.createElement(name);
@@ -849,6 +865,27 @@ function prepareDawProject(
   if (project.tuning) state.tuning = project.tuning;
   const tuned = project.tracks.filter((track) => track.tuning);
   if (tuned.length) state.trackTunings = Object.fromEntries(tuned.map((track) => [track.id, track.tuning!]));
+  const sampled = project.tracks.filter((track) => track.sampler);
+  if (sampled.length) {
+    state.samplers = {};
+    for (const track of sampled)
+      state.samplers[track.id] = {
+        zones: track.sampler!.zones.map((zone) => {
+          const path = `${samplerPrefix}${track.id}/${zone.id}.wav`;
+          entries[path] = encodeWav(zone.audio);
+          return {
+            id: zone.id,
+            ...(zone.name === undefined ? {} : { name: zone.name }),
+            rootNote: zone.rootNote,
+            lowNote: zone.lowNote,
+            highNote: zone.highNote,
+            release: zone.release,
+            volume: zone.volume,
+            path,
+          };
+        }),
+      };
+  }
   const laned = project.tracks.filter((track) => track.parameterAutomation.length);
   if (laned.length) state.parameterAutomation = Object.fromEntries(laned.map((track) => [track.id, track.parameterAutomation]));
   const renders = new RenderCollector();
@@ -1729,6 +1766,11 @@ async function readDawProjectBlob(blob: Blob, decoded?: DecodedAudioFiles): Prom
   for (const [path, entry] of Object.entries(entries)) {
     if (entry instanceof Uint8Array) continue;
     entry.header = new Uint8Array(await entry.blob.slice(0, 44).arrayBuffer());
+    // A sampler zone is read whole: it is a short sample the song keeps in memory.
+    if (path.startsWith(samplerPrefix)) {
+      entries[path] = new Uint8Array(await entry.blob.arrayBuffer());
+      continue;
+    }
     // Only canonical float32 WAV stays file-backed. A clip's WAV in another format is decoded from memory, as another DAW wrote it.
     if (!referencedFiles.has(path)) continue;
     try {
@@ -1946,7 +1988,7 @@ function parseProjectEntries(entries: ArchiveEntries, kept: string[], browserAud
   try {
     const usedPaths = new Set(["project.xml", "metadata.xml"]);
     // The renders of the sidecar are used or stale; either way the next save writes its own, so none is kept.
-    for (const path of Object.keys(entries)) if (path.startsWith(renderPrefix)) usedPaths.add(path);
+    for (const path of Object.keys(entries)) if (path.startsWith(renderPrefix) || path.startsWith(samplerPrefix)) usedPaths.add(path);
     if (entries["audiorective/state.json"]) usedPaths.add("audiorective/state.json");
     if (entries["audiorective/host.json"]) usedPaths.add("audiorective/host.json");
     const structure = one(root, "Structure", false);
@@ -2237,6 +2279,32 @@ function parseProjectEntries(entries: ArchiveEntries, kept: string[], browserAud
           project.setTrackTuning(track.id, stored.trackTunings[track.id]!);
         } catch {
           warnings.push(`Invalid Audiorective tuning on ${track.name} was skipped.`);
+        }
+      }
+      if (stored?.samplers && Object.hasOwn(stored.samplers, track.id) && track.kind === "midi") {
+        const zones: SamplerZoneInput[] = [];
+        const row = stored.samplers[track.id];
+        for (const zone of Array.isArray(row?.zones) ? row.zones : []) {
+          const bytes = typeof zone?.path === "string" && zone.path.startsWith(samplerPrefix) ? entries[zone.path] : undefined;
+          let audio: ProjectAudio | undefined;
+          try {
+            audio = bytes instanceof Uint8Array ? decodeWav(bytes) : undefined;
+          } catch {
+            audio = undefined;
+          }
+          if (!audio) {
+            warnings.push(`A sampler sample of ${track.name} (zone ${String(zone?.id)}) could not be read and was skipped.`);
+            continue;
+          }
+          const { id, name, rootNote, lowNote, highNote, release, volume } = zone;
+          zones.push({ id, name, audio, rootNote, lowNote, highNote, release, volume });
+        }
+        if (zones.length) {
+          try {
+            project.setTrackSampler(track.id, { zones });
+          } catch {
+            warnings.push(`Invalid Audiorective sampler on ${track.name} was skipped.`);
+          }
         }
       }
       if (stored?.rackMacros && Object.hasOwn(stored.rackMacros, track.id)) {
@@ -3178,6 +3246,11 @@ export function portabilityReport(project: Project, warnings: readonly string[] 
       ...(tracks.some((track) => track.generator)
         ? [
             "A generated track's notes are made by the app that defines its generator and are not stored in the file; freeze the generator to write them as a clip first.",
+          ]
+        : []),
+      ...(tracks.some((track) => track.sampler)
+        ? [
+            "A MIDI track's saved sampler (its samples are stored in the file's Audiorective package) is played only by Audiorective apps; another DAW shows the track's notes with no sound unless it has its own instrument for them. Use the rendered audio fallback to hear it elsewhere.",
           ]
         : []),
       ...(project.tuning || tracks.some((track) => track.tuning)
