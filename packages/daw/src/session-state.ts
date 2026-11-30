@@ -1,4 +1,4 @@
-import type { ProjectClip } from "./model";
+import type { MidiClip, ProjectClip } from "./model";
 
 /** One row of the Session grid. */
 export type SessionScene = Readonly<{ id: string; name: string }>;
@@ -37,4 +37,15 @@ export function findSlotClip(project: object, clipId: string): ProjectClip | und
 /** The Session grid of a Project, untracked; empty for an object that is not a Project. */
 export function readSession(project: object): SessionState {
   return readers.get(project)?.() ?? emptySession;
+}
+
+/**
+ * The content a Session MIDI clip plays on every pass, in content beats: its window `[sourceOffset, sourceOffset + duration)`, or for a looped clip the
+ * loop (`[start, start + min(loop length, duration))`), so a pass never replays the lead-in before the loop. The Session loops this one stretch.
+ */
+export function sessionWindow(clip: Pick<MidiClip, "loop" | "sourceOffset" | "duration">): Readonly<{ from: number; length: number }> {
+  const { loop } = clip;
+  return loop
+    ? { from: loop.startBeat, length: Math.min(loop.endBeat - loop.startBeat, clip.duration) }
+    : { from: clip.sourceOffset, length: clip.duration };
 }

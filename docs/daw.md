@@ -89,6 +89,7 @@ moveClip(from: SessionSlot, to: SessionSlot): void
 clearSlot(slot: SessionSlot): void
 copyToSlot(clipId: string, slot: SessionSlot, options?: { linked?: boolean }): ProjectClip
 copyToArrangement(slot: SessionSlot, options: { trackId?, atBeat?, atSeconds?, linked? }): ProjectClip
+sceneBeats(sceneId: string, options?: { atBeat?: number }): number  // tracked; longest slot clip, a bar when empty
 ```
 
 On `Workspace`: `session: ReadonlyCell<ClipLauncher>` and `sessionClip(trackId: string, clipId: string): Clip | null`.
@@ -512,7 +513,7 @@ Workspace batches edits made directly to its Project and applies changes to clip
 
 ### Clip volume and fades
 
-Call `Project.setAudioClipEnvelope(clipId, { gain, fadeIn, fadeOut })`; the running Workspace applies the edit. Use linear gain and clip-local seconds. Gain and fade edits share the original PCM. Trimming and splitting preserve fades on retained edges and start new edges with zero fade. PCM trims share their original backing allocation. File-backed clips continue to read only scheduled windows.
+Call `Project.setAudioClipEnvelope(clipId, { gain, fadeIn, fadeOut })`; the running Workspace applies the edit. Read the result back from `clip.envelope` on the audio clip: a `ClipEnvelope` `{ gain, fadeIn, fadeOut }`, or `undefined` while the clip has unity gain and no fades (`clip.envelope ?? unityClipEnvelope` is always a full envelope). A MIDI clip has no envelope. The same envelope can be passed as `options.envelope` of `addAudioClip`. Use linear gain and clip-local seconds. Gain and fade edits share the original PCM. Trimming and splitting preserve fades on retained edges and start new edges with zero fade. PCM trims share their original backing allocation. File-backed clips continue to read only scheduled windows.
 
 Playback applies the same envelope to in-memory clips and file-backed windows, including after a seek into a fade. Session PCM loops apply the envelope on each pass. Fades are written to DAWproject clip attributes in seconds. Audiorective keeps the constant gain in its project metadata, alongside the unmodified audio.
 
@@ -1124,7 +1125,60 @@ session.copyToSlot(clip.id, { trackId: keys.id, sceneId: chorus.id }, { linked: 
 - Every session edit inside `project.edit` joins that Undo step, including note edits in a slot clip; each one advances `project.cells.version`. `project.snapshot()` copies the grid, and removing a track removes its slots.
 - Errors: an unknown scene or track throws `RangeError("Project session has no scene or track with that id.")`; a clip that does not fit its track's kind (a MIDI clip on an audio or bus track, or `moveClip` and `copyToArrangement` across kinds) throws `RangeError("Project session slot clip must match its track kind.")`.
 
+- `session.sceneBeats(sceneId, { atBeat? })` (tracked) is how long a scene lasts, in beats: its longest slot clip, or one bar of the song's meter when no slot has a clip. A MIDI clip counts one pass of its content (its window, or its loop alone), an audio clip its duration read through the tempo map from `atBeat`, the beat the scene starts at (default 0; it matters only when the tempo changes). `renderSession` uses this one function for every scene, and the live `playChain` applies the same rule (longest clip, a bar when empty), so a scene lasts the same in the export, under the chain and in the recipe below. It throws the unknown-scene `RangeError` for a scene that does not exist.
+
 DAWproject saves it as `<Scenes>` after `<Arrangement>` (clips that share notes with another clip, on the timeline or in a slot, are written once and the others as `reference`): one `<Scene id name>` with a `<Lanes>` holding a `<ClipSlot track="…">` for each filled slot, whose `<Clip>` is written exactly like an arrangement clip (audio windows, loops and shared recordings included). An empty slot is no `ClipSlot`, so scenes without clips stay valid. A file without `<Scenes>` opens with no scenes.
+
+### Capture a clip-grid performance into the arrangement
+
+To keep what a Session performance plays as ordinary timeline clips, lay the scenes back to back and copy each slot clip to the scene's start. A clip shorter than its scene repeats until the scene ends, as a launched clip loops, so the last copy is cut to the scene's end. `sceneBeats` gives each length, so the result lands on the same bars `renderSession` renders; a looped MIDI clip is copied as its loop alone (the Session plays no lead-in). The recipe is one Undo step and leaves the grid untouched.
+
+```ts
+import { sessionFor, type Project } from "@audiorective/daw/project";
+
+/** Place `sceneIds` on the timeline back to back from `startBeat`, as the Session plays them; returns the beat where the last scene ends. */
+function captureScenes(project: Project, sceneIds: readonly string[], startBeat = 0): number {
+  const session = sessionFor(project);
+  const tempo = project.tempoMap;
+  let cursor = startBeat;
+  project.edit("Capture scenes", () => {
+    for (const sceneId of sceneIds) {
+      const end = cursor + session.sceneBeats(sceneId, { atBeat: cursor });
+      const startSeconds = tempo.beatToSeconds(cursor);
+      const endSeconds = tempo.beatToSeconds(end);
+      for (const track of project.tracks) {
+        const slot = { trackId: track.id, sceneId };
+        const clip = session.clipAt(slot);
+        if (!clip || !(clip.duration > 0)) continue;
+        if (clip.kind === "midi") {
+          const loop = clip.loop;
+          const pass = loop ? Math.min(loop.endBeat - loop.startBeat, clip.duration) : clip.duration;
+          for (let at = cursor; at < end - 1e-9; at += pass) {
+            let copy = session.copyToArrangement(slot, { atBeat: at });
+            if (loop) {
+              project.setClipLoop(copy.id, null);
+              copy = project.setClipSourceRange(copy.id, { start: loop.startBeat, end: loop.startBeat + pass });
+            }
+            if (at + pass > end + 1e-9) project.resizeClip(copy.id, { end });
+          }
+        } else {
+          for (let at = startSeconds; at < endSeconds - 1e-9; at += clip.duration) {
+            const copy = session.copyToArrangement(slot, { atSeconds: at });
+            if (at + clip.duration > endSeconds + 1e-9) project.resizeClip(copy.id, { end: endSeconds });
+          }
+        }
+      }
+      cursor = end;
+    }
+  });
+  return cursor;
+}
+
+const [verse, chorus] = sessionFor(project).scenes;
+const endBeat = captureScenes(project, [verse.id, verse.id, chorus.id]);
+```
+
+Pass `linked: true` to `copyToArrangement` to keep each repeat of a MIDI pattern sharing its notes, so one edit changes every placement. `renderMixRange` over `{ startBeat: 0, endBeat }` then renders what `renderSession` rendered for the same scenes.
 
 ## Clip Launcher
 

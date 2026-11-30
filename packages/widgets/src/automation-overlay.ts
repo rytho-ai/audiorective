@@ -1,6 +1,7 @@
 import { untracked, type Readable } from "@audiorective/core";
 import { effect } from "./detached-effect";
 import { AutomationCurve, type AutomationPoint } from "@audiorective/core/automation";
+import { automationAxis, type AutomationPointShape, type AutomationScale } from "./automation-axis";
 import type { TimeViewPlugin } from "./types";
 
 export interface AutomationOverlayOptions {
@@ -17,9 +18,15 @@ export interface AutomationOverlayOptions {
   toView(time: number): number;
   /** Interior times where the view-to-source slope changes. Affects drawing only. */
   viewBreakpoints?: readonly number[];
-  /** Inclusive upper editing bound in the target parameter's native units. */
+  /** Inclusive upper editing bound in the target parameter's native units; above `minValue`. */
   maxValue: number;
-  /** Amount shown when the curve has no points, in the target parameter's native units. */
+  /** Inclusive lower editing bound in the target parameter's native units, for example -1 for pan or 20 for a frequency. Default 0. Must be above 0 with `scale: "log"`. */
+  minValue?: number;
+  /** Vertical axis: "linear" (default) spaces values evenly; "log" spaces them by ratio. "log" needs `minValue` above 0. Arrow Up and Down move a point by 5% of the axis. */
+  scale?: AutomationScale;
+  /** Shape of a point added by double-click: "linear" (default) ramps to the next point, "hold" steps. Enter toggles an existing point. */
+  newPointShape?: AutomationPointShape;
+  /** Amount shown when the curve has no points, in the target parameter's native units, between `minValue` and `maxValue`. */
   defaultValue: number;
   /** Rounds a candidate curve time (seconds or beats, the curve's own unit) to the grid. */
   snap?(time: number): number;
@@ -32,9 +39,14 @@ export interface AutomationOverlayOptions {
 /** Borrowed curve editor: arrow keys move, Enter toggles shape, Delete removes. Drags preview locally until release. */
 export function createAutomationOverlay(options: AutomationOverlayOptions): TimeViewPlugin {
   const { maxValue, defaultValue, fromView, toView } = options;
-  if (!Number.isFinite(maxValue) || maxValue <= 0 || !Number.isFinite(defaultValue) || defaultValue < 0 || defaultValue > maxValue) {
+  const minValue = options.minValue ?? 0;
+  if (!Number.isFinite(maxValue) || maxValue <= minValue || !Number.isFinite(defaultValue) || defaultValue < minValue || defaultValue > maxValue) {
     throw new RangeError("Automation overlay needs a positive maximum and an in-range default.");
   }
+  const range = automationAxis(minValue, maxValue, options.scale);
+  if (!range) throw new RangeError("Automation overlay range needs a minimum below the maximum, and above 0 for a log scale.");
+  const axis = range;
+  const newShape: AutomationPointShape = options.newPointShape === "hold" ? "hold" : "linear";
   const label = options.label ?? "Automation";
   return {
     attach(ctx) {
@@ -102,7 +114,7 @@ export function createAutomationOverlay(options: AutomationOverlayOptions): Time
         handle.type = "button";
         handle.className = "ar-automation-point";
         handle.setAttribute("role", "slider");
-        handle.setAttribute("aria-valuemin", "0");
+        handle.setAttribute("aria-valuemin", String(axis.min));
         handle.setAttribute("aria-valuemax", String(maxValue));
         handle.style.cssText =
           "position:absolute;width:15px;height:15px;min-height:0;min-width:0;padding:0;border-radius:50%;border:2px solid currentColor;background:Canvas;color:inherit;transform:translate(-50%,-50%);pointer-events:auto;touch-action:none;cursor:grab";
@@ -119,7 +131,7 @@ export function createAutomationOverlay(options: AutomationOverlayOptions): Time
           return;
         }
         const x = (time: number) => ctx.timeToX(toView(time));
-        const y = (value: number) => inset + Math.max(1, height - 2 * inset) * (1 - clamp(value / maxValue, 0, 1));
+        const y = (value: number) => inset + Math.max(1, height - 2 * inset) * (1 - axis.position(value));
         const sourceStart = fromView(0);
         const sourceEnd = fromView(ctx.duration);
         const draft = drag;
@@ -171,8 +183,7 @@ export function createAutomationOverlay(options: AutomationOverlayOptions): Time
         target instanceof HTMLButtonElement && target.parentElement === root ? Number(target.dataset.index) : -1;
       function pointerValue(clientY: number): number {
         const view = ctx.surface.getBoundingClientRect();
-        const value = 1 - (clientY - view.top - inset) / Math.max(1, view.height - inset * 2);
-        return Math.round(clamp(value, 0, 1) * maxValue * 100) / 100;
+        return axis.pick(1 - (clientY - view.top - inset) / Math.max(1, view.height - inset * 2));
       }
       ctx.listen(root, "pointerdown", (event) =>
         listenPointer(event, (pointer) => {
@@ -217,9 +228,13 @@ export function createAutomationOverlay(options: AutomationOverlayOptions): Time
         event.stopPropagation();
         const time = sourceTime(event.clientX, event.altKey);
         if (points.some((point) => Math.abs(point.time - time) < 1e-9)) return;
-        const next: AutomationPoint = { time, value: pointerValue(event.clientY), shape: "linear" };
-        const start: AutomationPoint = { time: fromView(0), value: defaultValue, shape: "linear" };
-        commit((!points.length && time > start.time ? [start, next] : [...points, next]).sort((a, b) => a.time - b.time));
+        const next: AutomationPoint = { time, value: pointerValue(event.clientY), shape: newShape };
+        const start: AutomationPoint = { time: fromView(0), value: defaultValue, shape: newShape };
+        const last = points.at(-1);
+        // A point after every other one ends the curve: the "hold" stored on the old last point only marked the end, so it takes the new-point shape.
+        const body =
+          last && last.shape === "hold" && newShape !== "hold" && time > last.time ? [...points.slice(0, -1), { ...last, shape: newShape }] : points;
+        commit((!points.length && time > start.time ? [start, next] : [...body, next]).sort((a, b) => a.time - b.time));
       });
       ctx.listen(root, "keydown", (event) => {
         const index = indexOf(event.target);
@@ -250,7 +265,7 @@ export function createAutomationOverlay(options: AutomationOverlayOptions): Time
           }
           case "ArrowUp":
           case "ArrowDown":
-            next = movePoint(index, point.time, clamp(point.value + (event.key === "ArrowUp" ? 0.05 : -0.05), 0, maxValue));
+            next = movePoint(index, point.time, axis.pick(axis.position(point.value) + (event.key === "ArrowUp" ? 0.05 : -0.05)));
             commitPoint(index, next);
             break;
           case "Enter":

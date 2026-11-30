@@ -1328,6 +1328,17 @@
         "Says a WebCLAP device or other MIDI device gets MPE-style output: each detuned or gliding note on its own channel from 2 to 16, a pitch bend range of 48 semitones set by RPN 0, a bend every 10 ms along the pitch curve; the gain curve is not sent",
         "Does not claim the notes need non-integer MIDI pitch numbers or a hand-written Web Audio synth"
       ]
+    },
+    {
+      "id": 103,
+      "prompt": "My Audiorective DAW project has a drum pattern in a MIDI clip that is placed twice as linked clips. Add a 16-step grid to my page so I can toggle kick, snare and hat steps and have both placements change, with Undo. Show the code. Do not run anything.",
+      "expected_output": "Mounts mountStepGrid from @audiorective/widgets over stepGridModel(clip.midi, { lanes: { hat: 42, snare: 38, kick: 36 }, edit }) with edit wrapping project.edit, so the grid edits the project's own notes.",
+      "files": [],
+      "expectations": [
+        "Uses stepGridModel(clip.midi, { lanes, ... }) with mountStepGrid(root, { sequencer: model }) instead of creating a StepSequencer for the saved pattern or hand-building a button grid",
+        "Passes edit as (recipe) => project.edit(label, () => clip.midi.edit(recipe)) (or equivalent) so one grid edit is one Undo step",
+        "Explains that linked clips share the note model, so one edit through the grid changes every placement"
+      ]
     }
   ]
 }
