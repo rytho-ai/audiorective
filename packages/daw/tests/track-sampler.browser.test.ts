@@ -496,3 +496,109 @@ describe("opening from a Blob", () => {
     expect(reopened.project.tracks.map((track) => track.sampler?.zones.map((zone) => zone.id))).toEqual([["tone"], ["kick", "snare", "hat"]]);
   }, 30_000);
 });
+
+describe("choke groups", () => {
+  // Open hat (key 46) rings 2 s; a closed hat (key 42) at beat 1 (0.5 s) cuts it when both are in group "hat".
+  const make = (group: string | undefined, closedGroup = group) => {
+    const project = new Project({ bpm: 120 });
+    const track = project.addTrack("Hats", "midi");
+    project.addMidiClip(
+      track.id,
+      {
+        duration: 8,
+        notes: [
+          { pitch: 46, velocity: 1, start: 0, duration: 3 },
+          { pitch: 42, velocity: 1, start: 1, duration: 0.25 },
+        ],
+      },
+      0,
+    );
+    project.setTrackSampler(track.id, {
+      zones: [
+        {
+          id: "open",
+          audio: { sampleRate: RATE, channels: [Float32Array.from({ length: 2 * RATE }, (_, i) => 0.5 * Math.sin((2 * Math.PI * 600 * i) / RATE))] },
+          lowNote: 46,
+          highNote: 46,
+          release: 0.02,
+          ...(group ? { chokeGroup: group } : {}),
+        },
+        {
+          id: "closed",
+          audio: {
+            sampleRate: RATE,
+            channels: [Float32Array.from({ length: 0.05 * RATE }, (_, i) => 0.3 * Math.sin((2 * Math.PI * 3000 * i) / RATE))],
+          },
+          lowNote: 42,
+          highNote: 42,
+          ...(closedGroup ? { chokeGroup: closedGroup } : {}),
+        },
+      ],
+    });
+    return { project, track };
+  };
+
+  test("a closed hat cuts the open hat's ring in a render, and not without a shared group", async () => {
+    const free = await render((await workspaceOf(make(undefined).project)).workspace, { startBeat: 0, endBeat: 4 });
+    const grouped = await render((await workspaceOf(make("hat").project)).workspace, { startBeat: 0, endBeat: 4 });
+    const apart = await render((await workspaceOf(make("hat", "other").project)).workspace, { startBeat: 0, endBeat: 4 });
+    // Before the closed hat the two are identical; after its fade (0.02 s) the open hat is silent only when grouped.
+    expect(maxDiff(free[0].subarray(0, Math.round(0.49 * RATE)), grouped[0].subarray(0, Math.round(0.49 * RATE)))).toBeLessThan(1e-6);
+    expect(peak(free[0], 0.6, 1.5)).toBeGreaterThan(0.3);
+    expect(peak(grouped[0], 0.6, 1.5)).toBeLessThan(1e-3);
+    expect(peak(apart[0], 0.6, 1.5)).toBeGreaterThan(0.3);
+    // The closed hat itself still sounds.
+    expect(peak(grouped[0], 0.5, 0.55)).toBeGreaterThan(0.05);
+  }, 60_000);
+
+  test("it is the same in renderStems and after save and open", async () => {
+    const { project, track } = make("hat");
+    const { workspace, context } = await workspaceOf(project);
+    const stems = await renderStems(workspace, { tailSeconds: 0 });
+    if (stems.status !== "rendered") throw new Error(stems.status);
+    const stem = stems.stems.find((candidate) => candidate.trackId === track.id)!.audio.channels[0];
+    expect(peak(stem, 0.6, 1.5)).toBeLessThan(1e-3);
+    expect(peak(stem, 0.5, 0.55)).toBeGreaterThan(0.05);
+    const reopened = await openWorkspace(context, await saveWorkspace(workspace));
+    cleanups.push(() => reopened.dispose());
+    const again = await render(reopened, { startBeat: 0, endBeat: 4 });
+    expect(peak(again[0], 0.6, 1.5)).toBeLessThan(1e-3);
+  }, 60_000);
+
+  test("it cuts live too, and a note in another group does not", async () => {
+    const live = await playOffline(make("hat").project, 2);
+    expect(peak(live, 0.6, 1.5)).toBeLessThan(1e-3);
+    expect(peak(live, 0.5, 0.55)).toBeGreaterThan(0.05);
+    const free = await playOffline(make("hat", "other").project, 2);
+    expect(peak(free, 0.6, 1.5)).toBeGreaterThan(0.3);
+  }, 60_000);
+
+  test("a hit does not cut its own zone, only the other zones of the group", async () => {
+    const project = new Project({ bpm: 120 });
+    const track = project.addTrack("Hats", "midi");
+    project.addMidiClip(
+      track.id,
+      {
+        duration: 8,
+        notes: [
+          { pitch: 46, velocity: 1, start: 0, duration: 3 },
+          { pitch: 46, velocity: 1, start: 1, duration: 0.25 },
+        ],
+      },
+      0,
+    );
+    project.setTrackSampler(track.id, {
+      zones: [
+        {
+          id: "open",
+          audio: { sampleRate: RATE, channels: [Float32Array.from({ length: 2 * RATE }, (_, i) => 0.5 * Math.sin((2 * Math.PI * 600 * i) / RATE))] },
+          lowNote: 46,
+          highNote: 46,
+          chokeGroup: "hat",
+        },
+      ],
+    });
+    const out = await render((await workspaceOf(project)).workspace, { startBeat: 0, endBeat: 4 });
+    expect(peak(out[0], 0.6, 1.5)).toBeGreaterThan(0.3);
+  }, 60_000);
+});

@@ -1364,6 +1364,18 @@
         "States that the filter is a live control: nothing is saved in the song, it makes no Undo step or version, and renderMixRange (offline renders) follows it",
         "Does not invent a second store for the lane flags or a gain node per pitch"
       ]
+    },
+    {
+      "id": 106,
+      "prompt": "My browser DAW's Drums MIDI track has a sampler saved in the song (project.setTrackSampler) with a closed hat zone on key 42 and an open hat zone on key 46. When the closed hat plays, the open hat's ring must stop, as on a drum machine, and it must survive saving and reopening the song. How do I set that up?",
+      "expected_output": "Gives both hat zones the same chokeGroup (for example \"hat\") in project.setTrackSampler, says a new note on one zone releases the sounding voices of the other zones in the group, and that the group is saved in the file and applies in offline renders too.",
+      "files": [],
+      "expectations": [
+        "Sets the same chokeGroup string on the closed hat zone and the open hat zone in project.setTrackSampler (or the setTrackSampler operation)",
+        "Does not build a PadBank, a second sampler or its own note-off logic for the cut, and does not add a gain node per zone",
+        "Says the group is saved in the .dawproject with the sampler and applies live and in renders such as renderMixRange and renderStems",
+        "Does not claim a zone chokes its own earlier notes, or that other DAWs hear the group"
+      ]
     }
   ]
 }

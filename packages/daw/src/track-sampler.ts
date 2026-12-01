@@ -19,6 +19,11 @@ export type SamplerZone = Readonly<{
   release: number;
   /** Zone level, 0 to 1. */
   volume: number;
+  /**
+   * Choke group: a new note on this zone releases the sounding voices of every other zone with the same group, each with its own `release` fade, at the new note's start time.
+   * 1 to 64 letters, digits, `-` or `_`; absent when the zone is in no group. A zone does not choke itself: repeated notes of one zone layer, as without a group.
+   */
+  chokeGroup?: string;
 }>;
 
 /** The saved sampler of a MIDI track: its zones, in the order given. A note sounds every zone whose range holds it. */
@@ -48,6 +53,8 @@ export type SamplerZoneInput = Readonly<{
   release?: number;
   /** Zone level, 0 to 1. */
   volume?: number;
+  /** Choke group, 1 to 64 letters, digits, `-` or `_`; see `SamplerZone.chokeGroup`. Omitted for no group. */
+  chokeGroup?: string;
 }>;
 
 /** What `setTrackSampler` takes: 1 to 128 zones. */
@@ -88,7 +95,7 @@ function copyAudio(audio: unknown, label: string): ProjectAudio {
   return Object.freeze({ sampleRate, channels: Object.freeze((channels as Float32Array[]).map((channel) => channel.slice())) });
 }
 
-const ZONE_FIELDS = ["id", "name", "audio", "rootNote", "lowNote", "highNote", "release", "volume"];
+const ZONE_FIELDS = ["id", "name", "audio", "rootNote", "lowNote", "highNote", "release", "volume", "chokeGroup"];
 
 /**
  * Validate `input` and build the frozen sampler, copying the audio. `current` is the track's sampler now: a zone that names one of its zones by `id` and gives no `audio` keeps
@@ -135,7 +142,19 @@ export function normalizeTrackSampler(input: unknown, current: TrackSampler | nu
     const volume = raw.volume === undefined ? 1 : raw.volume;
     if (typeof volume !== "number" || !Number.isFinite(volume) || volume < 0 || volume > 1)
       throw new RangeError(`Project sampler ${label} volume must be from 0 to 1.`);
-    return Object.freeze({ id, ...(raw.name === undefined ? {} : { name: raw.name }), audio, rootNote, lowNote, highNote, release, volume });
+    if (raw.chokeGroup !== undefined && (typeof raw.chokeGroup !== "string" || !SAMPLER_ZONE_ID.test(raw.chokeGroup)))
+      throw new TypeError(`Project sampler ${label} chokeGroup must be 1 to 64 letters, digits, "-" or "_".`);
+    return Object.freeze({
+      id,
+      ...(raw.name === undefined ? {} : { name: raw.name }),
+      audio,
+      rootNote,
+      lowNote,
+      highNote,
+      release,
+      volume,
+      ...(raw.chokeGroup === undefined ? {} : { chokeGroup: raw.chokeGroup }),
+    });
   });
   return Object.freeze({ zones: Object.freeze(made) });
 }
@@ -165,6 +184,7 @@ export function sameTrackSampler(a: TrackSampler | null, b: TrackSampler | null)
       zone.highNote === other.highNote &&
       zone.release === other.release &&
       zone.volume === other.volume &&
+      zone.chokeGroup === other.chokeGroup &&
       zone.audio.sampleRate === other.audio.sampleRate &&
       sameChannels(zone.audio.channels, other.audio.channels)
     );
@@ -189,6 +209,8 @@ export type TrackSamplerSummary = Readonly<{
     release: number;
     /** Zone level, 0 to 1. */
     volume: number;
+    /** Choke group; omitted when the zone is in none. */
+    chokeGroup?: string;
     /** Sample rate of the zone's audio in hertz. */
     sampleRate: number;
     /** Channels of the zone's audio: 1 or 2. */
@@ -203,7 +225,7 @@ export type TrackSamplerSummary = Readonly<{
 /** The zones of `sampler` without their audio. */
 export function summarizeTrackSampler(sampler: TrackSampler): TrackSamplerSummary {
   return {
-    zones: sampler.zones.map(({ id, name, rootNote, lowNote, highNote, release, volume, audio }) => ({
+    zones: sampler.zones.map(({ id, name, rootNote, lowNote, highNote, release, volume, chokeGroup, audio }) => ({
       id,
       ...(name === undefined ? {} : { name }),
       rootNote,
@@ -211,6 +233,7 @@ export function summarizeTrackSampler(sampler: TrackSampler): TrackSamplerSummar
       highNote,
       release,
       volume,
+      ...(chokeGroup === undefined ? {} : { chokeGroup }),
       sampleRate: audio.sampleRate,
       channels: audio.channels.length,
       frames: audio.channels[0].length,

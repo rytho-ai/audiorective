@@ -4,6 +4,7 @@ import { adoptRenderedStretch, audioFrameCount } from "./model";
 import type { AudioClip, Project } from "./model";
 import { findAudioClip } from "./project-lookup";
 import { takeOpenedStretches } from "./internal/open-stretch";
+import type { WarnFn } from "./workspace-warning";
 
 export type PreparedClipStretch = Readonly<{
   /** Commits the prepared audio to its clip and returns it; refuses a clip changed since preparation. */
@@ -104,7 +105,7 @@ export class ClipStretch {
 export async function renderOpenedStretches(
   project: Project,
   processor: WaveStretchProcessor | undefined,
-  warn: (message: string) => void,
+  warn: WarnFn,
   isDisposed: () => boolean,
 ): Promise<void> {
   const opened = takeOpenedStretches(project).filter(({ clip }) => findAudioClip(project, clip.id) === clip);
@@ -113,6 +114,7 @@ export async function renderOpenedStretches(
     warn(
       `${opened.length} audio ${opened.length === 1 ? "clip is" : "clips are"} time-stretched by the file's warp markers and play with the right length and position ` +
         "but a changed pitch (varispeed). Pass a stretch processor, for example TimeStretch from @audiorective/effects/time-stretch, as the `stretch` option to keep the pitch.",
+      "stretch.varispeed",
     );
     return;
   }
@@ -126,6 +128,7 @@ export async function renderOpenedStretches(
       warn(
         `Audio clip "${name}" could not be stretched with the stretch processor (${error instanceof Error ? error.message : String(error)}); ` +
           "it plays with a changed pitch.",
+        "stretch.render-failed",
       );
     }
   }

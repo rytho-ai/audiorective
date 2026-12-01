@@ -208,7 +208,7 @@ exportAudioFallbackTo(workspace: Workspace, destination: WritableStream<Uint8Arr
 importMidiFile(project: Project, bytes: Uint8Array, options?: { tempo?: "file" | "song" }): { tracks, tempoMapUsed: "file" | "song", warnings }   // pure, daw/project
 exportMidiFile(project: Project, options?: { ppq?, runningStatus? }): Uint8Array                                                                  // pure, daw/project
 importAudioFiles(workspace: Workspace, files: readonly (Blob | File | { name, bytes })[], options?: { atBeat? }): Promise<{ tracks, sampleRate }>   // daw/runtime
-renderStems(workspace: Workspace, options?: { range?, tailSeconds?, includeMix?, expectedVersion?, signal? }): Promise<StemsResult>                       // daw/runtime
+renderStems(workspace: Workspace, options?: { range?, tailSeconds?, includeMix?, includeMaster?, expectedVersion?, signal?, onProgress? }): Promise<StemsResult>                       // daw/runtime
 sessionFor(project: Project): ProjectSession
 selectionFor(project: Project, writer?: string): ProjectSelection
 selectionsOf(project: Project): ReadonlyCell<Readonly<Record<string, ProjectSelectionState>>>
@@ -1046,16 +1046,17 @@ A track with a device ignores its saved sampler and its entry; a track with an e
 
 **Zones.** `SamplerZoneInput` mirrors the options of core [`Sampler`](./core.md), one zone per sampler:
 
-| Field      | Meaning                                                                                                                                                                                  | Default                                             |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| `id`       | Unique within the track's sampler: 1 to 64 letters, digits, `-` or `_`. Names the zone in the file and in later edits.                                                                   | `z1`, `z2`, ... the first free                      |
-| `name`     | Display name such as `"Kick"`.                                                                                                                                                           | none                                                |
-| `audio`    | `{ sampleRate, channels }`: 1 or 2 equal-length `Float32Array`s of finite samples, 8000 to 192000 Hz, at most 60 seconds. Copied, so later changes to your arrays do not reach the song. | required, except for a zone the track already has   |
-| `rootNote` | MIDI note (integer 0-127) at which the sample plays at its natural pitch; other notes transpose by the difference in semitones.                                                          | 60; the zone's key when `lowNote` equals `highNote` |
-| `lowNote`  | Lowest note (integer 0-127) the zone plays.                                                                                                                                              | 0                                                   |
-| `highNote` | Highest note (integer 0-127, not below `lowNote`) the zone plays.                                                                                                                        | 127                                                 |
-| `release`  | Seconds of fade-out when a voice is released (core `Sampler`'s `release`), 0 to 30.                                                                                                      | 0.005                                               |
-| `volume`   | Zone level, 0 to 1 (core `Sampler`'s `volume`).                                                                                                                                          | 1                                                   |
+| Field        | Meaning                                                                                                                                                                                                                                                                                                                      | Default                                             |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `id`         | Unique within the track's sampler: 1 to 64 letters, digits, `-` or `_`. Names the zone in the file and in later edits.                                                                                                                                                                                                       | `z1`, `z2`, ... the first free                      |
+| `name`       | Display name such as `"Kick"`.                                                                                                                                                                                                                                                                                               | none                                                |
+| `audio`      | `{ sampleRate, channels }`: 1 or 2 equal-length `Float32Array`s of finite samples, 8000 to 192000 Hz, at most 60 seconds. Copied, so later changes to your arrays do not reach the song.                                                                                                                                     | required, except for a zone the track already has   |
+| `rootNote`   | MIDI note (integer 0-127) at which the sample plays at its natural pitch; other notes transpose by the difference in semitones.                                                                                                                                                                                              | 60; the zone's key when `lowNote` equals `highNote` |
+| `lowNote`    | Lowest note (integer 0-127) the zone plays.                                                                                                                                                                                                                                                                                  | 0                                                   |
+| `highNote`   | Highest note (integer 0-127, not below `lowNote`) the zone plays.                                                                                                                                                                                                                                                            | 127                                                 |
+| `release`    | Seconds of fade-out when a voice is released (core `Sampler`'s `release`), 0 to 30.                                                                                                                                                                                                                                          | 0.005                                               |
+| `volume`     | Zone level, 0 to 1 (core `Sampler`'s `volume`).                                                                                                                                                                                                                                                                              | 1                                                   |
+| `chokeGroup` | Choke group: 1 to 64 letters, digits, `-` or `_`. A new note on a zone releases the sounding voices of every **other** zone with the same group, each with its own `release` fade, at the new note's start time (an open hat cut by a closed hat). A zone does not cut its own earlier notes; they layer as without a group. | none                                                |
 
 A sampler has 1 to 128 zones; `setTrackSampler(trackId, null)` removes it. A **pitched** instrument is one zone over a key range; a **drum kit** is one zone per key (`lowNote` equal to `highNote`, so `rootNote` is that key and the sample plays unshifted). **Overlapping zones all sound**: a note plays every zone whose `lowNote`..`highNote` holds it, layered, each at its own level, so a key in two zones is two voices (a layered sound), and a key in no zone is silent. The model has no velocity layers and no round robin; to switch between sounds, give them separate ranges.
 
@@ -1117,11 +1118,23 @@ project.setTrackSampler(drums.id, {
 
 Hear it with no `instruments`: `await Workspace.create(context, project)` or `openWorkspace(context, bytes)` plays the kit.
 
+**Choke groups.** `chokeGroup` is the saved-sampler form of a pad bank's choke group (`PadBank`'s `group`): zones that share one cut each other, so an open hat (key 46) stops when a closed hat (key 42) plays. It applies to every way the track sounds: the Arrangement, Session clips, generated notes, `renderMixRange`, `renderStems`, `renderSession`, `exportAudioFallbackTo` and a reopened file. A cut starts at the new note's own start time, so a note scheduled ahead cuts at its time and one withdrawn before it starts cuts nothing; voices that start at or after that time are not touched. The group is a property of the zone: changing it is one Undo step and a new version, writing the same group again changes nothing, and it is saved in the file, listed in `overview()` and `read_project`, and accepted by `applyEdits` and the MCP operation.
+
+```ts fragment: continues the drum-kit example above, where `drums` is its track
+project.setTrackSampler(drums.id, {
+zones: [
+{ id: "closed", lowNote: 42, highNote: 42, chokeGroup: "hat" },
+{ id: "open", lowNote: 46, highNote: 46, chokeGroup: "hat" },
+],
+});
+
+````
+
 **Tuning, detune and expression.** A saved sampler plays like the built-in sampler of [Page-made instruments](#page-made-instruments): a song or track [tuning table](#tuning-tables) moves each key's pitch, a note's `detune` and `expression` (pitch and gain curves) bend and shape it, velocity sets the level, and it plays the sustain pedal and all-notes-off and ignores the other controllers. Every zone gets the same note, so a layered key bends together.
 
 **Live editing.** A running Workspace applies `setTrackSampler` as a light edit: notes already sounding on the old sampler end, and the next note plays the new one. Undo and Redo do the same.
 
-**In the file.** Each zone's audio is a 32-bit float WAV entry of the `.dawproject`, `audiorective/sampler/<track ID>/<zone ID>.wav`, and the zone's keys, `release`, `volume` and `name` are in `audiorective/state.json` under `samplers`, so the file holds the samples once, as audio, and not as text. A saved sampler survives `saveWorkspace` and `openWorkspace` sample for sample. Opening reads each WAV; a sample that is missing or cannot be decoded is skipped and `cells.warnings` (the `warnings` of `openDawProject`) says which zone of which track, while the track's other zones still play. `project.overview()` and `read_project` list each track's zones (`id`, `name`, `lowNote`, `highNote`, `rootNote`, `release`, `volume`, `sampleRate`, `channels`, `frames`, `seconds`) and never the samples.
+**In the file.** Each zone's audio is a 32-bit float WAV entry of the `.dawproject`, `audiorective/sampler/<track ID>/<zone ID>.wav`, and the zone's keys, `release`, `volume`, `name` and `chokeGroup` are in `audiorective/state.json` under `samplers`, so the file holds the samples once, as audio, and not as text. A saved sampler survives `saveWorkspace` and `openWorkspace` sample for sample. Opening reads each WAV; a sample that is missing or cannot be decoded is skipped and `cells.warnings` (the `warnings` of `openDawProject`) says which zone of which track, while the track's other zones still play. `project.overview()` and `read_project` list each track's zones (`id`, `name`, `lowNote`, `highNote`, `rootNote`, `release`, `volume`, `sampleRate`, `channels`, `frames`, `seconds`) and never the samples.
 
 **Other DAWs.** The standard DAWproject elements hold no sampler: another DAW opens the track with its notes and no sound unless it has an instrument of its own for them. `portabilityReport(project)` says so in its `limitations` when any track has a saved sampler; `exportAudioFallbackTo` renders the track's sound for those who need to hear it.
 
@@ -1136,7 +1149,7 @@ import { openWorkspace } from "@audiorective/daw";
 const workspace = await openWorkspace(context, file, {
   resolveBundle: ({ pluginId }) => (pluginId === "com.oxo.music.oxosynth2" ? "/plugin/oxo-synth2.wclap" : undefined),
 });
-```
+````
 
 ### Device parameters
 
@@ -1174,7 +1187,8 @@ if (workspace.cells.needsSync.value) await workspace.sync(); // rebuild hosts an
 
 await workspace.flush(); // resolves when pending automatic application is done; rejects if it failed
 workspace.cells.error.value; // message of the latest failed application, or null
-workspace.cells.warnings.value; // frozen array of non-fatal notices, tracked
+workspace.cells.warnings.value; // frozen array of non-fatal notices (sentences), tracked
+workspace.cells.warningEntries.value; // the same notices with a code, severity and time, tracked
 ```
 
 **Light edits** keep the same tracks: tempo map, clips (including envelopes, fades, gain automation and warp or stretch), effect rack settings and macros, device state bytes, device parameter values, mixer (master volume, track volume, mute, solo, pan), volume automation, track routing and sends, adding or removing a bus track that hosts no device, and adding, removing or reordering the devices of a track that stays. They apply in place and hosts that stay stay loaded. A device change loads the new plug-ins off to the side, then rewires only that track's chain in one step while playback continues: the other tracks play on, the edited track crossfades from its old chain to the new one over 25 ms, and sounding notes on a MIDI track whose first device changed are ended. A removed plug-in's last state is kept in the Undo step that brings it back. A plug-in whose bundle cannot load is a warning and the track plays without it, as after `sync()`. Editing while playing is click-free: mixer, send and effect-rack changes ramp over about 10 ms, and a clip edit under the playhead (move, trim, split, source range) crossfades over 12 ms from a shared cut time, so shifting audio by whole periods is inaudible. A clip trimmed to the playhead and a seek while playing fade the same way, and a device change on a playing track crossfades from the old chain to the new over 25 ms. A clip's own start and end stay hard cuts unless the clip has a fade. A channel pans a mono input with the equal-power law (about -3 dB per side at centre) and a stereo input with the stereo law, which plays the same signal 1.41 times louder at centre (2 times at the sides); the input follows the widest connection. When a device change turns a mono audio track stereo (its first plug-in, with only mono clips and no rack effects) or back, the track crosses between two ways into the strip, one per law, with gains scheduled ahead of time, so the level glides over the 25 ms crossfade and no graph edit is ever heard (the way is changed only while its gain is 0). The final level rule is the law's: a track with a plug-in, a rack effect or a stereo clip pans with the stereo law, a track of mono clips alone with the mono law. A track the project does not describe (an instrument sound, a bus) is asked what its sources carry (a probe in the audio graph) just before the swap and the last answer is kept, so the same switch applies; if nothing was sounding to measure, it plays the plain crossfade. Device changes made while a width switch is still under way (about 0.15 s) also play the plain crossfade. The timers that dispose a replaced plug-in or sampler wait on the audio clock, not the wall clock, so a busy machine cannot cut a note before its fade ends. Clip edits use a 40 ms lead before the cut (`playbackLead`), device changes 25 ms. Splitting a clip under the playhead crossfades like any other clip edit: the second half joins the 12 ms ramp at the level the seam is at, so the old source and the two halves always add up to one. Moving a playing MIDI clip keeps the notes that still sound at the playhead at the same pitch (they end where the moved note ends), ends the ones the new place no longer covers with their normal release, and starts notes the new place newly covers. A MIDI note edit ends only the sounding notes it changed or removed; a note it re-pitches or moves so that it still covers the playhead starts again at once at its new pitch with its own velocity and ends where the note ends. Clip edits stay click-free at any rate, such as a 60 Hz drag: a source cut while it is still fading in or out falls on from its current level instead of jumping. Edits coalesce: any number of edits in one synchronous burst cause one application in the next microtask. Applications never overlap. Device-state restore is asynchronous, so edits that arrive during one queue exactly one more application that reads the latest `Project`.
@@ -1186,6 +1200,36 @@ workspace.cells.warnings.value; // frozen array of non-fatal notices, tracked
 `await workspace.flush()` resolves when all pending automatic application has finished and rejects with the latest failure. `checkpoint()` (and so `saveWorkspace()` and `saveWorkspaceTo()`) and `exportAudioFallbackTo(workspace, …)` wait for pending application first, but do not reject because of an earlier failure: `Project` is the document. After `dispose()` the watcher is disposed, pending applications are dropped, and `flush()` resolves without error.
 
 Edits the runtime makes itself, such as capturing plug-in state into `Project` during `sync()` or `save()`, are marked as already applied, so they cause no second application. Callers never need to refresh the runtime after an edit: light edits propagate by themselves, and `sync()` is the one explicit operation, for a structural change reported by `cells.needsSync`.
+
+### Warnings with a code
+
+`workspace.cells.warnings` is the list of sentences. `workspace.cells.warningEntries` is the same list as objects, in the same order and count (`warningEntries.value[i].message === warnings.value[i]`), so an app can show a badge, filter by severity or react to one cause without matching text:
+
+```ts
+import { WORKSPACE_WARNING_CODES, type WorkspaceWarning, type Workspace } from "@audiorective/daw/runtime";
+
+declare const workspace: Workspace;
+const entries: readonly WorkspaceWarning[] = workspace.cells.warningEntries.value;
+const errors = entries.filter((entry) => entry.severity === "error"); // a device that does not sound
+const missing = entries.some((entry) => entry.code === "device.no-bundle");
+const when = new Date(entries[0]?.time ?? 0); // time is Date.now() of the moment the Workspace recorded it
+```
+
+Each entry is frozen `{ code, severity, message, time }`. `code` names the cause and is stable: the sentence may be reworded, the code is not. `severity` is fixed per code (`WORKSPACE_WARNING_CODES` maps each code to it): `"error"` means audio is missing or wrong, `"warning"` means the song plays but differs from what the file or the caller asked for. `time` is milliseconds since the epoch when the Workspace recorded it (for a sentence that came with the file or from `WorkspaceOptions.warnings`, when the Workspace opened it). Like `warnings`, the cell is a snapshot replaced on every write, and `open` replaces it with the new file's. Offline renders (`renderMixRange`, `renderStems`, `renderSession`) still return their warnings as plain sentences.
+
+| Code                      | Severity  | Cause                                                                                                                                                            |
+| ------------------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `device.no-bundle`        | `error`   | A WebCLAP device has no bundle URL and `resolveBundle` found none; it passes no audio.                                                                           |
+| `device.clap-id-mismatch` | `error`   | The bundle holds a plug-in with another CLAP ID than the device names.                                                                                           |
+| `device.load-failed`      | `error`   | The bundle could not be fetched or started, or its saved state could not be restored. The sentence ends with the one-line load error.                            |
+| `device.state-not-stored` | `warning` | A device's parameter values could not be written to the song.                                                                                                    |
+| `rack.insert-dry`         | `warning` | A custom rack insert plays dry: no definition, a failing `create` or load, or an automation lane it cannot follow ([Custom rack effects](#custom-rack-effects)). |
+| `generator.not-defined`   | `warning` | A track's generator is not in `WorkspaceOptions.generators`; the track plays its clips only.                                                                     |
+| `generator.failed`        | `warning` | A generator's `generate` threw, or returned notes that break its rules, for one window.                                                                          |
+| `latency.clamped`         | `warning` | A track needs more than the 1 second of latency compensation and is clamped.                                                                                     |
+| `stretch.varispeed`       | `warning` | Stretched clips of an opened file play varispeed: no `stretch` processor was given.                                                                              |
+| `stretch.render-failed`   | `warning` | The stretch processor failed on one clip; it plays varispeed.                                                                                                    |
+| `file.read`               | `warning` | A sentence from the `.dawproject` reader, the audio decoder or the caller's `WorkspaceOptions.warnings`. Read `message`; these are not split further.            |
 
 ### Mount playback controls
 
@@ -1765,7 +1809,7 @@ Adding tracks makes the Workspace report `cells.needsSync`; run `await workspace
 
 ### Stems out
 
-`await renderStems(workspace, { range?, tailSeconds?, includeMix?, includeMaster?, expectedVersion?, signal? })` renders every audio and MIDI track to PCM of its own and the full mix, offline, without touching playback or the song:
+`await renderStems(workspace, { range?, tailSeconds?, includeMix?, includeMaster?, expectedVersion?, signal?, onProgress? })` renders every audio and MIDI track to PCM of its own and the full mix, offline, without touching playback or the song:
 
 ```typescript
 import { encodeWav } from "@audiorective/core";
@@ -1779,6 +1823,8 @@ if (result.status === "rendered") for (const { name, audio } of result.stems) sa
 `includeMaster: false` (default `true`) returns every stem and the mix before the master volume, as exported stems are taken, so a stem or the mix can be placed back on a track without the master applying twice.
 
 All stems and the mix start at the same frame and have the same length: `range` (default from 0 to the end of the last clip) plus `tailSeconds` (default 2) for reverbs and delays. A stem is **the track alone through its own chain**: clips, volume and volume automation, pan, inserts, devices and instruments, then on through the bus it outputs to (so a submix bus's processing and the master volume are in it). **Sends are not in a stem**: send returns (effect buses) exist only in `mix`, which is rendered as heard, with mute, solo, sends and buses. Bus tracks have no stem. A muted track, or a MIDI track with no device and no `instruments` entry, has a silent stem of the same length (it is listed, so the file set is complete); `result.warnings` holds one sentence for each, for example `Track "Keys" has no instrument or plug-in, so its stem is silent.`, followed by one for each custom rack insert that passed dry in the render, so report them to the person. Solo is ignored for stems. Because buses and sends are shared, the stems add up to the mix only when no send, effect bus or non-linear master or bus processing is involved. `expectedVersion` returns `{ status: "conflict" }` for a moved project.
+
+`onProgress(fraction)` reports the whole call from 0 to 1 across every stem and the mix, as `exportAudioFallbackTo`'s does: at most about once per percent, never backward, and `1` once, after the last render. A cancelled or failed render never sends 1. A muted track is not rendered, so it adds no time. `signal` cancels the render between steps with an `AbortError` (a 3-minute song with several tracks takes minutes, so pass both to a progress bar with a Cancel button).
 
 ### What is kept and what is lost
 
@@ -1874,12 +1920,13 @@ types: OpenDawProjectResult, PortabilityReport
 ### `@audiorective/daw/runtime`
 
 ```text
-values: Workspace, WorkspaceLoop, createOpfsAudioMediaWriter, exportAudioFallbackTo, importAudioFiles, renderMixRange,
-  renderSession, renderStems, scheduleClipEnvelope
+values: WORKSPACE_WARNING_CODES, Workspace, WorkspaceLoop, createOpfsAudioMediaWriter, exportAudioFallbackTo,
+  importAudioFiles, renderMixRange, renderSession, renderStems, scheduleClipEnvelope
 types: AudioFallbackOptions, AudioFileInput, ImportAudioFilesOptions, ImportAudioFilesResult, MixRangeOptions,
   MixRangeResult, MixSeam, PitchFilterRow, PitchFilters, PlaybackEditStatus, PreparedClipStretch, RangeAuditionState,
   RenderSessionOptions, RenderSessionResult, RenderStemsOptions, StemsResult, TakeAnchor, TrackInstrument,
-  WorkspaceLevels, WorkspaceOpenOptions, WorkspaceOptions, WorkspacePlayer, WorkspaceSource
+  WorkspaceLevels, WorkspaceOpenOptions, WorkspaceOptions, WorkspacePlayer, WorkspaceSource, WorkspaceWarning,
+  WorkspaceWarningCode, WorkspaceWarningSeverity
 ```
 
 ### `@audiorective/daw/mcp`

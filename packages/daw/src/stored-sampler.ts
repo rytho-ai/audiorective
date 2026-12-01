@@ -39,9 +39,12 @@ function together(events: readonly CancellableEvent[]): CancellableEvent {
   };
 }
 
+type Entry = { zone: SamplerZone; sampler: Sampler; sink: SamplerSink };
+const ALL_NOTES_OFF = [0xb0, 123, 0] as const;
+
 /**
  * The sound of a track's `sampler`: a note sounds every zone whose `lowNote`..`highNote` holds it (the zones layer), each as a core `Sampler` with the zone's
- * `rootNote`, `release` and `volume`. Messages go to every zone's sink, so releases, the sustain pedal and all-notes-off reach the voices wherever they started.
+ * `rootNote`, `release` and `volume`. A note on a zone with a `chokeGroup` releases the sounding voices of the other zones of that group. Messages go to every zone's sink, so releases, the sustain pedal and all-notes-off reach the voices wherever they started.
  */
 export class StoredSampler implements MidiSink {
   readonly appliesExpression = true;
@@ -49,9 +52,12 @@ export class StoredSampler implements MidiSink {
   readonly output: GainNode;
   /** The sampler this was built from: the Workspace compares it with the track's to know when to rebuild. */
   readonly source: TrackSampler;
-  private readonly zones: readonly { zone: SamplerZone; sampler: Sampler; sink: SamplerSink }[];
+  private readonly zones: readonly Entry[];
 
-  constructor(context: BaseAudioContext, source: TrackSampler) {
+  constructor(
+    private readonly context: BaseAudioContext,
+    source: TrackSampler,
+  ) {
     this.source = source;
     this.output = new GainNode(context);
     this.zones = source.zones.map((zone) => {
@@ -72,7 +78,20 @@ export class StoredSampler implements MidiSink {
     note: number,
     options: Readonly<{ velocity?: number; when?: number; channel?: number; detune?: number; expression?: HitExpression }> = {},
   ): CancellableEvent {
-    return together(this.zones.filter(({ zone }) => note >= zone.lowNote && note <= zone.highNote).map(({ sink }) => sink.noteOn(note, options)));
+    const holding = this.zones.filter(({ zone }) => note >= zone.lowNote && note <= zone.highNote);
+    return together([...this.choke(holding, options.when ?? this.context.currentTime), ...holding.map(({ sink }) => sink.noteOn(note, options))]);
+  }
+
+  /**
+   * The releases a note starting at `when` on the `starting` zones asks of the other zones in their choke groups: each target gets one all-notes-off at `when`, which releases the voices
+   * it started earlier with the zone's own `release` and, like any pending release, is withdrawn with the note. Voices that start at `when` or later are not touched.
+   */
+  private choke(starting: readonly Entry[], when: number): CancellableEvent[] {
+    return this.zones
+      .filter(
+        ({ zone }) => zone.chokeGroup !== undefined && starting.some((other) => other.zone !== zone && other.zone.chokeGroup === zone.chokeGroup),
+      )
+      .map(({ sink }) => sink.scheduleMidi(ALL_NOTES_OFF, when));
   }
 
   noteOff(note: number, when?: number, since?: number): CancellableEvent {
@@ -86,11 +105,8 @@ export class StoredSampler implements MidiSink {
   ): CancellableEvent {
     // A note-on goes only to the zones that hold its key; everything else (note-offs, pedal, all-notes-off) goes to every zone.
     const on = (data[0] & 0xf0) === 0x90 && data[2] > 0;
-    return together(
-      this.zones
-        .filter(({ zone }) => !on || (data[1] >= zone.lowNote && data[1] <= zone.highNote))
-        .map(({ sink }) => sink.scheduleMidi(data, when, note)),
-    );
+    const reached = this.zones.filter(({ zone }) => !on || (data[1] >= zone.lowNote && data[1] <= zone.highNote));
+    return together([...(on ? this.choke(reached, when) : []), ...reached.map(({ sink }) => sink.scheduleMidi(data, when, note))]);
   }
 
   allNotesOff(): void {

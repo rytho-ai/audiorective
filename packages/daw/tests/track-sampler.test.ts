@@ -393,3 +393,96 @@ describe("the file", () => {
     expect(portabilityReport(project).limitations.find((line) => line.includes("saved sampler"))).toContain("another DAW");
   });
 });
+
+describe("choke groups", () => {
+  const hats: TrackSamplerInput = {
+    zones: [
+      { id: "closed", audio: audio(120), lowNote: 42, highNote: 42, chokeGroup: "hat" },
+      { id: "open", audio: audio(480), lowNote: 46, highNote: 46, chokeGroup: "hat" },
+      { id: "kick", audio: audio(240), lowNote: 36, highNote: 36 },
+    ],
+  };
+
+  test("a zone keeps its chokeGroup; a zone without one has no such field", () => {
+    const { project, drums } = song();
+    project.setTrackSampler(drums.id, hats);
+    const zones = project.tracks[1].sampler!.zones;
+    expect(zones.map((zone) => zone.chokeGroup)).toEqual(["hat", "hat", undefined]);
+    expect("chokeGroup" in zones[2]).toBe(false);
+  });
+
+  test("a group is a string of 1 to 64 letters, digits, - or _, and the error names the zone", () => {
+    const { project, drums } = song();
+    for (const bad of ["", " ", "a b", "x".repeat(65), 3, null, ["hat"]])
+      expect(() => project.setTrackSampler(drums.id, { zones: [{ id: "z", audio: audio(), chokeGroup: bad as string }] })).toThrow(
+        /zone "z" chokeGroup/,
+      );
+    expect(project.tracks[1].sampler).toBeNull();
+    project.setTrackSampler(drums.id, { zones: [{ id: "z", audio: audio(), chokeGroup: "Hat_1-b" }] });
+    expect(project.tracks[1].sampler!.zones[0].chokeGroup).toBe("Hat_1-b");
+  });
+
+  test("changing only a chokeGroup is one undo step and a new version; writing the same group is no version", () => {
+    const { project, drums } = song();
+    project.setTrackSampler(drums.id, hats);
+    const v = version(project);
+    const entries = project.cells.historyEntries.value.length;
+    project.setTrackSampler(drums.id, {
+      zones: hats.zones
+        .map((zone) => ({ ...zone, audio: undefined }) as never)
+        .map((zone, i) => ({ ...zone, id: hats.zones[i].id, chokeGroup: hats.zones[i].chokeGroup })),
+    });
+    expect(version(project)).toBe(v);
+    expect(project.cells.historyEntries.value).toHaveLength(entries);
+    project.edit("Regroup", () =>
+      project.setTrackSampler(drums.id, {
+        zones: [
+          { id: "open", chokeGroup: "cymbal" },
+          { id: "closed", chokeGroup: "hat" },
+        ],
+      }),
+    );
+    expect(version(project)).not.toBe(v);
+    expect(project.tracks[1].sampler!.zones.map((zone) => zone.chokeGroup)).toEqual(["cymbal", "hat"]);
+    expect(project.cells.history.value.undo).toBe("Regroup");
+    expect(project.undo().status).toBe("applied");
+    expect(project.tracks[1].sampler!.zones.map((zone) => zone.chokeGroup)).toEqual(["hat", "hat", undefined]);
+    expect(project.redo().status).toBe("applied");
+    expect(project.tracks[1].sampler!.zones[0].chokeGroup).toBe("cymbal");
+  });
+
+  test("the operation accepts chokeGroup and reports a bad one", () => {
+    const { project, drums } = song();
+    const wire = { sampleRate: RATE, channels: [[0, 0.5, -0.5]] };
+    applyAndUndo(project, [{ type: "setTrackSampler", trackId: drums.id, sampler: { zones: [{ id: "a", audio: wire, chokeGroup: "hat" }] } }]);
+    apply(project, [{ type: "setTrackSampler", trackId: drums.id, sampler: { zones: [{ id: "a", audio: wire, chokeGroup: "hat" }] } }]);
+    expect(project.tracks[1].sampler!.zones[0].chokeGroup).toBe("hat");
+    expect(reject(project, { type: "setTrackSampler", trackId: drums.id, sampler: { zones: [{ id: "a", chokeGroup: 4 }] } })).toMatchObject({
+      code: "edit-failed",
+      reason: expect.stringContaining('zone "a" chokeGroup'),
+    });
+  });
+
+  test("overview shows the group on the zone", () => {
+    const { project, drums } = song();
+    project.setTrackSampler(drums.id, hats);
+    const zones = project.overview().tracks.find((track) => track.id === drums.id)!.sampler!.zones;
+    expect(zones.map((zone) => zone.chokeGroup)).toEqual(["hat", "hat", undefined]);
+    expect(Object.keys(zones[2])).not.toContain("chokeGroup");
+  });
+
+  test("the file keeps the group and opens it back", async () => {
+    const { project, drums } = song();
+    project.setTrackSampler(drums.id, hats);
+    const bytes = saveDawProject(project);
+    const state = JSON.parse(strFromU8(unzipSync(bytes)["audiorective/state.json"]));
+    expect(state.samplers[drums.id].zones.map((zone: { chokeGroup?: string }) => zone.chokeGroup)).toEqual(["hat", "hat", undefined]);
+    const opened = await openDawProject(bytes);
+    expect(opened.warnings).toEqual([]);
+    expect(opened.project.tracks.find((track) => track.name === "Drums")!.sampler!.zones.map((zone) => zone.chokeGroup)).toEqual([
+      "hat",
+      "hat",
+      undefined,
+    ]);
+  });
+});

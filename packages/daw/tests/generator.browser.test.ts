@@ -416,6 +416,7 @@ describe("generated tracks", () => {
     // Live: one warning however many edits follow, and it goes when the definition is there.
     const { workspace } = await open(project, { instruments });
     expect(workspace.cells.warnings.value).toHaveLength(1);
+    expect(workspace.cells.warningEntries.value.map((entry) => entry.code)).toEqual(["generator.not-defined"]);
     project.setDeviceParameter(generatorDeviceId(track.id), "level", 0.5);
     project.setTrackName(track.id, "Lead");
     await workspace.flush();
