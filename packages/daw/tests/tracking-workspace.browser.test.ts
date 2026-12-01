@@ -31,6 +31,15 @@ const rows: Record<string, { read: (c: Ctx) => unknown; mutate: (c: Ctx) => Prom
       await c.workspace.open(next, { ownsProject: true });
     },
   },
+  // A pitch filter is a live control of a MIDI track: each owner call writes a new row object.
+  pitchFilters: {
+    read: (c) => c.workspace.cells.pitchFilters.value,
+    mutate: async (c) => {
+      const keys = c.project.addTrack("Keys", "midi");
+      await c.workspace.sync();
+      c.workspace.setPitchMute(keys.id, 38, true);
+    },
+  },
   levels: {
     read: (c) => c.workspace.cells.levels.value,
     mutate: async (c) => {

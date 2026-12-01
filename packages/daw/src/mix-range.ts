@@ -26,6 +26,11 @@ export type MixRangeOptions = Readonly<{
    * Throws a `RangeError` for an empty list or an id that is not a track.
    */
   trackIds?: readonly string[];
+  /**
+   * Pass the sum through the master stage (the master volume). Default true, so the PCM is what the master output plays. `false` returns the sum of the track and bus outputs
+   * before that stage: the master volume does not apply, so a bounce placed on a track and played through the master again is not attenuated twice. Peak, loudness and seams measure what is returned.
+   */
+  includeMaster?: boolean;
   /** Cancels the offline render with AbortError; omitted to render until completion. */
   signal?: AbortSignal;
 }>;
@@ -128,6 +133,7 @@ export async function renderMixRange(workspace: Workspace, options: MixRangeOpti
     const margin = seamBeats.length ? Math.ceil(SEAM_MARGIN_SECONDS * sampleRate) : 0;
     const seamFirstFrame = Math.min(firstFrame, Math.max(0, startFrame - margin));
     const rendering = (snapshot = renderSnapshot(live));
+    if (options.includeMaster === false) rendering.setMasterVolume(1);
     if (trackIds) {
       const chosen = new Set(trackIds);
       for (const track of rendering.tracks) rendering.setTrackSolo(track.id, chosen.has(track.id));

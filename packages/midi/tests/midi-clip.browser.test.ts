@@ -755,6 +755,36 @@ describe("a restarted launcher clip", () => {
   });
 });
 
+describe("MidiClip pitchFilter", () => {
+  const notes = [note(60, 0, 1, { id: "a" }), note(62, 1, 1, { id: "b" }), note(64, 2, 1, { id: "c" })];
+  const play = async (clip: MidiClip) => {
+    const { clock, run } = rig(4);
+    clock.attach(clip);
+    await run();
+  };
+
+  test("a note whose pitch the filter rejects sends neither a note-on nor a note-off", async () => {
+    const { inst, calls } = instrument();
+    await play(new MidiClip(notes, { instrument: inst, pitchFilter: (pitch) => pitch !== 62 }));
+    expect(ons(calls).map(([pitch]) => pitch)).toEqual([60, 64]);
+    expect(offs(calls).map(([pitch]) => pitch)).toEqual([60, 64]);
+  });
+
+  test("the property is writable and read when each note is scheduled; null plays every note", async () => {
+    const { inst, calls } = instrument();
+    const clip = new MidiClip(notes, { instrument: inst });
+    expect(clip.pitchFilter).toBeNull();
+    clip.pitchFilter = (pitch) => pitch === 64;
+    await play(clip);
+    expect(ons(calls).map(([pitch]) => pitch)).toEqual([64]);
+    const all = instrument();
+    const open = new MidiClip(notes, { instrument: all.inst, pitchFilter: () => false });
+    open.pitchFilter = null;
+    await play(open);
+    expect(ons(all.calls)).toHaveLength(3);
+  });
+});
+
 describe("MidiClip transform", () => {
   const notes = [note(60, 0, 1, { id: "a" }), note(62, 1, 1, { id: "b" }), note(64, 2, 1, { id: "c" })];
   const play = async (clip: MidiClip, calls: Call[], seconds = 5) => {

@@ -241,6 +241,58 @@ describe("MidiRecorder on a clock", () => {
     clock.dispose();
   });
 
+  test.each(["stop", "pause", "seek"] as const)(
+    "a take keeps its played beats and length when the clock %s before the recorder closes it, late in the song too",
+    async (reason) => {
+      const { ctx, recorder, emit, clock } = setup();
+      clock.attach(recorder);
+      clock.start(10, 32); // beat 32 sounds at 10 s, 120 bpm: beat b is at 10 + (b - 32) / 2
+      ctx.currentTime = 10.3; // beat 32.6
+      const take = recorder.record();
+      emit([0x90, 60, 100], 10.5); // beat 33
+      emit([0x80, 60, 0], 10.9); // beat 33.8
+      emit([0x90, 64, 100], 11.5); // beat 35, still held when the clock leaves
+      emit([0xb0, 1, 9], 11.7); // beat 35.4
+      ctx.currentTime = 12;
+      if (reason === "stop") clock.stop();
+      else if (reason === "pause") clock.pause();
+      else clock.seek(0);
+      emit([0x80, 64, 0], 12.4); // released after the clock left, before the recorder closes
+      ctx.currentTime = 13;
+      const result = await recorder.stop();
+      expect(await take).toBe(result);
+      expect(result.startBeat).toBeCloseTo(32.6, 6);
+      expect(result.notes.map((n) => [n.pitch, +n.start.toFixed(6), +n.duration.toFixed(6)])).toEqual([
+        [60, 0.4, 0.8],
+        [64, 2.4, 1.8],
+      ]);
+      expect(result.events[0].beat).toBeCloseTo(2.8, 6);
+      expect(result.duration).toBeCloseTo(5.4, 6); // 10.3 s to 13 s at 120 bpm
+      expect(result.endTime).toBe(13);
+      clock.dispose();
+    },
+  );
+
+  test("a take that outlives a stop keeps the tempo it was played at, across a tempo change", async () => {
+    const { ctx, recorder, emit, clock } = setup();
+    clock.attach(recorder);
+    clock.start(10); // 120 bpm: 2 beats a second
+    clock.bpm.setValueAtTime(60, 11); // 1 beat a second from 11 s; beat 2 sounds at 11 s
+    ctx.currentTime = 10;
+    const take = recorder.record();
+    emit([0x90, 60, 100], 11.5); // beat 2.5
+    ctx.currentTime = 12;
+    clock.stop();
+    emit([0x80, 60, 0], 12.5); // beat 3.5, after the clock stopped
+    ctx.currentTime = 13;
+    const result = await recorder.stop();
+    await take;
+    expect(result.notes[0].start).toBeCloseTo(2.5, 6);
+    expect(result.notes[0].duration).toBeCloseTo(1, 6);
+    expect(result.duration).toBeCloseTo(4, 6); // 2 beats at 120 bpm, then 2 s at 60 bpm
+    clock.dispose();
+  });
+
   test("a take that is already recording survives a transport stop; the clock's bpm sets beats when it is not playing", async () => {
     const { ctx, recorder, emit, clock } = setup();
     clock.attach(recorder);

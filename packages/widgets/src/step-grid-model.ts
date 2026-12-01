@@ -3,7 +3,7 @@
  */
 import { cell, untracked, type Cell, type Readable } from "@audiorective/core";
 import type { MidiNote, NoteDraft } from "@audiorective/midi";
-import type { StepGridLane, StepGridSequencer, StepGridStep } from "./step-grid-types";
+import type { StepGridGesture, StepGridLane, StepGridSequencer, StepGridStep } from "./step-grid-types";
 
 /** The notes a step grid edits: any object with tracked `notes` and the edit methods below, such as a `MidiClip` from `@audiorective/midi`. */
 export interface StepGridNoteSource {
@@ -28,10 +28,58 @@ export interface StepGridModelOptions {
   edit?(recipe: (draft: NoteDraft) => void): void;
   /** Tracked position in beats from the clip's start, or null while stopped; drives each lane's `playhead` and `progress`. */
   position?(): number | null;
+  /**
+   * Make each lane's muted and solo buttons silence its pitch in playback: `{ workspace, trackId }` with the Workspace that plays the clip and the ID of the track that holds it.
+   * A lane's `muted` and `solo` then read and write `workspace.cells.pitchFilters` for its pitch, so the Workspace is their one store (a change made elsewhere shows in the grid, and a
+   * grid made later starts from it). Without it they are grid-local flags the app reads itself. The pitch must be a MIDI pitch on that track, or the write throws.
+   */
+  filters?: Readonly<{
+    /** The Workspace (or anything shaped like one) that plays the clip. */
+    workspace: StepGridPitchFilters;
+    /** The ID of the MIDI track that holds the clip. */
+    trackId: string;
+  }>;
+}
+
+/**
+ * What a lane's muted and solo buttons drive: a DAW `Workspace` fits (`setPitchMute`, `setPitchSolo` and `cells.pitchFilters` of `@audiorective/daw/runtime`), or anything with the same three members.
+ * `widgets` takes this structural shape and imports nothing from `daw`.
+ */
+export interface StepGridPitchFilters {
+  /** Mutes or unmutes one MIDI pitch of a track for playback. */
+  setPitchMute(trackId: string, pitch: number, muted: boolean): void;
+  /** Solos or unsolos one MIDI pitch of a track for playback. */
+  setPitchSolo(trackId: string, pitch: number, solo: boolean): void;
+  /** The tracked state a lane reads. */
+  readonly cells: Readonly<{
+    /** The muted and soloed pitches by track ID: `{ drums: { muted: [38], solo: [] } }`. */
+    pitchFilters: Readable<
+      Readonly<
+        Record<
+          string,
+          Readonly<{
+            /** Pitches that never sound. */
+            muted: readonly number[];
+            /** Pitches that alone sound while any is listed. */
+            solo: readonly number[];
+          }>
+        >
+      >
+    >;
+  }>;
 }
 
 /** What `stepGridModel` returns: pass it as `mountStepGrid(root, { sequencer })`. */
 export type StepGridModel = StepGridSequencer;
+
+const sameNotes = (a: readonly MidiNote[] | null, b: readonly MidiNote[]): boolean => {
+  const key = (notes: readonly MidiNote[]) =>
+    notes
+      .map((note) => `${note.pitch}|${note.start}|${note.duration}|${note.velocity}`)
+      .sort()
+      .join(";");
+  return !!a && key(a) === key(b);
+};
 
 const MIN_LENGTH = 1 / 16;
 const MAX_LENGTH = 4;
@@ -59,6 +107,7 @@ function parseVelocities(pattern: string | readonly number[]): number[] {
  * Edit a MIDI clip's notes with the step grid: `mountStepGrid(root, { sequencer: stepGridModel(clip.midi, { lanes: { kick: 36 } }) })`.
  * A step is the note of the lane's pitch nearest that grid slot: velocity 0 means no note, setting a velocity adds or updates it, and offset and length edit its start and duration.
  * Repeat, pitch and chance have no MIDI counterpart: they read as 1, 0 and 1 and ignore writes. Each write is one `edit` commit, so an app wrapper gets one Undo step per grid edit.
+ * A drag is one gesture: the mounted grid calls `beginGesture()` when the drag starts, the writes during it show at once in the lanes without reaching `edit`, and `commit()` on release sends them as a single `edit`, one Undo step however many pointer moves it took. `cancel()` drops them.
  */
 export function stepGridModel(source: StepGridNoteSource, options: StepGridModelOptions): StepGridModel {
   const entries = Object.entries(options.lanes ?? {});
@@ -82,8 +131,43 @@ export function stepGridModel(source: StepGridNoteSource, options: StepGridModel
   const slot = <T extends { pitch: number; start: number }>(notes: readonly T[], pitch: number, index: number): T[] =>
     notes.filter((note) => note.pitch === pitch && Math.round(note.start / stepBeats) === index).sort((a, b) => a.start - b.start);
 
+  /** The gesture in progress: its recipes, and the notes they make from the source's, which the lanes read until it ends. */
+  const preview: Cell<readonly MidiNote[] | null> = cell<readonly MidiNote[] | null>(null);
+  let recipes: Array<(draft: NoteDraft) => void> | null = null;
+  const notesNow = (): readonly MidiNote[] => preview.value ?? source.notes.value;
+  const run = (recipe: (draft: NoteDraft) => void): void => {
+    if (!recipes) return edit!(recipe);
+    const draft = untracked(notesNow).map((note) => ({ ...note })) as NoteDraft;
+    recipe(draft);
+    recipes.push(recipe);
+    preview.value = draft as unknown as readonly MidiNote[];
+  };
+  const endGesture = (mine: Array<(draft: NoteDraft) => void>, commit: boolean): void => {
+    if (recipes !== mine) return;
+    recipes = null;
+    try {
+      // A drag that ends where it began changes nothing, so it is not an edit.
+      if (
+        commit &&
+        mine.length &&
+        !sameNotes(
+          untracked(() => preview.value),
+          untracked(() => source.notes.value),
+        )
+      )
+        edit!((draft) => mine.forEach((recipe) => recipe(draft)));
+    } finally {
+      preview.value = null;
+    }
+  };
+  const beginGesture = (): StepGridGesture => {
+    if (recipes) endGesture(recipes, true);
+    const mine: Array<(draft: NoteDraft) => void> = (recipes = []);
+    return { commit: () => endGesture(mine, true), cancel: () => endGesture(mine, false) };
+  };
+
   function write(pitch: number, index: number, change: (notes: NoteDraft, here: NoteDraft[number][]) => void): void {
-    edit!((draft) => change(draft, slot(draft, pitch, index)));
+    run((draft) => change(draft, slot(draft, pitch, index)));
   }
   function setVelocity(draft: NoteDraft, here: NoteDraft[number][], pitch: number, index: number, velocity: number): void {
     if (velocity <= 0) {
@@ -96,8 +180,9 @@ export function stepGridModel(source: StepGridNoteSource, options: StepGridModel
   for (const [id, pitch] of entries) {
     const muted: Cell<boolean> = cell(false);
     const solo: Cell<boolean> = cell(false);
+    const filters = options.filters;
     let steps: StepGridStep[] = [];
-    const first = (index: number) => slot(source.notes.value, pitch, index)[0];
+    const first = (index: number) => slot(notesNow(), pitch, index)[0];
     const makeStep = (index: number): StepGridStep => ({
       get velocity() {
         return first(index)?.velocity ?? 0;
@@ -164,7 +249,7 @@ export function stepGridModel(source: StepGridNoteSource, options: StepGridModel
       set pattern(value: string | readonly number[]) {
         const velocities = parseVelocities(value);
         const length = untracked(lengthOf);
-        edit((draft) => {
+        run((draft) => {
           for (let index = 0; index < length && index < velocities.length; index++)
             setVelocity(draft, slot(draft, pitch, index), pitch, index, clamp(velocities[index], 0, 1));
         });
@@ -182,16 +267,18 @@ export function stepGridModel(source: StepGridNoteSource, options: StepGridModel
       },
       set direction(_value) {},
       get muted() {
-        return muted.value;
+        return filters ? !!filters.workspace.cells.pitchFilters.value[filters.trackId]?.muted.includes(pitch) : muted.value;
       },
       set muted(value: boolean) {
-        muted.value = !!value;
+        if (filters) filters.workspace.setPitchMute(filters.trackId, pitch, !!value);
+        else muted.value = !!value;
       },
       get solo() {
-        return solo.value;
+        return filters ? !!filters.workspace.cells.pitchFilters.value[filters.trackId]?.solo.includes(pitch) : solo.value;
       },
       set solo(value: boolean) {
-        solo.value = !!value;
+        if (filters) filters.workspace.setPitchSolo(filters.trackId, pitch, !!value);
+        else solo.value = !!value;
       },
       params: Object.freeze({}),
       get playhead() {
@@ -208,5 +295,5 @@ export function stepGridModel(source: StepGridNoteSource, options: StepGridModel
     };
     laneViews.set(id, lane);
   }
-  return { lanes: Object.freeze(Object.fromEntries(laneViews)) };
+  return { lanes: Object.freeze(Object.fromEntries(laneViews)), beginGesture };
 }

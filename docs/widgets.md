@@ -208,7 +208,7 @@ const browser = mountSampleBrowser(browserRoot, {
 
 ## Step grid and pads
 
-`mountStepGrid(root, { sequencer, formatStep?, labels?, laneLabel? })` accepts a [StepSequencer](./sequencer.md) directly, or the structural `StepGridSequencer` lane contract. It edits lane headers and per-step velocity, offset, length, repeat, pitch, chance and custom params; Fold hides inactive lanes. Define all custom parameter IDs before mounting: lane rows can change live, but the custom parameter tab set stays fixed for that view. Arrow keys navigate; Enter/Space toggle; Up/Down edit, PageUp/PageDown use coarse steps. All step indices passed to `formatStep(label, step)` and plugin helpers are **zero-based**: use `${label} step ${step + 1}` for visible numbering. Removing the view leaves its sequencer alive.
+`mountStepGrid(root, { sequencer, formatStep?, labels?, laneLabel? })` accepts a [StepSequencer](./sequencer.md) directly, or the structural `StepGridSequencer` lane contract. It edits lane headers and per-step velocity, offset, length, repeat, pitch, chance and custom params; Fold hides inactive lanes. Define all custom parameter IDs before mounting: lane rows can change live, but the custom parameter tab set stays fixed for that view. Arrow keys navigate; Enter/Space toggle; Up/Down edit, PageUp/PageDown use coarse steps. All step indices passed to `formatStep(label, step)` and plugin helpers are **zero-based**: use `${label} step ${step + 1}` for visible numbering. Removing the view leaves its sequencer alive. A value drag (velocity, offset and the other tabs) calls the optional `sequencer.beginGesture()` when it starts and `commit()` on release or `cancel()` on a cancelled pointer, so a model that records history can make the drag one entry; a sequencer without it receives each write of the drag.
 
 To edit a MIDI clip's notes (a drum pattern saved in a project) instead of a sequencer, mount `stepGridModel(clip.midi, { lanes: { hat: 42, snare: 38, kick: 36 }, edit })`: see [Step grid over a MIDI clip](./widgets-advanced.md#step-grid-over-a-midi-clip).
 
@@ -289,11 +289,12 @@ types: AutomationLaneHandle, AutomationLaneOptions, AutomationOverlayOptions, Au
   LevelMeterSource, LevelSnapshot, MixerMeter, MixerOptions, MixerState, MixerStrip, MixerStripSettings,
   MountWaveformSelector, PadControl, PadGridOptions, ParameterHandle, ParameterOptions, ParameterValue,
   PluginAttachment, PluginTarget, SampleBrowserOptions, SampleBrowserState, SampleRow, SelectorPlayer, SelectorVersion,
-  SpectrumOptions, StepGridBuiltInParameter, StepGridCellContext, StepGridDirection, StepGridHandle, StepGridLabels,
-  StepGridLane, StepGridModel, StepGridModelOptions, StepGridNoteSource, StepGridOptions, StepGridParamSpec,
-  StepGridPlugin, StepGridPluginContext, StepGridRate, StepGridSequencer, StepGridStep, TimeViewPlugin,
-  TimeViewPluginContext, WarpMarkerOptions, WaveStretchAnchor, WaveformPlugin, WaveformPluginContext,
-  WaveformSelectorHandle, WaveformSelectorOptions, WaveformSelectorState, WidgetPlugin, WidgetPluginContext
+  SpectrumOptions, StepGridBuiltInParameter, StepGridCellContext, StepGridDirection, StepGridGesture, StepGridHandle,
+  StepGridLabels, StepGridLane, StepGridModel, StepGridModelOptions, StepGridNoteSource, StepGridOptions,
+  StepGridParamSpec, StepGridPitchFilters, StepGridPlugin, StepGridPluginContext, StepGridRate, StepGridSequencer,
+  StepGridStep, TimeViewPlugin, TimeViewPluginContext, WarpMarkerOptions, WaveStretchAnchor, WaveformPlugin,
+  WaveformPluginContext, WaveformSelectorHandle, WaveformSelectorOptions, WaveformSelectorState, WidgetPlugin,
+  WidgetPluginContext
 ```
 
 ### `@audiorective/widgets/waveform`

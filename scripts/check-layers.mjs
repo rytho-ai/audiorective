@@ -96,6 +96,7 @@ const DAW_RUNTIME = [
   "project-lookup.ts",
   "session-notes.ts",
   "song-parser.ts",
+  "pitch-filter.ts",
 ];
 const DAW_ROOT = ["index.ts", "compose.ts"];
 /** The mcp entry: tools over a live Workspace. It sits beside the runtime and may also use the root's `saveWorkspace`. */

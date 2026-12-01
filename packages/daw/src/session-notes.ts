@@ -28,7 +28,14 @@ export function sessionMessages(clip: MidiClip): readonly ClipMessage[] {
  * notes, shifted and cut to the window, and plays into its own track's instrument. A track that sounds a tuning table (its own, else the song's) always gets one: its notes are sent at the
  * sounding semitone with the table's remaining cents added to their detune (`tuneNote`), so the shared notes keep their keys.
  */
-export function sessionNotes(project: Project, clip: MidiClip, trackId: string, host: NonNullable<MidiNotes["instrument"]>): ClipScheduler {
+export function sessionNotes(
+  project: Project,
+  clip: MidiClip,
+  trackId: string,
+  host: NonNullable<MidiNotes["instrument"]>,
+  /** Whether a note at semitone `pitch` sounds on this track (its pitch mute and solo), asked as each note is scheduled. */
+  audible: (pitch: number) => boolean = () => true,
+): ClipScheduler {
   const grid = sessionFor(project);
   const crossTrack = untracked(() =>
     project
@@ -45,6 +52,7 @@ export function sessionNotes(project: Project, clip: MidiClip, trackId: string, 
   // The note model's messages are one list for every placement that shares it, so a clip with controller content plays through its own copy.
   if (!crossTrack && from === 0 && messages.length === 0 && !tuning) {
     clip.midi.instrument = host;
+    clip.midi.pitchFilter = audible;
     return clip.midi;
   }
   // A note already sounding at the window's start plays from it, except for a loop pass, which only has the notes that start inside.
@@ -56,7 +64,7 @@ export function sessionNotes(project: Project, clip: MidiClip, trackId: string, 
       const end = Math.min(note.start + note.duration, from + length);
       return end > start ? [tuneNote(tuning, { ...note, start: start - from, duration: end - start })] : [];
     });
-  const mirror = new MidiNotes(view(untracked(() => clip.midi.notes.value)), { instrument: host, messages });
+  const mirror = new MidiNotes(view(untracked(() => clip.midi.notes.value)), { instrument: host, messages, pitchFilter: audible });
   // The follower lives as long as the launcher clip that holds it: attaching starts it, and the launcher's cleanup (a dispose or a rebuild) ends it.
   return {
     schedule: (window, timing) => mirror.schedule(window, timing),
