@@ -175,8 +175,6 @@ export const app: Messages<typeof zh> = {
   "export.n.mixPeak": "Mix peak",
   "export.downloaded": "Downloaded {name}",
   "export.mixDone": "Mix exported",
-  "export.noProgress": "renderStems reports no progress, so it can't be chunked",
-  "export.noProgressSec": "{sec} s (renderStems reports no progress)",
   "export.mixName": "Mix",
   "export.silent": "Silent",
   "export.download": "Download",

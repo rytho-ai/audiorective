@@ -170,8 +170,6 @@ export const app = {
   "export.n.mixPeak": "混音峰值",
   "export.downloaded": "已下載 {name}",
   "export.mixDone": "混音已匯出",
-  "export.noProgress": "renderStems 沒有進度回報，無法分段",
-  "export.noProgressSec": "{sec} 秒（renderStems 無進度回報）",
   "export.mixName": "混音",
   "export.silent": "靜音",
   "export.download": "下載",

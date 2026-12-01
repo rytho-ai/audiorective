@@ -14,6 +14,46 @@ await run("export", async ({ newStudio }) => {
   await page.locator(".modal .modal-head button").first().click();
   await page.locator(".modal").waitFor({ state: "detached" });
 
+  // ---- stems export: a real progress bar (renderStems onProgress, 0 -> 1) and Cancel (signal)
+  const startStemsExport = async () => {
+    await fileMenu(page, "export.open");
+    await page.locator('.modal [data-mode="stems"]').click();
+    await page.evaluate(() => {
+      window.__pct = [];
+      const el = document.querySelector('[data-role="export-pct"]');
+      new MutationObserver(() => window.__pct.push(el.textContent)).observe(el, { childList: true, characterData: true, subtree: true });
+    });
+    await page.locator('[data-role="export-go"]').click();
+  };
+  await startStemsExport();
+  await page.locator('[data-role="stems-all"]').waitFor({ timeout: 120_000 });
+  const fractions = (await page.evaluate(() => window.__pct)).map((s) => parseInt(s, 10)).filter(Number.isFinite);
+  assert.ok(fractions.length >= 3, `progress reports along the way: ${fractions}`);
+  assert.deepEqual(
+    fractions,
+    [...fractions].sort((a, b) => a - b),
+    "progress never goes backward",
+  );
+  assert.ok(fractions[0] <= 5 && fractions.at(-1) === 100, `progress runs 0 -> 100: ${fractions}`);
+  assert.ok(
+    fractions.some((f) => f > 0 && f < 100),
+    "an in-between value was shown",
+  );
+  await page.locator(".modal .modal-head button").first().click();
+  await page.locator(".modal").waitFor({ state: "detached" });
+  // Cancel mid-render: the bar stops short, the result list never appears
+  await startStemsExport();
+  await page.waitForFunction(() => window.__pct.some((s) => /^[1-9]\d?%$/.test(s)), null, { timeout: 60_000 });
+  await page.locator('[data-role="export-cancel"]').click();
+  await page.waitForFunction(() => /取消/.test(document.querySelector('[data-role="export-pct"]').textContent), null, { timeout: 30_000 });
+  const afterCancel = await page.evaluate(() => ({ list: !!document.querySelector('[data-role="stem-list"]'), pct: window.__pct.at(-1) }));
+  assert.equal(afterCancel.list, false, "a cancelled stems export lists nothing");
+  await page.waitForTimeout(500);
+  assert.equal(await page.locator('[data-role="stems-all"]').count(), 0);
+  await page.keyboard.press("Escape");
+  await page.locator(".modal").waitFor({ state: "detached" });
+  console.log("stems export: progress", fractions.slice(0, 6).join(","), "...", fractions.at(-1), "and cancel passed");
+
   // ---- an empty song with the bundled WebCLAP instrument: the dialog names the plug-in the other side needs
   await newEmptySong(page);
   await page.locator('[data-role="add-midi"]').click();

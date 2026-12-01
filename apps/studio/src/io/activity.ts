@@ -9,6 +9,8 @@ export interface ActivityEntry {
   at: number;
   kind: ActivityKind;
   message: string;
+  /** Stable cause of a Workspace warning (`device.load-failed`...); absent for toasts. */
+  code?: string;
 }
 
 export const ACTIVITY_LIMIT = 200;
@@ -20,14 +22,14 @@ export const activity = cell<ActivityEntry[]>([]);
 export const activityUnread = cell(0);
 
 /** Records one line in the history. A repeat of the previous message within a second is dropped (retries and double events). */
-export function logActivity(message: string, kind: ActivityKind = "info"): void {
+export function logActivity(message: string, kind: ActivityKind = "info", meta: { code?: string; at?: number } = {}): void {
   const text = message.trim();
   if (!text) return;
   const list = activity.value;
   const last = list[list.length - 1];
-  const now = Date.now();
+  const now = meta.at ?? Date.now();
   if (last && last.message === text && last.kind === kind && now - last.at < 1000) return;
-  activity.value = [...list, { id: next++, at: now, kind, message: text }].slice(-ACTIVITY_LIMIT);
+  activity.value = [...list, { id: next++, at: now, kind, message: text, ...(meta.code ? { code: meta.code } : {}) }].slice(-ACTIVITY_LIMIT);
   if (kind === "warn" || kind === "error") activityUnread.value += 1;
 }
 

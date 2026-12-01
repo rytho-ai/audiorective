@@ -46,10 +46,15 @@ export function mountActivity(host: HTMLElement, app: App): () => void {
   let seen = new Set<string>();
   d.add(
     effect(() => {
-      const warnings = app.ws.cells.warnings.value;
+      const entries = app.ws.cells.warningEntries.value;
       untracked(() => {
-        const now = new Set(warnings);
-        for (const w of warnings) if (!seen.has(w)) logActivity(w, "warn");
+        const now = new Set<string>();
+        for (const w of entries) {
+          const key = `${w.time}|${w.code}|${w.message}`;
+          now.add(key);
+          // severity "error" = audio missing or wrong; "warning" = the song plays but differs from what was asked
+          if (!seen.has(key)) logActivity(w.message, w.severity === "error" ? "error" : "warn", { code: w.code, at: w.time });
+        }
         seen = now;
       });
     }),
@@ -92,7 +97,7 @@ export function mountActivity(host: HTMLElement, app: App): () => void {
         list.append(
           h(
             "div",
-            { class: "act-row", "data-kind": e.kind },
+            { class: "act-row", "data-kind": e.kind, ...(e.code ? { "data-code": e.code, title: e.code } : {}) },
             h("span", { class: "act-time" }, timeText(e.at)),
             h("span", { class: "act-kind" }, kindLabel(e.kind)),
             h("span", { class: "act-msg" }, e.message),

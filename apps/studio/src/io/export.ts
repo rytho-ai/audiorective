@@ -147,7 +147,7 @@ export function openExport(app: App) {
   const hint = h("div", { class: "form-hint" });
   const bar = h("i");
   const track = h("div", { class: "progress", hidden: "" }, bar);
-  const pctEl = h("span", {}, "");
+  const pctEl = h("span", { "data-role": "export-pct" }, "");
   const subEl = h("span", {}, "");
   const line = h("div", { class: "progress-line", hidden: "" }, pctEl, subEl);
   const result = h("div", { class: "result", hidden: "", "data-role": "export-result" });
@@ -302,14 +302,14 @@ export function openExport(app: App) {
   }
 
   async function exportStems(signal: AbortSignal, t0: number) {
-    setProgress(null, t("export.noProgress"));
-    const tick = setInterval(() => (subEl.textContent = t("export.noProgressSec", { sec: Math.round((performance.now() - t0) / 1000) })), 500);
-    let r;
-    try {
-      r = await renderStems(app.ws, { tailSeconds: tail, includeMix: true, expectedVersion: app.project.cells.version.value, signal });
-    } finally {
-      clearInterval(tick);
-    }
+    setProgress(0, t("export.seconds", { sec: 0 }));
+    const r = await renderStems(app.ws, {
+      tailSeconds: tail,
+      includeMix: true,
+      expectedVersion: app.project.cells.version.value,
+      signal,
+      onProgress: (f) => setProgress(f, t("export.seconds", { sec: Math.round((performance.now() - t0) / 1000) })),
+    });
     if (r.status !== "rendered") {
       result.hidden = false;
       result.textContent = t("export.changed");
