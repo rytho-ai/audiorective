@@ -20,7 +20,7 @@ await run("stretch", async ({ newStudio }) => {
   await page.locator('[data-dock-tab="wave"]').click();
   const row = page.locator(".wv-row");
   await row.locator('input[type="file"]').setInputFiles(enginePath);
-  await row.getByRole("button", { name: "更換伸縮引擎" }).waitFor();
+  await row.getByRole("button", { name: "更換 Rubber Band .wasm" }).waitFor();
   const ratio = row.getByRole("spinbutton", { name: "長度倍率" });
   await ratio.fill("1.5");
   await row.getByRole("button", { name: "套用倍率" }).click();
