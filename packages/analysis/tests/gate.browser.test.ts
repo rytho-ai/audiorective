@@ -79,3 +79,51 @@ test("an unknown kind is a TypeError and a bad duration a RangeError", () => {
   expect(() => normalizeAnalysis("onsets", { times: [] }, Number.NaN)).toThrowError(expect.objectContaining({ name: "RangeError" }));
   expect(() => normalizeAnalysis("onsets", { times: [] }, -1)).toThrowError(expect.objectContaining({ name: "RangeError" }));
 });
+
+test("beats: tempoCandidates pass as fresh { bpm, weight } objects", () => {
+  const raw = {
+    beats: [0, 0.5],
+    bpm: 120,
+    tempoCandidates: [
+      { bpm: 120, weight: 1, extra: 1 },
+      { bpm: 240, weight: 0.5 },
+      { bpm: 60, weight: 0.5 },
+    ],
+  };
+  const result = normalizeAnalysis("beats", raw, 10);
+  expect(result.tempoCandidates).toEqual([
+    { bpm: 120, weight: 1 },
+    { bpm: 240, weight: 0.5 },
+    { bpm: 60, weight: 0.5 },
+  ]);
+  expect(result.tempoCandidates?.[0]).not.toBe(raw.tempoCandidates[0]);
+  expect(normalizeAnalysis("beats", { beats: [], tempoCandidates: [] }, 1).tempoCandidates).toEqual([]);
+  expect(normalizeAnalysis("beats", { beats: [] }, 1)).not.toHaveProperty("tempoCandidates");
+});
+
+test("beats: invalid tempoCandidates name the candidate and field", () => {
+  rejects("beats", { beats: [], tempoCandidates: "120" }, "tempoCandidates");
+  rejects("beats", { beats: [], tempoCandidates: [120] }, "tempoCandidates[0]");
+  rejects("beats", { beats: [], tempoCandidates: [{ bpm: 0, weight: 1 }] }, "tempoCandidates[0].bpm");
+  rejects("beats", { beats: [], tempoCandidates: [{ bpm: -90, weight: 1 }] }, "tempoCandidates[0].bpm");
+  rejects("beats", { beats: [], tempoCandidates: [{ bpm: Infinity, weight: 1 }] }, "tempoCandidates[0].bpm");
+  rejects("beats", { beats: [], tempoCandidates: [{ bpm: "120", weight: 1 }] }, "tempoCandidates[0].bpm");
+  rejects("beats", { beats: [], tempoCandidates: [{ bpm: 120 }] }, "tempoCandidates[0].weight");
+  rejects("beats", { beats: [], tempoCandidates: [{ bpm: 120, weight: 1.5 }] }, "tempoCandidates[0].weight");
+  rejects("beats", { beats: [], tempoCandidates: [{ bpm: 120, weight: -0.1 }] }, "tempoCandidates[0].weight");
+  rejects("beats", { beats: [], tempoCandidates: [{ bpm: 120, weight: Number.NaN }] }, "tempoCandidates[0].weight");
+});
+
+test("beats: tempoCandidates must be sorted by weight, most likely first", () => {
+  rejects(
+    "beats",
+    {
+      beats: [],
+      tempoCandidates: [
+        { bpm: 60, weight: 0.4 },
+        { bpm: 120, weight: 0.9 },
+      ],
+    },
+    "tempoCandidates[1].weight",
+  );
+});

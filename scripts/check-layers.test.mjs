@@ -99,6 +99,24 @@ test("rule 6 undeclared and unused dependencies", () => {
   assert.ok(rules(unused).some((r) => /never imported/.test(r)));
 });
 
+test("analysis: the beat-this entry may import the root and its helpers; a helper may not import either entry", () => {
+  const analysis = {
+    "packages/analysis/src/index.ts": `import "@audiorective/core";`,
+    "packages/analysis/src/beat-this.ts": `import "@audiorective/core"; import "./index"; import "./beat-this/mel";`,
+    "packages/analysis/src/beat-this/mel.ts": `import "./tempo";`,
+    "packages/analysis/src/beat-this/tempo.ts": `export const t = 1;`,
+  };
+  const withAnalysis = { ...manifests, analysis: dep("core") };
+  assert.deepEqual(run(analysis, withAnalysis), []);
+  const helperImportsEntry = run({ ...analysis, "packages/analysis/src/beat-this/tempo.ts": `import "../beat-this";` }, withAnalysis);
+  assert.ok(
+    rules(helperImportsEntry).some((r) => /relative imports are limited|must not import the package entry/.test(r)),
+    JSON.stringify(helperImportsEntry),
+  );
+  const stray = run({ ...analysis, "packages/analysis/src/other.ts": `export const o = 1;` }, withAnalysis);
+  assert.ok(rules(stray).some((r) => /unclassified analysis file/.test(r)));
+});
+
 test("repository at HEAD is clean", () => {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
   assert.deepEqual(checkLayers(loadWorkspace(root)), []);

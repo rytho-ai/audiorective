@@ -12,8 +12,21 @@ export interface BeatsResult {
   readonly beats: readonly number[];
   /** Times in seconds of the beats that start a bar; each one is also in `beats`. */
   readonly downbeats?: readonly number[];
-  /** Tempo in beats per minute; finite and above 0. */
+  /** Tempo in beats per minute; finite and above 0. An analyzer that returns `tempoCandidates` sets it to the first candidate. */
   readonly bpm?: number;
+  /**
+   * Other readings of the tempo, most likely first: includes the double and the half of the main tempo, because a tracker often
+   * counts at the wrong octave. Each `weight` is from 0 to 1 and weights do not increase along the list.
+   */
+  readonly tempoCandidates?: readonly TempoCandidate[];
+}
+
+/** One reading of the tempo: beats per minute and how likely it is, from 0 to 1. */
+export interface TempoCandidate {
+  /** Tempo in beats per minute; finite and above 0. */
+  readonly bpm: number;
+  /** Likelihood from 0 to 1; higher is more likely. */
+  readonly weight: number;
 }
 
 /**
@@ -87,10 +100,30 @@ function normalizeOnsets(raw: unknown, duration: number): OnsetsResult {
   return { times: timeList("onsets", "times", raw.times, duration) };
 }
 
+/** Checks the tempo candidates: finite `bpm` above 0, `weight` from 0 to 1, weights not increasing. */
+function tempoCandidateList(value: unknown): TempoCandidate[] {
+  if (!Array.isArray(value)) throw new AnalysisResultError("beats", "tempoCandidates", "must be an array of { bpm, weight }");
+  const list: TempoCandidate[] = [];
+  for (let i = 0; i < value.length; i++) {
+    const item: unknown = value[i];
+    const at = `tempoCandidates[${i}]`;
+    if (!isRecord(item)) throw new AnalysisResultError("beats", at, "must be an object { bpm, weight }");
+    const { bpm, weight } = item;
+    if (typeof bpm !== "number" || !Number.isFinite(bpm) || bpm <= 0)
+      throw new AnalysisResultError("beats", `${at}.bpm`, "must be a finite number above 0");
+    if (typeof weight !== "number" || !(weight >= 0 && weight <= 1))
+      throw new AnalysisResultError("beats", `${at}.weight`, "must be a number from 0 to 1");
+    if (i > 0 && weight > list[i - 1].weight)
+      throw new AnalysisResultError("beats", `${at}.weight`, "must not be larger than the weight before it (most likely first)");
+    list.push({ bpm, weight });
+  }
+  return list;
+}
+
 function normalizeBeats(raw: unknown, duration: number): BeatsResult {
   if (!isRecord(raw)) throw new AnalysisResultError("beats", "result", "must be an object");
   const beats = timeList("beats", "beats", raw.beats, duration);
-  const result: { beats: number[]; downbeats?: number[]; bpm?: number } = { beats };
+  const result: { beats: number[]; downbeats?: number[]; bpm?: number; tempoCandidates?: TempoCandidate[] } = { beats };
   if (raw.downbeats !== undefined) {
     const downbeats = timeList("beats", "downbeats", raw.downbeats, duration);
     const known = new Set(beats);
@@ -103,6 +136,7 @@ function normalizeBeats(raw: unknown, duration: number): BeatsResult {
       throw new AnalysisResultError("beats", "bpm", "must be a finite number above 0");
     result.bpm = raw.bpm;
   }
+  if (raw.tempoCandidates !== undefined) result.tempoCandidates = tempoCandidateList(raw.tempoCandidates);
   return result;
 }
 

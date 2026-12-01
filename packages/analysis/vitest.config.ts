@@ -1,6 +1,13 @@
+import { dirname } from "node:path";
 import { defineConfig } from "vitest/config";
 import { playwright } from "@vitest/browser-playwright";
+// The end-to-end test of `@audiorective/analysis/beat-this` needs a converted model (see scripts/convert-beat-this.md); BEAT_THIS_MODEL is its absolute path.
+const model = process.env.BEAT_THIS_MODEL ?? "";
+
 export default defineConfig({
+  optimizeDeps: { exclude: ["onnxruntime-web"] },
+  define: { __BEAT_THIS_MODEL__: JSON.stringify(model) },
+  server: { fs: { allow: [".", "../..", ...(model ? [dirname(model)] : [])] } },
   test: {
     fileParallelism: false,
     browser: {

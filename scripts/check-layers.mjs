@@ -23,7 +23,13 @@ const CAPABILITIES = {
   },
   samples: { entry: "SampleLibrary.ts", helpers: {}, private: [] },
   pads: { entry: "PadBank.ts", helpers: {}, private: [] },
-  analysis: { entry: "index.ts", helpers: {}, private: [] },
+  analysis: {
+    entry: "index.ts",
+    // `beat-this.ts` is a second public entry (`@audiorective/analysis/beat-this`); it may import the root and its own helpers.
+    extraEntries: ["beat-this.ts"],
+    helpers: { "beat-this.ts": ["index.ts", "beat-this/*"] },
+    private: ["beat-this/*"],
+  },
   sequencer: {
     entry: "StepSequencer.ts",
     helpers: { "StepSequencer.ts": ["notation.ts", "sounds.ts"], "sounds.ts": ["notation.ts"] },
@@ -210,7 +216,12 @@ export function checkLayers({ files, manifests }) {
           checkDaw(rel, imp, target, v);
         }
       }
-      if (CAPABILITIES[pkg] && rel !== CAPABILITIES[pkg].entry && !inGroup(rel, CAPABILITIES[pkg].private)) {
+      if (
+        CAPABILITIES[pkg] &&
+        rel !== CAPABILITIES[pkg].entry &&
+        !CAPABILITIES[pkg].extraEntries?.includes(rel) &&
+        !inGroup(rel, CAPABILITIES[pkg].private)
+      ) {
         violations.push({
           file,
           line: 1,
