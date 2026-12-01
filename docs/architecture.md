@@ -61,7 +61,7 @@ Classes that only hold structured state should **not** extend `AudioProcessor`. 
 Packages sit in four layers. An import points down, never up or sideways inside a layer.
 
 ```
-Layer 4  Apps          apps/daw-demo, a drum machine, a project-file tool, your app
+Layer 4  Apps          apps/studio, a drum machine, a project-file tool, your app
 Layer 3  Project and   widgets  ∥  daw (daw/runtime, daw/dawproject, daw/project)
          interaction
 Layer 2  Capabilities  clock, midi, effects, host, player, recorder,
