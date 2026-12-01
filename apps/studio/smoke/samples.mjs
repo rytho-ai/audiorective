@@ -85,7 +85,6 @@ await run("samples", async ({ newStudio }) => {
   const sampleId = await sampleLibrary(page, (lib) => lib.state.value.rows[0].id);
   await page.locator('select[data-pad="kick"]').selectOption(sampleId);
   await page.waitForFunction(() => window.app.project.tracks.length === 1); // nothing else changed
-  await page.locator('[data-side="browser"]').click(); // already open: keeps it open
   await page.getByRole("button", { name: "移除 pulse.wav", exact: true }).click();
   assert.ok((await sampleLibrary(page, (lib) => lib.state.value.decodedBytes)) > 0, "the pad's lease keeps the decoded PCM");
   assert.equal(await page.locator('select[data-pad="kick"] option:checked').innerText(), "pulse.wav", "the removed sample stays listed on the pad");
