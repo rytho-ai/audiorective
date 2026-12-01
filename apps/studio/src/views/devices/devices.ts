@@ -5,7 +5,7 @@ import type { App } from "../../app";
 import { h, disposer } from "../../dom";
 import { trackColor } from "../../colors";
 import { toast } from "../../io/toast";
-import { liveOutput } from "../../live-bus";
+import { auditionNote } from "../editors/audition";
 import { t } from "../../i18n";
 import { mountControl } from "./controls";
 import { openMenu } from "./menu";
@@ -65,31 +65,6 @@ function keyboardMap(low: number, high: number, root: number, color: string): SV
     svg.append(r);
   }
   return svg;
-}
-
-let auditionSource: AudioBufferSourceNode | null = null;
-/** Play a zone's sample at its natural pitch (or `note` transposed from root). */
-export function auditionSamples(
-  ctx: AudioContext,
-  channels: ReadonlyArray<Float32Array>,
-  sampleRate: number,
-  gain: number,
-  semitones = 0,
-  output: AudioNode = ctx.destination,
-): void {
-  void ctx.resume();
-  try {
-    auditionSource?.stop();
-  } catch {
-    /* already ended */
-  }
-  const buf = ctx.createBuffer(channels.length, channels[0]!.length, sampleRate);
-  channels.forEach((c, i) => buf.copyToChannel(new Float32Array(c), i));
-  const src = new AudioBufferSourceNode(ctx, { buffer: buf, playbackRate: Math.pow(2, semitones / 12) });
-  const g = new GainNode(ctx, { gain });
-  src.connect(g).connect(output);
-  src.start();
-  auditionSource = src;
 }
 
 export function mountDevices(root: HTMLElement, app: App): () => void {
@@ -500,7 +475,7 @@ function zoneRow(app: App, list: HTMLElement, trackId: string, zoneId: string, c
     text: "▶",
     onclick: () => {
       const z = zone();
-      if (z) auditionSamples(app.ctx, z.audio.channels, z.audio.sampleRate, 0.8 * z.volume, 0, liveOutput(app, trackId));
+      if (z) auditionNote(app, trackId, z.rootNote, 0.8, 1.5); // the zone at its root key, as a live note of the track
     },
   });
   const row = h(

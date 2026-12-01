@@ -1,11 +1,8 @@
-import { Sampler, cell, effect, type Cell, type SoundFactory } from "@audiorective/core";
+import { cell, effect, type Cell } from "@audiorective/core";
 import { MidiKeyboard } from "@audiorective/midi/web";
-import type { ProjectTrack } from "@audiorective/daw/project";
-import { zoneNoteOn, type ZoneSampler } from "../editors/audition";
 import type { App } from "../../app";
 import { h } from "../../dom";
 import { t, type MsgId } from "../../i18n";
-import { liveOutput } from "../../live-bus";
 import { midiService } from "../../midi/service";
 import { settings } from "../../settings";
 import { trackColor } from "../../colors";
@@ -48,69 +45,6 @@ const KEY_ROW: Record<string, number> = {
 };
 const KEY_LABEL: Record<number, string> = Object.fromEntries(Object.entries(KEY_ROW).map(([code, n]) => [n, code.replace("Key", "")]));
 
-// ---------------------------------------------------------------- instruments (page side)
-
-/** Fallback voice for a MIDI track that has no saved sampler: a soft triangle. */
-const triangle: SoundFactory = (context) => {
-  const osc = new OscillatorNode(context, { type: "triangle" });
-  const gain = new GainNode(context, { gain: 0.5 });
-  osc.connect(gain);
-  // no `duration`: a live note is held until its noteOff (hit.duration is Infinity then, and a voice duration must be finite)
-  return { output: gain, sources: [osc] };
-};
-
-interface Voice {
-  noteOn(note: number, options?: { velocity?: number; when?: number }): unknown;
-  noteOff(note: number, when?: number): unknown;
-}
-
-function zoneBuffer(ctx: AudioContext, audio: { sampleRate: number; channels: ReadonlyArray<ArrayLike<number>> }): AudioBuffer {
-  const length = audio.channels[0]!.length;
-  const buffer = new AudioBuffer({ numberOfChannels: audio.channels.length, length, sampleRate: audio.sampleRate });
-  audio.channels.forEach((ch, i) => buffer.copyToChannel(Float32Array.from(ch as ArrayLike<number>), i));
-  return buffer;
-}
-
-/** The track's saved sampler as live Samplers (one per zone), connected straight to the output. */
-function buildVoice(app: App, track: ProjectTrack | undefined): Voice {
-  // a WebCLAP device is the track's instrument (it plays instead of the sampler), and it already sits in the track's own strip
-  const device = track?.devices[0];
-  const host = device ? app.ws.host(device.id) : undefined;
-  if (host) {
-    return {
-      noteOn: (note, options) => host.noteOn(note, options),
-      noteOff: (note, when) => host.noteOff(note, when),
-    };
-  }
-  const ctx = app.ctx;
-  const out = liveOutput(app, track?.id);
-  const samplers: Sampler[] = [];
-  const live: ZoneSampler[] = [];
-  const zones = track?.sampler?.zones ?? [];
-  for (const z of zones) {
-    const s = new Sampler(ctx, {
-      sound: zoneBuffer(ctx, z.audio),
-      rootNote: z.rootNote,
-      lowNote: z.lowNote,
-      highNote: z.highNote,
-      release: z.release,
-      volume: z.volume * 0.9,
-    });
-    s.connect(out);
-    samplers.push(s);
-    live.push({ sampler: s, lowNote: z.lowNote, highNote: z.highNote, chokeGroup: z.chokeGroup });
-  }
-  if (!samplers.length) {
-    const s = new Sampler(ctx, { sound: triangle, rootNote: 60, release: 0.12, volume: 0.5 });
-    s.connect(out);
-    samplers.push(s);
-  }
-  return {
-    noteOn: (note, options) => (live.length ? zoneNoteOn(live, note, options) : samplers.map((s) => s.noteOn(note, options))),
-    noteOff: (note, when) => samplers.forEach((s) => s.noteOff(note, when)),
-  };
-}
-
 const instances = new WeakMap<App, Promise<LiveKeyboard>>();
 
 /** True once the shared keyboard is open: it already plays hardware notes, so another listener must not double them. */
@@ -133,8 +67,7 @@ async function createLiveKeyboard(app: App): Promise<LiveKeyboard> {
   const shown = cell(false);
   const midiInputs = cell(0);
 
-  const voices = new Map<string, { sig: unknown; host: unknown; voice: Voice }>();
-  const heldBy = new Map<number, Voice>();
+  const held = new Map<number, ReturnType<App["ws"]["playNote"]>>();
   /** The track the keys sound like: an explicit target (a recording), else the 設定 > MIDI 路由 choice (selected track or a fixed one). */
   const targetId = () => {
     if (target.value) return target.value;
@@ -145,29 +78,29 @@ async function createLiveKeyboard(app: App): Promise<LiveKeyboard> {
     const id = targetId();
     return app.project.tracks.find((t) => t.id === id && t.kind === "midi");
   };
-  const voiceFor = (): Voice => {
-    const track = currentTrack();
-    const key = track?.id ?? "__fallback";
-    const device = track?.devices[0];
-    const sig = track?.sampler ?? null;
-    const host = device ? app.ws.host(device.id) : null;
-    const have = voices.get(key);
-    if (have && have.sig === sig && have.host === host) return have.voice;
-    const voice = buildVoice(app, track);
-    voices.set(key, { sig, host, voice });
-    return voice;
-  };
-  // the keyboard's one instrument: routes each note to the voice of the target track and remembers it for the release
-  const router: Voice = {
-    noteOn(note, options) {
-      const voice = voiceFor();
-      heldBy.set(note, voice);
-      return voice.noteOn(note, options);
+  // the keyboard's one instrument: each note is a live note of the target track (workspace.playNote), kept for its release
+  const router = {
+    noteOn(note: number, options?: { velocity?: number; when?: number }) {
+      const track = currentTrack();
+      if (!track) return;
+      held.get(note)?.noteOff(options?.when);
+      if (app.ctx.state !== "running") void app.ctx.resume();
+      try {
+        held.set(
+          note,
+          app.ws.playNote(
+            track.id,
+            { pitch: note, ...(options?.velocity !== undefined && { velocity: options.velocity }) },
+            options?.when !== undefined ? { when: options.when } : undefined,
+          ),
+        );
+      } catch {
+        /* a track with no instrument plays nothing */
+      }
     },
-    noteOff(note, when) {
-      const voice = heldBy.get(note) ?? voiceFor();
-      heldBy.delete(note);
-      return voice.noteOff(note, when);
+    noteOff(note: number, when?: number) {
+      held.get(note)?.noteOff(when);
+      held.delete(note);
     },
   };
 

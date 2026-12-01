@@ -4,7 +4,6 @@ import { effect } from "@audiorective/core";
 import type { App } from "../../app";
 import { h, disposer } from "../../dom";
 import { t as tl, type MsgId } from "../../i18n";
-import { liveOutput } from "../../live-bus";
 import { trackColor } from "../../colors";
 import { toast, openPopover } from "../../io/toast";
 import { INSTRUMENT_PRESETS, type InstrumentPreset } from "../../demo/sounds";
@@ -33,13 +32,13 @@ const KIND = {
 };
 
 /** Plays a preset: a drum hit pattern for kits, a short arpeggio around the target track's own pitch range for the rest. */
-function previewPreset(app: App, preset: InstrumentPreset, trackId: string | null, centre: number | null): void {
+function previewPreset(app: App, preset: InstrumentPreset, centre: number | null): void {
   const ctx = app.ctx;
   void ctx.resume();
   const sr = ctx.sampleRate;
   const zones = preset.zones(sr);
   const out = new GainNode(ctx, { gain: 0.7 });
-  out.connect(liveOutput(app, trackId));
+  out.connect(app.ws.output); // a preview of a preset the track does not have yet: straight to the Workspace output
   const play = (pcm: Float32Array, semitones: number, at: number, hold: number) => {
     const buf = ctx.createBuffer(1, pcm.length, sr);
     buf.copyToChannel(new Float32Array(pcm), 0);
@@ -253,7 +252,7 @@ export function mountBrowser(root: HTMLElement, app: App): () => void {
           ? tl("browser.inst.kitInfo", { n: zs.length })
           : tl("browser.inst.rangeInfo", { low: noteLabel(zs[0]!.lowNote), high: noteLabel(zs[0]!.highNote), root: noteLabel(zs[0]!.rootNote) });
         const current = isCurrent(t, p);
-        const audition = () => previewPreset(app, p, t?.kind === "midi" ? t.id : null, centre);
+        const audition = () => previewPreset(app, p, centre);
         list.append(
           item(
             `${bad ? "incompat" : ""}${current ? " current" : ""}`,

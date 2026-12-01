@@ -2,18 +2,17 @@
 import { t } from "../../i18n";
 import { SampleLibrary } from "@audiorective/samples";
 import type { App } from "../../app";
-import { liveOutput } from "../../live-bus";
 import { snapBeat } from "../../layout";
 import { toast } from "../../io/toast";
 
 const libs = new WeakMap<App, SampleLibrary>();
 
-/** One library per app (the session): its audition output joins the live bus, so the master meter and volume apply. */
+/** One library per app (the session): its audition output goes straight to the Workspace output. */
 export function sampleLibrary(app: App): SampleLibrary {
   let lib = libs.get(app);
   if (!lib) {
     lib = new SampleLibrary(app.ctx);
-    lib.output.connect(liveOutput(app));
+    lib.output.connect(app.ws.output);
     libs.set(app, lib);
   }
   return lib;

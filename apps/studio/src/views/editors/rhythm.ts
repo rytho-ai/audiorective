@@ -141,19 +141,11 @@ export function setChokeGroup(app: App, trackId: string, zoneId: string, group: 
 /** The last manual hit, so the pads can light up (notes are on the track's own keys). */
 export const lastHit = cell<{ trackId: string; note: number; at: number } | null>(null);
 
-/** A manual hit: the track's note through the live voices of its sampler (or its plug-in), choke groups applied. */
+/** A manual hit: a live note of the track (its sampler or plug-in, through its strip, choke groups applied). */
 export function hitPad(app: App, trackId: string, note: number, velocity = 1): void {
   const track = trackOf(app, trackId);
   if (!track) return;
   lastHit.value = { trackId, note, at: performance.now() };
-  const device = track.devices[0];
-  const host = device ? app.ws.host(device.id) : undefined;
-  if (host) {
-    void app.ctx.resume();
-    host.noteOn(note, { velocity });
-    window.setTimeout(() => host.noteOff(note), 250);
-    return;
-  }
   auditionNote(app, trackId, note, velocity, 0.4);
 }
 
