@@ -83,6 +83,19 @@ export class LiveAnalyzer extends AudioProcessor {
     this.node.getByteTimeDomainData(out);
   }
 
+  /** Allocate a float buffer sized for {@link readFrequenciesDb}. */
+  createFloatFrequencyBuffer(): Float32Array<ArrayBuffer> {
+    return new Float32Array(this.node.frequencyBinCount);
+  }
+
+  /**
+   * Fill `out` with the per-bin magnitudes in decibels (`getFloatFrequencyData`): unclamped, so a silent bin reads `-Infinity` and `minDecibels` /
+   * `maxDecibels` do not apply, the form for a spectrum plot or a peak search. Smoothed over time by `smoothingTimeConstant`. Poll once per frame.
+   */
+  readFrequenciesDb(out: Float32Array<ArrayBuffer>): void {
+    this.node.getFloatFrequencyData(out);
+  }
+
   /** Allocate a float buffer sized for {@link readFloatWaveform}. */
   createFloatWaveformBuffer(): Float32Array<ArrayBuffer> {
     return new Float32Array(this.node.fftSize);

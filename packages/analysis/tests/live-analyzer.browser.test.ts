@@ -101,3 +101,27 @@ describe("LiveAnalyzer", () => {
     expect(disconnected).toBe(true);
   });
 });
+
+describe("LiveAnalyzer float frequency data", () => {
+  test("reads decibels: a 1500 Hz oscillator peaks in its bin, near 0 dB below it", async () => {
+    const osc = new OscillatorNode(ctx, { frequency: 1500 });
+    const a = new LiveAnalyzer(ctx, { fftSize: 2048, smoothingTimeConstant: 0 });
+    osc.connect(a.input);
+    osc.start();
+    const db = a.createFloatFrequencyBuffer();
+    expect(db).toBeInstanceOf(Float32Array);
+    expect(db.length).toBe(1024);
+    await waitUntil(ctx.currentTime + 0.2);
+    a.readFrequenciesDb(db);
+    let peak = 0;
+    for (let i = 0; i < db.length; i++) if (db[i] > db[peak]) peak = i;
+    const expected = (1500 * 2048) / ctx.sampleRate;
+    expect(Math.abs(peak - expected)).toBeLessThanOrEqual(1);
+    expect(db[peak]).toBeGreaterThan(-20); // a full-scale sine reads about -6 to -14 dB depending on the bin offset, unclamped
+    expect(db[peak]).toBeLessThan(0);
+    expect(db[peak] - db[Math.min(db.length - 1, peak + 60)]).toBeGreaterThan(60);
+    osc.stop();
+    osc.disconnect();
+    a.dispose();
+  });
+});

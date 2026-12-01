@@ -1364,6 +1364,19 @@
         "States that the filter is a live control: nothing is saved in the song, it makes no Undo step or version, and renderMixRange (offline renders) follows it",
         "Does not invent a second store for the lane flags or a gain node per pitch"
       ]
+    },
+    {
+      "id": 106,
+      "prompt": "My web app plays through a Web Audio graph whose last node is `master` (a GainNode) on an AudioContext `ctx`. I want a live loudness readout in the UI (momentary and short-term LUFS, integrated since the user presses Reset, and the true peak) that agrees with what a file measurement of the same audio would give. Show the code. Do not run anything.",
+      "expected_output": "Uses LiveLoudness from @audiorective/analysis as a pass-through tap (master -> meter.input, meter.output -> destination), awaits meter.ready, reads meter.cells.levels (momentaryLUFS, shortTermLUFS, integratedLUFS, truePeakDbTP, each possibly null) inside an effect or subscribe, and calls meter.reset() from the Reset button.",
+      "files": [],
+      "expectations": [
+        "Uses `LiveLoudness` from `@audiorective/analysis` rather than computing K-weighting and gating by hand or polling an AnalyserNode",
+        "Connects the tap as a pass-through and awaits `meter.ready` (the worklet loads asynchronously)",
+        "Reads `meter.cells.levels.value` reactively (an effect, subscribe or useValue) and handles `null` for values that do not exist yet or for silence",
+        "Wires the Reset button to `meter.reset()` for the integrated value and true peak",
+        "Mentions that it is the same BS.1770-4 measurement as `measureLoudness`, which reads a finished buffer in one call"
+      ]
     }
   ]
 }

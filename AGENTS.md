@@ -21,7 +21,7 @@ Modular toolkit for web audio development. Independent, composable packages that
 ├── recorder     # Headless AudioWorklet PCM take capture: AudioRecorder
 ├── samples      # Headless sample import, storage and previews: SampleLibrary
 ├── pads         # Headless choke-group sample hits: PadBank
-├── analysis     # Analysis socket: Analyzer, normalizeAnalysis, httpAnalyzer
+├── analysis     # Analysis: Analyzer socket, measureLoudness, fft, measureSpectrogram, LiveAnalyzer, LiveLoudness
 ├── sequencer    # Headless lane-based step sequencer: StepSequencer (notation and sounds)
 ├── launcher     # Headless clip launcher: ClipLauncher (tracks of clips on quantized boundaries of a clock)
 ├── midi         # MIDI note data and event projection (root); browser take recording (`/web`)

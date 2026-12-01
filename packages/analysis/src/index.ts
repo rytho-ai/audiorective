@@ -3,6 +3,17 @@ import { measureLoudness, type LoudnessResult } from "./loudness";
 
 export { measureLoudness, type LoudnessResult };
 export { LiveAnalyzer, type LiveAnalyzerOptions } from "./live-analyzer";
+export { LiveLoudness, type LiveLoudnessLevels } from "./live-loudness";
+export {
+  fft,
+  measureSpectrogram,
+  windowFunction,
+  SpectrumArgumentError,
+  type FftResult,
+  type Spectrogram,
+  type SpectrogramOptions,
+  type WindowKind,
+} from "./spectral";
 
 /** Onset (transient) times of a piece of audio. */
 export interface OnsetsResult {
