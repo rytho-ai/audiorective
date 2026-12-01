@@ -77,6 +77,8 @@ const SCHEMA = {
   defaultSnap: [1, num(0, 4)],
   followPlayhead: [true, bool],
   defaultRowHeight: [52, num(36, 320)],
+  /** Height of the lower dock panel in px set by dragging its handle; 0 = each tab's own default. */
+  dockHeight: [0, num(0, 1600)],
   confirmDelete: [false, bool],
   // 檔案
   autosaveOn: [true, bool],

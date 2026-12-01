@@ -96,3 +96,44 @@
 .xf-out {
   height: 100%;
 }
+
+/* ---- dock resize handle: straddles the dock's top edge so opening the dock does not shift anything ---- */
+.dock {
+  position: relative;
+}
+.dock-resize {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -4px;
+  height: 8px;
+  z-index: 5;
+  cursor: ns-resize;
+  touch-action: none;
+  display: none;
+}
+.dock[data-open="true"] .dock-resize {
+  display: block;
+}
+.dock-resize::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 2px;
+  width: 36px;
+  height: 4px;
+  margin-left: -18px;
+  border-radius: var(--radius-pill);
+  background: var(--border);
+}
+.dock-resize:hover::after,
+.dock-resize:focus-visible::after,
+.dock[data-resizing="true"] .dock-resize::after {
+  background: var(--accent);
+}
+.dock-resize:focus-visible {
+  outline: none;
+}
+.dock[data-resizing="true"] .dock-content {
+  transition: none;
+}

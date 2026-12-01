@@ -69,6 +69,11 @@ type DockKey = "none" | "piano" | "steps" | "pads" | "devices" | "wave";
 type SideKey = "none" | "assistant" | "browser" | "settings";
 /** Height of the dock body per tab (px): the piano roll needs room for its pitch rows and velocity lane. */
 const DOCK_HEIGHT: Record<Exclude<DockKey, "none">, number> = { piano: 390, steps: 300, pads: 360, devices: 300, wave: 340 };
+/** Limits of the drag-resizable dock body (px); the arrangement above always keeps MIN_MAIN_H. */
+const MIN_DOCK_H = 160;
+const MIN_MAIN_H = 160;
+const DOCK_TABS_H = 36;
+const DOCK_STEP = 24;
 
 export function mountShell(root: HTMLElement, app: App): () => void {
   const d = disposer();
@@ -77,7 +82,14 @@ export function mountShell(root: HTMLElement, app: App): () => void {
   const main = h("div", { class: "shell-main" });
   const dockTabs = h("div", { class: "dock-tabs" });
   const dockContent = h("div", { class: "dock-content" });
-  const dock = h("div", { class: "dock", "data-open": "false" }, dockTabs, dockContent);
+  const resize = h("div", {
+    class: "dock-resize",
+    role: "separator",
+    "aria-orientation": "horizontal",
+    tabindex: "0",
+    "data-role": "dock-resize",
+  });
+  const dock = h("div", { class: "dock", "data-open": "false" }, resize, dockTabs, dockContent);
   const sideInner = h("div", { class: "side-inner" });
   const side = h("div", { class: "side", "data-open": "false" }, sideInner);
   const shell = h("div", { class: "shell" }, transport, h("div", { class: "shell-body" }, h("div", { class: "shell-center" }, main, dock), side));
@@ -137,7 +149,6 @@ export function mountShell(root: HTMLElement, app: App): () => void {
       untracked(() => {
         clearTimeout(closeTimer);
         if (cur !== "none") {
-          dock.style.setProperty("--dock-h", `${DOCK_HEIGHT[cur]}px`);
           dockShown.value = cur;
         } else if (reduced()) dockShown.value = "none";
         else closeTimer = window.setTimeout(() => (dockShown.value = "none"), 240);
@@ -146,6 +157,66 @@ export function mountShell(root: HTMLElement, app: App): () => void {
   );
   d.add(() => clearTimeout(closeTimer));
 
+  // dock height: the tab's own default, or the height the person dragged the handle to (kept in the settings store)
+  const maxDockH = () => Math.max(MIN_DOCK_H, Math.floor(dock.parentElement!.getBoundingClientRect().height - DOCK_TABS_H - MIN_MAIN_H));
+  const clampDockH = (px: number) => Math.round(Math.min(maxDockH(), Math.max(MIN_DOCK_H, px)));
+  const applyDockHeight = () => {
+    const cur = untracked(() => app.ui.dock.value);
+    if (cur === "none") return;
+    const px = clampDockH(untracked(() => settings.dockHeight.value) || DOCK_HEIGHT[cur]);
+    dock.style.setProperty("--dock-h", `${px}px`);
+    resize.setAttribute("aria-valuemin", String(MIN_DOCK_H));
+    resize.setAttribute("aria-valuemax", String(maxDockH()));
+    resize.setAttribute("aria-valuenow", String(px));
+    resize.setAttribute("aria-valuetext", t("dock.resize.value", { px }));
+  };
+  d.add(
+    effect(() => {
+      app.ui.dock.value;
+      settings.dockHeight.value;
+      settings.language.value;
+      resize.setAttribute("aria-label", t("dock.resize"));
+      resize.title = t("dock.resize.tip");
+      untracked(applyDockHeight);
+    }),
+  );
+  const onWindowResize = () => applyDockHeight();
+  window.addEventListener("resize", onWindowResize);
+  d.add(() => window.removeEventListener("resize", onWindowResize));
+  const currentDockH = () => Number(resize.getAttribute("aria-valuenow")) || MIN_DOCK_H;
+  let drag: { id: number; y: number; h: number } | null = null;
+  resize.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || app.ui.dock.value === "none") return;
+    resize.setPointerCapture(e.pointerId);
+    drag = { id: e.pointerId, y: e.clientY, h: currentDockH() };
+    dock.dataset.resizing = "true"; // no height transition while the handle drags the panel
+    e.preventDefault();
+  });
+  resize.addEventListener("pointermove", (e) => {
+    if (drag?.id === e.pointerId) settings.dockHeight.value = clampDockH(drag.h + drag.y - e.clientY);
+  });
+  const endDrag = (e: PointerEvent) => {
+    if (drag?.id !== e.pointerId) return;
+    drag = null;
+    delete dock.dataset.resizing;
+    if (resize.hasPointerCapture(e.pointerId)) resize.releasePointerCapture(e.pointerId);
+  };
+  resize.addEventListener("pointerup", endDrag);
+  resize.addEventListener("pointercancel", endDrag);
+  resize.addEventListener("dblclick", () => (settings.dockHeight.value = 0));
+  resize.addEventListener("keydown", (e) => {
+    const cur = currentDockH();
+    let next: number | null = null;
+    if (e.key === "ArrowUp") next = cur + DOCK_STEP;
+    else if (e.key === "ArrowDown") next = cur - DOCK_STEP;
+    else if (e.key === "End") next = maxDockH();
+    else if (e.key === "Home") next = 0; // back to the tab's own height
+    if (next === null) return;
+    e.preventDefault();
+    dock.dataset.resizing = "true"; // a key step is a plain size change, not an animation
+    settings.dockHeight.value = next === 0 ? 0 : clampDockH(next);
+    requestAnimationFrame(() => delete dock.dataset.resizing);
+  });
   d.add(
     mountSwitch(
       dockContent,
