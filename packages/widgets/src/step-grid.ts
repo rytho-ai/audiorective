@@ -5,6 +5,7 @@ import { stepGridStyles } from "./step-grid-style";
 import type {
   StepGridCellContext,
   StepGridDirection,
+  StepGridGesture,
   StepGridHandle,
   StepGridLabels,
   StepGridLane,
@@ -375,7 +376,17 @@ type LaneView = {
   head: number | null;
 };
 
-type Drag = { view: LaneView; step: number; def: ParamDef; startY: number; startValue: number; span: number; pointerId: number; moved: boolean };
+type Drag = {
+  view: LaneView;
+  step: number;
+  def: ParamDef;
+  startY: number;
+  startValue: number;
+  span: number;
+  pointerId: number;
+  moved: boolean;
+  gesture?: StepGridGesture;
+};
 
 /**
  * A pluggable, lane-aware step editor over a borrowed sequencer.
@@ -871,10 +882,13 @@ export function mountStepGrid(root: HTMLElement, options: StepGridOptions): Step
     return laneView ? { laneView, step: Number(element.dataset.step), element } : undefined;
   }
 
-  const releaseDrag = () => {
+  const releaseDrag = (commit = false) => {
     if (!drag) return;
     delete drag.view.cells[drag.step]?.dataset.editing;
+    const { gesture } = drag;
     drag = undefined;
+    if (commit) gesture?.commit();
+    else gesture?.cancel();
   };
 
   on(lanesEl, "pointerdown", (event: PointerEvent) => {
@@ -908,6 +922,7 @@ export function mountStepGrid(root: HTMLElement, options: StepGridOptions): Step
       if (Math.abs(delta) < DRAG_THRESHOLD) return;
       drag.moved = true;
       drag.view.cells[drag.step].dataset.editing = "true";
+      drag.gesture = options.sequencer.beginGesture?.();
     }
     const current = stepOf(drag.view, drag.step, drag.def);
     if (!current) return;
@@ -924,7 +939,7 @@ export function mountStepGrid(root: HTMLElement, options: StepGridOptions): Step
       }, 0);
       timers.add(timer);
     }
-    releaseDrag();
+    releaseDrag(event.type === "pointerup");
   };
   on(lanesEl, "pointerup", endDrag);
   on(lanesEl, "pointercancel", endDrag);
