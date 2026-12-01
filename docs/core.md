@@ -8,7 +8,7 @@ Reactive primitives for Web Audio. Bridges audio parameter automation and UI fra
 
 Audio state is the single source of truth. UI frameworks observe and mutate directly. No state duplication.
 
-For data-only waveform summaries use the [`@audiorective/core/peaks`](#pcm-peak-summaries) entry (`summarizePeaks`, `peakFrameRange`, `PeakSummary`). WAV encoding and resampling of PCM (`encodeWav`, `encodeWavBytes`, `resamplePCM`, the `PCMData` type) come from the root. None of them requires Web Audio or a DOM, and the root loads in plain Node.js.
+For data-only waveform summaries use the [`@audiorective/core/peaks`](#pcm-peak-summaries) entry (`summarizePeaks`, `peakFrameRange`, `PeakSummary`). WAV encoding and resampling of PCM (`encodeWav`, `encodeWavBytes`, `resamplePCM`, the `PCMData` type) come from the root, with `pcmFromAudioBuffer(buffer, { copy? })` to turn a decoded `AudioBuffer` into `PCMData` (shared memory by default, `copy: true` for independent arrays). None of them requires Web Audio or a DOM, and the root loads in plain Node.js.
 
 For reactive curves, transport beat loops, native parameter scheduling and domain adapters, use the optional
 [`@audiorective/core/automation`](./automation.md) entry.
@@ -1468,15 +1468,15 @@ Every name below is exported by the entry named in its heading, and nothing else
 values: Analyser, AudioBufferCache, AudioEngine, AudioProcessor, BufferPlayer, Cell, DEFAULT_SYNC_INTERVAL_MS,
   EngineEnvironmentError, FilePlayer, LatencyUnknownError, Param, ParamSync, ReadonlyCell, Sampler, SchedulableParam,
   Spatial, WorkletUnavailableError, applyEventTransforms, assertSound, batch, cell, computed, createEngine, defineGraph,
-  effect, encodeWav, encodeWavBytes, hash01, loadAudioBuffer, noteNumber, playSound, readonlyCell, registerWorklet,
-  renderOffline, resamplePCM, resolveHitEdit, untracked, withCancel
+  effect, encodeWav, encodeWavBytes, hash01, loadAudioBuffer, noteNumber, pcmFromAudioBuffer, playSound, readonlyCell,
+  registerWorklet, renderOffline, resamplePCM, resolveHitEdit, untracked, withCancel
 types: AnalyserOptions, AudioEngineOptions, BeatEvent, BeatTiming, BufferPlayerOptions, BuildHelpers, BuildResult,
   CancellableEvent, CellOptions, ComputedAccessor, EdgeList, EdgeOptions, EncodeWavOptions, EventTransform,
   EventTransformContext, EventTransformInput, EventTransformUnit, FilePlayerOptions, GraphEdge, GraphHandle,
   GraphOptions, GraphSink, GraphSnapshot, GraphSource, HitExpression, HitPoint, HitTiming, NoteName, PCMData, ParamBind,
-  ParamOptions, ParamRange, ParamSpec, PlayOptions, PlaySoundOptions, Random, Readable, RenderOfflineOptions,
-  ResamplePCMOptions, ResampleQuality, SamplerOptions, ScheduledEvent, SecondsOf, SignalAccessor, Sound, SoundFactory,
-  SoundHit, SoundVoice, SpatialOptions, TimedBeatEvent, TimedEvent, ValueRange, Voice
+  ParamOptions, ParamRange, ParamSpec, PcmFromAudioBufferOptions, PlayOptions, PlaySoundOptions, Random, Readable,
+  RenderOfflineOptions, ResamplePCMOptions, ResampleQuality, SamplerOptions, ScheduledEvent, SecondsOf, SignalAccessor,
+  Sound, SoundFactory, SoundHit, SoundVoice, SpatialOptions, TimedBeatEvent, TimedEvent, ValueRange, Voice
 ```
 
 ### `@audiorective/core/peaks`

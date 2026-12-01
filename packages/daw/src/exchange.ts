@@ -1,4 +1,4 @@
-import { resamplePCM, type PCMData } from "@audiorective/core";
+import { pcmFromAudioBuffer, resamplePCM, type PCMData } from "@audiorective/core";
 import { decodeWav } from "./internal/wav";
 import { xmlSafeName } from "./midi-file";
 import { mergeWarnings, RenderControl, renderSnapshotFrames } from "./offline-render";
@@ -41,10 +41,7 @@ async function decode(workspace: Workspace, bytes: Uint8Array, label: string): P
   }
   try {
     const buffer = await workspace.context.decodeAudioData(bytes.slice().buffer);
-    return {
-      sampleRate: buffer.sampleRate,
-      channels: Array.from({ length: buffer.numberOfChannels }, (_, index) => new Float32Array(buffer.getChannelData(index))),
-    };
+    return pcmFromAudioBuffer(buffer, { copy: true });
   } catch {
     throw new Error(`importAudioFiles could not decode "${label}": the browser does not read this audio format.`);
   }

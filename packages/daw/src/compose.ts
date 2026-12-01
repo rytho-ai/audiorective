@@ -1,4 +1,4 @@
-import { resamplePCM } from "@audiorective/core";
+import { pcmFromAudioBuffer, resamplePCM } from "@audiorective/core";
 import { preservedEntries } from "./project-persistence";
 import { sourceXml } from "./internal/source-xml";
 import type { WorkspaceSource } from "./runtime";
@@ -41,10 +41,7 @@ async function readSong(context: AudioContext, source: WorkspaceSource): Promise
         const [path, blob] = next;
         try {
           const buffer = await context.decodeAudioData(await blob.arrayBuffer());
-          const audio = {
-            sampleRate: buffer.sampleRate,
-            channels: Array.from({ length: buffer.numberOfChannels }, (_, index) => new Float32Array(buffer.getChannelData(index))),
-          };
+          const audio = pcmFromAudioBuffer(buffer, { copy: true });
           files.set(path, audio.channels[0]?.length ? resamplePCM(audio, context.sampleRate) : null);
         } catch {
           files.set(path, null);

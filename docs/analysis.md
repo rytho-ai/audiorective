@@ -6,7 +6,7 @@ One socket for audio analysis, from `@audiorective/analysis`: onset times and be
 
 ## The socket
 
-An analyzer of kind `K` is a function from audio to a promise of that kind's result. `PCMData` is planar: `{ channels: Float32Array[], sampleRate }`. A Node object of that shape works as is; an `AudioBuffer` does not (it has `getChannelData`, not `channels`), so convert it first, as the example below does. All times are seconds of the source audio.
+An analyzer of kind `K` is a function from audio to a promise of that kind's result. `PCMData` is planar: `{ channels: Float32Array[], sampleRate }`. A Node object of that shape works as is; an `AudioBuffer` does not (it has `getChannelData`, not `channels`), so convert it with core `pcmFromAudioBuffer` first, as the example below does. All times are seconds of the source audio.
 
 ```typescript fragment: signature listing, not runnable code
 interface AnalysisResults {
@@ -20,16 +20,13 @@ type Analyzer<K extends AnalysisKind> = (audio: PCMData, options?: { signal?: Ab
 New kinds extend `AnalysisResults`; the socket does not change. Aborting through `signal` rejects with the platform `AbortError`.
 
 ```typescript
-import type { PCMData } from "@audiorective/core";
+import { pcmFromAudioBuffer } from "@audiorective/core";
 import { httpAnalyzer, staticAnalyzer, type Analyzer } from "@audiorective/analysis";
 
 declare const decoded: AudioBuffer;
 
-// An AudioBuffer exposes its channels through getChannelData; the views share memory, nothing is copied.
-const buffer: PCMData = {
-  sampleRate: decoded.sampleRate,
-  channels: Array.from({ length: decoded.numberOfChannels }, (_, index) => decoded.getChannelData(index)),
-};
+// The channels share the AudioBuffer's memory; nothing is copied.
+const buffer = pcmFromAudioBuffer(decoded);
 
 // Times you already have, for tests and demos.
 const known: Analyzer<"onsets"> = staticAnalyzer("onsets", { times: [0.5, 1.0, 1.5] });
