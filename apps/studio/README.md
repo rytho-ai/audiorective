@@ -37,7 +37,8 @@ Each smoke starts its own Vite server on a free port and drives the real UI in C
 - `export`: the sharing notes dialog, the stems export's progress bar and Cancel, the audio-fallback ZIP (entries, CRCs, cancellation, effect and WebCLAP audio, many-track omission).
 - `editor`: the plug-in's own editor, parameter read-back, a changed patch saved and reopened, pause, file-backed playback.
 - `dock` (also in English): the dock's resize handle (mouse, keys, limits, remembered) and the status line / activity log.
-- `stretch` (needs `DAW_STRETCH_WASM`) and `webclap` (needs `DAW_WEBCLAP_EFFECT_WASM`): print a SKIP line and pass when the file is not given.
+- `warp`: warp markers and clip stretch on the built-in Signalsmith engine, no setup: markers added and dragged by pointer, clicks in an offline render land within 5 ms of their anchors, undo / redo, save and reopen, a sine's pitch through a ratio stretch and an Alt-drag.
+- `stretch` (needs `DAW_STRETCH_WASM`, the optional Rubber Band engine) and `webclap` (needs `DAW_WEBCLAP_EFFECT_WASM`): print a SKIP line and pass when the file is not given.
 
 A single check runs with `pnpm --filter @audiorective/studio smoke:<name>`.
 
@@ -49,7 +50,7 @@ A single check runs with `pnpm --filter @audiorective/studio smoke:<name>`.
 - A dock whose height you drag (or set with the keys) and an activity log with a status line: every toast is also listed with its time.
 - Session view (clip launcher) with scene capture into the arrangement.
 - Mixer with groups, effect returns, sends and an effect rack; WebCLAP devices.
-- Audio clip editor: gain, fades, automation, time stretch and warp.
+- Audio clip editor: gain, fades, automation, time stretch and warp markers. The pitch-preserving stretcher is the library's Signalsmith engine (`signalsmith-stretch`, installed with the app, nothing to load); a Rubber Band `.wasm` of your own can replace it from the Waveform tab. Stretching renders offline (about 0.6 s per 30 s of audio) and does not limit its output: a stretched clip can peak up to about +2.5 dB, so the tab shows a warning when it does.
 - Sample library, project storage in IndexedDB, `.dawproject` save/open, mix and stem export.
 - MIDI device settings with MIDI Learn, themes, Traditional Chinese and English UI.
 

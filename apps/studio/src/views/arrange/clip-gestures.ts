@@ -7,7 +7,6 @@ import { beatToClipTime, carve, duplicate, findClip, rename, remove, splitAt, ta
 import { showDialog, showMenu } from "./menu";
 import { openGainDialog } from "./clip-audio";
 import { bounceMidiTrack } from "./bounce";
-import { createWsola } from "./wsola";
 import { stretchEngine } from "../wave/stretch-engine";
 import { startEdgeScroll } from "./edge-scroll";
 import { t } from "../../i18n";
@@ -377,26 +376,18 @@ export function attachClipEditing(el: HTMLElement, clip: ProjectClip, track: Pro
     const up = async () => {
       cleanup();
       if (!dragging || Math.abs(ratio - startDur / baseSec) < 0.005) return reset();
-      // the loaded Rubber Band engine when there is one; otherwise the app-side WSOLA, which is approximate
-      const engine = stretchEngine.active.value;
-      const processor = engine ? undefined : createWsola();
       const ctrl = new AbortController();
       el.classList.add("rendering");
-      const tag = engine ? "" : ` ${t("arrange.clip.stretchApprox")}`;
-      badge.textContent = t("arrange.clip.stretchRendering", { ratio: ratio.toFixed(2), tag });
-      if (processor)
-        processor.onProgress = (f) =>
-          (badge.textContent = t("arrange.clip.stretchRenderingPct", { ratio: ratio.toFixed(2), tag, pct: Math.round(f * 100) }));
+      badge.textContent = t("arrange.clip.stretchRendering", { ratio: ratio.toFixed(2) }); // the engine reports no progress: no fake percentage
       try {
-        const prepared = await app.ws.prepareAudioClipStretch(audio.id, ratio, engine?.processor ?? processor, { signal: ctrl.signal });
+        const engine = await stretchEngine.ready();
+        const prepared = await app.ws.prepareAudioClipStretch(audio.id, ratio, engine.processor, { signal: ctrl.signal });
         project.edit(t("arrange.clip.stretchEdit", { ratio: ratio.toFixed(2) }), () => void prepared.apply(), { author: app.author });
         await app.ws.flush();
       } catch (err) {
         console.warn("stretch failed", err);
         badge.textContent = t("arrange.clip.stretchFailed");
         setTimeout(reset, 1200);
-      } finally {
-        processor?.dispose();
       }
     };
     const cancel = () => {

@@ -8,7 +8,6 @@ import type { App } from "../../app";
 import { h, disposer } from "../../dom";
 import { listenControls } from "../editors/listen";
 import { trackColor } from "../../colors";
-import { createWsola } from "../arrange/wsola";
 import { findClip } from "../arrange/edit";
 import { setEnvelope } from "../arrange/clip-audio";
 import { stretchEngine } from "./stretch-engine";
@@ -362,12 +361,19 @@ function buildStretch(
     fileInput.value = "";
     if (!f) return;
     mode.textContent = t_("wave.engine.loading");
-    stretchEngine.load(f).then(update, (e) => {
+    stretchEngine.loadRubberBand(f).then(update, (e) => {
       fail(e);
       update();
       mode.textContent = t_("wave.engine.failed", { message: String(e instanceof Error ? e.message : e) });
       mode.dataset.engine = "error";
     });
+  });
+  const defaultBtn = h("button", {
+    class: "pill sm",
+    "data-role": "engine-default",
+    text: t_("wave.engine.default"),
+    title: t_("wave.engine.default.title"),
+    onclick: () => void stretchEngine.useDefault().then(update, fail),
   });
   const mode = h("span", { class: "wv-mode", "data-role": "stretch-mode" });
   const ratio = h("input", {
@@ -387,6 +393,16 @@ function buildStretch(
     onclick: () => (tool.value = tool.value === "warp" ? null : "warp"),
   });
   const progress = h("span", { class: "wv-progress", hidden: true });
+  // Headroom: the stretcher does not limit its float output (can overshoot ~+2.5 dB); the app adds no gain stage, so say so when it happens
+  const peak = h("span", { class: "wv-mode", "data-role": "stretch-peak", "data-engine": "error", hidden: true });
+  if (clip.stretch && clip.channels) {
+    let max = 0;
+    for (const ch of clip.channels) for (let i = 0; i < ch.length; i++) max = Math.max(max, Math.abs(ch[i]));
+    if (max > 1) {
+      peak.hidden = false;
+      peak.textContent = t_("wave.peak.over", { db: `+${(20 * Math.log10(max)).toFixed(1)}` });
+    }
+  }
   row.append(
     h("span", { class: "wv-sep" }),
     h("label", { class: "wv-field" }, t_("wave.ratio"), ratio),
@@ -394,8 +410,10 @@ function buildStretch(
     restore,
     warp,
     engineBtn,
+    defaultBtn,
     fileInput,
     mode,
+    peak,
     progress,
     cancel,
   );
@@ -406,37 +424,44 @@ function buildStretch(
 
   const update = () => {
     const eng = stretchEngine.active.value;
-    engineBtn.textContent = eng ? t_("wave.engine.change") : t_("wave.engine.load");
-    engineBtn.title = eng ? eng.name : t_("wave.engine.pick");
-    mode.textContent = eng ? t_("wave.engine.mode.rb", { name: eng.name }) : t_("wave.engine.mode.none");
-    mode.dataset.engine = String(!!eng);
+    const err = stretchEngine.error.value;
+    const rb = eng?.kind === "rubberband";
+    engineBtn.textContent = rb ? t_("wave.engine.change") : t_("wave.engine.load");
+    engineBtn.title = rb ? eng.name : t_("wave.engine.pick");
+    defaultBtn.hidden = !rb;
+    mode.textContent = err
+      ? t_("wave.engine.error", { message: err })
+      : !eng
+        ? t_("wave.engine.loading")
+        : rb
+          ? t_("wave.engine.mode.rb", { name: eng.name })
+          : t_("wave.engine.mode.signalsmith");
+    mode.dataset.engine = err ? "error" : String(!!eng);
     const v = ratio.valueAsNumber;
     apply.disabled = !!job || !Number.isFinite(v) || v <= 0 || v === (clip.stretch?.ratio ?? 1);
     restore.disabled = !!job;
     warp.disabled = !!job || clip.duration <= 0 || !eng;
-    warp.title = eng ? t_("wave.warp.title.on") : t_("wave.warp.title.off");
+    warp.title = eng ? t_("wave.warp.title.on") : err ? t_("wave.warp.title.off") : t_("wave.engine.loading");
     ratio.disabled = !!job;
     cancel.hidden = !job;
   };
 
   async function render(value: number, points: readonly ClipStretchAnchor[] = []): Promise<void> {
     if (job) return;
-    const eng = stretchEngine.active.value;
     const focused = document.activeElement;
     const marker =
       focused instanceof HTMLButtonElement && focused.classList.contains("ar-warp-marker") && waveRoot.contains(focused)
         ? focused.dataset.sourceFrame
         : undefined;
-    const fallback = eng ? undefined : createWsola();
     const ctl = new AbortController();
     job = ctl;
     busy.value = true;
     progress.hidden = false;
-    progress.textContent = t_("wave.processing");
-    if (fallback) fallback.onProgress = (f) => (progress.textContent = t_("wave.processing.pct", { pct: Math.round(f * 100) }));
+    progress.textContent = t_("wave.processing"); // the engine reports no progress: say so rather than fake a percentage
     update();
     try {
-      const prepared = await ws.prepareAudioClipStretch(clip.id, value, eng?.processor ?? fallback, { signal: ctl.signal, anchors: points });
+      const eng = await stretchEngine.ready();
+      const prepared = await ws.prepareAudioClipStretch(clip.id, value, eng.processor, { signal: ctl.signal, anchors: points });
       if (!disposed && !ctl.signal.aborted) {
         project.edit(value === 1 && !points.length ? t_("wave.stretch.restore") : t_("wave.stretch.edit"), () => void prepared.apply(), {
           author: app.author,
@@ -455,7 +480,6 @@ function buildStretch(
         mode.dataset.engine = "error";
       }
     } finally {
-      fallback?.dispose();
       job = undefined;
       busy.value = false;
       progress.hidden = true;
@@ -472,11 +496,15 @@ function buildStretch(
     const v = ratio.valueAsNumber;
     const outFrames = Math.round(map.sourceDuration * clip.sampleRate * v);
     const scale = outFrames / Math.round(clip.duration * clip.sampleRate);
-    void render(v, stretchEngine.active.value ? anchors.map((p) => ({ ...p, outputFrame: Math.round(p.outputFrame * scale) })) : []);
+    void render(
+      v,
+      anchors.map((p) => ({ ...p, outputFrame: Math.round(p.outputFrame * scale) })),
+    );
   });
   restore.addEventListener("click", () => void render(1));
   cancel.addEventListener("click", () => job?.abort());
   d.add(effect(update));
+  void stretchEngine.ready().catch(() => undefined); // start loading Signalsmith now: Warp and Apply are ready by the time they are used
 
   let attach: ReturnType<WaveformHandle["attach"]> | undefined;
   d.add(
