@@ -21,7 +21,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 10px 0 12px;
+  padding: 0 var(--head-pad-x);
   height: 24px;
   color: var(--muted);
   font-size: 11px;

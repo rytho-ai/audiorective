@@ -211,6 +211,7 @@
   --font-mono: ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
   --radius-pill: 999px;
   --header-w: 170px;
+  --head-pad-x: 14px; /* one left/right inset for everything in the header column */
   --row-h: 52px;
   --transport-h: 52px;
   --dock-h: 300px;

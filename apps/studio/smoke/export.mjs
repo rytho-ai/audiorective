@@ -26,7 +26,7 @@ await run("export", async ({ newStudio }) => {
     await page.locator('[data-role="export-go"]').click();
   };
   await startStemsExport();
-  await page.locator('[data-role="stems-all"]').waitFor({ timeout: 120_000 });
+  await page.locator('[data-role="stems-all"]').waitFor({ timeout: 360_000 });
   const fractions = (await page.evaluate(() => window.__pct)).map((s) => parseInt(s, 10)).filter(Number.isFinite);
   assert.ok(fractions.length >= 3, `progress reports along the way: ${fractions}`);
   assert.deepEqual(

@@ -100,7 +100,7 @@
 .arr-section-row .arr-corner {
   display: flex;
   align-items: center;
-  padding-left: 12px;
+  padding-left: var(--head-pad-x);
   color: var(--muted);
   font-size: 11px;
   z-index: 8;
@@ -181,7 +181,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 0 8px 0 14px;
+  padding: 0 var(--head-pad-x);
   border-bottom: 1px solid var(--hair);
   cursor: pointer;
   user-select: none;
@@ -385,12 +385,13 @@
 /* ---- corner + follow pill ---- */
 .arr-corner {
   justify-content: space-between;
-  padding-right: 10px;
+  padding-right: var(--head-pad-x);
 }
-.follow-pill {
-  height: 18px;
-  padding: 0 9px;
-  font-size: 11px;
+.pill.sm.follow-pill {
+  height: 16px;
+  padding: 0 8px;
+  font-size: 10.5px;
+  line-height: 1;
 }
 /* ---- clip editing ---- */
 .arr-clip .handle {
