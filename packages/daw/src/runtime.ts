@@ -26,6 +26,7 @@ import { WebClapHost } from "@audiorective/host/webclap";
 import { ClipLauncher, type Clip as SessionClip, type ClipSpec } from "@audiorective/launcher";
 import type { WaveStretchAnchor, WaveStretchProcessor } from "@audiorective/player";
 import { rackInsertWarning } from "./internal/rack-warning";
+import { makeWarning, type WarnFn, type WorkspaceWarning, type WorkspaceWarningCode } from "./workspace-warning";
 import { automatedKey, rackNeedsPrepare, TrackRack, type RackCustomHost } from "./track-rack";
 import type { RackEffectDefinition } from "./rack-preset";
 import { GeneratorPlayback, type GeneratorHost } from "./generator-playback";
@@ -80,7 +81,7 @@ export type TrackInstrument = Omit<SamplerOptions, "signal">;
 type TrackStage = Readonly<{
   project: Project;
   options: WorkspaceOptions;
-  warn: (message: string) => void;
+  warn: WarnFn;
   loaded: Map<string, Set<string>>;
 }>;
 
@@ -196,6 +197,7 @@ export class Workspace {
   private readonly mediaError = cell<string | null>(null);
   private readonly applicationError = cell<string | null>(null);
   private readonly warningMessages = cell<readonly string[]>(Object.freeze([]));
+  private readonly warningStore = cell<readonly WorkspaceWarning[]>(Object.freeze([]));
   private readonly latencyCell = cell(0);
   private readonly pitchFilterCell: Cell<PitchFilters>;
   private readonly audition: Audition;
@@ -203,7 +205,13 @@ export class Workspace {
   readonly cells: Readonly<{
     needsSync: ReadonlyCell<boolean>;
     error: ReadonlyCell<string | null>;
+    /** Plain sentences about what could not be loaded or played as the song says, oldest first: devices without a bundle, effects that pass dry, a clamped latency, the file reader's notes. See `warningEntries` for the same list with a code. */
     warnings: ReadonlyCell<readonly string[]>;
+    /**
+     * The same warnings as `warnings`, in the same order and count (`warningEntries.value[i].message === warnings.value[i]`), each with a stable `code`, a `severity` and the `time` it was recorded.
+     * Branch on `code` (see `WORKSPACE_WARNING_CODES`), not on the sentence. Replaced as a frozen snapshot on every write, like `warnings`; `open` replaces it with the new file's.
+     */
+    warningEntries: ReadonlyCell<readonly WorkspaceWarning[]>;
     /**
      * How many samples the audible output lags the transport position: tracks are aligned to the slowest one (plug-in and rack latency, through buses and sends), so
      * everything plays that late together. 0 when nothing is latent. `position` and the transport are not shifted: an app that draws a playhead against the sound subtracts this.
@@ -278,7 +286,7 @@ export class Workspace {
     project: () => this.project,
     definitions: () => this.options.generators,
     touched: () => this.touched,
-    warn: (message) => this.warn(message),
+    warn: (message, code) => this.warn(message, code),
   };
   private readonly scheduler: ClipScheduler;
   private readonly noteOff: Array<() => void> = [];
@@ -342,7 +350,7 @@ export class Workspace {
     );
     this.output = context.createGain();
     this.mixer = new Mixer(context, this.output, this.tracks, () => this.project, {
-      warn: (message) => this.warn(message),
+      warn: (message, code) => this.warn(message, code),
       latency: (samples) => {
         this.latencyCell.value = samples;
       },
@@ -386,6 +394,7 @@ export class Workspace {
       needsSync: readonlyCell(this.topologyPending),
       error: readonlyCell(() => this.applicationError.value ?? this.mediaError.value),
       warnings: readonlyCell(this.warningMessages),
+      warningEntries: readonlyCell(this.warningStore),
       latency: readonlyCell(this.latencyCell),
       pitchFilters: readonlyCell(this.pitchFilterCell),
       session: this.sessionCell,
@@ -414,26 +423,32 @@ export class Workspace {
     return this.projectSource.value;
   }
 
-  private warn(message: string): void {
-    this.warningMessages.value = Object.freeze([...untracked(() => this.warningMessages.value), message]);
+  private warn(message: string, code: WorkspaceWarningCode): void {
+    this.commitWarnings([...untracked(() => this.warningStore.value), makeWarning(message, code)]);
+  }
+
+  /** Replace the warning list: the sentences and the entries change together, so `warnings` and `warningEntries` never disagree. */
+  private commitWarnings(entries: readonly WorkspaceWarning[]): void {
+    batch(() => {
+      this.warningStore.value = Object.freeze([...entries]);
+      this.warningMessages.value = Object.freeze(entries.map((entry) => entry.message));
+    });
   }
 
   /** Play a Project you already hold (a new empty song, or one built in code) on `context`. To play a `.dawproject` file, use `openWorkspace`. The caller owns the Project unless `options.ownsProject` is true. */
   static async create(context: AudioContext, project: Project, options: WorkspaceOptions = {}): Promise<Workspace> {
     // Clips the opened file stretched get their render first, so the song never plays them twice with two pitches.
-    const stretchWarnings: string[] = [];
+    const leading: WorkspaceWarning[] = (options.warnings ?? []).map((message) => makeWarning(message, "file.read"));
     await renderOpenedStretches(
       project,
       options.stretch,
-      (message) => stretchWarnings.push(message),
+      (message, code) => leading.push(makeWarning(message, code)),
       () => false,
     );
-    if (stretchWarnings.length) options = { ...options, warnings: [...(options.warnings ?? []), ...stretchWarnings] };
     const workspace = new Workspace(context, project, options);
     try {
       await workspace.sync();
-      if (options.warnings?.length)
-        workspace.warningMessages.value = Object.freeze([...options.warnings, ...untracked(() => workspace.cells.warnings.value)]);
+      if (leading.length) workspace.commitWarnings([...leading, ...untracked(() => workspace.warningStore.value)]);
       workspace.stopWatchingProject = effect(() => {
         const current = workspace.project;
         const revision = current.cells.revision.value;
@@ -828,14 +843,14 @@ export class Workspace {
     disposeOnFailure: boolean,
   ): Promise<void> {
     const project = opened.project;
-    const warnings = [...opened.warnings, ...(options.warnings ?? [])];
+    const warnings: WorkspaceWarning[] = [...opened.warnings, ...(options.warnings ?? [])].map((message) => makeWarning(message, "file.read"));
     const { warnings: _creationWarnings, ownsProject: _ownership, ...given } = options;
     assertUniqueEffects(options.effects);
     assertUniqueGenerators(options.generators);
     const stage: TrackStage = {
       project,
       options: { ...this.options, ...Object.fromEntries(Object.entries(given).filter(([, value]) => value !== undefined)) },
-      warn: (message) => warnings.push(message),
+      warn: (message, code) => void warnings.push(makeWarning(message, code)),
       loaded: new Map(),
     };
     const built = new Map<string, TrackRuntime>();
@@ -887,7 +902,7 @@ export class Workspace {
       this.loop.setRegion(null);
       this.seek(0);
       this.stop();
-      this.warningMessages.value = Object.freeze(warnings);
+      this.commitWarnings(warnings);
       this.mixer.applyLatency();
       this.mediaError.value = null;
       this.applicationError.value = null;
@@ -934,7 +949,7 @@ export class Workspace {
   }
 
   private liveStage(): TrackStage {
-    return { project: this.project, options: this.options, warn: (message) => this.warn(message), loaded: this.loadedBundles };
+    return { project: this.project, options: this.options, warn: (message, code) => this.warn(message, code), loaded: this.loadedBundles };
   }
 
   /** Load a device's plug-in and restore its state; a bundle that cannot load is a warning and no host. */
@@ -945,7 +960,7 @@ export class Workspace {
         ? undefined
         : device.bundleUrl;
     if (!bundleUrl) {
-      stage.warn(`Device ${device.name} has no WebCLAP bundle.`);
+      stage.warn(`Device ${device.name} has no WebCLAP bundle.`, "device.no-bundle");
       return undefined;
     }
     let host: WebClapHost | undefined;
@@ -953,7 +968,7 @@ export class Workspace {
       host = await WebClapHost.load(this.context, { url: bundleUrl, pluginId: device.pluginId, workletUrl: stage.options.workletUrl });
       if (host.descriptor?.id !== device.pluginId) {
         host.dispose();
-        stage.warn(`Device ${device.name} has a different CLAP ID in its bundle.`);
+        stage.warn(`Device ${device.name} has a different CLAP ID in its bundle.`, "device.clap-id-mismatch");
         return undefined;
       }
       if (!stage.loaded.has(device.pluginId)) stage.loaded.set(device.pluginId, new Set());
@@ -963,7 +978,7 @@ export class Workspace {
       return host;
     } catch (error) {
       host?.dispose();
-      stage.warn(`Device ${device.name} could not load: ${String(error)}`);
+      stage.warn(`Device ${device.name} could not load: ${String(error)}`, "device.load-failed");
       return undefined;
     }
   }
@@ -1004,7 +1019,7 @@ export class Workspace {
       try {
         captureDeviceParameters(project, deviceId, table);
       } catch (error) {
-        this.warn(`Device parameters of ${deviceId} could not be stored: ${String(error)}`);
+        this.warn(`Device parameters of ${deviceId} could not be stored: ${String(error)}`, "device.state-not-stored");
       }
     };
     if (project === this.project) this.reflectProjectEdit(store);
@@ -1231,7 +1246,10 @@ export class Workspace {
       definition: (id) => (live() ? this.options : stage.options).effects?.find((definition) => definition.id === id),
       warn: (slotId, effectId, problem) => {
         const name = (live() ? this.project : stage.project).tracks.find((item) => item.id === track.id)?.name ?? track.name;
-        (live() ? (message: string) => this.warn(message) : stage.warn)(rackInsertWarning(name, slotId, effectId, problem));
+        (live() ? (message: string, code: WorkspaceWarningCode) => this.warn(message, code) : stage.warn)(
+          rackInsertWarning(name, slotId, effectId, problem),
+          "rack.insert-dry",
+        );
       },
     };
     try {
@@ -1496,7 +1514,7 @@ export class Workspace {
         }
       }
       if (runtime.generator) {
-        runtime.generator.check((message) => this.warn(message), track);
+        runtime.generator.check((message, code) => this.warn(message, code), track);
         const change = runtime.generator.changed(track);
         if (change !== "none" && this.clock.state.value === "playing") {
           if (change === "replaced") {

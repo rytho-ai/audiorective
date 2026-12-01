@@ -11,3 +11,5 @@ export type { RenderSessionOptions, RenderSessionResult } from "./render-session
 export { createOpfsAudioMediaWriter } from "./opfs-media";
 export { importAudioFiles, renderStems } from "./exchange";
 export type { AudioFileInput, ImportAudioFilesOptions, ImportAudioFilesResult, RenderStemsOptions, StemsResult } from "./exchange";
+export { WORKSPACE_WARNING_CODES } from "./workspace-warning";
+export type { WorkspaceWarning, WorkspaceWarningCode, WorkspaceWarningSeverity } from "./workspace-warning";

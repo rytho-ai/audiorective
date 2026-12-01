@@ -2,6 +2,7 @@ import { untracked } from "@audiorective/core";
 import { AutomationCurve } from "@audiorective/core/automation";
 import { midiVelocityByte } from "./midi-sink";
 import { generatorDeviceId } from "./device-parameters";
+import type { WarnFn } from "./workspace-warning";
 import {
   GENERATOR_MAX_NOTE_BEATS,
   GENERATOR_WINDOW_BEATS,
@@ -30,7 +31,7 @@ export type GeneratorHost = Readonly<{
   /** The lanes (`laneId`) `workspace.suspendAutomation` holds: they step aside while the app writes the value directly. */
   touched(): ReadonlySet<string>;
   /** Report a problem once. */
-  warn(message: string): void;
+  warn: WarnFn;
 }>;
 
 /** A MIDI message of a generated note at a project beat; `expressive` is on the note-on of a note a table left cents on, for a device that applies them itself. */
@@ -111,13 +112,16 @@ export class GeneratorPlayback {
   }
 
   /** Reports once that the track's generator has no definition in `definitions` (the track then plays its clips only). Returns whether it is defined or the track has none. */
-  check(warn: (message: string) => void, track = this.track(), definitions = this.host.definitions()): boolean {
+  check(warn: WarnFn, track = this.track(), definitions = this.host.definitions()): boolean {
     const settings = track?.generator;
     if (!track || !settings || this.definitionOf(track, definitions)) return true;
     const key = `missing:${settings.generator}`;
     if (!this.reported.has(key)) {
       this.reported.add(key);
-      warn(`Track "${track.name}" generator "${settings.generator}" is not in the Workspace's generators; the track plays its clips only.`);
+      warn(
+        `Track "${track.name}" generator "${settings.generator}" is not in the Workspace's generators; the track plays its clips only.`,
+        "generator.not-defined",
+      );
     }
     return false;
   }
@@ -322,7 +326,7 @@ export class GeneratorPlayback {
     const text = `Track "${track.name}" ${message}.`;
     if (this.reported.has(text)) return;
     this.reported.add(text);
-    this.host.warn(text);
+    this.host.warn(text, "generator.failed");
   }
 
   /** The prepared state of the track's generator, or `undefined` when there is nothing to play (no generator, or none defined). */

@@ -1187,7 +1187,8 @@ if (workspace.cells.needsSync.value) await workspace.sync(); // rebuild hosts an
 
 await workspace.flush(); // resolves when pending automatic application is done; rejects if it failed
 workspace.cells.error.value; // message of the latest failed application, or null
-workspace.cells.warnings.value; // frozen array of non-fatal notices, tracked
+workspace.cells.warnings.value; // frozen array of non-fatal notices (sentences), tracked
+workspace.cells.warningEntries.value; // the same notices with a code, severity and time, tracked
 ```
 
 **Light edits** keep the same tracks: tempo map, clips (including envelopes, fades, gain automation and warp or stretch), effect rack settings and macros, device state bytes, device parameter values, mixer (master volume, track volume, mute, solo, pan), volume automation, track routing and sends, adding or removing a bus track that hosts no device, and adding, removing or reordering the devices of a track that stays. They apply in place and hosts that stay stay loaded. A device change loads the new plug-ins off to the side, then rewires only that track's chain in one step while playback continues: the other tracks play on, the edited track crossfades from its old chain to the new one over 25 ms, and sounding notes on a MIDI track whose first device changed are ended. A removed plug-in's last state is kept in the Undo step that brings it back. A plug-in whose bundle cannot load is a warning and the track plays without it, as after `sync()`. Editing while playing is click-free: mixer, send and effect-rack changes ramp over about 10 ms, and a clip edit under the playhead (move, trim, split, source range) crossfades over 12 ms from a shared cut time, so shifting audio by whole periods is inaudible. A clip trimmed to the playhead and a seek while playing fade the same way, and a device change on a playing track crossfades from the old chain to the new over 25 ms. A clip's own start and end stay hard cuts unless the clip has a fade. A channel pans a mono input with the equal-power law (about -3 dB per side at centre) and a stereo input with the stereo law, which plays the same signal 1.41 times louder at centre (2 times at the sides); the input follows the widest connection. When a device change turns a mono audio track stereo (its first plug-in, with only mono clips and no rack effects) or back, the track crosses between two ways into the strip, one per law, with gains scheduled ahead of time, so the level glides over the 25 ms crossfade and no graph edit is ever heard (the way is changed only while its gain is 0). The final level rule is the law's: a track with a plug-in, a rack effect or a stereo clip pans with the stereo law, a track of mono clips alone with the mono law. A track the project does not describe (an instrument sound, a bus) is asked what its sources carry (a probe in the audio graph) just before the swap and the last answer is kept, so the same switch applies; if nothing was sounding to measure, it plays the plain crossfade. Device changes made while a width switch is still under way (about 0.15 s) also play the plain crossfade. The timers that dispose a replaced plug-in or sampler wait on the audio clock, not the wall clock, so a busy machine cannot cut a note before its fade ends. Clip edits use a 40 ms lead before the cut (`playbackLead`), device changes 25 ms. Splitting a clip under the playhead crossfades like any other clip edit: the second half joins the 12 ms ramp at the level the seam is at, so the old source and the two halves always add up to one. Moving a playing MIDI clip keeps the notes that still sound at the playhead at the same pitch (they end where the moved note ends), ends the ones the new place no longer covers with their normal release, and starts notes the new place newly covers. A MIDI note edit ends only the sounding notes it changed or removed; a note it re-pitches or moves so that it still covers the playhead starts again at once at its new pitch with its own velocity and ends where the note ends. Clip edits stay click-free at any rate, such as a 60 Hz drag: a source cut while it is still fading in or out falls on from its current level instead of jumping. Edits coalesce: any number of edits in one synchronous burst cause one application in the next microtask. Applications never overlap. Device-state restore is asynchronous, so edits that arrive during one queue exactly one more application that reads the latest `Project`.
@@ -1199,6 +1200,36 @@ workspace.cells.warnings.value; // frozen array of non-fatal notices, tracked
 `await workspace.flush()` resolves when all pending automatic application has finished and rejects with the latest failure. `checkpoint()` (and so `saveWorkspace()` and `saveWorkspaceTo()`) and `exportAudioFallbackTo(workspace, …)` wait for pending application first, but do not reject because of an earlier failure: `Project` is the document. After `dispose()` the watcher is disposed, pending applications are dropped, and `flush()` resolves without error.
 
 Edits the runtime makes itself, such as capturing plug-in state into `Project` during `sync()` or `save()`, are marked as already applied, so they cause no second application. Callers never need to refresh the runtime after an edit: light edits propagate by themselves, and `sync()` is the one explicit operation, for a structural change reported by `cells.needsSync`.
+
+### Warnings with a code
+
+`workspace.cells.warnings` is the list of sentences. `workspace.cells.warningEntries` is the same list as objects, in the same order and count (`warningEntries.value[i].message === warnings.value[i]`), so an app can show a badge, filter by severity or react to one cause without matching text:
+
+```ts
+import { WORKSPACE_WARNING_CODES, type WorkspaceWarning, type Workspace } from "@audiorective/daw/runtime";
+
+declare const workspace: Workspace;
+const entries: readonly WorkspaceWarning[] = workspace.cells.warningEntries.value;
+const errors = entries.filter((entry) => entry.severity === "error"); // a device that does not sound
+const missing = entries.some((entry) => entry.code === "device.no-bundle");
+const when = new Date(entries[0]?.time ?? 0); // time is Date.now() of the moment the Workspace recorded it
+```
+
+Each entry is frozen `{ code, severity, message, time }`. `code` names the cause and is stable: the sentence may be reworded, the code is not. `severity` is fixed per code (`WORKSPACE_WARNING_CODES` maps each code to it): `"error"` means audio is missing or wrong, `"warning"` means the song plays but differs from what the file or the caller asked for. `time` is milliseconds since the epoch when the Workspace recorded it (for a sentence that came with the file or from `WorkspaceOptions.warnings`, when the Workspace opened it). Like `warnings`, the cell is a snapshot replaced on every write, and `open` replaces it with the new file's. Offline renders (`renderMixRange`, `renderStems`, `renderSession`) still return their warnings as plain sentences.
+
+| Code                      | Severity  | Cause                                                                                                                                                            |
+| ------------------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `device.no-bundle`        | `error`   | A WebCLAP device has no bundle URL and `resolveBundle` found none; it passes no audio.                                                                           |
+| `device.clap-id-mismatch` | `error`   | The bundle holds a plug-in with another CLAP ID than the device names.                                                                                           |
+| `device.load-failed`      | `error`   | The bundle could not be fetched or started, or its saved state could not be restored. The sentence ends with the one-line load error.                            |
+| `device.state-not-stored` | `warning` | A device's parameter values could not be written to the song.                                                                                                    |
+| `rack.insert-dry`         | `warning` | A custom rack insert plays dry: no definition, a failing `create` or load, or an automation lane it cannot follow ([Custom rack effects](#custom-rack-effects)). |
+| `generator.not-defined`   | `warning` | A track's generator is not in `WorkspaceOptions.generators`; the track plays its clips only.                                                                     |
+| `generator.failed`        | `warning` | A generator's `generate` threw, or returned notes that break its rules, for one window.                                                                          |
+| `latency.clamped`         | `warning` | A track needs more than the 1 second of latency compensation and is clamped.                                                                                     |
+| `stretch.varispeed`       | `warning` | Stretched clips of an opened file play varispeed: no `stretch` processor was given.                                                                              |
+| `stretch.render-failed`   | `warning` | The stretch processor failed on one clip; it plays varispeed.                                                                                                    |
+| `file.read`               | `warning` | A sentence from the `.dawproject` reader, the audio decoder or the caller's `WorkspaceOptions.warnings`. Read `message`; these are not split further.            |
 
 ### Mount playback controls
 
@@ -1889,12 +1920,13 @@ types: OpenDawProjectResult, PortabilityReport
 ### `@audiorective/daw/runtime`
 
 ```text
-values: Workspace, WorkspaceLoop, createOpfsAudioMediaWriter, exportAudioFallbackTo, importAudioFiles, renderMixRange,
-  renderSession, renderStems, scheduleClipEnvelope
+values: WORKSPACE_WARNING_CODES, Workspace, WorkspaceLoop, createOpfsAudioMediaWriter, exportAudioFallbackTo,
+  importAudioFiles, renderMixRange, renderSession, renderStems, scheduleClipEnvelope
 types: AudioFallbackOptions, AudioFileInput, ImportAudioFilesOptions, ImportAudioFilesResult, MixRangeOptions,
   MixRangeResult, MixSeam, PitchFilterRow, PitchFilters, PlaybackEditStatus, PreparedClipStretch, RangeAuditionState,
   RenderSessionOptions, RenderSessionResult, RenderStemsOptions, StemsResult, TakeAnchor, TrackInstrument,
-  WorkspaceLevels, WorkspaceOpenOptions, WorkspaceOptions, WorkspacePlayer, WorkspaceSource
+  WorkspaceLevels, WorkspaceOpenOptions, WorkspaceOptions, WorkspacePlayer, WorkspaceSource, WorkspaceWarning,
+  WorkspaceWarningCode, WorkspaceWarningSeverity
 ```
 
 ### `@audiorective/daw/mcp`
