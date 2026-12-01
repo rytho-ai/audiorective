@@ -78,7 +78,7 @@ await run(`dock (${lang})`, async ({ newStudio }) => {
   await page.locator('[data-dock-tab="pads"]').click();
   assert.equal(Math.round((await body()).height), 324, "remembered across a reload");
   await page.locator('[data-role="dock-resize"]').dblclick(); // a double click gives the tab its own height back
-  assert.equal(Math.round((await body()).height), 360);
+  assert.equal(Math.round((await body()).height), 440);
   assert.equal(await stored(), 0);
   await page.locator('[data-dock-tab="pads"]').click(); // close
 
@@ -131,6 +131,27 @@ await run(`dock (${lang})`, async ({ newStudio }) => {
   assert.equal(await panel.locator(".act-row").count(), 0);
   assert.ok((await panel.locator(".act-empty").innerText()).length > 20, "the empty log says what to try");
   await page.locator("body").click({ position: { x: 5, y: 5 } }); // an outside click closes it
+  await panel.waitFor({ state: "detached" });
+
+  // a workspace warning joins the log from `cells.warningEntries`: its code is kept, an "error" severity is listed as an error, and its own time is used
+  const entry = await page.evaluate(async () => {
+    const p = window.app.project;
+    p.edit(
+      "ghost plug-in",
+      () => p.addDevice(p.tracks[0].id, { kind: "webclap", pluginId: "x.y", name: "Ghost", vendor: "v", version: "1", bundleUrl: "" }),
+      { author: "smoke" },
+    );
+    await window.app.ws.flush().catch(() => undefined);
+    return window.app.ws.cells.warningEntries.value[0];
+  });
+  assert.equal(entry.code, "device.no-bundle");
+  await button.click();
+  const row = panel.locator('.act-row[data-code="device.no-bundle"]');
+  await row.waitFor();
+  assert.equal(await row.getAttribute("data-kind"), "error");
+  assert.ok((await row.innerText()).includes(L.error) && (await row.innerText()).includes("Ghost"), await row.innerText());
+  assert.equal(await line.getAttribute("data-kind"), "error");
+  await page.keyboard.press("Escape");
   await panel.waitFor({ state: "detached" });
   console.log(`dock (${lang}): resize drag / keys / limits / reload and the activity log passed`);
 });

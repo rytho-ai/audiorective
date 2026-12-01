@@ -17,12 +17,10 @@ const exposeRuntime = {
         attrs: { type: "module" },
         children: [
           'import * as runtime from "@audiorective/daw/runtime";',
-          'import { PadBank } from "@audiorective/pads";',
-          'import { StepSequencer } from "@audiorective/sequencer";',
           'import { AudioRecorder } from "@audiorective/recorder";',
           'import { SampleLibrary } from "@audiorective/samples";',
           'import { TimeStretch } from "@audiorective/effects/time-stretch";',
-          "window.__smoke = { runtime, PadBank, StepSequencer, AudioRecorder, SampleLibrary, TimeStretch };",
+          "window.__smoke = { runtime, AudioRecorder, SampleLibrary, TimeStretch };",
         ].join(" "),
         injectTo: "head",
       },

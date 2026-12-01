@@ -1,6 +1,6 @@
 // Samples (ported from daw-demo sample-smoke): the session sample library through the studio UI. Importing two identical files
 // decodes once and lists one sample; the preview is heard without moving the transport; placing copies the PCM into an audio clip
-// (one Undo step); a pad keeps a leased sample after it is removed from the library and releases it when reassigned; a lease
+// (one Undo step); a pad takes a saved copy of a library sample (one Undo step) that outlives the library entry; a lease
 // outlives the library's removal and is freed on release.
 import { assert, flatWav, newEmptySong, run, sampleLibrary } from "./lib.mjs";
 
@@ -80,21 +80,30 @@ await run("samples", async ({ newStudio }) => {
   await page.locator('[data-role="redo"]').click();
   await page.waitForFunction(() => window.app.project.tracks[0].clips.length === 1);
 
-  // ---- a pad leases the sample; removing it from the library keeps the PCM alive and the pad sounding
+  // ---- a pad takes a copy of the sample: removing it from the library keeps the pad sounding and frees the library's PCM
+  await page.locator('[data-role="add-midi"]').click();
+  await page.waitForFunction(() => window.app.project.tracks.length === 2);
   await page.locator('[data-dock-tab="pads"]').click();
+  await page.locator('[data-role="pads-create-kit"]').click();
+  await page.waitForFunction(() => window.app.project.tracks[1].sampler?.zones.length === 4);
   const sampleId = await sampleLibrary(page, (lib) => lib.state.value.rows[0].id);
-  await page.locator('select[data-pad="kick"]').selectOption(sampleId);
-  await page.waitForFunction(() => window.app.project.tracks.length === 1); // nothing else changed
+  const historyBefore = await page.evaluate(() => window.app.project.cells.history.value);
+  await page.locator('select[data-role="pad-sample"][data-pad="kick"]').selectOption(sampleId);
+  await page.waitForFunction((h) => window.app.project.cells.history.value !== h, historyBefore);
+  const zone = await page.evaluate(() => {
+    const z = window.app.project.tracks[1].sampler.zones.find((x) => x.id === "kick");
+    return { frames: z.audio.channels[0].length, sample: z.audio.channels[0][400], key: z.lowNote };
+  });
+  assert.ok(zone.frames === 48_000 && Math.abs(zone.sample - 0.3) < 0.002 && zone.key === 36, JSON.stringify(zone));
   await page.getByRole("button", { name: "移除 pulse.wav", exact: true }).click();
-  assert.ok((await sampleLibrary(page, (lib) => lib.state.value.decodedBytes)) > 0, "the pad's lease keeps the decoded PCM");
-  assert.equal(await page.locator('select[data-pad="kick"] option:checked').innerText(), "pulse.wav", "the removed sample stays listed on the pad");
-  await page.locator('.ar-pad-grid [data-pad-id="kick"]').click();
-  await page.waitForFunction(() => window.masterPeak() > 0.15);
-  await page.locator('select[data-pad="kick"]').selectOption("");
   await page.waitForFunction(async () => {
     const { sampleLibrary } = await import("/src/views/audition/library.ts");
-    return sampleLibrary(window.app).state.value.decodedBytes === 0 && window.masterPeak() < 0.01;
+    return sampleLibrary(window.app).state.value.decodedBytes === 0;
   });
+  await page.locator('.ar-pad-grid [data-pad-id="kick"]').click();
+  await page.waitForFunction(() => window.masterPeak() > 0.15);
+  await page.locator('[data-role="undo"]').click(); // one Undo step brings the built-in kick back
+  await page.waitForFunction(() => window.app.project.tracks[1].sampler.zones.find((x) => x.id === "kick").audio.channels[0].length !== 48_000);
 
   // ---- the library's own lease contract
   const lease = await page.evaluate(
@@ -116,5 +125,5 @@ await run("samples", async ({ newStudio }) => {
   assert.equal(lease.retained, 192000);
   assert.ok(Math.abs(lease.sample - 0.3) < 0.001);
   assert.equal(lease.after, 0);
-  console.log("samples: dedup, audition, place + undo, pad lease and library lease passed", lease);
+  console.log("samples: dedup, audition, place + undo, pad sample copy and library lease passed", lease);
 });
