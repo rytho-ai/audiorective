@@ -28,6 +28,45 @@ export interface StepGridModelOptions {
   edit?(recipe: (draft: NoteDraft) => void): void;
   /** Tracked position in beats from the clip's start, or null while stopped; drives each lane's `playhead` and `progress`. */
   position?(): number | null;
+  /**
+   * Make each lane's muted and solo buttons silence its pitch in playback: `{ workspace, trackId }` with the Workspace that plays the clip and the ID of the track that holds it.
+   * A lane's `muted` and `solo` then read and write `workspace.cells.pitchFilters` for its pitch, so the Workspace is their one store (a change made elsewhere shows in the grid, and a
+   * grid made later starts from it). Without it they are grid-local flags the app reads itself. The pitch must be a MIDI pitch on that track, or the write throws.
+   */
+  filters?: Readonly<{
+    /** The Workspace (or anything shaped like one) that plays the clip. */
+    workspace: StepGridPitchFilters;
+    /** The ID of the MIDI track that holds the clip. */
+    trackId: string;
+  }>;
+}
+
+/**
+ * What a lane's muted and solo buttons drive: a DAW `Workspace` fits (`setPitchMute`, `setPitchSolo` and `cells.pitchFilters` of `@audiorective/daw/runtime`), or anything with the same three members.
+ * `widgets` takes this structural shape and imports nothing from `daw`.
+ */
+export interface StepGridPitchFilters {
+  /** Mutes or unmutes one MIDI pitch of a track for playback. */
+  setPitchMute(trackId: string, pitch: number, muted: boolean): void;
+  /** Solos or unsolos one MIDI pitch of a track for playback. */
+  setPitchSolo(trackId: string, pitch: number, solo: boolean): void;
+  /** The tracked state a lane reads. */
+  readonly cells: Readonly<{
+    /** The muted and soloed pitches by track ID: `{ drums: { muted: [38], solo: [] } }`. */
+    pitchFilters: Readable<
+      Readonly<
+        Record<
+          string,
+          Readonly<{
+            /** Pitches that never sound. */
+            muted: readonly number[];
+            /** Pitches that alone sound while any is listed. */
+            solo: readonly number[];
+          }>
+        >
+      >
+    >;
+  }>;
 }
 
 /** What `stepGridModel` returns: pass it as `mountStepGrid(root, { sequencer })`. */
@@ -96,6 +135,7 @@ export function stepGridModel(source: StepGridNoteSource, options: StepGridModel
   for (const [id, pitch] of entries) {
     const muted: Cell<boolean> = cell(false);
     const solo: Cell<boolean> = cell(false);
+    const filters = options.filters;
     let steps: StepGridStep[] = [];
     const first = (index: number) => slot(source.notes.value, pitch, index)[0];
     const makeStep = (index: number): StepGridStep => ({
@@ -182,16 +222,18 @@ export function stepGridModel(source: StepGridNoteSource, options: StepGridModel
       },
       set direction(_value) {},
       get muted() {
-        return muted.value;
+        return filters ? !!filters.workspace.cells.pitchFilters.value[filters.trackId]?.muted.includes(pitch) : muted.value;
       },
       set muted(value: boolean) {
-        muted.value = !!value;
+        if (filters) filters.workspace.setPitchMute(filters.trackId, pitch, !!value);
+        else muted.value = !!value;
       },
       get solo() {
-        return solo.value;
+        return filters ? !!filters.workspace.cells.pitchFilters.value[filters.trackId]?.solo.includes(pitch) : solo.value;
       },
       set solo(value: boolean) {
-        solo.value = !!value;
+        if (filters) filters.workspace.setPitchSolo(filters.trackId, pitch, !!value);
+        else solo.value = !!value;
       },
       params: Object.freeze({}),
       get playhead() {

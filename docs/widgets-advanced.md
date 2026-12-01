@@ -429,9 +429,18 @@ const model = stepGridModel(clip.midi, {
 mountStepGrid(root, { sequencer: model });
 ```
 
-Each lane is one pitch and each step one slot of `beatsPerBar / stepsPerBar` beats. A step's velocity is the velocity of the lane-pitch note nearest that slot, 0 when there is none. Writing a velocity above 0 adds a note of one step's length (`noteLength`) at the slot or updates the existing one; writing 0 removes the slot's notes. Offset and length edit that note's start (up to half a step either way) and duration (1/16 to 4 steps). Repeat, pitch and chance have no MIDI counterpart: they read 1, 0 and 1 and ignore writes, as do lane rate, swing, direction and the length box (the lane length is `stepsPerBar * bars`). `muted` and `solo` are grid-local flags the app may read. Assigning `lane.pattern` (a string such as `"X...x..."` or velocities) is one commit.
+Each lane is one pitch and each step one slot of `beatsPerBar / stepsPerBar` beats. A step's velocity is the velocity of the lane-pitch note nearest that slot, 0 when there is none. Writing a velocity above 0 adds a note of one step's length (`noteLength`) at the slot or updates the existing one; writing 0 removes the slot's notes. Offset and length edit that note's start (up to half a step either way) and duration (1/16 to 4 steps). Repeat, pitch and chance have no MIDI counterpart: they read 1, 0 and 1 and ignore writes, as do lane rate, swing, direction and the length box (the lane length is `stepsPerBar * bars`). `muted` and `solo` are grid-local flags the app may read, unless `filters` is passed (below). Assigning `lane.pattern` (a string such as `"X...x..."` or velocities) is one commit.
 
 Every change calls `edit(recipe)` once with a draft note array, so the wrapper decides undo and persistence; without `edit` the source's own `edit` is used (a `MidiClip` or `clip.midi`). Reads come from `source.notes`, so notes changed by anything else (a piano roll, an undo, an import) redraw the grid. Notes beyond the lane length, or between slots, are left untouched and not shown. Only a note whose pitch is a lane pitch appears. The model imports `@audiorective/midi` types and no DAW code.
+
+To make the M and S buttons silence a lane's pitch in playback, pass `filters: { workspace, trackId }` with the [`Workspace`](./daw.md#mute-and-solo-a-pitch) that plays the clip and the ID of the track that holds it:
+
+```typescript
+// `clip` is the MIDI clip's note model (`clip.midi` of a project clip)
+const model = stepGridModel(clip, { lanes: { hat: 42, snare: 38, kick: 36 }, filters: { workspace, trackId: track.id } });
+```
+
+A lane's `muted` and `solo` then read `workspace.cells.pitchFilters` for its pitch and write through `workspace.setPitchMute` and `workspace.setPitchSolo`, so the Workspace is their only store: a change made elsewhere shows in the grid, and a grid made later starts from it. Mute and solo follow the Workspace's rules (a muted pitch never sounds; while any lane is soloed only soloed lanes sound), transient, with no Undo step and nothing saved in the song. `filters.workspace` is the structural shape `StepGridPitchFilters` (`setPitchMute`, `setPitchSolo` and `cells.pitchFilters`), so the widgets package imports no DAW code; a lane write throws what the Workspace throws for an unknown or non-MIDI track.
 
 ## Mixer markup and extension controls
 

@@ -291,8 +291,8 @@ types: AutomationLaneHandle, AutomationLaneOptions, AutomationOverlayOptions, Au
   PluginAttachment, PluginTarget, SampleBrowserOptions, SampleBrowserState, SampleRow, SelectorPlayer, SelectorVersion,
   SpectrumOptions, StepGridBuiltInParameter, StepGridCellContext, StepGridDirection, StepGridHandle, StepGridLabels,
   StepGridLane, StepGridModel, StepGridModelOptions, StepGridNoteSource, StepGridOptions, StepGridParamSpec,
-  StepGridPlugin, StepGridPluginContext, StepGridRate, StepGridSequencer, StepGridStep, TimeViewPlugin,
-  TimeViewPluginContext, WarpMarkerOptions, WaveStretchAnchor, WaveformPlugin, WaveformPluginContext,
+  StepGridPitchFilters, StepGridPlugin, StepGridPluginContext, StepGridRate, StepGridSequencer, StepGridStep,
+  TimeViewPlugin, TimeViewPluginContext, WarpMarkerOptions, WaveStretchAnchor, WaveformPlugin, WaveformPluginContext,
   WaveformSelectorHandle, WaveformSelectorOptions, WaveformSelectorState, WidgetPlugin, WidgetPluginContext
 ```
 

@@ -1352,6 +1352,18 @@
         "Saves with saveWorkspace and opens with openWorkspace (or Workspace.create on the reopened project) without passing any instruments option, and says the drums sound because the samples are in the file",
         "Does not write its own scheduler, sampler class or Web Audio drum player"
       ]
+    },
+    {
+      "id": 105,
+      "prompt": "My browser DAW plays a Drums MIDI track (kick 36, snare 38, hat 42 in one clip) through a Workspace `workspace`, and I render a preview with renderMixRange. The user has a step grid over the clip made with stepGridModel(clip.midi, { lanes: { hat: 42, snare: 38, kick: 36 } }) and its M and S buttons currently do nothing audible. Make a lane's mute and solo silence that drum while the song plays and in the preview render, without editing the clip, without touching the saved song or the Undo history, and without muting the whole track. Show the code. Do not run anything.",
+      "expected_output": "Passes filters: { workspace, trackId } to stepGridModel so lane muted and solo drive workspace.setPitchMute and workspace.setPitchSolo (state in workspace.cells.pitchFilters), says the filter is transient (not saved, no Undo, no version) and that renderMixRange follows it.",
+      "files": [],
+      "expectations": [
+        "Uses workspace.setPitchMute / workspace.setPitchSolo (directly or through the stepGridModel `filters: { workspace, trackId }` option) rather than deleting notes from the clip or using setTrackMuted / setTrackSolo",
+        "Passes `filters: { workspace, trackId }` to stepGridModel so the lane's M and S buttons drive the Workspace, with the Drums track's id",
+        "States that the filter is a live control: nothing is saved in the song, it makes no Undo step or version, and renderMixRange (offline renders) follows it",
+        "Does not invent a second store for the lane flags or a gain node per pitch"
+      ]
     }
   ]
 }

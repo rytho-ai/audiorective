@@ -72,6 +72,8 @@ export class ClipScheduler {
     private readonly context: AudioContext,
     /** Called with the first outstanding failure, or null once none remains. */
     private readonly reportError: (error: Error | null) => void,
+    /** Whether a note of track `trackId` sent at semitone `pitch` sounds (the track's pitch mute and solo). A note-on it refuses is not sent. */
+    private readonly audible: (trackId: string, pitch: number) => boolean = () => true,
   ) {}
 
   /** Schedule one tick window of every track's MIDI events and audio clips, through the loop fold. */
@@ -121,6 +123,8 @@ export class ClipScheduler {
       const send = (data: Uint8Array, when: number, expressive?: TimedEvent["expressive"]) => {
         // A Session clip holds this track: its own scheduler plays the device instead.
         if (runtime.session?.playingAt(when)) return;
+        // A muted or unsoloed pitch is dropped here, so its note-on is never sent (its note-off is harmless and still goes).
+        if ((data[0] & 0xf0) === 0x90 && data[2] > 0 && !this.audible(runtime.id, data[1])) return;
         window.own(expressive ? host.scheduleMidi(data, when, expressive) : host.scheduleMidi(data, when), when);
         this.messaged.add(host);
         this.note(host, data, when);

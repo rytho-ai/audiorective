@@ -59,6 +59,8 @@ export type LaneRuntime = {
 
 /** The live Web Audio and device state of one Project track. The Workspace owns the map of these. */
 export type TrackRuntime = {
+  /** The Project track's ID. */
+  id: string;
   /** Track role used to decide audio, MIDI or bus playback. */
   kind: ProjectTrack["kind"];
   /** Current arrangement clips; audio and seconds MIDI clips use project seconds, other MIDI clips project beats. */
