@@ -1,0 +1,3 @@
+# @audiorective/analysis
+
+One socket for audio analysis in Audiorective: an `Analyzer` turns `PCMData` into onset times or a beat grid, `normalizeAnalysis` checks every result, and `httpAnalyzer` and `staticAnalyzer` are the ready plugs. It contains no analysis algorithm; bring a wasm or ONNX library, or a backend that follows the HTTP contract. Depends only on `@audiorective/core`. See the [analysis documentation](../../docs/analysis.md).
