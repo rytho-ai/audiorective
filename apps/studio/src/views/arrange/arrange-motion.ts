@@ -7,7 +7,7 @@ import { collapse, reduced, slideFrom, spawn, animate, DUR } from "../../motion"
  *   - a clip or row that moved slides from its old place (FLIP), so undo / redo / an agent edit shows what changed;
  *   - a new one grows out of its own position;
  *   - a removed one leaves a short-lived ghost that collapses where it was.
- * The person's own drags already sit at their final place when they release, so they settle without a jump.
+ * The person's own drags keep their dropped offset until the rebuild, so the snapshot sees where they landed and they settle without a jump.
  * Positions come from offset*, which transforms of running animations never disturb.
  */
 
@@ -59,9 +59,11 @@ export function captureArrange(scroll: HTMLElement, project: unknown, pxPerBeat:
     const lane = row.querySelector<HTMLElement>(":scope > .arr-lane");
     if (!lane || lane.dataset.autoLane) continue;
     for (const el of Array.from(lane.querySelectorAll<HTMLElement>(":scope > .arr-clip[data-clip-id]"))) {
+      // a clip the person just dropped still carries its drag offset as an inline translate: that is where it is on screen
+      const drag = /translate\(\s*(-?[\d.]+)px,\s*(-?[\d.]+)px\)/.exec(el.style.transform);
       clips.set(el.dataset.clipId!, {
-        x: lane.offsetLeft + el.offsetLeft,
-        y: row.offsetTop + el.offsetTop,
+        x: lane.offsetLeft + el.offsetLeft + (drag ? Number(drag[1]) : 0),
+        y: row.offsetTop + el.offsetTop + (drag ? Number(drag[2]) : 0),
         w: el.offsetWidth,
         h: el.offsetHeight,
         trackId: lane.dataset.trackId ?? "",

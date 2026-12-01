@@ -134,7 +134,8 @@ export function attachClipEditing(el: HTMLElement, clip: ProjectClip, track: Pro
         }
       }
     };
-    const cleanup = () => {
+    /** keepPlace: a committed move leaves the clips at their dropped spot until the rebuild, so the continuity snapshot sees where they landed and nothing jumps back. */
+    const cleanup = (keepPlace = false) => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", cancel);
@@ -143,7 +144,7 @@ export function attachClipEditing(el: HTMLElement, clip: ProjectClip, track: Pro
       for (const g of ghosts) g.remove();
       for (const i of items) {
         i.node.classList.remove("dragging");
-        i.node.style.transform = "";
+        if (!keepPlace) i.node.style.transform = "";
       }
     };
     const recompute = () => {
@@ -170,7 +171,7 @@ export function attachClipEditing(el: HTMLElement, clip: ProjectClip, track: Pro
     const up = () => {
       const moved = dragging && (Math.abs(deltaBeat) > 1e-9 || rowDelta !== 0 || copy);
       const plan = items.map((i) => ({ i, target: targetTrack(i), time: beatToClipTime(project, i.clip, i.span.start + deltaBeat) }));
-      cleanup();
+      cleanup(moved && !copy);
       if (!dragging) {
         if (collapseOnClick) sel.selectClips([clip.id]);
         return;
@@ -201,6 +202,8 @@ export function attachClipEditing(el: HTMLElement, clip: ProjectClip, track: Pro
           },
           author,
         );
+        // the rebuild replaced these nodes; if the edit was refused they are still here and go back home
+        for (const i of items) i.node.style.transform = "";
       }
     };
     const cancel = () => cleanup();
