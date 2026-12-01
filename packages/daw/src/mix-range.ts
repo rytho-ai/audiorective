@@ -1,6 +1,7 @@
 import { renderSnapshot, type Project } from "./model";
 import type { PCMData } from "@audiorective/core";
-import { integratedLoudness, measureSeam, peakDbFS } from "./internal/mix-measure";
+import { measureLoudness, type LoudnessResult } from "@audiorective/analysis";
+import { measureSeam } from "./internal/mix-measure";
 import type { BeatRange, ProjectVersion, TimeRange } from "./project-edits";
 import { timeRangeKind } from "./ripple-delete";
 import { mergeWarnings, RenderControl, renderSnapshotFrames } from "./offline-render";
@@ -60,10 +61,12 @@ export type MixRangeResult = Readonly<
       durationSeconds: number;
       /** Stereo PCM of exactly the range. */
       audio: PCMData;
-      /** Sample peak in dBFS; null for digital silence. */
+      /** Sample peak in dBFS; null for digital silence. Equals `loudness.samplePeakDbFS`. */
       peakDbFS: number | null;
-      /** BS.1770 gated integrated loudness in LUFS; null below 0.4 seconds or for silence. */
+      /** BS.1770 gated integrated loudness in LUFS; null below 0.4 seconds or for silence. Equals `loudness.integratedLUFS`. */
       loudnessLUFS: number | null;
+      /** Integrated loudness, true peak and sample peak of `audio` (BS.1770-4); each is null where undefined (silence, or under 0.4 seconds for loudness). */
+      loudness: LoudnessResult;
       /** Measurements in requested seamBeats order; empty when no seams were requested. */
       seams: readonly MixSeam[];
       /** MIDI started before the rendered audio, so held notes and controllers in this range may be missing. */
@@ -151,14 +154,17 @@ export async function renderMixRange(workspace: Workspace, options: MixRangeOpti
       const absolute = Math.round(tempo.beatToSeconds(beat) * sampleRate);
       return { beat, frame: absolute - startFrame, ...measureSeam(seamAudio, absolute - seamOrigin, sampleRate) };
     });
+    const audio = { sampleRate, channels } satisfies PCMData;
+    const loudness = measureLoudness(audio);
     return {
       status: "rendered",
       version,
       startSeconds: startFrame / sampleRate,
       durationSeconds: channels[0].length / sampleRate,
-      audio: { sampleRate, channels },
-      peakDbFS: peakDbFS(channels),
-      loudnessLUFS: integratedLoudness(channels, sampleRate),
+      audio,
+      peakDbFS: loudness.samplePeakDbFS,
+      loudnessLUFS: loudness.integratedLUFS,
+      loudness,
       seams,
       historyTruncated: firstMidiFrame < firstFrame,
       warnings: mergeWarnings(renderWarnings, seamRender?.warnings ?? []),

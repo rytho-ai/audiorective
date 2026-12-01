@@ -1,6 +1,6 @@
 import type { PCMData } from "@audiorective/core";
 import { RenderControl, renderSnapshotFrames } from "./offline-render";
-import { integratedLoudness, peakDbFS } from "./internal/mix-measure";
+import { measureLoudness } from "@audiorective/analysis";
 import { renderSnapshot, type Project, type ProjectClip } from "./model";
 import type { ProjectVersion } from "./project-edits";
 import type { Workspace } from "./runtime";
@@ -127,14 +127,16 @@ export async function renderSession(workspace: Workspace, options: RenderSession
     const totalSeconds = tempo.beatToSeconds(cursor) + tailSeconds;
     const frames = Math.max(1, Math.round(totalSeconds * sampleRate));
     const { channels, warnings } = await renderSnapshotFrames(workspace, snapshot, control, 0, frames);
+    const audio = { sampleRate, channels };
+    const loudness = measureLoudness(audio);
     return {
       status: "rendered",
       version,
-      audio: { sampleRate, channels },
+      audio,
       durationSeconds: frames / sampleRate,
       starts,
-      peakDbFS: peakDbFS(channels),
-      loudnessLUFS: integratedLoudness(channels, sampleRate),
+      peakDbFS: loudness.samplePeakDbFS,
+      loudnessLUFS: loudness.integratedLUFS,
       warnings,
     };
   } finally {

@@ -1,3 +1,4 @@
+import { measureLoudness, type LoudnessResult } from "@audiorective/analysis";
 import { pcmFromAudioBuffer, resamplePCM, type PCMData } from "@audiorective/core";
 import { decodeWav } from "./internal/wav";
 import { xmlSafeName } from "./midi-file";
@@ -121,9 +122,13 @@ export type StemsResult = Readonly<
         name: string;
         /** Stereo PCM after the track chain, output buses and master (unless `includeMaster` is false); excludes send returns. */
         audio: PCMData;
+        /** Integrated loudness, true peak and sample peak of `audio` (BS.1770-4); each is null where undefined (a silent stem, or under 0.4 seconds for loudness). */
+        loudness: LoudnessResult;
       }>[];
       /** The full mix as heard (mute, solo, sends, buses, master); absent when `includeMix` is false. */
       mix?: PCMData;
+      /** The loudness of `mix` (BS.1770-4), same fields as a stem's `loudness`; absent when `includeMix` is false. */
+      mixLoudness?: LoudnessResult;
       /** Duration in seconds of every stem and the optional mix, including the effect tail. */
       durationSeconds: number;
       /** One sentence per silent stem with its reason (muted, or a MIDI track with no instrument or plug-in), then one per custom rack insert that passed dry in the render (no definition in the Workspace, a failing `create` or load, a lane it cannot follow); empty when every stem can sound and every insert played. */
@@ -195,7 +200,7 @@ export async function renderStems(workspace: Workspace, options: RenderStemsOpti
       passedDry.push(...dry);
       return { sampleRate, channels } satisfies PCMData;
     };
-    const stems: { trackId: string; name: string; audio: PCMData }[] = [];
+    const stems: { trackId: string; name: string; audio: PCMData; loudness: LoudnessResult }[] = [];
     const warnings: string[] = [];
     const { instruments } = workspace.deviceOptions;
     for (const track of live.tracks) {
@@ -215,7 +220,7 @@ export async function renderStems(workspace: Workspace, options: RenderStemsOpti
             copy.setTrackSolo(track.id, true);
             copy.setTrackRouting(track.id, { outputBusId: track.routing.outputBusId, sends: [] });
           });
-      stems.push({ trackId: track.id, name: track.name, audio });
+      stems.push({ trackId: track.id, name: track.name, audio, loudness: measureLoudness(audio) });
     }
     const mix = includeMix ? await render() : undefined;
     return {
@@ -223,7 +228,7 @@ export async function renderStems(workspace: Workspace, options: RenderStemsOpti
       version,
       sampleRate,
       stems,
-      ...(mix ? { mix } : {}),
+      ...(mix ? { mix, mixLoudness: measureLoudness(mix) } : {}),
       durationSeconds: frames / sampleRate,
       warnings: [...warnings, ...mergeWarnings(passedDry)],
     };
