@@ -23,6 +23,7 @@ const CAPABILITIES = {
   },
   samples: { entry: "SampleLibrary.ts", helpers: {}, private: [] },
   pads: { entry: "PadBank.ts", helpers: {}, private: [] },
+  analysis: { entry: "index.ts", helpers: {}, private: [] },
   sequencer: {
     entry: "StepSequencer.ts",
     helpers: { "StepSequencer.ts": ["notation.ts", "sounds.ts"], "sounds.ts": ["notation.ts"] },
