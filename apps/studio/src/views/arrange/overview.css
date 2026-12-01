@@ -1,0 +1,93 @@
+/* 全曲總覽: compact full-song map above the arrangement */
+.ov {
+  display: flex;
+  flex: none;
+  height: 42px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel-2);
+  overflow: hidden;
+  transition: height var(--dur-pop) ease;
+}
+.ov.collapsed {
+  height: 24px;
+}
+.ov.collapsed .ov-map {
+  opacity: 0;
+  pointer-events: none;
+}
+.ov-label {
+  flex: none;
+  width: var(--header-w);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px 0 12px;
+  height: 24px;
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+.ov-toggle {
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--control);
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1;
+  cursor: pointer;
+}
+.ov-toggle:hover {
+  background: var(--control-hover);
+  color: var(--text);
+}
+.ov-map {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  margin: 4px 10px 4px 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  overflow: hidden;
+  cursor: pointer;
+  touch-action: none;
+  transition: opacity var(--dur-pop) ease;
+}
+.ov-map:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.ov-art,
+.ov-window {
+  position: absolute;
+  inset: 0;
+}
+.ov-clip {
+  position: absolute;
+  left: calc(var(--s) / var(--tb, 1) * 100%);
+  width: calc(var(--l) / var(--tb, 1) * 100%);
+  min-width: 1px;
+  border-radius: 1px;
+  opacity: 0.85;
+}
+.ov-window {
+  right: auto;
+  min-width: 6px;
+  border: 1px solid var(--accent);
+  background: var(--accent-soft);
+  border-radius: 3px;
+  cursor: grab;
+}
+.ov-map:active .ov-window {
+  cursor: grabbing;
+}
+.ov-head {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--playhead);
+  pointer-events: none;
+}

@@ -1,0 +1,536 @@
+/* Piano roll + step grid (dock). Tokens come from theme.css. */
+.pr,
+.sg {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--bg);
+}
+.ed-empty {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  color: var(--muted);
+  text-align: center;
+}
+.ed-empty-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-2);
+  max-width: 560px;
+  padding: 0 var(--sp-4);
+}
+.ed-empty strong {
+  display: block;
+  color: var(--text);
+  font-size: 14px;
+}
+.ed-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  margin-top: var(--sp-2);
+}
+.ed-link .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+
+/* ---- header ---- */
+.pr-header,
+.sg-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  flex: none;
+  padding: 0 14px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+.pr-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 150px;
+  line-height: 1.15;
+}
+.pr-title strong {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pr-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--accent);
+}
+.pr-range {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.pr-sep {
+  width: 1px;
+  height: 22px;
+  background: var(--border);
+  margin: 0 2px;
+}
+.pr-tools {
+  display: flex;
+  gap: 6px;
+}
+.pr-tool,
+.icon-btn.sm {
+  width: 26px;
+  height: 26px;
+}
+.pr-tool svg {
+  width: 14px;
+  height: 14px;
+}
+.icon-btn.sm {
+  font-size: 15px;
+  line-height: 1;
+}
+.pr-header .spacer,
+.sg-header .spacer {
+  flex: 1;
+}
+.pr-pill {
+  flex-direction: column;
+  gap: 0;
+  height: 32px;
+  padding: 0 14px;
+  font-size: 12px;
+  line-height: 1.15;
+}
+.pr-pill small {
+  font-size: 10px;
+}
+.pr-pill.inline {
+  flex-direction: row;
+  gap: 6px;
+  height: 28px;
+}
+.pr-pill.inline small {
+  display: inline;
+}
+.pr-pill[disabled] {
+  opacity: 0.4;
+  cursor: default;
+}
+.pr-ghost {
+  background: none;
+  border: 0;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 4px 6px;
+  border-radius: 6px;
+}
+.pr-ghost:hover {
+  color: var(--text);
+  background: var(--control);
+}
+
+/* ---- ruler + body ---- */
+.pr-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  outline: none;
+}
+.pr-rulerrow {
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1fr);
+  height: 22px;
+  flex: none;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel-2);
+}
+.pr-corner {
+  font-size: 10px;
+  color: var(--muted);
+  padding: 5px 0 0 10px;
+  border-right: 1px solid var(--border);
+}
+.pr-ruler {
+  position: relative;
+  overflow: hidden;
+}
+.pr-bar {
+  position: absolute;
+  top: 4px;
+  padding-left: 5px;
+  font-size: 11px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  border-left: 1px solid var(--border-2);
+  height: 16px;
+  line-height: 14px;
+}
+.pr-ruler-head {
+  position: absolute;
+  left: -6px;
+  bottom: 0;
+  width: 0;
+  height: 0;
+  border: 6px solid transparent;
+  border-top: 9px solid var(--playhead);
+  border-bottom: 0;
+  filter: drop-shadow(0 0 1px var(--playhead-halo));
+  pointer-events: none;
+  will-change: transform;
+}
+.pr-roll {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+/* the widget frame's own padding/border would push the grid right of the bar ruler */
+.pr-roll .ar-widget {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+}
+.pr-body {
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1fr);
+  min-width: 0;
+}
+.pr-keys-col {
+  background: var(--panel-2);
+  border-right: 1px solid var(--border);
+}
+.pr-keys {
+  position: relative;
+  width: 100%;
+}
+.pr-key {
+  position: absolute;
+  left: 0;
+  right: 0;
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--key-white-edge);
+  background: var(--key-white);
+  color: var(--key-white-ink);
+  font-size: 10px;
+  text-align: right;
+  padding-right: 4px;
+  overflow: hidden;
+  cursor: pointer;
+}
+.pr-key[data-black="true"] {
+  right: 14px;
+  background: var(--key-black);
+  border-bottom-color: var(--border);
+  z-index: 1;
+}
+.pr-key[data-black="true"]:hover {
+  background: var(--key-black-hover);
+}
+.pr-key:not([data-black="true"]):hover {
+  background: color-mix(in srgb, var(--key-white) 70%, var(--on-clip));
+}
+.pr-vel-label {
+  height: var(--piano-roll-velocity-height, 64px);
+  border-top: 1px solid var(--border);
+  font-size: 10px;
+  color: var(--muted);
+  padding: 22px 0 0 10px;
+}
+/* the widget's own surfaces */
+.pr .ar-pr-surface {
+  background: var(--waveform-background);
+}
+.pr .ar-pr-beat {
+  border-left-color: var(--border-soft);
+}
+.pr .ar-pr-beat[data-downbeat="true"],
+.pr .ar-pr-beat[data-bar="true"] {
+  border-left-color: var(--border-2);
+}
+.pr .ar-pr-velocity {
+  background: var(--waveform-background);
+  border-top-color: var(--border);
+}
+
+/* ---- layers drawn by our renderer ---- */
+.pr-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.pr-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-bottom: 1px solid var(--raise);
+}
+.pr-row[data-black="true"] {
+  background: var(--row-black);
+}
+.pr-row[data-scale="true"] {
+  background: var(--row-scale);
+}
+.pr-row[data-scale="true"][data-black="true"] {
+  background: color-mix(in srgb, var(--row-scale) 45%, transparent);
+}
+.pr-row[data-root="true"] {
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  border-bottom-color: color-mix(in srgb, var(--accent) 25%, transparent);
+}
+.pr-ghost-note,
+.pr-new {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: 3px;
+}
+.pr-ghost-note {
+  background: color-mix(in srgb, var(--agent) 28%, var(--panel));
+  border: 1px solid color-mix(in srgb, var(--agent) 50%, var(--panel));
+}
+.pr-new {
+  background: color-mix(in srgb, var(--accent) 70%, transparent);
+  border: 1px solid var(--accent);
+}
+.pr-note {
+  pointer-events: auto;
+  border: 0;
+  font-family: var(--font-sans);
+  font-weight: 600;
+  letter-spacing: 0;
+  box-sizing: border-box;
+}
+.pr[data-tool] .pr-note {
+  cursor: grab;
+}
+.pr-wrap[data-tool="draw"] .pr-note,
+.pr-wrap[data-tool="erase"] .pr-note {
+  cursor: crosshair;
+}
+.pr-note {
+  transition: box-shadow var(--dur-settle) var(--ease);
+}
+.pr-note[data-selected="true"] {
+  box-shadow:
+    0 0 0 1.5px var(--text),
+    0 0 8px color-mix(in srgb, var(--text) 35%, transparent);
+  z-index: 2;
+}
+.pr-note[data-erasing="true"] {
+  opacity: 0.2 !important;
+}
+.pr-rubber {
+  position: absolute;
+  border: 1px solid var(--text);
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+
+/* ---- popup ---- */
+.pr-popup {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  gap: 4px;
+  padding: 6px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 10px 30px color-mix(in srgb, var(--shadow-c) 50%, transparent);
+  max-height: 70vh;
+}
+.pr-popup-col {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow: auto;
+}
+.pr-popup-item {
+  background: none;
+  border: 0;
+  text-align: left;
+  padding: 4px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.pr-popup-item:hover {
+  background: var(--control-hover);
+}
+.pr-popup-item[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+/* the widget sets --ar-accent on its own root; force the studio accent on everything inside */
+.pr *,
+.sg * {
+  --ar-accent: var(--accent);
+}
+.pr .pr-note {
+  background: var(--accent) !important;
+  color: var(--accent-ink) !important;
+}
+/* the widget sets font-size but no line-height, so labels overflowed the row and were cut at the bottom:
+   centre the label in the note and size it to the row */
+.pr .pr-note {
+  display: flex !important;
+  align-items: center;
+  line-height: 1 !important;
+  font-size: min(10px, calc(var(--pr-row-h, 14px) - 3px)) !important;
+  text-overflow: clip;
+}
+.pr-wrap[data-compact="true"] .pr-note,
+.pr .pr-note[data-nolabel="true"] {
+  font-size: 0 !important;
+}
+
+/* ---- step grid ---- */
+.sg {
+  --ar-step-background: transparent;
+  --ar-step-border: transparent;
+  --ar-step-padding: 8px 12px;
+  --ar-step-header-width: 190px;
+  --ar-step-header-background: var(--control);
+  --ar-step-name-color: var(--text);
+  --ar-step-cell-height: 30px;
+  --ar-step-cell-min-width: 24px;
+  --ar-step-cell-background: var(--raise);
+  --ar-step-cell-border: var(--control-2);
+  --ar-step-cell-on-background: var(--accent);
+  --ar-step-cell-on-border: var(--accent);
+  --ar-step-value-color: color-mix(in srgb, var(--accent-text) 70%, var(--text));
+  --ar-step-playhead: var(--sounding);
+  --ar-step-playhead-value-color: var(--sounding-ink);
+  --ar-step-control-background: var(--control);
+  --ar-step-control-color: var(--text);
+  --ar-step-control-border: var(--border);
+  --ar-step-control-active-background: var(--accent);
+  --ar-step-control-active-color: var(--accent-ink);
+  --ar-step-tabs-background: var(--panel);
+  --ar-step-progress: var(--sounding);
+  --ar-step-focus: var(--accent);
+  --ar-step-color: var(--text);
+  --ar-step-muted: var(--muted);
+  --ar-step-centre-line: var(--border-3);
+  --ar-step-label-background: color-mix(in srgb, var(--bg) 85%, transparent);
+  --ar-step-label-color: var(--text);
+}
+/* the playing step follows the audio clock: crisp, never eased */
+.sg .ar-sg-cell {
+  transition: none;
+}
+.sg-grid {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.sg-track {
+  font-weight: 600;
+}
+.sg-clip {
+  height: 26px;
+  font-size: 12px;
+}
+.sg-linked {
+  font-size: 12px;
+  color: var(--accent-text);
+}
+.sg-hint {
+  color: var(--muted);
+  font-size: 12px;
+}
+/* Steps / Rate / Dir / Swing are no-ops over a MIDI clip (the grid ignores those writes): hide them */
+.sg .ar-sg-steps,
+.sg .ar-sg-select,
+.sg .ar-sg-dir,
+.sg .ar-sg-swing,
+.sg .ar-sg-colname {
+  display: none !important;
+}
+.sg {
+  --ar-step-header-width: 150px;
+  --ar-step-cell-min-width: 22px;
+}
+.sg .ar-sg-head {
+  grid-template-columns: minmax(0, 1fr) 24px 24px !important;
+}
+.sg .ar-sg-name {
+  font-size: 12px;
+}
+
+.pr-leaving {
+  pointer-events: none;
+}
+
+/* ---- "Loop this clip" header control (shared by the piano roll, step grid and waveform) ---- */
+.listen {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.listen .pill {
+  height: 28px;
+}
+/* looping = sounding: mint, never the orange action colour */
+.listen .pill.listen-btn.looping,
+.listen .pill.listen-btn.looping:hover {
+  background: color-mix(in srgb, var(--sounding) 18%, var(--control));
+  border-color: var(--sounding);
+  color: var(--sounding);
+  font-weight: 600;
+}
+/* Repeat / Pitch / Chance have no MIDI counterpart (docs/widgets-advanced.md: they read 1 / 0 / 1 and ignore writes) */
+.sg .ar-sg-tab[data-parameter="repeat"],
+.sg .ar-sg-tab[data-parameter="pitch"],
+.sg .ar-sg-tab[data-parameter="chance"] {
+  display: none !important;
+}
+.sg .ar-sg-name {
+  cursor: pointer;
+}
+
+/* ---- per-pitch mute / solo on the lanes (state lives in workspace.cells.pitchFilters; transient, playback only) ---- */
+.sg .ar-sg-lane {
+  --ar-step-mute-active-background: var(--control-hover, var(--border-3));
+  --ar-step-mute-active-color: var(--text);
+  --ar-step-solo-active-background: var(--accent);
+  --ar-step-solo-active-color: var(--accent-ink);
+}
+.sg .ar-sg-lane .ar-sg-mute[aria-pressed="true"] {
+  border: 1px solid var(--muted);
+  text-decoration: line-through;
+}
+.sg .ar-sg-lane[data-muted="true"] .ar-sg-name,
+.sg .ar-sg-lane[data-muted="true"] .ar-sg-cells,
+.sg [data-any-solo="true"] .ar-sg-lane[data-solo="false"] .ar-sg-name,
+.sg [data-any-solo="true"] .ar-sg-lane[data-solo="false"] .ar-sg-cells {
+  opacity: 0.4;
+}
+.sg .ar-sg-lane[data-solo="true"] .ar-sg-name {
+  color: var(--accent-text);
+}
+.pr-key.pf-muted {
+  opacity: 0.45;
+}
+.pr-key.pf-muted::before {
+  content: "×";
+  position: absolute;
+  left: 4px;
+  font-size: 10px;
+}
+.pr-key.pf-solo {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}

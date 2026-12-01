@@ -1,0 +1,371 @@
+/* settings panel (side 設定): same panel language as the assistant — near-black, even borders, orange only for the pressed state */
+.settings-btn svg {
+  width: 12px;
+  height: 12px;
+  fill: currentColor;
+  flex: none;
+}
+.st {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--panel);
+  font-size: 12px;
+}
+.st-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  flex: none;
+}
+.st-head strong {
+  font-size: 14px;
+}
+.st-head .spacer {
+  flex: 1;
+}
+.st-sub {
+  color: var(--muted);
+  font-size: 11px;
+}
+.st-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  flex: none;
+}
+.st-nav .pill {
+  height: 22px;
+  padding: 0 9px;
+  font-size: 11px;
+}
+.st-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 12px 40px;
+}
+.st-sec {
+  padding: 14px 0 6px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.st-sec:last-child {
+  border-bottom: 0;
+}
+.st-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.st-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 26px;
+}
+.st-line.bare {
+  justify-content: flex-start;
+}
+.st-label {
+  color: var(--text);
+  flex: none;
+}
+.st-note {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.st-warn {
+  color: var(--warn);
+}
+.st-sub2 {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  margin-top: 4px;
+}
+.st-seg {
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: flex-end;
+}
+.st-ctl {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.st-select {
+  height: 26px;
+  max-width: 230px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+.st-numwrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.st-unit {
+  color: var(--muted);
+  font-size: 11px;
+}
+.st-readout {
+  width: 34px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.st-range {
+  width: 130px;
+  accent-color: var(--accent);
+}
+.st-value {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.st-empty {
+  color: var(--muted);
+  font-size: 11px;
+  padding: 8px 10px;
+  border: 1px dashed var(--border);
+  border-radius: var(--r-md);
+  line-height: 1.5;
+}
+.st-ports,
+.st-binds,
+.st-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.st-port,
+.st-bind,
+.st-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  background: var(--control);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  min-height: 34px;
+}
+.st-port.off {
+  opacity: 0.55;
+}
+.st-pname,
+.st-iname {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.st-pname b,
+.st-iname b {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.st-pname small,
+.st-iname small {
+  color: var(--muted);
+  font-size: 10.5px;
+}
+/* activity light: lights up for a moment on every message; the state is a colour, never an animation */
+.st-led {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--border-2);
+  border: 1px solid var(--border);
+}
+.st-led.none {
+  visibility: hidden;
+}
+.st-led.lit {
+  background: var(--sounding);
+  border-color: var(--sounding);
+}
+.st-act {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--muted);
+  min-width: 96px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.st-act.filtered {
+  color: var(--faint);
+}
+.st-toggle[aria-pressed="false"] {
+  color: var(--muted);
+}
+.st-bname {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.st-bcc {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--muted);
+}
+.st-learning {
+  color: var(--accent-text);
+}
+.st-ival {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.st-ival.wide {
+  flex: 1;
+  max-width: none;
+}
+.st-tag {
+  color: var(--muted);
+  font-size: 10.5px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 1px 8px;
+}
+.st-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+}
+.st-form .dv-text {
+  width: 100%;
+}
+.st-kgroup {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.st .help-grid {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 12px;
+}
+/* MIDI Learn: the knob waits for a hardware control (orange = the thing you are acting on); a bound knob shows a quiet dot */
+.midi-learning {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 8px;
+}
+.midi-bound {
+  position: relative;
+}
+.midi-bound::after {
+  content: "";
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+/* theme picker: a card per theme; the swatch is painted by theme.css through its own data-theme */
+.st-line:has(> .th-picker) {
+  flex-wrap: wrap;
+}
+.th-picker {
+  flex: 1 0 100%;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: var(--sp-2);
+  margin-top: var(--sp-1);
+}
+.th-card {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background: var(--control);
+  color: var(--text);
+  cursor: pointer;
+  text-align: center;
+  transition:
+    border-color var(--dur-pop),
+    background var(--dur-pop);
+}
+.th-card:hover {
+  background: var(--control-hover);
+}
+.th-card[aria-checked="true"] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.th-name {
+  font-size: 11.5px;
+  line-height: 1.25;
+}
+.th-sw {
+  position: relative;
+  display: grid;
+  align-content: space-between;
+  height: 44px;
+  padding: 6px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  overflow: hidden;
+}
+.th-bar {
+  height: 8px;
+  border-radius: 3px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+}
+.th-dots {
+  display: flex;
+  gap: 4px;
+}
+.th-dots i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.th-dots .a {
+  background: var(--accent);
+}
+.th-dots .s {
+  background: var(--sounding);
+}
+.th-dots .g {
+  background: var(--agent);
+}
+.th-sys {
+  display: flex;
+  padding: 0;
+  background: none;
+}
+.th-half {
+  flex: 1;
+  background: var(--bg);
+}

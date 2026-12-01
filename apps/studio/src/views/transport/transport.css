@@ -1,0 +1,156 @@
+.transport {
+  height: var(--transport-h);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  min-width: 0;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+  flex: none;
+}
+.transport .group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.transport .readout {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 14px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+}
+.transport .cell {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 46px;
+  line-height: 1.25;
+}
+.transport .cell .label-sm {
+  font-size: 10px;
+}
+.transport .cell .counter {
+  font-size: 14px;
+  min-height: 18px;
+  background: none;
+  border: 0;
+  padding: 0;
+  text-align: left;
+  cursor: default;
+}
+.transport .cell button.counter {
+  cursor: text;
+}
+.transport .cell input.counter {
+  width: 64px;
+  background: var(--control);
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  padding: 0 4px;
+  outline: none;
+}
+.transport .spacer {
+  flex: 1;
+}
+.transport .status {
+  color: var(--muted);
+  font-size: 12px;
+  margin-right: 4px;
+}
+.transport .zoom-btn {
+  width: 28px;
+  height: 28px;
+}
+.transport .view-switch {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+}
+.transport .view-switch .pill {
+  height: 26px;
+}
+.transport .sig-input {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.transport .sig-input input {
+  width: 28px;
+  text-align: center;
+}
+.transport .icon-btn[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.transport .icon-btn {
+  flex: none;
+}
+.transport .group {
+  flex: none;
+}
+.transport .status {
+  display: none;
+}
+.latency-readout {
+  font:
+    500 11px/1 ui-monospace,
+    monospace;
+  color: var(--muted);
+  padding: 0 10px;
+  cursor: help;
+  white-space: nowrap;
+}
+
+/* Narrower than 1500 px (English labels are longer than the Chinese ones): the output latency lives in the master strip and
+   the settings button keeps its icon only, and the buttons tighten up so every control stays visible down to 1280 px */
+@media (max-width: 1500px) {
+  .transport .latency-readout {
+    display: none;
+  }
+  .transport .pill {
+    padding: 0 10px;
+  }
+  .transport .pill.sm {
+    padding: 0 8px;
+  }
+  .transport .settings-btn {
+    font-size: 0;
+    gap: 0;
+    padding: 0 9px;
+  }
+}
+@media (max-width: 1360px) {
+  body .shell .transport {
+    gap: 3px;
+    padding: 0 8px;
+  }
+  body .shell .transport .readout {
+    gap: 10px;
+    padding: 0 10px;
+  }
+  .transport .group {
+    gap: 4px;
+  }
+  .transport .pill {
+    padding: 0 9px;
+  }
+  .transport .pill.sm {
+    padding: 0 7px;
+  }
+  .transport .view-switch {
+    gap: 2px;
+    padding: 2px;
+  }
+  .io-group .proj-name {
+    max-width: 80px;
+  }
+}

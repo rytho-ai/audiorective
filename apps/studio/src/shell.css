@@ -1,0 +1,98 @@
+.shell {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  background: var(--bg);
+}
+.shell-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.shell-center {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.shell-main {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+}
+.shell-main > * {
+  height: 100%;
+}
+.dock {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+  flex: none;
+}
+.dock-tabs {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: 36px;
+  padding: 0 var(--sp-3);
+  flex: none;
+}
+.dock-tabs .spacer {
+  flex: 1;
+}
+.dock-seg {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+}
+/* the body grows from 0 to the tab's height; its content keeps a fixed size so it never reflows mid-motion */
+.dock-content {
+  height: 0;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  border-top: 0 solid var(--border);
+  transition: height var(--dur-view) var(--ease);
+}
+.dock[data-open="true"] .dock-content {
+  height: var(--dock-h);
+  border-top-width: 1px;
+}
+.dock-content > :not(.xf-out) {
+  height: var(--dock-h);
+}
+/* side panel: width opens from 0 at the right edge; the panel itself keeps its width and travels with the edge */
+.side {
+  position: relative;
+  width: 0;
+  flex: none;
+  overflow: hidden;
+  background: var(--panel);
+  transition: width var(--dur-view) var(--ease);
+}
+.side[data-kind="settings"] {
+  --side-w: 440px;
+}
+.side[data-open="true"] {
+  width: var(--side-w);
+}
+.side-inner {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: var(--side-w);
+  border-left: 1px solid var(--border);
+  overflow: hidden;
+}
+.side-inner > :not(.xf-out) {
+  height: 100%;
+}
+.xf-out {
+  height: 100%;
+}

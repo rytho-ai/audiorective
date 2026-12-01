@@ -1,0 +1,736 @@
+.arr {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--bg);
+}
+.arr-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.arr-scroll {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+}
+.arr-inner {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 100%;
+  min-height: 100%;
+  --gutter-w: 12px; /* keep equal to GUTTER_W in layout.ts */
+  width: calc(var(--header-w) + var(--gutter-w) + var(--lane-w));
+}
+/* start gutter: beat 0 is not flush with the header column */
+.arr-gut {
+  flex: none;
+  width: var(--gutter-w);
+  background: var(--bg);
+}
+.arr-row.auto-row > .arr-gut,
+.arr-row.auto-pick-row > .arr-gut {
+  background: var(--well);
+}
+.arr-inner > * {
+  flex: none;
+}
+.arr-row {
+  display: flex;
+  height: var(--row-h);
+  position: relative;
+}
+/* empty space below the last row: the grid and the header column run on to the bottom of the area */
+.arr-inner > .arr-fill {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+}
+.arr-fill .fill-head {
+  cursor: default;
+  border-bottom: 0;
+}
+.arr-fill .fill-lane {
+  border-bottom: 0;
+}
+/* ---- track height handle (bottom edge of a header) ---- */
+.arr-head .row-resize {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -3px;
+  height: 7px;
+  cursor: row-resize;
+  z-index: 3;
+}
+.arr-head .row-resize:hover,
+.arr-head .row-resize.active {
+  background: linear-gradient(to bottom, transparent 2px, var(--accent) 2px, var(--accent) 4px, transparent 4px);
+}
+.arr-corner,
+.arr-head {
+  flex: none;
+  width: var(--header-w);
+  position: sticky;
+  left: 0;
+  z-index: 10;
+  background: var(--bg);
+}
+.arr-lane {
+  position: relative;
+  flex: none;
+  border-bottom: 1px solid var(--hair);
+}
+/* ---- ruler + sections ---- */
+.arr-ruler-row,
+.arr-section-row {
+  position: sticky;
+  z-index: 12; /* above the sticky track headers (10) and the playhead (9) when rows scroll under them */
+}
+.arr-ruler-row {
+  top: 0;
+  height: 22px;
+}
+.arr-section-row {
+  top: 22px;
+  height: 22px;
+}
+.arr-ruler-row .arr-corner,
+.arr-section-row .arr-corner {
+  display: flex;
+  align-items: center;
+  padding-left: 12px;
+  color: var(--muted);
+  font-size: 11px;
+  z-index: 8;
+}
+.arr-ruler,
+.arr-sections {
+  position: relative;
+  flex: none;
+  background: var(--bg);
+}
+.arr-ruler {
+  cursor: pointer;
+  border-bottom: 1px solid var(--border);
+}
+.arr-ruler .tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--control-2);
+  pointer-events: none;
+}
+.arr-ruler .tick.major {
+  background: var(--border-2);
+}
+.arr-ruler .num {
+  position: absolute;
+  top: 4px;
+  font-size: 11px;
+  color: var(--muted);
+  padding-left: 4px;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+.arr-loop {
+  position: absolute;
+  bottom: 0;
+  height: 8px;
+  background: color-mix(in srgb, var(--accent) 35%, var(--control));
+  border-radius: 2px 2px 0 0;
+  cursor: grab;
+}
+.arr-loop .edge {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: ew-resize;
+}
+.arr-loop .edge.l {
+  left: 0;
+}
+.arr-loop .edge.r {
+  right: 0;
+}
+.arr-loop.on {
+  background: var(--accent);
+}
+.arr-sections {
+  border-bottom: 1px solid var(--border);
+}
+.arr-section {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  padding: 0 8px;
+  background: var(--control);
+  border-radius: 3px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 16px;
+  overflow: hidden;
+  white-space: nowrap;
+  box-shadow: 1px 0 0 var(--bg);
+}
+/* ---- headers ---- */
+.arr-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px 0 14px;
+  border-bottom: 1px solid var(--hair);
+  cursor: pointer;
+  user-select: none;
+}
+.arr-head .edge {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 5px;
+}
+.arr-head .num {
+  width: 14px;
+  text-align: right;
+  color: var(--muted);
+  font-size: 11px;
+}
+.arr-head .name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.arr-head.muted .name {
+  color: var(--muted);
+}
+.arr-head {
+  transition: background var(--dur-pop);
+}
+.arr-head:hover:not(.auto-head) {
+  background: var(--raise);
+}
+.arr-head.selected {
+  background: var(--raise);
+}
+.arr-head .ms {
+  display: flex;
+  gap: 3px;
+}
+.arr-head .tiny-btn {
+  width: 22px;
+  height: 18px;
+}
+/* ---- lanes ---- */
+.arr-lane {
+  background-color: var(--well);
+}
+.arr-lane.selected {
+  background-color: var(--raise);
+}
+.arr-clip:hover:not(.selected) {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-clip) 28%, transparent);
+}
+.arr-loop-tint {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  border-left: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  border-right: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  pointer-events: none;
+  display: none;
+}
+.arr-clip {
+  position: absolute;
+  top: 4px;
+  height: calc(var(--row-h) - 9px);
+  border-radius: 7px;
+  overflow: hidden;
+  cursor: default;
+  user-select: none;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-clip) 6%, transparent);
+  transition: box-shadow var(--dur-settle) var(--ease);
+}
+/* a collaborator's edit pulses once in violet (an external event, so it may recruit attention) */
+.arr-clip::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 0 0 2px var(--agent),
+    inset 0 0 22px var(--agent);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 4;
+}
+.arr-clip.agent-glow::after {
+  animation: agent-glow 1.1s ease-out;
+}
+@keyframes agent-glow {
+  0%,
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.arr-clip-ghost {
+  pointer-events: none;
+  z-index: 3;
+}
+.arr-row-ghost {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 22px;
+  background: var(--well);
+  color: var(--muted);
+  border-bottom: 1px solid var(--hair);
+  pointer-events: none;
+  z-index: 3;
+  overflow: hidden;
+}
+.arr-row-ghost .edge {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 5px;
+}
+.arr-clip.muted {
+  filter: grayscale(1) brightness(0.55);
+}
+.arr-clip.selected {
+  box-shadow:
+    inset 0 0 0 2px var(--accent),
+    0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+  z-index: 2;
+}
+.arr-clip .title {
+  position: absolute;
+  left: 7px;
+  top: 3px;
+  right: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: color-mix(in srgb, var(--clip-ink) 82%, transparent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  z-index: 1;
+}
+.arr-clip .thumb {
+  position: absolute;
+  inset: 18px 0 2px 0;
+  --waveform-accent: color-mix(in srgb, var(--clip-ink) 55%, transparent);
+  --waveform-border: transparent;
+  pointer-events: none;
+}
+.arr-clip canvas.thumb {
+  width: 100%;
+  height: calc(100% - 20px);
+}
+.arr-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--playhead);
+  /* a dark hairline on both sides keeps the white line readable over light clips */
+  box-shadow:
+    0 0 0 1px var(--playhead-halo),
+    0 0 6px var(--playhead-glow);
+  z-index: 5;
+  pointer-events: none;
+  will-change: transform;
+}
+/* the ruler rows paint over the top of the line, so the ruler and the sections lane carry their own pieces of it, moved with the line;
+   the piece in the ruler ends in a triangle head */
+.arr-playhead.in-ruler::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -5px;
+  border: 6px solid transparent;
+  border-top: 9px solid var(--playhead);
+  border-bottom: 0;
+  filter: drop-shadow(0 0 1px var(--playhead-halo));
+}
+.arr-playhead-wrap {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--header-w) + var(--gutter-w));
+  right: 0;
+  pointer-events: none;
+  /* above clips (which create their own stacking contexts) but below menus and the sticky header column */
+  z-index: 11;
+}
+
+/* ---- corner + follow pill ---- */
+.arr-corner {
+  justify-content: space-between;
+  padding-right: 10px;
+}
+.follow-pill {
+  height: 18px;
+  padding: 0 9px;
+  font-size: 11px;
+}
+/* ---- clip editing ---- */
+.arr-clip .handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  cursor: ew-resize;
+  z-index: 3;
+}
+.arr-clip .handle.l {
+  left: 0;
+}
+.arr-clip .handle.r {
+  right: 0;
+}
+.arr-clip:hover .handle {
+  background: color-mix(in srgb, var(--on-clip) 16%, transparent);
+}
+.arr-clip.dragging {
+  z-index: 15;
+  opacity: 0.82;
+  cursor: grabbing;
+  pointer-events: none;
+}
+.arr-ghost {
+  position: absolute;
+  top: 4px;
+  height: calc(var(--row-h) - 9px);
+  border-radius: 7px;
+  border: 1px dashed color-mix(in srgb, var(--on-clip) 50%, transparent);
+  pointer-events: none;
+}
+.arr-clip .link-badge {
+  position: absolute;
+  right: 5px;
+  top: 3px;
+  display: grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--clip-ink) 55%, transparent);
+  color: var(--on-clip);
+  z-index: 2;
+  pointer-events: none;
+}
+.arr-band {
+  position: absolute;
+  z-index: 12;
+  border: 1px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  pointer-events: none;
+}
+/* ---- headers ---- */
+.arr-head .auto-btn {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 18px;
+}
+.arr-head.dragging {
+  opacity: 0.5;
+}
+.arr-head .name-input {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 6px;
+  border: 1px solid var(--accent);
+  background: var(--control);
+  color: var(--text);
+  font-size: 13px;
+  outline: none;
+}
+.arr-drop-line {
+  position: fixed;
+  height: 2px;
+  background: var(--accent);
+  z-index: 200;
+  pointer-events: none;
+}
+.add-row {
+  height: 44px;
+}
+.add-head {
+  gap: 6px;
+  cursor: default;
+}
+.add-lane {
+  border-bottom: 0;
+}
+/* ---- automation lanes ---- */
+.arr-row.auto-row,
+.arr-row.auto-pick-row {
+  background: var(--well);
+}
+.auto-pick-row {
+  height: 30px;
+}
+.arr-head.auto-head {
+  padding-left: 22px;
+  gap: 7px;
+  background: var(--well);
+  cursor: default;
+  border-bottom: 1px solid var(--hair);
+  font-size: 12px;
+  color: var(--muted);
+}
+.auto-head .dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+}
+.auto-head .lbl {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.auto-head .rm {
+  margin-left: auto;
+  width: 18px;
+  height: 18px;
+}
+.arr-lane.auto-lane {
+  background-color: var(--well);
+  overflow: hidden;
+}
+.auto-lane-empty {
+  background: var(--well);
+  border-bottom: 1px solid var(--hair);
+}
+.auto-svg {
+  display: block;
+  cursor: crosshair;
+  touch-action: none;
+}
+.auto-svg .def-line {
+  stroke: var(--border);
+  stroke-dasharray: 3 4;
+}
+.auto-svg .pt {
+  cursor: grab;
+  stroke-opacity: 1;
+}
+.auto-readout {
+  display: none;
+  position: absolute;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--control);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text);
+  pointer-events: none;
+  white-space: nowrap;
+  z-index: 4;
+}
+/* ---- context menu + dialog ---- */
+.arr-menu {
+  position: fixed;
+  z-index: 300;
+  min-width: 168px;
+  padding: 5px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--shadow-c) 60%, transparent);
+  font-size: 12.5px;
+}
+.arr-menu .item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 10px 6px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.arr-menu .item:hover:not(:disabled) {
+  background: var(--control-hover);
+}
+.arr-menu .item:disabled {
+  color: var(--border-3);
+  cursor: default;
+}
+.arr-menu .item.danger {
+  color: var(--danger-text);
+}
+.arr-menu .item .tick {
+  width: 14px;
+  text-align: center;
+  color: var(--accent-text);
+  font-size: 11px;
+}
+.arr-menu .item .lbl {
+  flex: 1;
+}
+.arr-menu .item .hint {
+  color: var(--muted);
+  font-size: 11px;
+  margin-left: 14px;
+}
+.arr-menu .sep {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--border);
+}
+.arr-menu .hd {
+  padding: 4px 10px 2px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.arr-menu .swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px 8px 6px;
+  max-width: 190px;
+}
+.arr-menu .swatch {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+  padding: 0;
+}
+.arr-menu .swatch.on {
+  border-color: var(--text);
+}
+.arr-dialog-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+  display: grid;
+  place-items: center;
+  background: var(--scrim);
+}
+.arr-dialog {
+  width: 360px;
+  padding: 18px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 18px 48px color-mix(in srgb, var(--shadow-c) 70%, transparent);
+}
+.arr-dialog .title {
+  font-size: 14px;
+  font-weight: 600;
+}
+.arr-dialog .body {
+  margin-top: 8px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.arr-dialog-input {
+  width: 100%;
+  margin-top: 12px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--control);
+  outline: none;
+}
+.arr-dialog-input:focus {
+  border-color: var(--accent);
+}
+.arr-dialog .actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+.arr-dialog .pill.danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--danger-ink);
+  font-weight: 600;
+}
+
+/* Alt + right edge: pitch-preserving stretch (distinct from trim) */
+.arr-clip .handle.r[title] {
+  cursor: ew-resize;
+}
+.arr-clip.stretching {
+  cursor: col-resize;
+  outline: 2px dashed var(--drop);
+  outline-offset: -2px;
+}
+.arr-clip.stretching .handle.r {
+  background: var(--drop);
+  width: 5px !important;
+  cursor: col-resize;
+}
+.arr-clip.rendering {
+  opacity: 0.75;
+}
+.arr-clip .stretch-badge {
+  position: absolute;
+  right: 8px;
+  top: 20px;
+  z-index: 5;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--drop) 12%, var(--panel));
+  color: var(--drop);
+  border: 1px solid var(--drop);
+  font:
+    700 11px/16px ui-monospace,
+    monospace;
+  white-space: nowrap;
+  pointer-events: none;
+}
+body.alt-down .arr-clip.audio .handle.r {
+  background: var(--drop);
+  cursor: col-resize;
+}
+
+/* a track with muted / soloed pitches (playback only): click to clear */
+/* a corner badge, so it never takes width from the track name */
+.arr-head .pf-btn {
+  position: absolute;
+  top: 3px;
+  right: 6px;
+  width: auto;
+  min-width: 0;
+  height: 15px;
+  line-height: 13px;
+  padding: 0 5px;
+  font-size: 10px;
+  z-index: 1;
+}
+.arr-head .pf-btn[hidden] {
+  display: none;
+}

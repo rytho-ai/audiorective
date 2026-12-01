@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Audiorective Studio</title>
+    <script>
+      // the saved theme goes on the root before the first paint (settings.theme: an id, or "system" = light -> canvas, dark -> midnight)
+      try {
+        var saved = JSON.parse(localStorage.getItem("studio-settings-v1") || "{}").theme;
+        var ids = ["midnight", "slate", "canvas", "orchid"];
+        if (saved === "system") saved = matchMedia("(prefers-color-scheme: light)").matches ? "canvas" : "midnight";
+        document.documentElement.dataset.theme = ids.indexOf(saved) >= 0 ? saved : "midnight";
+      } catch (e) {
+        document.documentElement.dataset.theme = "midnight";
+      }
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

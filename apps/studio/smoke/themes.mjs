@@ -1,0 +1,159 @@
+// (g) Themes: Settings > 一般 > 主題 switches the whole interface live (午夜 / 青石 / 畫布 / 蘭紫, plus 跟隨系統), the choice persists
+// across a reload and shows on the start screen, role tokens change per theme, and canvas-drawn art (the arrangement waveform thumbnail)
+// is recoloured without a reload.
+import { mkdirSync } from "node:fs";
+import { resolve } from "node:path";
+import { assert, run } from "./lib.mjs";
+
+const SHOTS = process.env.SHOTS_DIR; // optional: where to save themes-*.png screenshots
+const shot = async (page, name) => {
+  if (!SHOTS) return;
+  try {
+    mkdirSync(SHOTS, { recursive: true });
+    await page.screenshot({ path: resolve(SHOTS, `themes-${name}.png`) });
+  } catch {
+    /* screenshots are a convenience */
+  }
+};
+
+// what each theme must put on the root (hex as the browser reports custom properties: lower-case)
+const EXPECT = {
+  midnight: { "--bg": "#09090b", "--accent": "#ff6a3d", "--sounding": "#3ddc97", "--agent": "#a78bfa", "--playhead": "#ffffff" },
+  slate: { "--bg": "#25323a", "--accent": "#a6c35c", "--sounding": "#f2c14e", "--agent": "#c4a7ff", "--playhead": "#ffffff" },
+  canvas: { "--bg": "#f1eee8", "--accent": "#2b2925", "--sounding": "#13865b", "--agent": "#6d42e8", "--playhead": "#2b2925" },
+  orchid: { "--bg": "#17121f", "--accent": "#c084fc", "--sounding": "#3ddc97", "--agent": "#5cc8ff", "--playhead": "#ffffff" },
+};
+
+const openSettings = async (page) => {
+  if ((await page.locator(".side").getAttribute("data-open")) !== "true" || (await page.locator(".side").getAttribute("data-kind")) !== "settings")
+    await page.locator('[data-side="settings"]').click();
+  await page.locator('[data-role="settings"]').waitFor();
+  await page.waitForFunction(() => document.querySelector(".side").getBoundingClientRect().width > 430);
+};
+const tokens = (page, names) =>
+  page.evaluate(
+    (names) => Object.fromEntries(names.map((n) => [n, getComputedStyle(document.documentElement).getPropertyValue(n).trim().toLowerCase()])),
+    names,
+  );
+const bodyBg = (page) => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+
+/** The colour (rgb) of the most opaque pixel of the Warm pad clip's waveform canvas, once the canvas holds a drawing. */
+const waveformPixel = (page) =>
+  page.evaluate(async () => {
+    for (let i = 0; i < 40; i++) {
+      const clip = [...document.querySelectorAll(".arr-clip")].find((c) => c.textContent.trim().startsWith("Warm pad"));
+      const cv = clip?.querySelector(".thumb canvas");
+      if (cv && !cv.hidden && cv.width > 0) {
+        const d = cv.getContext("2d").getImageData(0, 0, cv.width, cv.height).data;
+        let best = -1;
+        let rgb = null;
+        for (let p = 0; p < d.length; p += 4) if (d[p + 3] > best) ((best = d[p + 3]), (rgb = [d[p], d[p + 1], d[p + 2]]));
+        if (best > 0) return { rgb, alpha: best };
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return null;
+  });
+
+await run("themes", async ({ newStudio, errors }) => {
+  const page = await newStudio();
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "midnight", "default theme is 午夜");
+  assert.equal(await page.evaluate(() => window.app.settings.theme.value), "midnight");
+  await openSettings(page);
+  assert.equal(await page.locator(".th-card").count(), 5, "four themes plus 跟隨系統");
+  assert.equal(await page.locator('.th-card[data-value="midnight"]').getAttribute("aria-checked"), "true");
+
+  const pixels = {};
+  for (const id of ["midnight", "slate", "canvas", "orchid"]) {
+    await page.locator(`.th-card[data-value="${id}"]`).click();
+    await page.waitForFunction((id) => document.documentElement.dataset.theme === id, id);
+    assert.equal(await page.evaluate(() => window.app.settings.theme.value), id);
+    assert.equal(await page.locator(`.th-card[data-value="${id}"]`).getAttribute("aria-checked"), "true", `${id} card is pressed`);
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("studio-settings-v1")).theme), id, "saved in this browser");
+    const got = await tokens(page, Object.keys(EXPECT[id]));
+    assert.deepEqual(got, EXPECT[id], `${id} tokens`);
+    await page.waitForTimeout(350); // the cross-fade ends
+    const bg = await bodyBg(page);
+    const hex = EXPECT[id]["--bg"];
+    assert.equal(
+      bg,
+      `rgb(${parseInt(hex.slice(1, 3), 16)}, ${parseInt(hex.slice(3, 5), 16)}, ${parseInt(hex.slice(5, 7), 16)})`,
+      `${id} page background`,
+    );
+    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), id === "canvas" ? "light" : "dark");
+    // role colours come from tokens: the pressed pill uses the action colour, the play button turns "sounding" while playing
+    const pressed = await page.evaluate(() => getComputedStyle(document.querySelector('.seg [aria-pressed="true"]')).backgroundColor);
+    const want = EXPECT[id]["--accent"];
+    assert.equal(
+      pressed,
+      `rgb(${parseInt(want.slice(1, 3), 16)}, ${parseInt(want.slice(3, 5), 16)}, ${parseInt(want.slice(5, 7), 16)})`,
+      `${id} pressed pill uses the action colour`,
+    );
+    // the swatch of every card paints with that card's own theme, whatever is active
+    const sw = await page.evaluate(() =>
+      [...document.querySelectorAll(".th-card[data-value]:not([data-value=system]) .th-sw")].map((s) => getComputedStyle(s).backgroundColor),
+    );
+    assert.equal(new Set(sw).size, 4, "four distinct swatches");
+    // canvas art recolours live: the waveform thumbnail was redrawn with this theme's tokens (no reload happened)
+    pixels[id] = await waveformPixel(page);
+    assert.ok(pixels[id], `${id}: the waveform canvas holds a drawing`);
+    await shot(page, id);
+  }
+  console.log(
+    "waveform thumbnail pixel:",
+    Object.entries(pixels)
+      .map(([k, v]) => `${k} rgb(${v.rgb}) a=${v.alpha}`)
+      .join(" | "),
+  );
+  assert.notDeepEqual(
+    pixels.midnight.rgb,
+    pixels.canvas.rgb,
+    `waveform pixel changed between 午夜 ${pixels.midnight.rgb} and 畫布 ${pixels.canvas.rgb}`,
+  );
+  assert.notDeepEqual(pixels.canvas.rgb, pixels.orchid.rgb, "waveform pixel changed between 畫布 and 蘭紫");
+
+  // sounding: the play button turns to the theme's "sounding" colour while audio runs (gold in 青石, green elsewhere)
+  await page.locator('.th-card[data-value="slate"]').click();
+  await page.waitForFunction(() => document.documentElement.dataset.theme === "slate");
+  await page.locator('[data-role="play"]').click();
+  await page.waitForFunction(() => document.querySelector('[data-role="play"]').dataset.playing === "true");
+  await page.waitForTimeout(350);
+  assert.equal(
+    await page.evaluate(() => getComputedStyle(document.querySelector('[data-role="play"]')).backgroundColor),
+    "rgb(242, 193, 78)",
+    "sounding = warm gold in 青石",
+  );
+  await page.locator('[data-role="stop"]').click();
+
+  // persists across a reload, and the start screen wears it too
+  await page.locator('.th-card[data-value="canvas"]').click();
+  await page.waitForFunction(() => document.documentElement.dataset.theme === "canvas");
+  await page.goto(page.url().split("?")[0]);
+  await page.waitForFunction(() => document.body.dataset.booted === "1");
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "canvas", "theme survives a reload");
+  assert.equal(await bodyBg(page), "rgb(241, 238, 232)");
+  await page.locator(".start").waitFor();
+  assert.equal(
+    await page.evaluate(() => getComputedStyle(document.querySelector(".start")).color),
+    "rgb(43, 41, 37)",
+    "start screen text uses the theme",
+  );
+  await shot(page, "start-canvas");
+
+  // 跟隨系統: light -> 畫布, dark -> 午夜, following the OS live
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.evaluate(() => (window.app.settings.theme.value = "system"));
+  await page.waitForFunction(() => document.documentElement.dataset.theme === "midnight");
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.waitForFunction(() => document.documentElement.dataset.theme === "canvas");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.waitForFunction(() => document.documentElement.dataset.theme === "midnight");
+  await page.evaluate(() => (window.app.settings.theme.value = "midnight"));
+
+  // a stale value from an older build falls back to the default
+  await page.evaluate(() => localStorage.setItem("studio-settings-v1", JSON.stringify({ language: "zh-Hant", theme: "dark" })));
+  await page.reload();
+  await page.waitForFunction(() => document.body.dataset.booted === "1");
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "midnight");
+  assert.deepEqual(errors, []);
+});

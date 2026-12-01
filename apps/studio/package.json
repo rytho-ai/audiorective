@@ -1,0 +1,42 @@
+{
+  "name": "@audiorective/studio",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5380 --strictPort",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "smoke": "node smoke/boot.mjs && node smoke/projects.mjs && node smoke/start.mjs && node smoke/reference.mjs && node smoke/recovery.mjs && node smoke/session.mjs && node smoke/mixer.mjs && node smoke/settings.mjs && node smoke/themes.mjs && node smoke/i18n.mjs && node smoke/listen.mjs && node smoke/listen.mjs en && node smoke/pitch.mjs && node smoke/pitch.mjs en",
+    "smoke:boot": "node smoke/boot.mjs",
+    "smoke:projects": "node smoke/projects.mjs",
+    "smoke:start": "node smoke/start.mjs",
+    "smoke:reference": "node smoke/reference.mjs",
+    "smoke:recovery": "node smoke/recovery.mjs",
+    "smoke:session": "node smoke/session.mjs",
+    "smoke:mixer": "node smoke/mixer.mjs",
+    "smoke:settings": "node smoke/settings.mjs",
+    "smoke:themes": "node smoke/themes.mjs",
+    "smoke:i18n": "node smoke/i18n.mjs",
+    "smoke:listen": "node smoke/listen.mjs && node smoke/listen.mjs en && node smoke/pitch.mjs && node smoke/pitch.mjs en"
+  },
+  "dependencies": {
+    "@audiorective/clock": "workspace:^",
+    "@audiorective/core": "workspace:^",
+    "@audiorective/daw": "workspace:^",
+    "@audiorective/effects": "workspace:^",
+    "@audiorective/host": "workspace:^",
+    "@audiorective/launcher": "workspace:^",
+    "@audiorective/midi": "workspace:^",
+    "@audiorective/pads": "workspace:^",
+    "@audiorective/recorder": "workspace:^",
+    "@audiorective/samples": "workspace:^",
+    "@audiorective/sequencer": "workspace:^",
+    "@audiorective/widgets": "workspace:^"
+  },
+  "devDependencies": {
+    "playwright": "^1.58.2",
+    "typescript": "^5.9.3",
+    "vite": "^8.1.3"
+  }
+}

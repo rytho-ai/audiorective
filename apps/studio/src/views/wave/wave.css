@@ -1,0 +1,136 @@
+/* Wave tab (dock): lower waveform editor of the selected audio clip. Tokens come from theme.css. */
+.wv {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--bg);
+}
+.wv-body {
+  --waveform-accent: var(--wv-track, var(--accent));
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.wv-header,
+.wv-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  padding: 0 14px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+.wv-header {
+  height: 44px;
+}
+.wv-row {
+  min-height: 40px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+.wv-header .spacer {
+  flex: 1;
+}
+.wv-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 180px;
+}
+.wv-title strong {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wv-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--wv-track, var(--accent));
+}
+.wv-meta,
+.wv-readout,
+.wv-mode,
+.wv-progress {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.wv-mode[data-engine="true"] {
+  color: var(--text);
+}
+.wv-progress {
+  color: var(--accent-text);
+}
+.wv-sep {
+  width: 1px;
+  height: 22px;
+  background: var(--border);
+}
+.wv-group,
+.wv-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.wv-group small {
+  color: var(--muted);
+}
+.wv-readout {
+  min-width: 28px;
+}
+.wv-env {
+  display: contents;
+}
+.wv .ar-clip-envelope {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.wv .ar-clip-envelope label,
+.wv-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.wv input[type="number"] {
+  width: 68px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  background: var(--control);
+  color: var(--text);
+}
+.wv input[type="number"]:focus-visible {
+  outline: 1px solid var(--accent);
+}
+.wv-wave {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.wv-wave > * {
+  flex: 1;
+  min-height: 0;
+}
+.wv-wave .ar-viewport {
+  height: 100%;
+}
+.wv [hidden] {
+  display: none !important;
+}
+.wv-mode[data-engine="error"] {
+  color: var(--danger);
+}
