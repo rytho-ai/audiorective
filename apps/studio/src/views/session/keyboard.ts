@@ -1,6 +1,7 @@
 import { Sampler, cell, effect, type Cell, type SoundFactory } from "@audiorective/core";
 import { MidiKeyboard } from "@audiorective/midi/web";
 import type { ProjectTrack } from "@audiorective/daw/project";
+import { zoneNoteOn, type ZoneSampler } from "../editors/audition";
 import type { App } from "../../app";
 import { h } from "../../dom";
 import { t, type MsgId } from "../../i18n";
@@ -84,6 +85,7 @@ function buildVoice(app: App, track: ProjectTrack | undefined): Voice {
   const ctx = app.ctx;
   const out = liveOutput(app, track?.id);
   const samplers: Sampler[] = [];
+  const live: ZoneSampler[] = [];
   const zones = track?.sampler?.zones ?? [];
   for (const z of zones) {
     const s = new Sampler(ctx, {
@@ -96,6 +98,7 @@ function buildVoice(app: App, track: ProjectTrack | undefined): Voice {
     });
     s.connect(out);
     samplers.push(s);
+    live.push({ sampler: s, lowNote: z.lowNote, highNote: z.highNote, chokeGroup: z.chokeGroup });
   }
   if (!samplers.length) {
     const s = new Sampler(ctx, { sound: triangle, rootNote: 60, release: 0.12, volume: 0.5 });
@@ -103,12 +106,15 @@ function buildVoice(app: App, track: ProjectTrack | undefined): Voice {
     samplers.push(s);
   }
   return {
-    noteOn: (note, options) => samplers.map((s) => s.noteOn(note, options)),
+    noteOn: (note, options) => (live.length ? zoneNoteOn(live, note, options) : samplers.map((s) => s.noteOn(note, options))),
     noteOff: (note, when) => samplers.forEach((s) => s.noteOff(note, when)),
   };
 }
 
 const instances = new WeakMap<App, Promise<LiveKeyboard>>();
+
+/** True once the shared keyboard is open: it already plays hardware notes, so another listener must not double them. */
+export const liveKeyboardOpen = (app: App): boolean => instances.has(app);
 
 /** Open (once) the shared keyboard. Call from a click: Web MIDI access may prompt. */
 export function getLiveKeyboard(app: App): Promise<LiveKeyboard> {

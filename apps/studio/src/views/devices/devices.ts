@@ -461,6 +461,7 @@ function zoneRow(app: App, list: HTMLElement, trackId: string, zoneId: string, c
         highNote: z.highNote,
         release: z.release,
         volume: z.volume,
+        ...(z.chokeGroup ? { chokeGroup: z.chokeGroup } : {}),
         ...(z.id === zoneId ? patch : {}),
       })),
     });

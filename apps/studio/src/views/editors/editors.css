@@ -539,30 +539,41 @@
 .pads {
   overflow: hidden;
 }
-.pads-note {
-  color: var(--muted);
-  font-size: 11px;
+.pads-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+
+.pads > .sg-header select {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  max-width: 180px;
+  height: 26px;
+  background: var(--control);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0 6px;
+  font-size: 12px;
 }
 .pads-rack {
   flex: none;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px 14px 4px;
+  padding: 8px 14px 2px;
 }
 .pads-pads .ar-pad-grid,
 .pads-menus {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 150px));
+  grid-template-columns: repeat(auto-fill, minmax(124px, 150px));
   gap: 8px;
 }
 .pads-pads .ar-pad-grid button {
   position: relative;
-  height: 56px;
+  height: 52px;
   border-radius: 12px;
   border: 1px solid var(--border);
   background: var(--control);
@@ -590,6 +601,14 @@
 .pads-pads .ar-pad-grid button[data-group="hat"] {
   background-image: linear-gradient(color-mix(in srgb, var(--muted) 10%, transparent), transparent);
 }
+.pad-note {
+  position: absolute;
+  bottom: 5px;
+  left: 8px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--muted);
+}
 .pad-key {
   position: absolute;
   top: 5px;
@@ -608,7 +627,7 @@
 }
 .pads-menu select {
   min-width: 0;
-  height: 28px;
+  height: 26px;
   background: var(--control);
   color: var(--text);
   border: 1px solid var(--border);
@@ -630,7 +649,8 @@
   color: var(--text);
 }
 .pads-grid {
-  flex: 1;
-  min-height: 0;
+  flex: none;
+  height: auto;
+  min-height: 190px;
   overflow: auto;
 }

@@ -18,7 +18,7 @@ import { t } from "../../i18n";
 
 const STEPS_PER_BAR = 16;
 
-interface Open {
+export interface Open {
   clip: MidiClip;
   track: ProjectTrack;
 }
@@ -81,7 +81,8 @@ export function mountStepGrid(root: HTMLElement, app: App): () => void {
   return () => d.run();
 }
 
-function buildGrid(host: HTMLElement, app: App, { clip, track }: Open): () => void {
+/** The step grid over one clip (also drawn under the pads). */
+export function buildGrid(host: HTMLElement, app: App, { clip, track }: Open): () => void {
   const d = disposer();
   const project = app.project;
   const nsel = selectionFor(project);

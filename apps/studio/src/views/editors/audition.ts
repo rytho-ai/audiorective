@@ -9,20 +9,40 @@ import { liveOutput } from "../../live-bus";
  */
 interface TrackVoices {
   source: unknown;
-  samplers: Sampler[];
+  samplers: ZoneSampler[];
+}
+
+/** One live Sampler for a saved zone, with the zone's keys and choke group (the library applies the group to playback; live notes do it here). */
+export interface ZoneSampler {
+  sampler: Sampler;
+  lowNote: number;
+  highNote: number;
+  chokeGroup?: string;
+}
+
+/**
+ * Start `note` on every zone that covers it. A zone with a choke group first releases (over its own `release`) the sounding voices of
+ * the other zones of the same group, like the saved sampler does in playback. Returns the voices started.
+ */
+export function zoneNoteOn(zones: readonly ZoneSampler[], note: number, options: { velocity?: number; when?: number } = {}): unknown[] {
+  for (const z of zones) {
+    if (!z.chokeGroup || note < z.lowNote || note > z.highNote) continue;
+    for (const other of zones) if (other !== z && other.chokeGroup === z.chokeGroup) other.sampler.stopAll(options.when);
+  }
+  return zones.map((z) => z.sampler.noteOn(note, options));
 }
 
 const cache = new WeakMap<App, Map<string, TrackVoices>>();
 
-function voicesFor(app: App, trackId: string): Sampler[] {
+function voicesFor(app: App, trackId: string): ZoneSampler[] {
   const track = app.project.tracks.find((t) => t.id === trackId);
   const saved = track?.sampler ?? null;
   let perApp = cache.get(app);
   if (!perApp) cache.set(app, (perApp = new Map()));
   const have = perApp.get(trackId);
   if (have && have.source === saved) return have.samplers;
-  have?.samplers.forEach((s) => s.dispose());
-  const samplers: Sampler[] = [];
+  have?.samplers.forEach((z) => z.sampler.dispose());
+  const samplers: ZoneSampler[] = [];
   for (const zone of saved?.zones ?? []) {
     const { channels, sampleRate } = zone.audio;
     const buffer = new AudioBuffer({ length: channels[0]!.length, numberOfChannels: channels.length, sampleRate });
@@ -36,7 +56,7 @@ function voicesFor(app: App, trackId: string): Sampler[] {
       volume: zone.volume,
     });
     s.output.connect(liveOutput(app, trackId));
-    samplers.push(s);
+    samplers.push({ sampler: s, lowNote: zone.lowNote, highNote: zone.highNote, chokeGroup: zone.chokeGroup });
   }
   perApp.set(trackId, { source: saved, samplers });
   return samplers;
@@ -46,16 +66,15 @@ function voicesFor(app: App, trackId: string): Sampler[] {
 export function auditionNote(app: App, trackId: string, pitch: number, velocity = 0.8, seconds = 0.35): void {
   if (app.ctx.state !== "running") void app.ctx.resume();
   const when = app.ctx.currentTime;
-  for (const s of voicesFor(app, trackId)) {
-    s.noteOn(pitch, { velocity, when });
-    s.noteOff(pitch, when + seconds);
-  }
+  const zones = voicesFor(app, trackId);
+  zoneNoteOn(zones, pitch, { velocity, when });
+  for (const z of zones) z.sampler.noteOff(pitch, when + seconds);
 }
 
 /** Start a held note (key press); returns the release function. */
 export function holdNote(app: App, trackId: string, pitch: number, velocity = 0.8): () => void {
   if (app.ctx.state !== "running") void app.ctx.resume();
-  const samplers = voicesFor(app, trackId);
-  for (const s of samplers) s.noteOn(pitch, { velocity });
-  return () => samplers.forEach((s) => s.noteOff(pitch));
+  const zones = voicesFor(app, trackId);
+  zoneNoteOn(zones, pitch, { velocity });
+  return () => zones.forEach((z) => z.sampler.noteOff(pitch));
 }

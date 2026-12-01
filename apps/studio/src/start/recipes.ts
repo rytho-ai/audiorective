@@ -509,6 +509,7 @@ const zone = (z: PresetZone, sr: number) => ({
   highNote: z.highNote,
   volume: z.volume,
   release: z.release,
+  ...(z.chokeGroup ? { chokeGroup: z.chokeGroup } : {}),
 });
 
 function clipNotes(tr: TrackSpec, bars: number) {

@@ -36,10 +36,8 @@
     "@audiorective/host": "workspace:^",
     "@audiorective/launcher": "workspace:^",
     "@audiorective/midi": "workspace:^",
-    "@audiorective/pads": "workspace:^",
     "@audiorective/recorder": "workspace:^",
     "@audiorective/samples": "workspace:^",
-    "@audiorective/sequencer": "workspace:^",
     "@audiorective/widgets": "workspace:^"
   },
   "devDependencies": {

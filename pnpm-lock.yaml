@@ -96,18 +96,12 @@ importers:
       '@audiorective/midi':
         specifier: workspace:^
         version: link:../../packages/midi
-      '@audiorective/pads':
-        specifier: workspace:^
-        version: link:../../packages/pads
       '@audiorective/recorder':
         specifier: workspace:^
         version: link:../../packages/recorder
       '@audiorective/samples':
         specifier: workspace:^
         version: link:../../packages/samples
-      '@audiorective/sequencer':
-        specifier: workspace:^
-        version: link:../../packages/sequencer
       '@audiorective/widgets':
         specifier: workspace:^
         version: link:../../packages/widgets

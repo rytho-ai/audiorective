@@ -238,6 +238,7 @@ export function buildDemoSong(sampleRate: number): Project {
       highNote: key,
       volume: volume ?? 1,
       release: 0.05,
+      ...(key === 42 || key === 46 ? { chokeGroup: "hat" } : {}),
     }));
   project.setTrackSampler(drumsT.id, {
     zones: kit([36, "Kick", S.kick(sr)], [38, "Snare", S.snare(sr)], [39, "Clap", S.clap(sr), 0.8], [41, "Tom", S.tom(sr), 0.9]),

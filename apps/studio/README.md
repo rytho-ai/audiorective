@@ -33,8 +33,8 @@ Each smoke starts its own Vite server on a free port and drives the real UI in C
 - `listen`, `pitch` (each also in English): range audition and looping, per-pitch mute and solo.
 - `samples`: import with content de-duplication, preview off the transport, place on a track, a pad's sample lease.
 - `fades`: clip fades, clip gain, clip gain automation and clip / range audition, in the UI and as offline renders.
-- `rhythm`: the Pads tab (grid, pads by click / key / MIDI, choke) and the library's rendered cancellation.
-- `export`: the sharing notes dialog, the audio-fallback ZIP (entries, CRCs, cancellation, effect and WebCLAP audio, many-track omission).
+- `rhythm`: the Pads tab as a track's saved sampler: kit creation, assigning a sample and a choke group (one Undo step each), pattern notes in a clip, pads by click / key / MIDI, choke live and in an offline render, save and reopen.
+- `export`: the sharing notes dialog, the stems export's progress bar and Cancel, the audio-fallback ZIP (entries, CRCs, cancellation, effect and WebCLAP audio, many-track omission).
 - `editor`: the plug-in's own editor, parameter read-back, a changed patch saved and reopened, pause, file-backed playback.
 - `dock` (also in English): the dock's resize handle (mouse, keys, limits, remembered) and the status line / activity log.
 - `stretch` (needs `DAW_STRETCH_WASM`) and `webclap` (needs `DAW_WEBCLAP_EFFECT_WASM`): print a SKIP line and pass when the file is not given.
@@ -45,7 +45,7 @@ A single check runs with `pnpm --filter @audiorective/studio smoke:<name>`.
 
 - Arrangement with MIDI and audio tracks, clip split/trim/move, loop region, overview mini-map, sections, undo and redo.
 - Piano roll and step grid, MIDI input and microphone recording, recording recovery checkpoints.
-- Pads tab: four pads on the library's `PadBank` (choke groups, cancellable hits) with a sample menu each and a pattern on the transport; hit by click, A S D F or MIDI notes 36-39. A session instrument: it is not saved in the project.
+- Pads tab: a MIDI track's saved sampler as pads. Each pad is one zone (one key, a sample, a choke group such as the hats' shared `hat`), saved in the project; the pattern is notes in a clip of that track (the step grid over the clip). Hit by click, the letter on the pad or the pad's MIDI note; the studio no longer uses the library's `PadBank`.
 - A dock whose height you drag (or set with the keys) and an activity log with a status line: every toast is also listed with its time.
 - Session view (clip launcher) with scene capture into the arrangement.
 - Mixer with groups, effect returns, sends and an effect rack; WebCLAP devices.

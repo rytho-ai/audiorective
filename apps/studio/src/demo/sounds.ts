@@ -479,6 +479,8 @@ export interface PresetZone {
   highNote: number;
   volume: number;
   release: number;
+  /** Zones of one group cut each other (open and closed hat). */
+  chokeGroup?: string;
 }
 
 export interface InstrumentPreset {
@@ -526,6 +528,7 @@ const kitHits = (sr: number, hits: Array<[number, string, Pcm, number?]>): Prese
     highNote: key,
     volume: volume ?? 1,
     release: 0.05,
+    ...(key === 42 || key === 46 ? { chokeGroup: "hat" } : {}), // the open hat is cut by the closed one
   }));
 
 /** The page's built-in instruments: what the sound browser lists under 樂器. */

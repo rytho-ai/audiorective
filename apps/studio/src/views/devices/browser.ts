@@ -220,6 +220,7 @@ export function mountBrowser(root: HTMLElement, app: App): () => void {
             highNote: z.highNote,
             volume: z.volume,
             release: z.release,
+            ...(z.chokeGroup ? { chokeGroup: z.chokeGroup } : {}),
           })),
         }),
       { author: app.author },
