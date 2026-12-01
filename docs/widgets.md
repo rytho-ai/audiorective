@@ -289,11 +289,12 @@ types: AutomationLaneHandle, AutomationLaneOptions, AutomationOverlayOptions, Au
   LevelMeterSource, LevelSnapshot, MixerMeter, MixerOptions, MixerState, MixerStrip, MixerStripSettings,
   MountWaveformSelector, PadControl, PadGridOptions, ParameterHandle, ParameterOptions, ParameterValue,
   PluginAttachment, PluginTarget, SampleBrowserOptions, SampleBrowserState, SampleRow, SelectorPlayer, SelectorVersion,
-  SpectrumOptions, StepGridBuiltInParameter, StepGridCellContext, StepGridDirection, StepGridHandle, StepGridLabels,
-  StepGridLane, StepGridModel, StepGridModelOptions, StepGridNoteSource, StepGridOptions, StepGridParamSpec,
-  StepGridGesture, StepGridPlugin, StepGridPluginContext, StepGridRate, StepGridSequencer, StepGridStep, TimeViewPlugin,
-  TimeViewPluginContext, WarpMarkerOptions, WaveStretchAnchor, WaveformPlugin, WaveformPluginContext,
-  WaveformSelectorHandle, WaveformSelectorOptions, WaveformSelectorState, WidgetPlugin, WidgetPluginContext
+  SpectrumOptions, StepGridBuiltInParameter, StepGridCellContext, StepGridDirection, StepGridGesture, StepGridHandle,
+  StepGridLabels, StepGridLane, StepGridModel, StepGridModelOptions, StepGridNoteSource, StepGridOptions,
+  StepGridParamSpec, StepGridPitchFilters, StepGridPlugin, StepGridPluginContext, StepGridRate, StepGridSequencer,
+  StepGridStep, TimeViewPlugin, TimeViewPluginContext, WarpMarkerOptions, WaveStretchAnchor, WaveformPlugin,
+  WaveformPluginContext, WaveformSelectorHandle, WaveformSelectorOptions, WaveformSelectorState, WidgetPlugin,
+  WidgetPluginContext
 ```
 
 ### `@audiorective/widgets/waveform`

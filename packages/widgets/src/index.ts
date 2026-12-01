@@ -32,7 +32,7 @@ export { mountSampleBrowser } from "./sample-browser";
 export type { SampleBrowserOptions, SampleBrowserState, SampleRow } from "./sample-browser";
 export { mountStepGrid } from "./step-grid";
 export { stepGridModel } from "./step-grid-model";
-export type { StepGridModel, StepGridModelOptions, StepGridNoteSource } from "./step-grid-model";
+export type { StepGridModel, StepGridModelOptions, StepGridNoteSource, StepGridPitchFilters } from "./step-grid-model";
 export type * from "./step-grid-types";
 export { mountPadGrid } from "./pad-grid";
 export type { PadControl, PadGridOptions } from "./pad-grid";

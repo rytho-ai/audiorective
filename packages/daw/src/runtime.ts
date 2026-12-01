@@ -19,6 +19,7 @@ import {
 import { SamplerSink, midiVelocityByte } from "./midi-sink";
 import { StoredSampler } from "./stored-sampler";
 import { tuneNote, type Tuning } from "./tuning";
+import { noPitchFilters, pitchAudible, withPitch, type PitchFilters } from "./pitch-filter";
 import type { MidiNote } from "@audiorective/midi";
 import { AutomationBinding, AutomationCurve, audioParamTarget, type AutomationPoint, type AutomationTarget } from "@audiorective/core/automation";
 import { WebClapHost } from "@audiorective/host/webclap";
@@ -130,6 +131,11 @@ export type WorkspaceOptions = {
    * and not saved in the file: pass it again when opening. A track whose generator is not listed plays its clips only and adds a warning to `cells.warnings`. IDs must be unique. Session clips do not use generators.
    */
   generators?: readonly GeneratorDefinition[];
+  /**
+   * Muted and soloed pitches per MIDI track to start with, as `workspace.cells.pitchFilters` reads them. Not saved in the file. Every offline render is given the live Workspace's current value,
+   * so a render sounds what is heard.
+   */
+  pitchFilters?: PitchFilters;
   /** Initial value of `workspace.arrangement`. Default true; false for an app that only plays Session clips. */
   arrangement?: boolean;
   /** Messages produced before the workspace existed, such as file-open warnings; they precede the workspace's own. */
@@ -191,6 +197,7 @@ export class Workspace {
   private readonly applicationError = cell<string | null>(null);
   private readonly warningMessages = cell<readonly string[]>(Object.freeze([]));
   private readonly latencyCell = cell(0);
+  private readonly pitchFilterCell: Cell<PitchFilters>;
   private readonly audition: Audition;
   /** Live state, as cells: read inside an effect or `subscribe` to follow it. */
   readonly cells: Readonly<{
@@ -202,6 +209,11 @@ export class Workspace {
      * everything plays that late together. 0 when nothing is latent. `position` and the transport are not shifted: an app that draws a playhead against the sound subtracts this.
      */
     latency: ReadonlyCell<number>;
+    /**
+     * The muted and soloed pitches of each MIDI track that has any, by track ID: `{ [trackId]: { muted: [38], solo: [] } }`, pitches ascending. Set with `setPitchMute` and `setPitchSolo`;
+     * not saved in the song, and replaced by `{}` when `open()` brings in another song. A new object each time a row changes.
+     */
+    pitchFilters: ReadonlyCell<PitchFilters>;
     /**
      * The Session view's launcher over this Workspace's audio and MIDI tracks. `session.value.tracks[trackId].clips[i]` is the slot clip of scene i on that track
      * (`null` for an empty slot); launch it with `clip.launch()` or a whole scene with `launchScene(i)`. It follows `workspace.transport`, is built on first read
@@ -320,9 +332,14 @@ export class Workspace {
     assertUniqueEffects(options.effects);
     assertUniqueGenerators(options.generators);
     this.options = options;
-    this.scheduler = new ClipScheduler(context, (error) => {
-      this.mediaError.value = error?.message ?? null;
-    });
+    this.pitchFilterCell = cell(options.pitchFilters ?? noPitchFilters);
+    this.scheduler = new ClipScheduler(
+      context,
+      (error) => {
+        this.mediaError.value = error?.message ?? null;
+      },
+      (trackId, pitch) => this.pitchAudible(trackId, pitch),
+    );
     this.output = context.createGain();
     this.mixer = new Mixer(context, this.output, this.tracks, () => this.project, {
       warn: (message) => this.warn(message),
@@ -370,6 +387,7 @@ export class Workspace {
       error: readonlyCell(() => this.applicationError.value ?? this.mediaError.value),
       warnings: readonlyCell(this.warningMessages),
       latency: readonlyCell(this.latencyCell),
+      pitchFilters: readonlyCell(this.pitchFilterCell),
       session: this.sessionCell,
       auditioningClip: this.audition.cells.clip,
       auditioningRange: this.audition.cells.range,
@@ -439,6 +457,66 @@ export class Workspace {
     return this.clock.state.value === "stopped"
       ? seconds
       : this.activeTempoMap.beatToSeconds(this.fold.toBeat(this.timeline.timeToBeat(this.context.currentTime)));
+  }
+
+  /** Whether a note of the track sent at semitone `pitch` sounds under the track's pitch mute and solo. */
+  private pitchAudible(trackId: string, pitch: number): boolean {
+    const row = untracked(() => this.pitchFilterCell.value)[trackId];
+    return !row || pitchAudible(row, pitch, this.tracks.get(trackId)?.tuning ?? null);
+  }
+
+  /**
+   * Mute or unmute one pitch of a MIDI track for playback. A muted pitch never sounds: its notes are dropped as they are scheduled, in the Arrangement, a Session clip and a generator,
+   * and in every offline render (`renderMixRange`, `renderStems`, `renderSession`). The song is not touched: nothing is saved, versioned or put on the Undo stack, as with a live mixer mute.
+   * `pitch` is a MIDI key (0..127); with a tuning table it is matched to the semitone the key is sent at. Unmuting an already unmuted pitch does nothing.
+   * While the song plays, notes of the pitch that sound are released at once and the look-ahead is asked again, so the change is heard within a tick. Throws for an unknown or non-MIDI track and a bad pitch.
+   */
+  setPitchMute(trackId: string, pitch: number, muted: boolean): void {
+    this.changePitchFilter("setPitchMute", "muted", trackId, pitch, muted);
+  }
+
+  /**
+   * Solo or unsolo one pitch of a MIDI track for playback. While any pitch of the track is soloed only the soloed pitches sound (a muted pitch stays silent even when soloed);
+   * with none soloed every unmuted pitch sounds. Otherwise as `setPitchMute`: transient, not saved, not undoable, followed by offline renders, and a pitch that falls silent is released while playing.
+   */
+  setPitchSolo(trackId: string, pitch: number, solo: boolean): void {
+    this.changePitchFilter("setPitchSolo", "solo", trackId, pitch, solo);
+  }
+
+  /** Remove every muted and soloed pitch of one MIDI track, or of every track when `trackId` is omitted. */
+  clearPitchFilters(trackId?: string): void {
+    const before = untracked(() => this.pitchFilterCell.value);
+    if (trackId !== undefined && !before[trackId]) return;
+    const next = trackId === undefined ? noPitchFilters : Object.fromEntries(Object.entries(before).filter(([id]) => id !== trackId));
+    this.pitchFilterCell.value = Object.freeze(next);
+    for (const id of Object.keys(before)) if (trackId === undefined || id === trackId) this.pitchFilterApplied(id, before[id], undefined);
+  }
+
+  private changePitchFilter(name: string, field: "muted" | "solo", trackId: string, pitch: number, on: boolean): void {
+    if (this.disposed) throw new Error("Workspace is disposed.");
+    if (this.tracks.get(trackId)?.kind !== "midi") throw new RangeError(`Workspace ${name} needs the id of a MIDI track; "${trackId}" is not one.`);
+    if (!Number.isInteger(pitch) || pitch < 0 || pitch > 127) throw new RangeError(`Workspace ${name} pitch must be an integer from 0 to 127.`);
+    const before = untracked(() => this.pitchFilterCell.value);
+    const row = withPitch(before[trackId], field, pitch, !!on);
+    if (row === before[trackId]) return;
+    const { [trackId]: _old, ...rest } = before;
+    this.pitchFilterCell.value = Object.freeze(row ? { ...rest, [trackId]: row } : rest);
+    this.pitchFilterApplied(trackId, before[trackId], row);
+  }
+
+  /** A track's filter changed while the song may be playing: the pitches that fell silent are released now, and the look-ahead is asked again so notes scheduled under the old filter are replaced. */
+  private pitchFilterApplied(trackId: string, before: PitchFilters[string] | undefined, after: PitchFilters[string] | undefined): void {
+    if (this.clock.state.value !== "playing") return;
+    const runtime = this.tracks.get(trackId);
+    if (runtime?.midi) {
+      const now = this.context.currentTime;
+      // A sampler takes the pitch whatever the channel; a plug-in may hold the note on any MPE channel.
+      const channels = runtime.midi.appliesExpression ? 1 : 16;
+      for (let pitch = 0; pitch < 128; pitch++)
+        if (pitchAudible(before, pitch, runtime.tuning) && !pitchAudible(after, pitch, runtime.tuning))
+          for (let channel = 0; channel < channels; channel++) runtime.midi.scheduleMidi([0x80 | channel, pitch, 0], now);
+    }
+    void this.clock.refresh();
   }
 
   /** Clock tempo events are absolute AudioContext times; rebase them at each transport anchor. */
@@ -804,6 +882,7 @@ export class Workspace {
       this.mixer.applyMixer();
       this.sessionRevision.value++;
       this.sessionClipEdits.value++;
+      this.pitchFilterCell.value = noPitchFilters;
       this.bindNotes();
       this.loop.setRegion(null);
       this.seek(0);
@@ -1173,6 +1252,7 @@ export class Workspace {
     // The track's own input: whatever feeds the track connects here, and the devices are spliced in behind it.
     const input = this.context.createGain();
     const runtime: TrackRuntime = {
+      id: track.id,
       kind: track.kind,
       clips: track.clips,
       controllerLanes: track.controllerLanes,
@@ -1693,7 +1773,7 @@ export class Workspace {
       const host = this.tracks.get(trackId)?.midi;
       if (!host || !(clip.duration > 0)) return null;
       // The project's note model is itself a clock scheduler; it plays into the track's first device and loops over the clip's length.
-      const scheduler = sessionNotes(this.project, clip, trackId, host);
+      const scheduler = sessionNotes(this.project, clip, trackId, host, (pitch) => this.pitchAudible(trackId, pitch));
       const [numerator, denominator] = this.project.signature;
       // Every pass plays one stretch of the content: the clip's window, or its loop (the lead-in before a loop is arrangement-only).
       const beats = sessionWindow(clip).length;
@@ -1969,7 +2049,7 @@ export class Workspace {
       if (!kept.has(key(note))) for (const off of this.noteOffs(note)) track.midi.scheduleMidi(off, this.context.currentTime);
     // A note with detune or expression is not started mid-way: it plays from its next start.
     for (const note of after)
-      if (!was.has(key(note)) && !note.detune && !note.expression)
+      if (!was.has(key(note)) && !note.detune && !note.expression && this.pitchAudible(track.id, note.pitch))
         track.midi.scheduleMidi([0x90 | note.channel, note.pitch, midiVelocityByte(note.velocity)], this.context.currentTime);
   }
 
@@ -1999,7 +2079,7 @@ export class Workspace {
         const oldStart = clip.time + old.start - clip.sourceOffset;
         if (oldStart <= beat && beat < oldStart + old.duration) continue;
       }
-      if (!note.detune && !note.expression)
+      if (!note.detune && !note.expression && this.pitchAudible(track.id, note.pitch))
         track.midi.scheduleMidi([0x90 | note.channel, note.pitch, midiVelocityByte(note.velocity)], this.context.currentTime);
     }
   }

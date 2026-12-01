@@ -68,6 +68,7 @@ export async function renderSnapshotFrames(
   try {
     const creating = Workspace.create(context as unknown as AudioContext, snapshot, {
       ...workspace.deviceOptions,
+      pitchFilters: workspace.cells.pitchFilters.value,
       destination: context.destination,
       tickSource: ticks,
     });

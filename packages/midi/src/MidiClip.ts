@@ -113,6 +113,8 @@ export interface MidiClipOptions {
   seed?: number;
   /** Where the notes play. Assignable later through `clip.instrument`. */
   instrument?: Instrument;
+  /** Silence the notes whose `pitch` it rejects: asked as each note is scheduled, so a change applies to notes scheduled afterwards. Assignable later through `clip.pitchFilter`. Default none. */
+  pitchFilter?: (pitch: number) => boolean;
   /** Repeat every `length` while attached to a clock directly (`clock.attach(clip)`). Default false. In a ClipLauncher only the launcher clip's `loop` and `length` apply and this is ignored. */
   loop?: boolean;
   /** Where a loop wraps when attached to a clock directly. Default: the end of the last note, rounded up to a whole bar. In a ClipLauncher the launcher clip's `length` applies and this is ignored. */
@@ -178,6 +180,8 @@ const cancelOf = (result: unknown): (() => void) | undefined => {
 export class MidiClip {
   /** Where the notes play. Writable; a change applies to notes scheduled afterwards. */
   instrument: Instrument | null;
+  /** Rejects the pitches that stay silent: a note whose `pitch` it returns false for is not scheduled (no note-on, no note-off), as with `transform` returning `null`. Writable; a change applies to notes scheduled afterwards, so a clock `refresh()` makes it apply to the look-ahead. Null plays every note. */
+  pitchFilter: ((pitch: number) => boolean) | null;
   /** Every note, sorted by `start`. Tracked; replaced in one write per commit. */
   readonly notes: ReadonlyCell<readonly MidiNote[]>;
   /** Controller, pitch-bend, program-change and pressure messages sent with the notes. Tracked; replaced by `setMessages`. */
@@ -214,6 +218,7 @@ export class MidiClip {
 
   constructor(notes: readonly NoteInit[] = [], options: MidiClipOptions = {}) {
     this.instrument = options.instrument ?? null;
+    this.pitchFilter = options.pitchFilter ?? null;
     this.loop = options.loop ?? false;
     this.length = options.length;
     if (options.transform !== undefined && typeof options.transform !== "function") throw new TypeError("MidiClip transform needs a function.");
@@ -341,6 +346,7 @@ export class MidiClip {
       const starts: Sent[] = [];
       const play = (note: MidiNote, onBeat: number, offBeat: number, pass: number, end: number) => {
         if (!(offBeat > onBeat) || onBeat < from || onBeat >= to) return;
+        if (this.pitchFilter && !this.pitchFilter(note.pitch)) return;
         let velocity = note.velocity;
         let when = timing.beatToTime(onBeat);
         if (this.transform) {

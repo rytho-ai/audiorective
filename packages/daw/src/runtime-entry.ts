@@ -3,6 +3,7 @@ export * from "./runtime";
 export { exportAudioFallbackTo } from "./audio-fallback";
 export type { AudioFallbackOptions } from "./audio-fallback";
 export type { WorkspaceLoop } from "./arrangement-loop";
+export type { PitchFilterRow, PitchFilters } from "./pitch-filter";
 export { renderMixRange } from "./mix-range";
 export type { MixRangeOptions, MixRangeResult, MixSeam } from "./mix-range";
 export { renderSession } from "./render-session";
