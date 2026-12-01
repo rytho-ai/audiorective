@@ -788,7 +788,7 @@ The example borrows the app's existing `history` manager: its synchronous `recor
 import { TimeStretch } from "@audiorective/effects/time-stretch";
 
 declare const history: { record(label: string, apply: () => void): void }; // the app's undo manager
-const processor = await TimeStretch.load({ wasmUrl: "/wasm/rubberband.wasm" });
+const processor = await TimeStretch.load(); // Signalsmith, no wasm; pass { wasmUrl } for Rubber Band
 try {
   const edit = await workspace.prepareAudioClipStretch(clipId, 1.5, processor);
   history.record("Stretch audio clip", () => edit.apply());
@@ -815,7 +815,7 @@ import { openWorkspace } from "@audiorective/daw";
 import { TimeStretch } from "@audiorective/effects/time-stretch";
 
 declare const workletUrl: string; // your bundler's URL for the AudioWorklet module
-const stretch = await TimeStretch.load({ wasmUrl: "/wasm/rubberband.wasm" });
+const stretch = await TimeStretch.load(); // Signalsmith, no wasm; pass { wasmUrl } for Rubber Band
 const workspace = await openWorkspace(context, bytes, { workletUrl, stretch });
 ```
 

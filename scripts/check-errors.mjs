@@ -35,6 +35,8 @@ export const ALLOWLIST = {
   "packages/mcp/src/index.ts::dynamic:frame.error": "relays the page's own error text to the agent; documented in docs/mcp.md Common errors",
   "packages/mcp/src/index.ts::dynamic:message":
     "bridge failures (page left, no answer) built from fixed texts; documented in docs/mcp.md Common errors",
+  "packages/effects/src/stretch/signalsmith.ts::dynamic:missingMessage":
+    "the missing-peer install hint passed in by its two callers (PitchShift stretch engine, TimeStretch); each literal is documented in docs/effects.md",
   "packages/effects/src/TimeStretch.ts::dynamic:event.data.error": "relays the worker's own message; documented under TimeStretch worker failures",
 };
 
