@@ -208,7 +208,7 @@ exportAudioFallbackTo(workspace: Workspace, destination: WritableStream<Uint8Arr
 importMidiFile(project: Project, bytes: Uint8Array, options?: { tempo?: "file" | "song" }): { tracks, tempoMapUsed: "file" | "song", warnings }   // pure, daw/project
 exportMidiFile(project: Project, options?: { ppq?, runningStatus? }): Uint8Array                                                                  // pure, daw/project
 importAudioFiles(workspace: Workspace, files: readonly (Blob | File | { name, bytes })[], options?: { atBeat? }): Promise<{ tracks, sampleRate }>   // daw/runtime
-renderStems(workspace: Workspace, options?: { range?, tailSeconds?, includeMix?, expectedVersion?, signal? }): Promise<StemsResult>                       // daw/runtime
+renderStems(workspace: Workspace, options?: { range?, tailSeconds?, includeMix?, includeMaster?, expectedVersion?, signal?, onProgress? }): Promise<StemsResult>                       // daw/runtime
 sessionFor(project: Project): ProjectSession
 selectionFor(project: Project, writer?: string): ProjectSelection
 selectionsOf(project: Project): ReadonlyCell<Readonly<Record<string, ProjectSelectionState>>>
@@ -1765,7 +1765,7 @@ Adding tracks makes the Workspace report `cells.needsSync`; run `await workspace
 
 ### Stems out
 
-`await renderStems(workspace, { range?, tailSeconds?, includeMix?, includeMaster?, expectedVersion?, signal? })` renders every audio and MIDI track to PCM of its own and the full mix, offline, without touching playback or the song:
+`await renderStems(workspace, { range?, tailSeconds?, includeMix?, includeMaster?, expectedVersion?, signal?, onProgress? })` renders every audio and MIDI track to PCM of its own and the full mix, offline, without touching playback or the song:
 
 ```typescript
 import { encodeWav } from "@audiorective/core";
@@ -1779,6 +1779,8 @@ if (result.status === "rendered") for (const { name, audio } of result.stems) sa
 `includeMaster: false` (default `true`) returns every stem and the mix before the master volume, as exported stems are taken, so a stem or the mix can be placed back on a track without the master applying twice.
 
 All stems and the mix start at the same frame and have the same length: `range` (default from 0 to the end of the last clip) plus `tailSeconds` (default 2) for reverbs and delays. A stem is **the track alone through its own chain**: clips, volume and volume automation, pan, inserts, devices and instruments, then on through the bus it outputs to (so a submix bus's processing and the master volume are in it). **Sends are not in a stem**: send returns (effect buses) exist only in `mix`, which is rendered as heard, with mute, solo, sends and buses. Bus tracks have no stem. A muted track, or a MIDI track with no device and no `instruments` entry, has a silent stem of the same length (it is listed, so the file set is complete); `result.warnings` holds one sentence for each, for example `Track "Keys" has no instrument or plug-in, so its stem is silent.`, followed by one for each custom rack insert that passed dry in the render, so report them to the person. Solo is ignored for stems. Because buses and sends are shared, the stems add up to the mix only when no send, effect bus or non-linear master or bus processing is involved. `expectedVersion` returns `{ status: "conflict" }` for a moved project.
+
+`onProgress(fraction)` reports the whole call from 0 to 1 across every stem and the mix, as `exportAudioFallbackTo`'s does: at most about once per percent, never backward, and `1` once, after the last render. A cancelled or failed render never sends 1. A muted track is not rendered, so it adds no time. `signal` cancels the render between steps with an `AbortError` (a 3-minute song with several tracks takes minutes, so pass both to a progress bar with a Cancel button).
 
 ### What is kept and what is lost
 

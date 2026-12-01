@@ -107,6 +107,8 @@ export type RenderStemsOptions = Readonly<{
   includeMaster?: boolean;
   /** Cancels the offline render with AbortError; omitted to render until completion. */
   signal?: AbortSignal;
+  /** Receives render progress from 0 to 1 across every stem and the mix, at most about once per percent and never backward; 1 is sent once, when the last render is done. Omitted for no notifications. A cancelled or failed render never sends 1. */
+  onProgress?: (fraction: number) => void;
 }>;
 
 export type StemsResult = Readonly<
@@ -186,13 +188,24 @@ export async function renderStems(workspace: Workspace, options: RenderStemsOpti
     const frames = Math.round(endSeconds * sampleRate) - startFrame + Math.round(tailSeconds * sampleRate);
     if (frames < 1) throw new RangeError("renderStems needs at least one frame to render: the song is empty and tailSeconds is 0.");
     const passedDry: string[] = [];
+    const renderCount = live.tracks.filter((track) => track.kind !== "bus" && !track.muted).length + (includeMix ? 1 : 0);
+    let rendersDone = 0;
+    let reported = 0;
+    const report = (fraction: number) => {
+      // A render's last step stops short of its final frame, so this stays below 1 until every render is done.
+      const overall = (rendersDone + fraction) / Math.max(renderCount, 1);
+      if (overall - reported < 0.01) return;
+      reported = overall;
+      options.onProgress?.(overall);
+    };
     const render = async (prepare?: (copy: Project) => void) => {
       const copy = renderSnapshot(live);
       snapshots.push(copy);
       if (options.includeMaster === false) copy.setMasterVolume(1);
       prepare?.(copy);
-      const { channels, warnings: dry } = await renderSnapshotFrames(workspace, copy, control, startFrame, frames);
+      const { channels, warnings: dry } = await renderSnapshotFrames(workspace, copy, control, startFrame, frames, report);
       checkAbort();
+      rendersDone++;
       snapshots.pop();
       copy.dispose();
       passedDry.push(...dry);
@@ -221,6 +234,8 @@ export async function renderStems(workspace: Workspace, options: RenderStemsOpti
       stems.push({ trackId: track.id, name: track.name, audio });
     }
     const mix = includeMix ? await render() : undefined;
+    checkAbort();
+    options.onProgress?.(1);
     return {
       status: "rendered",
       version,

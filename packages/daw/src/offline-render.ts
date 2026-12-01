@@ -42,7 +42,7 @@ export const mergeWarnings = (...lists: readonly (readonly string[])[]): readonl
 /**
  * Render `frameCount` stereo frames of `snapshot` from frame `from`, on a fresh OfflineAudioContext with the live workspace's devices. Frame 0 of the result is the timeline frame `from`
  * even when tracks carry latency: the context runs `workspace.cells.latency` extra frames and the render workspace's own lag is dropped from the front. A render workspace that reports more
- * latency than the live one throws, because the context could not be sized for it.
+ * latency than the live one throws, because the context could not be sized for it. `onProgress` receives the share of this render done so far, after each tick step.
  *
  * A custom rack insert that cannot be built (no definition, a failing `create` or load, a lane it cannot follow) passes dry in the render exactly as it does live, and its warning is returned in `warnings`.
  * Every other warning (a WebCLAP plug-in with no bundle, one that fails to load, a missing generator, a clamped compensation) still refuses the render, because the result would silently lack that part of the song.
@@ -53,6 +53,7 @@ export async function renderSnapshotFrames(
   control: RenderControl,
   from: number,
   frameCount: number,
+  onProgress?: (fraction: number) => void,
 ): Promise<RenderedFrames> {
   const { hold, checkAbort, name } = control;
   const { signal } = control;
@@ -102,6 +103,7 @@ export async function renderSnapshotFrames(
       checkAbort();
       ticks.tick();
       await hold(render.renderSettled());
+      onProgress?.(Math.min(1, stop / length));
       stop = nextStop();
       suspended = stop === undefined ? undefined : suspendAt(stop);
       suspended?.catch(() => undefined);

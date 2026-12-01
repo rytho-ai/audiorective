@@ -82,4 +82,41 @@ describe("renderStems warnings", () => {
     expect(body.warnings).toEqual(['Track "Keys" has no instrument or plug-in, so its stem is silent.']);
     expect(saved).toEqual(["song-Keys.wav", "song-mix.wav"]);
   });
+
+  test("onProgress rises from 0 toward 1 across stems and the mix, ends at 1 and never runs backward", async () => {
+    const { workspace } = await open((project) => {
+      for (const name of ["A", "B"]) {
+        const track = project.addTrack(name, "audio");
+        project.addAudioClip(track.id, { sampleRate: RATE, channels: [new Float32Array(RATE * 2).fill(0.1)] }, 0);
+      }
+    });
+    const seen: number[] = [];
+    const result = await renderStems(workspace, { tailSeconds: 0, onProgress: (fraction) => seen.push(fraction) });
+    expect(result.status).toBe("rendered");
+    expect(seen.length).toBeGreaterThan(3);
+    expect(seen.at(-1)).toBe(1);
+    for (let index = 1; index < seen.length; index++) expect(seen[index]).toBeGreaterThanOrEqual(seen[index - 1]);
+    expect(seen.every((fraction) => fraction >= 0 && fraction <= 1)).toBe(true);
+    // Three renders (two stems and the mix): a third of the work is done by the time the second render starts.
+    expect(seen.some((fraction) => fraction > 0.3 && fraction < 0.7)).toBe(true);
+  });
+
+  test("an aborted render reports no 1", async () => {
+    const { workspace } = await open((project) => {
+      const track = project.addTrack("A", "audio");
+      project.addAudioClip(track.id, { sampleRate: RATE, channels: [new Float32Array(RATE * 2).fill(0.1)] }, 0);
+    });
+    const controller = new AbortController();
+    const seen: number[] = [];
+    const render = renderStems(workspace, {
+      tailSeconds: 0,
+      signal: controller.signal,
+      onProgress: (fraction) => {
+        seen.push(fraction);
+        controller.abort();
+      },
+    });
+    await expect(render).rejects.toMatchObject({ name: "AbortError" });
+    expect(seen).not.toContain(1);
+  });
 });
