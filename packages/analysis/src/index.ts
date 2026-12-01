@@ -1,4 +1,7 @@
 import { encodeWavBytes, type PCMData } from "@audiorective/core";
+import { measureLoudness, type LoudnessResult } from "./loudness";
+
+export { measureLoudness, type LoudnessResult };
 
 /** Onset (transient) times of a piece of audio. */
 export interface OnsetsResult {
@@ -36,6 +39,7 @@ export interface TempoCandidate {
 export interface AnalysisResults {
   onsets: OnsetsResult;
   beats: BeatsResult;
+  loudness: LoudnessResult;
 }
 
 /** The name of an analysis, a key of `AnalysisResults`. */
@@ -140,16 +144,33 @@ function normalizeBeats(raw: unknown, duration: number): BeatsResult {
   return result;
 }
 
+/** A level that is `null` for audio where it is undefined (silence), else a finite number. A missing field counts as `null`. */
+function levelOrNull(field: string, value: unknown): number | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "number" || !Number.isFinite(value)) throw new AnalysisResultError("loudness", field, "must be null or a finite number");
+  return value;
+}
+
+function normalizeLoudness(raw: unknown): LoudnessResult {
+  if (!isRecord(raw)) throw new AnalysisResultError("loudness", "result", "must be an object");
+  return {
+    integratedLUFS: levelOrNull("integratedLUFS", raw.integratedLUFS),
+    truePeakDbTP: levelOrNull("truePeakDbTP", raw.truePeakDbTP),
+    samplePeakDbFS: levelOrNull("samplePeakDbFS", raw.samplePeakDbFS),
+  };
+}
+
 const gates: { [K in AnalysisKind]: (raw: unknown, duration: number) => AnalysisResults[K] } = {
   onsets: normalizeOnsets,
   beats: normalizeBeats,
+  loudness: (raw) => normalizeLoudness(raw),
 };
 
 /**
  * The gate every analyzer's output passes before an app sees it. Returns a fresh result of kind `kind` with times sorted and
  * de-duplicated (exact equality), and drops fields the kind does not define. Throws `AnalysisResultError` (naming the kind and field) when a
  * time is not a finite number or lies outside `[0, durationSeconds]` (out-of-range values are rejected, never clipped, so a wrong
- * sample-rate or unit mix-up shows up instead of being hidden), when `downbeats` are not a subset of `beats`, or when `bpm` is not finite and above 0.
+ * sample-rate or unit mix-up shows up instead of being hidden), when `downbeats` are not a subset of `beats`, when `bpm` is not finite and above 0, or when a loudness level is neither `null` nor a finite number.
  * Throws `TypeError` for an unknown kind and `RangeError` when `durationSeconds` is not a finite number of at least 0.
  */
 export function normalizeAnalysis<K extends AnalysisKind>(kind: K, raw: unknown, durationSeconds: number): AnalysisResults[K] {
@@ -233,3 +254,12 @@ export function staticAnalyzer<K extends AnalysisKind>(kind: K, result: Analysis
     return normalizeAnalysis(kind, result, durationOf(audio));
   };
 }
+
+/**
+ * The built-in loudness analyzer: `measureLoudness` behind the socket, so loudness can be requested like any other kind (and swapped for a server through
+ * `httpAnalyzer("loudness", ...)`). Rejects with the signal's reason when `options.signal` is already aborted.
+ */
+export const loudnessAnalyzer: Analyzer<"loudness"> = async (audio, options) => {
+  options?.signal?.throwIfAborted();
+  return normalizeAnalysis("loudness", measureLoudness(audio), durationOf(audio));
+};

@@ -117,6 +117,21 @@ test("analysis: the beat-this entry may import the root and its helpers; a helpe
   assert.ok(rules(stray).some((r) => /unclassified analysis file/.test(r)));
 });
 
+test("daw runtime may import the listed capability packages (analysis among them) and no other", () => {
+  const withDeps = { ...manifests, daw: dep("core", "midi", "effects", "player", "analysis", "sequencer"), analysis: dep() };
+  const files = (extra) => ({
+    "packages/analysis/src/index.ts": `export const a = 1;`,
+    "packages/sequencer/src/StepSequencer.ts": `import "@audiorective/core"; import "./notation";`,
+    "packages/daw/src/runtime.ts": `import "./project"; import "@audiorective/player"; ${extra}`,
+  });
+  assert.deepEqual(run(files(`import "@audiorective/analysis";`), { ...withDeps, daw: dep("core", "midi", "effects", "player", "analysis") }), []);
+  const vs = run(files(`import "@audiorective/sequencer";`), withDeps);
+  assert.ok(
+    rules(vs).some((r) => /DAW_RUNTIME_CAPABILITIES/.test(r)),
+    JSON.stringify(vs),
+  );
+});
+
 test("repository at HEAD is clean", () => {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
   assert.deepEqual(checkLayers(loadWorkspace(root)), []);

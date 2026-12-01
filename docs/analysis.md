@@ -2,7 +2,7 @@
 title: Analysis
 ---
 
-One socket for audio analysis, from `@audiorective/analysis`: onset times and beat grids today, more kinds later. The root entry ships the socket, a gate that checks every result, and two plugs (an HTTP client and a fixed result) and contains no analysis algorithm; you bring the engine, or use the Beat This! beat tracker from the `beat-this` entry.
+One socket for audio analysis, from `@audiorective/analysis`: onset times, beat grids and loudness today, more kinds later. The root entry ships the socket, a gate that checks every result, and two plugs (an HTTP client and a fixed result) and contains no analysis algorithm; you bring the engine, or use the Beat This! beat tracker from the `beat-this` entry.
 
 ## The socket
 
@@ -17,6 +17,7 @@ interface AnalysisResults {
     readonly bpm?: number;
     readonly tempoCandidates?: readonly { readonly bpm: number; readonly weight: number }[];
   };
+  loudness: { readonly integratedLUFS: number | null; readonly truePeakDbTP: number | null; readonly samplePeakDbFS: number | null };
 }
 type AnalysisKind = keyof AnalysisResults;
 type Analyzer<K extends AnalysisKind> = (audio: PCMData, options?: { signal?: AbortSignal }) => Promise<AnalysisResults[K]>;
@@ -49,15 +50,16 @@ console.log(beats.length, bpm, times.length);
 
 `normalizeAnalysis(kind, raw, durationSeconds)` checks any analyzer's output before the app sees it, and `httpAnalyzer` and `staticAnalyzer` call it for you. Write it into your own analyzers too. It returns a fresh result and never mutates `raw`.
 
-| Rule                       | Behaviour                                                                                                    |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Times are finite numbers   | `NaN`, `Infinity` and non-numbers are rejected.                                                              |
-| Times are inside the audio | A time below 0 or above `durationSeconds` is rejected, never clipped, so a unit or sample-rate mix-up shows. |
-| Sorted, no duplicates      | Times are sorted ascending and exact duplicates are dropped. This is the only repair the gate makes.         |
-| `downbeats` are beats      | Every downbeat must equal a time in `beats` (after sorting); a stray one is rejected.                        |
-| `bpm` is usable            | Finite and above 0.                                                                                          |
-| `tempoCandidates`          | Each `bpm` finite and above 0, each `weight` from 0 to 1, weights not increasing (most likely first).        |
-| Unknown fields             | Dropped from the result.                                                                                     |
+| Rule                       | Behaviour                                                                                                                |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Times are finite numbers   | `NaN`, `Infinity` and non-numbers are rejected.                                                                          |
+| Times are inside the audio | A time below 0 or above `durationSeconds` is rejected, never clipped, so a unit or sample-rate mix-up shows.             |
+| Sorted, no duplicates      | Times are sorted ascending and exact duplicates are dropped. This is the only repair the gate makes.                     |
+| `downbeats` are beats      | Every downbeat must equal a time in `beats` (after sorting); a stray one is rejected.                                    |
+| `bpm` is usable            | Finite and above 0.                                                                                                      |
+| `tempoCandidates`          | Each `bpm` finite and above 0, each `weight` from 0 to 1, weights not increasing (most likely first).                    |
+| Loudness levels            | `integratedLUFS`, `truePeakDbTP` and `samplePeakDbFS` are `null` (or missing, which reads as `null`) or a finite number. |
+| Unknown fields             | Dropped from the result.                                                                                                 |
 
 ```typescript
 import { AnalysisResultError, normalizeAnalysis } from "@audiorective/analysis";
@@ -93,6 +95,28 @@ try {
 **Versioning.** `version` changes only when the envelope or an existing kind's result shape changes incompatibly. A client rejects a version it does not know. New kinds and new optional result fields do not bump it.
 
 A minimal server therefore reads the WAV body, runs its engine, and answers with the envelope. A kind that the server does not implement answers 404 or 501.
+
+## Loudness
+
+`measureLoudness(audio)` measures a piece of audio as ITU-R BS.1770-4 defines it and returns `{ integratedLUFS, truePeakDbTP, samplePeakDbFS }`. `loudnessAnalyzer` is the same measurement as an `Analyzer<"loudness">`, so loudness is requested like any kind and a server can answer it through `httpAnalyzer("loudness", ...)`. Both are pure TypeScript with no dependency and no DOM, synchronous in the core and cheap (a minute of stereo at 48 kHz takes well under a second).
+
+```typescript
+import { loudnessAnalyzer, measureLoudness } from "@audiorective/analysis";
+
+declare const mix: import("@audiorective/core").PCMData;
+
+const { integratedLUFS, truePeakDbTP, samplePeakDbFS } = measureLoudness(mix);
+const same = await loudnessAnalyzer(mix); // the measurement through the gate
+console.log(integratedLUFS, truePeakDbTP, samplePeakDbFS, same.integratedLUFS);
+```
+
+| Field            | Meaning                                                                                                                                                                                                            |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `integratedLUFS` | Gated integrated loudness: K-weighting, 400 ms blocks every 100 ms, the absolute gate at -70 LUFS and the relative gate 10 LU below. `null` for silence and for audio shorter than 400 ms.                         |
+| `truePeakDbTP`   | The highest level of the signal between the samples, from 4 times oversampling with the interpolation filter of BS.1770-4 Annex 2, at every sample rate. Never below `samplePeakDbFS`. `null` for digital silence. |
+| `samplePeakDbFS` | The highest absolute sample over all channels. `null` for digital silence.                                                                                                                                         |
+
+Every channel counts with weight 1, which is right for mono and stereo; the extra weight of surround channels is not applied. A true peak above 0 dBTP means the signal clips between samples even when no sample does. The oversampling filter of the standard is deliberately cheap: its response is within about 0.2 dB, so the true peak can read up to about 0.2 dB off an ideal interpolator (on one real stereo mix it read 0.16 dB above, and on another 0.24 dB below, what `ffmpeg -af ebur128=peak=true` printed; integrated loudness agreed within 0.03 LU). The offline renders of `@audiorective/daw` (`renderMixRange`, `renderStems`) return this measurement for their audio.
 
 ## Beat This!
 
@@ -182,7 +206,8 @@ const wasmOnsets: Analyzer<"onsets"> = async (audio: PCMData, options) => {
 | `Beat This! model request failed: <reason>`                                                                                              | `beatThisAnalyzer` could not fetch `modelUrl` (offline, CORS)   | Check the URL and the server's CORS headers; the next call retries.     |
 | `Beat This! model server answered HTTP <status>.`                                                                                        | The model URL answered a non-2xx status                         | Fix the path; `error.status` has the code.                              |
 | `Beat This! model download failed: <reason>`                                                                                             | The connection broke while the model was downloading            | Retry; the next call downloads again.                                   |
-| `Unknown analysis kind "<kind>".`                                                                                                        | `normalizeAnalysis` got a kind that is not in `AnalysisResults` | Use `onsets` or `beats`.                                                |
+| `Analysis result for "<kind>" is invalid: <field> must be null or a finite number.`                                                      | A loudness level is a string, `NaN` or infinite                 | Return `null` for a level that does not exist.                          |
+| `Unknown analysis kind "<kind>".`                                                                                                        | `normalizeAnalysis` got a kind that is not in `AnalysisResults` | Use `onsets`, `beats` or `loudness`.                                    |
 | `normalizeAnalysis: durationSeconds must be a finite number of at least 0`                                                               | The duration passed to the gate is `NaN`, infinite or negative  | Pass `frames / sampleRate` of the analysed audio.                       |
 | `Analysis request for "<kind>" failed: <reason>`                                                                                         | The network request failed (offline, DNS, CORS, TLS)            | Check the URL, the server and its CORS headers; the `cause` has detail. |
 | `Analysis server answered HTTP <status> for "<kind>".`                                                                                   | The server returned a non-2xx status                            | Read `error.status` and the server log.                                 |
@@ -198,9 +223,10 @@ Every name below is exported by the entry named in its heading, and nothing else
 ### `@audiorective/analysis`
 
 ```text
-values: AnalysisRequestError, AnalysisResultError, httpAnalyzer, normalizeAnalysis, staticAnalyzer
-types: AnalysisKind, AnalysisResults, AnalyzeOptions, Analyzer, BeatsResult, HttpAnalyzerOptions, OnsetsResult,
-  TempoCandidate
+values: AnalysisRequestError, AnalysisResultError, httpAnalyzer, loudnessAnalyzer, measureLoudness, normalizeAnalysis,
+  staticAnalyzer
+types: AnalysisKind, AnalysisResults, AnalyzeOptions, Analyzer, BeatsResult, HttpAnalyzerOptions, LoudnessResult,
+  OnsetsResult, TempoCandidate
 ```
 
 ### `@audiorective/analysis/beat-this`
