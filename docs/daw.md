@@ -190,6 +190,7 @@ workspace.setPitchSolo(trackId: string, pitch: number, solo: boolean): void
 workspace.clearPitchFilters(trackId?: string): void
 workspace.playNote(trackId: string, note: LiveNoteInput, options?: { when?: number }): LiveNote   // a live note through the track's strip; see Play a live note
 workspace.releaseNotes(trackId: string): void           // release the live notes a track holds
+workspace.resetLoudness(): void                                                 // start a new master loudness measurement; see Track and master levels
 workspace.cells: { needsSync, error, warnings, latency, pitchFilters, session, auditioningClip, auditioningRange, levels }
 ```
 
@@ -511,7 +512,7 @@ effect(() => {
 
 Clips can have a non-unique name, saved as the standard DAWproject clip name. Read it with `project.clipName(clipId)`, set it with `project.setClipName(clipId, name)` or a `setClipName` operation, and filter with `findClips({ name })` or a `fromCopy` selector. Renaming never touches playback.
 
-`renderMixRange(workspace, { expectedVersion, range, trackIds, prerollSeconds, seamBeats, includeMaster })` renders a range of the full mix (`{ startBeat, endBeat }` or `{ startSeconds, endSeconds }`; seconds convert to beats through the live tempo map) offline, through every device and effect, without interrupting playback. It returns stereo PCM with `peakDbFS` and BS.1770 `loudnessLUFS`, or `status: "conflict"` when the version moved. `prerollSeconds` warms delays and reverbs and is discarded. The default is 2 seconds, or back to the first MIDI clip when that is earlier, because held notes and controllers need their history. A shorter explicit value returns `historyTruncated: true`. Each entry of `seams` compares the step at a beat with the 50 ms around it; `hasClick` also fires for a hard attack placed exactly on that beat.
+`renderMixRange(workspace, { expectedVersion, range, trackIds, prerollSeconds, seamBeats, includeMaster })` renders a range of the full mix (`{ startBeat, endBeat }` or `{ startSeconds, endSeconds }`; seconds convert to beats through the live tempo map) offline, through every device and effect, without interrupting playback. It returns stereo PCM with `peakDbFS`, BS.1770 `loudnessLUFS` and `loudness` (`{ integratedLUFS, truePeakDbTP, samplePeakDbFS }`, the [loudness measurement](./analysis.md#loudness) of that PCM; `peakDbFS` and `loudnessLUFS` equal its `samplePeakDbFS` and `integratedLUFS`), or `status: "conflict"` when the version moved. `prerollSeconds` warms delays and reverbs and is discarded. The default is 2 seconds, or back to the first MIDI clip when that is earlier, because held notes and controllers need their history. A shorter explicit value returns `historyTruncated: true`. Each entry of `seams` compares the step at a beat with the 50 ms around it; `hasClick` also fires for a hard attack placed exactly on that beat.
 
 `includeMaster: false` returns the sum before the master stage (the master volume; the song has no master effects), default `true`. Use it for a bounce: render a track or a few with `trackIds`, add the PCM as an audio clip, and it plays at the level of its source through the master, instead of being attenuated by the master volume twice. Peak, loudness and seams measure the PCM returned.
 
@@ -935,7 +936,21 @@ For recorded takes, capture `const anchor = workspace.takeAnchor()` before armin
 
 ### Track and master levels
 
-`workspace.cells.levels` is a tracked `ReadonlyCell<{ master: number; tracks: Record<string, number> }>` of post-fader peaks in dBFS, `-Infinity` when silent, the convention of the effects `Channel` `cells.level` it reads for each track. `master` is measured after the master volume, and `tracks` holds one entry per live track ID, so a track added or removed (`sync()`) appears or leaves. The values refresh every animation frame while the context runs and fall to `-Infinity` when playback stops or the context is suspended. Sampling starts on the first read and ends on `dispose()`; an offline render workspace never reads it, so it never builds the analysers.
+`workspace.cells.levels` is a tracked `ReadonlyCell<{ master: number; tracks: Record<string, number>; loudness: LiveLoudnessLevels }>`. `master` and `tracks` are post-fader peaks in dBFS, `-Infinity` when silent, the convention of the effects `Channel` `cells.level` it reads for each track. `master` is measured after the master volume, and `tracks` holds one entry per live track ID, so a track added or removed (`sync()`) appears or leaves. The values refresh every animation frame while the context runs and fall to `-Infinity` when playback stops or the context is suspended. Sampling starts on the first read and ends on `dispose()`; an offline render workspace never reads it, so it never builds the analysers.
+
+`loudness` is the BS.1770-4 loudness of the **master** (after the master volume), from a `LiveLoudness` worklet meter of `@audiorective/analysis` that updates about 10 times a second: `{ momentaryLUFS, shortTermLUFS, integratedLUFS, truePeakDbTP }`, each `number | null` (see [Live loudness](./analysis.md#live-loudness)). Momentary is the last 400 ms and short-term the last 3 s; both read `null` while the context is not running or the audio is silent. Integrated (gated) and the true peak run **since the last `play()` that started from a stop** or the last `workspace.resetLoudness()`; a `pause()` followed by `play()` keeps integrating, and `stop()` keeps the last integrated value on show until the next fresh `play()` clears it. The meter is built with the first read, like the peak analysers, and an offline render workspace never builds it (read the loudness of a render from `renderMixRange` and `renderStems`).
+
+Loudness is measured on the master only. A K-weighted worklet meter costs about 0.7% of one CPU core, so one per track (a 32-track song would spend about a fifth of a core on meters) is not worth it for a number the master already answers; a track's own loudness comes from `renderStems`, and its live peak stays in `tracks`. A context without AudioWorklet keeps the peaks and reads `null` loudness.
+
+```ts
+import { effect } from "alien-signals";
+
+effect(() => {
+  const { integratedLUFS, momentaryLUFS, truePeakDbTP } = workspace.cells.levels.value.loudness;
+  console.log(integratedLUFS, momentaryLUFS, truePeakDbTP);
+});
+workspace.resetLoudness(); // e.g. a Reset button on the meter
+```
 
 ```ts
 import { effect } from "alien-signals";
@@ -1838,6 +1853,8 @@ if (result.status === "rendered") for (const { name, audio } of result.stems) sa
 ```
 
 `includeMaster: false` (default `true`) returns every stem and the mix before the master volume, as exported stems are taken, so a stem or the mix can be placed back on a track without the master applying twice.
+
+Every stem carries `loudness` and the result carries `mixLoudness` (absent without the mix): `{ integratedLUFS, truePeakDbTP, samplePeakDbFS }` of that stem's or the mix's PCM, as the [loudness measurement](./analysis.md#loudness) defines them (`null` where a level does not exist: a silent stem, or under 0.4 seconds for loudness). `renderSession` returns `peakDbFS` and `loudnessLUFS` as before.
 
 All stems and the mix start at the same frame and have the same length: `range` (default from 0 to the end of the last clip) plus `tailSeconds` (default 2) for reverbs and delays. A stem is **the track alone through its own chain**: clips, volume and volume automation, pan, inserts, devices and instruments, then on through the bus it outputs to (so a submix bus's processing and the master volume are in it). **Sends are not in a stem**: send returns (effect buses) exist only in `mix`, which is rendered as heard, with mute, solo, sends and buses. Bus tracks have no stem. A muted track, or a MIDI track with no device and no `instruments` entry, has a silent stem of the same length (it is listed, so the file set is complete); `result.warnings` holds one sentence for each, for example `Track "Keys" has no instrument or plug-in, so its stem is silent.`, followed by one for each custom rack insert that passed dry in the render, so report them to the person. Solo is ignored for stems. Because buses and sends are shared, the stems add up to the mix only when no send, effect bus or non-linear master or bus processing is involved. `expectedVersion` returns `{ status: "conflict" }` for a moved project.
 

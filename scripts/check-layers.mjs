@@ -23,6 +23,19 @@ const CAPABILITIES = {
   },
   samples: { entry: "SampleLibrary.ts", helpers: {}, private: [] },
   pads: { entry: "PadBank.ts", helpers: {}, private: [] },
+  analysis: {
+    entry: "index.ts",
+    // `beat-this.ts` is a second public entry (`@audiorective/analysis/beat-this`); it may import the root and its own helpers.
+    extraEntries: ["beat-this.ts"],
+    helpers: {
+      "index.ts": ["loudness.ts", "live-analyzer.ts", "live-loudness.ts", "spectral.ts"],
+      "loudness.ts": ["bs1770.ts"],
+      "live-loudness.ts": ["bs1770.ts", "live-loudness.worklet.ts"],
+      "beat-this.ts": ["index.ts", "beat-this/*"],
+      "beat-this/mel.ts": ["spectral.ts"],
+    },
+    private: ["loudness.ts", "live-analyzer.ts", "live-loudness.ts", "live-loudness.worklet.ts", "bs1770.ts", "spectral.ts", "beat-this/*"],
+  },
   sequencer: {
     entry: "StepSequencer.ts",
     helpers: { "StepSequencer.ts": ["notation.ts", "sounds.ts"], "sounds.ts": ["notation.ts"] },
@@ -100,6 +113,21 @@ const DAW_RUNTIME = [
   "workspace-warning.ts",
 ];
 const DAW_ROOT = ["index.ts", "compose.ts"];
+/**
+ * The capability packages `daw/runtime` may import (layer 3 may import capability modules), each with the reason it is there. A new edge needs a line here.
+ * `@audiorective/core*` is always allowed.
+ */
+const DAW_RUNTIME_CAPABILITIES = {
+  clock: "transport and tempo",
+  effects: "racks, channel strips and offline stretch",
+  host: "WebCLAP plug-ins",
+  launcher: "session clip launching",
+  midi: "note data and take recording",
+  player: "range playback",
+  recorder: "take capture",
+  analysis: "render results carry the loudness measurement (`measureLoudness`) of the analysis package",
+};
+
 /** The mcp entry: tools over a live Workspace. It sits beside the runtime and may also use the root's `saveWorkspace`. */
 const DAW_MCP = ["mcp.ts", "mcp-policy.ts"];
 
@@ -211,7 +239,12 @@ export function checkLayers({ files, manifests }) {
           checkDaw(rel, imp, target, v);
         }
       }
-      if (CAPABILITIES[pkg] && rel !== CAPABILITIES[pkg].entry && !inGroup(rel, CAPABILITIES[pkg].private)) {
+      if (
+        CAPABILITIES[pkg] &&
+        rel !== CAPABILITIES[pkg].entry &&
+        !CAPABILITIES[pkg].extraEntries?.includes(rel) &&
+        !inGroup(rel, CAPABILITIES[pkg].private)
+      ) {
         violations.push({
           file,
           line: 1,
@@ -331,6 +364,13 @@ function checkDaw(rel, imp, target, v) {
       if (isRelative(spec) && targetGroup === "codec") v(imp, "daw runtime files must not import the DAWproject codec");
       if (isRelative(spec) && targetGroup === "root") v(imp, "daw runtime files must not import the root composition");
       if (isScoped(spec) && within(spec, "@audiorective/daw")) v(imp, "daw runtime files must not import the daw package entries");
+      if (
+        isScoped(spec) &&
+        !within(spec, "@audiorective/core") &&
+        !within(spec, "@audiorective/daw") &&
+        !Object.hasOwn(DAW_RUNTIME_CAPABILITIES, pkgOf(spec))
+      )
+        v(imp, "daw runtime files may import only core* and the capability packages listed in DAW_RUNTIME_CAPABILITIES");
       break;
     case "mcp":
       if (isRelative(spec) && targetGroup === "codec") v(imp, "daw mcp files must not import the DAWproject codec");

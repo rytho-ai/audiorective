@@ -1,5 +1,6 @@
 import { describe, test, expect, beforeAll } from "vitest";
-import { Analyser, AudioProcessor, createEngine } from "../src";
+import { AudioProcessor, createEngine } from "@audiorective/core";
+import { LiveAnalyzer } from "../src";
 
 const ctx = new AudioContext();
 beforeAll(async () => {
@@ -16,9 +17,9 @@ function waitUntil(time: number): Promise<void> {
   });
 }
 
-describe("Analyser", () => {
+describe("LiveAnalyzer", () => {
   test("is an AudioProcessor whose input and output are the same pass-through node", () => {
-    const a = new Analyser(ctx, { fftSize: 256 });
+    const a = new LiveAnalyzer(ctx, { fftSize: 256 });
     expect(a).toBeInstanceOf(AudioProcessor);
     expect(a.input).toBe(a.output);
     expect(a.input).toBeInstanceOf(AnalyserNode);
@@ -27,13 +28,13 @@ describe("Analyser", () => {
 
   test("constructs on an OfflineAudioContext", async () => {
     const offline = new OfflineAudioContext(1, 128, 44100);
-    const a = new Analyser(offline, { fftSize: 256 });
+    const a = new LiveAnalyzer(offline, { fftSize: 256 });
     expect(a.binCount).toBe(128);
     a.dispose();
   });
 
   test("binCount is fftSize / 2; buffers are sized to match", () => {
-    const a = new Analyser(ctx, { fftSize: 512 });
+    const a = new LiveAnalyzer(ctx, { fftSize: 512 });
     expect(a.fftSize).toBe(512);
     expect(a.binCount).toBe(256);
     expect(a.createFrequencyBuffer().length).toBe(256);
@@ -42,7 +43,7 @@ describe("Analyser", () => {
   });
 
   test("reads the waveform as floats: silence is 0 and a constant signal reads its level", async () => {
-    const a = new Analyser(ctx, { fftSize: 256 });
+    const a = new LiveAnalyzer(ctx, { fftSize: 256 });
     const out = a.createFloatWaveformBuffer();
     expect(out).toBeInstanceOf(Float32Array);
     expect(out.length).toBe(256);
@@ -58,7 +59,7 @@ describe("Analyser", () => {
   });
 
   test("defaults to fftSize 2048", () => {
-    const a = new Analyser(ctx);
+    const a = new LiveAnalyzer(ctx);
     expect(a.fftSize).toBe(2048);
     expect(a.binCount).toBe(1024);
     a.dispose();
@@ -66,7 +67,7 @@ describe("Analyser", () => {
 
   test("reads a live signal: an oscillator produces non-zero frequency magnitude", async () => {
     const osc = new OscillatorNode(ctx, { frequency: 440 });
-    const a = new Analyser(ctx, { fftSize: 256, smoothingTimeConstant: 0 });
+    const a = new LiveAnalyzer(ctx, { fftSize: 256, smoothingTimeConstant: 0 });
     osc.connect(a.input);
     // analyser is a pass-through; no need to reach the destination to analyse.
     osc.start();
@@ -87,7 +88,7 @@ describe("Analyser", () => {
   });
 
   test("createEngine registers it for teardown (disposed with the engine)", () => {
-    const engine = createEngine((c) => ({ analyser: new Analyser(c) }));
+    const engine = createEngine((c) => ({ analyser: new LiveAnalyzer(c) }));
     let disconnected = false;
     const node = engine.analyser.output;
     const orig = node.disconnect.bind(node);
@@ -98,5 +99,29 @@ describe("Analyser", () => {
 
     engine.core.dispose();
     expect(disconnected).toBe(true);
+  });
+});
+
+describe("LiveAnalyzer float frequency data", () => {
+  test("reads decibels: a 1500 Hz oscillator peaks in its bin, near 0 dB below it", async () => {
+    const osc = new OscillatorNode(ctx, { frequency: 1500 });
+    const a = new LiveAnalyzer(ctx, { fftSize: 2048, smoothingTimeConstant: 0 });
+    osc.connect(a.input);
+    osc.start();
+    const db = a.createFloatFrequencyBuffer();
+    expect(db).toBeInstanceOf(Float32Array);
+    expect(db.length).toBe(1024);
+    await waitUntil(ctx.currentTime + 0.2);
+    a.readFrequenciesDb(db);
+    let peak = 0;
+    for (let i = 0; i < db.length; i++) if (db[i] > db[peak]) peak = i;
+    const expected = (1500 * 2048) / ctx.sampleRate;
+    expect(Math.abs(peak - expected)).toBeLessThanOrEqual(1);
+    expect(db[peak]).toBeGreaterThan(-20); // a full-scale sine reads about -6 to -14 dB depending on the bin offset, unclamped
+    expect(db[peak]).toBeLessThan(0);
+    expect(db[peak] - db[Math.min(db.length - 1, peak + 60)]).toBeGreaterThan(60);
+    osc.stop();
+    osc.disconnect();
+    a.dispose();
   });
 });

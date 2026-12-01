@@ -65,13 +65,13 @@ Layer 4  Apps          apps/studio, a drum machine, a project-file tool, your ap
 Layer 3  Project and   widgets  ∥  daw (daw/runtime, daw/dawproject, daw/project)
          interaction
 Layer 2  Capabilities  clock, midi, effects, host, player, recorder,
-                       samples, pads,
+                       samples, pads, analysis,
                        sequencer, launcher
 Layer 1  Foundation    core
 Side     (core only)   react, threejs, playcanvas, devtools
 ```
 
-`widgets` and `daw` are parallel and never import each other. The app is the one place that knows both, and the wiring is app code. Each box in the diagram is a responsibility; the capability boxes `player`, `recorder`, `samples`, `pads`, `sequencer` and `launcher` are separate packages.
+`widgets` and `daw` are parallel and never import each other. The app is the one place that knows both, and the wiring is app code. Each box in the diagram is a responsibility; the capability boxes `player`, `recorder`, `samples`, `pads`, `analysis`, `sequencer` and `launcher` are separate packages.
 
 | Module              | May import                                                                                      | Must not import                                              |
 | ------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
@@ -91,7 +91,7 @@ Side     (core only)   react, threejs, playcanvas, devtools
 
 | Kind           | Test                                                                     | Modules                                                                                          |
 | -------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
-| **Standalone** | Imports only core; give it an `AudioContext` and it works                | `clock`, `midi`, `effects`, `host`, `player`, `recorder`, `samples`, `pads`                      |
+| **Standalone** | Imports only core; give it an `AudioContext` and it works                | `clock`, `midi`, `effects`, `host`, `player`, `recorder`, `samples`, `pads`, `analysis`          |
 | **Borrowing**  | Imports only core, but cannot run until the caller supplies an interface | `sequencer` (attaches to a clock or transport), `launcher` (attaches to a clock)                 |
 | **Composed**   | Imports a sibling capability module                                      | none; an exception needs a written reason and an edge that disappears when the feature is unused |
 

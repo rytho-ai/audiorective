@@ -8,7 +8,7 @@ Reactive primitives for Web Audio. Bridges audio parameter automation and UI fra
 
 Audio state is the single source of truth. UI frameworks observe and mutate directly. No state duplication.
 
-For data-only waveform summaries use the [`@audiorective/core/peaks`](#pcm-peak-summaries) entry (`summarizePeaks`, `peakFrameRange`, `PeakSummary`). WAV encoding and resampling of PCM (`encodeWav`, `encodeWavBytes`, `resamplePCM`, the `PCMData` type) come from the root. None of them requires Web Audio or a DOM, and the root loads in plain Node.js.
+For data-only waveform summaries use the [`@audiorective/core/peaks`](#pcm-peak-summaries) entry (`summarizePeaks`, `peakFrameRange`, `PeakSummary`). WAV encoding and resampling of PCM (`encodeWav`, `encodeWavBytes`, `resamplePCM`, the `PCMData` type) come from the root, with `pcmFromAudioBuffer(buffer, { copy? })` to turn a decoded `AudioBuffer` into `PCMData` (shared memory by default, `copy: true` for independent arrays). None of them requires Web Audio or a DOM, and the root loads in plain Node.js.
 
 For reactive curves, transport beat loops, native parameter scheduling and domain adapters, use the optional
 [`@audiorective/core/automation`](./automation.md) entry.
@@ -566,49 +566,9 @@ Position/orientation are plain `AudioParam`s on `spatial.panner`. Drive them dir
 
 ---
 
-### Analyser
+### Live analyser
 
-Built-in `AudioProcessor` that owns an `AnalyserNode` as a **pass-through tap** — wire it inline (`source → analyser.input`, `analyser.output → destination`) and read the realtime spectrum or waveform. The primitive every visualizer needs, so you don't hand-roll an `AnalyserNode` + byte buffer each time.
-
-```typescript fragment: signature listing, not runnable code
-import { Analyser, type AnalyserOptions } from "@audiorective/core";
-
-class Analyser extends AudioProcessor {
-  readonly node: AnalyserNode;
-  override get input(): AudioNode; // === output; the pass-through node
-  get output(): AudioNode;
-  get binCount(): number; // fftSize / 2 — length of a frequency buffer
-  get fftSize(): number; // length of a waveform buffer
-
-  createFrequencyBuffer(): Uint8Array; // sized to binCount
-  createWaveformBuffer(): Uint8Array; // sized to fftSize
-  readFrequencies(out: Uint8Array): void; // 0–255 per bin (getByteFrequencyData)
-  readWaveform(out: Uint8Array): void; // 0–255, 128 = silence (getByteTimeDomainData)
-  createFloatWaveformBuffer(): Float32Array; // sized to fftSize
-  readFloatWaveform(out: Float32Array): void; // -1..1, 0 = silence (getFloatTimeDomainData), what a level meter reads
-
-  constructor(context: BaseAudioContext, options?: AnalyserOptions);
-}
-
-interface AnalyserOptions {
-  fftSize?: number; // default 2048
-  smoothingTimeConstant?: number; // default 0.8
-  minDecibels?: number;
-  maxDecibels?: number;
-}
-```
-
-```typescript
-const analyser = new Analyser(ctx, { fftSize: 256 });
-synth.output.connect(analyser.input);
-analyser.output.connect(ctx.destination);
-
-const bins = analyser.createFrequencyBuffer();
-// each render frame (ticker / requestAnimationFrame / useFrame):
-analyser.readFrequencies(bins); // bins[i] = 0–255
-```
-
-**Analyser data is not reactive** — it changes every audio frame with no signal to subscribe to. Poll it from your render loop, **not** from an `effect()` or `useValue()`. See [pixijs.md](./pixijs.md) for the `effect`-vs-render-loop decision in a full app.
+The realtime spectrum and waveform tap is `LiveAnalyzer` in `@audiorective/analysis`, not in core; see [Live analysis](./analysis.md#live-analysis). It is an `AudioProcessor` subclass, so it joins a `createEngine` graph like any processor.
 
 ---
 
@@ -1450,7 +1410,6 @@ signals/src/
 ├── SchedulableParam.ts  # numeric param with Web Audio scheduling
 ├── ParamSync.ts         # per-context RAF sync loop
 ├── Spatial.ts           # AudioProcessor wrapping a PannerNode
-├── Analyser.ts          # AudioProcessor wrapping an AnalyserNode (spectrum/waveform tap)
 ├── pcm.ts               # the PCMData type
 ├── peaks.ts             # pure PCM summaries and frame/time bin ranges (the `core/peaks` entry)
 ├── contracts.ts         # CancellableEvent, BeatTiming and EventTransform contracts (beat and seconds event forms) + applyEventTransforms, resolveHitEdit, withCancel; hash.ts: hash01
@@ -1465,18 +1424,18 @@ Every name below is exported by the entry named in its heading, and nothing else
 ### `@audiorective/core`
 
 ```text
-values: Analyser, AudioBufferCache, AudioEngine, AudioProcessor, BufferPlayer, Cell, DEFAULT_SYNC_INTERVAL_MS,
+values: AudioBufferCache, AudioEngine, AudioProcessor, BufferPlayer, Cell, DEFAULT_SYNC_INTERVAL_MS,
   EngineEnvironmentError, FilePlayer, LatencyUnknownError, Param, ParamSync, ReadonlyCell, Sampler, SchedulableParam,
   Spatial, WorkletUnavailableError, applyEventTransforms, assertSound, batch, cell, computed, createEngine, defineGraph,
-  effect, encodeWav, encodeWavBytes, hash01, loadAudioBuffer, noteNumber, playSound, readonlyCell, registerWorklet,
-  renderOffline, resamplePCM, resolveHitEdit, untracked, withCancel
-types: AnalyserOptions, AudioEngineOptions, BeatEvent, BeatTiming, BufferPlayerOptions, BuildHelpers, BuildResult,
-  CancellableEvent, CellOptions, ComputedAccessor, EdgeList, EdgeOptions, EncodeWavOptions, EventTransform,
-  EventTransformContext, EventTransformInput, EventTransformUnit, FilePlayerOptions, GraphEdge, GraphHandle,
-  GraphOptions, GraphSink, GraphSnapshot, GraphSource, HitExpression, HitPoint, HitTiming, NoteName, PCMData, ParamBind,
-  ParamOptions, ParamRange, ParamSpec, PlayOptions, PlaySoundOptions, Random, Readable, RenderOfflineOptions,
-  ResamplePCMOptions, ResampleQuality, SamplerOptions, ScheduledEvent, SecondsOf, SignalAccessor, Sound, SoundFactory,
-  SoundHit, SoundVoice, SpatialOptions, TimedBeatEvent, TimedEvent, ValueRange, Voice
+  effect, encodeWav, encodeWavBytes, hash01, loadAudioBuffer, noteNumber, pcmFromAudioBuffer, playSound, readonlyCell,
+  registerWorklet, renderOffline, resamplePCM, resolveHitEdit, untracked, withCancel
+types: AudioEngineOptions, BeatEvent, BeatTiming, BufferPlayerOptions, BuildHelpers, BuildResult, CancellableEvent,
+  CellOptions, ComputedAccessor, EdgeList, EdgeOptions, EncodeWavOptions, EventTransform, EventTransformContext,
+  EventTransformInput, EventTransformUnit, FilePlayerOptions, GraphEdge, GraphHandle, GraphOptions, GraphSink,
+  GraphSnapshot, GraphSource, HitExpression, HitPoint, HitTiming, NoteName, PCMData, ParamBind, ParamOptions,
+  ParamRange, ParamSpec, PcmFromAudioBufferOptions, PlayOptions, PlaySoundOptions, Random, Readable,
+  RenderOfflineOptions, ResamplePCMOptions, ResampleQuality, SamplerOptions, ScheduledEvent, SecondsOf, SignalAccessor,
+  Sound, SoundFactory, SoundHit, SoundVoice, SpatialOptions, TimedBeatEvent, TimedEvent, ValueRange, Voice
 ```
 
 ### `@audiorective/core/peaks`

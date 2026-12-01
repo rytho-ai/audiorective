@@ -1,6 +1,6 @@
-import { AudioProcessor } from "./AudioProcessor";
+import { AudioProcessor } from "@audiorective/core";
 
-export interface AnalyserOptions {
+export interface LiveAnalyzerOptions {
   /** FFT window size (power of two, 32–32768). Default 2048. */
   fftSize?: number;
   /** 0–1 time-averaging of frequency data. Default 0.8. */
@@ -16,12 +16,12 @@ export interface AnalyserOptions {
  * flowing through it. Wrap any node by wiring `source → analyser.input` and
  * `analyser.output → destination`.
  *
- * Analyser data is **not reactive** — it changes every audio frame with no
+ * LiveAnalyzer data is **not reactive** — it changes every audio frame with no
  * signal to subscribe to. Poll it from your render loop (`app.ticker`,
  * `requestAnimationFrame`, `useFrame`), not from an `effect()` or `useValue()`.
  *
  * ```ts
- * const analyser = new Analyser(ctx, { fftSize: 256 });
+ * const analyser = new LiveAnalyzer(ctx, { fftSize: 256 });
  * synth.output.connect(analyser.input);
  * analyser.output.connect(ctx.destination);
  *
@@ -30,11 +30,11 @@ export interface AnalyserOptions {
  * analyser.readFrequencies(bins); // bins[i] = 0–255
  * ```
  */
-export class Analyser extends AudioProcessor {
+export class LiveAnalyzer extends AudioProcessor {
   /** The underlying `AnalyserNode`, for `getByteFrequencyData` and the other native readers; it is both `input` and `output`. */
   readonly node: AnalyserNode;
 
-  constructor(context: BaseAudioContext, options: AnalyserOptions = {}) {
+  constructor(context: BaseAudioContext, options: LiveAnalyzerOptions = {}) {
     const node = new AnalyserNode(context, {
       fftSize: options.fftSize ?? 2048,
       smoothingTimeConstant: options.smoothingTimeConstant ?? 0.8,
@@ -81,6 +81,19 @@ export class Analyser extends AudioProcessor {
   /** Fill `out` with the time-domain waveform (0–255, 128 = silence). Poll once per frame. */
   readWaveform(out: Uint8Array<ArrayBuffer>): void {
     this.node.getByteTimeDomainData(out);
+  }
+
+  /** Allocate a float buffer sized for {@link readFrequenciesDb}. */
+  createFloatFrequencyBuffer(): Float32Array<ArrayBuffer> {
+    return new Float32Array(this.node.frequencyBinCount);
+  }
+
+  /**
+   * Fill `out` with the per-bin magnitudes in decibels (`getFloatFrequencyData`): unclamped, so a silent bin reads `-Infinity` and `minDecibels` /
+   * `maxDecibels` do not apply, the form for a spectrum plot or a peak search. Smoothed over time by `smoothingTimeConstant`. Poll once per frame.
+   */
+  readFrequenciesDb(out: Float32Array<ArrayBuffer>): void {
+    this.node.getFloatFrequencyData(out);
   }
 
   /** Allocate a float buffer sized for {@link readFloatWaveform}. */

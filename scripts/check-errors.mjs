@@ -22,6 +22,10 @@ export const ALLOWLIST = {
     "relays the page's own error text to the agent as a tool error result; the page's messages are documented where they are thrown",
   "packages/daw/src/project-edits.ts::dynamic:message":
     "ProjectEditFailure is caught by applyEdits and returned as a rejected receipt with a code; callers never see it thrown",
+  "packages/analysis/src/index.ts::dynamic:message":
+    "base constructor of AnalysisRequestError; its call-site messages are listed by hand in docs/analysis.md Common errors",
+  "packages/analysis/src/spectral.ts::dynamic:message":
+    "base constructor of SpectrumArgumentError; its call-site messages are listed by hand in docs/analysis.md Common errors",
   "packages/core/src/errors.ts::dynamic:message":
     "base constructor of EngineEnvironmentError; the concrete messages are extracted from its call sites",
   "packages/devtools/src/assertLatency.ts::dynamic:formatMismatch(name, declared, runs, tolerance)":

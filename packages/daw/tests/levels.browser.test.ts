@@ -38,7 +38,11 @@ async function setup() {
 describe("workspace.cells.levels", () => {
   test("starts silent, rises while a clip plays and falls to -Infinity after stop", async () => {
     const { workspace, track } = await setup();
-    expect(workspace.cells.levels.value).toEqual({ master: -Infinity, tracks: {} });
+    expect(workspace.cells.levels.value).toEqual({
+      master: -Infinity,
+      tracks: {},
+      loudness: { momentaryLUFS: null, shortTermLUFS: null, integratedLUFS: null, truePeakDbTP: null },
+    });
     await until(() => track.id in workspace.cells.levels.value.tracks, "the track entry");
     expect(workspace.cells.levels.value.tracks[track.id]).toBe(-Infinity);
     await workspace.play();

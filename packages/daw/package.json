@@ -54,6 +54,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@audiorective/analysis": "workspace:^",
     "@audiorective/clock": "workspace:^",
     "@audiorective/core": "workspace:^",
     "@audiorective/effects": "workspace:^",
