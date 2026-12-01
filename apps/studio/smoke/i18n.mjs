@@ -274,6 +274,8 @@ await run("i18n", async ({ newStudio, server }) => {
   await check("dock-piano");
   await dock("steps");
   await check("dock-steps");
+  await dock("pads"); // the pad bank and the activity log button at the right end of the strip
+  await check("dock-pads");
   await dock("devices");
   await check("dock-devices");
   await pick("audio", 0);

@@ -6,7 +6,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
 
-/** Smoke-only: hands the page the library's offline render functions (not part of the shipped app). */
+/** Smoke-only: hands the page the library's offline render functions and a few classes it builds throwaway fixtures from (not part of the shipped app). */
 const exposeRuntime = {
   name: "smoke-expose-runtime",
   transformIndexHtml: {
@@ -15,7 +15,15 @@ const exposeRuntime = {
       {
         tag: "script",
         attrs: { type: "module" },
-        children: 'import * as runtime from "@audiorective/daw/runtime"; window.__smoke = { runtime };',
+        children: [
+          'import * as runtime from "@audiorective/daw/runtime";',
+          'import { PadBank } from "@audiorective/pads";',
+          'import { StepSequencer } from "@audiorective/sequencer";',
+          'import { AudioRecorder } from "@audiorective/recorder";',
+          'import { SampleLibrary } from "@audiorective/samples";',
+          'import { TimeStretch } from "@audiorective/effects/time-stretch";',
+          "window.__smoke = { runtime, PadBank, StepSequencer, AudioRecorder, SampleLibrary, TimeStretch };",
+        ].join(" "),
         injectTo: "head",
       },
     ],
@@ -88,6 +96,7 @@ export async function run(name, body) {
           /* storage blocked */
         }
       }, lang);
+      if (opts.init) await page.addInitScript(opts.init); // e.g. a spy that must exist before the app boots
       if (opts.fakeMidi) await page.addInitScript({ path: resolve(studioRoot, "smoke/fake-midi.js") }); // plug / unplug / send via window.__fakeMidi
       // ?project=demo goes through the start screen's own flag (demo | new | basic | last | <id>); opts.project overrides, null stops on the start screen
       const flag = opts.project === undefined ? "demo" : opts.project;
@@ -327,4 +336,35 @@ export async function loadCatalogue(server) {
     server.ssrLoadModule("/src/i18n/index.ts"),
   ]);
   return { zh, en, translate: i18n.translate };
+}
+
+/** The studio's one SampleLibrary (the module instance the app itself uses; the page imports it through the dev server). */
+export const sampleLibrary = (page, body) =>
+  page.evaluate(
+    async ({ src }) => {
+      const { sampleLibrary } = await import("/src/views/audition/library.ts");
+      return new Function("lib", "app", `return (${src})(lib, app)`)(sampleLibrary(window.app), window.app);
+    },
+    { src: body.toString() },
+  );
+
+/** A mono 16-bit PCM WAV of one second at 48 kHz holding a constant level (a flat "pulse"). */
+export function flatWav(amplitude, seconds = 1) {
+  const rate = 48_000;
+  const frames = Math.round(rate * seconds);
+  const data = Buffer.alloc(44 + frames * 2);
+  data.write("RIFF", 0);
+  data.writeUInt32LE(data.length - 8, 4);
+  data.write("WAVEfmt ", 8);
+  data.writeUInt32LE(16, 16);
+  data.writeUInt16LE(1, 20);
+  data.writeUInt16LE(1, 22);
+  data.writeUInt32LE(rate, 24);
+  data.writeUInt32LE(rate * 2, 28);
+  data.writeUInt16LE(2, 32);
+  data.writeUInt16LE(16, 34);
+  data.write("data", 36);
+  data.writeUInt32LE(frames * 2, 40);
+  for (let i = 44; i < data.length; i += 2) data.writeInt16LE(Math.round(amplitude * 32767), i);
+  return data;
 }
