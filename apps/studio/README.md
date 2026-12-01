@@ -55,6 +55,8 @@ A single check runs with `pnpm --filter @audiorective/studio smoke:<name>`.
 
 ## Bundled WebCLAP plug-in
 
-The studio ships a locally bundled MIT-licensed Oxo Synth2 WebCLAP instrument based on [open-webclap](https://github.com/andremichelle/open-webclap). The trial binary came from a fork build with uncommitted changes, documented in `public/plugin/oxo-synth2.wclap/NOTICES.md`; it is not an upstream release artifact. The bundle includes its `LICENSE` and `NOTICES.md`. The host worklet in `packages/host/` is an adapted copy of the open-webclap MIT test host.
+The studio ships a locally bundled MIT-licensed Oxo Synth2 WebCLAP instrument based on [open-webclap](https://github.com/andremichelle/open-webclap). The trial binary came from a fork build with uncommitted changes, documented in `public/plugin/oxo-synth2.wclap/NOTICES.md`; it is not an upstream release artifact. The bundle includes its `LICENSE` and `NOTICES.md`.
+
+The studio also ships the MIT-licensed [Signalsmith Basics](https://github.com/Signalsmith-Audio/basics) WebCLAP effects (Chorus, Frequency Shifter, ...; copyright Signalsmith Audio / Geraint Luff) as an unmodified `module.wasm` from the [WebCLAP examples](https://github.com/WebCLAP/examples/tree/main/signalsmith-basics) build, in `public/plugin/signalsmith-basics.wclap/` with its `LICENSE` and `NOTICES.md` (source, sha256, what was omitted). It is not in the device picker; the `webclap` smoke loads it by URL (`/plugin/signalsmith-basics.wclap`, CLAP ID `uk.co.signalsmith.basics.freq-shifter`), and `DAW_WEBCLAP_EFFECT_WASM` can point the smoke at another `module.wasm`. The host worklet in `packages/host/` is an adapted copy of the open-webclap MIT test host.
 
 The `.dawproject` file stores CLAP identity, device state and a bundle URL; it does not embed the WebCLAP bundle. A project that names another bundle loads it only after the person approves that URL in the settings.

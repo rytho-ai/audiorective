@@ -3,28 +3,24 @@
 //    remove takes it away again
 //  - library: Host.load by id / index (and the errors for a missing id / index), a send-bus effect shifting a 440 Hz tone to 490 Hz,
 //    the plug-in's state saved immediately on a parameter change, and the same sound after save + reopen
-// Needs the bundle's module.wasm: set DAW_WEBCLAP_EFFECT_WASM=/path/to/module.wasm (from the WebCLAP examples Signalsmith Basics bundle).
-// Without it the check prints SKIP and exits 0.
+// Uses the bundled public/plugin/signalsmith-basics.wclap; DAW_WEBCLAP_EFFECT_WASM=/path/to/module.wasm overrides its module.wasm.
 import { access } from "node:fs/promises";
 import { resolve } from "node:path";
 import { assert, run, waitToast } from "./lib.mjs";
 
 const input = process.env.DAW_WEBCLAP_EFFECT_WASM;
-if (!input) {
-  console.log("SKIP webclap: set DAW_WEBCLAP_EFFECT_WASM to the Signalsmith Basics module.wasm to run it");
-  process.exit(0);
-}
-const wasm = resolve(input);
-await access(wasm);
+const wasm = input ? resolve(input) : undefined;
+if (wasm) await access(wasm);
+const BUNDLE = "/plugin/signalsmith-basics.wclap";
 
 await run("webclap", async ({ newStudio }) => {
   const page = await newStudio();
-  await page.route("**/fixtures/signalsmith.wclap/module.wasm", (route) => route.fulfill({ path: wasm, contentType: "application/wasm" }));
+  if (wasm) await page.route("**/signalsmith-basics.wclap/module.wasm", (route) => route.fulfill({ path: wasm, contentType: "application/wasm" }));
   const uiTrack = await page.evaluate(() => window.app.project.tracks.find(({ kind }) => kind === "audio").id);
   await page.locator(`.arr-row[data-track-row="${uiTrack}"] .arr-clip`).first().click();
   await page.locator('[data-dock-tab="devices"]').click();
   await page.locator('[data-role="plugin-open-picker"]').click();
-  await page.getByLabel("Bundle URL", { exact: true }).fill("/fixtures/signalsmith.wclap");
+  await page.getByLabel("Bundle URL", { exact: true }).fill(BUNDLE);
   const idField = page.getByLabel("CLAP ID", { exact: true });
   const submit = page.locator('[data-role="plugin-add"]');
   await idField.fill("missing.descriptor");
@@ -67,14 +63,14 @@ await run("webclap", async ({ newStudio }) => {
     uiTrack,
   );
 
-  const report = await page.evaluate(async () => {
+  const report = await page.evaluate(async (bundle) => {
     const studio = window.app.ws;
     const Workspace = studio.constructor;
     const Project = studio.project.constructor;
     const Host = window.__Host; // the host class of the effect the UI part added
     const context = new AudioContext({ sampleRate: 48000 });
     const project = new Project();
-    const bundleUrl = "/fixtures/signalsmith.wclap";
+    const bundleUrl = bundle;
     const workletUrl = studio.options.workletUrl;
     const pluginId = "uk.co.signalsmith.basics.freq-shifter";
     const input = project.addTrack("Sine", "audio");
@@ -167,7 +163,7 @@ await run("webclap", async ({ newStudio }) => {
       project.dispose();
       await context.close();
     }
-  });
+  }, BUNDLE);
   assert.equal(report.firstId, "uk.co.signalsmith.basics.chorus");
   assert.equal(report.deviceId, "uk.co.signalsmith.basics.freq-shifter");
   assert.match(report.missingId, /WebCLAP bundle has no plug-in with ID missing\.descriptor/);
