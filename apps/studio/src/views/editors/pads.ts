@@ -7,6 +7,7 @@ import { h, disposer } from "../../dom";
 import { t } from "../../i18n";
 import { toast } from "../../io/toast";
 import { importSamples, sampleLibrary } from "../audition/library";
+import { stepGridLabels } from "./step-labels";
 import { PAD_FIRST_NOTE, PAD_LANES, rhythm } from "./rhythm";
 import "./editors.css";
 
@@ -125,23 +126,7 @@ export function mountPads(root: HTMLElement, app: App): () => void {
     sequencer: engine.sequence,
     laneLabel: laneName,
     formatStep: (label: string, step: number) => t("pads.step", { label, n: step + 1 }),
-    labels: {
-      grid: t("pads.grid"),
-      velocity: t("pads.grid.velocity"),
-      offset: t("pads.grid.offset"),
-      length: t("pads.grid.length"),
-      repeat: t("pads.grid.repeat"),
-      pitch: t("pads.grid.pitch"),
-      chance: t("pads.grid.chance"),
-      fold: t("pads.grid.fold"),
-      mute: t("pads.grid.mute"),
-      solo: t("pads.grid.solo"),
-      steps: t("pads.grid.steps"),
-      rate: t("pads.grid.rate"),
-      direction: t("pads.grid.direction"),
-      swing: t("pads.grid.swing"),
-      dir: t("pads.grid.dir"),
-    },
+    labels: stepGridLabels(t("pads.grid")),
   });
   d.add(() => grid.dispose());
   return () => d.run();

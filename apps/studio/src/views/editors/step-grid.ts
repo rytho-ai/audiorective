@@ -12,6 +12,7 @@ import { listenControls } from "./listen";
 import { noteName } from "./music-theory";
 import { openPopup } from "./popup";
 import { emptyEditor } from "./empty-state";
+import { stepGridLabels } from "./step-labels";
 import "./editors.css";
 import { t } from "../../i18n";
 
@@ -186,6 +187,7 @@ function buildGrid(host: HTMLElement, app: App, { clip, track }: Open): () => vo
     sequencer: model,
     laneLabel: (name: string) => `${name} ${laneKey.get(name) ?? ""}`.trim(),
     formatStep: (label: string, step: number) => t("editors.sg.step", { label, n: step + 1 }),
+    labels: stepGridLabels(t("editors.sg.title")),
   });
   d.add(() => view.dispose());
 
