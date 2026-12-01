@@ -28,6 +28,7 @@ const exposeRuntime = {
   },
 };
 import { chromium } from "playwright";
+import { ortWasm } from "../vite-ort.mjs";
 
 export { assert };
 export const studioRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -49,7 +50,7 @@ export async function run(name, body) {
     configFile: false,
     root: studioRoot,
     logLevel: "error",
-    plugins: [exposeRuntime],
+    plugins: [exposeRuntime, ortWasm()],
     server: { host: "127.0.0.1", port, strictPort: true, watch: null, hmr: false },
   });
   let browser;

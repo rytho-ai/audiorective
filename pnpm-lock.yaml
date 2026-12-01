@@ -75,6 +75,9 @@ importers:
 
   apps/studio:
     dependencies:
+      '@audiorective/analysis':
+        specifier: workspace:^
+        version: link:../../packages/analysis
       '@audiorective/clock':
         specifier: workspace:^
         version: link:../../packages/clock
@@ -105,6 +108,9 @@ importers:
       '@audiorective/widgets':
         specifier: workspace:^
         version: link:../../packages/widgets
+      onnxruntime-web:
+        specifier: 1.22.0
+        version: 1.22.0
       signalsmith-stretch:
         specifier: ^1.3.2
         version: 1.3.2

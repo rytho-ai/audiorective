@@ -206,4 +206,12 @@ export const settings: Messages<typeof zh> = {
   "settings.keys.escWhen": "Dialogs, menus, MIDI Learn",
   "settings.keys.esc": "Cancel / close",
   "settings.keys.note": "View only for now; customising will come later.",
+  "settings.section.analysis": "Beat analysis",
+  "settings.analysis.model": "Beat model",
+  "settings.analysis.model.note":
+    "The Beat This! ONNX model the Waveform tab's Analyze beats uses. The default is the small model that ships beside the app (about 10 MB, a relative URL that works under any subpath).",
+  "settings.analysis.model.big": "The large final0 model is about 83 MB: the first analysis asks before it downloads, then the browser keeps it.",
+  "settings.analysis.model.default": "Use the default small model",
+  "settings.analysis.model.placeholder": "models/beat_this_small0.onnx",
+  "settings.analysis.model.aria": "Beat model URL",
 };

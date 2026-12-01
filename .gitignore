@@ -36,3 +36,6 @@ coverage/
 
 # Local project blueprints
 /blueprints/
+
+# Local analysis model (see apps/studio/public/models/NOTICES.md)
+apps/studio/public/models/*.onnx

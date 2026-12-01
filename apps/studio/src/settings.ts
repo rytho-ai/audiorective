@@ -89,6 +89,9 @@ const SCHEMA = {
   /** 0 = the audio device's rate. */
   exportSampleRate: [0, num(0, 192000)],
   exportTailSeconds: [2, num(0, 30)],
+  // 節拍分析
+  /** The Beat This! ONNX model of Analyze beats: a URL relative to the page (the model that ships beside the app) or any URL the page can fetch. */
+  analysisModelUrl: ["models/beat_this_small0.onnx", str],
 } as const;
 
 type Schema = typeof SCHEMA;

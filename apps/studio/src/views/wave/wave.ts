@@ -1,4 +1,4 @@
-import { cell, effect, readonlyCell, untracked } from "@audiorective/core";
+import { cell, effect, readonlyCell, untracked, type Cell } from "@audiorective/core";
 import type { AutomationPoint } from "@audiorective/core/automation";
 import { mountWaveform, type WaveformHandle } from "@audiorective/widgets/waveform";
 import { createAutomationOverlay, createWarpMarkers, mountClipEnvelopeEditor } from "@audiorective/widgets";
@@ -11,6 +11,7 @@ import { trackColor } from "../../colors";
 import { findClip } from "../arrange/edit";
 import { setEnvelope } from "../arrange/clip-audio";
 import { stretchEngine } from "./stretch-engine";
+import { buildBeats } from "./beats";
 import "./wave.css";
 import { t as t_ } from "../../i18n";
 
@@ -321,7 +322,9 @@ function build(host: HTMLElement, app: App, { clip, trackId }: Open): () => void
 
   // ---------- envelope + stretch row ----------
   const row = h("div", { class: "wv-row" });
-  wrap.append(row, mount);
+  const beatRow = h("div", { class: "wv-beatrow", "data-role": "beat-row" });
+  const ruler = h("div", { class: "wv-ruler", "data-role": "beat-ruler", role: "img", hidden: true });
+  wrap.append(row, beatRow, ruler, mount);
   const envHost = h("div", { class: "wv-env" });
   row.append(envHost);
   const env = mountClipEnvelopeEditor(envHost, {
@@ -334,7 +337,21 @@ function build(host: HTMLElement, app: App, { clip, trackId }: Open): () => void
     },
   });
   d.add(() => env.dispose());
-  d.add(buildStretch(row, app, clip, wave, tool, mount, fail));
+  const stretch = buildStretch(row, app, clip, wave, tool, mount, fail);
+  d.add(stretch.dispose);
+  d.add(
+    buildBeats({
+      app,
+      clip,
+      wave,
+      ruler,
+      row: beatRow,
+      warp: (ratio, anchors, label) => stretch.render(ratio, anchors, label),
+      canWarp: readonlyCell(() => !!stretchEngine.active.value && !stretch.busy.value),
+      showMarkers: () => (tool.value = "warp"),
+      fail,
+    }),
+  );
 
   d.add(() => gainAttach?.dispose());
   return () => d.run();
@@ -348,7 +365,7 @@ function buildStretch(
   tool: ReturnType<typeof cell<"gain" | "warp" | null>>,
   waveRoot: HTMLElement,
   fail: (e: unknown) => void,
-): () => void {
+): { dispose: () => void; render: (value: number, points?: readonly ClipStretchAnchor[], label?: string) => Promise<void>; busy: Cell<boolean> } {
   const d = disposer();
   const { project, ws } = app;
   const map = audioClipTimeMap(clip);
@@ -446,7 +463,7 @@ function buildStretch(
     cancel.hidden = !job;
   };
 
-  async function render(value: number, points: readonly ClipStretchAnchor[] = []): Promise<void> {
+  async function render(value: number, points: readonly ClipStretchAnchor[] = [], label?: string): Promise<void> {
     if (job) return;
     const focused = document.activeElement;
     const marker =
@@ -463,7 +480,7 @@ function buildStretch(
       const eng = await stretchEngine.ready();
       const prepared = await ws.prepareAudioClipStretch(clip.id, value, eng.processor, { signal: ctl.signal, anchors: points });
       if (!disposed && !ctl.signal.aborted) {
-        project.edit(value === 1 && !points.length ? t_("wave.stretch.restore") : t_("wave.stretch.edit"), () => void prepared.apply(), {
+        project.edit(label ?? (value === 1 && !points.length ? t_("wave.stretch.restore") : t_("wave.stretch.edit")), () => void prepared.apply(), {
           author: app.author,
         });
         void ws.flush().catch(fail);
@@ -531,10 +548,14 @@ function buildStretch(
       });
     }),
   );
-  return () => {
-    disposed = true;
-    job?.abort();
-    attach?.dispose();
-    d.run();
+  return {
+    dispose: () => {
+      disposed = true;
+      job?.abort();
+      attach?.dispose();
+      d.run();
+    },
+    render,
+    busy,
   };
 }

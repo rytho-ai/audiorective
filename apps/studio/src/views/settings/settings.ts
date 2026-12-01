@@ -17,6 +17,7 @@ import { clampRowH, MAX_ROW_H, MIN_ROW_H } from "../arrange/track-height";
 import { isBuiltinBundle, trustBundle, trustedBundleUrls, untrustBundle } from "../devices/webclap";
 import { validateBundle } from "../devices/webclap-card";
 import { t } from "../../i18n";
+import { DEFAULT_MODEL_URL } from "../wave/beat-analysis";
 import { numberField, row, select, seg, slider, themePicker, toggle } from "./controls";
 import "./settings.css";
 
@@ -29,6 +30,7 @@ const SECTIONS: Array<[string, () => string]> = [
   ["edit", () => t("settings.section.edit")],
   ["files", () => t("settings.section.files")],
   ["export", () => t("settings.section.export")],
+  ["analysis", () => t("settings.section.analysis")],
   ["plugins", () => t("settings.section.plugins")],
   ["shortcuts", () => t("settings.section.shortcuts")],
 ];
@@ -75,6 +77,7 @@ export function mountSettings(root: HTMLElement, app: App): () => void {
     edit(d),
     files(d, app),
     exportSection(d, app),
+    analysisSection(d),
     plugins(d, app),
     shortcuts(app),
   );
@@ -639,6 +642,39 @@ function exportSection(d: Disposer, app: App): HTMLElement {
 }
 
 // ------------------------------------------------------------------ 9. 外掛
+// ------------------------------------------------------------------ 9. 節拍分析
+function analysisSection(d: Disposer): HTMLElement {
+  const input = h("input", {
+    class: "dv-text",
+    placeholder: t("settings.analysis.model.placeholder"),
+    spellcheck: "false",
+    "aria-label": t("settings.analysis.model.aria"),
+    "data-setting": "analysis-model",
+  }) as HTMLInputElement;
+  input.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (e.key === "Enter") input.blur();
+  });
+  input.addEventListener("change", () => {
+    const v = input.value.trim();
+    settings.analysisModelUrl.value = v || DEFAULT_MODEL_URL;
+    input.value = settings.analysisModelUrl.value;
+  });
+  d.add(effect(() => void (document.activeElement !== input && (input.value = settings.analysisModelUrl.value))));
+  const reset = h("button", {
+    class: "pill sm",
+    "data-role": "analysis-model-default",
+    text: t("settings.analysis.model.default"),
+    onclick: () => (settings.analysisModelUrl.value = DEFAULT_MODEL_URL),
+  }) as HTMLButtonElement;
+  d.add(effect(() => void (reset.disabled = settings.analysisModelUrl.value === DEFAULT_MODEL_URL)));
+  return wrap(
+    "analysis",
+    row(t("settings.analysis.model"), h("span", { class: "st-numwrap" }, input, reset), t("settings.analysis.model.note")),
+    row("", null, t("settings.analysis.model.big")),
+  );
+}
+
 function plugins(d: Disposer, app: App): HTMLElement {
   const loaded = h("div", { class: "st-list", "data-role": "plugin-loaded" });
   d.add(

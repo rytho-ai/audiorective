@@ -194,4 +194,12 @@ export const settings = {
   "settings.keys.escWhen": "對話框、選單、MIDI Learn",
   "settings.keys.esc": "取消／關閉",
   "settings.keys.note": "目前只能檢視，之後會開放自訂。",
+  "settings.section.analysis": "節拍分析",
+  "settings.analysis.model": "節拍模型",
+  "settings.analysis.model.note":
+    "Waveform 分頁的「分析節拍」使用的 Beat This! ONNX 模型網址。預設是隨 app 提供的小模型（約 10 MB，相對網址，放在任何子路徑都找得到）。",
+  "settings.analysis.model.big": "大模型 final0 約 83 MB：首次分析會先問過你再下載，之後由瀏覽器快取。",
+  "settings.analysis.model.default": "用預設小模型",
+  "settings.analysis.model.placeholder": "models/beat_this_small0.onnx",
+  "settings.analysis.model.aria": "節拍模型網址",
 } as const;
