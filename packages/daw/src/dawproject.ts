@@ -130,6 +130,8 @@ type StoredSamplerZone = {
   highNote: number;
   release: number;
   volume: number;
+  /** Absent in files saved before choke groups. */
+  chokeGroup?: string;
   /** The WAV entry holding the zone's sample, `audiorective/sampler/<track ID>/<zone ID>.wav`. */
   path: string;
 };
@@ -881,6 +883,7 @@ function prepareDawProject(
             highNote: zone.highNote,
             release: zone.release,
             volume: zone.volume,
+            ...(zone.chokeGroup === undefined ? {} : { chokeGroup: zone.chokeGroup }),
             path,
           };
         }),
@@ -2302,8 +2305,8 @@ function parseProjectEntries(entries: ArchiveEntries, kept: string[], browserAud
             warnings.push(`A sampler sample of ${track.name} (zone ${String(zone?.id)}) could not be read and was skipped.`);
             continue;
           }
-          const { id, name, rootNote, lowNote, highNote, release, volume } = zone;
-          zones.push({ id, name, audio, rootNote, lowNote, highNote, release, volume });
+          const { id, name, rootNote, lowNote, highNote, release, volume, chokeGroup } = zone;
+          zones.push({ id, name, audio, rootNote, lowNote, highNote, release, volume, chokeGroup });
         }
         if (zones.length) {
           try {

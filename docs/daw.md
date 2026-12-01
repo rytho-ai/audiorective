@@ -1046,16 +1046,17 @@ A track with a device ignores its saved sampler and its entry; a track with an e
 
 **Zones.** `SamplerZoneInput` mirrors the options of core [`Sampler`](./core.md), one zone per sampler:
 
-| Field      | Meaning                                                                                                                                                                                  | Default                                             |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| `id`       | Unique within the track's sampler: 1 to 64 letters, digits, `-` or `_`. Names the zone in the file and in later edits.                                                                   | `z1`, `z2`, ... the first free                      |
-| `name`     | Display name such as `"Kick"`.                                                                                                                                                           | none                                                |
-| `audio`    | `{ sampleRate, channels }`: 1 or 2 equal-length `Float32Array`s of finite samples, 8000 to 192000 Hz, at most 60 seconds. Copied, so later changes to your arrays do not reach the song. | required, except for a zone the track already has   |
-| `rootNote` | MIDI note (integer 0-127) at which the sample plays at its natural pitch; other notes transpose by the difference in semitones.                                                          | 60; the zone's key when `lowNote` equals `highNote` |
-| `lowNote`  | Lowest note (integer 0-127) the zone plays.                                                                                                                                              | 0                                                   |
-| `highNote` | Highest note (integer 0-127, not below `lowNote`) the zone plays.                                                                                                                        | 127                                                 |
-| `release`  | Seconds of fade-out when a voice is released (core `Sampler`'s `release`), 0 to 30.                                                                                                      | 0.005                                               |
-| `volume`   | Zone level, 0 to 1 (core `Sampler`'s `volume`).                                                                                                                                          | 1                                                   |
+| Field        | Meaning                                                                                                                                                                                                                                                                                                                      | Default                                             |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `id`         | Unique within the track's sampler: 1 to 64 letters, digits, `-` or `_`. Names the zone in the file and in later edits.                                                                                                                                                                                                       | `z1`, `z2`, ... the first free                      |
+| `name`       | Display name such as `"Kick"`.                                                                                                                                                                                                                                                                                               | none                                                |
+| `audio`      | `{ sampleRate, channels }`: 1 or 2 equal-length `Float32Array`s of finite samples, 8000 to 192000 Hz, at most 60 seconds. Copied, so later changes to your arrays do not reach the song.                                                                                                                                     | required, except for a zone the track already has   |
+| `rootNote`   | MIDI note (integer 0-127) at which the sample plays at its natural pitch; other notes transpose by the difference in semitones.                                                                                                                                                                                              | 60; the zone's key when `lowNote` equals `highNote` |
+| `lowNote`    | Lowest note (integer 0-127) the zone plays.                                                                                                                                                                                                                                                                                  | 0                                                   |
+| `highNote`   | Highest note (integer 0-127, not below `lowNote`) the zone plays.                                                                                                                                                                                                                                                            | 127                                                 |
+| `release`    | Seconds of fade-out when a voice is released (core `Sampler`'s `release`), 0 to 30.                                                                                                                                                                                                                                          | 0.005                                               |
+| `volume`     | Zone level, 0 to 1 (core `Sampler`'s `volume`).                                                                                                                                                                                                                                                                              | 1                                                   |
+| `chokeGroup` | Choke group: 1 to 64 letters, digits, `-` or `_`. A new note on a zone releases the sounding voices of every **other** zone with the same group, each with its own `release` fade, at the new note's start time (an open hat cut by a closed hat). A zone does not cut its own earlier notes; they layer as without a group. | none                                                |
 
 A sampler has 1 to 128 zones; `setTrackSampler(trackId, null)` removes it. A **pitched** instrument is one zone over a key range; a **drum kit** is one zone per key (`lowNote` equal to `highNote`, so `rootNote` is that key and the sample plays unshifted). **Overlapping zones all sound**: a note plays every zone whose `lowNote`..`highNote` holds it, layered, each at its own level, so a key in two zones is two voices (a layered sound), and a key in no zone is silent. The model has no velocity layers and no round robin; to switch between sounds, give them separate ranges.
 
@@ -1117,11 +1118,23 @@ project.setTrackSampler(drums.id, {
 
 Hear it with no `instruments`: `await Workspace.create(context, project)` or `openWorkspace(context, bytes)` plays the kit.
 
+**Choke groups.** `chokeGroup` is the saved-sampler form of a pad bank's choke group (`PadBank`'s `group`): zones that share one cut each other, so an open hat (key 46) stops when a closed hat (key 42) plays. It applies to every way the track sounds: the Arrangement, Session clips, generated notes, `renderMixRange`, `renderStems`, `renderSession`, `exportAudioFallbackTo` and a reopened file. A cut starts at the new note's own start time, so a note scheduled ahead cuts at its time and one withdrawn before it starts cuts nothing; voices that start at or after that time are not touched. The group is a property of the zone: changing it is one Undo step and a new version, writing the same group again changes nothing, and it is saved in the file, listed in `overview()` and `read_project`, and accepted by `applyEdits` and the MCP operation.
+
+```ts fragment: continues the drum-kit example above, where `drums` is its track
+project.setTrackSampler(drums.id, {
+zones: [
+{ id: "closed", lowNote: 42, highNote: 42, chokeGroup: "hat" },
+{ id: "open", lowNote: 46, highNote: 46, chokeGroup: "hat" },
+],
+});
+
+````
+
 **Tuning, detune and expression.** A saved sampler plays like the built-in sampler of [Page-made instruments](#page-made-instruments): a song or track [tuning table](#tuning-tables) moves each key's pitch, a note's `detune` and `expression` (pitch and gain curves) bend and shape it, velocity sets the level, and it plays the sustain pedal and all-notes-off and ignores the other controllers. Every zone gets the same note, so a layered key bends together.
 
 **Live editing.** A running Workspace applies `setTrackSampler` as a light edit: notes already sounding on the old sampler end, and the next note plays the new one. Undo and Redo do the same.
 
-**In the file.** Each zone's audio is a 32-bit float WAV entry of the `.dawproject`, `audiorective/sampler/<track ID>/<zone ID>.wav`, and the zone's keys, `release`, `volume` and `name` are in `audiorective/state.json` under `samplers`, so the file holds the samples once, as audio, and not as text. A saved sampler survives `saveWorkspace` and `openWorkspace` sample for sample. Opening reads each WAV; a sample that is missing or cannot be decoded is skipped and `cells.warnings` (the `warnings` of `openDawProject`) says which zone of which track, while the track's other zones still play. `project.overview()` and `read_project` list each track's zones (`id`, `name`, `lowNote`, `highNote`, `rootNote`, `release`, `volume`, `sampleRate`, `channels`, `frames`, `seconds`) and never the samples.
+**In the file.** Each zone's audio is a 32-bit float WAV entry of the `.dawproject`, `audiorective/sampler/<track ID>/<zone ID>.wav`, and the zone's keys, `release`, `volume`, `name` and `chokeGroup` are in `audiorective/state.json` under `samplers`, so the file holds the samples once, as audio, and not as text. A saved sampler survives `saveWorkspace` and `openWorkspace` sample for sample. Opening reads each WAV; a sample that is missing or cannot be decoded is skipped and `cells.warnings` (the `warnings` of `openDawProject`) says which zone of which track, while the track's other zones still play. `project.overview()` and `read_project` list each track's zones (`id`, `name`, `lowNote`, `highNote`, `rootNote`, `release`, `volume`, `sampleRate`, `channels`, `frames`, `seconds`) and never the samples.
 
 **Other DAWs.** The standard DAWproject elements hold no sampler: another DAW opens the track with its notes and no sound unless it has an instrument of its own for them. `portabilityReport(project)` says so in its `limitations` when any track has a saved sampler; `exportAudioFallbackTo` renders the track's sound for those who need to hear it.
 
@@ -1136,7 +1149,7 @@ import { openWorkspace } from "@audiorective/daw";
 const workspace = await openWorkspace(context, file, {
   resolveBundle: ({ pluginId }) => (pluginId === "com.oxo.music.oxosynth2" ? "/plugin/oxo-synth2.wclap" : undefined),
 });
-```
+````
 
 ### Device parameters
 
