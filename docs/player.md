@@ -200,15 +200,15 @@ The metadata object is frozen. Its borrowed buffer and peak arrays are read-only
 
 ## Compose offline stretch and a selector
 
-This browser example uses a WASM URL hosted by the application. The file must implement the compatible C ABI; Audiorective does not supply it. Call playback methods from a user gesture.
+This browser example uses the default Signalsmith engine (install the optional peer `signalsmith-stretch`). To use Rubber Band, pass `{ wasmUrl }` to `TimeStretch.load`: the file must implement the compatible C ABI and Audiorective does not supply it. Call playback methods from a user gesture.
 
 ```typescript
 import { TimeStretch } from "@audiorective/effects/time-stretch";
 import { WavePlayer } from "@audiorective/player";
 import { mountWaveformSelector } from "@audiorective/widgets";
 
-async function createEditor(context: AudioContext, root: HTMLElement, wasmURL: string) {
-  const stretch = await TimeStretch.load({ wasmUrl: wasmURL });
+async function createEditor(context: AudioContext, root: HTMLElement) {
+  const stretch = await TimeStretch.load(); // Signalsmith; pass { wasmUrl } to use Rubber Band instead
   const player = new WavePlayer(context, { stretch });
   const gain = new GainNode(context, { gain: 0.8 });
   player.output.connect(gain);
@@ -249,7 +249,7 @@ async function createEditor(context: AudioContext, root: HTMLElement, wasmURL: s
 const context = new AudioContext(); // or the application's existing context
 let editor: Awaited<ReturnType<typeof createEditor>> | undefined;
 try {
-  editor = await createEditor(context, document.querySelector<HTMLElement>("#waveform")!, "/assets/rubberband.wasm");
+  editor = await createEditor(context, document.querySelector<HTMLElement>("#waveform")!);
   await editor.load("/audio/loop.wav"); // a File can be passed here too
   await editor.setStretch(1.5);
 } catch (error) {
