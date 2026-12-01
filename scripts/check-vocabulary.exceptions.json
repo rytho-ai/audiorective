@@ -1,6 +1,6 @@
 [
   {
-    "pattern": "core/AnalyserOptions.*Decibels#db-case",
+    "pattern": "analysis/LiveAnalyzerOptions.*Decibels#db-case",
     "reason": "Mirrors the native AnalyserNode properties minDecibels and maxDecibels; the option is passed straight through."
   },
   {

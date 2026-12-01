@@ -96,7 +96,7 @@ For MIDI, notes are beats with velocity 0..1 and play into an instrument (a `Sam
 | Wiring processors together, bypass, latency compensation        | API Reference → Graph helpers (`defineGraph`), Latency (PDC) |
 | Playing samples, loops, or a streamed track                     | Sound Playback                                               |
 | Engine lifecycle, autoplay, `createEngine`                      | AudioEngine                                                  |
-| Spatial audio, spectrum/waveform analysis                       | API Reference → Spatial, Analyser                            |
+| Spatial audio, spectrum/waveform analysis                       | API Reference → Spatial; Analysis → Live analysis            |
 | PCM min/max summaries and source-frame/time metadata            | PCM peak summaries / Common errors                           |
 
 ## Which reference to read

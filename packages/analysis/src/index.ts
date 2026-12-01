@@ -2,6 +2,7 @@ import { encodeWavBytes, type PCMData } from "@audiorective/core";
 import { measureLoudness, type LoudnessResult } from "./loudness";
 
 export { measureLoudness, type LoudnessResult };
+export { LiveAnalyzer, type LiveAnalyzerOptions } from "./live-analyzer";
 
 /** Onset (transient) times of a piece of audio. */
 export interface OnsetsResult {

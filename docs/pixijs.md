@@ -66,7 +66,7 @@ mistake:
 | Reactive state — `Param`, `SchedulableParam`, `Cell`, `computed`                               | `alien-signals` `effect()` |
 | Per-frame data with no signal — analyser spectrum/waveform, `SchedulableParam.read()` mid-ramp | `app.ticker.add(...)`      |
 
-Analyser bytes change every audio frame with **no signal to subscribe to** —
+LiveAnalyzer bytes change every audio frame with **no signal to subscribe to** —
 putting that poll in an `effect()` would never re-fire. Conversely, driving a
 sprite from a `Param` via the ticker works but wastes frames; an `effect` updates
 only on actual change.
@@ -84,17 +84,18 @@ const stop = effect(() => {
 // keep `stop` and call it on teardown
 ```
 
-### Audio → visual, per-frame (use `ticker` + `Analyser`)
+### Audio → visual, per-frame (use `ticker` + `LiveAnalyzer`)
 
-`Analyser` is a core primitive — a pass-through tap exposing the live spectrum and
+`LiveAnalyzer` (from `@audiorective/analysis`) is a pass-through tap exposing the live spectrum and
 waveform. Wire it into the engine graph, then poll it from the ticker.
 
 ```ts fragment: application sketch; app-specific classes or callbacks omitted
 // audio/engine.ts
-import { createEngine, Analyser } from "@audiorective/core";
+import { createEngine } from "@audiorective/core";
+import { LiveAnalyzer } from "@audiorective/analysis";
 export const engine = createEngine((ctx) => {
   const synth = new DroneSynth(ctx);
-  const analyser = new Analyser(ctx, { fftSize: 256 });
+  const analyser = new LiveAnalyzer(ctx, { fftSize: 256 });
   synth.output.connect(analyser.input);
   analyser.output.connect(ctx.destination);
   return { synth, analyser };
@@ -148,7 +149,7 @@ Nothing audio-related is owned by Pixi, so teardown is symmetric and simple:
 stopGlowEffect(); // stop any alien-signals effects you created
 detachAutoStart(); // disarm the gesture listener
 app.destroy(true); // tears down the ticker + stage (removes your ticker callbacks)
-engine.core.dispose(); // closes the AudioContext, disposes processors (incl. Analyser)
+engine.core.dispose(); // closes the AudioContext, disposes processors (incl. LiveAnalyzer)
 ```
 
 `app.destroy()` removes `app.ticker` callbacks for you; you only need to stop the
@@ -157,7 +158,7 @@ engine.core.dispose(); // closes the AudioContext, disposes processors (incl. An
 ## Worked example
 
 [`apps/web/src/demos/pixi`](../apps/web/src/demos/pixi) is a complete, runnable app: a
-`DroneSynth` (core) visualized as a spectrum via the core `Analyser`, with a
+`DroneSynth` (core) visualized as a spectrum via `LiveAnalyzer`, with a
 draggable puck (x → cutoff, y → level) and a signal-driven glow. It splits the
 UI-owned `level` from the envelope-owned `gate` to honor the Gotcha above, and
-uses only `@audiorective/core`, `alien-signals`, and `pixi.js` — no binding package.
+uses only `@audiorective/core`, `@audiorective/analysis`, `alien-signals`, and `pixi.js` — no binding package.

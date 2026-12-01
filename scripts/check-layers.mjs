@@ -27,8 +27,8 @@ const CAPABILITIES = {
     entry: "index.ts",
     // `beat-this.ts` is a second public entry (`@audiorective/analysis/beat-this`); it may import the root and its own helpers.
     extraEntries: ["beat-this.ts"],
-    helpers: { "index.ts": ["loudness.ts"], "beat-this.ts": ["index.ts", "beat-this/*"] },
-    private: ["loudness.ts", "beat-this/*"],
+    helpers: { "index.ts": ["loudness.ts", "live-analyzer.ts"], "beat-this.ts": ["index.ts", "beat-this/*"] },
+    private: ["loudness.ts", "live-analyzer.ts", "beat-this/*"],
   },
   sequencer: {
     entry: "StepSequencer.ts",

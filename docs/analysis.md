@@ -2,7 +2,7 @@
 title: Analysis
 ---
 
-One socket for audio analysis, from `@audiorective/analysis`: onset times, beat grids and loudness today, more kinds later. The root entry ships the socket, a gate that checks every result, and two plugs (an HTTP client and a fixed result) and contains no analysis algorithm; you bring the engine, or use the Beat This! beat tracker from the `beat-this` entry.
+All audio analysis lives in `@audiorective/analysis`: the realtime `LiveAnalyzer` tap for visualizers and meters ([Live analysis](#live-analysis)), and one socket for offline analysis: onset times, beat grids and loudness today, more kinds later. The root entry ships the socket, a gate that checks every result, and two plugs (an HTTP client and a fixed result) and contains no analysis algorithm; you bring the engine, or use the Beat This! beat tracker from the `beat-this` entry.
 
 ## The socket
 
@@ -95,6 +95,50 @@ try {
 **Versioning.** `version` changes only when the envelope or an existing kind's result shape changes incompatibly. A client rejects a version it does not know. New kinds and new optional result fields do not bump it.
 
 A minimal server therefore reads the WAV body, runs its engine, and answers with the envelope. A kind that the server does not implement answers 404 or 501.
+
+## Live analysis
+
+`LiveAnalyzer` is the realtime tap: an `AudioProcessor` that owns an `AnalyserNode` as a **pass-through** (`source → analyser.input`, `analyser.output → destination`) and reads the spectrum or waveform of what is playing now. It is not an `Analyzer<K>`: that socket takes finished `PCMData` and resolves a result once, while `LiveAnalyzer` is polled every frame and has no result type.
+
+```typescript fragment: signature listing, not runnable code
+import { LiveAnalyzer, type LiveAnalyzerOptions } from "@audiorective/analysis";
+
+class LiveAnalyzer extends AudioProcessor {
+  readonly node: AnalyserNode;
+  override get input(): AudioNode; // === output; the pass-through node
+  get output(): AudioNode;
+  get binCount(): number; // fftSize / 2 — length of a frequency buffer
+  get fftSize(): number; // length of a waveform buffer
+
+  createFrequencyBuffer(): Uint8Array; // sized to binCount
+  createWaveformBuffer(): Uint8Array; // sized to fftSize
+  readFrequencies(out: Uint8Array): void; // 0–255 per bin (getByteFrequencyData)
+  readWaveform(out: Uint8Array): void; // 0–255, 128 = silence (getByteTimeDomainData)
+  createFloatWaveformBuffer(): Float32Array; // sized to fftSize
+  readFloatWaveform(out: Float32Array): void; // -1..1, 0 = silence (getFloatTimeDomainData), what a level meter reads
+
+  constructor(context: BaseAudioContext, options?: LiveAnalyzerOptions);
+}
+
+interface LiveAnalyzerOptions {
+  fftSize?: number; // default 2048
+  smoothingTimeConstant?: number; // default 0.8
+  minDecibels?: number;
+  maxDecibels?: number;
+}
+```
+
+```typescript
+const analyser = new LiveAnalyzer(ctx, { fftSize: 256 });
+synth.output.connect(analyser.input);
+analyser.output.connect(ctx.destination);
+
+const bins = analyser.createFrequencyBuffer();
+// each render frame (ticker / requestAnimationFrame / useFrame):
+analyser.readFrequencies(bins); // bins[i] = 0–255
+```
+
+**Live analyzer data is not reactive** — it changes every audio frame with no signal to subscribe to. Poll it from your render loop, **not** from an `effect()` or `useValue()`. See [pixijs.md](./pixijs.md) for the `effect`-vs-render-loop decision in a full app.
 
 ## Loudness
 
@@ -223,10 +267,10 @@ Every name below is exported by the entry named in its heading, and nothing else
 ### `@audiorective/analysis`
 
 ```text
-values: AnalysisRequestError, AnalysisResultError, httpAnalyzer, loudnessAnalyzer, measureLoudness, normalizeAnalysis,
-  staticAnalyzer
-types: AnalysisKind, AnalysisResults, AnalyzeOptions, Analyzer, BeatsResult, HttpAnalyzerOptions, LoudnessResult,
-  OnsetsResult, TempoCandidate
+values: AnalysisRequestError, AnalysisResultError, LiveAnalyzer, httpAnalyzer, loudnessAnalyzer, measureLoudness,
+  normalizeAnalysis, staticAnalyzer
+types: AnalysisKind, AnalysisResults, AnalyzeOptions, Analyzer, BeatsResult, HttpAnalyzerOptions, LiveAnalyzerOptions,
+  LoudnessResult, OnsetsResult, TempoCandidate
 ```
 
 ### `@audiorective/analysis/beat-this`

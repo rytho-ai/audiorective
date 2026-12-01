@@ -17,6 +17,7 @@
   "dependencies": {
     "@astrojs/react": "^6.0.1",
     "@astrojs/starlight": "^0.41.3",
+    "@audiorective/analysis": "workspace:*",
     "@audiorective/clock": "workspace:*",
     "@audiorective/core": "workspace:*",
     "@audiorective/effects": "workspace:*",

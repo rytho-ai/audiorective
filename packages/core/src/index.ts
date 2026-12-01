@@ -10,8 +10,6 @@ export type { CellOptions } from "./Cell";
 export { effect, computed } from "alien-signals";
 export { Spatial } from "./Spatial";
 export type { SpatialOptions } from "./Spatial";
-export { Analyser } from "./Analyser";
-export type { AnalyserOptions } from "./Analyser";
 export type { ValueRange, ParamRange, ParamSpec } from "./range";
 export type { ParamBind, ParamOptions, SignalAccessor, ComputedAccessor, Readable } from "./types";
 export type { BuildHelpers, BuildResult } from "./AudioProcessor";
