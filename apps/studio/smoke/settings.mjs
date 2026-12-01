@@ -230,7 +230,7 @@ await run("settings", async ({ browser, newStudio }) => {
   assert.doesNotMatch(await page.locator('[data-act="in-pad"]').innerText(), /E4/, "a disabled input shows no activity");
   await toggle.click();
 
-  // ---- MIDI -> the selected track's instrument (live bus): audible on the master, and a muted track is silent
+  // ---- MIDI -> a live note of the selected track (workspace.playNote): audible on the master, and a muted track is silent
   await page.locator('[data-view="mixer"]').click();
   await pickTrack(page, "keys");
   const heard = await note(page, "in-keys", 60, 100);
@@ -238,6 +238,7 @@ await run("settings", async ({ browser, newStudio }) => {
   assert.ok(heard > -60, `selected MIDI track plays (peak ${heard})`);
   await page.locator('.mx-strip[data-track-id="bass"] [data-role="mute"]').click();
   await pickTrack(page, "bass");
+  await page.waitForTimeout(300); // the strip's mute is smoothed: let it settle before the note (the old page-side bus was instant)
   const mutedPeak = await note(page, "in-keys", 40, 100);
   console.log(`selected track Bass (muted): master peak ${mutedPeak.toFixed(1)} dBFS`);
   assert.ok(mutedPeak < heard - 30 || mutedPeak < -80, `a muted target track stays silent (${mutedPeak})`);

@@ -64,6 +64,10 @@ await run("reference", async ({ newStudio }) => {
     { timeout: 20_000 },
   );
   await midiSend(page, [0x90, 60, 115]);
+  // the monitored sound is the track's own live note (workspace.playNote): the track meter moves while the key is down
+  await page.waitForFunction(() => (window.app.ws.cells.levels.value.tracks[window.app.project.tracks[0].id] ?? -Infinity) > -50, null, {
+    timeout: 3000,
+  });
   await page.waitForTimeout(300);
   await midiSend(page, [0x80, 60, 0]);
   await page.locator('[data-role="record"]').click();
