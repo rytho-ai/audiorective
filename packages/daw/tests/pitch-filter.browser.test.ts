@@ -279,7 +279,7 @@ function refPlay(clip: ProjectMidiData, seconds: number): [Project, number, Work
 
 describe("a plug-in track", () => {
   const worklet = "/@fs" + new URL("../../host/dist/webclap-worklet.js", import.meta.url).pathname.replace(/^\/@fs/, "");
-  const bundle = "/@fs" + new URL("../../../apps/daw-demo/public/plugin/oxo-synth2.wclap", import.meta.url).pathname.replace(/^\/@fs/, "");
+  const bundle = "/@fs" + new URL("../../../apps/studio/public/plugin/oxo-synth2.wclap", import.meta.url).pathname.replace(/^\/@fs/, "");
   const rms = (x: Float32Array, from: number, to: number) => {
     let energy = 0;
     for (let i = Math.round(from * RATE); i < Math.round(to * RATE); i++) energy += x[i] * x[i];

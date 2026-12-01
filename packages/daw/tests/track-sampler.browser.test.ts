@@ -23,7 +23,7 @@ import { fillSession } from "./session-slots";
 const RATE = 48_000;
 const QUANTUM = 128;
 const worklet = "/@fs" + new URL("../../host/dist/webclap-worklet.js", import.meta.url).pathname.replace(/^\/@fs/, "");
-const bundle = "/@fs" + new URL("../../../apps/daw-demo/public/plugin/oxo-synth2.wclap", import.meta.url).pathname.replace(/^\/@fs/, "");
+const bundle = "/@fs" + new URL("../../../apps/studio/public/plugin/oxo-synth2.wclap", import.meta.url).pathname.replace(/^\/@fs/, "");
 const pluginId = "com.oxo.music.oxosynth2";
 const cleanups: Array<() => unknown> = [];
 afterEach(async () => {

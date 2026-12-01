@@ -7,7 +7,7 @@ import { LiveCapture, sleep } from "./helpers/live-capture";
 
 const RATE = 48_000;
 const worklet = "/@fs" + new URL("../../host/dist/webclap-worklet.js", import.meta.url).pathname.replace(/^\/@fs/, "");
-const bundle = "/@fs" + new URL("../../../apps/daw-demo/public/plugin/oxo-synth2.wclap", import.meta.url).pathname.replace(/^\/@fs/, "");
+const bundle = "/@fs" + new URL("../../../apps/studio/public/plugin/oxo-synth2.wclap", import.meta.url).pathname.replace(/^\/@fs/, "");
 // The WebCLAP test plug-in (oxo-synth2): 0..127 parameters, `amp gain` scales the level, `filter freq` is the cutoff.
 const AMP_GAIN = "29";
 const CUTOFF = "19";

@@ -14,7 +14,7 @@ import { Project, Workspace, sessionFor, type AudioClip, type MidiClip, type Wor
 const RATE = 48_000;
 const FREQ = 250; // 192 samples per period: a whole number of periods in any multiple of 4 ms, so a shifted copy stays in phase
 const worklet = "/@fs" + new URL("../../host/dist/webclap-worklet.js", import.meta.url).pathname.replace(/^\/@fs/, "");
-const oxo = "/@fs" + new URL("../../../apps/daw-demo/public/plugin/oxo-synth2.wclap", import.meta.url).pathname.replace(/^\/@fs/, "");
+const oxo = "/@fs" + new URL("../../../apps/studio/public/plugin/oxo-synth2.wclap", import.meta.url).pathname.replace(/^\/@fs/, "");
 
 /** First difference may be this many times the steady signal's own largest slope; second difference likewise. */
 const JUMP1_LIMIT = 3;
