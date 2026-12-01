@@ -16,6 +16,7 @@ Which `@audiorective/*` packages to install, what they pull in, and how to keep 
 | `@audiorective/recorder`   | Headless `AudioRecorder` and `MicrophoneInput`: AudioWorklet PCM take capture                                | —                                |
 | `@audiorective/samples`    | Headless `SampleLibrary`: imported sample storage and previews                                               | —                                |
 | `@audiorective/pads`       | Headless `PadBank`: sample hits with choke groups                                                            | —                                |
+| `@audiorective/analysis`   | Analysis socket: `Analyzer`, `normalizeAnalysis`, `httpAnalyzer`, `staticAnalyzer`                           | —                                |
 | `@audiorective/sequencer`  | Headless `StepSequencer`: lanes of steps from one-line patterns                                              | —                                |
 | `@audiorective/launcher`   | Headless `ClipLauncher`: tracks of clips on quantized boundaries                                             | —                                |
 | `@audiorective/midi`       | MIDI file parsing, shared note data, playback event projection and browser MIDI take recording               | —                                |
@@ -61,7 +62,7 @@ npm install @audiorective/widgets
 
 Use `@audiorective/widgets` for the complete selector or `@audiorective/widgets/waveform` for audio-independent rendering and plugins. See [Widgets](./widgets.md). For MIDI parsing/shared note state use `@audiorective/midi`; for browser recording use `@audiorective/midi/web`; for audio-independent piano-roll rendering use `@audiorective/widgets/piano-roll`. See [MIDI and Piano Roll](./midi.md). Check the [changelog](../CHANGELOG.md) against the installed package: APIs listed under Unreleased require a repository build or packed artifact until a release includes them.
 
-The headless capabilities are one package each (`@audiorective/player`, `recorder`, `samples`, `pads`, `sequencer`, `launcher`); each depends only on core, so installing one never loads another. `BeatTiming` and `CancellableEvent` are core contracts ([Core](./core.md#shared-contracts)); `Timeline`, `Clock` and `PadBank` satisfy them structurally, so a drum machine needs only `clock`, `sequencer`, `pads` and `core`. See [Architecture](./architecture.md).
+The headless capabilities are one package each (`@audiorective/player`, `recorder`, `samples`, `pads`, `analysis`, `sequencer`, `launcher`); each depends only on core, so installing one never loads another. `BeatTiming` and `CancellableEvent` are core contracts ([Core](./core.md#shared-contracts)); `Timeline`, `Clock` and `PadBank` satisfy them structurally, so a drum machine needs only `clock`, `sequencer`, `pads` and `core`. See [Architecture](./architecture.md).
 
 For a small persistent audio/MIDI arrangement, install `@audiorective/daw` and see [DAW project, runtime and DAWproject](./daw.md). `@audiorective/daw/project` and `@audiorective/daw/dawproject` work in Node.js without an AudioContext; the browser `Workspace` in `@audiorective/daw/runtime` borrows one from the app and uses `@audiorective/host` for WebCLAP devices. See [WebCLAP host](./host.md) for serving its worklet and bundle assets.
 

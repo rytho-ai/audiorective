@@ -21,6 +21,7 @@ Modular toolkit for web audio development. Independent, composable packages that
 ├── recorder     # Headless AudioWorklet PCM take capture: AudioRecorder
 ├── samples      # Headless sample import, storage and previews: SampleLibrary
 ├── pads         # Headless choke-group sample hits: PadBank
+├── analysis     # Analysis socket: Analyzer, normalizeAnalysis, httpAnalyzer
 ├── sequencer    # Headless lane-based step sequencer: StepSequencer (notation and sounds)
 ├── launcher     # Headless clip launcher: ClipLauncher (tracks of clips on quantized boundaries of a clock)
 ├── midi         # MIDI note data and event projection (root); browser take recording (`/web`)
@@ -42,7 +43,7 @@ Four layers; an import points down, never up, and never sideways inside layer 2 
 ```
 4  apps          apps/web, apps/daw-demo, a drum machine, a project-file tool
 3  widgets ∥ daw (daw/runtime, daw/dawproject, daw/selection, daw/project)
-2  capabilities  clock, midi, effects, host, player, recorder, samples, pads, sequencer, launcher
+2  capabilities  clock, midi, effects, host, player, recorder, samples, pads, analysis, sequencer, launcher
 1  core
    side          react, threejs, playcanvas, devtools: import core only
 ```
@@ -166,7 +167,7 @@ Runtime `dependencies` from each `package.json`:
 - `clock`: `core`, `alien-signals`
 - `effects`: `core`; optional peer `signalsmith-stretch` (stretch pitch engine only; dev: `devtools`)
 - `devtools`: `core`
-- `player`, `recorder`, `samples`, `pads`, `sequencer`, `launcher`: `core` each
+- `player`, `recorder`, `samples`, `pads`, `analysis`, `sequencer`, `launcher`: `core` each
 - `midi`: `core`
 - `host`: `core`
 - `widgets`: `core`, `player`, `midi`
@@ -185,7 +186,7 @@ The skills are the product's front door for agents, so they're maintained like p
 
 **Evergreen.** Docs and skills describe current behaviour in the present tense. Release history — "added in", "now supports", "previously", version numbers — goes in `CHANGELOG.md`, which the skill reads only to diagnose version drift. When a public API changes: update the doc, add the changelog entry, and update or add the eval in `evals/` that exercises it, in the same PR.
 
-**Errors are documentation, in two tiers.** Every thrown error has a row (message text an agent will actually see → cause → fix) in the "Common errors" table of the reference doc for its area (`docs/player.md`, `docs/recorder.md`, `docs/pads.md`, `docs/sequencer.md`, `docs/samples.md`, `docs/launcher.md`, `docs/widgets.md`, `docs/midi.md`, `docs/automation.md`, the TimeStretch and PCM sections). `SKILL.md` holds only the errors that cut across areas or block getting started (engine, client boundary, autoplay, version drift, graph wiring), plus an "Errors by area" table that routes a message prefix to its reference. A new error therefore needs its row in the reference, and a routing entry in `SKILL.md` only if its message prefix is not already routed. `pnpm check:errors` enforces this: it collects every message thrown in `packages/*/src` (template parts match as wildcards, and the plugin host's messages expand to each widget that creates a host), fails with `file:line` for any message no error table covers, and takes a row that ends in `…` as covering every message that starts with its text. A message that users cannot act on goes in the script's `ALLOWLIST` with a one-line reason.
+**Errors are documentation, in two tiers.** Every thrown error has a row (message text an agent will actually see → cause → fix) in the "Common errors" table of the reference doc for its area (`docs/player.md`, `docs/recorder.md`, `docs/pads.md`, `docs/analysis.md`, `docs/sequencer.md`, `docs/samples.md`, `docs/launcher.md`, `docs/widgets.md`, `docs/midi.md`, `docs/automation.md`, the TimeStretch and PCM sections). `SKILL.md` holds only the errors that cut across areas or block getting started (engine, client boundary, autoplay, version drift, graph wiring), plus an "Errors by area" table that routes a message prefix to its reference. A new error therefore needs its row in the reference, and a routing entry in `SKILL.md` only if its message prefix is not already routed. `pnpm check:errors` enforces this: it collects every message thrown in `packages/*/src` (template parts match as wildcards, and the plugin host's messages expand to each widget that creates a host), fails with `file:line` for any message no error table covers, and takes a row that ends in `…` as covering every message that starts with its text. A message that users cannot act on goes in the script's `ALLOWLIST` with a one-line reason.
 
 **Evals.** `evals/<skill>/trigger_eval.json` checks the description fires for the right requests and stays quiet for near-misses; `evals/<skill>/evals.json` checks output quality with verifiable expectations. Run them after editing a description or a rule (`evals/README.md`).
 
