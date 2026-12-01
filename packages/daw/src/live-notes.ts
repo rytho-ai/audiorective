@@ -2,7 +2,7 @@
  * Reads: midi `MidiSink` and the MPE channel pool; the Workspace chooses the track and its tuning and owns the strip.
  */
 import { midiVelocityByte, type MidiSink } from "./midi-sink";
-import { mpeNoteVoice, mpeState, type HitExpression } from "@audiorective/midi";
+import { mpeEvents, type HitExpression, type MpeEvent } from "@audiorective/midi";
 
 /** One live note: the key, its cents and curves, as `workspace.playNote` takes them. */
 export type LiveNoteInput = Readonly<{
@@ -26,11 +26,17 @@ export type LiveNote = Readonly<{
   noteOff(when?: number): void;
 }>;
 
+type Bent = { id: string; pitch: number; velocity: number; start: number; detune: number; expression?: HitExpression };
+/** Far enough ahead to stand for "not released yet" on the beat axis `mpeEvents` allocates channels on (here seconds). */
+const HOLD = 1e9;
 type Held = { sink: MidiSink; release: (when: number) => void; start: number; done: boolean };
 
 /** The live notes still held, by track: what `releaseNotes` and a stop let go. */
 export class LiveNotes {
   private readonly held = new Map<string, Set<Held>>();
+  /** Per sink, the bent notes still held: they keep their MPE channels while a new bent note is placed. */
+  private bent = new WeakMap<MidiSink, Set<Bent>>();
+  private next = 0;
 
   constructor(
     private readonly context: BaseAudioContext,
@@ -53,20 +59,33 @@ export class LiveNotes {
       );
       release = (at) => void sink.scheduleMidi([0x80 | channel, note.pitch, 0], at);
     } else {
-      // A device hears detune and curves as MPE: the note takes a channel of the pool and bends on it.
-      const state = mpeState(sink);
-      const voice = mpeNoteVoice(state, {
-        pitch: note.pitch,
-        velocity,
-        start: when,
-        end: Infinity,
-        detune,
-        ...(note.expression ? { expression: note.expression } : {}),
-      });
-      for (const message of voice.messages) sink.scheduleMidi(message.data, message.time);
+      // A device hears detune and curves as MPE: the note takes a channel of the pool and bends on it. `mpeEvents` allocates channels within one call, so the notes
+      // of this sink that are still bent and held go in with the new one (they start earlier, so keep their channels) and only the new note's channel is sent.
+      const id = `live-${this.next++}`;
+      const others = this.bent.get(sink) ?? new Set<Bent>();
+      this.bent.set(sink, others);
+      const mine: Bent = { id, pitch: note.pitch, velocity, start: when, detune, expression: note.expression };
+      const events: MpeEvent[] = [];
+      for (const bent of [...others, mine]) {
+        events.push(
+          {
+            beat: bent.start,
+            data: Uint8Array.of(0x90, bent.pitch, bent.velocity),
+            noteId: bent.id,
+            expressive: { detune: bent.detune, ...(bent.expression ? { expression: bent.expression } : {}) },
+          },
+          { beat: HOLD + (bent === mine ? 1 : 0), data: Uint8Array.of(0x80, bent.pitch, 0), noteId: bent.id },
+        );
+      }
+      const made = mpeEvents(events, { beatToSeconds: (beat) => beat, secondsToBeat: (seconds) => seconds });
+      // The note-on loses its `noteId` in the conversion; the note-off keeps it and names the channel.
+      const off = made.find((event) => event.noteId === id)!.data;
+      const channel = off[0]! & 0x0f;
+      for (const event of made) if (event.noteId !== id && (event.data[0]! & 0x0f) === channel) sink.scheduleMidi(event.data, event.beat);
+      others.add(mine);
       release = (at) => {
-        state.busyUntil[voice.channel] = at;
-        sink.scheduleMidi(voice.noteOff, at);
+        others.delete(mine);
+        sink.scheduleMidi(off, at);
       };
     }
     const entry: Held = { sink, release, start: when, done: false };
@@ -85,6 +104,7 @@ export class LiveNotes {
   forget(): void {
     for (const set of this.held.values()) for (const entry of set) entry.done = true;
     this.held.clear();
+    this.bent = new WeakMap();
   }
 
   private end(trackId: string, entry: Held, at?: number): void {

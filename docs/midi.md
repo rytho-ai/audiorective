@@ -499,13 +499,13 @@ Every name below is exported by the entry named in its heading, and nothing else
 
 ```text
 values: MidiClip, chaseMessages, claimController, compileMidiPlaybackEvents, controllerRestOf, controllerRestValue,
-  controllerStateKey, midiGrid, mpeEvents, mpeNoteVoice, mpeState, noteBeats, parseMidi, sliceExpression, validateNote,
-  visibleMidiNotes, writeMidi
+  controllerStateKey, midiGrid, mpeEvents, noteBeats, parseMidi, sliceExpression, validateNote, visibleMidiNotes,
+  writeMidi
 types: ClipLength, ClipMessage, ClipResetReason, ClipTransport, ClipTransportChange, ClipWindow, DraftNote,
   ExpressionPoint, HitExpression, Instrument, MidiClipOptions, MidiData, MidiFileEvent, MidiNote, MidiPlaybackEvent,
-  MidiPlaybackSource, MidiPlaybackSourceEvent, MidiRange, MidiTake, MidiTakeEvent, MidiWriteTrack, MpeEvent, MpeMessage,
-  MpeNote, MpeState, MpeTiming, MpeVoice, NoteDraft, NoteExpression, NoteHit, NoteInit, NoteTransform, ParsedMidi,
-  ParsedMidiTrack, RestExpression, WriteMidiInput
+  MidiPlaybackSource, MidiPlaybackSourceEvent, MidiRange, MidiTake, MidiTakeEvent, MidiWriteTrack, MpeEvent, MpeTiming,
+  NoteDraft, NoteExpression, NoteHit, NoteInit, NoteTransform, ParsedMidi, ParsedMidiTrack, RestExpression,
+  WriteMidiInput
 ```
 
 ### `@audiorective/midi/web`

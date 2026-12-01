@@ -172,6 +172,9 @@ describe("workspace.playNote", () => {
     // With detune the note takes an MPE channel and still sounds.
     workspace.playNote(track.id, { pitch: 64, velocity: 1, detune: 50 });
     expect((await tap(workspace, track.id, 1200)).peak).toBeGreaterThan(0.001);
+    // A second bent note while the first is held sounds on a channel of its own.
+    workspace.playNote(track.id, { pitch: 67, velocity: 1, detune: -30 });
+    expect((await tap(workspace, track.id, 800)).peak).toBeGreaterThan(0.001);
     workspace.releaseNotes(track.id);
   }, 60_000);
 
