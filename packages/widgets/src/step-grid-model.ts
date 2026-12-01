@@ -3,7 +3,7 @@
  */
 import { cell, untracked, type Cell, type Readable } from "@audiorective/core";
 import type { MidiNote, NoteDraft } from "@audiorective/midi";
-import type { StepGridLane, StepGridSequencer, StepGridStep } from "./step-grid-types";
+import type { StepGridGesture, StepGridLane, StepGridSequencer, StepGridStep } from "./step-grid-types";
 
 /** The notes a step grid edits: any object with tracked `notes` and the edit methods below, such as a `MidiClip` from `@audiorective/midi`. */
 export interface StepGridNoteSource {
@@ -72,6 +72,15 @@ export interface StepGridPitchFilters {
 /** What `stepGridModel` returns: pass it as `mountStepGrid(root, { sequencer })`. */
 export type StepGridModel = StepGridSequencer;
 
+const sameNotes = (a: readonly MidiNote[] | null, b: readonly MidiNote[]): boolean => {
+  const key = (notes: readonly MidiNote[]) =>
+    notes
+      .map((note) => `${note.pitch}|${note.start}|${note.duration}|${note.velocity}`)
+      .sort()
+      .join(";");
+  return !!a && key(a) === key(b);
+};
+
 const MIN_LENGTH = 1 / 16;
 const MAX_LENGTH = 4;
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
@@ -98,6 +107,7 @@ function parseVelocities(pattern: string | readonly number[]): number[] {
  * Edit a MIDI clip's notes with the step grid: `mountStepGrid(root, { sequencer: stepGridModel(clip.midi, { lanes: { kick: 36 } }) })`.
  * A step is the note of the lane's pitch nearest that grid slot: velocity 0 means no note, setting a velocity adds or updates it, and offset and length edit its start and duration.
  * Repeat, pitch and chance have no MIDI counterpart: they read as 1, 0 and 1 and ignore writes. Each write is one `edit` commit, so an app wrapper gets one Undo step per grid edit.
+ * A drag is one gesture: the mounted grid calls `beginGesture()` when the drag starts, the writes during it show at once in the lanes without reaching `edit`, and `commit()` on release sends them as a single `edit`, one Undo step however many pointer moves it took. `cancel()` drops them.
  */
 export function stepGridModel(source: StepGridNoteSource, options: StepGridModelOptions): StepGridModel {
   const entries = Object.entries(options.lanes ?? {});
@@ -121,8 +131,43 @@ export function stepGridModel(source: StepGridNoteSource, options: StepGridModel
   const slot = <T extends { pitch: number; start: number }>(notes: readonly T[], pitch: number, index: number): T[] =>
     notes.filter((note) => note.pitch === pitch && Math.round(note.start / stepBeats) === index).sort((a, b) => a.start - b.start);
 
+  /** The gesture in progress: its recipes, and the notes they make from the source's, which the lanes read until it ends. */
+  const preview: Cell<readonly MidiNote[] | null> = cell<readonly MidiNote[] | null>(null);
+  let recipes: Array<(draft: NoteDraft) => void> | null = null;
+  const notesNow = (): readonly MidiNote[] => preview.value ?? source.notes.value;
+  const run = (recipe: (draft: NoteDraft) => void): void => {
+    if (!recipes) return edit!(recipe);
+    const draft = untracked(notesNow).map((note) => ({ ...note })) as NoteDraft;
+    recipe(draft);
+    recipes.push(recipe);
+    preview.value = draft as unknown as readonly MidiNote[];
+  };
+  const endGesture = (mine: Array<(draft: NoteDraft) => void>, commit: boolean): void => {
+    if (recipes !== mine) return;
+    recipes = null;
+    try {
+      // A drag that ends where it began changes nothing, so it is not an edit.
+      if (
+        commit &&
+        mine.length &&
+        !sameNotes(
+          untracked(() => preview.value),
+          untracked(() => source.notes.value),
+        )
+      )
+        edit!((draft) => mine.forEach((recipe) => recipe(draft)));
+    } finally {
+      preview.value = null;
+    }
+  };
+  const beginGesture = (): StepGridGesture => {
+    if (recipes) endGesture(recipes, true);
+    const mine: Array<(draft: NoteDraft) => void> = (recipes = []);
+    return { commit: () => endGesture(mine, true), cancel: () => endGesture(mine, false) };
+  };
+
   function write(pitch: number, index: number, change: (notes: NoteDraft, here: NoteDraft[number][]) => void): void {
-    edit!((draft) => change(draft, slot(draft, pitch, index)));
+    run((draft) => change(draft, slot(draft, pitch, index)));
   }
   function setVelocity(draft: NoteDraft, here: NoteDraft[number][], pitch: number, index: number, velocity: number): void {
     if (velocity <= 0) {
@@ -137,7 +182,7 @@ export function stepGridModel(source: StepGridNoteSource, options: StepGridModel
     const solo: Cell<boolean> = cell(false);
     const filters = options.filters;
     let steps: StepGridStep[] = [];
-    const first = (index: number) => slot(source.notes.value, pitch, index)[0];
+    const first = (index: number) => slot(notesNow(), pitch, index)[0];
     const makeStep = (index: number): StepGridStep => ({
       get velocity() {
         return first(index)?.velocity ?? 0;
@@ -204,7 +249,7 @@ export function stepGridModel(source: StepGridNoteSource, options: StepGridModel
       set pattern(value: string | readonly number[]) {
         const velocities = parseVelocities(value);
         const length = untracked(lengthOf);
-        edit((draft) => {
+        run((draft) => {
           for (let index = 0; index < length && index < velocities.length; index++)
             setVelocity(draft, slot(draft, pitch, index), pitch, index, clamp(velocities[index], 0, 1));
         });
@@ -250,5 +295,5 @@ export function stepGridModel(source: StepGridNoteSource, options: StepGridModel
     };
     laneViews.set(id, lane);
   }
-  return { lanes: Object.freeze(Object.fromEntries(laneViews)) };
+  return { lanes: Object.freeze(Object.fromEntries(laneViews)), beginGesture };
 }

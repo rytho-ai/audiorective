@@ -21,6 +21,8 @@ export type RecorderTransport = Readonly<{
       bpm?: Readonly<{
         /** Current tempo in quarter-note beats per minute. */
         value: number;
+        /** Optional tempo in quarter-note beats per minute at an audio-context time; a take that outlives the transport follows the tempo at the moment the transport moved. */
+        valueAtTime?(time: number): number;
       }>;
     }>;
   /** Borrowed transport-state reader; recording follows its playing state. */
@@ -58,6 +60,9 @@ const QUANTIZE_LEAD = 0.05;
 /** Seconds a scheduled end waits for late messages stamped before it. */
 const END_GRACE = 0.02;
 const EPS = 1e-7;
+/** Seconds between the beat samples a take keeps when the transport moves under it; the sample count is capped for very long takes. */
+const RETAIN_STEP = 0.05;
+const RETAIN_MAX_SAMPLES = 20000;
 const abortError = () => new DOMException("MidiRecorder recording was cancelled.", "AbortError");
 const invalidState = (message: string) => new DOMException(message, "InvalidStateError");
 
@@ -69,6 +74,8 @@ type Session = {
   quantized: boolean;
   /** Seconds to beats from the take's start. */
   toBeat(time: number): number;
+  /** The transport moved under the take, so `toBeat` holds the mapping from before that move. */
+  mapRetained?: boolean;
   held: Map<number, Held[]>;
   closed: Array<Held & { end: number }>;
   events: Array<{ time: number; data: Uint8Array }>;
@@ -125,9 +132,44 @@ export class MidiRecorder {
 
   /** Clock scheduler contract, called by `clock.attach(recorder)`; a recorder schedules nothing. */
   schedule(): void {}
-  /** Clock scheduler contract: leaving the transport (stop, pause, seek, detach) while a take is armed, quantized or scheduled with `when`, cancels it (`record()` rejects with `AbortError`); a take already recording continues. */
+  /**
+   * Clock scheduler contract: leaving the transport (stop, pause, seek, detach) while a take is armed, quantized or scheduled with `when`, cancels it (`record()` rejects with `AbortError`); a take already recording continues.
+   * A take that is running or armed when the transport stops, pauses, seeks or restarts keeps the beat mapping the clock had until then, so closing it later (`stop()`) still reports the beats it was played at and its real length.
+   */
   reset(reason: RecorderResetReason): void {
     if (reason !== "start" && untracked(() => this.stateStore.value) === "armed") this.cancel();
+    else if (reason !== "detach") this.retainBeatMap();
+  }
+
+  /** The transport is about to move: sample the take's seconds-to-beats mapping up to now, then follow its last tempo, because a stopped clock maps every time to one beat. */
+  private retainBeatMap(): void {
+    const session = this.active;
+    const clock = this.follow;
+    if (!session || !clock || session.mapRetained || session.startBeat === null || untracked(() => clock.state.value) !== "playing") return;
+    session.mapRetained = true;
+    const timeline = clock.timeline;
+    const from = session.startTime;
+    const to = Math.max(from, this.context.currentTime);
+    const step = Math.max(RETAIN_STEP, (to - from) / RETAIN_MAX_SAMPLES);
+    const times = [from];
+    for (let time = from + step; time < to - EPS; time += step) times.push(time);
+    if (to > from) times.push(to);
+    const beats = times.map((time) => timeline.timeToBeat(time));
+    const last = times.length - 1;
+    const tail = untracked(() => timeline.bpm?.valueAtTime?.(to) ?? timeline.bpm?.value) ?? 120;
+    const perSecond = Number.isFinite(tail) && tail > 0 ? tail / 60 : 2;
+    const origin = session.startBeat;
+    session.toBeat = (time) => {
+      if (time >= times[last]) return beats[last] + (time - times[last]) * perSecond - origin;
+      let lo = 0;
+      let hi = last;
+      while (hi - lo > 1) {
+        const mid = (lo + hi) >> 1;
+        if (times[mid] <= time) lo = mid;
+        else hi = mid;
+      }
+      return beats[lo] + ((time - times[lo]) * (beats[hi] - beats[lo])) / (times[hi] - times[lo]) - origin;
+    };
   }
   /** Clock scheduler contract, called by `clock.attach(recorder)`. */
   attached(handle: RecorderTransport): () => void {

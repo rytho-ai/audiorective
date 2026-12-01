@@ -3,7 +3,7 @@ import { afterEach, expect, test } from "vitest";
 import { MidiClip } from "@audiorective/midi";
 import { cell, effect } from "@audiorective/core";
 import { mountStepGrid, stepGridModel, type StepGridModelOptions } from "../src";
-import { cleanup, host, own } from "./helpers";
+import { cleanup, host, own, pointer } from "./helpers";
 
 afterEach(cleanup);
 
@@ -177,4 +177,66 @@ test("without filters the flags stay grid-local and the Workspace is never asked
   expect(model.lanes.snare.muted).toBe(true);
   expect(model.lanes.kick.solo).toBe(true);
   expect(model.lanes.hat.muted).toBe(false);
+});
+
+test("a velocity drag is one edit however many pointer moves it takes, and shows live while it runs", async () => {
+  const clip = new MidiClip([{ pitch: 36, start: 0, duration: 0.25, velocity: 0.4 }]);
+  own(() => clip.dispose());
+  const undo: Array<readonly ReturnType<typeof strip>[number][]> = [];
+  const edit: NonNullable<StepGridModelOptions["edit"]> = (recipe) => {
+    undo.push(strip(clip));
+    clip.edit(recipe);
+  };
+  const model = stepGridModel(clip, { lanes: LANES, edit });
+  const { root } = mount(clip, model);
+  const element = cellAt(root, "kick", 0);
+  const rect = element.getBoundingClientRect();
+  const x = rect.x + rect.width / 2;
+  const y = rect.y + rect.height / 2;
+  await pointer({ action: "down", x, y });
+  for (const dy of [4, 8, 12, 16, 20]) await pointer({ action: "move", x, y: y - dy });
+  expect(undo).toHaveLength(0); // nothing committed yet
+  expect(model.lanes.kick.steps[0].velocity).toBeGreaterThan(0.4); // but the grid already shows it
+  expect(element.querySelector(".ar-sg-value")!.textContent).toBe(`${Math.round(model.lanes.kick.steps[0].velocity * 100)}%`);
+  await pointer({ action: "up" });
+  expect(undo).toHaveLength(1);
+  expect(undo[0]).toEqual([{ pitch: 36, start: 0, duration: 0.25, velocity: 0.4 }]); // one Undo restores the pre-drag velocity
+  expect(strip(clip)[0].velocity).toBeCloseTo(model.lanes.kick.steps[0].velocity, 6);
+  expect(strip(clip)[0].velocity).toBeGreaterThan(0.4);
+});
+
+test("a drag that ends where it began, or is cancelled, commits nothing; a click is still one edit", async () => {
+  const clip = new MidiClip([{ pitch: 36, start: 0, duration: 0.25, velocity: 0.4 }]);
+  own(() => clip.dispose());
+  let edits = 0;
+  const model = stepGridModel(clip, {
+    lanes: LANES,
+    edit: (recipe) => {
+      edits++;
+      clip.edit(recipe);
+    },
+  });
+  const { root } = mount(clip, model);
+  const element = cellAt(root, "kick", 0);
+  const rect = element.getBoundingClientRect();
+  const x = rect.x + rect.width / 2;
+  const y = rect.y + rect.height / 2;
+  await pointer({ action: "down", x, y });
+  await pointer({ action: "move", x, y: y - 10 });
+  await pointer({ action: "move", x, y });
+  await pointer({ action: "up" });
+  expect(edits).toBe(0);
+  let id = 0;
+  root.addEventListener("pointermove", (event) => void (id = event.pointerId));
+  await pointer({ action: "down", x, y });
+  await pointer({ action: "move", x, y: y - 10 });
+  await pointer({ action: "move", x, y: y - 20 });
+  expect(model.lanes.kick.steps[0].velocity).toBeGreaterThan(0.4);
+  element.dispatchEvent(new PointerEvent("pointercancel", { pointerId: id, bubbles: true }));
+  expect(edits).toBe(0);
+  expect(strip(clip)[0].velocity).toBe(0.4);
+  expect(model.lanes.kick.steps[0].velocity).toBe(0.4);
+  await new Promise((resolve) => setTimeout(resolve)); // the click that ends a drag is swallowed for one task
+  cellAt(root, "kick", 3).click();
+  expect(edits).toBe(1);
 });

@@ -103,6 +103,8 @@ export type RenderStemsOptions = Readonly<{
   includeMix?: boolean;
   /** Version to render; a mismatch returns conflict without rendering, while omission uses the current version. */
   expectedVersion?: ProjectVersion;
+  /** Pass every stem and the mix through the master stage (the master volume). Default true. `false` returns them before that stage, as the exported stems are taken, so the master volume does not apply to any of them. */
+  includeMaster?: boolean;
   /** Cancels the offline render with AbortError; omitted to render until completion. */
   signal?: AbortSignal;
 }>;
@@ -120,7 +122,7 @@ export type StemsResult = Readonly<
         /** Opaque ID of the source audio or MIDI track. */
         trackId: string;
         name: string;
-        /** Stereo PCM after the track chain, output buses and master; excludes send returns. */
+        /** Stereo PCM after the track chain, output buses and master (unless `includeMaster` is false); excludes send returns. */
         audio: PCMData;
       }>[];
       /** The full mix as heard (mute, solo, sends, buses, master); absent when `includeMix` is false. */
@@ -187,6 +189,7 @@ export async function renderStems(workspace: Workspace, options: RenderStemsOpti
     const render = async (prepare?: (copy: Project) => void) => {
       const copy = renderSnapshot(live);
       snapshots.push(copy);
+      if (options.includeMaster === false) copy.setMasterVolume(1);
       prepare?.(copy);
       const { channels, warnings: dry } = await renderSnapshotFrames(workspace, copy, control, startFrame, frames);
       checkAbort();
