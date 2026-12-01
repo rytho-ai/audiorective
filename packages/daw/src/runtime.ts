@@ -227,7 +227,7 @@ export class Workspace {
     /**
      * Post-fader peak in dBFS of the master output and of each track strip, refreshed every animation frame while the context runs; -Infinity when silent
      * (also after `stop()` and while the context is suspended). It follows track adds and removes and `sync()`. Sampling starts on the first read and ends on `dispose()`.
-     * Peak hold and ballistics belong to the view.
+     * Peak hold and ballistics belong to the view. `loudness` holds the master's BS.1770-4 loudness and true peak (master only; see `WorkspaceLevels`).
      */
     levels: ReadonlyCell<WorkspaceLevels>;
   }>;
@@ -1896,6 +1896,7 @@ export class Workspace {
     if (this.disposed) throw new Error("Workspace is disposed.");
     if (untracked(() => this.clock.state.value === "playing")) return this.seekResume;
     const request = ++this.playRequest;
+    const fresh = untracked(() => this.clock.state.value === "stopped");
     await this.flush();
     if (request !== this.playRequest) return;
     // An offline render is started by its owner; its context cannot be resumed before then.
@@ -1905,7 +1906,13 @@ export class Workspace {
     await this.prefetchMediaAt(position);
     if (request !== this.playRequest) return;
     this.resumingSeek = false;
+    if (fresh) this.levelMeters.resetLoudness();
     await this.startArrangement(position);
+  }
+
+  /** Forget the master's integrated loudness and true peak in `cells.levels.value.loudness`, so a new measurement starts now. `play()` from a stop does this itself; a resume after `pause()` does not. */
+  resetLoudness(): void {
+    this.levelMeters.resetLoudness();
   }
 
   private startArrangement(position: number): Promise<void> {

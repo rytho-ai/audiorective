@@ -1,4 +1,5 @@
 import { cell, readonlyCell, type ReadonlyCell } from "@audiorective/core";
+import { LiveLoudness, type LiveLoudnessLevels } from "@audiorective/analysis";
 import type { Channel } from "@audiorective/effects";
 
 /** Post-fader peak in dBFS of the master output and of each track strip; -Infinity when silent. */
@@ -7,9 +8,22 @@ export type WorkspaceLevels = Readonly<{
   master: number;
   /** Post-fader peaks in dBFS keyed by opaque track ID; each silent track reads -Infinity. */
   tracks: Readonly<Record<string, number>>;
+  /**
+   * Loudness of the master output, from a worklet meter that updates about 10 times a second: momentary (400 ms) and short-term (3 s) loudness in LUFS, gated integrated
+   * loudness in LUFS since the last `play()` from a stop or `resetLoudness()`, and the true peak in dBTP over the same span. `null` while undefined; momentary and short-term
+   * are `null` while the context is not running.
+   */
+  loudness: LiveLoudnessLevels;
 }>;
 
-const SILENT: WorkspaceLevels = Object.freeze({ master: -Infinity, tracks: Object.freeze({}) });
+const NO_LOUDNESS: LiveLoudnessLevels = Object.freeze({ momentaryLUFS: null, shortTermLUFS: null, integratedLUFS: null, truePeakDbTP: null });
+const SILENT: WorkspaceLevels = Object.freeze({ master: -Infinity, tracks: Object.freeze({}), loudness: NO_LOUDNESS });
+
+const sameLoudness = (a: LiveLoudnessLevels, b: LiveLoudnessLevels): boolean =>
+  a.momentaryLUFS === b.momentaryLUFS &&
+  a.shortTermLUFS === b.shortTermLUFS &&
+  a.integratedLUFS === b.integratedLUFS &&
+  a.truePeakDbTP === b.truePeakDbTP;
 
 /**
  * Samples the master output with its own analysers and reads each track's `Channel` `cells.level`, once per animation frame, into one cell.
@@ -19,6 +33,7 @@ export class LevelMeters {
   private readonly levels = cell<WorkspaceLevels>(SILENT);
   readonly cell: ReadonlyCell<WorkspaceLevels>;
   private stop?: () => void;
+  private loudnessMeter?: LiveLoudness;
   private disposed = false;
 
   constructor(
@@ -39,6 +54,11 @@ export class LevelMeters {
     this.master.connect(splitter);
     analysers.forEach((analyser, i) => splitter.connect(analyser, i));
     const data = new Float32Array(analysers[0]!.fftSize);
+    // Master only: one K-weighted worklet meter costs about 0.7% of a core, so a meter per track would not scale.
+    const loudness = new LiveLoudness(this.context);
+    this.loudnessMeter = loudness;
+    this.master.connect(loudness.input);
+    loudness.ready.catch(() => {}); // a context without AudioWorklet keeps the peaks and reads null loudness
     let frame = 0;
     let stopped = false;
     const tick = () => {
@@ -50,8 +70,10 @@ export class LevelMeters {
       const running = this.context.state === "running";
       const master = running && peak > 0 ? 20 * Math.log10(peak) : -Infinity;
       const previous = this.levels.value;
+      const measured = loudness.cells.levels.value;
+      const loudnessNow: LiveLoudnessLevels = running ? measured : { ...measured, momentaryLUFS: null, shortTermLUFS: null };
+      let same = previous.master === master && sameLoudness(previous.loudness, loudnessNow);
       const tracks: Record<string, number> = {};
-      let same = previous.master === master;
       let count = 0;
       for (const [id, strip] of this.strips()) {
         const level = running ? strip.cells.level.value : -Infinity;
@@ -59,7 +81,8 @@ export class LevelMeters {
         count++;
         if (previous.tracks[id] !== level) same = false;
       }
-      if (!same || count !== Object.keys(previous.tracks).length) this.levels.value = Object.freeze({ master, tracks: Object.freeze(tracks) });
+      if (!same || count !== Object.keys(previous.tracks).length)
+        this.levels.value = Object.freeze({ master, tracks: Object.freeze(tracks), loudness: Object.freeze(loudnessNow) });
       if (!stopped) frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
@@ -69,7 +92,18 @@ export class LevelMeters {
       this.master.disconnect(splitter);
       splitter.disconnect();
       for (const analyser of analysers) analyser.disconnect();
+      this.master.disconnect(loudness.input);
+      loudness.dispose();
+      this.loudnessMeter = undefined;
     };
+  }
+
+  /** Forget the integrated loudness and true peak of the master; a no-op until the cell has been read. */
+  resetLoudness(): void {
+    if (!this.loudnessMeter) return;
+    this.loudnessMeter.reset();
+    // the next frame would read the same; do it now so a caller that resets and reads sees the fresh value
+    this.levels.value = Object.freeze({ ...this.levels.value, loudness: NO_LOUDNESS });
   }
 
   dispose(): void {
