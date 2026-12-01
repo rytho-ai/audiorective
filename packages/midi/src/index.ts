@@ -18,8 +18,8 @@ export type {
 } from "./midi-data";
 export { visibleMidiNotes, noteBeats, sliceExpression } from "./midi-data";
 export { validateNote } from "./midi-data";
-export { mpeEvents } from "./mpe";
-export type { MpeEvent, MpeTiming } from "./mpe";
+export { mpeEvents, mpeNoteVoice, mpeState } from "./mpe";
+export type { MpeEvent, MpeMessage, MpeNote, MpeState, MpeTiming, MpeVoice } from "./mpe";
 export { parseMidi } from "./midi-file";
 export { writeMidi } from "./midi-writer";
 export type { WriteMidiInput, MidiWriteTrack } from "./midi-writer";

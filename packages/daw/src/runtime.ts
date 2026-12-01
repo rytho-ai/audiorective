@@ -18,6 +18,7 @@ import {
 } from "@audiorective/core";
 import { SamplerSink, midiVelocityByte } from "./midi-sink";
 import { StoredSampler } from "./stored-sampler";
+import { LiveNotes, type LiveNote, type LiveNoteInput } from "./live-notes";
 import { tuneNote, type Tuning } from "./tuning";
 import { noPitchFilters, pitchAudible, withPitch, type PitchFilters } from "./pitch-filter";
 import type { MidiNote } from "@audiorective/midi";
@@ -200,6 +201,8 @@ export class Workspace {
   private readonly warningStore = cell<readonly WorkspaceWarning[]>(Object.freeze([]));
   private readonly latencyCell = cell(0);
   private readonly pitchFilterCell: Cell<PitchFilters>;
+  /** The notes `playNote` started and still holds. */
+  private readonly liveNotes: LiveNotes;
   private readonly audition: Audition;
   /** Live state, as cells: read inside an effect or `subscribe` to follow it. */
   readonly cells: Readonly<{
@@ -341,6 +344,7 @@ export class Workspace {
     assertUniqueGenerators(options.generators);
     this.options = options;
     this.pitchFilterCell = cell(options.pitchFilters ?? noPitchFilters);
+    this.liveNotes = new LiveNotes(context, (trackId) => this.tracks.get(trackId)?.midi);
     this.scheduler = new ClipScheduler(
       context,
       (error) => {
@@ -505,6 +509,44 @@ export class Workspace {
     const next = trackId === undefined ? noPitchFilters : Object.fromEntries(Object.entries(before).filter(([id]) => id !== trackId));
     this.pitchFilterCell.value = Object.freeze(next);
     for (const id of Object.keys(before)) if (trackId === undefined || id === trackId) this.pitchFilterApplied(id, before[id], undefined);
+  }
+
+  /**
+   * Play one note by hand into a MIDI track: it sounds on whatever the track plays (its first WebCLAP device, else its `instruments` entry, else its saved sampler, the order
+   * playback uses) and so passes the track's inserts, pan, sends, group, mute and solo and shows on `cells.levels.tracks[trackId]`, while stopped or playing. The track's tuning
+   * table is applied as playback applies it, a saved sampler's `chokeGroup` is honoured, and a pitch the track's `setPitchMute` / `setPitchSolo` silences makes no sound (the
+   * returned note is then inert). Nothing is recorded or saved: recording is the app's job. `when` is an audio-context time (default now). Returns the note: `noteOff(when?)` releases it.
+   * A transport stop or pause, `releaseNotes`, a change of the track's instrument and `dispose()` release held live notes too.
+   * Throws for a disposed Workspace, an unknown or non-MIDI track, a track with no instrument, and a bad pitch, velocity, channel or time.
+   */
+  playNote(trackId: string, note: LiveNoteInput, options: Readonly<{ when?: number }> = {}): LiveNote {
+    if (this.disposed) throw new Error("Workspace is disposed.");
+    const runtime = this.tracks.get(trackId);
+    if (runtime?.kind !== "midi") throw new RangeError(`Workspace playNote needs the id of a MIDI track; "${trackId}" is not one.`);
+    if (!note || !Number.isInteger(note.pitch) || note.pitch < 0 || note.pitch > 127)
+      throw new RangeError("Workspace playNote pitch must be an integer from 0 to 127.");
+    if (note.velocity !== undefined && !(note.velocity >= 0 && note.velocity <= 1))
+      throw new RangeError("Workspace playNote velocity must be from 0 to 1.");
+    if (note.channel !== undefined && !(Number.isInteger(note.channel) && note.channel >= 0 && note.channel <= 15))
+      throw new RangeError("Workspace playNote channel must be an integer from 0 to 15.");
+    const when = options.when ?? this.context.currentTime;
+    if (!Number.isFinite(when) || when < 0) throw new RangeError("Workspace playNote needs a finite non-negative audio time.");
+    const sink = runtime.midi;
+    if (!sink)
+      throw new Error(
+        `Workspace playNote needs the track to have an instrument (a WebCLAP device, an instruments entry or a saved sampler); "${trackId}" has none.`,
+      );
+    const tuned = tuneNote(runtime.tuning, { ...note, pitch: note.pitch });
+    if (!this.pitchAudible(trackId, tuned.pitch)) return { pitch: note.pitch, noteOff() {} };
+    return this.liveNotes.start(trackId, sink, tuned, when, note.pitch);
+  }
+
+  /** Release every note `playNote` holds on a MIDI track now (their sampler `release` or device tail follows). Notes of the track's clips are left alone; a transport stop or pause releases those. */
+  releaseNotes(trackId: string): void {
+    if (this.disposed) throw new Error("Workspace is disposed.");
+    if (this.tracks.get(trackId)?.kind !== "midi")
+      throw new RangeError(`Workspace releaseNotes needs the id of a MIDI track; "${trackId}" is not one.`);
+    this.liveNotes.release(trackId);
   }
 
   private changePitchFilter(name: string, field: "muted" | "solo", trackId: string, pitch: number, on: boolean): void {
@@ -2363,6 +2405,7 @@ export class Workspace {
    * is left sounding or stuck down. A seek does not: the run that follows chases its position and sends only what differs from where the device is.
    */
   private allNotesOff(reset = true): void {
+    this.liveNotes.forget();
     for (const track of this.tracks.values()) {
       for (const host of track.hosts.values()) host.allNotesOff();
       if (track.sampler) track.midi?.allNotesOff();
