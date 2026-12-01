@@ -10,6 +10,7 @@ import { record } from "./en/record";
 import { transport } from "./en/transport";
 import { assistant } from "./en/assistant";
 import { share } from "./en/share";
+import { pads } from "./en/pads";
 import type { zh } from "./zh";
 import type { Message } from "./types";
 
@@ -27,4 +28,5 @@ export const en: Record<keyof typeof zh, Message> = {
   ...transport,
   ...assistant,
   ...share,
+  ...pads,
 };

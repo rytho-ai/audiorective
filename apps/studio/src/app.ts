@@ -6,7 +6,7 @@ import { settings, type Settings } from "./settings";
 
 export interface UiState {
   view: Cell<"arrange" | "session" | "mixer">;
-  dock: Cell<"none" | "piano" | "steps" | "devices" | "wave">;
+  dock: Cell<"none" | "piano" | "steps" | "pads" | "devices" | "wave">;
   side: Cell<"none" | "assistant" | "browser" | "settings">;
   /** Horizontal zoom of the arrangement, pixels per quarter-note beat. */
   pxPerBeat: Cell<number>;
@@ -43,7 +43,7 @@ export function createApp(ctx: AudioContext, ws: Workspace): App {
     },
     ui: {
       view: cell<"arrange" | "session" | "mixer">("arrange"),
-      dock: cell<"none" | "piano" | "steps" | "devices" | "wave">("none"),
+      dock: cell<"none" | "piano" | "steps" | "pads" | "devices" | "wave">("none"),
       side: cell<"none" | "assistant" | "browser" | "settings">("none"),
       pxPerBeat: cell(9),
       snap: settings.defaultSnap, // one cell with 設定 > 編輯 > 預設吸附: the snap pill and the setting never drift apart

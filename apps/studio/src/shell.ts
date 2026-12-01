@@ -11,6 +11,7 @@ import { mountTransport } from "./views/transport/transport";
 import { mountArrangement } from "./views/arrange/arrangement";
 import { mountPianoRoll } from "./views/editors/piano-roll";
 import { mountStepGrid } from "./views/editors/step-grid";
+import { mountPads } from "./views/editors/pads";
 import { mountSession } from "./views/session/session";
 import { mountMixer } from "./views/mixer/mixer";
 import { mountDevices } from "./views/devices/devices";
@@ -64,10 +65,10 @@ function mountSwitch<K extends string>(
 
 const untrackedMount = (factory: Mount, root: HTMLElement, app: App) => untracked(() => factory(root, app));
 
-type DockKey = "none" | "piano" | "steps" | "devices" | "wave";
+type DockKey = "none" | "piano" | "steps" | "pads" | "devices" | "wave";
 type SideKey = "none" | "assistant" | "browser" | "settings";
 /** Height of the dock body per tab (px): the piano roll needs room for its pitch rows and velocity lane. */
-const DOCK_HEIGHT: Record<Exclude<DockKey, "none">, number> = { piano: 390, steps: 300, devices: 300, wave: 340 };
+const DOCK_HEIGHT: Record<Exclude<DockKey, "none">, number> = { piano: 390, steps: 300, pads: 360, devices: 300, wave: 340 };
 
 export function mountShell(root: HTMLElement, app: App): () => void {
   const d = disposer();
@@ -106,6 +107,7 @@ export function mountShell(root: HTMLElement, app: App): () => void {
   const tabs: Array<{ key: Exclude<DockKey, "none">; label: () => string }> = [
     { key: "piano", label: () => t("shell.dock.piano") },
     { key: "steps", label: () => t("shell.dock.steps") },
+    { key: "pads", label: () => t("shell.dock.pads") },
     { key: "devices", label: () => t("shell.dock.devices") },
     { key: "wave", label: () => t("shell.dock.wave") },
   ];
@@ -143,13 +145,15 @@ export function mountShell(root: HTMLElement, app: App): () => void {
     }),
   );
   d.add(() => clearTimeout(closeTimer));
+
   d.add(
-    mountSwitch(dockContent, app, () => dockShown.value, { piano: mountPianoRoll, steps: mountStepGrid, devices: mountDevices, wave: mountWave }, [
-      "piano",
-      "steps",
-      "devices",
-      "wave",
-    ]),
+    mountSwitch(
+      dockContent,
+      app,
+      () => dockShown.value,
+      { piano: mountPianoRoll, steps: mountStepGrid, pads: mountPads, devices: mountDevices, wave: mountWave },
+      ["piano", "steps", "pads", "devices", "wave"],
+    ),
   );
 
   // side panels: slide in from the right edge and push the workspace; closing slides back out

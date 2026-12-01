@@ -10,6 +10,7 @@ import { record } from "./zh/record";
 import { transport } from "./zh/transport";
 import { assistant } from "./zh/assistant";
 import { share } from "./zh/share";
+import { pads } from "./zh/pads";
 
 /** Every Traditional Chinese message, keyed by stable id. */
 export const zh = {
@@ -25,4 +26,5 @@ export const zh = {
   ...transport,
   ...assistant,
   ...share,
+  ...pads,
 } as const;
