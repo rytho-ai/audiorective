@@ -24,6 +24,12 @@ export async function validateBundle(app: App, bundleUrl: string, pluginId?: str
 }
 
 /** Add a plug-in to a track: the bundle is loaded and checked first, so a bad URL or CLAP ID never touches the project. One Undo step. */
+/** The first line of an error's message without the "Error: " prefix (a worklet failure carries its whole stack in the message). */
+const firstLine = (err: unknown): string =>
+  String(err instanceof Error ? err.message : err)
+    .split("\n")[0]!
+    .replace(/^Error:\s*/, "");
+
 export async function addPlugin(app: App, trackId: string, bundleUrl: string, pluginId?: string): Promise<void> {
   await validateBundle(app, bundleUrl, pluginId); // before the project changes
   trustBundle(bundleUrl);
@@ -177,7 +183,7 @@ export function pluginPicker(app: App, trackId: string, onDone: () => void): HTM
       onDone();
     } catch (err) {
       status.textContent = "";
-      toast(t("devices.plugin.addFailed", { error: err instanceof Error ? err.message : String(err) }), "error", 6000);
+      toast(t("devices.plugin.addFailed", { error: firstLine(err) }), "error", 6000);
     } finally {
       go.disabled = oxo.disabled = false;
     }
