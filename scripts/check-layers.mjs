@@ -80,6 +80,7 @@ const DAW_RUNTIME = [
   "width-path.ts",
   "clip-scheduler.ts",
   "midi-sink.ts",
+  "live-notes.ts",
   "stored-sampler.ts",
   "mixer.ts",
   "audition.ts",
