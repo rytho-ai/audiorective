@@ -12,6 +12,7 @@ import { mountArrangement } from "./views/arrange/arrangement";
 import { mountPianoRoll } from "./views/editors/piano-roll";
 import { mountStepGrid } from "./views/editors/step-grid";
 import { mountPads } from "./views/editors/pads";
+import { mountActivity } from "./views/activity/activity";
 import { mountSession } from "./views/session/session";
 import { mountMixer } from "./views/mixer/mixer";
 import { mountDevices } from "./views/devices/devices";
@@ -138,6 +139,7 @@ export function mountShell(root: HTMLElement, app: App): () => void {
   const tabGroup = h("div", { class: "dock-seg" }, ...tabButtons);
   dockTabs.append(tabGroup, h("span", { class: "spacer" }));
   d.add(attachSlider(tabGroup));
+  d.add(mountActivity(dockTabs, app)); // status line + activity log at the right end of the strip
   // what is mounted lags a closing dock: the content stays until the body has finished collapsing
   const dockShown = cell<DockKey>("none");
   let closeTimer = 0;

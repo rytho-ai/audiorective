@@ -2,6 +2,7 @@
 import { h } from "../dom";
 import { leave } from "../motion";
 import { t } from "../i18n";
+import { logActivity } from "./activity";
 import "./io.css";
 
 export type ToastKind = "info" | "ok" | "warn" | "error";
@@ -16,6 +17,7 @@ function ensureHost(): HTMLElement {
 
 /** Show a short message at the bottom of the page. Returns a function that dismisses it early. */
 export function toast(message: string, kind: ToastKind = "info", ms = 3600, action?: { label: string; run: () => void }): () => void {
+  logActivity(message, kind);
   const el = h("div", { class: `toast ${kind}`, role: "status" }, message);
   if (action)
     el.append(

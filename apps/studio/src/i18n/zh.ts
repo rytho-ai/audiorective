@@ -11,6 +11,7 @@ import { transport } from "./zh/transport";
 import { assistant } from "./zh/assistant";
 import { share } from "./zh/share";
 import { pads } from "./zh/pads";
+import { activity } from "./zh/activity";
 import { dock } from "./zh/dock";
 
 /** Every Traditional Chinese message, keyed by stable id. */
@@ -28,5 +29,6 @@ export const zh = {
   ...assistant,
   ...share,
   ...pads,
+  ...activity,
   ...dock,
 } as const;
