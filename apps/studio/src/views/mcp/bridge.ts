@@ -5,7 +5,7 @@ import type { App } from "../../app";
 import { download } from "../../io/export";
 import { settings } from "../../settings";
 import { AGENT, recordToolResult, snapshotClips } from "../assistant/agent";
-import { commentTools } from "./tools";
+import { beatTools, commentTools } from "./tools";
 
 /**
  * The door for an external agent (Claude Code, Codex): while 設定 > 外部 agent is on, this page serves its project tools to the local
@@ -26,13 +26,13 @@ export const mcpReconnect = () => reconnectNow?.();
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
-/** Every tool an agent may call: the library's tools plus the comment tools, each call written to the activity log. */
+/** Every tool an agent may call: the library's tools plus the comment tools and `analyze_beats`, each call written to the activity log. */
 export function externalAgentTools(app: App): McpTool[] {
   const base = mcpTools(app.ws, {
     author: AGENT,
     save: (bytes, name) => download(name, new Blob([bytes], { type: "application/octet-stream" })),
   });
-  return [...base, ...commentTools(app)].map((tool) => ({
+  return [...base, ...commentTools(app), ...beatTools(app)].map((tool) => ({
     ...tool,
     async call(args: unknown) {
       const before = snapshotClips(app);

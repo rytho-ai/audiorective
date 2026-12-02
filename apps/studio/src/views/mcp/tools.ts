@@ -1,6 +1,9 @@
 import type { McpTool, McpToolResult } from "@audiorective/daw/mcp";
 import type { App } from "../../app";
 import { AGENT } from "../assistant/agent";
+import { t } from "../../i18n";
+import { beatGridsExtension, bpmOf } from "../wave/beat-grid";
+import { detectClipBeats } from "../wave/clip-beats";
 import { addComment, allComments, barLabel, replyTo, setResolved, type Comment } from "../comments/model";
 
 /** The comment tools an external agent gets next to the library's tools: they edit `studio.comments` as the assistant, one Undo step each. */
@@ -182,4 +185,87 @@ export function commentTools(app: App): McpTool[] {
   };
 
   return [addComment_, replyComment, resolveComment, listComments];
+}
+
+const round = (v: number, digits: number) => Number(v.toFixed(digits));
+
+/**
+ * `analyze_beats`: the Waveform tab's "Analyze beats" for an external agent. It runs the same detection (Beat This! in the Worker, the same cache and the same
+ * snapping and extending), reports what it found and, unless told not to, saves the grid with the song the way the tab does.
+ */
+export function beatTools(app: App): McpTool[] {
+  const analyzeBeats: McpTool = {
+    name: "analyze_beats",
+    category: "edit",
+    description:
+      "Find the beats of an audio clip with the studio's beat detector (Beat This!, the same one as the Waveform tab's Analyze beats; the first run of a clip takes a few seconds, repeats are cached). Returns `bpm`, `tempoCandidates` (other readings such as double or half time, most likely first), `beatCount`, `downbeatCount`, `beatsPerBar`, `confidence` (`confident`, or `weak` with a `weakness` of `few` beats, `short` span or `irregular` spacing: then the tempo is a guess, read it as one), `firstBeats` (the first 8 beat times in seconds of the clip's recording) and `saved`. `save` (optional): omitted saves the grid only when the clip has no saved grid yet (`existingGrid` says so), `true` replaces an existing grid, `false` only reports. A save is one undoable step by the assistant and shows as the beat ruler in the Waveform tab; it does not change the song's tempo or warp the clip. Errors: the id is not a clip, the clip is not audio, or the model file is missing.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        clipId: { type: "string", description: "An audio clip id from read_project." },
+        save: {
+          type: "boolean",
+          description: "Save the grid with the song: omitted = only when the clip has none yet, true = replace, false = report only.",
+        },
+      },
+      required: ["clipId"],
+    },
+    async call(raw) {
+      if (!isRecord(raw)) return fail("Arguments must be an object.");
+      const extra = unknownFields(raw, ["clipId", "save"]);
+      if (extra) return fail(extra);
+      if (typeof raw.clipId !== "string" || !raw.clipId) return fail(`"clipId" must be a clip id string.`);
+      if (raw.save !== undefined && typeof raw.save !== "boolean") return fail(`"save" must be true or false.`);
+      const clip = app.project.tracks.flatMap((track) => track.clips).find((c) => c.id === raw.clipId);
+      if (!clip) return fail(`No clip "${raw.clipId}". Call read_project for the clip ids.`);
+      if (clip.kind !== "audio") return fail(`Clip "${raw.clipId}" is a ${clip.kind} clip; analyze_beats needs an audio clip.`);
+      const modelUrl = app.settings.analysisModelUrl.value;
+      let found;
+      try {
+        found = await detectClipBeats(clip, modelUrl);
+      } catch (error) {
+        return fail(`Beat analysis failed: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      if (found.status === "model-missing")
+        return fail(
+          found.reason === "missing"
+            ? `The beat model is missing at "${found.url}" (Settings > beat model). Ask the person to install it; see packages/analysis/scripts/convert-beat-this.md.`
+            : `The beat model at "${found.url}" could not be fetched (network).`,
+        );
+      if (found.status === "needs-approval")
+        return fail(
+          `The beat model at "${found.url}" is ${Math.round(found.bytes / 1e6)} MB. Ask the person to press Analyze beats once in the Waveform tab to approve the download, then call again.`,
+        );
+      const grids = app.project.extension(beatGridsExtension);
+      const existing = !!grids.value.clips[clip.id];
+      const save = raw.save ?? !existing;
+      if (save)
+        app.project.edit(
+          t("wave.beats.edit.analyze"),
+          () =>
+            grids.update((draft) => {
+              draft.clips[clip.id] = found.grid;
+            }),
+          { author: AGENT },
+        );
+      if (save) await app.ws.flush();
+      const { grid } = found;
+      return ok({
+        status: "analyzed",
+        clipId: clip.id,
+        bpm: round(bpmOf(grid), 2),
+        tempoCandidates: grid.candidates.map((c) => ({ bpm: round(c.bpm, 2), weight: round(c.weight, 3) })),
+        beatCount: grid.beats.length,
+        downbeatCount: grid.downbeats.length,
+        beatsPerBar: grid.beatsPerBar,
+        confidence: found.weakness ? "weak" : "confident",
+        ...(found.weakness ? { weakness: found.weakness } : {}),
+        firstBeats: grid.beats.slice(0, 8).map((b) => round(b, 3)),
+        cached: found.cached,
+        existingGrid: existing,
+        saved: save,
+      });
+    },
+  };
+  return [analyzeBeats];
 }

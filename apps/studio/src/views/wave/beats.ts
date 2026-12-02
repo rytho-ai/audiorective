@@ -13,20 +13,18 @@ import {
   beatGridsExtension,
   bpmOf,
   doubleGrid,
-  extendGrid,
   gridWeakness,
-  gridFromAnalysis,
   halveGrid,
   nearest,
   planWarp,
-  refineBeats,
   setBarOne,
   setBeatsPerBar,
   tapTempo,
   withTempo,
   type BeatGrid,
 } from "./beat-grid";
-import { absoluteModelUrl, cacheGet, cachePut, checkModel, hashAudio, runAnalysis, DEFAULT_MODEL_URL, type AnalyzeRun } from "./beat-analysis";
+import type { AnalyzeRun } from "./beat-analysis";
+import { detectClipBeats } from "./clip-beats";
 
 export interface BeatsOptions {
   app: App;
@@ -45,9 +43,6 @@ export interface BeatsOptions {
   fail(e: unknown): void;
 }
 
-/** Sizes above this ask before downloading (the small model is 10.5 MB; the large one 83 MB). */
-const BIG_MODEL = 30e6;
-const approved = new Set<string>();
 let warpEvery: "beat" | "bar" = "beat";
 
 const fmtBpm = (bpm: number): string => (Math.abs(bpm - Math.round(bpm)) < 0.05 ? String(Math.round(bpm)) : bpm.toFixed(1));
@@ -185,14 +180,6 @@ export function buildBeats(o: BeatsOptions): () => void {
     if (fraction !== null) (bar.firstElementChild as HTMLElement).style.width = `${Math.round(fraction * 100)}%`;
   };
 
-  async function readMono(): Promise<Float32Array> {
-    const channels = src.media ? await src.media.readFrames(src.startFrame, src.frameCount) : src.channels!;
-    const mono = new Float32Array(channels[0]!.length);
-    for (const ch of channels) for (let i = 0; i < mono.length; i++) mono[i]! += ch[i]!;
-    if (channels.length > 1) for (let i = 0; i < mono.length; i++) mono[i]! /= channels.length;
-    return mono;
-  }
-
   async function analyze(confirmed = false) {
     if (busy.value) return;
     const modelUrl = app.settings.analysisModelUrl.value;
@@ -201,41 +188,29 @@ export function buildBeats(o: BeatsOptions): () => void {
     setProgress(0);
     setStatus(t("wave.beats.stage.read"));
     try {
-      const mono = await readMono();
-      const hash = `${await hashAudio(mono, sr)}|${absoluteModelUrl(modelUrl)}`;
-      let result = await cacheGet(hash);
-      let cached = false;
-      if (result) cached = true;
-      else {
-        const model = await checkModel(modelUrl);
-        if (!model.ok) {
-          setStatus(t(model.reason === "missing" ? "wave.beats.model.missing" : "wave.beats.model.network", { url: modelUrl }), "error");
-          return;
-        }
-        if (modelUrl !== DEFAULT_MODEL_URL && model.bytes > BIG_MODEL && !confirmed && !approved.has(modelUrl)) {
-          setStatus(t("wave.beats.model.big", { mb: Math.round(model.bytes / 1e6) }));
-          goBtn.hidden = false;
-          return;
-        }
-        approved.add(modelUrl);
-        cancelBtn.hidden = false;
-        run = runAnalysis(mono.slice(), sr, modelUrl, (stage, fraction) => {
+      const found = await detectClipBeats(clip, modelUrl, {
+        confirmed,
+        onRun: (r) => {
+          run = r;
+          cancelBtn.hidden = false;
+        },
+        onProgress: (stage, fraction) => {
           setProgress(fraction);
           setStatus(t(`wave.beats.stage.${stage}`, { pct: Math.round(fraction * 100) }));
-        });
-        result = await run.result;
-        await cachePut(hash, result);
+        },
+      });
+      if (found.status === "model-missing") {
+        setStatus(t(found.reason === "missing" ? "wave.beats.model.missing" : "wave.beats.model.network", { url: modelUrl }), "error");
+        return;
       }
-      // snap the model's 20 ms beats to the hits they belong to; downbeats follow their beat
-      // fewer than two beats still saves a (weak, empty) grid, so the weak message shows and a tapped tempo can fill it
-      const fine = refineBeats(mono, sr, result.beats);
-      const down = result.downbeats.map((b) => fine[nearest(result.beats, b)] ?? b);
-      // a trustworthy detection is extended over the whole clip (the model misses the edge beats); a weak one is kept as found
-      const found = gridFromAnalysis({ ...result, beats: fine, downbeats: down }, origin, hash);
-      edit(t("wave.beats.edit.analyze"), weakOf(found) ? found : extendGrid(found, span[0], span[1]));
+      if (found.status === "needs-approval") {
+        setStatus(t("wave.beats.model.big", { mb: Math.round(found.bytes / 1e6) }));
+        goBtn.hidden = false;
+        return;
+      }
+      edit(t("wave.beats.edit.analyze"), found.grid);
       selected.value = null;
-      const seconds = sourceFrames / sr;
-      setStatus(seconds < 10 ? t("wave.beats.short", { s: seconds.toFixed(1) }) : cached ? t("wave.beats.cached") : "");
+      setStatus(found.seconds < 10 ? t("wave.beats.short", { s: found.seconds.toFixed(1) }) : found.cached ? t("wave.beats.cached") : "");
     } catch (e) {
       if (e instanceof DOMException && e.name === "AbortError") setStatus("");
       else {

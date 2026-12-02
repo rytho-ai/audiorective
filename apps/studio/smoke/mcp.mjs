@@ -2,13 +2,15 @@
 // stdio, exactly how Claude Code / Codex talk to the relay) lists and calls the studio's tools; the page changes under the assistant's id.
 //  - UI: 設定 > 外部 agent（MCP）: toggle, port, status (未連線 / 連線中… / 已連線 / 連線失敗), copyable commands, top-bar chip
 //  - tools: the library's tools + add_comment / reply_comment / resolve_comment / list_comments; edits are one Undo step each, authored 助理
-//  - listen reports truePeakDbTP; turning the toggle off disconnects
+//  - listen reports truePeakDbTP; analyze_beats finds the tempo of a rendered drum loop (needs the small model, else that step is skipped)
+//  - turning the toggle off disconnects
+import { existsSync } from "node:fs";
 import { createServer } from "node:net";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { assert, run } from "./lib.mjs";
+import { assert, run, studioRoot } from "./lib.mjs";
 
 const SHOTS = process.env.SHOTS_DIR;
 const shot = async (page, name) => SHOTS && (await page.screenshot({ path: `${SHOTS}/mcp-${name}.png` }).catch(() => undefined));
@@ -22,6 +24,7 @@ const freePort = () =>
       s.close(() => ok(port));
     });
   });
+const BEAT_MODEL = resolve(studioRoot, "public/models/beat_this_small0.onnx");
 const parse = (r) => JSON.parse(r.content.find((c) => c.type === "text").text);
 
 await run("mcp", async ({ newStudio, errors }) => {
@@ -76,7 +79,18 @@ await run("mcp", async ({ newStudio, errors }) => {
     await shot(page, "02-connected");
 
     const names = (await client.listTools()).tools.map((t) => t.name);
-    for (const n of ["read_project", "apply_edits", "listen", "undo", "select", "add_comment", "reply_comment", "resolve_comment", "list_comments"])
+    for (const n of [
+      "read_project",
+      "apply_edits",
+      "listen",
+      "undo",
+      "select",
+      "add_comment",
+      "reply_comment",
+      "resolve_comment",
+      "list_comments",
+      "analyze_beats",
+    ])
       assert.ok(names.includes(n), `tools/list has ${n}: ${names.join(", ")}`);
     console.log(`tools: ${names.length} (${names.join(", ")})`);
 
@@ -163,6 +177,110 @@ await run("mcp", async ({ newStudio, errors }) => {
     assert.equal(typeof heard.truePeakDbTP, "number", "truePeakDbTP is present");
     assert.ok(heard.truePeakDbTP >= heard.peakDbFS - 0.01, `true peak ${heard.truePeakDbTP} >= sample peak ${heard.peakDbFS}`);
     console.log(`listen: peak ${heard.peakDbFS} dBFS, true peak ${heard.truePeakDbTP} dBTP, ${heard.loudnessLUFS} LUFS`);
+
+    // ---- analyze_beats: a rendered 100 BPM drum loop; the grid is saved as one Undo step by the assistant
+    const clipId = await page.evaluate(async () => {
+      const rate = 44100;
+      const seconds = 24;
+      const ctx = new OfflineAudioContext(1, rate * seconds, rate);
+      const noise = ctx.createBuffer(1, rate, rate);
+      const n = noise.getChannelData(0);
+      let state = 7;
+      for (let i = 0; i < n.length; i++) {
+        state = (Math.imul(1664525, state) + 1013904223) >>> 0;
+        n[i] = state / 2147483648 - 1;
+      }
+      const env = (at, len, level) => {
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(level, at);
+        g.gain.exponentialRampToValueAtTime(0.001, at + len);
+        g.connect(ctx.destination);
+        return g;
+      };
+      const beat = 60 / 100;
+      for (let k = 0; 0.5 + k * beat < seconds - 0.5; k++) {
+        const at = 0.5 + k * beat;
+        const o = ctx.createOscillator();
+        o.frequency.setValueAtTime(150, at);
+        o.frequency.exponentialRampToValueAtTime(45, at + 0.12);
+        o.connect(env(at, 0.28, 0.9));
+        o.start(at);
+        o.stop(at + 0.3);
+        for (const [type, hz, len, level, on] of [
+          ["bandpass", 1800, 0.18, 0.8, k % 2 === 1],
+          ["highpass", 7000, 0.04, 0.3, true],
+        ]) {
+          if (!on) continue;
+          const s = ctx.createBufferSource();
+          s.buffer = noise;
+          const f = ctx.createBiquadFilter();
+          f.type = type;
+          f.frequency.value = hz;
+          s.connect(f).connect(env(at, len, level));
+          s.start(at);
+          s.stop(at + len + 0.05);
+        }
+      }
+      const loop = (await ctx.startRendering()).getChannelData(0);
+      const track = window.app.project.addTrack("Loop 100", "audio");
+      return window.app.project.addAudioClip(track.id, { sampleRate: rate, channels: [loop] }, 0).id;
+    });
+    const refused = [{ clipId: "nope" }, { clipId: info.id }, { clipId, save: "yes" }, { clipId, extra: 1 }];
+    for (const args of refused)
+      assert.equal(
+        (await client.callTool({ name: "analyze_beats", arguments: args })).isError,
+        true,
+        `analyze_beats ${JSON.stringify(args)} is refused`,
+      );
+    const midiClip = await page.evaluate(() => window.app.project.tracks.flatMap((t) => t.clips).find((c) => c.kind === "midi")?.id ?? null);
+    if (midiClip) {
+      const r = await client.callTool({ name: "analyze_beats", arguments: { clipId: midiClip } });
+      assert.equal(r.isError, true, "a MIDI clip is refused");
+      assert.match(r.content[0].text, /needs an audio clip/);
+    }
+    if (!existsSync(BEAT_MODEL)) {
+      const r = await client.callTool({ name: "analyze_beats", arguments: { clipId } });
+      assert.equal(r.isError, true, "without the model analyze_beats says so");
+      assert.match(r.content[0].text, /beat model is missing/);
+      console.log(
+        "SKIP analyze_beats tempo: no model at apps/studio/public/models/beat_this_small0.onnx (see packages/analysis/scripts/convert-beat-this.md)",
+      );
+    } else {
+      const before = await page.evaluate(() => window.app.project.cells.history.value.undo);
+      const beats = parse(await client.callTool({ name: "analyze_beats", arguments: { clipId } }));
+      assert.equal(beats.status, "analyzed");
+      assert.ok(Math.abs(beats.bpm - 100) / 100 <= 0.01, `analyze_beats bpm ${beats.bpm} is within 1% of 100`);
+      assert.equal(beats.confidence, "confident");
+      assert.ok(beats.beatCount > 30 && beats.downbeatCount > 5, `beats ${beats.beatCount}, downbeats ${beats.downbeatCount}`);
+      assert.equal(beats.firstBeats.length, 8);
+      assert.equal(beats.saved, true, "a clip with no grid gets it saved");
+      assert.ok(beats.tempoCandidates.length >= 1);
+      const stored = await page.evaluate(async (id) => {
+        const { beatGridsExtension } = await import("/src/views/wave/beat-grid.ts");
+        const g = window.app.project.extension(beatGridsExtension).value.clips[id];
+        return g ? { beats: g.beats.length, undo: window.app.project.cells.history.value.undo } : null;
+      }, clipId);
+      assert.equal(stored?.beats, beats.beatCount, "the page holds the saved grid");
+      assert.notEqual(stored.undo, before, "saving is an Undo step");
+      const again = parse(await client.callTool({ name: "analyze_beats", arguments: { clipId } }));
+      assert.equal(again.saved, false, "a clip that has a grid is not overwritten unless save is true");
+      assert.equal(again.existingGrid, true);
+      assert.equal(again.cached, true, "the second run comes from the cache");
+      const dry = parse(await client.callTool({ name: "analyze_beats", arguments: { clipId, save: false } }));
+      assert.equal(dry.saved, false);
+      console.log(
+        `analyze_beats: ${beats.bpm} BPM (${beats.confidence}), ${beats.beatCount} beats, ${beats.downbeatCount} downbeats, candidates ${JSON.stringify(beats.tempoCandidates)}`,
+      );
+      // the agent's undo takes the grid back
+      const gridOf = (id) =>
+        page.evaluate(async (id) => {
+          const { beatGridsExtension } = await import("/src/views/wave/beat-grid.ts");
+          return !!window.app.project.extension(beatGridsExtension).value.clips[id];
+        }, id);
+      assert.equal(await gridOf(clipId), true);
+      await client.callTool({ name: "undo", arguments: {} });
+      assert.equal(await gridOf(clipId), false, "the agent's undo removed the saved grid");
+    }
 
     // ---- undo per author: the agent's undo takes back its own newest step (the comment edits, then the volume), never the person's
     await page.evaluate(() =>
