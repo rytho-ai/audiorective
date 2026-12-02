@@ -902,6 +902,8 @@ describe("structured warnings: cells.warningEntries", () => {
       "latency.clamped": "warning",
       "stretch.varispeed": "warning",
       "stretch.render-failed": "warning",
+      "stem.muted": "warning",
+      "stem.no-instrument": "warning",
       "file.read": "warning",
     });
   });
