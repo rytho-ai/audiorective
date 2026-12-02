@@ -15,7 +15,7 @@ title: MCP
                 @audiorective/daw/mcp      mcpTools(workspace): the DAW's tools, for an app that has a Workspace
 ```
 
-The socket belongs to every app: `connectMcpBridge` takes a list of `{ name, description, inputSchema, call }` and knows nothing about a DAW. A synth, a drum machine or a visualizer writes its own tools (see [MCP for an app without the DAW](#mcp-for-an-app-without-the-daw)); a DAW app gets a ready list from `mcpTools`. All DAW logic is in `mcpTools`. The MCP server only relays `tools/list` and `tools/call`, so any other transport (a test, an in-page chat box) calls the same tools. `@audiorective/mcp/page` is browser-safe: it imports no `ws`, no MCP SDK and no `node:*` module.
+The socket belongs to every app: `connectMcpBridge` takes a list of `{ name, description, inputSchema, call }` and knows nothing about a DAW. A synth, a drum machine or a visualizer writes its own tools or serves its params with `paramTools` (see [MCP for an app without the DAW](#mcp-for-an-app-without-the-daw)); a DAW app gets a ready list from `mcpTools`. All DAW logic is in `mcpTools`. The MCP server only relays `tools/list` and `tools/call`, so any other transport (a test, an in-page chat box) calls the same tools. `@audiorective/mcp/page` is browser-safe: it imports no `ws`, no MCP SDK and no `node:*` module.
 
 ## Wire it up
 
@@ -44,51 +44,57 @@ claude mcp add audiorective -- npx -y @audiorective/mcp --port 7777
 
 ## MCP for an app without the DAW
 
-Any app can serve tools: `connectMcpBridge` takes plain functions. This recipe lets an agent read and set the `Param`s of a synth built on `@audiorective/core`, with each range checked before the value is written. It is a recipe, not an API: write the tools your app needs and let the agent use them.
+`paramTools(params, options?)` turns a processor's params into tools, so an agent can turn any knob of a synth, an effect or a sampler built on `@audiorective/core`. It returns plain `McpTool`s; pass them to `connectMcpBridge`, next to your own tools if you have any.
 
 ```ts
-import type { Param } from "@audiorective/core";
-import { connectMcpBridge, type McpTool } from "@audiorective/mcp/page";
+import { connectMcpBridge, paramTools, type McpTool, type ParamChange } from "@audiorective/mcp/page";
 
-/** Two tools over a set of number params: `read_params` lists each value with its range, `set_param` writes one inside the range. */
-function paramTools(params: Record<string, Param<number>>): McpTool[] {
-  const names = Object.keys(params).join(", ");
-  return [
-    {
-      name: "read_params",
-      description: `Read the synth's parameters (${names}) with their current value and range.`,
-      inputSchema: { type: "object", properties: {} },
-      call: async () => ({
-        content: JSON.stringify(Object.fromEntries(Object.entries(params).map(([name, p]) => [name, { value: p.value, min: p.min, max: p.max }]))),
-      }),
-    },
-    {
-      name: "set_param",
-      description: `Set one parameter (${names}) to a number inside its range.`,
-      inputSchema: {
-        type: "object",
-        properties: { name: { type: "string" }, value: { type: "number" } },
-        required: ["name", "value"],
-      },
-      call: async (args) => {
-        const { name, value } = args as { name?: string; value?: number };
-        const param = typeof name === "string" && Object.hasOwn(params, name) ? params[name] : undefined;
-        if (!param) return { content: `No parameter named "${String(name)}". Use ${names}.`, isError: true };
-        if (typeof value !== "number" || !Number.isFinite(value)) return { content: "value must be a finite number.", isError: true };
-        if (value < (param.min ?? -Infinity) || value > (param.max ?? Infinity))
-          return { content: `${name} must be from ${param.min ?? "-Infinity"} to ${param.max ?? "Infinity"}.`, isError: true };
-        param.value = value;
-        return { content: `${name} is now ${value}.`, data: { name, value } };
-      },
-    },
-  ];
-}
+const log: { tool: string; changes: readonly ParamChange[] }[] = []; // your own history list
 
-const bridge = connectMcpBridge(paramTools(synth.params), "ws://127.0.0.1:7777");
+const tools = paramTools(synth.params, {
+  exclude: ["volume"], // the agent can neither read nor write it, not even inside an action
+  actions: {
+    make_darker: {
+      description: "Lower the cutoff by a third.",
+      // `current` and the returned patch are typed from synth.params: here cutoff is a number (and `volume` is not there, it is excluded).
+      update: (current) => ({ cutoff: Math.max(20, current.cutoff * 0.7) }),
+    },
+  },
+  onChange: (tool, changes) => log.push({ tool, changes }), // [{ name, before, after }]: keep `before` for your own Undo
+});
+const bridge = connectMcpBridge(tools, "ws://127.0.0.1:7777");
 // bridge.close() when the page unmounts
 ```
 
-Start the server as in [Wire it up](#wire-it-up); the origin check, the optional pairing token and the single-page rule apply the same way. A tool does not have to be about audio: any `call` the page can answer works. Return `{ content, isError: true }` for a failure the agent should read; a `call` that throws is sent as an error frame with the message.
+The agent gets:
+
+| Tool                  | Input                              | What it does                                                                                                                   |
+| --------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `describe_params`     | none                               | Every readable param: `name`, `label`, current `value`, `min`, `max`, `step` and, for a param with a fixed list, its `choices` |
+| `set_params`          | `{ values: { name: value, ... } }` | Writes several params in one call, after checking the whole batch                                                              |
+| one per `actions` key | none                               | Runs the action's `update` and writes its patch                                                                                |
+
+**Validation.** `set_params` checks every value before it writes any. It refuses (an `isError` result, nothing written) an unknown or excluded name, a value of the wrong type, a number that is not finite or lies outside `min`..`max` (inclusive; a missing bound is unbounded) and a value outside `choices`; the message names the allowed range or choices so the agent can retry. It never clamps: an agent that asks for cutoff 50000 is told the range, not given 20000. Writes go through `param.value`, so a param's `validate` and `bind` apply; if one throws part-way through a batch, the earlier writes are restored and the failure is reported.
+
+**`choices` versus `min`/`max`.** On a core `Param`, `min`, `max` and `step` are metadata for a UI and are not enforced when code writes the value; `paramTools` enforces `min`/`max` for the agent because an agent has no slider to stop it. `choices` (`param({ default: "saw", choices: ["sine", "saw", "square"] })`) is enforced by the param itself for everyone, and `paramTools` reads the list from it.
+
+**Actions are validated, not clamped.** An action's patch goes through the same checks as `set_params`; one value outside its range refuses the action. Clamp inside `update` (the example uses `Math.max(20, ...)`), as the error the agent gets says. `onChange` runs once per successful call that changed something, not for refused calls, and an exception in it is ignored. `exclude` must name params of the registry; a misspelled name throws `ParamToolsError` instead of silently exposing the param.
+
+**Your own tools.** `paramTools` returns a plain array, so extend it with any `McpTool`:
+
+```ts
+const ping: McpTool = {
+  name: "ping",
+  description: "Check the page is alive.",
+  inputSchema: { type: "object", properties: {} },
+  call: async () => ({ content: "pong" }),
+};
+connectMcpBridge([...paramTools(synth.params), ping], "ws://127.0.0.1:7777");
+```
+
+A tool does not have to be about audio: any `call` the page can answer works. Return `{ content, isError: true }` for a failure the agent should read; a `call` that throws is sent as an error frame with the message. Start the server as in [Wire it up](#wire-it-up); the origin check, the optional pairing token and the single-page rule apply the same way.
+
+`paramTools` describes params structurally (`ParamLike`: `value`, `label`, `min`, `max`, `step`, `choices`), so it imports nothing from `@audiorective/core` and stays browser-safe; `processor.params` fits as is, as does any object with those fields.
 
 ## Tools
 
@@ -411,21 +417,24 @@ types: AudiorectiveMcpOptions, BridgeToolInfo, BridgeToolResult
 ### `@audiorective/mcp/page`
 
 ```text
-values: connectMcpBridge
-types: McpBridgeOptions, McpBridgeSocket, McpTool, McpToolResult
+values: ParamToolsError, connectMcpBridge, paramTools
+types: McpBridgeOptions, McpBridgeSocket, McpTool, McpToolResult, ParamAction, ParamChange, ParamLike, ParamLikeRegistry, ParamToolsOptions, ParamValues
 ```
 
 ## Common errors
 
-| Message or result                                           | Cause                                                                                                                     | Fix                                                                       |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `status: "conflict"` from `apply_edits` or `listen`         | The project changed after `expectedVersion` was read                                                                      | Call `read_project`, re-plan with the new `version`, send again           |
-| `This app did not provide a save handler…`                  | `mcpTools` was created without `options.save`                                                                             | Pass `save: (bytes, name) => …` to `mcpTools`                             |
-| `No audiorective page is connected…`                        | The MCP server has no page                                                                                                | Open the app with `connectMcpBridge` pointing at the server's port        |
-| `The page did not answer within … ms.`                      | The page is busy or hung, or a render is longer than the timeout                                                          | Retry with a shorter range                                                |
-| `Operation "…" is read-only and cannot change the project.` | A read-only operation of the app tried to edit                                                                            | App bug: it must drop `readOnly` or stop writing; report it to the person |
-| `No operation named "…". Available: …`                      | `run_operation` with a name `read_project` does not list                                                                  | Use a listed name                                                         |
-| `Operation "…": args has unknown field "…"; allowed: …`     | `run_operation` args use a field the operation's `input` does not list                                                    | Send only the listed fields (the error includes the schema)               |
-| `… gives atBeat … and atSeconds …, which disagree: …`       | An `apply_edits` position has both `atBeat` and `atSeconds` and they name different moments at the tempo map of that step | Give one of them, or make them agree                                      |
-| `Edit needs a clip selector such as { clipId: "…" }.`       | An `apply_edits` operation gave `clip` as a bare ID string or left it out                                                 | Send `clip: { clipId: "<id>" }` (or `{ fromCopy: "<as name>" }`)          |
-| `… has unknown field "…"; allowed: …`                       | An `apply_edits` operation, `clip`, `range` or note has a field its type does not take                                    | Use the listed fields                                                     |
+| Message or result                                                                         | Cause                                                                                                                     | Fix                                                                       |
+| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `paramTools: exclude names "…", which is not a param.`                                    | `exclude` has a name that is not a key of the params passed                                                               | Fix the spelling; read the keys of `processor.params`                     |
+| `paramTools: an action cannot be named "…"`                                               | An `actions` key is `describe_params` or `set_params`                                                                     | Rename the action                                                         |
+| `<name>: … is outside 20 to 20000 (inclusive); nothing is clamped.` (result to the agent) | `set_params` or an action wrote a number outside `min`..`max`, or a value outside `choices`                               | The agent retries inside the range; an action clamps in `update`          |
+| `status: "conflict"` from `apply_edits` or `listen`                                       | The project changed after `expectedVersion` was read                                                                      | Call `read_project`, re-plan with the new `version`, send again           |
+| `This app did not provide a save handler…`                                                | `mcpTools` was created without `options.save`                                                                             | Pass `save: (bytes, name) => …` to `mcpTools`                             |
+| `No audiorective page is connected…`                                                      | The MCP server has no page                                                                                                | Open the app with `connectMcpBridge` pointing at the server's port        |
+| `The page did not answer within … ms.`                                                    | The page is busy or hung, or a render is longer than the timeout                                                          | Retry with a shorter range                                                |
+| `Operation "…" is read-only and cannot change the project.`                               | A read-only operation of the app tried to edit                                                                            | App bug: it must drop `readOnly` or stop writing; report it to the person |
+| `No operation named "…". Available: …`                                                    | `run_operation` with a name `read_project` does not list                                                                  | Use a listed name                                                         |
+| `Operation "…": args has unknown field "…"; allowed: …`                                   | `run_operation` args use a field the operation's `input` does not list                                                    | Send only the listed fields (the error includes the schema)               |
+| `… gives atBeat … and atSeconds …, which disagree: …`                                     | An `apply_edits` position has both `atBeat` and `atSeconds` and they name different moments at the tempo map of that step | Give one of them, or make them agree                                      |
+| `Edit needs a clip selector such as { clipId: "…" }.`                                     | An `apply_edits` operation gave `clip` as a bare ID string or left it out                                                 | Send `clip: { clipId: "<id>" }` (or `{ fromCopy: "<as name>" }`)          |
+| `… has unknown field "…"; allowed: …`                                                     | An `apply_edits` operation, `clip`, `range` or note has a field its type does not take                                    | Use the listed fields                                                     |
