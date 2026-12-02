@@ -1,6 +1,6 @@
 import { defineConfig } from "tsdown";
 export default defineConfig({
-  entry: { index: "src/WavePlayer.ts" },
+  entry: { index: "src/index.ts" },
   format: "esm",
   dts: true,
 });

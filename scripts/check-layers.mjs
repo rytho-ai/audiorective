@@ -15,7 +15,15 @@ const SCOPE = "@audiorective/";
  * under `src/` is unclassified.
  */
 const CAPABILITIES = {
-  player: { entry: "WavePlayer.ts", helpers: { "WavePlayer.ts": ["source.ts"] }, private: ["source.ts"] },
+  player: {
+    entry: "index.ts",
+    helpers: {
+      "index.ts": ["WavePlayer.ts", "LivePlayer.ts", "stretch-types.ts"],
+      "WavePlayer.ts": ["source.ts"],
+      "LivePlayer.ts": ["stretch-types.ts"],
+    },
+    private: ["WavePlayer.ts", "LivePlayer.ts", "stretch-types.ts", "source.ts"],
+  },
   recorder: {
     entry: "AudioRecorder.ts",
     helpers: { "AudioRecorder.ts": ["recording/*", "MicrophoneInput.ts", "placement.ts"] },
@@ -28,13 +36,22 @@ const CAPABILITIES = {
     // `beat-this.ts` is a second public entry (`@audiorective/analysis/beat-this`); it may import the root and its own helpers.
     extraEntries: ["beat-this.ts"],
     helpers: {
-      "index.ts": ["loudness.ts", "live-analyzer.ts", "live-loudness.ts", "spectral.ts"],
+      "index.ts": ["loudness.ts", "live-analyzer.ts", "live-loudness.ts", "spectral.ts", "grid.ts"],
       "loudness.ts": ["bs1770.ts"],
       "live-loudness.ts": ["bs1770.ts", "live-loudness.worklet.ts"],
       "beat-this.ts": ["index.ts", "beat-this/*"],
       "beat-this/mel.ts": ["spectral.ts"],
     },
-    private: ["loudness.ts", "live-analyzer.ts", "live-loudness.ts", "live-loudness.worklet.ts", "bs1770.ts", "spectral.ts", "beat-this/*"],
+    private: [
+      "loudness.ts",
+      "live-analyzer.ts",
+      "live-loudness.ts",
+      "live-loudness.worklet.ts",
+      "bs1770.ts",
+      "spectral.ts",
+      "grid.ts",
+      "beat-this/*",
+    ],
   },
   sequencer: {
     entry: "StepSequencer.ts",

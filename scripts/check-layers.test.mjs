@@ -63,11 +63,7 @@ const cases = [
     { "packages/sequencer/src/StepSequencer.ts": `import "@audiorective/player";` },
     /sequencer may import only/,
   ],
-  [
-    "3 capability helper imports the entry",
-    { "packages/player/src/source.ts": `import "./WavePlayer";` },
-    /helpers must not import the package entry/,
-  ],
+  ["3 capability helper imports the entry", { "packages/player/src/source.ts": `import "./index";` }, /helpers must not import the package entry/],
   ["3 capability unlisted helper", { "packages/sequencer/src/StepSequencer.ts": `import "./source";` }, /allowlisted private helpers/],
   ["3 capability unclassified file", { "packages/sequencer/src/Extra.ts": `` }, /unclassified sequencer file/],
   ["4 widgets value import from player", { "packages/widgets/src/a.ts": `import { P } from "@audiorective/player";` }, /import type/],
