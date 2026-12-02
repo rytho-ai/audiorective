@@ -71,9 +71,7 @@
   position: absolute;
   top: 12px;
   padding: 1px 6px;
-  font:
-    600 10px/16px ui-monospace,
-    monospace;
+  font: 600 10px/16px var(--font-mono);
   color: var(--text);
   background: color-mix(in srgb, var(--bg) 88%, transparent);
   border-radius: 8px;

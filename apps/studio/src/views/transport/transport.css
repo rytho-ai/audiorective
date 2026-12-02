@@ -101,9 +101,7 @@
   display: none;
 }
 .latency-readout {
-  font:
-    500 11px/1 ui-monospace,
-    monospace;
+  font: 500 11px/1 var(--font-mono);
   color: var(--muted);
   padding: 0 10px;
   cursor: help;
