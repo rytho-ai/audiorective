@@ -10,6 +10,7 @@ import { renderStems } from "./exchange";
 import { exportMidiFile } from "./midi-file";
 import type { ControllerExpression } from "./controller-lane";
 import type { Workspace } from "./runtime";
+import type { WorkspaceWarning } from "./workspace-warning";
 import { selectionFor, selectionsOf } from "./selection";
 import { sessionFor } from "./session";
 import type { Project, ProjectClip } from "./model";
@@ -82,6 +83,8 @@ export type McpToolsOptions = Readonly<{
 type Args = Record<string, unknown>;
 
 const round = (value: number, digits = 3) => Number(value.toFixed(digits));
+/** The `{ code, severity, message }` rows a tool result carries next to its plain `warnings` sentences (same order and count; `time` is left out as it means nothing to an agent). */
+const warningRows = (entries: readonly WorkspaceWarning[]) => entries.map(({ code, severity, message }) => ({ code, severity, message }));
 const isRecord = (value: unknown): value is Args => typeof value === "object" && value !== null && !Array.isArray(value);
 const fail = (message: string, data?: unknown): McpToolResult => ({ content: message, isError: true, ...(data === undefined ? {} : { data }) });
 const json = (value: unknown, isError = false): McpToolResult => ({
@@ -1641,7 +1644,7 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
       name: "listen",
       category: "read",
       description:
-        "Render a range of the full mix offline (every track, device and effect; playback is not interrupted) and return evidence as JSON: peakDbFS, truePeakDbTP (true peak, 4x oversampled, within about 0.3 dB; null when silent), loudnessLUFS (null when silent or under 400 ms), silentSpans in project seconds, and a click check per `seamBeats` entry (`hasClick`). `range` is { startBeat, endBeat } or { startSeconds, endSeconds }. Renders the whole mix, or only `trackIds` (each through its own effects, instruments and the bus it outputs to; send returns fed by them are included; a muted track stays silent; the numbers measure the sum of those tracks; selecting a bus also brings in the tracks that feed it), so a track or a pair can be checked on its own. Returns numbers only, unless `audio: true` and the app allows sound: then a short WAV of the start of the range comes with the numbers. Renders the current version unless `expectedVersion` is given.",
+        "Render a range of the full mix offline (every track, device and effect; playback is not interrupted) and return evidence as JSON: peakDbFS, truePeakDbTP (true peak, 4x oversampled, within about 0.3 dB; null when silent), loudnessLUFS (null when silent or under 400 ms), silentSpans in project seconds, and a click check per `seamBeats` entry (`hasClick`). `range` is { startBeat, endBeat } or { startSeconds, endSeconds }. Renders the whole mix, or only `trackIds` (each through its own effects, instruments and the bus it outputs to; send returns fed by them are included; a muted track stays silent; the numbers measure the sum of those tracks; selecting a bus also brings in the tracks that feed it), so a track or a pair can be checked on its own. When an insert played dry or the like, `warnings` (sentences) and `warningEntries` (`{ code, severity, message }`, same order; branch on `code`) say so. Returns numbers only, unless `audio: true` and the app allows sound: then a short WAV of the start of the range comes with the numbers. Renders the current version unless `expectedVersion` is given.",
       inputSchema: {
         type: "object",
         properties: {
@@ -1752,7 +1755,7 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
             localJump: round(localJump, 4),
           })),
           historyTruncated: result.historyTruncated,
-          ...(result.warnings.length ? { warnings: result.warnings } : {}),
+          ...(result.warnings.length ? { warnings: result.warnings, warningEntries: warningRows(result.warningEntries) } : {}),
         };
         return audio ? { ...json(evidence), audio } : json(evidence);
       }),
@@ -1822,7 +1825,7 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
       name: "export_stems",
       category: "export",
       description:
-        "Render every audio and MIDI track to its own 24-bit WAV, all with the same start and length (the song's length plus `tailSeconds`), plus the full mix, and hand each file to the app's save handler as `<name>-<track>.wav` and `<name>-mix.wav`. A stem is the track alone through its own chain and the bus it outputs to; send returns are only in the mix. Muted tracks give silent stems, and the result lists a warning for each silent stem. Playback is not interrupted.",
+        "Render every audio and MIDI track to its own 24-bit WAV, all with the same start and length (the song's length plus `tailSeconds`), plus the full mix, and hand each file to the app's save handler as `<name>-<track>.wav` and `<name>-mix.wav`. A stem is the track alone through its own chain and the bus it outputs to; send returns are only in the mix. Muted tracks give silent stems, and the result lists a warning for each silent stem: `warnings` (sentences) and `warningEntries` (`{ code, severity, message }` in the same order; branch on `code`). Playback is not interrupted.",
       inputSchema: {
         type: "object",
         properties: {
@@ -1888,7 +1891,13 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
           sampleRate: result.sampleRate,
           durationSeconds: round(result.durationSeconds),
           files,
-          ...(result.warnings.length ? { warnings: result.warnings, next: "Tell the person about each warning: those files are silent." } : {}),
+          ...(result.warnings.length
+            ? {
+                warnings: result.warnings,
+                warningEntries: warningRows(result.warningEntries),
+                next: "Tell the person about each warning: those files are silent.",
+              }
+            : {}),
         });
       }),
     },

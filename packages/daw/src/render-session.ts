@@ -1,5 +1,6 @@
 import type { PCMData } from "@audiorective/core";
 import { RenderControl, renderSnapshotFrames } from "./offline-render";
+import type { WorkspaceWarning } from "./workspace-warning";
 import { measureLoudness } from "@audiorective/analysis";
 import { renderSnapshot, type Project, type ProjectClip } from "./model";
 import type { ProjectVersion } from "./project-edits";
@@ -36,6 +37,8 @@ export type RenderSessionResult = Readonly<
       loudnessLUFS: number | null;
       /** One sentence per custom rack insert that passed dry in the render (no definition in the Workspace, a failing `create` or load, a lane it cannot follow); empty when every insert played. */
       warnings: readonly string[];
+      /** The same warnings as `warnings`, in the same order and count, each with a stable `code` and a `severity` (see `WORKSPACE_WARNING_CODES`). */
+      warningEntries: readonly WorkspaceWarning[];
     }
   | {
       /** Outcome tag; rendered carries audio and conflict carries the current version without rendering. */
@@ -126,7 +129,7 @@ export async function renderSession(workspace: Workspace, options: RenderSession
 
     const totalSeconds = tempo.beatToSeconds(cursor) + tailSeconds;
     const frames = Math.max(1, Math.round(totalSeconds * sampleRate));
-    const { channels, warnings } = await renderSnapshotFrames(workspace, snapshot, control, 0, frames);
+    const { channels, warnings, warningEntries } = await renderSnapshotFrames(workspace, snapshot, control, 0, frames);
     const audio = { sampleRate, channels };
     const loudness = measureLoudness(audio);
     return {
@@ -138,6 +141,7 @@ export async function renderSession(workspace: Workspace, options: RenderSession
       peakDbFS: loudness.samplePeakDbFS,
       loudnessLUFS: loudness.integratedLUFS,
       warnings,
+      warningEntries,
     };
   } finally {
     control.dispose();

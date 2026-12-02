@@ -55,6 +55,10 @@ describe("renderStems warnings", () => {
       'Track "Keys" has no instrument or plug-in, so its stem is silent.',
       'Track "Pad" is muted, so its stem is silent.',
     ]);
+    expect(result.warningEntries.map(({ code, severity, message }, at) => [code, severity, message === result.warnings[at]])).toEqual([
+      ["stem.no-instrument", "warning", true],
+      ["stem.muted", "warning", true],
+    ]);
     const peak = (index: number) => Math.max(...result.stems[index].audio.channels[0].map(Math.abs));
     expect(peak(0)).toBe(0);
     expect(peak(1)).toBeGreaterThan(0.01);
@@ -68,6 +72,20 @@ describe("renderStems warnings", () => {
     const result = await renderStems(workspace, { tailSeconds: 0 });
     if (result.status !== "rendered") throw new Error("expected a render");
     expect(result.warnings).toEqual([]);
+    expect(result.warningEntries).toEqual([]);
+  });
+
+  test("listen carries the render's dry-insert warning as a coded entry next to its sentence", async () => {
+    const { workspace } = await open((project) => {
+      const track = project.addTrack("Drums", "audio");
+      project.addAudioClip(track.id, { sampleRate: RATE, channels: [new Float32Array(RATE).fill(0.1)] }, 0);
+      project.setTrackEffects(track.id, [{ id: "c", type: "custom", effect: "test.missing", enabled: true, wet: 1, parameters: [] }]);
+    });
+    const tool = mcpTools(workspace).find((candidate) => candidate.name === "listen")!;
+    const body = JSON.parse((await tool.call({ range: { startSeconds: 0, endSeconds: 0.5 } })).content);
+    expect(body.status).toBe("rendered");
+    expect(body.warnings).toEqual(['Track "Drums" insert "c": effect "test.missing" has no definition in this Workspace.']);
+    expect(body.warningEntries).toEqual([{ code: "rack.insert-dry", severity: "warning", message: body.warnings[0] }]);
   });
 
   test("export_stems repeats the warnings in its result", async () => {
@@ -80,6 +98,9 @@ describe("renderStems warnings", () => {
     const body = JSON.parse((await tool.call({ name: "song", tailSeconds: 0 })).content);
     expect(body.status).toBe("saved");
     expect(body.warnings).toEqual(['Track "Keys" has no instrument or plug-in, so its stem is silent.']);
+    expect(body.warningEntries).toEqual([
+      { code: "stem.no-instrument", severity: "warning", message: 'Track "Keys" has no instrument or plug-in, so its stem is silent.' },
+    ]);
     expect(saved).toEqual(["song-Keys.wav", "song-mix.wav"]);
   });
 

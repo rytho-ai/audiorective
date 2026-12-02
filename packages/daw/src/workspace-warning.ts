@@ -25,6 +25,10 @@ export const WORKSPACE_WARNING_CODES = {
   "stretch.varispeed": "warning",
   /** The stretch processor failed on one clip; it plays varispeed. */
   "stretch.render-failed": "warning",
+  /** `renderStems` only: a muted track's stem is silent. */
+  "stem.muted": "warning",
+  /** `renderStems` only: a MIDI track with no instrument, plug-in or saved sampler has a silent stem. */
+  "stem.no-instrument": "warning",
   /** A sentence from the `.dawproject` reader, the audio decoder or the caller's `WorkspaceOptions.warnings`: read `message`; these are not split further. */
   "file.read": "warning",
 } as const;
