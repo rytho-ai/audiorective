@@ -261,7 +261,8 @@ export function withTempo(g: BeatGrid, bpm: number, from: number, to: number, tr
     if (Math.abs(ratio - 0.5) < 0.03) return halveGrid(g);
     if (Math.abs(ratio - 1) < 0.01) return extendGrid(g, from, to);
   }
-  return uniformGrid(g, bpm, from, to);
+  // an untrusted grid's bar length and downbeats were guessed from a few stray beats: start over with 4 beats to the bar
+  return uniformGrid(trusted ? g : { ...g, beatsPerBar: 4, downbeats: [] }, bpm, from, to);
 }
 
 /** Tempo from the times (ms) of taps: needs three; a pause over 2.5 s starts a new count. */
