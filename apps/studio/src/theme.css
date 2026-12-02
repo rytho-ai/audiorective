@@ -1,3 +1,27 @@
+/* Bundled fonts (src/assets/fonts, OFL): the studio looks the same offline and inside a hosted page. CJK is not bundled: the stack
+   falls back to the system's Traditional Chinese fonts. */
+@font-face {
+  font-family: "Inter";
+  src: url("./assets/fonts/InterVariable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("./assets/fonts/JetBrainsMono-Regular.woff2") format("woff2");
+  font-weight: 400 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("./assets/fonts/JetBrainsMono-Bold.woff2") format("woff2");
+  font-weight: 600 800;
+  font-style: normal;
+  font-display: swap;
+}
+
 /* ---- themes -------------------------------------------------------------------------------------------------------
    Every colour of the studio is a token. The base tokens are set per theme on the root element (html[data-theme]); the shared
    block below derives the neutral ramp, soft tints and hover states from them with color-mix, so a view never writes a literal.
@@ -207,8 +231,8 @@
 }
 
 :root {
-  --font-sans: "Inter", "Noto Sans TC", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", "PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC", "Noto Sans TC", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --radius-pill: 999px;
   --header-w: 170px;
   --head-pad-x: 14px; /* one left/right inset for everything in the header column */

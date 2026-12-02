@@ -21,6 +21,7 @@ pnpm --filter @audiorective/studio smoke
 
 Each smoke starts its own Vite server on a free port and drives the real UI in Chromium (Playwright). Together they cover:
 
+- `tokens`: no literal colour (hex, rgb(), hsl(), named) in `src/**/*.css` or `.ts` outside `theme.css` and `colors.ts` (track identity palette); no browser.
 - `boot`: the demo song loads, plays and the master level rises above silence.
 - `projects`: the start screen, several stored projects, rename/duplicate/delete, `.dawproject` import, autosave migration.
 - `start`: the start grid, filter chips, recipes, covers, previews and the phone layout.
@@ -41,6 +42,10 @@ Each smoke starts its own Vite server on a free port and drives the real UI in C
 - `stretch` (needs `DAW_STRETCH_WASM`, the optional Rubber Band engine) and `webclap` (needs `DAW_WEBCLAP_EFFECT_WASM`): print a SKIP line and pass when the file is not given.
 
 A single check runs with `pnpm --filter @audiorective/studio smoke:<name>`.
+
+## Fonts
+
+Inter (variable) and JetBrains Mono (Regular, Bold) ship in `src/assets/fonts/` (SIL OFL, licences and version/sha256 in `NOTICES.md` there), loaded by `@font-face` in `theme.css`, so the look is the same offline and inside a hosted page. Traditional Chinese is not bundled (Noto Sans TC is several MB): the font stack falls back to the system's PingFang TC, Microsoft JhengHei or Noto Sans CJK TC.
 
 ## Features
 
