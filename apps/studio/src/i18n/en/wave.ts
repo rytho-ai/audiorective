@@ -84,6 +84,11 @@ export const wave: Messages<typeof zh> = {
   "wave.beats.warp.beat": "beat",
   "wave.beats.warp.bar": "bar",
   "wave.beats.warp.few": "Warping needs at least two beats",
+  "wave.beats.warp.weak": "No steady beat was found, so auto-warp is off: set the tempo with Tap or a candidate first",
+  "wave.beats.warp.refused.few": "Warping needs at least two beats",
+  "wave.beats.warp.refused.rate": "Warp cancelled: it would change the clip's speed outside 0.5-2x",
+  "wave.beats.warp.refused.cover": "Warp cancelled: the beats cover under 60% of the clip",
+  "wave.beats.weak": "No steady beat found (the audio may have no clear hits). Set the tempo with Tap or a candidate.",
   "wave.beats.clear": "Clear beats",
   "wave.beats.ruler": "Beat ruler",
   "wave.beats.ruler.beat": "Bar {bar}, beat {beat}",
@@ -103,6 +108,5 @@ export const wave: Messages<typeof zh> = {
   "wave.beats.model.big": "The model is about {mb} MB; the first analysis downloads it and the browser keeps it.",
   "wave.beats.model.go": "Download and analyze",
   "wave.beats.failed": "Beat analysis failed: {message}",
-  "wave.beats.none": "Not enough beats were found",
   "wave.beats.short": "The clip is only {s} s; the model accepts any length, but very short audio can be unreliable.",
 };

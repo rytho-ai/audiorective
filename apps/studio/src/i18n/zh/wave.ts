@@ -80,6 +80,11 @@ export const wave = {
   "wave.beats.warp.beat": "每一拍",
   "wave.beats.warp.bar": "每小節",
   "wave.beats.warp.few": "需要至少兩個節拍才能對齊",
+  "wave.beats.warp.weak": "偵測不到穩定的節拍，無法自動對齊；先用「點拍速度」或候選速度設定速度",
+  "wave.beats.warp.refused.few": "需要至少兩個節拍才能對齊",
+  "wave.beats.warp.refused.rate": "對齊後片段速度會超出 0.5–2 倍，已取消",
+  "wave.beats.warp.refused.cover": "節拍只涵蓋片段的一小段（不到 60%），已取消對齊",
+  "wave.beats.weak": "偵測不到穩定的節拍（素材可能沒有明顯的打擊點）。可以用「點拍速度」或候選速度自己設定。",
   "wave.beats.clear": "清除節拍",
   "wave.beats.ruler": "節拍尺",
   "wave.beats.ruler.beat": "第 {bar} 小節第 {beat} 拍",
@@ -99,6 +104,5 @@ export const wave = {
   "wave.beats.model.big": "模型約 {mb} MB，首次分析會下載並快取在瀏覽器。",
   "wave.beats.model.go": "下載並分析",
   "wave.beats.failed": "節拍分析失敗：{message}",
-  "wave.beats.none": "沒有偵測到足夠的節拍",
   "wave.beats.short": "片段只有 {s} 秒；模型可以分析任何長度，但太短的音訊可能不準。",
 } as const;

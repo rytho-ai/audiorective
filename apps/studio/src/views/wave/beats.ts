@@ -11,8 +11,10 @@ import { h, disposer } from "../../dom";
 import { t } from "../../i18n";
 import {
   beatGridsExtension,
+  bpmOf,
   doubleGrid,
-  gridBpm,
+  extendGrid,
+  gridWeakness,
   gridFromAnalysis,
   halveGrid,
   nearest,
@@ -63,6 +65,9 @@ export function buildBeats(o: BeatsOptions): () => void {
   const toOutput = (rec: number) => map.sourceToOutput(rec - origin);
   const span: [number, number] = [origin, origin + sourceFrames / sr];
   const gridNow = (): BeatGrid | undefined => grids.value.clips[clip.id];
+  const clipSeconds = sourceFrames / sr;
+  /** Why the grid should not steer a warp (null: it can). */
+  const weakOf = (g: BeatGrid) => gridWeakness(g.beats, clipSeconds);
 
   const edit = (label: string, next: BeatGrid | null) => {
     project.edit(
@@ -93,6 +98,7 @@ export function buildBeats(o: BeatsOptions): () => void {
   const bar = h("span", { class: "wv-bar", hidden: true }, h("i", {}));
   const bpmOut = h("strong", { class: "wv-bpm", "data-role": "beat-bpm" });
   const summary = h("span", { class: "wv-meta", "data-role": "beat-summary" });
+  const weakNote = h("span", { class: "wv-mode", "data-role": "beat-weak", "data-tone": "error", role: "status", hidden: true });
   const x2 = h("button", {
     class: "pill sm",
     "data-role": "beat-x2",
@@ -146,7 +152,26 @@ export function buildBeats(o: BeatsOptions): () => void {
   const warpBtn = h("button", { class: "pill sm primary", "data-role": "beat-warp", text: t("wave.beats.warp") }) as HTMLButtonElement;
   const clearBtn = h("button", { class: "pill sm", "data-role": "beat-clear", text: t("wave.beats.clear") }) as HTMLButtonElement;
   const grow = h("span", { class: "spacer" });
-  row.append(analyzeBtn, goBtn, bar, cancelBtn, status, bpmOut, summary, x2, half, tap, bar1, perBarField, chips, grow, modeSeg, warpBtn, clearBtn);
+  row.append(
+    analyzeBtn,
+    goBtn,
+    bar,
+    cancelBtn,
+    status,
+    bpmOut,
+    summary,
+    weakNote,
+    x2,
+    half,
+    tap,
+    bar1,
+    perBarField,
+    chips,
+    grow,
+    modeSeg,
+    warpBtn,
+    clearBtn,
+  );
   d.add(() => row.replaceChildren());
   syncMode();
 
@@ -201,14 +226,13 @@ export function buildBeats(o: BeatsOptions): () => void {
         result = await run.result;
         await cachePut(hash, result);
       }
-      if (result.beats.length < 2) {
-        setStatus(t("wave.beats.none"), "error");
-        return;
-      }
       // snap the model's 20 ms beats to the hits they belong to; downbeats follow their beat
+      // fewer than two beats still saves a (weak, empty) grid, so the weak message shows and a tapped tempo can fill it
       const fine = refineBeats(mono, sr, result.beats);
       const down = result.downbeats.map((b) => fine[nearest(result.beats, b)] ?? b);
-      edit(t("wave.beats.edit.analyze"), gridFromAnalysis({ ...result, beats: fine, downbeats: down }, origin, hash));
+      // a trustworthy detection is extended over the whole clip (the model misses the edge beats); a weak one is kept as found
+      const found = gridFromAnalysis({ ...result, beats: fine, downbeats: down }, origin, hash);
+      edit(t("wave.beats.edit.analyze"), weakOf(found) ? found : extendGrid(found, span[0], span[1]));
       selected.value = null;
       const seconds = sourceFrames / sr;
       setStatus(seconds < 10 ? t("wave.beats.short", { s: seconds.toFixed(1) }) : cached ? t("wave.beats.cached") : "");
@@ -265,7 +289,7 @@ export function buildBeats(o: BeatsOptions): () => void {
       const bpm = tapTempo(taps).bpm;
       taps = [];
       tap.textContent = t("wave.beats.tap");
-      if (bpm) apply(t("wave.beats.edit.tap"), (g) => withTempo(g, bpm, span[0], span[1]));
+      if (bpm) apply(t("wave.beats.edit.tap"), (g) => withTempo(g, bpm, span[0], span[1], !weakOf(g)));
     }, 900);
   };
   d.add(() => clearTimeout(tapTimer));
@@ -274,6 +298,7 @@ export function buildBeats(o: BeatsOptions): () => void {
   warpBtn.onclick = () => {
     const g = gridNow();
     if (!g) return;
+    if (weakOf(g)) return setStatus(t("wave.beats.warp.weak"), "error");
     const [num, den] = project.signature;
     const times = (warpEvery === "beat" ? g.beats : g.downbeats).map((b) => b - origin).filter((s) => s >= 0);
     const plan = planWarp({
@@ -285,7 +310,7 @@ export function buildBeats(o: BeatsOptions): () => void {
       tempo: project.tempoMap,
       step: warpEvery === "beat" ? 1 : (num * 4) / den,
     });
-    if (!plan) return setStatus(t("wave.beats.warp.few"), "error");
+    if ("refused" in plan) return setStatus(t(`wave.beats.warp.refused.${plan.refused}`), "error");
     o.showMarkers();
     void o.warp(plan.ratio, plan.anchors, t("wave.beats.edit.warp"));
   };
@@ -375,16 +400,20 @@ export function buildBeats(o: BeatsOptions): () => void {
   function syncControls() {
     const g = gridNow();
     const on = !!g;
-    for (const el of [bpmOut, summary, x2, half, tap, bar1, perBarField, chips, modeSeg, warpBtn, clearBtn]) el.hidden = !on;
+    for (const el of [bpmOut, summary, weakNote, x2, half, tap, bar1, perBarField, chips, modeSeg, warpBtn, clearBtn]) el.hidden = !on;
     analyzeBtn.textContent = on ? t("wave.beats.reanalyze") : t("wave.beats.analyze");
     analyzeBtn.classList.toggle("primary", !on);
     analyzeBtn.disabled = busy.value;
     if (!g) return;
-    const bpm = gridBpm(g.beats);
+    const bpm = bpmOf(g);
+    const weak = weakOf(g);
+    weakNote.hidden = !weak;
+    weakNote.textContent = weak ? t("wave.beats.weak") : "";
+    bpmOut.hidden = !!weak; // the tempo of a weak detection is a guess, so it is not shown as a fact
     bpmOut.textContent = t("wave.beats.bpm", { bpm: fmtBpm(bpm) });
     summary.textContent = t("wave.beats.summary", { beats: g.beats.length, bars: g.downbeats.length });
     if (document.activeElement !== perBar) perBar.value = String(g.beatsPerBar);
-    const seen: number[] = [bpm];
+    const seen: number[] = bpm ? [bpm] : [];
     chips.replaceChildren(
       ...g.candidates
         .filter((c) => !seen.some((s) => Math.abs(s - c.bpm) / c.bpm < 0.03) && (seen.push(c.bpm), true))
@@ -395,15 +424,20 @@ export function buildBeats(o: BeatsOptions): () => void {
             "data-bpm": String(c.bpm),
             text: `${fmtBpm(c.bpm)} BPM`,
             title: t("wave.beats.candidate.title", { bpm: fmtBpm(c.bpm) }),
-            onclick: () => apply(t("wave.beats.edit.candidate", { bpm: fmtBpm(c.bpm) }), (cur) => withTempo(cur, c.bpm, span[0], span[1])),
+            onclick: () =>
+              apply(t("wave.beats.edit.candidate", { bpm: fmtBpm(c.bpm) }), (cur) => withTempo(cur, c.bpm, span[0], span[1], !weakOf(cur))),
           }),
         ),
     );
     chips.hidden = chips.childElementCount === 0;
     bar1.disabled = selected.value === null;
     const tempo = project.tempoMap.initialBpm;
-    warpBtn.title = o.canWarp.value ? t("wave.beats.warp.title", { bpm: fmtBpm(tempo) }) : t("wave.beats.warp.off");
-    warpBtn.disabled = !o.canWarp.value || busy.value;
+    warpBtn.title = weak
+      ? t("wave.beats.warp.weak")
+      : o.canWarp.value
+        ? t("wave.beats.warp.title", { bpm: fmtBpm(tempo) })
+        : t("wave.beats.warp.off");
+    warpBtn.disabled = !o.canWarp.value || busy.value || !!weak;
     x2.disabled = half.disabled = tap.disabled = busy.value;
   }
   d.add(
