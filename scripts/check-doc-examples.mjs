@@ -30,7 +30,7 @@ declare const trackId: string;
 declare const deviceId: string;
 declare const track: import("@audiorective/daw/project").ProjectTrack;
 declare const device: import("@audiorective/daw/project").ProjectDevice;
-declare const tools: readonly import("@audiorective/daw/mcp").McpTool[];
+declare const tools: readonly import("@audiorective/mcp/page").McpTool[];
 declare const clock: import("@audiorective/clock").Clock;
 declare const project: import("@audiorective/daw/project").Project;
 declare const workspace: import("@audiorective/daw/runtime").Workspace;

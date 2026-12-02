@@ -16,5 +16,5 @@
     "verbatimModuleSyntax": true,
     "skipLibCheck": true
   },
-  "include": ["src"]
+  "include": ["src", "tests/mcp-contract.test.ts", "tests/mcp-param-tools-contract.test.ts"]
 }

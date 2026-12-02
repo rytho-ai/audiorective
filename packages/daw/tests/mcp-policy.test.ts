@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { MCP_TOOL_CATEGORIES, bridgeProtocols, callableOperations, operationRefusal, resolveAllow, restrictTools } from "../src/mcp-policy";
+import { MCP_TOOL_CATEGORIES, callableOperations, operationRefusal, resolveAllow, restrictTools } from "../src/mcp-policy";
 
 describe("mcp policy helpers", () => {
   test("every category is on by default and a typo is refused", () => {
@@ -34,12 +34,5 @@ describe("mcp policy helpers", () => {
     expect(callableOperations(view, resolveAllow(["operations"])).operations.map((operation) => operation.name)).toEqual(["m", "legacy"]);
     expect(callableOperations(view, resolveAllow(undefined)).operations).toHaveLength(3);
     expect(callableOperations(view, resolveAllow(["read"])).title).toBe("t");
-  });
-
-  test("the token travels as the second WebSocket subprotocol, matching the server's constants", () => {
-    const token = "abcdefghijklmnopqrstuvwxyz0123456789_-AB";
-    expect(bridgeProtocols(token)).toEqual(["audiorective.v1", `audiorective.token.${token}`]);
-    expect(() => bridgeProtocols("short")).toThrow(/connectMcpBridge: token must be at least 22 characters/);
-    expect(() => bridgeProtocols("has spaces in it, 22+ characters long")).toThrow(/token must be/);
   });
 });

@@ -16,6 +16,12 @@ export interface ParamOptions<T> extends Partial<Pick<ParamSpec, "label" | "min"
   display?: (value: T) => string;
   /** Throws to refuse a value before it is stored: checked for the initial value and every `.value` or `$(x)` write, so a refused write leaves the param and its `bind` target unchanged. */
   validate?: (value: T) => void;
+  /**
+   * The only values a non-numeric param accepts (for example waveform names). Unlike `min` and `max`, which are UI metadata, this is enforced:
+   * a write outside the list throws a `RangeError` naming the choices, exactly like a failed `validate`, and `validate` still runs for listed
+   * values. Must be non-empty and include `default`; the list is copied and frozen.
+   */
+  choices?: readonly T[];
 }
 
 /**

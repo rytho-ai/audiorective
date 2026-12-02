@@ -68,6 +68,7 @@
     "fflate": "^0.8.2"
   },
   "devDependencies": {
+    "@audiorective/mcp": "workspace:^",
     "@audiorective/sequencer": "workspace:^",
     "@types/node": "^24.9.1",
     "@vitest/browser": "^4.0.18",

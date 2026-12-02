@@ -1,7 +1,7 @@
 {
   "name": "@audiorective/mcp",
   "version": "3.0.0-beta.0",
-  "description": "MCP stdio server that relays an agent's tool calls to an audiorective page over a WebSocket",
+  "description": "MCP stdio server that relays an agent's tool calls to an audiorective page over a WebSocket, and the page side that serves the tools",
   "type": "module",
   "license": "MIT",
   "homepage": "https://github.com/audiorective/audiorective/tree/main/packages/mcp#readme",
@@ -27,6 +27,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./page": {
+      "types": "./dist/page.d.ts",
+      "import": "./dist/page.js"
     },
     "./package.json": "./package.json"
   },

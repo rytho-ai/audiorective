@@ -1966,8 +1966,8 @@ types: AudioFallbackOptions, AudioFileInput, ImportAudioFilesOptions, ImportAudi
 ### `@audiorective/daw/mcp`
 
 ```text
-values: EDIT_OP_SPECS, MCP_TOOL_CATEGORIES, connectMcpBridge, mcpTools, opSchema
-types: McpBridgeOptions, McpBridgeSocket, McpTool, McpToolCategory, McpToolResult, McpToolsOptions, OpSpec
+values: EDIT_OP_SPECS, MCP_TOOL_CATEGORIES, mcpTools, opSchema
+types: McpTool, McpToolCategory, McpToolResult, McpToolsOptions, OpSpec
 ```
 
 ## Common errors

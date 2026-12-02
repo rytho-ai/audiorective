@@ -1,6 +1,6 @@
 # @audiorective/mcp
 
-An MCP stdio server that lets an AI agent drive an audiorective DAW page. It holds no DAW logic: it opens a WebSocket server, waits for the page to connect, and relays `tools/list` and `tools/call` to the page's `mcpTools`. See [docs/mcp.md](../../docs/mcp.md) for the tools.
+An MCP stdio server that lets an AI agent drive an audiorective page, plus `@audiorective/mcp/page`, the browser side that serves the page's tools. The server holds no app logic: it opens a WebSocket server, waits for the page to connect, and relays `tools/list` and `tools/call` to the tools the page serves (the DAW's `mcpTools`, or any list of functions you write). See [docs/mcp.md](../../docs/mcp.md) for the tools and for MCP in an app without the DAW.
 
 ## Setup
 
@@ -21,7 +21,8 @@ args = ["-y", "@audiorective/mcp", "--port", "7777"]
 2. In the page, serve the tools over the bridge:
 
 ```ts
-import { mcpTools, connectMcpBridge } from "@audiorective/daw/mcp";
+import { mcpTools } from "@audiorective/daw/mcp";
+import { connectMcpBridge } from "@audiorective/mcp/page"; // browser-safe: no ws, SDK or node:*
 
 const tools = mcpTools(workspace, { save: (bytes, name) => download(new Blob([bytes]), name) });
 connectMcpBridge(tools, "ws://127.0.0.1:7777"); // reconnects until the server is up

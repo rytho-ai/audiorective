@@ -363,6 +363,9 @@ importers:
         specifier: ^0.8.2
         version: 0.8.2
     devDependencies:
+      '@audiorective/mcp':
+        specifier: workspace:^
+        version: link:../mcp
       '@audiorective/sequencer':
         specifier: workspace:^
         version: link:../sequencer

@@ -28,6 +28,7 @@ export const ALLOWLIST = {
     "base constructor of SpectrumArgumentError; its call-site messages are listed by hand in docs/analysis.md Common errors",
   "packages/core/src/errors.ts::dynamic:message":
     "base constructor of EngineEnvironmentError; the concrete messages are extracted from its call sites",
+  "packages/mcp/src/param-tools.ts::dynamic:message": "base constructor of ParamToolsError; the concrete messages are extracted from its call sites",
   "packages/devtools/src/assertLatency.ts::dynamic:formatMismatch(name, declared, runs, tolerance)":
     "multi-line latency report whose numbers differ per run; see assertLatency in docs/devtools.md",
   "packages/core/src/graph.ts::defineGraph: node not present in the last solve":
