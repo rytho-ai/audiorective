@@ -4,7 +4,6 @@ import { createServer, type IncomingMessage, type Server as HttpServer } from "n
 import type { Duplex } from "node:stream";
 import { WebSocketServer, type WebSocket } from "ws";
 import {
-  BRIDGE_PROTOCOL,
   DEFAULT_ALLOWED_ORIGINS,
   checkOriginPatterns,
   checkToken,
@@ -13,32 +12,10 @@ import {
   tokenFromProtocolHeader,
   tokensEqual,
 } from "./security";
+import { BRIDGE_PROTOCOL, REPLACED_CODE, type BridgeRequest, type BridgeToolInfo, type BridgeToolResult } from "./protocol";
 
 export { createToken } from "./security";
-
-/** One tool as the page reports it. */
-export type BridgeToolInfo = {
-  /** Unique tool identifier used in bridge calls; matched exactly. */
-  name: string;
-  /** Human-readable usage guidance advertised to MCP clients. */
-  description: string;
-  /** JSON Schema describing accepted arguments; an object schema is expected. */
-  inputSchema: Record<string, unknown>;
-};
-/** What the page returns for a call. */
-export type BridgeToolResult = {
-  /** Text returned to the MCP client; may encode structured data. */
-  content: string;
-  /** Whether the result represents a tool failure; defaults to false. */
-  isError?: boolean;
-  /** Optional inline audio payload; omitted for text-only results. */
-  audio?: {
-    /** Media type of the encoded audio, such as audio/wav. */
-    mimeType: string;
-    /** Base64-encoded audio bytes, without a data-URL prefix. */
-    base64: string;
-  };
-};
+export { REPLACED_CODE, type BridgeToolInfo, type BridgeToolResult } from "./protocol";
 
 export type AudiorectiveMcpOptions = {
   /** WebSocket port the page connects to. Default 7777; 0 picks a free one (see `port`). */
@@ -73,10 +50,9 @@ export type AudiorectiveMcpOptions = {
 
 type Pending = { socket: WebSocket; resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> };
 
-/** The WebSocket close code the server sends to a page that a newer page replaced. `connectMcpBridge` does not reconnect on it. */
-// Duplicated in packages/daw/src/mcp.ts; scripts/check-mcp-protocol.test.mjs keeps them equal.
-export const REPLACED_CODE = 4000;
 const REPLACED_REASON = "replaced by another page";
+
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
 const NO_PAGE =
   "No audiorective page is connected. Open the app in a browser with connectMcpBridge pointing at this server's WebSocket port, then try again.";
@@ -264,7 +240,7 @@ export class PageBridge {
     }
   }
 
-  private request(frame: Record<string, unknown>): Promise<unknown> {
+  private request(frame: DistributiveOmit<BridgeRequest, "id">): Promise<unknown> {
     const page = this.page;
     if (!page || page.readyState !== page.OPEN) return Promise.reject(new Error(NO_PAGE));
     const id = this.nextId++;

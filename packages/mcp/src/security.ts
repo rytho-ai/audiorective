@@ -1,14 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-
-/**
- * The WebSocket subprotocol a page offers to say it speaks the bridge protocol. The server selects this one and never echoes the token
- * subprotocol back, so the token does not appear in the response.
- */
-// Duplicated in packages/daw/src/mcp-policy.ts (daw must not import mcp); scripts/check-mcp-protocol.test.mjs keeps them equal.
-export const BRIDGE_PROTOCOL = "audiorective.v1";
-/** The prefix of the subprotocol that carries the pairing token: `audiorective.token.<token>`. */
-// Duplicated in packages/daw/src/mcp-policy.ts; scripts/check-mcp-protocol.test.mjs keeps them equal.
-export const TOKEN_PROTOCOL_PREFIX = "audiorective.token.";
+import { BRIDGE_PROTOCOL, TOKEN_PATTERN, TOKEN_PROTOCOL_PREFIX } from "./protocol";
 
 /**
  * The origins a page may connect from when `allowedOrigins` is not given: this machine's loopback names on any port, over `http`.
@@ -18,7 +9,6 @@ export const TOKEN_PROTOCOL_PREFIX = "audiorective.token.";
 export const DEFAULT_ALLOWED_ORIGINS: readonly string[] = ["http://localhost:*", "http://127.0.0.1:*", "http://[::1]:*"];
 
 const ORIGIN_PATTERN = /^[a-z][a-z0-9+.-]*:\/\/[^/*?#\s]+(:\*)?$/i;
-const TOKEN_PATTERN = /^[A-Za-z0-9_-]{22,}$/;
 
 /** Throws when `patterns` holds an entry that is not an origin (`scheme://host`, `scheme://host:port`, `scheme://host:*`) or the opaque origin `null`. */
 export function checkOriginPatterns(patterns: readonly string[]): void {

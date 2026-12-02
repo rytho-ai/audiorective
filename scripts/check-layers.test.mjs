@@ -79,6 +79,9 @@ const cases = [
   ["5 daw imports widgets", { "packages/daw/src/runtime.ts": `import "@audiorective/widgets";` }, /never imports @audiorective\/widgets/],
   ["5 mcp imports codec", { "packages/daw/src/mcp.ts": `import "./dawproject";` }, /mcp files must not import the DAWproject codec/],
   ["5 mcp imports midi", { "packages/daw/src/mcp.ts": `import "@audiorective/midi";` }, /mcp files may import only/],
+  ["5 mcp page imports ws", { "packages/mcp/src/page.ts": `import { WebSocket } from "ws";` }, /mcp page entry files/],
+  ["5 mcp page imports node", { "packages/mcp/src/protocol.ts": `import { createHash } from "node:crypto";` }, /mcp page entry files/],
+  ["5 mcp page imports security", { "packages/mcp/src/page.ts": `import "./security";`, "packages/mcp/src/security.ts": `` }, /mcp page entry files/],
   ["5 mcp imports audiorective", { "packages/mcp/src/index.ts": `import "@audiorective/core";` }, /mcp imports no @audiorective/],
   ["5 unclassified daw file", { "packages/daw/src/new-thing.ts": `` }, /unclassified daw file/],
 ];

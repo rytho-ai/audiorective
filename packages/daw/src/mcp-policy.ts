@@ -1,5 +1,5 @@
 /**
- * What an agent may do through `mcpTools`, and how a page proves itself to the `@audiorective/mcp` server. Pure helpers: `mcp.ts` calls
+ * What an agent may do through `mcpTools`. Pure helpers: `mcp.ts` calls
  * them, so the rules can be read and tested without a Workspace or a socket.
  */
 
@@ -14,14 +14,6 @@ export type McpToolCategory = "read" | "edit" | "export" | "operations";
 
 /** Every category, in the order the docs list them. */
 export const MCP_TOOL_CATEGORIES: readonly McpToolCategory[] = ["read", "edit", "export", "operations"];
-
-/** The WebSocket subprotocol that says a page speaks the bridge protocol; the same string `@audiorective/mcp` selects. */
-// Twin of packages/mcp/src/security.ts (daw must not import mcp); scripts/check-mcp-protocol.test.mjs keeps them equal.
-const BRIDGE_PROTOCOL = "audiorective.v1";
-/** The prefix of the subprotocol that carries the pairing token. */
-// Twin of packages/mcp/src/security.ts; scripts/check-mcp-protocol.test.mjs keeps them equal.
-const TOKEN_PROTOCOL_PREFIX = "audiorective.token.";
-const TOKEN_PATTERN = /^[A-Za-z0-9_-]{22,}$/;
 
 /**
  * The categories in force for `allow`. Without `allow` every category is on, so an app that never heard of permissions keeps working;
@@ -62,14 +54,4 @@ export function callableOperations<V extends { readonly operations: readonly { r
     ...view,
     operations: view.operations.filter((operation) => operationRefusal(allowed, operation.readOnly === true, operation.name) === undefined),
   };
-}
-
-/**
- * The WebSocket subprotocols that carry `token` to the server: the bridge protocol and `audiorective.token.<token>`. Offered as
- * subprotocols rather than in the URL so the token stays out of request lines and server logs. Throws on a token the server would not accept.
- */
-export function bridgeProtocols(token: string): string[] {
-  if (!TOKEN_PATTERN.test(token))
-    throw new Error("connectMcpBridge: token must be at least 22 characters of letters, digits, _ and - (use the one the server requires).");
-  return [BRIDGE_PROTOCOL, `${TOKEN_PROTOCOL_PREFIX}${token}`];
 }
