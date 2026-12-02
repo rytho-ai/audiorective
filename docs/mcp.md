@@ -265,7 +265,7 @@ Each public method of `Project` and `ProjectSession` either has an operation or 
 
 ## Listening
 
-`listen` renders a range of the mix offline (every track, device and effect; playback keeps going) with `renderMixRange` and returns numbers, plus a short WAV when the app allows it:
+`listen` renders a range of the mix offline (every track, device and effect; playback keeps going) with `renderMixRange` and returns numbers, plus a short WAV when the app allows it. `peakDbFS` is the sample peak; `truePeakDbTP` is the BS.1770-4 true peak (4 times oversampled, within about 0.3 dB of the continuous peak) and can read above `peakDbFS` when the waveform peaks between samples. Both are `null` for silence, as is `loudnessLUFS` (also under 400 ms); the true peak comes from the same `measureLoudness` as the render results' `loudness`:
 
 ```json
 {
@@ -274,6 +274,7 @@ Each public method of `Project` and `ProjectSession` either has an operation or 
   "startSeconds": 4,
   "durationSeconds": 4,
   "peakDbFS": -9.1,
+  "truePeakDbTP": -8.4,
   "loudnessLUFS": -22.4,
   "silentSpans": [{ "startSeconds": 6, "endSeconds": 6.5 }],
   "seams": [{ "beat": 16, "hasClick": false, "jump": 0.0021, "localJump": 0.0019 }],
@@ -285,7 +286,7 @@ Each public method of `Project` and `ProjectSession` either has an operation or 
 
 **Hearing it.** The default is numbers only. When the app passes `mcpTools(workspace, { listenAudio: { maxSeconds } })`, a call with `audio: true` also returns a 16-bit stereo WAV of the start of the range, at most `maxSeconds` long, as an MCP audio content block next to the JSON (`McpToolResult.audio` carries it as base64 over the bridge); when the range is longer, `audioNote` says how much audio came with it, and the numbers still cover the whole range. Audio leaves the page like an export does, so it also needs the `export` permission (see Security and permissions): with `allow: ["read"]` a request with `audio: true` returns the numbers and an `audioNote` saying audio needs the export permission. Without `listenAudio` it returns the numbers and an `audioNote` saying audio is not enabled. `maxSeconds` must be a finite number above 0. It is off by default because audio is the largest and most private payload a tool can send: it goes to the agent's model provider and costs about 192 KB per second at 48 kHz.
 
-`peakDbFS` is `null` for digital silence and `loudnessLUFS` is `null` under 400 ms. `silentSpans` are stretches at least `minSilenceSeconds` (default 0.1) below `silenceDb` (default -60), in project seconds. `seams` check the beats in `seamBeats` for clicks, such as the joins of an edit. A stale `expectedVersion` returns `status: "conflict"`.
+`peakDbFS` and `truePeakDbTP` are `null` for digital silence and `loudnessLUFS` is `null` under 400 ms. `silentSpans` are stretches at least `minSilenceSeconds` (default 0.1) below `silenceDb` (default -60), in project seconds. `seams` check the beats in `seamBeats` for clicks, such as the joins of an edit. A stale `expectedVersion` returns `status: "conflict"`.
 
 ## Bridge protocol
 
