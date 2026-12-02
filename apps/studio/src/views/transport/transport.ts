@@ -1,4 +1,5 @@
 import { audiblePosition, latencyParts } from "../../audible-position";
+import { mcpStatus } from "../mcp/bridge";
 import { effect } from "@audiorective/core";
 import type { App } from "../../app";
 import { h, disposer } from "../../dom";
@@ -249,6 +250,21 @@ export function mountTransport(root: HTMLElement, app: App): () => void {
     svg(ICON.gear),
     t("transport.settings"),
   );
+  // an external agent is connected (設定 > 外部 agent): a quiet chip in the agent colour that opens the settings
+  const mcpChip = h(
+    "button",
+    { class: "pill sm mcp-chip", "data-role": "mcp-chip", hidden: "", onclick: () => (app.ui.side.value = "settings") },
+    h("span", { class: "mcp-dot" }),
+    h("span", { class: "mcp-chip-label" }),
+  );
+  d.add(
+    effect(() => {
+      const on = mcpStatus.value.state === "connected";
+      mcpChip.hidden = !on;
+      mcpChip.querySelector(".mcp-chip-label")!.textContent = t("mcp.chip");
+      mcpChip.title = t("mcp.chip.tip");
+    }),
+  );
   const viewSwitch = h("div", { class: "view-switch" }, ...viewBtns);
   d.add(attachSlider(viewSwitch));
   root.append(
@@ -270,7 +286,7 @@ export function mountTransport(root: HTMLElement, app: App): () => void {
       latencyEl,
       statusEl,
       h("div", { class: "group" }, zoomOut, zoomIn, zoomAll),
-      h("div", { class: "group" }, assistantBtn, browserBtn, settingsBtn),
+      h("div", { class: "group" }, mcpChip, assistantBtn, browserBtn, settingsBtn),
     ),
   );
 

@@ -92,6 +92,11 @@ const SCHEMA = {
   // 節拍分析
   /** The Beat This! ONNX model of Analyze beats: a URL relative to the page (the model that ships beside the app) or any URL the page can fetch. */
   analysisModelUrl: ["models/beat_this_small0.onnx", str],
+  // 外部 agent（MCP）
+  /** Let an external agent (Claude Code, Codex) drive the open song through the local relay. Off until the person turns it on. */
+  mcpEnabled: [false, bool],
+  /** Port of the relay on 127.0.0.1 (`npx @audiorective/mcp --port <n>`). */
+  mcpPort: [7777, num(1024, 65535)],
 } as const;
 
 type Schema = typeof SCHEMA;

@@ -18,6 +18,7 @@ import { isBuiltinBundle, trustBundle, trustedBundleUrls, untrustBundle } from "
 import { validateBundle } from "../devices/webclap-card";
 import { t } from "../../i18n";
 import { DEFAULT_MODEL_URL } from "../wave/beat-analysis";
+import { mcpRows } from "./mcp";
 import { numberField, row, select, seg, slider, themePicker, toggle } from "./controls";
 import "./settings.css";
 
@@ -31,6 +32,7 @@ const SECTIONS: Array<[string, () => string]> = [
   ["files", () => t("settings.section.files")],
   ["export", () => t("settings.section.export")],
   ["analysis", () => t("settings.section.analysis")],
+  ["mcp", () => t("settings.section.mcp")],
   ["plugins", () => t("settings.section.plugins")],
   ["shortcuts", () => t("settings.section.shortcuts")],
 ];
@@ -78,6 +80,7 @@ export function mountSettings(root: HTMLElement, app: App): () => void {
     files(d, app),
     exportSection(d, app),
     analysisSection(d),
+    wrap("mcp", ...mcpRows(d)),
     plugins(d, app),
     shortcuts(app),
   );

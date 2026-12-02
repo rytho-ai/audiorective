@@ -76,6 +76,44 @@ function summarize(tool: string, args: Record<string, unknown>): string {
   return JSON.stringify(args).slice(0, 120);
 }
 
+/** Logs the result of one tool call in the activity log (and pulses the clips an edit touched). `before` is `clipNames(app)` taken before the call. */
+export function recordToolResult(
+  app: App,
+  tool: string,
+  args: Record<string, unknown>,
+  content: string,
+  isError: boolean,
+  before: Map<string, string>,
+): { entry: LogEntry; receipt: Record<string, any> | null } {
+  const receipt = parse(content);
+  const after = clipNames(app);
+  let status: RunStatus = isError ? "error" : "ok";
+  if (receipt && typeof receipt.status === "string") status = receipt.status as RunStatus;
+  else if (isError) status = "error";
+  const detail = String((receipt?.code ? `${receipt.code}: ` : "") + (receipt?.reason ?? (isError && !receipt ? content : "")));
+  const clips: LogEntry["clips"] = [];
+  const add = (ids: unknown, how: "created" | "changed" | "removed") => {
+    if (Array.isArray(ids))
+      for (const id of ids)
+        if (typeof id === "string") clips.push({ id, how, name: (how === "removed" ? before : after).get(id) ?? before.get(id) ?? id });
+  };
+  if (receipt) {
+    add(receipt.created, "created");
+    add(receipt.changed, "changed");
+    add(receipt.removed, "removed");
+  }
+  const entry: LogEntry = { id: nextId++, at: Date.now(), tool, summary: summarize(tool, args), status, detail, clips, raw: content };
+  agentLog.unshift(entry);
+  if (agentLog.length > 60) agentLog.length = 60;
+  emit();
+  // an agent edit is an external event: pulse the clips it created or changed once the arrangement has redrawn
+  if (status === "applied") requestAnimationFrame(() => glowClips(clips.filter((c) => c.how !== "removed").map((c) => c.id)));
+  return { entry, receipt };
+}
+
+/** The clip names of the open song, to name what a call created or removed. */
+export const snapshotClips = clipNames;
+
 /** Calls one tool of the agent's tool set, logs the result and returns it. Never throws. */
 export async function callTool(
   app: App,
@@ -101,29 +139,7 @@ export async function callTool(
       isError = true;
     }
   }
-  const receipt = parse(content);
-  const after = clipNames(app);
-  let status: RunStatus = isError ? "error" : "ok";
-  if (receipt && typeof receipt.status === "string") status = receipt.status as RunStatus;
-  else if (isError) status = "error";
-  const detail = String((receipt?.code ? `${receipt.code}: ` : "") + (receipt?.reason ?? (isError && !receipt ? content : "")));
-  const clips: LogEntry["clips"] = [];
-  const add = (ids: unknown, how: "created" | "changed" | "removed") => {
-    if (Array.isArray(ids))
-      for (const id of ids)
-        if (typeof id === "string") clips.push({ id, how, name: (how === "removed" ? before : after).get(id) ?? before.get(id) ?? id });
-  };
-  if (receipt) {
-    add(receipt.created, "created");
-    add(receipt.changed, "changed");
-    add(receipt.removed, "removed");
-  }
-  const entry: LogEntry = { id: nextId++, at: Date.now(), tool, summary: summarize(tool, args), status, detail, clips, raw: content };
-  agentLog.unshift(entry);
-  if (agentLog.length > 60) agentLog.length = 60;
-  emit();
-  // an agent edit is an external event: pulse the clips it created or changed once the arrangement has redrawn
-  if (status === "applied") requestAnimationFrame(() => glowClips(clips.filter((c) => c.how !== "removed").map((c) => c.id)));
+  const { entry, receipt } = recordToolResult(app, tool, args, content, isError, before);
   return { entry, data: data ?? receipt, receipt };
 }
 

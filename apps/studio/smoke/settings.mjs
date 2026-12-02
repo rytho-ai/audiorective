@@ -39,13 +39,13 @@ await run("settings", async ({ browser, newStudio }) => {
   const page = await newStudio({ fakeMidi: true });
   const context = page.context();
 
-  // ---- panel opens from the gear next to 助理 / 瀏覽, with all eleven sections
+  // ---- panel opens from the gear next to 助理 / 瀏覽, with all twelve sections
   const gear = page.locator('[data-side="settings"]');
   assert.ok(await gear.isVisible(), "設定 button is on the top bar");
   await gear.click();
   await open(page);
   const ids = await page.evaluate(() => [...document.querySelectorAll("[data-section]")].map((s) => s.dataset.section));
-  assert.deepEqual(ids, ["general", "audio", "record", "midi", "metronome", "edit", "files", "export", "analysis", "plugins", "shortcuts"]);
+  assert.deepEqual(ids, ["general", "audio", "record", "midi", "metronome", "edit", "files", "export", "analysis", "mcp", "plugins", "shortcuts"]);
   await shot(page, "01-general");
 
   // ---- 1. language: the lang attribute and settings.language follow, and it persists

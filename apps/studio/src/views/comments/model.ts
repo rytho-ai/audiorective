@@ -141,7 +141,7 @@ export function replyTo(app: App, commentId: string, text: string, author: strin
   );
 }
 
-export function setResolved(app: App, commentId: string, resolved: boolean): void {
+export function setResolved(app: App, commentId: string, resolved: boolean, author: string = app.author): void {
   const project = app.project;
   project.edit(
     t(resolved ? "comments.edit.resolve" : "comments.edit.reopen"),
@@ -150,7 +150,7 @@ export function setResolved(app: App, commentId: string, resolved: boolean): voi
         const c = list.find((x) => x.id === commentId);
         if (c) c.resolved = resolved;
       }),
-    { author: app.author },
+    { author },
   );
 }
 

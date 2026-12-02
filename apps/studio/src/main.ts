@@ -14,6 +14,7 @@ import { installTheme } from "./theme";
 import { t } from "./i18n";
 import { restoreOutputDevice } from "./audio-output";
 import { midiService } from "./midi/service";
+import { installMcpBridge } from "./views/mcp/bridge";
 import { getLiveKeyboard } from "./views/session/keyboard";
 
 declare global {
@@ -39,6 +40,7 @@ async function boot() {
   });
   const app = createApp(ctx, ws);
   mountLoopSync(app);
+  installMcpBridge(app); // serves the song to an external agent while 設定 > 外部 agent is on
 
   window.app = app;
   window.dawApi = daw;

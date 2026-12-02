@@ -152,3 +152,18 @@
     max-width: 80px;
   }
 }
+
+/* an external agent is connected: the chip reads in the agent colour */
+.mcp-chip {
+  gap: 6px;
+}
+.mcp-chip[hidden] {
+  display: none;
+}
+.mcp-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--agent);
+  flex: none;
+}

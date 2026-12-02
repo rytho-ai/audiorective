@@ -214,4 +214,31 @@ export const settings: Messages<typeof zh> = {
   "settings.analysis.model.default": "Use the default small model",
   "settings.analysis.model.placeholder": "models/beat_this_small0.onnx",
   "settings.analysis.model.aria": "Beat model URL",
+  "settings.section.mcp": "External agent (MCP)",
+  "settings.mcp.enable": "Allow an external agent to connect",
+  "settings.mcp.enable.note":
+    "When on, this page connects to a relay on your own machine (127.0.0.1) so an agent such as Claude Code or Codex can read and edit the open song. Its edits are shown in violet, recorded as the assistant, undoable one by one and listed in the activity log. Off by default; turning it off or leaving the page disconnects.",
+  "settings.mcp.port": "Port",
+  "settings.mcp.port.note": "The local port the relay listens on; the same number as --port in the commands below.",
+  "settings.mcp.status": "Status",
+  "settings.mcp.status.off": "Not connected",
+  "settings.mcp.status.connecting": "Connecting…",
+  "settings.mcp.status.connected": "Connected",
+  "settings.mcp.status.failed": "Connection failed",
+  "settings.mcp.reason.unreachable":
+    "Cannot reach ws://127.0.0.1:{port}: the relay is not running (the agent starts it from the commands below), the port differs, or this page's origin is not allowed by the relay. The page keeps retrying.",
+  "settings.mcp.reason.lost": "The connection dropped (the relay or the agent ended). The page retries on its own.",
+  "settings.mcp.reason.replaced": "Another page took over this relay. Press Retry to take it back.",
+  "settings.mcp.retry": "Retry",
+  "settings.mcp.claude": "Register with Claude Code",
+  "settings.mcp.codex": "Register with Codex (~/.codex/config.toml)",
+  "settings.mcp.commands.note":
+    "Once registered, the agent starts the relay itself (npx -y @audiorective/mcp); no separate terminal is needed. Needs Node.js.",
+  "settings.mcp.origin.note":
+    "By default the relay accepts only pages from localhost / 127.0.0.1; a page opened from another address needs --allow-origin <origin> on the relay.",
+  "settings.mcp.copy": "Copy",
+  "settings.mcp.copied": "Copied",
+  "settings.mcp.copyFailed": "Could not copy; select the text by hand",
+  "mcp.chip": "External agent",
+  "mcp.chip.tip": "An external agent is connected; its edits are recorded as the assistant. Click to open settings",
 };
