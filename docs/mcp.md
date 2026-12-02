@@ -2,7 +2,7 @@
 title: MCP
 ---
 
-`@audiorective/daw/mcp` gives an AI agent the same project a person has open: it reads what the person selected, queries the song, applies one compound edit the person can undo in one step, listens to the result and saves. The agent never rewrites the `.dawproject` file; it reads a compact text summary and sends JSON operations.
+`@audiorective/mcp` connects an AI agent (Claude Code, Codex) to an audiorective app running in a browser, and `@audiorective/daw/mcp` gives that agent the same project a person has open: it reads what the person selected, queries the song, applies one compound edit the person can undo in one step, listens to the result and saves. The agent never rewrites the `.dawproject` file; it reads a compact text summary and sends JSON operations.
 
 ```
  agent (Claude Code, Codex)
@@ -11,15 +11,17 @@ title: MCP
  server side   @audiorective/mcp          Node process the agent starts; relays tools/list and tools/call
    │  WebSocket (127.0.0.1:7777)
    ▼
- page side     @audiorective/daw/mcp      mcpTools(workspace) + connectMcpBridge(...); runs in the browser with the Workspace
+ page side     @audiorective/mcp/page     connectMcpBridge(tools, url); runs in the browser, serves any list of tools
+                @audiorective/daw/mcp      mcpTools(workspace): the DAW's tools, for an app that has a Workspace
 ```
 
-All logic is in `mcpTools`. The MCP server only relays `tools/list` and `tools/call`, so any other transport (a test, an in-page chat box) calls the same tools.
+The socket belongs to every app: `connectMcpBridge` takes a list of `{ name, description, inputSchema, call }` and knows nothing about a DAW. A synth, a drum machine or a visualizer writes its own tools (see [MCP for an app without the DAW](#mcp-for-an-app-without-the-daw)); a DAW app gets a ready list from `mcpTools`. All DAW logic is in `mcpTools`. The MCP server only relays `tools/list` and `tools/call`, so any other transport (a test, an in-page chat box) calls the same tools. `@audiorective/mcp/page` is browser-safe: it imports no `ws`, no MCP SDK and no `node:*` module.
 
 ## Wire it up
 
 ```ts
-import { mcpTools, connectMcpBridge } from "@audiorective/daw/mcp";
+import { mcpTools } from "@audiorective/daw/mcp";
+import { connectMcpBridge } from "@audiorective/mcp/page";
 
 const tools = mcpTools(workspace, {
   save: (bytes, name) => download(new Blob([bytes]), name), // the page decides where a saved file goes
@@ -38,7 +40,55 @@ claude mcp add audiorective -- npx -y @audiorective/mcp --port 7777
 # args = ["-y", "@audiorective/mcp", "--port", "7777"]
 ```
 
-`mcpTools(workspace, options?)` returns `readonly McpTool[]`. Each tool is `{ name, description, inputSchema, call(args) }` and `call` never rejects: bad input, a conflict or a failure comes back as `{ content, isError: true }` so the agent can read it. `McpToolResult` is `{ content: string, isError?: boolean, data?: unknown }`; `content` is what the agent reads and `data` is the same facts as a value.
+`mcpTools(workspace, options?)` returns `readonly McpTool[]`; its type is structurally the same as the `McpTool` of `@audiorective/mcp/page`, so the list passes straight to `connectMcpBridge` and `@audiorective/daw` takes no dependency on the MCP package. Each tool is `{ name, description, inputSchema, call(args) }` and a `mcpTools` tool's `call` never rejects: bad input, a conflict or a failure comes back as `{ content, isError: true }` so the agent can read it. `McpToolResult` is `{ content: string, isError?: boolean, data?: unknown }`; `content` is what the agent reads and `data` is the same facts as a value.
+
+## MCP for an app without the DAW
+
+Any app can serve tools: `connectMcpBridge` takes plain functions. This recipe lets an agent read and set the `Param`s of a synth built on `@audiorective/core`, with each range checked before the value is written. It is a recipe, not an API: write the tools your app needs and let the agent use them.
+
+```ts
+import type { Param } from "@audiorective/core";
+import { connectMcpBridge, type McpTool } from "@audiorective/mcp/page";
+
+/** Two tools over a set of number params: `read_params` lists each value with its range, `set_param` writes one inside the range. */
+function paramTools(params: Record<string, Param<number>>): McpTool[] {
+  const names = Object.keys(params).join(", ");
+  return [
+    {
+      name: "read_params",
+      description: `Read the synth's parameters (${names}) with their current value and range.`,
+      inputSchema: { type: "object", properties: {} },
+      call: async () => ({
+        content: JSON.stringify(Object.fromEntries(Object.entries(params).map(([name, p]) => [name, { value: p.value, min: p.min, max: p.max }]))),
+      }),
+    },
+    {
+      name: "set_param",
+      description: `Set one parameter (${names}) to a number inside its range.`,
+      inputSchema: {
+        type: "object",
+        properties: { name: { type: "string" }, value: { type: "number" } },
+        required: ["name", "value"],
+      },
+      call: async (args) => {
+        const { name, value } = args as { name?: string; value?: number };
+        const param = typeof name === "string" && Object.hasOwn(params, name) ? params[name] : undefined;
+        if (!param) return { content: `No parameter named "${String(name)}". Use ${names}.`, isError: true };
+        if (typeof value !== "number" || !Number.isFinite(value)) return { content: "value must be a finite number.", isError: true };
+        if (value < (param.min ?? -Infinity) || value > (param.max ?? Infinity))
+          return { content: `${name} must be from ${param.min ?? "-Infinity"} to ${param.max ?? "Infinity"}.`, isError: true };
+        param.value = value;
+        return { content: `${name} is now ${value}.`, data: { name, value } };
+      },
+    },
+  ];
+}
+
+const bridge = connectMcpBridge(paramTools(synth.params), "ws://127.0.0.1:7777");
+// bridge.close() when the page unmounts
+```
+
+Start the server as in [Wire it up](#wire-it-up); the origin check, the optional pairing token and the single-page rule apply the same way. A tool does not have to be about audio: any `call` the page can answer works. Return `{ content, isError: true }` for a failure the agent should read; a `call` that throws is sent as an error frame with the message.
 
 ## Tools
 
@@ -297,7 +347,7 @@ Frames are JSON text. The server sends, the page answers with the same `id`:
 | `{ "id": 2, "method": "call", "name", "args" }` | `{ "id": 2, "result": { "content", "isError?", "data?" } }`         |
 | anything it cannot serve                        | `{ "id": 2, "error": "message" }`                                   |
 
-`connectMcpBridge(tools, url, options?)` returns `{ close(), connect() }`. It reconnects with a doubling delay (`reconnectMs` 500, `maxReconnectMs` 10000) and reports `onStatus(connected)`; a `WebSocket` constructor that throws (a bad URL) is reported as `onStatus(false)` and retried like any failed connection. `@audiorective/mcp` accepts one page at a time and listens on `127.0.0.1` only.
+`connectMcpBridge(tools, url, options?)` (from `@audiorective/mcp/page`) returns `{ close(), connect() }`. The message types and close codes both ends use live in one file of the package, so the page and the server cannot drift. It reconnects with a doubling delay (`reconnectMs` 500, `maxReconnectMs` 10000) and reports `onStatus(connected)`; a `WebSocket` constructor that throws (a bad URL) is reported as `onStatus(false)` and retried like any failed connection. `@audiorective/mcp` accepts one page at a time and listens on `127.0.0.1` only.
 
 **Plain HTTP.** A request that is not a WebSocket upgrade (a browser tab, `curl`) gets `426 Upgrade Required` with `Connection: close` and a one-line body.
 
@@ -356,6 +406,13 @@ Every name below is exported by the entry named in its heading, and nothing else
 ```text
 values: PageBridge, REPLACED_CODE, createMcpServer, createToken
 types: AudiorectiveMcpOptions, BridgeToolInfo, BridgeToolResult
+```
+
+### `@audiorective/mcp/page`
+
+```text
+values: connectMcpBridge
+types: McpBridgeOptions, McpBridgeSocket, McpTool, McpToolResult
 ```
 
 ## Common errors
