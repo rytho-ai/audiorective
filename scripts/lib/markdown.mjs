@@ -22,7 +22,6 @@ export function docFiles(base = root) {
     for (const name of readdirSync(packages).sort()) add(join(packages, name, "README.md"));
   }
   add(join(base, "apps", "studio", "README.md"));
-  add(join(base, "apps", "daw-demo", "README.md"));
   return out;
 }
 

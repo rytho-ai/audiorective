@@ -34,7 +34,7 @@ Modular toolkit for web audio development. Independent, composable packages that
 └── playcanvas   # PlayCanvas bindings (engine glue, entity-to-panner transform sync)
 ```
 
-`apps/web` (site and demos), `apps/studio` (the reference DAW) and `apps/daw-demo` (being retired) consume these packages; nothing in `packages/` imports from `apps/`.
+`apps/web` (site and demos) and `apps/studio` (the reference DAW) consume these packages; nothing in `packages/` imports from `apps/`.
 
 ## Layering
 

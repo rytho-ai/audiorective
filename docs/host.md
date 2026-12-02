@@ -2,7 +2,7 @@
 title: WebCLAP host
 ---
 
-`@audiorective/host/webclap` runs one WebCLAP bundle in an `AudioWorklet`. A bundle supplies `module.wasm` and, when present, a webview editor. The caller owns the `AudioContext`, output route, bundle URL, and the editor's iframe. The package includes the worklet host, but no plug-in catalogue. The [DAW demo](../apps/daw-demo/README.md) bundles open-webclap's MIT-licensed Oxo Synth2 as its default instrument.
+`@audiorective/host/webclap` runs one WebCLAP bundle in an `AudioWorklet`. A bundle supplies `module.wasm` and, when present, a webview editor. The caller owns the `AudioContext`, output route, bundle URL, and the editor's iframe. The package includes the worklet host, but no plug-in catalogue. The [studio](../apps/studio/README.md) bundles open-webclap's MIT-licensed Oxo Synth2 as its default instrument.
 
 ```typescript
 import { effect } from "@audiorective/core";
