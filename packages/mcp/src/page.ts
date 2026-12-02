@@ -4,6 +4,9 @@
  */
 import { REPLACED_CODE, bridgeProtocols } from "./protocol";
 
+export { ParamToolsError, paramTools } from "./param-tools";
+export type { ParamAction, ParamChange, ParamLike, ParamLikeRegistry, ParamToolsOptions, ParamValues } from "./param-tools";
+
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** What a tool hands back: text the agent reads, whether it failed, and optional sound. */

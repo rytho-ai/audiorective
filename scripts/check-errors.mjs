@@ -24,6 +24,7 @@ export const ALLOWLIST = {
     "ProjectEditFailure is caught by applyEdits and returned as a rejected receipt with a code; callers never see it thrown",
   "packages/core/src/errors.ts::dynamic:message":
     "base constructor of EngineEnvironmentError; the concrete messages are extracted from its call sites",
+  "packages/mcp/src/param-tools.ts::dynamic:message": "base constructor of ParamToolsError; the concrete messages are extracted from its call sites",
   "packages/devtools/src/assertLatency.ts::dynamic:formatMismatch(name, declared, runs, tolerance)":
     "multi-line latency report whose numbers differ per run; see assertLatency in docs/devtools.md",
   "packages/core/src/graph.ts::defineGraph: node not present in the last solve":

@@ -3,7 +3,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, test } from "vitest";
 import { WebSocket } from "ws";
 import { PageBridge, createMcpServer } from "../src/index";
-import { connectMcpBridge, type McpBridgeSocket, type McpTool } from "../src/page";
+import { connectMcpBridge, paramTools, type McpBridgeSocket, type McpTool } from "../src/page";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -88,6 +88,50 @@ describe("connectMcpBridge through the relay", () => {
     expect(state.cutoff).toBe(2400);
     expect(await client.callTool({ name: "set_cutoff", arguments: { hz: 99999 } })).toMatchObject({ isError: true });
     expect(state.cutoff).toBe(2400);
+  });
+
+  test("paramTools alongside an own tool: an SDK client describes, sets, is refused with the range, and acts", async () => {
+    let cutoff = 1200;
+    const params = {
+      cutoff: {
+        label: "Cutoff",
+        min: 20,
+        max: 20000,
+        get value() {
+          return cutoff;
+        },
+        set value(next: number) {
+          cutoff = next;
+        },
+      },
+    };
+    const changes: unknown[] = [];
+    const own: McpTool = { name: "ping", description: "Pong.", inputSchema: { type: "object" }, call: async () => ({ content: "pong" }) };
+    const { client } = await serve([
+      ...paramTools(params, {
+        onChange: (tool, list) => changes.push([tool, list]),
+        actions: { darker: { description: "Lower the cutoff.", update: (c) => ({ cutoff: c.cutoff / 2 }) } },
+      }),
+      own,
+    ]);
+    expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(["describe_params", "set_params", "darker", "ping"]);
+    const described = await client.callTool({ name: "describe_params", arguments: {} });
+    expect(JSON.parse((described.content as { text: string }[])[0].text)).toEqual({
+      params: [{ name: "cutoff", label: "Cutoff", value: 1200, min: 20, max: 20000 }],
+    });
+    expect(await client.callTool({ name: "set_params", arguments: { values: { cutoff: 50000 } } })).toMatchObject({
+      isError: true,
+      content: [{ text: expect.stringContaining("cutoff: 50000 is outside 20 to 20000 (inclusive); nothing is clamped.") }],
+    });
+    expect(cutoff).toBe(1200);
+    expect(await client.callTool({ name: "set_params", arguments: { values: { cutoff: 800 } } })).toMatchObject({ isError: false });
+    await client.callTool({ name: "darker", arguments: {} });
+    expect(cutoff).toBe(400);
+    expect(await client.callTool({ name: "ping", arguments: {} })).toMatchObject({ content: [{ text: "pong" }] });
+    expect(changes).toEqual([
+      ["set_params", [{ name: "cutoff", before: 1200, after: 800 }]],
+      ["darker", [{ name: "cutoff", before: 800, after: 400 }]],
+    ]);
   });
 
   test("a tool that throws and a tool that does not exist come back as errors the agent can read", async () => {

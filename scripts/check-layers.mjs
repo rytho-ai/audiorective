@@ -104,8 +104,8 @@ const DAW_MCP = ["mcp.ts", "mcp-policy.ts"];
 /** App-level packages that take no `@audiorective/*` package at runtime. */
 const STANDALONE = ["mcp"];
 
-/** The mcp package's browser-safe entry: `@audiorective/mcp/page` and the protocol file it shares with the server. They import nothing else. */
-const MCP_PAGE = ["page.ts", "protocol.ts"];
+/** The mcp package's browser-safe entry: `@audiorective/mcp/page` its param-tools file and the protocol file it shares with the server. They import nothing else. */
+const MCP_PAGE = ["page.ts", "param-tools.ts", "protocol.ts"];
 
 const MCP_EXTERNAL = ["@audiorective/core", "@toon-format/toon"];
 
@@ -207,7 +207,10 @@ export function checkLayers({ files, manifests }) {
         } else if (STANDALONE.includes(pkg)) {
           if (isScoped(spec) && pkgOf(spec) !== pkg) v(imp, `${pkg} imports no @audiorective/* package`);
           if (pkg === "mcp" && inGroup(rel, MCP_PAGE) && !(isRelative(spec) && target !== null && inGroup(target, MCP_PAGE)))
-            v(imp, "mcp page entry files (page.ts, protocol.ts) may import only each other: no ws, MCP SDK or node:* in a browser entry");
+            v(
+              imp,
+              "mcp page entry files (page.ts, param-tools.ts, protocol.ts) may import only each other: no ws, MCP SDK or node:* in a browser entry",
+            );
         } else if (pkg === "widgets") {
           checkWidgets(imp, v);
         } else if (pkg === "daw") {

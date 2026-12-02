@@ -28,10 +28,14 @@ function reach(entry) {
 }
 
 test("the page entry's source imports only browser-safe sibling files", () => {
-  const files = ["page.ts", "protocol.ts"].map((name) => join(root, "src", name));
+  const files = ["page.ts", "param-tools.ts", "protocol.ts"].map((name) => join(root, "src", name));
   for (const file of files) {
     for (const spec of specifiers(file))
-      assert.match(spec, /^\.\/(page|protocol)$/, `${file} imports "${spec}"; the page entry may import only ./page and ./protocol`);
+      assert.match(
+        spec,
+        /^\.\/(page|param-tools|protocol)$/,
+        `${file} imports "${spec}"; the page entry may import only ./page, ./param-tools and ./protocol`,
+      );
   }
 });
 
