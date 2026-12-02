@@ -18,6 +18,12 @@ import { defaultRowH, trackHeight, trackHeightsExt } from "./track-height";
 import { mountOverview } from "./overview";
 import { captureArrange, playArrangeMotion } from "./arrange-motion";
 import "./arrange.css";
+import "../comments/comments.css";
+import { mountCommentPanel } from "../comments/panel";
+import { mountThreadPopover } from "../comments/popover";
+import { commentUi } from "../comments/state";
+import { mountCommentTools, registerCommentMode } from "../comments/tools";
+import { renderCommentBand, renderCommentLane, renderCommentRuler } from "../comments/layer";
 import { t } from "../../i18n";
 
 /**
@@ -30,10 +36,20 @@ export function mountArrangement(root: HTMLElement, app: App): () => void {
   const d = disposer();
   const scroll = h("div", { class: "arr-scroll", "data-role": "arrange-scroll" });
   const body = h("div", { class: "arr-body" }, scroll);
-  const host = h("div", { class: "arr" }, body);
+  const main = h("div", { class: "arr-main" }, body);
+  const comments = mountCommentPanel(app); // the collapsible comment list beside the timeline
+  const host = h("div", { class: "arr" }, h("div", { class: "arr-cols" }, main, comments.el));
   root.append(host);
 
-  d.add(mountOverview(host, scroll, app)); // 全曲總覽 above the lanes
+  d.add(mountOverview(main, scroll, app)); // 全曲總覽 above the lanes
+  d.add(comments.dispose);
+  d.add(mountThreadPopover(app));
+  d.add(registerCommentMode(app));
+  d.add(effect(() => host.classList.toggle("cm-mode", commentUi.mode.value)));
+  d.add(() => {
+    commentUi.popover.value = null;
+    commentUi.inPanel.value = null;
+  });
 
   const shared: ArrangeShared = { extraLanes: new Map(), rebuild: () => {} };
   // visible timeline width in beats (rounded up to 16 so a window resize only rebuilds when it matters)
@@ -164,12 +180,15 @@ function build(view: ArrangeView): () => void {
   d.add(effect(() => follow.setAttribute("aria-pressed", String(app.ui.follow.value))));
   const gutter = () => h("div", { class: "arr-gut" });
   const corner = (label: string, extra?: HTMLElement) => h("div", { class: "arr-corner" }, h("span", {}, label), extra);
+  const commentTools = mountCommentTools(app);
+  d.add(commentTools.dispose);
   const rulerHost = h("div", { class: "arr-ruler-row" }, corner(t("arrange.corner.bars"), follow), gutter());
-  const sectionHost = h("div", { class: "arr-section-row" }, corner(t("arrange.corner.sections")), gutter());
+  const sectionHost = h("div", { class: "arr-section-row" }, corner(t("arrange.corner.sections"), commentTools.el), gutter());
   rulerHost.style.display = sectionHost.style.display = "flex";
   inner.append(rulerHost, sectionHost);
   d.add(renderRuler(rulerHost, view));
   d.add(renderSections(sectionHost, view));
+  d.add(renderCommentRuler(view)); // pins of the song-wide comments on the ruler
 
   // bar grid in the lane background (4/4 assumed for the grid lines)
   const barPx = project.meterMap.barBeatsAt(0) * view.pxPerBeat;
@@ -189,6 +208,7 @@ function build(view: ArrangeView): () => void {
     heads.push(head);
     d.add(renderTrackHeader(head, track, i, view));
     d.add(renderClips(lane, track, view));
+    d.add(renderCommentLane(lane, head, track, view)); // badges, header count, comment-mode catcher
     lane.addEventListener("pointerdown", (e) => {
       if (e.button !== 0 || e.target !== lane) return;
       app.ui.selectedTrackId.value = track.id;
@@ -348,6 +368,7 @@ function build(view: ArrangeView): () => void {
     lane.addEventListener("pointercancel", up);
   }
 
+  d.add(renderCommentBand(inner, view)); // highlight of the chosen comment
   d.add(renderPlayhead(inner, view));
   return () => {
     d.run();

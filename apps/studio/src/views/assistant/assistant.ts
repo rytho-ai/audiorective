@@ -5,6 +5,7 @@ import { h, disposer } from "../../dom";
 import { t } from "../../i18n";
 import { AGENT, agentLog, callTool, onLogChange, runPlan, clearLog, pointAt, type LogEntry } from "./agent";
 import { TASKS } from "./tasks";
+import { assistantLeavesComment } from "../comments/assistant";
 import "./assistant.css";
 
 const example = () => `{
@@ -111,6 +112,26 @@ export function mountAssistant(root: HTMLElement, app: App): () => void {
       },
     }),
   );
+
+  // the assistant's comment: scripted like the tasks above, but it goes through the comment store under the assistant's own id
+  const commentButton = h("button", {
+    class: "pill sm as-task",
+    "data-task": "comment",
+    title: t("comments.assistant.tip"),
+    text: t("comments.assistant.task"),
+    onclick: async () => {
+      if (busy.v) return;
+      busy.v = true;
+      root.classList.add("working");
+      try {
+        const r = await assistantLeavesComment(app);
+        say(r.message, r.ok ? "ok" : "warn");
+      } finally {
+        busy.v = false;
+        root.classList.remove("working");
+      }
+    },
+  });
 
   // ---- free JSON request
   const box = h("textarea", {
@@ -320,7 +341,12 @@ export function mountAssistant(root: HTMLElement, app: App): () => void {
       h("div", { class: "as-undo-row" }, undoMine, undoAgent),
       toast,
       h("div", { class: "as-sec" }, h("div", { class: "as-h", text: t("assistant.h.pointers") }), pointerLine),
-      h("div", { class: "as-sec" }, h("div", { class: "as-h", text: t("assistant.h.tasks") }), h("div", { class: "as-tasks" }, ...taskButtons)),
+      h(
+        "div",
+        { class: "as-sec" },
+        h("div", { class: "as-h", text: t("assistant.h.tasks") }),
+        h("div", { class: "as-tasks" }, ...taskButtons, commentButton),
+      ),
       h(
         "div",
         { class: "as-sec" },

@@ -59,6 +59,14 @@ Inter (variable) and JetBrains Mono (Regular, Bold) ship in `src/assets/fonts/` 
 - Sample library, project storage in IndexedDB, `.dawproject` save/open, mix and stem export.
 - MIDI device settings with MIDI Learn, themes, Traditional Chinese and English UI.
 
+## Comments
+
+Time-anchored comments (`src/views/comments/`). **C** (or the 評語 tool in the 段落 corner) enters comment mode: a click on a lane places a point comment on that track, a drag a range; on the ruler it is a whole-song comment. Placement snaps to the arrangement snap (Alt = free), the card takes text (Ctrl+Enter sends, Esc cancels) and comment mode ends after one comment. Lane comments are badges with the track's open count in its header; ruler comments are pins; threads open in a popover (reply, resolve / reopen, jump, delete with a confirmation), and the collapsible list on the right (filters 全部 / 未解決 / 助理 / 我) scrolls the timeline to a comment and opens its thread.
+
+- **Storage.** The `studio.comments` extension of the song (saved in the .dawproject, undoable: every change is one `project.edit` under the writer's id; its `summary` shows the conversation to an MCP agent). A comment is `{ id, author, start, end?, trackId?, text, resolved, createdAt, replies[] }`.
+- **Anchoring.** To song time in quarter-note beats, not to clips: moving a clip leaves the comment on its bar, a tempo change keeps it on the same bar. Deleting a track writes nothing: a comment whose track is gone is drawn on the ruler as a song-wide one, and undoing the deletion puts it back on its lane.
+- **Assistant.** The assistant panel's 留一則評語 is a scripted step (like its other tasks) that reads the song and leaves a range comment under the writer id 助理, shown in the agent colour. Nothing replies on its own.
+
 ## Bundled WebCLAP plug-in
 
 The studio ships a locally bundled MIT-licensed Oxo Synth2 WebCLAP instrument based on [open-webclap](https://github.com/andremichelle/open-webclap). The trial binary came from a fork build with uncommitted changes, documented in `public/plugin/oxo-synth2.wclap/NOTICES.md`; it is not an upstream release artifact. The bundle includes its `LICENSE` and `NOTICES.md`.

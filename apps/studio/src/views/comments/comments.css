@@ -1,0 +1,618 @@
+/* Time-anchored comments: badges on lanes, pins on the ruler, the thread / composer cards and the list panel.
+   Colours are tokens only: a person's comment is neutral, the assistant's is --agent (violet), the chosen one is --accent. */
+
+/* ---- on the lanes ---- */
+.cm-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 5; /* above clips (selected = 2), below the dragged clip (15) and the sticky header column (10) */
+  pointer-events: none;
+}
+.cm-catch {
+  display: none;
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  cursor: crosshair;
+}
+.arr.cm-mode .cm-catch {
+  display: block;
+}
+.arr.cm-mode .arr-ruler,
+.arr.cm-mode .arr-ruler * {
+  cursor: crosshair;
+}
+.cm-badge {
+  --cm-c: var(--text-2);
+  position: absolute;
+  top: 3px;
+  width: 20px;
+  height: 18px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 6px 6px 6px 2px;
+  border: 1px solid var(--border-3);
+  background: var(--raise);
+  color: var(--text);
+  cursor: pointer;
+  pointer-events: auto;
+  transition:
+    transform var(--dur-pop) var(--ease),
+    box-shadow var(--dur-pop),
+    opacity var(--dur-pop);
+}
+.cm-badge svg,
+.cm-tool svg,
+.cm-toggle svg,
+.cm-empty svg {
+  width: 12px;
+  height: 12px;
+  fill: currentColor;
+  flex: none;
+}
+/* a thin stem down the lane marks the exact time */
+.cm-badge::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 100%;
+  width: 1px;
+  height: calc(var(--row-h) - 25px);
+  background: var(--cm-c);
+  opacity: 0.45;
+  pointer-events: none;
+}
+.cm-badge:hover {
+  transform: scale(1.08);
+}
+.cm-badge.agent,
+.cm-pin.agent {
+  --cm-c: var(--agent);
+  background: var(--agent);
+  border-color: color-mix(in srgb, var(--agent) 60%, var(--text));
+  color: var(--agent-ink);
+}
+.cm-badge.resolved,
+.cm-pin.resolved {
+  opacity: 0.5;
+}
+.cm-badge.selected,
+.cm-badge.open,
+.cm-pin.selected,
+.cm-pin.open {
+  box-shadow: 0 0 0 2px var(--accent);
+  opacity: 1;
+}
+.cm-span {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--text) 28%, transparent);
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+  pointer-events: none;
+}
+.cm-span.agent {
+  border-color: color-mix(in srgb, var(--agent) 55%, transparent);
+  background: var(--agent-soft);
+}
+.cm-span.resolved {
+  opacity: 0.45;
+}
+.cm-draft {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  min-width: 2px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--accent-soft);
+  pointer-events: none;
+}
+.cm-draft.ruler {
+  top: 0;
+  bottom: 0;
+}
+
+/* ---- on the ruler ---- */
+.cm-ruler-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+.cm-pin {
+  --cm-c: var(--text);
+  position: absolute;
+  top: 2px;
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid var(--bg);
+  background: var(--text);
+  cursor: pointer;
+  pointer-events: auto;
+  transition:
+    transform var(--dur-pop) var(--ease),
+    box-shadow var(--dur-pop),
+    opacity var(--dur-pop);
+}
+.cm-pin:hover {
+  transform: scale(1.2);
+}
+.cm-pin.agent {
+  border-color: var(--bg);
+}
+.cm-rspan {
+  position: absolute;
+  top: 0;
+  height: 5px;
+  border-radius: 0 0 3px 3px;
+  background: color-mix(in srgb, var(--text) 40%, transparent);
+  pointer-events: none;
+}
+.cm-rspan.agent {
+  background: color-mix(in srgb, var(--agent) 70%, transparent);
+}
+.cm-rspan.resolved {
+  opacity: 0.4;
+}
+.cm-band {
+  position: absolute;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--accent-soft);
+  pointer-events: none;
+}
+.cm-band[hidden] {
+  display: none;
+}
+.cm-band.agent {
+  border-color: var(--agent);
+  background: var(--agent-soft);
+}
+
+/* ---- header count + corner tools ---- */
+.cm-count {
+  position: absolute;
+  right: var(--head-pad-x);
+  bottom: 3px;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  min-width: 17px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 7px 7px 7px 2px; /* a small speech bubble */
+  border: 1px solid var(--border-3);
+  background: var(--raise);
+  color: var(--text);
+  font-size: 10px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.cm-count.inline {
+  position: static;
+}
+.cm-count:hover {
+  background: var(--control-hover);
+}
+.cm-count[hidden] {
+  display: none;
+}
+.cm-tools {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+.pill.sm.cm-tool,
+.pill.sm.cm-toggle {
+  height: 16px;
+  padding: 0 6px;
+  gap: 3px;
+  font-size: 10.5px;
+  line-height: 1;
+}
+.cm-tool svg,
+.cm-toggle svg {
+  width: 10px;
+  height: 10px;
+}
+
+/* ---- cards (thread popover, composer) ---- */
+.cm-pop {
+  position: fixed;
+  z-index: 70;
+  width: 320px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  overflow: auto;
+  padding: 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: 0 12px 40px color-mix(in srgb, var(--shadow-c) 60%, transparent);
+  font-size: 12.5px;
+  transform-origin: top left;
+  animation: pop-in var(--dur-pop) var(--ease);
+}
+.cm-pop.leaving {
+  opacity: 0;
+  transition: opacity var(--dur-pop);
+  pointer-events: none;
+}
+.cm-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cm-thread-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.grow {
+  flex: 1;
+}
+.cm-avatar {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--text);
+  color: var(--bg);
+  font-size: 11px;
+  font-weight: 600;
+}
+.cm-avatar.agent {
+  background: var(--agent);
+  color: var(--agent-ink);
+}
+.cm-author,
+.cm-msg-head b {
+  font-weight: 600;
+}
+b.agent {
+  color: var(--agent-text);
+}
+.cm-time {
+  color: var(--muted);
+  font-size: 11px;
+}
+.cm-tag {
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  font-size: 10.5px;
+  background: var(--control);
+  color: var(--muted);
+}
+.cm-tag.ok {
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 14%, transparent);
+}
+.cm-thread-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+  font-size: 11.5px;
+}
+.cm-where {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.cm-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--control);
+  color: var(--text-2);
+  font-size: 10.5px;
+  max-width: 130px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.cm-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+}
+.cm-msgs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cm-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.cm-text.main {
+  font-size: 13px;
+}
+.cm-msg {
+  display: flex;
+  gap: 8px;
+}
+.cm-msg-body {
+  min-width: 0;
+  flex: 1;
+}
+.cm-msg-head {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+}
+.cm-thread.resolved .cm-text.main {
+  color: var(--text-2);
+}
+.cm-input {
+  width: 100%;
+  resize: vertical;
+  min-height: 52px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  color: var(--text);
+  font: inherit;
+  padding: 8px;
+}
+.cm-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.cm-reply {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cm-reply-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+}
+.cm-reply .cm-reply-row {
+  margin-top: 0;
+}
+.cm-btns {
+  display: inline-flex;
+  gap: 6px;
+}
+.cm-hint {
+  color: var(--muted);
+  font-size: 11px;
+}
+.cm-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-soft);
+}
+.pill.danger-ghost {
+  color: var(--danger-text);
+  background: transparent;
+  border-color: transparent;
+}
+.pill.danger-ghost:hover {
+  background: var(--danger-soft);
+}
+.cm-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--r-md);
+  background: var(--danger-soft);
+  border: 1px solid color-mix(in srgb, var(--danger) 40%, var(--border));
+  color: var(--text);
+  line-height: 1.5;
+}
+.cm-confirm[hidden] {
+  display: none;
+}
+.cm-confirm-row {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/* ---- the list panel: opens from 0 at the right of the timeline and pushes it ---- */
+.arr-cols {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.arr-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.cm-panel {
+  --cm-w: 320px;
+  position: relative;
+  flex: none;
+  width: 0;
+  overflow: hidden;
+  background: var(--panel);
+  transition: width var(--dur-view) var(--ease);
+}
+.cm-panel[data-open="true"] {
+  width: var(--cm-w);
+}
+.cm-panel-inner {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--cm-w);
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border);
+}
+.cm-panel-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 12px 14px 8px;
+}
+.cm-panel-title {
+  font-size: 14px;
+}
+.cm-panel-sub {
+  color: var(--muted);
+  font-size: 11px;
+}
+.cm-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 14px 10px;
+  border-bottom: 1px solid var(--border);
+}
+.cm-fchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--control);
+  color: var(--text);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.cm-fchip .n {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.cm-fchip[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.cm-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cm-item {
+  flex: none;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--panel-2);
+}
+.cm-item.agent {
+  border-color: color-mix(in srgb, var(--agent) 35%, var(--border));
+}
+.cm-item.selected {
+  border-color: var(--accent);
+}
+.cm-item.resolved .cm-item-text {
+  color: var(--muted);
+}
+.cm-item > .cm-thread {
+  padding: 10px;
+}
+.cm-item-btn {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  padding: 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  border-radius: inherit;
+}
+.cm-item-btn:hover {
+  background: var(--raise);
+}
+.cm-item-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cm-item-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.45;
+  font-size: 13px;
+}
+.cm-item-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.cm-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 18px 14px;
+  border: 1px dashed var(--border);
+  border-radius: var(--r-md);
+  color: var(--muted);
+  line-height: 1.5;
+}
+.cm-empty b {
+  color: var(--text);
+}
+.cm-empty svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* phone width: the list floats over the timeline instead of squeezing it */
+@media (max-width: 720px) {
+  .arr-cols {
+    position: relative;
+  }
+  .cm-panel {
+    --cm-w: min(320px, 88vw);
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 30;
+    box-shadow: 0 0 40px color-mix(in srgb, var(--shadow-c) 50%, transparent);
+  }
+  .cm-panel[data-open="false"] {
+    box-shadow: none;
+  }
+  .cm-pop {
+    left: 8px !important;
+    right: 8px;
+    width: auto;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cm-panel,
+  .cm-badge,
+  .cm-pin {
+    transition: none;
+  }
+  .cm-pop {
+    animation: none;
+  }
+}

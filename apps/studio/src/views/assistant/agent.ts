@@ -35,6 +35,12 @@ export const agentLog: LogEntry[] = [];
 const listeners = new Set<() => void>();
 export const onLogChange = (fn: () => void) => (listeners.add(fn), () => void listeners.delete(fn));
 const emit = () => listeners.forEach((fn) => fn());
+/** Add a line to the log for something the agent did without going through the tool layer (the comment it leaves). */
+export function logAgentAction(entry: Omit<LogEntry, "id" | "at" | "raw">): void {
+  agentLog.unshift({ ...entry, id: nextId++, at: Date.now(), raw: entry.summary });
+  if (agentLog.length > 60) agentLog.length = 60;
+  emit();
+}
 export const clearLog = () => ((agentLog.length = 0), emit());
 
 /** Tool set of the agent writer, rebuilt per call so it always binds the current Workspace. */
