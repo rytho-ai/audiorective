@@ -378,4 +378,70 @@ await run("beats", async ({ newStudio }) => {
     "clip id kept:",
     reopened.sameId,
   );
+
+  // ---- a soft pad (slow swells, no transients): the detection is weak, so warp is off and nothing is touched
+  const PAD_SECONDS = 20;
+  const pad = await page.evaluate(
+    ({ seconds, rate }) => {
+      const { project } = window.app;
+      const x = new Float32Array(seconds * rate);
+      for (let i = 0; i < x.length; i++) {
+        const t = i / rate;
+        const swell = 0.5 - 0.5 * Math.cos((2 * Math.PI * t) / 7); // one slow swell every 7 s
+        x[i] = (0.25 * swell * (Math.sin(2 * Math.PI * 220 * t) + Math.sin(2 * Math.PI * 277.5 * t) + Math.sin(2 * Math.PI * 330.4 * t))) / 3;
+      }
+      const tr = project.addTrack("Pad", "audio");
+      return { track: tr.id, clip: project.addAudioClip(tr.id, { sampleRate: rate, channels: [x] }, 0).id };
+    },
+    { seconds: PAD_SECONDS, rate: RATE },
+  );
+  await open(pad.clip);
+  await page.locator('[data-role="beat-analyze"]').click();
+  await page
+    .locator('[data-role="beat-weak"]:not([hidden])')
+    .waitFor({ timeout: 40_000 })
+    .catch(async (e) => {
+      const g = await grid(pad.clip);
+      throw new Error(
+        `the pad was not flagged weak: ${JSON.stringify(await page.locator(".wv-beatrow").innerText())} ${g ? g.beats.length : "no"} beats\n${e.message}`,
+      );
+    });
+  console.log("pad row:", JSON.stringify(await page.locator(".wv-beatrow").innerText()));
+  const weak = await grid(pad.clip);
+  console.log(`pad: ${weak.beats.length} beats found; message:`, await page.locator('[data-role="beat-weak"]').innerText());
+  assert.match(await page.locator('[data-role="beat-weak"]').innerText(), /偵測不到穩定的節拍/);
+  assert.equal(await page.locator('[data-role="beat-warp"]').isDisabled(), true, "warp is off on a weak detection");
+  assert.match((await page.locator('[data-role="beat-warp"]').getAttribute("title")) ?? "", /自動對齊/);
+  const padBefore = await clipOf(pad.clip);
+  await page
+    .locator('[data-role="beat-warp"]')
+    .click({ force: true })
+    .catch(() => {});
+  const padStill = await clipOf(pad.clip);
+  assert.equal(padStill.stretched, false, "the clip is untouched");
+  assert.ok(Math.abs(padStill.duration - padBefore.duration) < 1e-6);
+
+  // ---- tap tempo on the pad sets the tempo by hand: the grid spans the whole clip and warp is allowed
+  await tapAt(600, 6); // 100 BPM
+  await page.waitForFunction(() => document.querySelector('[data-role="beat-weak"]')?.hidden, null, { timeout: 10_000 });
+  const tapped = await grid(pad.clip);
+  const clipLen = PAD_SECONDS;
+  console.log(
+    `pad after tap: ${tapped.beats.length} beats, ${tapped.bpm.toFixed(1)} BPM, spans ${tapped.beats[0].toFixed(2)}-${tapped.beats.at(-1).toFixed(2)} s of ${clipLen}`,
+  );
+  assert.ok(tapped.beats[0] < 0.7 && tapped.beats.at(-1) > clipLen - 0.7, "the grid covers the whole clip");
+  assert.ok(Math.abs(tapped.bpm / 100 - 1) < 0.03, `tapped tempo ~100 (${tapped.bpm})`);
+  assert.equal(await page.locator('[data-role="beat-warp"]').isDisabled(), false, "warp is allowed once a tempo is set");
+  await page.locator('[data-role="beat-warp"]').click();
+  await page.waitForFunction(
+    (id) => window.app.project.tracks.flatMap((t) => t.clips).find((c) => c.id === id).stretch?.anchors?.length > 5,
+    pad.clip,
+  );
+  await page.waitForFunction(() => !document.querySelector(".wv-progress:not([hidden])"));
+  const padWarped = await clipOf(pad.clip);
+  const want = (PAD_SECONDS * tapped.bpm) / 120;
+  console.log(`pad warped: ${padWarped.duration.toFixed(2)} s (expected ${want.toFixed(2)})`);
+  assert.ok(Math.abs(padWarped.duration - want) < 0.5, `the pad changed length by the tempo ratio only (${padWarped.duration} vs ${want})`);
+  const header = await bpmRead();
+  assert.ok(Math.abs(Number(header.split(" ")[0]) - tapped.bpm) < 1, `the header keeps the clip's own tempo after warping (${header})`);
 });
