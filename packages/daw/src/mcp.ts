@@ -622,14 +622,16 @@ export const EDIT_OP_SPECS: Readonly<Record<ProjectEditOperation["type"], OpSpec
         'A device ID from read_project (devices), or "trackId:slotId" for a built-in effect (read_project effectDevices, which names a custom effect under `effect`).',
       ),
       parameterId: STR("The `id` of a read_device_params row."),
-      value: prop(
-        "number",
-        "In the row's units, within its min and max; a stepped row (`step: 1`) snaps it to the nearest whole step, and the receipt's deviceParameters reports the value applied.",
-      ),
-      expectedValue: prop(
-        "number",
-        "The row's value as you read it; a different current value (beyond a relative 1e-6, so a float32 value copied back still matches) returns status conflict with the current value and changes nothing.",
-      ),
+      value: {
+        oneOf: [{ type: "number" }, { type: "string" }],
+        description:
+          "In the row's units, within its min and max; a stepped row (`step: 1`) snaps it to the nearest whole step, and the receipt's deviceParameters reports the value applied (the index, for a choice row). On a choice row (the read_device_params row has `choices`: an effect's `enabled`, a filter's `mode`) send one of the choices as a string (\"highpass\") or its index; any other string is rejected and the message lists the choices.",
+      },
+      expectedValue: {
+        oneOf: [{ type: "number" }, { type: "string" }],
+        description:
+          "The row's value as you read it (the current label on a choice row); a different current value (beyond a relative 1e-6, so a float32 value copied back still matches) returns status conflict with the current value and changes nothing.",
+      },
     },
     required: ["deviceId", "parameterId", "value"],
   },
@@ -1330,7 +1332,7 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
       name: "read_device_params",
       category: "read",
       description:
-        "List the parameters of one device in one shape for a WebCLAP plug-in and a built-in effect: `deviceId` is an ID from read_project `devices`, `trackId:slotId` from `effectDevices`, or `trackId::generator` from `generators`. Each row has `id`, `name`, `kind` (webclap, rack or generator), `min`, `max`, `default`, `value` (what plays now, in the row's units), and where known `unit`, `step` (1: whole numbers; a set value snaps to the nearest one) and `text` (the plug-in's display string of the value). To change one, send apply_edits `{ type: \"setDeviceParameter\", deviceId, parameterId: row.id, value, expectedValue: row.value }`; `expectedValue` makes a value the person moved meanwhile come back as a conflict instead of being overwritten. A plug-in that has not loaded yet has no rows (ask the person to open the project in the page). The returned `version` is the project version the rows were read at.",
+        "List the parameters of one device in one shape for a WebCLAP plug-in and a built-in effect: `deviceId` is an ID from read_project `devices`, `trackId:slotId` from `effectDevices`, or `trackId::generator` from `generators`. Each row has `id`, `name`, `kind` (webclap, rack or generator), `min`, `max`, `default`, `value` (what plays now, in the row's units), and where known `unit`, `step` (1: whole numbers; a set value snaps to the nearest one), `text` (the plug-in's display string of the value) and, on a choice row, `choices` (a built-in effect's `enabled`: off, on; a filter's `mode`: lowpass, highpass): `value` is then the index into `choices`, `min` is 0, `max` the last index and `text` the current label. To change one, send apply_edits `{ type: \"setDeviceParameter\", deviceId, parameterId: row.id, value, expectedValue: row.value }`; `expectedValue` makes a value the person moved meanwhile come back as a conflict instead of being overwritten. A plug-in that has not loaded yet has no rows (ask the person to open the project in the page). The returned `version` is the project version the rows were read at.",
       inputSchema: { type: "object", properties: { deviceId: { type: "string" } }, required: ["deviceId"], additionalProperties: false },
       call: guard((args) => {
         const unknown = Object.keys(args).find((key) => key !== "deviceId");

@@ -6,8 +6,11 @@ const ctx = () => new OfflineAudioContext(2, 4410, 44100);
 describe("effect params refuse values the audio graph cannot take", () => {
   it("Filter type: an unknown type throws and the param keeps the type the filter plays", () => {
     const f = new Filter(ctx(), { type: "lowpass" });
-    expect(() => ((f.params.type as { value: string }).value = "bogus")).toThrow('Effect: invalid filter type "bogus".');
+    expect(() => ((f.params.type as { value: string }).value = "bogus")).toThrow(
+      '"bogus" is not one of the choices: lowpass, highpass, bandpass, lowshelf, highshelf, peaking, notch, allpass.',
+    );
     expect(f.params.type.value).toBe("lowpass");
+    expect(f.params.type.choices).toEqual(["lowpass", "highpass", "bandpass", "lowshelf", "highshelf", "peaking", "notch", "allpass"]);
     f.params.type.value = "highpass";
     expect(f.params.type.value).toBe("highpass");
   });

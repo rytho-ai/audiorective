@@ -42,6 +42,11 @@ export type DeviceParameter = DeviceParameterRecord &
     unit?: string;
     /** Formatted current value from the live plug-in or rack; omitted when no formatter is available. */
     text?: string;
+    /**
+     * Set on a choice row (a built-in effect's `enabled`: `off`, `on`; a filter's `mode`: `lowpass`, `highpass`): the labels the parameter can take, where `value` is the index
+     * into this list (`min` 0, `max` `choices.length - 1`, `step` 1) and `text` is the current label. A set value may be the label itself. Absent on a numeric row.
+     */
+    choices?: readonly string[];
   }>;
 
 /** The device ID of a built-in rack effect: slot IDs are unique only within one track, so the ID joins the track and the slot with `:`. */
@@ -101,18 +106,22 @@ type Spec = Readonly<{
   default: number;
   step?: 1;
   unit?: string;
+  /** Labels of a choice row, in value order (`min` 0, `max` the last index). */
+  choices?: readonly string[];
   read(slot: RackEffect): number;
   text?(value: number): string;
 }>;
 
 const onOff = (value: number) => (value ? "on" : "off");
+const ON_OFF = Object.freeze(["off", "on"]);
+const FILTER_MODES = Object.freeze(["lowpass", "highpass"]);
 /** The reader of a numeric setting a built-in slot stores under `key`. */
 const own = (key: string) => (slot: RackEffect) => ((slot as unknown as Record<string, number>)[key] as number | undefined) ?? 0;
 const band = (slot: RackEffect, index: number) => (slot.type === "eq" ? slot.bands[index] : undefined);
 
 function specs(slot: RackEffect): ReadonlyMap<string, Spec> {
   const list: [string, Spec][] = [
-    ["enabled", { name: "enabled", min: 0, max: 1, default: 1, step: 1, read: (s) => (s.enabled ? 1 : 0), text: onOff }],
+    ["enabled", { name: "enabled", min: 0, max: 1, default: 1, step: 1, choices: ON_OFF, read: (s) => (s.enabled ? 1 : 0), text: onOff }],
     ["wet", { name: "wet", min: 0, max: 1, default: 1, unit: "normalized", read: (s) => s.wet }],
   ];
   if (slot.type === "filter") {
@@ -125,6 +134,7 @@ function specs(slot: RackEffect): ReadonlyMap<string, Spec> {
           max: 1,
           default: 0,
           step: 1,
+          choices: FILTER_MODES,
           read: (s) => (s.type === "filter" && s.mode === "highpass" ? 1 : 0),
           text: (v) => (v ? "highpass" : "lowpass"),
         },
@@ -204,6 +214,7 @@ export function rackSlotParameters(slot: RackEffect): readonly DeviceParameter[]
       ...(spec.step === undefined ? {} : { step: spec.step }),
       ...(spec.unit === undefined ? {} : { unit: spec.unit }),
       ...(spec.text ? { text: spec.text(value) } : {}),
+      ...(spec.choices ? { choices: spec.choices } : {}),
     });
   });
 }
@@ -229,16 +240,29 @@ export function snapParameterValue(parameter: Pick<DeviceParameterRecord, "id" |
 }
 
 /**
- * The slot with one parameter set to `value`, validated like `setTrackEffects` would; a stepped parameter snaps like `snapParameterValue`. Throws for a parameter the slot's type does not have (the message lists the ones it has)
- * or a value outside its range.
+ * The index of the choice `label` names in a choice row's `choices`, or a RangeError that names the parameter and lists the choices. A number is not a label: the caller
+ * checks the type first.
  */
-export function withRackParameter(slot: RackEffect, parameterId: string, value: number): RackEffect {
+export function choiceIndex(parameterId: string, choices: readonly string[], label: string): number {
+  const index = choices.indexOf(label);
+  if (index < 0)
+    throw new RangeError(`Project device parameter "${parameterId}" takes one of the choices: ${choices.join(", ")}; got ${JSON.stringify(label)}.`);
+  return index;
+}
+
+/**
+ * The slot with one parameter set to `value`, validated like `setTrackEffects` would; a stepped parameter snaps like `snapParameterValue`. On a choice row (`enabled`, a filter's `mode`)
+ * `value` may be one of its `choices` labels instead of an index. Throws for a parameter the slot's type does not have (the message lists the ones it has), a value outside its range
+ * or a label that is not one of the choices (the message lists them).
+ */
+export function withRackParameter(slot: RackEffect, parameterId: string, value: number | string): RackEffect {
   const spec = specs(slot).get(parameterId);
   if (!spec)
     throw new Error(
       `Project effect "${slot.id}" has no parameter "${parameterId}"; it has ${[...specs(slot).keys()].map((id) => `"${id}"`).join(", ")}.`,
     );
-  value = snapParameterValue({ id: parameterId, min: spec.min, max: spec.max, step: spec.step }, value);
+  if (typeof value === "string" && spec.choices) value = choiceIndex(parameterId, spec.choices, value);
+  value = snapParameterValue({ id: parameterId, min: spec.min, max: spec.max, step: spec.step }, value as number);
   if (parameterId === "enabled") return Object.freeze({ ...slot, enabled: value === 1 });
   if (parameterId === "wet") return Object.freeze({ ...slot, wet: value });
   if (slot.type === "filter")

@@ -692,7 +692,7 @@ export type MoveDeviceEdit = Readonly<{
 
 /**
  * Set one parameter of a device to `value`: `deviceId` is a WebCLAP device's ID or a built-in effect's `trackId:slotId`, `parameterId` is the `id` of a row of
- * `read_device_params` (the CLAP id as a string, or `wet`, `frequency`, ...), `value` is in that row's units; a `step: 1` row snaps it to the nearest whole step from `min` (a tie goes up) and the receipt's `deviceParameters` lists the value applied, while a value outside `min`..`max` is rejected. `expectedValue` is the value you read: if the parameter holds another
+ * `read_device_params` (the CLAP id as a string, or `wet`, `frequency`, ...), `value` is in that row's units, or on a choice row (`choices` on the row: an effect's `enabled`, a filter's `mode`) one of its labels; a `step: 1` row snaps it to the nearest whole step from `min` (a tie goes up) and the receipt's `deviceParameters` lists the value applied, while a value outside `min`..`max` is rejected. `expectedValue` is the value you read: if the parameter holds another
  * value now (the person or the plug-in moved it) the request returns `conflict` with the current value in its reason and changes nothing. The comparison allows a relative
  * tolerance of 1e-6 (an absolute 1e-9 near 0), so a float32 value printed and copied back (`0.30000001` for `0.3`) is not a conflict.
  */
@@ -702,10 +702,10 @@ export type SetDeviceParameterEdit = Readonly<{
   deviceId: string;
   /** Parameter-table key: decimal CLAP parameter ID or a built-in rack parameter key. */
   parameterId: string;
-  /** Finite value in the parameter own units and inclusive min..max range; stepped rows require integers. */
-  value: number;
-  /** Value previously read, in the parameter own units; omission skips this guard and a mismatch returns conflict. Equal within a relative 1e-6 (absolute 1e-9 near 0) counts as the same. */
-  expectedValue?: number;
+  /** Finite value in the parameter own units and inclusive min..max range; stepped rows require integers. On a choice row (its read_device_params row has `choices`) it may be one of those labels (`"highpass"`) instead of the index; any other string is rejected with the choices listed. */
+  value: number | string;
+  /** Value previously read, in the parameter own units; omission skips this guard and a mismatch returns conflict. Equal within a relative 1e-6 (absolute 1e-9 near 0) counts as the same. On a choice row it may be the current label. */
+  expectedValue?: number | string;
 }>;
 
 /** Add an empty scene at the end or after `afterSceneId`; `name` defaults to "Scene N". `as` names it. */
@@ -2120,8 +2120,10 @@ function deviceRef(project: Project, op: Rec): string {
 function deviceParameterOp(project: Project, op: SetDeviceParameterEdit, applied: ProjectEditDeviceParameters): void {
   const deviceId = requiredString(op as unknown as Rec, "deviceId");
   const parameterId = requiredString(op as unknown as Rec, "parameterId");
-  const value = requiredNumber(op as unknown as Rec, "value");
-  const expected = optionalNumber(op as unknown as Rec, "expectedValue");
+  // A choice row (`choices` on its read_device_params row) takes a label as well as its index; a label is checked against the row below.
+  const rec = op as unknown as Rec;
+  const value = typeof rec.value === "string" ? rec.value : requiredNumber(rec, "value");
+  const expected = typeof rec.expectedValue === "string" ? rec.expectedValue : optionalNumber(rec, "expectedValue");
   const device = project.tracks.flatMap((track) => track.devices).find((item) => item.id === deviceId);
   const generated = splitGeneratorDeviceId(deviceId);
   const generator = generated && project.tracks.find((item) => item.id === generated.trackId)?.generator;
@@ -2139,9 +2141,18 @@ function deviceParameterOp(project: Project, op: SetDeviceParameterEdit, applied
       "invalid-operation",
       `Device "${deviceId}" has no parameter "${parameterId}"${rows.length ? `; read_device_params lists its ${rows.length}` : "; it has no parameter table yet"}.`,
     );
-  if (expected !== undefined && Math.abs(row!.value - expected) > Math.max(1e-9, 1e-6 * Math.max(Math.abs(row!.value), Math.abs(expected))))
+  const choices = (row as { choices?: readonly string[] }).choices;
+  const label = (index: number) => (choices ? `"${choices[index]}"` : String(index));
+  if (typeof expected === "string") {
+    if (!choices)
+      fail("invalid-operation", `Parameter "${parameterId}" of device "${deviceId}" is a number; expectedValue must be a number, not "${expected}".`);
+    if (expected !== choices![row!.value])
+      throw new ProjectEditConflict(
+        `Parameter "${parameterId}" of device "${deviceId}" is ${label(row!.value)} now, not the "${expected}" you read. Read it again and decide whether to still set ${JSON.stringify(value)}.`,
+      );
+  } else if (expected !== undefined && Math.abs(row!.value - expected) > Math.max(1e-9, 1e-6 * Math.max(Math.abs(row!.value), Math.abs(expected))))
     throw new ProjectEditConflict(
-      `Parameter "${parameterId}" of device "${deviceId}" is ${row!.value} now, not the ${expected} you read. Read it again and decide whether to still set ${value}.`,
+      `Parameter "${parameterId}" of device "${deviceId}" is ${label(row!.value)} now, not the ${expected} you read. Read it again and decide whether to still set ${JSON.stringify(value)}.`,
     );
   try {
     applied.push({ deviceId, parameterId, value: project.setDeviceParameter(deviceId, parameterId, value) });
