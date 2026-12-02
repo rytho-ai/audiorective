@@ -42,6 +42,7 @@
     "@audiorective/effects": "workspace:^",
     "@audiorective/host": "workspace:^",
     "@audiorective/launcher": "workspace:^",
+    "@audiorective/mcp": "workspace:^",
     "@audiorective/midi": "workspace:^",
     "@audiorective/recorder": "workspace:^",
     "@audiorective/samples": "workspace:^",

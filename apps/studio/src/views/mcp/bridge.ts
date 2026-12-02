@@ -1,5 +1,6 @@
 import { cell, effect, untracked } from "@audiorective/core";
-import { connectMcpBridge, mcpTools, type McpTool } from "@audiorective/daw/mcp";
+import { mcpTools, type McpTool } from "@audiorective/daw/mcp";
+import { connectMcpBridge } from "@audiorective/mcp/page";
 import type { App } from "../../app";
 import { download } from "../../io/export";
 import { settings } from "../../settings";
