@@ -118,6 +118,7 @@ interface ParamOptions<T> {
   step?: number;
   display?: (value: T) => string;
   validate?: (value: T) => void; // throws to refuse a value before it is stored
+  choices?: readonly T[]; // the only values a non-numeric param accepts; enforced
 }
 ```
 
@@ -148,6 +149,8 @@ class Param<T> implements Readable<T> {
   [Symbol.dispose](): void;
 }
 ```
+
+**`choices` versus `min`/`max`.** `min`, `max` and `step` describe a numeric control for a UI and are never enforced: a write outside them is stored (a native `AudioParam` clamps on its own, so refusing here would change what `bind` targets do). `choices` is for a value that has no range, such as a waveform name: it is the whole set of legal values, so it is enforced. A write outside it throws a `RangeError` that lists the choices, before anything is stored, exactly like a `validate` that throws (the value and the `bind` target stay unchanged), and `validate` still runs for listed values. The list must be non-empty and include `default`, checked at construction; the param keeps a frozen copy as `param.choices` so a UI or an agent tool can offer the list. Do not combine it with `min`/`max`.
 
 When `bind.set` is provided, an internal effect pushes value changes to the target. Call `dispose()` to stop it. `min` and `max` are not enforced; to refuse a value, give `validate`: it runs on the initial value and before every `.value` or `$(x)` write, and a write it throws on is not stored and never reaches `bind.set` (the built-in effects use it for values their audio nodes cannot take, such as NaN). When `bind.get` is provided, the param starts from `bind.get()` rather than `default` (`default` still applies if the getter returns `undefined`); it is read once at construction, and later changes to the external state are not polled.
 
@@ -1498,6 +1501,9 @@ types: AutomationClipOptions, AutomationClipTransport, AutomationClipWindow, Aut
 
 | Message                                                                                                      | Cause                                                                                                                                            | Fix                                                                                                                 |
 | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| `"<value>" is not one of the choices: <list>.`                                                               | A write to a param built with `choices` used a value outside the list.                                                                           | Write one of the listed values; read `param.choices`.                                                               |
+| `Param choices must not be empty.`                                                                           | `ParamOptions.choices` is `[]`.                                                                                                                  | List at least one value, or omit `choices`.                                                                         |
+| `Param default <value> is not one of its choices: <list>.`                                                   | `default` is not in `choices`.                                                                                                                   | Make `default` one of the choices.                                                                                  |
 | `Sound needs a note name like "C4", an AudioBuffer or a sound factory function.`                             | A `sound` (Sampler, pad, lane, clip) is not a note name, an `AudioBuffer` or a function.                                                         | Pass `"C4"`, a decoded `AudioBuffer` or a `SoundFactory`.                                                           |
 | `Sound hit needs finite seconds from 0 for offset and duration.`                                             | A hit's `offset` or `duration` is negative or not finite.                                                                                        | Pass seconds from 0, or omit them.                                                                                  |
 | `Note needs a MIDI number from 0 to 127 or a note name like "C4".`                                           | `noteOn`, `noteOff` or `rootNote` got a value that is not a note.                                                                                | Pass a MIDI number from 0 to 127 or a name like `"C4"`, `"F#3"`.                                                    |
