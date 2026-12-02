@@ -1,0 +1,543 @@
+.session {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--bg);
+}
+.session-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px 8px;
+  flex-wrap: wrap; /* longer (English) labels wrap onto a second row instead of running off the edge */
+  min-height: 44px;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--border);
+  flex: none;
+}
+.session-toolbar .tb-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.session-toolbar .spacer {
+  flex: 1;
+}
+.session-toolbar .tb-sep {
+  width: 1px;
+  height: 18px;
+  background: var(--border);
+  margin: 0 4px;
+}
+.seg {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+}
+.seg .pill {
+  height: 22px;
+}
+.pill.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+/* ---- capture form */
+.capture-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 10px 14px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  flex: none;
+}
+.capture-form[hidden] {
+  display: none;
+}
+.capture-form .chain,
+.capture-form .chain-adders {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.capture-form .chip {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+.capture-form .muted {
+  color: var(--muted);
+  font-size: 12px;
+}
+.capture-form .bar-input {
+  width: 56px;
+  height: 24px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--control);
+  text-align: center;
+  font-family: var(--font-mono);
+}
+.capture-note {
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: 12px;
+  min-height: 0;
+}
+.capture-note:empty {
+  display: none;
+}
+
+/* ---- grid */
+.session-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 14px 24px;
+}
+.grid {
+  display: grid;
+  gap: 6px;
+  align-items: stretch;
+  width: 100%;
+}
+.grid > * {
+  min-width: 0;
+}
+.corner {
+  display: flex;
+  align-items: flex-end;
+  padding: 0 4px 6px;
+}
+.track-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 40px;
+  padding: 0 6px 0 8px;
+  border-radius: 10px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  cursor: pointer;
+}
+.track-head .edge {
+  display: none;
+}
+.track-head {
+  border-color: color-mix(in srgb, var(--c) 70%, var(--border)) !important;
+}
+.track-head .num {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+.track-head .name {
+  font-size: 12px;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.track-head.selected {
+  border-color: var(--border-3);
+  background: var(--raise);
+}
+.track-head.live .num {
+  color: var(--sounding);
+}
+.track-head.live .edge {
+  box-shadow: 0 0 0 1px var(--sounding-soft);
+}
+.stop-btn {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--control);
+  cursor: pointer;
+  padding: 0;
+  position: relative;
+}
+.stop-btn::after {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  background: var(--muted);
+  border-radius: 1px;
+}
+.stop-btn:hover {
+  background: var(--control-hover);
+}
+.stop-btn:hover::after {
+  background: var(--text);
+}
+
+.scene-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 0 8px;
+  border-radius: 10px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+}
+.scene-head .spacer {
+  flex: 1;
+}
+.scene-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.scene-input {
+  width: 80px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid var(--accent);
+  background: var(--control);
+  padding: 0 6px;
+  outline: none;
+}
+.scene-head {
+  position: relative;
+}
+.scene-head .scene-actions {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  gap: 4px;
+  padding-left: 14px;
+  background: linear-gradient(90deg, transparent, var(--panel) 12px);
+  opacity: 0;
+  transition: opacity var(--dur-pop);
+}
+.scene-head:hover .scene-actions,
+.scene-head:focus-within .scene-actions {
+  opacity: 1;
+}
+.scene-head .tiny-btn {
+  background: var(--border);
+  color: var(--text);
+}
+.scene-play {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--control);
+  cursor: pointer;
+  padding: 0;
+  position: relative;
+}
+.scene-play::after {
+  content: "";
+  position: absolute;
+  left: 9px;
+  top: 7px;
+  border-left: 9px solid var(--text);
+  border-top: 6px solid transparent;
+  border-bottom: 6px solid transparent;
+}
+.scene-play:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.scene-play:hover::after {
+  border-left-color: var(--accent-ink);
+}
+
+.slot {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 0 10px 0 8px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--c) 70%, var(--border));
+  cursor: pointer;
+  overflow: hidden;
+  /* state (queued / playing) follows the audio clock and is never eased; only the hover lift is */
+  transition: filter var(--dur-pop);
+}
+.slot[data-state="queued"],
+.slot[data-state="playing"] {
+  transition: none;
+}
+.slot:hover {
+  filter: brightness(1.25);
+}
+.slot-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 500;
+}
+.slot-play {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--clip-ink) 35%, transparent);
+  position: relative;
+}
+.slot-play::after {
+  content: "";
+  position: absolute;
+  left: 7px;
+  top: 5px;
+  border-left: 8px solid var(--c);
+  border-top: 5px solid transparent;
+  border-bottom: 5px solid transparent;
+}
+.slot-progress {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  width: 0;
+  background: var(--sounding);
+}
+/* playing = "sounding" colour (never track colour, never orange) */
+.slot[data-state="playing"] {
+  border-color: var(--sounding);
+  box-shadow: 0 0 0 1px var(--sounding-soft);
+}
+.slot[data-state="playing"] .slot-play {
+  background: var(--sounding);
+}
+.slot[data-state="playing"] .slot-play::after {
+  left: 6px;
+  top: 6px;
+  width: 8px;
+  height: 8px;
+  border: 0;
+  background: var(--sounding-ink);
+  border-radius: 1px;
+}
+/* queued = waiting for the next boundary: orange outline that blinks with the beat (see data-beat) */
+.slot[data-state="queued"] {
+  border-color: var(--accent);
+}
+.session[data-beat="1"] .slot[data-state="queued"] {
+  border-color: transparent;
+  filter: brightness(0.8);
+}
+.slot.empty {
+  background: var(--well);
+  border: 1px dashed var(--border-soft);
+  border-left: 1px dashed var(--border-soft);
+  cursor: default;
+  justify-content: center;
+}
+.slot.empty .rec-dot {
+  opacity: 0;
+}
+.slot.empty:hover .rec-dot {
+  opacity: 1;
+}
+.rec-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--danger);
+  cursor: pointer;
+  padding: 0;
+  flex: none;
+}
+.session[data-beat="1"] .rec-dot.on {
+  opacity: 0.3;
+}
+.slot.empty.armed {
+  border: 1px solid var(--danger);
+  cursor: pointer;
+  gap: 8px;
+}
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-5) 0;
+  color: var(--muted);
+  text-align: center;
+}
+.empty-state strong {
+  color: var(--text);
+  font-size: 14px;
+}
+.session-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  margin-top: var(--sp-3);
+}
+.session-foot .add-row {
+  height: 40px;
+  min-width: 152px;
+  padding: 0 var(--sp-4);
+  border: 1px dashed var(--border);
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    color var(--dur-pop),
+    border-color var(--dur-pop),
+    background var(--dur-pop);
+}
+.session-foot .add-row:hover {
+  color: var(--text);
+  border-color: var(--border-3);
+  background: var(--panel);
+}
+.session-foot .hint {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* ---- on-screen keyboard (floating) */
+.kbd-panel {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  width: min(620px, calc(100vw - 32px));
+  z-index: 90;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 12px 40px color-mix(in srgb, var(--shadow-c) 60%, transparent);
+  padding: 8px 10px 10px;
+  user-select: none;
+}
+.kbd-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.kbd-head .spacer {
+  flex: 1;
+}
+.kbd-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.kbd-title {
+  font-weight: 600;
+}
+.kbd-inputs {
+  font-size: 11px;
+  color: var(--muted);
+}
+.kbd-inputs.on {
+  color: var(--accent-text);
+}
+.kbd-oct {
+  min-width: 26px;
+  text-align: center;
+  font-size: 12px;
+}
+.kbd-keys {
+  position: relative;
+  height: 104px;
+  touch-action: none;
+}
+.kbd-key {
+  position: absolute;
+  top: 0;
+  cursor: pointer;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.kbd-key.white {
+  height: 100%;
+  background: var(--key-white);
+  border: 1px solid var(--key-edge);
+  border-radius: 0 0 5px 5px;
+  color: var(--key-white-ink);
+}
+.kbd-key.black {
+  height: 62%;
+  background: var(--key-black);
+  border: 1px solid var(--key-edge);
+  border-radius: 0 0 4px 4px;
+  z-index: 2;
+  color: var(--key-black-ink);
+}
+.kbd-key.white.down {
+  background: var(--accent);
+}
+.kbd-key.black.down {
+  background: color-mix(in srgb, var(--accent) 78%, var(--bg));
+}
+.kbd-label {
+  font-size: 10px;
+  font-family: var(--font-mono);
+  padding-bottom: 4px;
+  pointer-events: none;
+}
+.kbd-c {
+  position: absolute;
+  left: 3px;
+  top: 3px;
+  font-size: 9px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+/* narrower windows: give the clip names the room (track numbers are in the arrangement) */
+@media (max-width: 1360px) {
+  .track-head .num {
+    display: none;
+  }
+  .slot {
+    gap: 6px;
+    padding: 0 6px 0 6px;
+  }
+  .slot-play {
+    width: 16px;
+    height: 16px;
+  }
+  .slot-play::after {
+    left: 5px;
+    top: 3.5px;
+    border-left-width: 7px;
+    border-top-width: 4.5px;
+    border-bottom-width: 4.5px;
+  }
+  .slot[data-state="playing"] .slot-play::after {
+    left: 4px;
+    top: 4px;
+    width: 8px;
+    height: 8px;
+  }
+}

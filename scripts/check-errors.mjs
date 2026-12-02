@@ -22,19 +22,28 @@ export const ALLOWLIST = {
     "relays the page's own error text to the agent as a tool error result; the page's messages are documented where they are thrown",
   "packages/daw/src/project-edits.ts::dynamic:message":
     "ProjectEditFailure is caught by applyEdits and returned as a rejected receipt with a code; callers never see it thrown",
+  "packages/analysis/src/index.ts::dynamic:message":
+    "base constructor of AnalysisRequestError; its call-site messages are listed by hand in docs/analysis.md Common errors",
+  "packages/analysis/src/spectral.ts::dynamic:message":
+    "base constructor of SpectrumArgumentError; its call-site messages are listed by hand in docs/analysis.md Common errors",
   "packages/core/src/errors.ts::dynamic:message":
     "base constructor of EngineEnvironmentError; the concrete messages are extracted from its call sites",
+  "packages/mcp/src/param-tools.ts::dynamic:message": "base constructor of ParamToolsError; the concrete messages are extracted from its call sites",
   "packages/devtools/src/assertLatency.ts::dynamic:formatMismatch(name, declared, runs, tolerance)":
     "multi-line latency report whose numbers differ per run; see assertLatency in docs/devtools.md",
   "packages/core/src/graph.ts::defineGraph: node not present in the last solve":
     "module-internal sentinel, always caught and translated to LatencyUnknownError",
   "packages/host/src/webclap-worklet.js::*": "worklet failures are relayed to the page as `WebCLAP plug-in error: …`",
+  "packages/host/src/worklet-error.ts::dynamic:first":
+    "relays the worklet's own one-line error text; the messages are documented where the worklet throws them",
   "packages/midi/src/MidiRecorder.ts::dynamic:message":
     "helper `invalidState(message)`; every call passes a literal, documented under MidiRecorder in docs/midi.md",
   "packages/host/src/webclap.ts::dynamic:String(message.message)": "relays the plug-in's own message; documented as `WebCLAP plug-in error: …`",
   "packages/mcp/src/index.ts::dynamic:frame.error": "relays the page's own error text to the agent; documented in docs/mcp.md Common errors",
   "packages/mcp/src/index.ts::dynamic:message":
     "bridge failures (page left, no answer) built from fixed texts; documented in docs/mcp.md Common errors",
+  "packages/effects/src/stretch/signalsmith.ts::dynamic:missingMessage":
+    "the missing-peer install hint passed in by its two callers (PitchShift stretch engine, TimeStretch); each literal is documented in docs/effects.md",
   "packages/effects/src/TimeStretch.ts::dynamic:event.data.error": "relays the worker's own message; documented under TimeStretch worker failures",
 };
 

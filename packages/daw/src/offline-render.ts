@@ -2,6 +2,7 @@ import { ManualTickSource } from "@audiorective/clock";
 import { isRackInsertWarning } from "./internal/rack-warning";
 import type { Project } from "./model";
 import { Workspace } from "./runtime";
+import type { WorkspaceWarning } from "./workspace-warning";
 
 const RENDER_QUANTUM = 128;
 const TICK_INTERVAL = 0.025;
@@ -33,16 +34,25 @@ export class RenderControl {
   }
 }
 
-/** What `renderSnapshotFrames` returns: the stereo frames and the warnings of the render's own Workspace that did not stop it (a custom insert that passed dry). */
-export type RenderedFrames = Readonly<{ channels: Float32Array[]; warnings: readonly string[] }>;
+/**
+ * What `renderSnapshotFrames` returns: the stereo frames and the warnings of the render's own Workspace that did not stop it (a custom insert that passed dry), as sentences and,
+ * in the same order and count, as the `WorkspaceWarning` entries they come from.
+ */
+export type RenderedFrames = Readonly<{ channels: Float32Array[]; warnings: readonly string[]; warningEntries: readonly WorkspaceWarning[] }>;
 
 /** The warnings of several renders as one list, each sentence once, in order. */
 export const mergeWarnings = (...lists: readonly (readonly string[])[]): readonly string[] => [...new Set(lists.flat())];
 
+/** The warning entries of several renders as one list, each sentence once (the first entry for it wins), in order: the entries of `mergeWarnings` for the same lists. */
+export const mergeWarningEntries = (...lists: readonly (readonly WorkspaceWarning[])[]): readonly WorkspaceWarning[] => {
+  const seen = new Set<string>();
+  return lists.flat().filter((entry) => !seen.has(entry.message) && !!seen.add(entry.message));
+};
+
 /**
  * Render `frameCount` stereo frames of `snapshot` from frame `from`, on a fresh OfflineAudioContext with the live workspace's devices. Frame 0 of the result is the timeline frame `from`
  * even when tracks carry latency: the context runs `workspace.cells.latency` extra frames and the render workspace's own lag is dropped from the front. A render workspace that reports more
- * latency than the live one throws, because the context could not be sized for it.
+ * latency than the live one throws, because the context could not be sized for it. `onProgress` receives the share of this render done so far, after each tick step.
  *
  * A custom rack insert that cannot be built (no definition, a failing `create` or load, a lane it cannot follow) passes dry in the render exactly as it does live, and its warning is returned in `warnings`.
  * Every other warning (a WebCLAP plug-in with no bundle, one that fails to load, a missing generator, a clamped compensation) still refuses the render, because the result would silently lack that part of the song.
@@ -53,6 +63,7 @@ export async function renderSnapshotFrames(
   control: RenderControl,
   from: number,
   frameCount: number,
+  onProgress?: (fraction: number) => void,
 ): Promise<RenderedFrames> {
   const { hold, checkAbort, name } = control;
   const { signal } = control;
@@ -102,6 +113,7 @@ export async function renderSnapshotFrames(
       checkAbort();
       ticks.tick();
       await hold(render.renderSettled());
+      onProgress?.(Math.min(1, stop / length));
       stop = nextStop();
       suspended = stop === undefined ? undefined : suspendAt(stop);
       suspended?.catch(() => undefined);
@@ -113,6 +125,7 @@ export async function renderSnapshotFrames(
     return {
       channels: lag === 0 && allowed === 0 ? channels : channels.map((channel) => channel.slice(lag, lag + frameCount)),
       warnings: render.cells.warnings.value.filter(isRackInsertWarning),
+      warningEntries: render.cells.warningEntries.value.filter((entry) => isRackInsertWarning(entry.message)),
     };
   } finally {
     render?.dispose();

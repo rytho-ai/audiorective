@@ -1,7 +1,8 @@
 import { decode } from "@toon-format/toon";
 import { afterEach, describe, expect, test } from "vitest";
 import { Project, Workspace, defineExtension, defineOperation, renderMixRange, selectionFor, sessionFor } from "../src";
-import { mcpTools, connectMcpBridge, type McpBridgeSocket, type McpTool, type McpToolResult } from "../src/mcp";
+import { connectMcpBridge, type McpBridgeSocket } from "@audiorective/mcp/page";
+import { mcpTools, type McpTool, type McpToolResult } from "../src/mcp";
 
 const RATE = 48_000;
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -185,6 +186,32 @@ describe("mcpTools", () => {
     expect(receipt.playback.inPlayback).toBe(false);
   });
 
+  test("listen reports the true peak of an inter-sample peak and keeps the other fields", async () => {
+    const project = new Project({ bpm: 120 });
+    const track = project.addTrack("Tone", "audio");
+    // A tone at a quarter of the sample rate with a 45 degree phase: every sample is +-0.7071 of the amplitude,
+    // so the sample peak sits 3.01 dB under the true peak between the samples.
+    const tone = Float32Array.from({ length: 4 * RATE }, (_, i) => 0.9 * Math.sin((Math.PI / 2) * i + Math.PI / 4));
+    project.addAudioClip(track.id, { sampleRate: RATE, channels: [tone] }, 0);
+    const context = new AudioContext({ sampleRate: RATE });
+    const workspace = await Workspace.create(context, project);
+    cleanups.push(async () => {
+      workspace.dispose();
+      project.dispose();
+      await context.close();
+    });
+    const listen = mcpTools(workspace).find((candidate) => candidate.name === "listen")!;
+    const range = { startSeconds: 0, endSeconds: 3 };
+    const body = parse(await listen.call({ range }));
+    const direct = await renderMixRange(workspace, { expectedVersion: project.cells.version.value, range });
+    if (direct.status !== "rendered") throw new Error("expected a render");
+    expect(body.truePeakDbTP).toBeCloseTo(direct.loudness.truePeakDbTP!, 2);
+    expect(body.truePeakDbTP - body.peakDbFS).toBeGreaterThan(3.01 - 0.3);
+    expect(body.truePeakDbTP - body.peakDbFS).toBeLessThan(3.01 + 0.3);
+    expect(body.peakDbFS).toBeCloseTo(direct.peakDbFS!, 1);
+    expect(body.loudnessLUFS).toBeCloseTo(direct.loudnessLUFS!, 1);
+  });
+
   test("run_operation runs a named operation as one step and reports errors", async () => {
     const { call, project } = await song();
     const done = await call("run_operation", { name: "add-marker", args: { name: "Bridge" } });
@@ -220,6 +247,7 @@ describe("mcpTools", () => {
     // The song is silent before beat 8 (second 4): the whole range reads as one silent span.
     const quiet = parse(await call("listen", { range: { startSeconds: 0, endSeconds: 3 } }));
     expect(quiet.peakDbFS).toBeNull();
+    expect(quiet.truePeakDbTP).toBeNull();
     expect(quiet.silentSpans).toEqual([{ startSeconds: 0, endSeconds: 3 }]);
 
     const stale = await call("listen", { range, expectedVersion: "old" });
@@ -539,7 +567,7 @@ describe("mcpTools clip windows", () => {
   });
 });
 
-describe("connectMcpBridge", () => {
+describe("mcpTools through the page bridge", () => {
   class FakeSocket {
     static instances: FakeSocket[] = [];
     onopen: ((event: unknown) => void) | null = null;
@@ -547,93 +575,31 @@ describe("connectMcpBridge", () => {
     onclose: ((event: unknown) => void) | null = null;
     onerror: ((event: unknown) => void) | null = null;
     sent: any[] = [];
-    closed = false;
     constructor(readonly url: string) {
       FakeSocket.instances.push(this);
     }
     send(data: string) {
       this.sent.push(JSON.parse(data));
     }
-    close() {
-      this.closed = true;
-    }
+    close() {}
   }
   const until = async (check: () => boolean) => {
     for (let i = 0; i < 200 && !check(); i++) await new Promise((resolve) => setTimeout(resolve, 10));
     expect(check()).toBe(true);
   };
 
-  test("answers list and call frames, reports unknown tools and reconnects with backoff", async () => {
+  test("serves a Workspace's tools to the relay: list hides call, call runs the tool", async () => {
     FakeSocket.instances = [];
     const { tools } = await song();
-    const states: boolean[] = [];
-    const bridge = connectMcpBridge(tools, "ws://test", {
-      WebSocket: FakeSocket,
-      reconnectMs: 10,
-      maxReconnectMs: 20,
-      onStatus: (c) => states.push(c),
-    });
+    const bridge = connectMcpBridge(tools, "ws://test", { WebSocket: FakeSocket as unknown as new (url: string) => McpBridgeSocket });
     cleanups.push(() => bridge.close());
-    const first = FakeSocket.instances[0];
-    first.onopen?.({});
-    first.onmessage?.({ data: JSON.stringify({ id: 1, method: "list" }) });
-    await until(() => first.sent.length === 1);
-    expect(first.sent[0].result.map((tool: McpTool) => tool.name)).toContain("apply_edits");
-    expect(first.sent[0].result[0].call).toBeUndefined();
-    first.onmessage?.({ data: JSON.stringify({ id: 2, method: "call", name: "read_project", args: {} }) });
-    first.onmessage?.({ data: JSON.stringify({ id: 3, method: "call", name: "nope" }) });
-    first.onmessage?.({ data: JSON.stringify({ id: 4, method: "wat" }) });
-    first.onmessage?.({ data: "not json" });
-    await until(() => [2, 3, 4].every((id) => first.sent.some((frame) => frame.id === id)));
-    expect(first.sent.find((frame) => frame.id === 2).result.content).toContain("title: Agent song");
-    expect(first.sent.find((frame) => frame.id === 3).error).toContain("nope");
-    expect(first.sent.find((frame) => frame.id === 4).error).toContain("wat");
-    first.onclose?.({});
-    await until(() => FakeSocket.instances.length === 2);
-    FakeSocket.instances[1].onopen?.({});
-    expect(states).toEqual([true, false, true]);
-    bridge.close();
-    FakeSocket.instances[1].onclose?.({});
-    await new Promise((resolve) => setTimeout(resolve, 60));
-    expect(FakeSocket.instances).toHaveLength(2);
-  });
-
-  test("does not reconnect after the server replaced this page, until connect() is called", async () => {
-    FakeSocket.instances = [];
-    const { tools } = await song();
-    const replaced: unknown[] = [];
-    const bridge = connectMcpBridge(tools, "ws://test", { WebSocket: FakeSocket, reconnectMs: 10, onReplaced: () => replaced.push(1) });
-    cleanups.push(() => bridge.close());
-    FakeSocket.instances[0].onopen?.({});
-    FakeSocket.instances[0].onclose?.({ code: 4000, reason: "replaced by another page" });
-    await new Promise((resolve) => setTimeout(resolve, 80));
-    expect(FakeSocket.instances).toHaveLength(1);
-    expect(replaced).toHaveLength(1);
-    bridge.connect();
-    expect(FakeSocket.instances).toHaveLength(2);
-    FakeSocket.instances[1].onclose?.({ code: 1006 });
-    await until(() => FakeSocket.instances.length === 3);
-  });
-
-  test("a throwing WebSocket constructor is retried and reported", async () => {
-    let attempts = 0;
-    class Throwing {
-      constructor() {
-        attempts++;
-        throw new SyntaxError("bad url");
-      }
-    }
-    const { tools } = await song();
-    const states: boolean[] = [];
-    const bridge = connectMcpBridge(tools, "nope", {
-      WebSocket: Throwing as unknown as new (url: string) => McpBridgeSocket,
-      reconnectMs: 10,
-      maxReconnectMs: 20,
-      onStatus: (c) => states.push(c),
-    });
-    cleanups.push(() => bridge.close());
-    await until(() => attempts >= 3);
-    expect(states.length).toBeGreaterThanOrEqual(1);
-    expect(states.every((c) => c === false)).toBe(true);
+    const socket = FakeSocket.instances[0];
+    socket.onopen?.({});
+    socket.onmessage?.({ data: JSON.stringify({ id: 1, method: "list" }) });
+    socket.onmessage?.({ data: JSON.stringify({ id: 2, method: "call", name: "read_project", args: {} }) });
+    await until(() => socket.sent.length === 2);
+    expect(socket.sent[0].result.map((tool: McpTool) => tool.name)).toContain("apply_edits");
+    expect(socket.sent[0].result[0].call).toBeUndefined();
+    expect(socket.sent[1].result.content).toContain("title: Agent song");
   });
 });

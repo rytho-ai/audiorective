@@ -44,3 +44,51 @@ describe("validate on Cell", () => {
     expect(() => cell(NaN, { validate: finite })).toThrow(RangeError);
   });
 });
+
+describe("choices on Param", () => {
+  type Wave = "sine" | "saw" | "square";
+  const make = (bind?: (v: Wave) => void) =>
+    new Param<Wave>({ default: "saw", choices: ["sine", "saw", "square"], bind: bind ? { set: bind } : undefined });
+
+  test("exposes the list and accepts a listed value", () => {
+    const p = make();
+    expect(p.choices).toEqual(["sine", "saw", "square"]);
+    p.value = "sine";
+    expect(p.value).toBe("sine");
+  });
+
+  test("a write outside the list throws like a failed validate: value kept, bind target never reached", () => {
+    const seen: Wave[] = [];
+    const p = make((v) => void seen.push(v));
+    expect(() => (p.value = "triangle" as Wave)).toThrow(/triangle.*sine, saw, square/);
+    expect(() => p.$("triangle" as Wave)).toThrow(RangeError);
+    expect(p.value).toBe("saw");
+    expect(seen).toEqual(["saw"]);
+  });
+
+  test("the list is checked at construction: non-empty, includes the default", () => {
+    expect(() => new Param<string>({ default: "a", choices: [] })).toThrow(/choices.*empty/);
+    expect(() => new Param<string>({ default: "z", choices: ["a", "b"] })).toThrow(/default "z".*a, b/);
+  });
+
+  test("a user validate still runs after the choices check", () => {
+    const p = new Param<string>({
+      default: "a",
+      choices: ["a", "b"],
+      validate: (v) => {
+        if (v === "b") throw new Error("no b today");
+      },
+    });
+    expect(() => (p.value = "b")).toThrow("no b today");
+  });
+
+  test("the list is copied and frozen, min/max stay unenforced metadata", () => {
+    const src = ["a", "b"];
+    const p = new Param<string>({ default: "a", choices: src });
+    src.push("c");
+    expect(p.choices).toEqual(["a", "b"]);
+    const n = new Param<number>({ default: 1, min: 0, max: 2 });
+    n.value = 50;
+    expect(n.value).toBe(50);
+  });
+});

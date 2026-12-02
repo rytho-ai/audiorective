@@ -3,7 +3,7 @@ import type { SoundFactory } from "@audiorective/core";
 import { Project, Workspace, openWorkspace, renderMixRange, saveWorkspace } from "../src";
 
 const worklet = "/@fs" + new URL("../../host/dist/webclap-worklet.js", import.meta.url).pathname.replace(/^\/@fs/, "");
-const bundle = "/@fs" + new URL("../../../apps/daw-demo/public/plugin/oxo-synth2.wclap", import.meta.url).pathname.replace(/^\/@fs/, "");
+const bundle = "/@fs" + new URL("../../../apps/studio/public/plugin/oxo-synth2.wclap", import.meta.url).pathname.replace(/^\/@fs/, "");
 const cleanups: Array<() => unknown> = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();

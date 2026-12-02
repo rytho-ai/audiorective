@@ -3,6 +3,7 @@ import {
   BufferPlayer,
   batch,
   cell,
+  pcmFromAudioBuffer,
   readonlyCell,
   untracked,
   type Cell,
@@ -320,7 +321,7 @@ export class WavePlayer extends AudioProcessor<{ volume: SchedulableParam }, Wav
     return this.original;
   }
   private pcm(buffer: AudioBuffer): PCMData {
-    return { sampleRate: buffer.sampleRate, channels: Array.from({ length: buffer.numberOfChannels }, (_, c) => buffer.getChannelData(c)) };
+    return pcmFromAudioBuffer(buffer);
   }
   /** Tracked: re-evaluates when a load or stretch changes the source/output mapping. */
   sourceToOutput(seconds: number): number {

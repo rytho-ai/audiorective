@@ -9,6 +9,7 @@ import {
   type ReadonlyCell,
   type ValueRange,
 } from "@audiorective/core";
+import { workletError } from "./worklet-error";
 
 export type WebClapDescriptor = Readonly<{
   /** Stable CLAP plug-in identifier, distinct from a bundle URL or slot index. */
@@ -223,7 +224,7 @@ export class WebClapHost extends AudioProcessor<
         node.port.onmessage = (event: MessageEvent<HostMessage>) => {
           const message = event.data;
           if (message.type === "loaded") resolve(message as LoadedMessage);
-          else if (message.type === "error") reject(new Error(String(message.message)));
+          else if (message.type === "error") reject(workletError(message));
           else early.push(message);
         };
       });
@@ -555,7 +556,7 @@ export class WebClapHost extends AudioProcessor<
         break;
       }
       case "error": {
-        const error = new Error(String(message.message));
+        const error = workletError(message);
         console.error(error);
         this.errorStore.value = error;
         this.rejectWaiters(new Error(`WebCLAP plug-in error: ${error.message}`));

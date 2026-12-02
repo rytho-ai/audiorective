@@ -1,3 +1,9 @@
 {
-  "plugins": ["import"]
+  "plugins": ["import"],
+  "overrides": [
+    {
+      "files": ["apps/studio/**"],
+      "rules": { "no-unused-expressions": "off" }
+    }
+  ]
 }

@@ -1,0 +1,225 @@
+/* Wave tab (dock): lower waveform editor of the selected audio clip. Tokens come from theme.css. */
+.wv {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--bg);
+}
+.wv-body {
+  --waveform-accent: var(--wv-track, var(--accent));
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.wv-header,
+.wv-row,
+.wv-beatrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  padding: 0 14px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+.wv-header {
+  height: 44px;
+}
+.wv-row,
+.wv-beatrow {
+  min-height: 40px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+.wv-header .spacer {
+  flex: 1;
+}
+.wv-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 180px;
+}
+.wv-title strong {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wv-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--wv-track, var(--accent));
+}
+.wv-meta,
+.wv-readout,
+.wv-mode,
+.wv-progress {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.wv-mode[data-engine="true"] {
+  color: var(--text);
+}
+.wv-progress {
+  color: var(--accent-text);
+}
+.wv-sep {
+  width: 1px;
+  height: 22px;
+  background: var(--border);
+}
+.wv-group,
+.wv-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.wv-group small {
+  color: var(--muted);
+}
+.wv-readout {
+  min-width: 28px;
+}
+.wv-env {
+  display: contents;
+}
+.wv .ar-clip-envelope {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.wv .ar-clip-envelope label,
+.wv-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.wv input[type="number"] {
+  width: 68px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  background: var(--control);
+  color: var(--text);
+}
+.wv input[type="number"]:focus-visible {
+  outline: 1px solid var(--accent);
+}
+.wv-wave {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.wv-wave > * {
+  flex: 1;
+  min-height: 0;
+}
+.wv-wave .ar-viewport {
+  height: 100%;
+}
+.wv [hidden] {
+  display: none !important;
+}
+.wv-mode[data-engine="error"] {
+  color: var(--danger);
+}
+
+/* Beats: the controls row, the ruler above the waveform, and the beat lines over it. One colour for beats, the downbeat stronger; accent only for action and the picked beat. */
+.wv-beatrow .wv-bpm {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.wv-beatrow .spacer {
+  flex: 1;
+}
+.wv-beatrow .wv-mode[data-tone="error"] {
+  color: var(--danger);
+  white-space: normal;
+}
+.wv-chips {
+  display: inline-flex;
+  gap: 4px;
+}
+.wv-bar {
+  width: 96px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--control);
+  overflow: hidden;
+}
+.wv-bar i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--accent);
+}
+.wv-ruler {
+  position: relative;
+  flex: none;
+  height: 24px;
+  overflow: hidden;
+  cursor: pointer;
+  user-select: none;
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--border);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.wv-ruler-ticks {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  overflow: hidden;
+}
+.wv-tick {
+  position: absolute;
+  bottom: 0;
+  height: 9px;
+  width: 0;
+  border-left: 1px solid color-mix(in srgb, var(--text) 45%, transparent);
+}
+.wv-tick.down {
+  top: 0;
+  height: auto;
+  border-left: 2px solid var(--text);
+}
+.wv-tick.sel {
+  border-left-color: var(--accent);
+  top: 0;
+  height: auto;
+}
+.wv-tick b {
+  position: absolute;
+  top: 3px;
+  left: 4px;
+  font-weight: 600;
+  color: var(--text);
+}
+.wv-beat-lines {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.wv-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-left: 1px solid color-mix(in srgb, var(--text) 26%, transparent);
+}
+.wv-line.down {
+  border-left-color: color-mix(in srgb, var(--text) 60%, transparent);
+}

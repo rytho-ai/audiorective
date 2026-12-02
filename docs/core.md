@@ -8,7 +8,7 @@ Reactive primitives for Web Audio. Bridges audio parameter automation and UI fra
 
 Audio state is the single source of truth. UI frameworks observe and mutate directly. No state duplication.
 
-For data-only waveform summaries use the [`@audiorective/core/peaks`](#pcm-peak-summaries) entry (`summarizePeaks`, `peakFrameRange`, `PeakSummary`). WAV encoding and resampling of PCM (`encodeWav`, `encodeWavBytes`, `resamplePCM`, the `PCMData` type) come from the root. None of them requires Web Audio or a DOM, and the root loads in plain Node.js.
+For data-only waveform summaries use the [`@audiorective/core/peaks`](#pcm-peak-summaries) entry (`summarizePeaks`, `peakFrameRange`, `PeakSummary`). WAV encoding and resampling of PCM (`encodeWav`, `encodeWavBytes`, `resamplePCM`, the `PCMData` type) come from the root, with `pcmFromAudioBuffer(buffer, { copy? })` to turn a decoded `AudioBuffer` into `PCMData` (shared memory by default, `copy: true` for independent arrays). None of them requires Web Audio or a DOM, and the root loads in plain Node.js.
 
 For reactive curves, transport beat loops, native parameter scheduling and domain adapters, use the optional
 [`@audiorective/core/automation`](./automation.md) entry.
@@ -118,6 +118,7 @@ interface ParamOptions<T> {
   step?: number;
   display?: (value: T) => string;
   validate?: (value: T) => void; // throws to refuse a value before it is stored
+  choices?: readonly T[]; // the only values a non-numeric param accepts; enforced
 }
 ```
 
@@ -148,6 +149,8 @@ class Param<T> implements Readable<T> {
   [Symbol.dispose](): void;
 }
 ```
+
+**`choices` versus `min`/`max`.** `min`, `max` and `step` describe a numeric control for a UI and are never enforced: a write outside them is stored (a native `AudioParam` clamps on its own, so refusing here would change what `bind` targets do). `choices` is for a value that has no range, such as a waveform name: it is the whole set of legal values, so it is enforced. A write outside it throws a `RangeError` that lists the choices, before anything is stored, exactly like a `validate` that throws (the value and the `bind` target stay unchanged), and `validate` still runs for listed values. The list must be non-empty and include `default`, checked at construction; the param keeps a frozen copy as `param.choices` so a UI or an agent tool can offer the list. Do not combine it with `min`/`max`.
 
 When `bind.set` is provided, an internal effect pushes value changes to the target. Call `dispose()` to stop it. `min` and `max` are not enforced; to refuse a value, give `validate`: it runs on the initial value and before every `.value` or `$(x)` write, and a write it throws on is not stored and never reaches `bind.set` (the built-in effects use it for values their audio nodes cannot take, such as NaN). When `bind.get` is provided, the param starts from `bind.get()` rather than `default` (`default` still applies if the getter returns `undefined`); it is read once at construction, and later changes to the external state are not polled.
 
@@ -566,49 +569,9 @@ Position/orientation are plain `AudioParam`s on `spatial.panner`. Drive them dir
 
 ---
 
-### Analyser
+### Live analyser
 
-Built-in `AudioProcessor` that owns an `AnalyserNode` as a **pass-through tap** — wire it inline (`source → analyser.input`, `analyser.output → destination`) and read the realtime spectrum or waveform. The primitive every visualizer needs, so you don't hand-roll an `AnalyserNode` + byte buffer each time.
-
-```typescript fragment: signature listing, not runnable code
-import { Analyser, type AnalyserOptions } from "@audiorective/core";
-
-class Analyser extends AudioProcessor {
-  readonly node: AnalyserNode;
-  override get input(): AudioNode; // === output; the pass-through node
-  get output(): AudioNode;
-  get binCount(): number; // fftSize / 2 — length of a frequency buffer
-  get fftSize(): number; // length of a waveform buffer
-
-  createFrequencyBuffer(): Uint8Array; // sized to binCount
-  createWaveformBuffer(): Uint8Array; // sized to fftSize
-  readFrequencies(out: Uint8Array): void; // 0–255 per bin (getByteFrequencyData)
-  readWaveform(out: Uint8Array): void; // 0–255, 128 = silence (getByteTimeDomainData)
-  createFloatWaveformBuffer(): Float32Array; // sized to fftSize
-  readFloatWaveform(out: Float32Array): void; // -1..1, 0 = silence (getFloatTimeDomainData), what a level meter reads
-
-  constructor(context: BaseAudioContext, options?: AnalyserOptions);
-}
-
-interface AnalyserOptions {
-  fftSize?: number; // default 2048
-  smoothingTimeConstant?: number; // default 0.8
-  minDecibels?: number;
-  maxDecibels?: number;
-}
-```
-
-```typescript
-const analyser = new Analyser(ctx, { fftSize: 256 });
-synth.output.connect(analyser.input);
-analyser.output.connect(ctx.destination);
-
-const bins = analyser.createFrequencyBuffer();
-// each render frame (ticker / requestAnimationFrame / useFrame):
-analyser.readFrequencies(bins); // bins[i] = 0–255
-```
-
-**Analyser data is not reactive** — it changes every audio frame with no signal to subscribe to. Poll it from your render loop, **not** from an `effect()` or `useValue()`. See [pixijs.md](./pixijs.md) for the `effect`-vs-render-loop decision in a full app.
+The realtime spectrum and waveform tap is `LiveAnalyzer` in `@audiorective/analysis`, not in core; see [Live analysis](./analysis.md#live-analysis). It is an `AudioProcessor` subclass, so it joins a `createEngine` graph like any processor.
 
 ---
 
@@ -1450,7 +1413,6 @@ signals/src/
 ├── SchedulableParam.ts  # numeric param with Web Audio scheduling
 ├── ParamSync.ts         # per-context RAF sync loop
 ├── Spatial.ts           # AudioProcessor wrapping a PannerNode
-├── Analyser.ts          # AudioProcessor wrapping an AnalyserNode (spectrum/waveform tap)
 ├── pcm.ts               # the PCMData type
 ├── peaks.ts             # pure PCM summaries and frame/time bin ranges (the `core/peaks` entry)
 ├── contracts.ts         # CancellableEvent, BeatTiming and EventTransform contracts (beat and seconds event forms) + applyEventTransforms, resolveHitEdit, withCancel; hash.ts: hash01
@@ -1465,18 +1427,18 @@ Every name below is exported by the entry named in its heading, and nothing else
 ### `@audiorective/core`
 
 ```text
-values: Analyser, AudioBufferCache, AudioEngine, AudioProcessor, BufferPlayer, Cell, DEFAULT_SYNC_INTERVAL_MS,
+values: AudioBufferCache, AudioEngine, AudioProcessor, BufferPlayer, Cell, DEFAULT_SYNC_INTERVAL_MS,
   EngineEnvironmentError, FilePlayer, LatencyUnknownError, Param, ParamSync, ReadonlyCell, Sampler, SchedulableParam,
   Spatial, WorkletUnavailableError, applyEventTransforms, assertSound, batch, cell, computed, createEngine, defineGraph,
-  effect, encodeWav, encodeWavBytes, hash01, loadAudioBuffer, noteNumber, playSound, readonlyCell, registerWorklet,
-  renderOffline, resamplePCM, resolveHitEdit, untracked, withCancel
-types: AnalyserOptions, AudioEngineOptions, BeatEvent, BeatTiming, BufferPlayerOptions, BuildHelpers, BuildResult,
-  CancellableEvent, CellOptions, ComputedAccessor, EdgeList, EdgeOptions, EncodeWavOptions, EventTransform,
-  EventTransformContext, EventTransformInput, EventTransformUnit, FilePlayerOptions, GraphEdge, GraphHandle,
-  GraphOptions, GraphSink, GraphSnapshot, GraphSource, HitExpression, HitPoint, HitTiming, NoteName, PCMData, ParamBind,
-  ParamOptions, ParamRange, ParamSpec, PlayOptions, PlaySoundOptions, Random, Readable, RenderOfflineOptions,
-  ResamplePCMOptions, ResampleQuality, SamplerOptions, ScheduledEvent, SecondsOf, SignalAccessor, Sound, SoundFactory,
-  SoundHit, SoundVoice, SpatialOptions, TimedBeatEvent, TimedEvent, ValueRange, Voice
+  effect, encodeWav, encodeWavBytes, hash01, loadAudioBuffer, noteNumber, pcmFromAudioBuffer, playSound, readonlyCell,
+  registerWorklet, renderOffline, resamplePCM, resolveHitEdit, untracked, withCancel
+types: AudioEngineOptions, BeatEvent, BeatTiming, BufferPlayerOptions, BuildHelpers, BuildResult, CancellableEvent,
+  CellOptions, ComputedAccessor, EdgeList, EdgeOptions, EncodeWavOptions, EventTransform, EventTransformContext,
+  EventTransformInput, EventTransformUnit, FilePlayerOptions, GraphEdge, GraphHandle, GraphOptions, GraphSink,
+  GraphSnapshot, GraphSource, HitExpression, HitPoint, HitTiming, NoteName, PCMData, ParamBind, ParamOptions,
+  ParamRange, ParamSpec, PcmFromAudioBufferOptions, PlayOptions, PlaySoundOptions, Random, Readable,
+  RenderOfflineOptions, ResamplePCMOptions, ResampleQuality, SamplerOptions, ScheduledEvent, SecondsOf, SignalAccessor,
+  Sound, SoundFactory, SoundHit, SoundVoice, SpatialOptions, TimedBeatEvent, TimedEvent, ValueRange, Voice
 ```
 
 ### `@audiorective/core/peaks`
@@ -1498,6 +1460,9 @@ types: AutomationClipOptions, AutomationClipTransport, AutomationClipWindow, Aut
 
 | Message                                                                                                      | Cause                                                                                                                                            | Fix                                                                                                                 |
 | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| `"<value>" is not one of the choices: <list>.`                                                               | A write to a param built with `choices` used a value outside the list.                                                                           | Write one of the listed values; read `param.choices`.                                                               |
+| `Param choices must not be empty.`                                                                           | `ParamOptions.choices` is `[]`.                                                                                                                  | List at least one value, or omit `choices`.                                                                         |
+| `Param default <value> is not one of its choices: <list>.`                                                   | `default` is not in `choices`.                                                                                                                   | Make `default` one of the choices.                                                                                  |
 | `Sound needs a note name like "C4", an AudioBuffer or a sound factory function.`                             | A `sound` (Sampler, pad, lane, clip) is not a note name, an `AudioBuffer` or a function.                                                         | Pass `"C4"`, a decoded `AudioBuffer` or a `SoundFactory`.                                                           |
 | `Sound hit needs finite seconds from 0 for offset and duration.`                                             | A hit's `offset` or `duration` is negative or not finite.                                                                                        | Pass seconds from 0, or omit them.                                                                                  |
 | `Note needs a MIDI number from 0 to 127 or a note name like "C4".`                                           | `noteOn`, `noteOff` or `rootNote` got a value that is not a note.                                                                                | Pass a MIDI number from 0 to 127 or a name like `"C4"`, `"F#3"`.                                                    |

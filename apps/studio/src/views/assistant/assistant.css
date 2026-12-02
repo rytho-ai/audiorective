@@ -1,0 +1,317 @@
+/* ---- writer pointers over the arrangement ---- */
+.wp-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 20;
+}
+.wp-viewport {
+  position: absolute;
+  overflow: hidden;
+}
+.wp-pointer {
+  position: absolute;
+  width: 0;
+  border-left: 2px solid var(--wp, var(--agent));
+  box-shadow: 0 0 8px color-mix(in srgb, var(--wp, var(--agent)) 60%, transparent);
+  transition:
+    left 0.35s ease,
+    top 0.35s ease;
+}
+.wp-tag {
+  position: absolute;
+  top: 2px;
+  left: 0;
+  transform: translateX(-1px);
+  padding: 1px 7px 2px;
+  border-radius: 0 6px 6px 6px;
+  background: var(--wp, var(--agent));
+  color: var(--agent-ink);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.wp-clip-outline {
+  position: absolute;
+  border: 2px solid var(--agent);
+  border-radius: 6px;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--agent) 35%, transparent),
+    inset 0 0 12px color-mix(in srgb, var(--agent) 25%, transparent);
+}
+
+/* ---- panel ---- */
+.as-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--panel);
+  font-size: 12px;
+}
+.as-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  flex: none;
+}
+.as-head strong {
+  font-size: 14px;
+}
+.as-sub {
+  color: var(--muted);
+  font-size: 11px;
+}
+.as-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.as-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.as-h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+.as-link {
+  background: none;
+  border: 0;
+  color: var(--muted);
+  cursor: pointer;
+  text-decoration: underline;
+  font-size: 11px;
+}
+.as-undo-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.pill.as-undo {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  height: auto;
+  padding: 7px 12px;
+  border-radius: 14px;
+  min-width: 0;
+  overflow: hidden;
+}
+.as-undo > b {
+  font-weight: 600;
+}
+.as-undo.agent {
+  border-color: color-mix(in srgb, var(--agent) 55%, var(--border));
+}
+.as-undo[data-empty] {
+  opacity: 0.55;
+}
+.as-undo-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  font-size: 11px;
+}
+.as-toast {
+  /* always laid out (hidden, not removed) so a message never shifts the buttons below it */
+  display: block;
+  visibility: hidden;
+  box-sizing: border-box;
+  height: 64px;
+  flex: none;
+  overflow-y: auto;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: var(--control);
+  border: 1px solid var(--border);
+  line-height: 1.45;
+}
+.as-toast[data-open="true"] {
+  visibility: visible;
+}
+.as-toast[data-kind="warn"] {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+.as-tasks {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pill.as-task {
+  justify-content: flex-start;
+  border-color: color-mix(in srgb, var(--agent) 35%, var(--border));
+}
+.as-panel.working .as-task,
+.as-panel.working [data-act="run-json"] {
+  opacity: 0.5;
+  pointer-events: none;
+}
+.as-json {
+  width: 100%;
+  resize: vertical;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 8px;
+}
+.as-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.as-chip {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  flex: none;
+}
+.as-chip.me {
+  background: var(--text);
+  color: var(--panel);
+}
+.as-chip.agent {
+  background: var(--agent);
+  color: var(--agent-ink);
+}
+.as-pointers {
+  min-height: 52px; /* room for both writers' pointer lines, so they appearing never moves what is below */
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.as-pointer {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.as-sel {
+  color: var(--agent);
+}
+.as-empty {
+  color: var(--muted);
+  padding: 4px 0;
+}
+.as-log,
+.as-history {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.as-entry {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--panel-2);
+  border: 1px solid color-mix(in srgb, var(--agent) 45%, var(--border));
+}
+.as-entry[data-status="conflict"] {
+  border-color: color-mix(in srgb, var(--warn) 60%, var(--border));
+}
+.as-entry[data-status="rejected"],
+.as-entry[data-status="error"] {
+  border-color: color-mix(in srgb, var(--danger) 60%, var(--border));
+}
+.as-entry-head {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 3px;
+}
+.as-tool {
+  font-family: var(--font-mono);
+  color: var(--agent-text);
+}
+.as-status {
+  font-weight: 600;
+}
+.as-entry[data-status="rejected"] .as-status,
+.as-entry[data-status="error"] .as-status {
+  color: var(--danger-text);
+}
+.as-entry[data-status="conflict"] .as-status {
+  color: var(--warn);
+}
+.as-summary {
+  color: var(--text);
+  word-break: break-word;
+}
+.as-detail {
+  margin-top: 3px;
+  color: var(--danger-text);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  word-break: break-word;
+}
+.as-clips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 5px;
+}
+.as-clip {
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--agent) 14%, transparent);
+  color: var(--agent-text);
+  font-size: 11px;
+}
+.as-clip.removed {
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+  color: var(--danger-text);
+}
+.as-hist {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+}
+.as-hist.redo {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+.as-hist-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.as-redo {
+  color: var(--muted);
+  font-size: 10px;
+  text-decoration: none;
+}
+
+.as-raw {
+  margin-top: 4px;
+  color: var(--muted);
+}
+.as-raw summary {
+  cursor: pointer;
+  font-size: 11px;
+}
+.as-raw pre {
+  margin: 4px 0 0;
+  max-height: 160px;
+  overflow: auto;
+  font-size: 10px;
+  white-space: pre-wrap;
+  word-break: break-all;
+  color: var(--text-2);
+}

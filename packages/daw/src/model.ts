@@ -2864,7 +2864,7 @@ export class Project {
   }
 
   /**
-   * Give a MIDI track a sampler saved in the song, or remove it (`null`). `sampler` is `{ zones }`, 1 to 128 zones, each `{ id?, name?, audio, rootNote?, lowNote?, highNote?, release?, volume? }`
+   * Give a MIDI track a sampler saved in the song, or remove it (`null`). `sampler` is `{ zones }`, 1 to 128 zones, each `{ id?, name?, audio, rootNote?, lowNote?, highNote?, release?, volume?, chokeGroup? }`
    * (see `SamplerZoneInput`); a drum kit is one zone per key (`lowNote` equal to `highNote`). The audio is copied. Without a WebCLAP device and without a `WorkspaceOptions.instruments` entry for the
    * track, a note sounds every zone whose `lowNote`..`highNote` holds it, layered; each zone plays like a core `Sampler` with those options. The samples are saved in the `.dawproject` as WAV entries.
    * A zone whose `id` the track already has may leave `audio` out and keeps its sample, so a range or level changes without sending the audio again. An unknown or non-MIDI track, or an invalid
@@ -3014,10 +3014,10 @@ export class Project {
    * Set one parameter of a device to `value`, in the parameter's own units and range (`workspace.deviceParameters(deviceId)` lists the IDs, ranges and values). `deviceId` is a
    * WebCLAP device's ID or, for a built-in rack effect, `rackDeviceId(trackId, slotId)`, or `generatorDeviceId(trackId)` for a parameter of the track's generator; a rack effect parameter writes the same Project data `setTrackEffects` does. The value is
    * song content: it is saved, joins the Undo step and version of the surrounding `project.edit` or `applyEdits` (called directly it makes no step and no new `cells.version`) and a running Workspace applies it without a rebuild. Setting the value it
-   * already has changes nothing. A stepped parameter (`step: 1`) snaps the value to the nearest whole step from `min` (a tie goes up), so `53.9` applies as `54`; the method returns the value applied. Throws for an unknown device or parameter, a value outside the range, a WebCLAP device whose
+   * already has changes nothing. On a choice row of a built-in effect (`enabled`, a filter's `mode`; the row has `choices`) `value` may be one of the labels in `choices` instead of its index, and any other string throws a `RangeError` that lists them. A stepped parameter (`step: 1`) snaps the value to the nearest whole step from `min` (a tie goes up), so `53.9` applies as `54`; the method returns the value applied. Throws for an unknown device or parameter, a value outside the range, a WebCLAP device whose
    * parameter table is still empty (no Workspace has loaded it yet) and a rack parameter that a macro drives (set the macro with `setTrackMacroValue`).
    */
-  setDeviceParameter(deviceId: string, parameterId: string, value: number): number {
+  setDeviceParameter(deviceId: string, parameterId: string, value: number | string): number {
     assertProjectActive(this);
     const track = this.s.tracks.find((item) => item.devices.some((device) => device.id === deviceId));
     if (track) {
@@ -3030,9 +3030,9 @@ export class Project {
             : `Project device "${deviceId}" has no parameter table yet; a Workspace lists it once the plug-in has loaded.`,
         );
       }
-      value = snapParameterValue(record, value);
-      if (record.value === value) return value;
-      const parameters = device.parameters.map((item) => (item === record ? Object.freeze({ ...item, value }) : item));
+      const applied = snapParameterValue(record, value as number);
+      if (record.value === applied) return applied;
+      const parameters = device.parameters.map((item) => (item === record ? Object.freeze({ ...item, value: applied }) : item));
       this.replace(
         track,
         {
@@ -3043,7 +3043,7 @@ export class Project {
         {},
         this.valueWriteIsEdit,
       );
-      return value;
+      return applied;
     }
     const generated = splitGeneratorDeviceId(deviceId);
     if (generated) {
@@ -3055,11 +3055,11 @@ export class Project {
         throw new Error(
           `Project generator "${generator.generator}" has no parameter "${parameterId}"; it has ${generator.parameters.map(({ id }) => `"${id}"`).join(", ")}.`,
         );
-      value = snapParameterValue(record, value);
-      if (record.value === value) return value;
-      const parameters = generator.parameters.map((item) => (item === record ? Object.freeze({ ...item, value }) : item));
+      const applied = snapParameterValue(record, value as number);
+      if (record.value === applied) return applied;
+      const parameters = generator.parameters.map((item) => (item === record ? Object.freeze({ ...item, value: applied }) : item));
       this.replace(holder, { generator: Object.freeze({ ...generator, parameters: Object.freeze(parameters) }) }, {}, this.valueWriteIsEdit);
-      return value;
+      return applied;
     }
     const at = splitRackDeviceId(deviceId);
     const owner = at && this.s.tracks.find((item) => item.id === at.trackId);

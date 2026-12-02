@@ -81,7 +81,7 @@ const rms = (x: Float32Array, from: number, to: number) => {
   return Math.sqrt(energy / Math.max(1, Math.round((to - from) * RATE)));
 };
 
-const bundle = "/@fs" + new URL("../../../apps/daw-demo/public/plugin/oxo-synth2.wclap", import.meta.url).pathname.replace(/^\/@fs/, "");
+const bundle = "/@fs" + new URL("../../../apps/studio/public/plugin/oxo-synth2.wclap", import.meta.url).pathname.replace(/^\/@fs/, "");
 const pluginId = "com.oxo.music.oxosynth2";
 
 const hit = (start: number, pitch = 60, duration = 0.25) => ({ pitch, velocity: 1, start, duration });

@@ -18,6 +18,7 @@ import {
 } from "@audiorective/core";
 import { SamplerSink, midiVelocityByte } from "./midi-sink";
 import { StoredSampler } from "./stored-sampler";
+import { LiveNotes, type LiveNote, type LiveNoteInput } from "./live-notes";
 import { tuneNote, type Tuning } from "./tuning";
 import { noPitchFilters, pitchAudible, withPitch, type PitchFilters } from "./pitch-filter";
 import type { MidiNote } from "@audiorective/midi";
@@ -26,6 +27,7 @@ import { WebClapHost } from "@audiorective/host/webclap";
 import { ClipLauncher, type Clip as SessionClip, type ClipSpec } from "@audiorective/launcher";
 import type { WaveStretchAnchor, WaveStretchProcessor } from "@audiorective/player";
 import { rackInsertWarning } from "./internal/rack-warning";
+import { makeWarning, type WarnFn, type WorkspaceWarning, type WorkspaceWarningCode } from "./workspace-warning";
 import { automatedKey, rackNeedsPrepare, TrackRack, type RackCustomHost } from "./track-rack";
 import type { RackEffectDefinition } from "./rack-preset";
 import { GeneratorPlayback, type GeneratorHost } from "./generator-playback";
@@ -80,7 +82,7 @@ export type TrackInstrument = Omit<SamplerOptions, "signal">;
 type TrackStage = Readonly<{
   project: Project;
   options: WorkspaceOptions;
-  warn: (message: string) => void;
+  warn: WarnFn;
   loaded: Map<string, Set<string>>;
 }>;
 
@@ -196,14 +198,23 @@ export class Workspace {
   private readonly mediaError = cell<string | null>(null);
   private readonly applicationError = cell<string | null>(null);
   private readonly warningMessages = cell<readonly string[]>(Object.freeze([]));
+  private readonly warningStore = cell<readonly WorkspaceWarning[]>(Object.freeze([]));
   private readonly latencyCell = cell(0);
   private readonly pitchFilterCell: Cell<PitchFilters>;
+  /** The notes `playNote` started and still holds. */
+  private readonly liveNotes: LiveNotes;
   private readonly audition: Audition;
   /** Live state, as cells: read inside an effect or `subscribe` to follow it. */
   readonly cells: Readonly<{
     needsSync: ReadonlyCell<boolean>;
     error: ReadonlyCell<string | null>;
+    /** Plain sentences about what could not be loaded or played as the song says, oldest first: devices without a bundle, effects that pass dry, a clamped latency, the file reader's notes. See `warningEntries` for the same list with a code. */
     warnings: ReadonlyCell<readonly string[]>;
+    /**
+     * The same warnings as `warnings`, in the same order and count (`warningEntries.value[i].message === warnings.value[i]`), each with a stable `code`, a `severity` and the `time` it was recorded.
+     * Branch on `code` (see `WORKSPACE_WARNING_CODES`), not on the sentence. Replaced as a frozen snapshot on every write, like `warnings`; `open` replaces it with the new file's.
+     */
+    warningEntries: ReadonlyCell<readonly WorkspaceWarning[]>;
     /**
      * How many samples the audible output lags the transport position: tracks are aligned to the slowest one (plug-in and rack latency, through buses and sends), so
      * everything plays that late together. 0 when nothing is latent. `position` and the transport are not shifted: an app that draws a playhead against the sound subtracts this.
@@ -227,7 +238,7 @@ export class Workspace {
     /**
      * Post-fader peak in dBFS of the master output and of each track strip, refreshed every animation frame while the context runs; -Infinity when silent
      * (also after `stop()` and while the context is suspended). It follows track adds and removes and `sync()`. Sampling starts on the first read and ends on `dispose()`.
-     * Peak hold and ballistics belong to the view.
+     * Peak hold and ballistics belong to the view. `loudness` holds the master's BS.1770-4 loudness and true peak (master only; see `WorkspaceLevels`).
      */
     levels: ReadonlyCell<WorkspaceLevels>;
   }>;
@@ -278,7 +289,7 @@ export class Workspace {
     project: () => this.project,
     definitions: () => this.options.generators,
     touched: () => this.touched,
-    warn: (message) => this.warn(message),
+    warn: (message, code) => this.warn(message, code),
   };
   private readonly scheduler: ClipScheduler;
   private readonly noteOff: Array<() => void> = [];
@@ -333,6 +344,7 @@ export class Workspace {
     assertUniqueGenerators(options.generators);
     this.options = options;
     this.pitchFilterCell = cell(options.pitchFilters ?? noPitchFilters);
+    this.liveNotes = new LiveNotes(context, (trackId) => this.tracks.get(trackId)?.midi);
     this.scheduler = new ClipScheduler(
       context,
       (error) => {
@@ -342,7 +354,7 @@ export class Workspace {
     );
     this.output = context.createGain();
     this.mixer = new Mixer(context, this.output, this.tracks, () => this.project, {
-      warn: (message) => this.warn(message),
+      warn: (message, code) => this.warn(message, code),
       latency: (samples) => {
         this.latencyCell.value = samples;
       },
@@ -386,6 +398,7 @@ export class Workspace {
       needsSync: readonlyCell(this.topologyPending),
       error: readonlyCell(() => this.applicationError.value ?? this.mediaError.value),
       warnings: readonlyCell(this.warningMessages),
+      warningEntries: readonlyCell(this.warningStore),
       latency: readonlyCell(this.latencyCell),
       pitchFilters: readonlyCell(this.pitchFilterCell),
       session: this.sessionCell,
@@ -414,26 +427,32 @@ export class Workspace {
     return this.projectSource.value;
   }
 
-  private warn(message: string): void {
-    this.warningMessages.value = Object.freeze([...untracked(() => this.warningMessages.value), message]);
+  private warn(message: string, code: WorkspaceWarningCode): void {
+    this.commitWarnings([...untracked(() => this.warningStore.value), makeWarning(message, code)]);
+  }
+
+  /** Replace the warning list: the sentences and the entries change together, so `warnings` and `warningEntries` never disagree. */
+  private commitWarnings(entries: readonly WorkspaceWarning[]): void {
+    batch(() => {
+      this.warningStore.value = Object.freeze([...entries]);
+      this.warningMessages.value = Object.freeze(entries.map((entry) => entry.message));
+    });
   }
 
   /** Play a Project you already hold (a new empty song, or one built in code) on `context`. To play a `.dawproject` file, use `openWorkspace`. The caller owns the Project unless `options.ownsProject` is true. */
   static async create(context: AudioContext, project: Project, options: WorkspaceOptions = {}): Promise<Workspace> {
     // Clips the opened file stretched get their render first, so the song never plays them twice with two pitches.
-    const stretchWarnings: string[] = [];
+    const leading: WorkspaceWarning[] = (options.warnings ?? []).map((message) => makeWarning(message, "file.read"));
     await renderOpenedStretches(
       project,
       options.stretch,
-      (message) => stretchWarnings.push(message),
+      (message, code) => leading.push(makeWarning(message, code)),
       () => false,
     );
-    if (stretchWarnings.length) options = { ...options, warnings: [...(options.warnings ?? []), ...stretchWarnings] };
     const workspace = new Workspace(context, project, options);
     try {
       await workspace.sync();
-      if (options.warnings?.length)
-        workspace.warningMessages.value = Object.freeze([...options.warnings, ...untracked(() => workspace.cells.warnings.value)]);
+      if (leading.length) workspace.commitWarnings([...leading, ...untracked(() => workspace.warningStore.value)]);
       workspace.stopWatchingProject = effect(() => {
         const current = workspace.project;
         const revision = current.cells.revision.value;
@@ -490,6 +509,44 @@ export class Workspace {
     const next = trackId === undefined ? noPitchFilters : Object.fromEntries(Object.entries(before).filter(([id]) => id !== trackId));
     this.pitchFilterCell.value = Object.freeze(next);
     for (const id of Object.keys(before)) if (trackId === undefined || id === trackId) this.pitchFilterApplied(id, before[id], undefined);
+  }
+
+  /**
+   * Play one note by hand into a MIDI track: it sounds on whatever the track plays (its first WebCLAP device, else its `instruments` entry, else its saved sampler, the order
+   * playback uses) and so passes the track's inserts, pan, sends, group, mute and solo and shows on `cells.levels.tracks[trackId]`, while stopped or playing. The track's tuning
+   * table is applied as playback applies it, a saved sampler's `chokeGroup` is honoured, and a pitch the track's `setPitchMute` / `setPitchSolo` silences makes no sound (the
+   * returned note is then inert). Nothing is recorded or saved: recording is the app's job. `when` is an audio-context time (default now). Returns the note: `noteOff(when?)` releases it.
+   * A transport stop or pause, `releaseNotes`, a change of the track's instrument and `dispose()` release held live notes too.
+   * Throws for a disposed Workspace, an unknown or non-MIDI track, a track with no instrument, and a bad pitch, velocity, channel or time.
+   */
+  playNote(trackId: string, note: LiveNoteInput, options: Readonly<{ when?: number }> = {}): LiveNote {
+    if (this.disposed) throw new Error("Workspace is disposed.");
+    const runtime = this.tracks.get(trackId);
+    if (runtime?.kind !== "midi") throw new RangeError(`Workspace playNote needs the id of a MIDI track; "${trackId}" is not one.`);
+    if (!note || !Number.isInteger(note.pitch) || note.pitch < 0 || note.pitch > 127)
+      throw new RangeError("Workspace playNote pitch must be an integer from 0 to 127.");
+    if (note.velocity !== undefined && !(note.velocity >= 0 && note.velocity <= 1))
+      throw new RangeError("Workspace playNote velocity must be from 0 to 1.");
+    if (note.channel !== undefined && !(Number.isInteger(note.channel) && note.channel >= 0 && note.channel <= 15))
+      throw new RangeError("Workspace playNote channel must be an integer from 0 to 15.");
+    const when = options.when ?? this.context.currentTime;
+    if (!Number.isFinite(when) || when < 0) throw new RangeError("Workspace playNote needs a finite non-negative audio time.");
+    const sink = runtime.midi;
+    if (!sink)
+      throw new Error(
+        `Workspace playNote needs the track to have an instrument (a WebCLAP device, an instruments entry or a saved sampler); "${trackId}" has none.`,
+      );
+    const tuned = tuneNote(runtime.tuning, { ...note, pitch: note.pitch });
+    if (!this.pitchAudible(trackId, tuned.pitch)) return { pitch: note.pitch, noteOff() {} };
+    return this.liveNotes.start(trackId, sink, tuned, when, note.pitch);
+  }
+
+  /** Release every note `playNote` holds on a MIDI track now (their sampler `release` or device tail follows). Notes of the track's clips are left alone; a transport stop or pause releases those. */
+  releaseNotes(trackId: string): void {
+    if (this.disposed) throw new Error("Workspace is disposed.");
+    if (this.tracks.get(trackId)?.kind !== "midi")
+      throw new RangeError(`Workspace releaseNotes needs the id of a MIDI track; "${trackId}" is not one.`);
+    this.liveNotes.release(trackId);
   }
 
   private changePitchFilter(name: string, field: "muted" | "solo", trackId: string, pitch: number, on: boolean): void {
@@ -828,14 +885,14 @@ export class Workspace {
     disposeOnFailure: boolean,
   ): Promise<void> {
     const project = opened.project;
-    const warnings = [...opened.warnings, ...(options.warnings ?? [])];
+    const warnings: WorkspaceWarning[] = [...opened.warnings, ...(options.warnings ?? [])].map((message) => makeWarning(message, "file.read"));
     const { warnings: _creationWarnings, ownsProject: _ownership, ...given } = options;
     assertUniqueEffects(options.effects);
     assertUniqueGenerators(options.generators);
     const stage: TrackStage = {
       project,
       options: { ...this.options, ...Object.fromEntries(Object.entries(given).filter(([, value]) => value !== undefined)) },
-      warn: (message) => warnings.push(message),
+      warn: (message, code) => void warnings.push(makeWarning(message, code)),
       loaded: new Map(),
     };
     const built = new Map<string, TrackRuntime>();
@@ -887,7 +944,7 @@ export class Workspace {
       this.loop.setRegion(null);
       this.seek(0);
       this.stop();
-      this.warningMessages.value = Object.freeze(warnings);
+      this.commitWarnings(warnings);
       this.mixer.applyLatency();
       this.mediaError.value = null;
       this.applicationError.value = null;
@@ -934,7 +991,7 @@ export class Workspace {
   }
 
   private liveStage(): TrackStage {
-    return { project: this.project, options: this.options, warn: (message) => this.warn(message), loaded: this.loadedBundles };
+    return { project: this.project, options: this.options, warn: (message, code) => this.warn(message, code), loaded: this.loadedBundles };
   }
 
   /** Load a device's plug-in and restore its state; a bundle that cannot load is a warning and no host. */
@@ -945,7 +1002,7 @@ export class Workspace {
         ? undefined
         : device.bundleUrl;
     if (!bundleUrl) {
-      stage.warn(`Device ${device.name} has no WebCLAP bundle.`);
+      stage.warn(`Device ${device.name} has no WebCLAP bundle.`, "device.no-bundle");
       return undefined;
     }
     let host: WebClapHost | undefined;
@@ -953,7 +1010,7 @@ export class Workspace {
       host = await WebClapHost.load(this.context, { url: bundleUrl, pluginId: device.pluginId, workletUrl: stage.options.workletUrl });
       if (host.descriptor?.id !== device.pluginId) {
         host.dispose();
-        stage.warn(`Device ${device.name} has a different CLAP ID in its bundle.`);
+        stage.warn(`Device ${device.name} has a different CLAP ID in its bundle.`, "device.clap-id-mismatch");
         return undefined;
       }
       if (!stage.loaded.has(device.pluginId)) stage.loaded.set(device.pluginId, new Set());
@@ -963,7 +1020,7 @@ export class Workspace {
       return host;
     } catch (error) {
       host?.dispose();
-      stage.warn(`Device ${device.name} could not load: ${String(error)}`);
+      stage.warn(`Device ${device.name} could not load: ${String(error)}`, "device.load-failed");
       return undefined;
     }
   }
@@ -1004,7 +1061,7 @@ export class Workspace {
       try {
         captureDeviceParameters(project, deviceId, table);
       } catch (error) {
-        this.warn(`Device parameters of ${deviceId} could not be stored: ${String(error)}`);
+        this.warn(`Device parameters of ${deviceId} could not be stored: ${String(error)}`, "device.state-not-stored");
       }
     };
     if (project === this.project) this.reflectProjectEdit(store);
@@ -1231,7 +1288,10 @@ export class Workspace {
       definition: (id) => (live() ? this.options : stage.options).effects?.find((definition) => definition.id === id),
       warn: (slotId, effectId, problem) => {
         const name = (live() ? this.project : stage.project).tracks.find((item) => item.id === track.id)?.name ?? track.name;
-        (live() ? (message: string) => this.warn(message) : stage.warn)(rackInsertWarning(name, slotId, effectId, problem));
+        (live() ? (message: string, code: WorkspaceWarningCode) => this.warn(message, code) : stage.warn)(
+          rackInsertWarning(name, slotId, effectId, problem),
+          "rack.insert-dry",
+        );
       },
     };
     try {
@@ -1496,7 +1556,7 @@ export class Workspace {
         }
       }
       if (runtime.generator) {
-        runtime.generator.check((message) => this.warn(message), track);
+        runtime.generator.check((message, code) => this.warn(message, code), track);
         const change = runtime.generator.changed(track);
         if (change !== "none" && this.clock.state.value === "playing") {
           if (change === "replaced") {
@@ -1896,6 +1956,7 @@ export class Workspace {
     if (this.disposed) throw new Error("Workspace is disposed.");
     if (untracked(() => this.clock.state.value === "playing")) return this.seekResume;
     const request = ++this.playRequest;
+    const fresh = untracked(() => this.clock.state.value === "stopped");
     await this.flush();
     if (request !== this.playRequest) return;
     // An offline render is started by its owner; its context cannot be resumed before then.
@@ -1905,7 +1966,13 @@ export class Workspace {
     await this.prefetchMediaAt(position);
     if (request !== this.playRequest) return;
     this.resumingSeek = false;
+    if (fresh) this.levelMeters.resetLoudness();
     await this.startArrangement(position);
+  }
+
+  /** Forget the master's integrated loudness and true peak in `cells.levels.value.loudness`, so a new measurement starts now. `play()` from a stop does this itself; a resume after `pause()` does not. */
+  resetLoudness(): void {
+    this.levelMeters.resetLoudness();
   }
 
   private startArrangement(position: number): Promise<void> {
@@ -2345,6 +2412,7 @@ export class Workspace {
    * is left sounding or stuck down. A seek does not: the run that follows chases its position and sends only what differs from where the device is.
    */
   private allNotesOff(reset = true): void {
+    this.liveNotes.forget();
     for (const track of this.tracks.values()) {
       for (const host of track.hosts.values()) host.allNotesOff();
       if (track.sampler) track.midi?.allNotesOff();

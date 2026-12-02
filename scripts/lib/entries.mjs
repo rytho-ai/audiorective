@@ -8,7 +8,7 @@ import ts from "typescript";
 export const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 /** Packages inside the affordance goal. Others (react, threejs, playcanvas, devtools, samples, pads, sequencer) are out of scope. */
-export const IN_SCOPE = ["daw", "mcp", "core", "clock", "effects", "launcher", "midi", "host", "player", "recorder", "widgets"];
+export const IN_SCOPE = ["daw", "mcp", "core", "clock", "effects", "launcher", "midi", "host", "player", "recorder", "widgets", "analysis"];
 
 /** Public entries of a package: `{ entry: "." | "./web" …, file: absolute .d.ts }`. Entries without a built declaration are returned with `file: null`. */
 export function packageEntries(pkgDir) {

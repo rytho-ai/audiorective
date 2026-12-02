@@ -1,7 +1,8 @@
 import { decode } from "@toon-format/toon";
 import { afterEach, describe, expect, test } from "vitest";
 import { Project, Workspace, defineOperation } from "../src";
-import { connectMcpBridge, mcpTools, type McpBridgeSocket, type McpTool, type McpToolCategory, type McpToolResult } from "../src/mcp";
+import { connectMcpBridge, type McpBridgeSocket } from "@audiorective/mcp/page";
+import { mcpTools, type McpToolCategory, type McpToolResult } from "../src/mcp";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -114,16 +115,16 @@ describe("mcpTools permissions", () => {
   });
 });
 
-describe("connectMcpBridge token and unknown tools", () => {
+describe("a policy-restricted tool list through the page bridge", () => {
   class RecordingSocket implements McpBridgeSocket {
-    static opened: { url: string; protocols?: string[]; socket: RecordingSocket }[] = [];
+    static opened: RecordingSocket[] = [];
     onopen: McpBridgeSocket["onopen"] = null;
     onmessage: McpBridgeSocket["onmessage"] = null;
     onclose: McpBridgeSocket["onclose"] = null;
     onerror: McpBridgeSocket["onerror"] = null;
     sent: string[] = [];
-    constructor(url: string, protocols?: string[]) {
-      RecordingSocket.opened.push({ url, protocols, socket: this });
+    constructor() {
+      RecordingSocket.opened.push(this);
     }
     send(data: string) {
       this.sent.push(data);
@@ -131,26 +132,12 @@ describe("connectMcpBridge token and unknown tools", () => {
     close() {}
   }
 
-  test("offers the token as subprotocols, and none without one", () => {
-    RecordingSocket.opened = [];
-    const token = "abcdefghijklmnopqrstuvwxyz012345";
-    const withToken = connectMcpBridge([], "ws://x", { WebSocket: RecordingSocket, token });
-    const without = connectMcpBridge([], "ws://x", { WebSocket: RecordingSocket });
-    cleanups.push(
-      () => withToken.close(),
-      () => without.close(),
-    );
-    expect(RecordingSocket.opened[0]).toMatchObject({ url: "ws://x", protocols: ["audiorective.v1", `audiorective.token.${token}`] });
-    expect(RecordingSocket.opened[1].protocols).toBeUndefined();
-    expect(() => connectMcpBridge([], "ws://x", { WebSocket: RecordingSocket, token: "short" })).toThrow(/token must be at least 22/);
-  });
-
   test("a call for a tool the policy removed answers with a sentence that lists what is served", async () => {
     const { tools } = await setup(["read"]);
     RecordingSocket.opened = [];
-    const bridge = connectMcpBridge(tools as readonly McpTool[], "ws://x", { WebSocket: RecordingSocket });
+    const bridge = connectMcpBridge(tools, "ws://x", { WebSocket: RecordingSocket });
     cleanups.push(() => bridge.close());
-    const { socket } = RecordingSocket.opened[0];
+    const socket = RecordingSocket.opened[0];
     socket.onmessage?.({ data: JSON.stringify({ id: 1, method: "call", name: "apply_edits", args: {} }) });
     await new Promise((resolve) => setTimeout(resolve, 20));
     const frame = JSON.parse(socket.sent[0]);

@@ -7,6 +7,7 @@ import type { Project, ProjectTrack } from "./model";
 import { mixerDeviceId } from "./device-parameters";
 import { laneId } from "./lane-targets";
 import type { TrackRuntime } from "./track-runtime";
+import type { WarnFn } from "./workspace-warning";
 
 /** The mixer strip a track plays through: its Channel and its receive point on the shared SendBus. */
 export type MixerStrip = Pick<TrackRuntime, "channel" | "sendName">;
@@ -15,7 +16,7 @@ export type MixerStrip = Pick<TrackRuntime, "channel" | "sendName">;
 const MAX_COMPENSATION_SECONDS = 1;
 
 /** What the mixer reports to its Workspace: a warning message, and the master output's total lag in samples. */
-export type MixerReport = Readonly<{ warn(message: string): void; latency(samples: number): void }>;
+export type MixerReport = Readonly<{ warn: WarnFn; latency(samples: number): void }>;
 
 /** A track's own processing latency in samples: its WebCLAP hosts plus its rack. Tracked. */
 export function ownLatency(runtime: Pick<TrackRuntime, "hosts" | "rack">): number {
@@ -152,6 +153,7 @@ export class Mixer {
           this.clamped.add(runtime);
           this.report.warn(
             `Track "${track.name}" needs ${Math.ceil(Math.max(...needed))} samples of latency compensation, more than the 1 second limit: its compensation is clamped to 1 second.`,
+            "latency.clamped",
           );
         }
       } else this.clamped.delete(runtime);

@@ -817,3 +817,94 @@ describe("project ownership", () => {
     replacement.dispose();
   });
 });
+
+describe("structured warnings: cells.warningEntries", () => {
+  const orphan = (project: Project, bundleUrl = "") => {
+    const track = project.addTrack("Orphan", "midi");
+    project.addDevice(track.id, { kind: "webclap", pluginId: "x", name: "NoBundle", vendor: "t", version: "1", bundleUrl });
+  };
+
+  test("each warning has a code, a severity, its sentence and a time, in the order and count of cells.warnings", async () => {
+    const { project, workspace } = await setup();
+    expect(workspace.cells.warningEntries.value).toEqual([]);
+    const before = Date.now();
+    orphan(project);
+    await workspace.sync();
+    const entries = workspace.cells.warningEntries.value;
+    expect(entries).toEqual([
+      { code: "device.no-bundle", severity: "error", message: "Device NoBundle has no WebCLAP bundle.", time: expect.any(Number) },
+    ]);
+    expect(entries[0].time).toBeGreaterThanOrEqual(before);
+    expect(entries[0].time).toBeLessThanOrEqual(Date.now());
+    expect(workspace.cells.warnings.value).toEqual(entries.map((entry) => entry.message));
+    workspace.dispose();
+    project.dispose();
+  });
+
+  test("a device that cannot load, and a bundle with another CLAP ID, have codes of their own", async () => {
+    const { project, workspace } = await setup();
+    vi.mocked(WebClapHost.load).mockRejectedValueOnce(new Error("WebCLAP bundle has no plug-in with ID x."));
+    orphan(project, "/a.wasm");
+    await workspace.sync();
+    expect(workspace.cells.warningEntries.value.map(({ code, severity, message }) => [code, severity, message])).toEqual([
+      ["device.load-failed", "error", "Device NoBundle could not load: Error: WebCLAP bundle has no plug-in with ID x."],
+    ]);
+    orphan(project, "/b.wasm");
+    await workspace.sync();
+    expect(workspace.cells.warningEntries.value.at(-1)).toMatchObject({ code: "device.clap-id-mismatch", severity: "error" });
+    workspace.dispose();
+    project.dispose();
+  });
+
+  test("a sentence given by the caller or read from the file is code file.read, ahead of the workspace's own", async () => {
+    const source = new Project();
+    orphan(source);
+    const workspace = await openWorkspace(context(), saveDawProject(source), { warnings: ["caller note"] });
+    const [first, ...rest] = workspace.cells.warningEntries.value;
+    expect(first).toMatchObject({ code: "file.read", severity: "warning", message: "caller note" });
+    expect(rest.map((entry) => entry.code)).toEqual(["device.no-bundle"]);
+    expect(workspace.cells.warnings.value).toEqual(workspace.cells.warningEntries.value.map((entry) => entry.message));
+    workspace.dispose();
+    workspace.project.dispose();
+  });
+
+  test("the cell is tracked, a frozen snapshot that is replaced on every write, and open() replaces it with the new file's", async () => {
+    const { project, workspace } = await setup();
+    const seen: unknown[] = [];
+    const stop = effect(() => void seen.push(workspace.cells.warningEntries.value));
+    const before = workspace.cells.warningEntries.value;
+    expect(Object.isFrozen(before)).toBe(true);
+    orphan(project);
+    await workspace.sync();
+    stop();
+    expect(seen.length).toBeGreaterThan(1);
+    expect(workspace.cells.warningEntries.value).not.toBe(before);
+    expect(Object.isFrozen(workspace.cells.warningEntries.value)).toBe(true);
+    expect(Object.isFrozen(workspace.cells.warningEntries.value[0])).toBe(true);
+    expect(before).toEqual([]);
+    await workspace.open(saveDawProject(new Project()));
+    expect(workspace.cells.warningEntries.value).toEqual([]);
+    expect(workspace.cells.warnings.value).toEqual([]);
+    workspace.dispose();
+    workspace.project.dispose();
+    project.dispose();
+  });
+
+  test("every code is listed in WORKSPACE_WARNING_CODES with a severity", () => {
+    expect(runtimeEntry.WORKSPACE_WARNING_CODES).toEqual({
+      "device.no-bundle": "error",
+      "device.clap-id-mismatch": "error",
+      "device.load-failed": "error",
+      "device.state-not-stored": "warning",
+      "rack.insert-dry": "warning",
+      "generator.not-defined": "warning",
+      "generator.failed": "warning",
+      "latency.clamped": "warning",
+      "stretch.varispeed": "warning",
+      "stretch.render-failed": "warning",
+      "stem.muted": "warning",
+      "stem.no-instrument": "warning",
+      "file.read": "warning",
+    });
+  });
+});

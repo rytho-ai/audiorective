@@ -1,9 +1,11 @@
 import { renderSnapshot, type Project } from "./model";
 import type { PCMData } from "@audiorective/core";
-import { integratedLoudness, measureSeam, peakDbFS } from "./internal/mix-measure";
+import { measureLoudness, type LoudnessResult } from "@audiorective/analysis";
+import { measureSeam } from "./internal/mix-measure";
 import type { BeatRange, ProjectVersion, TimeRange } from "./project-edits";
 import { timeRangeKind } from "./ripple-delete";
-import { mergeWarnings, RenderControl, renderSnapshotFrames } from "./offline-render";
+import { mergeWarningEntries, mergeWarnings, RenderControl, renderSnapshotFrames } from "./offline-render";
+import type { WorkspaceWarning } from "./workspace-warning";
 import type { Workspace } from "./runtime";
 
 export type MixRangeOptions = Readonly<{
@@ -60,16 +62,20 @@ export type MixRangeResult = Readonly<
       durationSeconds: number;
       /** Stereo PCM of exactly the range. */
       audio: PCMData;
-      /** Sample peak in dBFS; null for digital silence. */
+      /** Sample peak in dBFS; null for digital silence. Equals `loudness.samplePeakDbFS`. */
       peakDbFS: number | null;
-      /** BS.1770 gated integrated loudness in LUFS; null below 0.4 seconds or for silence. */
+      /** BS.1770 gated integrated loudness in LUFS; null below 0.4 seconds or for silence. Equals `loudness.integratedLUFS`. */
       loudnessLUFS: number | null;
+      /** Integrated loudness, true peak and sample peak of `audio` (BS.1770-4); each is null where undefined (silence, or under 0.4 seconds for loudness). */
+      loudness: LoudnessResult;
       /** Measurements in requested seamBeats order; empty when no seams were requested. */
       seams: readonly MixSeam[];
       /** MIDI started before the rendered audio, so held notes and controllers in this range may be missing. */
       historyTruncated: boolean;
       /** One sentence per custom rack insert that passed dry in the render (no definition in the Workspace, a failing `create` or load, a lane it cannot follow); empty when every insert played. */
       warnings: readonly string[];
+      /** The same warnings as `warnings`, in the same order and count (`warningEntries[i].message === warnings[i]`), each with a stable `code` and a `severity` (see `WORKSPACE_WARNING_CODES`); branch on `code`, not the sentence. */
+      warningEntries: readonly WorkspaceWarning[];
     }
   | {
       /** Outcome tag; rendered carries audio and conflict carries the current version without rendering. */
@@ -140,7 +146,11 @@ export async function renderMixRange(workspace: Workspace, options: MixRangeOpti
     }
     const renderFrames = (from: number, frameCount: number) => renderSnapshotFrames(workspace, rendering, control, from, frameCount);
 
-    const { channels: rendered, warnings: renderWarnings } = await renderFrames(firstFrame, endFrame + margin - firstFrame);
+    const {
+      channels: rendered,
+      warnings: renderWarnings,
+      warningEntries: renderEntries,
+    } = await renderFrames(firstFrame, endFrame + margin - firstFrame);
     const offset = startFrame - firstFrame;
     const channels = rendered.map((channel) => channel.slice(offset, offset + endFrame - startFrame));
     const seamRender =
@@ -151,17 +161,21 @@ export async function renderMixRange(workspace: Workspace, options: MixRangeOpti
       const absolute = Math.round(tempo.beatToSeconds(beat) * sampleRate);
       return { beat, frame: absolute - startFrame, ...measureSeam(seamAudio, absolute - seamOrigin, sampleRate) };
     });
+    const audio = { sampleRate, channels } satisfies PCMData;
+    const loudness = measureLoudness(audio);
     return {
       status: "rendered",
       version,
       startSeconds: startFrame / sampleRate,
       durationSeconds: channels[0].length / sampleRate,
-      audio: { sampleRate, channels },
-      peakDbFS: peakDbFS(channels),
-      loudnessLUFS: integratedLoudness(channels, sampleRate),
+      audio,
+      peakDbFS: loudness.samplePeakDbFS,
+      loudnessLUFS: loudness.integratedLUFS,
+      loudness,
       seams,
       historyTruncated: firstMidiFrame < firstFrame,
       warnings: mergeWarnings(renderWarnings, seamRender?.warnings ?? []),
+      warningEntries: mergeWarningEntries(renderEntries, seamRender?.warningEntries ?? []),
     };
   } finally {
     control.dispose();

@@ -79,6 +79,9 @@ const cases = [
   ["5 daw imports widgets", { "packages/daw/src/runtime.ts": `import "@audiorective/widgets";` }, /never imports @audiorective\/widgets/],
   ["5 mcp imports codec", { "packages/daw/src/mcp.ts": `import "./dawproject";` }, /mcp files must not import the DAWproject codec/],
   ["5 mcp imports midi", { "packages/daw/src/mcp.ts": `import "@audiorective/midi";` }, /mcp files may import only/],
+  ["5 mcp page imports ws", { "packages/mcp/src/page.ts": `import { WebSocket } from "ws";` }, /mcp page entry files/],
+  ["5 mcp page imports node", { "packages/mcp/src/protocol.ts": `import { createHash } from "node:crypto";` }, /mcp page entry files/],
+  ["5 mcp page imports security", { "packages/mcp/src/page.ts": `import "./security";`, "packages/mcp/src/security.ts": `` }, /mcp page entry files/],
   ["5 mcp imports audiorective", { "packages/mcp/src/index.ts": `import "@audiorective/core";` }, /mcp imports no @audiorective/],
   ["5 unclassified daw file", { "packages/daw/src/new-thing.ts": `` }, /unclassified daw file/],
 ];
@@ -97,6 +100,39 @@ test("rule 6 undeclared and unused dependencies", () => {
   assert.ok(rules(undeclared).some((r) => /missing from dependencies/.test(r)));
   const unused = run({}, { ...manifests, clock: dep("core", "effects") });
   assert.ok(rules(unused).some((r) => /never imported/.test(r)));
+});
+
+test("analysis: the beat-this entry may import the root and its helpers; a helper may not import either entry", () => {
+  const analysis = {
+    "packages/analysis/src/index.ts": `import "@audiorective/core";`,
+    "packages/analysis/src/beat-this.ts": `import "@audiorective/core"; import "./index"; import "./beat-this/mel";`,
+    "packages/analysis/src/beat-this/mel.ts": `import "./tempo";`,
+    "packages/analysis/src/beat-this/tempo.ts": `export const t = 1;`,
+  };
+  const withAnalysis = { ...manifests, analysis: dep("core") };
+  assert.deepEqual(run(analysis, withAnalysis), []);
+  const helperImportsEntry = run({ ...analysis, "packages/analysis/src/beat-this/tempo.ts": `import "../beat-this";` }, withAnalysis);
+  assert.ok(
+    rules(helperImportsEntry).some((r) => /relative imports are limited|must not import the package entry/.test(r)),
+    JSON.stringify(helperImportsEntry),
+  );
+  const stray = run({ ...analysis, "packages/analysis/src/other.ts": `export const o = 1;` }, withAnalysis);
+  assert.ok(rules(stray).some((r) => /unclassified analysis file/.test(r)));
+});
+
+test("daw runtime may import the listed capability packages (analysis among them) and no other", () => {
+  const withDeps = { ...manifests, daw: dep("core", "midi", "effects", "player", "analysis", "sequencer"), analysis: dep() };
+  const files = (extra) => ({
+    "packages/analysis/src/index.ts": `export const a = 1;`,
+    "packages/sequencer/src/StepSequencer.ts": `import "@audiorective/core"; import "./notation";`,
+    "packages/daw/src/runtime.ts": `import "./project"; import "@audiorective/player"; ${extra}`,
+  });
+  assert.deepEqual(run(files(`import "@audiorective/analysis";`), { ...withDeps, daw: dep("core", "midi", "effects", "player", "analysis") }), []);
+  const vs = run(files(`import "@audiorective/sequencer";`), withDeps);
+  assert.ok(
+    rules(vs).some((r) => /DAW_RUNTIME_CAPABILITIES/.test(r)),
+    JSON.stringify(vs),
+  );
 });
 
 test("repository at HEAD is clean", () => {

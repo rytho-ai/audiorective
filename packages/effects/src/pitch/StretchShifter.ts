@@ -1,18 +1,10 @@
 import { AudioProcessor, Param } from "@audiorective/core";
 import type { StretchNode } from "signalsmith-stretch";
 import type { StretchOptions } from "../PitchShift";
+import { loadSignalsmith } from "../stretch/signalsmith";
 
 export const STRETCH_MISSING_MESSAGE =
   'PitchShift stretch engine needs the optional peer dependency "signalsmith-stretch": install it (npm i signalsmith-stretch).';
-
-/** Loads the optional peer lazily; a failed import becomes the actionable install error. */
-async function loadSignalsmith() {
-  try {
-    return (await import("signalsmith-stretch")).default;
-  } catch (cause) {
-    throw new Error(STRETCH_MISSING_MESSAGE, { cause });
-  }
-}
 
 /** Signalsmith Stretch in live-input mode. Silent until `ready`; latency is read from the node. */
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
@@ -35,7 +27,7 @@ export class StretchShifter extends AudioProcessor<{}, {}> {
     this.pitch = pitch;
     this.opts = opts;
 
-    this.ready = loadSignalsmith()
+    this.ready = loadSignalsmith(STRETCH_MISSING_MESSAGE)
       .then((SignalsmithStretch) => SignalsmithStretch(ctx, { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] }))
       .then(async (node) => {
         // Every remote method (configure/schedule/start/latency) is a message round-trip to the worklet thread,

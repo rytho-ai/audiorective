@@ -1,4 +1,11 @@
+import { loadSignalsmith, renderPiecewise, type SignalsmithFactory } from "./stretch/signalsmith";
 import { TIME_STRETCH_WORKER } from "./stretch/timeStretch.worker";
+
+/** `"signalsmith"` (MIT, no wasm to host, needs the optional peer `signalsmith-stretch`) or `"rubberband"` (GPL wasm you host). */
+export type TimeStretchEngine = "signalsmith" | "rubberband";
+
+const TIME_STRETCH_MISSING_MESSAGE =
+  'TimeStretch signalsmith engine needs the optional peer dependency "signalsmith-stretch": install it (npm i signalsmith-stretch).';
 
 /** An interior correspondence in frames at the buffer's sample rate. */
 export type TimeStretchAnchor = Readonly<{
@@ -9,8 +16,13 @@ export type TimeStretchAnchor = Readonly<{
 }>;
 
 export interface TimeStretchLoadOptions {
-  /** URL of the Rubber Band WebAssembly build (rubberband-wasm 3.3 C ABI). Fetched and compiled once per URL. */
-  wasmUrl: string | URL;
+  /**
+   * The stretch engine. Default: `"rubberband"` when `wasmUrl` is given (existing callers keep their engine), else `"signalsmith"`.
+   * `"signalsmith"` renders in an `OfflineAudioContext` and needs no wasm; its output can overshoot full scale (see `process`).
+   */
+  engine?: TimeStretchEngine;
+  /** URL of the Rubber Band WebAssembly build (rubberband-wasm 3.3 C ABI). Fetched and compiled once per URL. Required by, and only valid with, the `"rubberband"` engine. */
+  wasmUrl?: string | URL;
   /** Aborting rejects `load` with an `AbortError`. */
   signal?: AbortSignal;
 }
@@ -31,18 +43,32 @@ const modules = new Map<string, Promise<WebAssembly.Module>>();
 const LOOP_MARGIN = 0.5;
 
 /**
- * Pitch-preserving offline time-stretch: `AudioBuffer` in, `AudioBuffer` out, rendered in a worker.
- * `await TimeStretch.load({ wasmUrl })` once; the compiled module is cached per URL. Every cancellation
+ * Pitch-preserving offline time-stretch: `AudioBuffer` in, `AudioBuffer` out.
+ * `await TimeStretch.load()` uses Signalsmith Stretch (an `OfflineAudioContext` render, no wasm to host);
+ * `await TimeStretch.load({ wasmUrl })` uses Rubber Band rendered in a worker, the compiled module cached per URL. Every cancellation
  * (an aborted `signal` or `dispose()`) rejects with an `AbortError`, so `error.name === "AbortError"` tells it from a failure.
  */
 export class TimeStretch {
   private disposed = false;
   private readonly jobs = new Set<() => void>();
 
-  /** Fetches and compiles the wasm at `wasmUrl` (once per URL) and returns a stretcher over it. */
-  static async load(options: TimeStretchLoadOptions): Promise<TimeStretch> {
+  /**
+   * Returns a stretcher on the chosen engine. `"signalsmith"` loads the optional peer `signalsmith-stretch` (rejects with an install hint
+   * when absent); `"rubberband"` fetches and compiles the wasm at `wasmUrl` (once per URL). Rejects with RangeError for `"rubberband"` without
+   * `wasmUrl` or `"signalsmith"` with one.
+   */
+  static async load(options: TimeStretchLoadOptions = {}): Promise<TimeStretch> {
     const { wasmUrl, signal } = options;
+    const engine = options.engine ?? (wasmUrl === undefined ? "signalsmith" : "rubberband");
+    if (engine !== "signalsmith" && engine !== "rubberband") throw new RangeError(`TimeStretch engine must be "signalsmith" or "rubberband".`);
     signal?.throwIfAborted();
+    if (engine === "signalsmith") {
+      if (wasmUrl !== undefined) throw new RangeError('TimeStretch wasmUrl belongs to the "rubberband" engine.');
+      const factory = await loadSignalsmith(TIME_STRETCH_MISSING_MESSAGE);
+      signal?.throwIfAborted();
+      return new TimeStretch("signalsmith", null, factory);
+    }
+    if (wasmUrl === undefined) throw new RangeError('TimeStretch engine "rubberband" needs a wasmUrl.');
     const url = new URL(wasmUrl, typeof location === "undefined" ? undefined : location.href).href;
     let pending = modules.get(url);
     if (!pending) {
@@ -59,12 +85,20 @@ export class TimeStretch {
       signal?.addEventListener("abort", abort, { once: true });
       pending.then(resolve, reject).finally(() => signal?.removeEventListener("abort", abort));
     });
-    return new TimeStretch(module);
+    return new TimeStretch("rubberband", module, null);
   }
 
-  private constructor(private readonly module: WebAssembly.Module) {}
+  private constructor(
+    /** The engine chosen at `load`. */
+    readonly engine: TimeStretchEngine,
+    private readonly module: WebAssembly.Module | null,
+    private readonly signalsmith: SignalsmithFactory | null,
+  ) {}
 
-  /** Returns a new buffer of `round(input.length * ratio)` frames at the input's sample rate; `ratio` is output duration over input duration (2 plays twice as long). Rejects with RangeError for a bad `ratio`, `anchors` or non-finite samples, and with `AbortError` on cancellation. */
+  /**
+   * Returns a new buffer of `round(input.length * ratio)` frames at the input's sample rate; `ratio` is output duration over input duration (2 plays twice as long).
+   * The Signalsmith engine does not limit its output: a full-scale input can come back peaking up to about 1.3 (+2.5 dB), which a float buffer holds
+   * but a destination clips; lower the gain or limit it downstream if that matters. Rejects with RangeError for a bad `ratio`, `anchors` or non-finite samples, and with `AbortError` on cancellation. */
   async process(input: AudioBuffer, options: TimeStretchOptions): Promise<AudioBuffer> {
     const { ratio, anchors = [], loop = false, signal } = options;
     if (this.disposed) throw new Error("TimeStretch is disposed.");
@@ -98,7 +132,7 @@ export class TimeStretch {
       lastOutput = anchor.outputFrame;
       return { sourceFrame: lastSource, outputFrame: lastOutput };
     });
-    if (typeof Worker === "undefined") throw new Error("TimeStretch requires Web Workers.");
+    if (this.engine === "rubberband" && typeof Worker === "undefined") throw new Error("TimeStretch requires Web Workers.");
 
     // A loop is rendered from [tail | loop | head] with its endpoints anchored, then cut back to exactly one cycle.
     const margin = loop ? Math.min(frames, Math.max(1, Math.round(LOOP_MARGIN * sampleRate))) : 0;
@@ -123,10 +157,33 @@ export class TimeStretch {
     const renderFrames = lead + outputFrames + trail;
     // A loop's render length is fixed by its parts; give the stretcher the ratio that lands exactly on it.
     const renderRatio = loop ? renderFrames / channels[0]!.length : ratio;
-    const rendered = await this.render(channels, sampleRate, renderRatio, renderFrames, timeMap, signal);
+    const rendered =
+      this.engine === "signalsmith"
+        ? await this.renderSignalsmith(channels, sampleRate, renderFrames, timeMap, signal)
+        : await this.render(channels, sampleRate, renderRatio, renderFrames, timeMap, signal);
     const result = new AudioBuffer({ length: outputFrames, numberOfChannels: rendered.length, sampleRate });
     rendered.forEach((channel, c) => result.copyToChannel(channel.subarray(lead, lead + outputFrames), c));
     return result;
+  }
+
+  private async renderSignalsmith(
+    channels: Float32Array<ArrayBuffer>[],
+    sampleRate: number,
+    outputFrames: number,
+    anchors: readonly TimeStretchAnchor[],
+    signal: AbortSignal | undefined,
+  ): Promise<Float32Array<ArrayBuffer>[]> {
+    const job = new AbortController();
+    const abort = () => job.abort(new DOMException("TimeStretch processing was aborted.", "AbortError"));
+    const dispose = () => job.abort(new DOMException("TimeStretch is disposed.", "AbortError"));
+    this.jobs.add(dispose);
+    signal?.addEventListener("abort", abort, { once: true });
+    try {
+      return await renderPiecewise({ SignalsmithStretch: this.signalsmith!, channels, sampleRate, outputFrames, anchors, signal: job.signal });
+    } finally {
+      signal?.removeEventListener("abort", abort);
+      this.jobs.delete(dispose);
+    }
   }
 
   private render(

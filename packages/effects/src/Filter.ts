@@ -66,9 +66,7 @@ export class Filter extends Effect<{
           gain: param({ default: opts.gain ?? 0, bind: gain.offset, min: -40, max: 40, smoothing: SMOOTHING }),
           type: param<BiquadFilterType>({
             default: type,
-            validate: (t) => {
-              if (!FILTER_TYPES.includes(t)) throw new RangeError(`Effect: invalid filter type "${t}".`);
-            },
+            choices: FILTER_TYPES,
             bind: {
               set: (t) => {
                 stages.forEach((s) => {

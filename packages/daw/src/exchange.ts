@@ -1,7 +1,9 @@
-import { resamplePCM, type PCMData } from "@audiorective/core";
+import { measureLoudness, type LoudnessResult } from "@audiorective/analysis";
+import { pcmFromAudioBuffer, resamplePCM, type PCMData } from "@audiorective/core";
 import { decodeWav } from "./internal/wav";
 import { xmlSafeName } from "./midi-file";
-import { mergeWarnings, RenderControl, renderSnapshotFrames } from "./offline-render";
+import { mergeWarningEntries, RenderControl, renderSnapshotFrames } from "./offline-render";
+import { makeWarning, type WorkspaceWarning } from "./workspace-warning";
 import { renderSnapshot, type Project, type ProjectAudio, type ProjectTrack } from "./model";
 import type { ProjectVersion, TimeRange } from "./project-edits";
 import { timeRangeKind } from "./ripple-delete";
@@ -41,10 +43,7 @@ async function decode(workspace: Workspace, bytes: Uint8Array, label: string): P
   }
   try {
     const buffer = await workspace.context.decodeAudioData(bytes.slice().buffer);
-    return {
-      sampleRate: buffer.sampleRate,
-      channels: Array.from({ length: buffer.numberOfChannels }, (_, index) => new Float32Array(buffer.getChannelData(index))),
-    };
+    return pcmFromAudioBuffer(buffer, { copy: true });
   } catch {
     throw new Error(`importAudioFiles could not decode "${label}": the browser does not read this audio format.`);
   }
@@ -107,6 +106,8 @@ export type RenderStemsOptions = Readonly<{
   includeMaster?: boolean;
   /** Cancels the offline render with AbortError; omitted to render until completion. */
   signal?: AbortSignal;
+  /** Receives render progress from 0 to 1 across every stem and the mix, at most about once per percent and never backward; 1 is sent once, when the last render is done. Omitted for no notifications. A cancelled or failed render never sends 1. */
+  onProgress?: (fraction: number) => void;
 }>;
 
 export type StemsResult = Readonly<
@@ -124,13 +125,19 @@ export type StemsResult = Readonly<
         name: string;
         /** Stereo PCM after the track chain, output buses and master (unless `includeMaster` is false); excludes send returns. */
         audio: PCMData;
+        /** Integrated loudness, true peak and sample peak of `audio` (BS.1770-4); each is null where undefined (a silent stem, or under 0.4 seconds for loudness). */
+        loudness: LoudnessResult;
       }>[];
       /** The full mix as heard (mute, solo, sends, buses, master); absent when `includeMix` is false. */
       mix?: PCMData;
+      /** The loudness of `mix` (BS.1770-4), same fields as a stem's `loudness`; absent when `includeMix` is false. */
+      mixLoudness?: LoudnessResult;
       /** Duration in seconds of every stem and the optional mix, including the effect tail. */
       durationSeconds: number;
       /** One sentence per silent stem with its reason (muted, or a MIDI track with no instrument or plug-in), then one per custom rack insert that passed dry in the render (no definition in the Workspace, a failing `create` or load, a lane it cannot follow); empty when every stem can sound and every insert played. */
       warnings: readonly string[];
+      /** The same warnings as `warnings`, in the same order and count (`warningEntries[i].message === warnings[i]`), each with a stable `code` and a `severity` (see `WORKSPACE_WARNING_CODES`): `stem.muted`, `stem.no-instrument`, `rack.insert-dry`. */
+      warningEntries: readonly WorkspaceWarning[];
     }
   | {
       /** Outcome tag; rendered carries audio and conflict carries the current version without rendering. */
@@ -185,32 +192,43 @@ export async function renderStems(workspace: Workspace, options: RenderStemsOpti
     const startFrame = Math.round(startSeconds * sampleRate);
     const frames = Math.round(endSeconds * sampleRate) - startFrame + Math.round(tailSeconds * sampleRate);
     if (frames < 1) throw new RangeError("renderStems needs at least one frame to render: the song is empty and tailSeconds is 0.");
-    const passedDry: string[] = [];
+    const passedDry: WorkspaceWarning[] = [];
+    const renderCount = live.tracks.filter((track) => track.kind !== "bus" && !track.muted).length + (includeMix ? 1 : 0);
+    let rendersDone = 0;
+    let reported = 0;
+    const report = (fraction: number) => {
+      // A render's last step stops short of its final frame, so this stays below 1 until every render is done.
+      const overall = (rendersDone + fraction) / Math.max(renderCount, 1);
+      if (overall - reported < 0.01) return;
+      reported = overall;
+      options.onProgress?.(overall);
+    };
     const render = async (prepare?: (copy: Project) => void) => {
       const copy = renderSnapshot(live);
       snapshots.push(copy);
       if (options.includeMaster === false) copy.setMasterVolume(1);
       prepare?.(copy);
-      const { channels, warnings: dry } = await renderSnapshotFrames(workspace, copy, control, startFrame, frames);
+      const { channels, warningEntries: dry } = await renderSnapshotFrames(workspace, copy, control, startFrame, frames, report);
       checkAbort();
+      rendersDone++;
       snapshots.pop();
       copy.dispose();
       passedDry.push(...dry);
       return { sampleRate, channels } satisfies PCMData;
     };
-    const stems: { trackId: string; name: string; audio: PCMData }[] = [];
-    const warnings: string[] = [];
+    const stems: { trackId: string; name: string; audio: PCMData; loudness: LoudnessResult }[] = [];
+    const warnings: WorkspaceWarning[] = [];
     const { instruments } = workspace.deviceOptions;
     for (const track of live.tracks) {
       if (track.kind === "bus") continue;
-      if (track.muted) warnings.push(`Track "${track.name}" is muted, so its stem is silent.`);
+      if (track.muted) warnings.push(makeWarning(`Track "${track.name}" is muted, so its stem is silent.`, "stem.muted"));
       else if (
         track.kind === "midi" &&
         !track.devices.length &&
         !track.sampler &&
         !(typeof instruments === "function" ? instruments(track) : instruments?.[track.id])
       )
-        warnings.push(`Track "${track.name}" has no instrument or plug-in, so its stem is silent.`);
+        warnings.push(makeWarning(`Track "${track.name}" has no instrument or plug-in, so its stem is silent.`, "stem.no-instrument"));
       const audio = track.muted
         ? { sampleRate, channels: [new Float32Array(frames), new Float32Array(frames)] }
         : await render((copy) => {
@@ -218,17 +236,21 @@ export async function renderStems(workspace: Workspace, options: RenderStemsOpti
             copy.setTrackSolo(track.id, true);
             copy.setTrackRouting(track.id, { outputBusId: track.routing.outputBusId, sends: [] });
           });
-      stems.push({ trackId: track.id, name: track.name, audio });
+      stems.push({ trackId: track.id, name: track.name, audio, loudness: measureLoudness(audio) });
     }
     const mix = includeMix ? await render() : undefined;
+    checkAbort();
+    options.onProgress?.(1);
+    const all = [...warnings, ...mergeWarningEntries(passedDry)];
     return {
       status: "rendered",
       version,
       sampleRate,
       stems,
-      ...(mix ? { mix } : {}),
+      ...(mix ? { mix, mixLoudness: measureLoudness(mix) } : {}),
       durationSeconds: frames / sampleRate,
-      warnings: [...warnings, ...mergeWarnings(passedDry)],
+      warnings: all.map((entry) => entry.message),
+      warningEntries: all,
     };
   } finally {
     control.dispose();

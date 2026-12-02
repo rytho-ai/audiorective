@@ -79,6 +79,7 @@ export default defineConfig({
                 { label: "Player", slug: "docs/player" },
                 { label: "Recorder", slug: "docs/recorder" },
                 { label: "Pads", slug: "docs/pads" },
+                { label: "Analysis", slug: "docs/analysis" },
                 { label: "Sequencer", slug: "docs/sequencer" },
                 { label: "Sequencer: advanced", slug: "docs/sequencer-advanced" },
                 { label: "Samples", slug: "docs/samples" },

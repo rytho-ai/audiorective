@@ -1,0 +1,415 @@
+/* Shared by the device panel, the sound browser and the mixer's insert menus. */
+.dv-menu {
+  position: fixed;
+  z-index: 1000;
+  min-width: 150px;
+  padding: 4px;
+  background: var(--raise);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 10px 30px color-mix(in srgb, var(--shadow-c) 55%, transparent);
+  display: flex;
+  flex-direction: column;
+}
+.dv-menu-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: baseline;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+}
+.dv-menu-item:hover {
+  background: var(--control-hover);
+}
+.dv-menu-item small {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+/* ---- device panel ---- */
+.dv {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--panel);
+}
+.dv-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+}
+.dv-head .spacer,
+.dv-card .spacer {
+  flex: 1;
+}
+.dv-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--tc);
+}
+.dv-track {
+  height: 24px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--control);
+  padding: 0 10px;
+  font-size: 12px;
+}
+.dv-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  padding: 10px 12px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  /* a permanent, visible scrollbar: the cards run past the panel width (instrument + plug-ins + chain + monitor) */
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+}
+.dv-body::-webkit-scrollbar {
+  height: 10px;
+}
+.dv-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+.dv-body::-webkit-scrollbar-thumb {
+  background: var(--border-2);
+  border-radius: 999px;
+  border: 2px solid var(--panel);
+}
+.dv-body::-webkit-scrollbar-thumb:hover {
+  background: var(--border-3);
+}
+.dv-arrow {
+  align-self: center;
+  color: var(--muted);
+}
+.dv-chain {
+  flex: none;
+  display: flex;
+  gap: 8px;
+}
+.dv-card {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  background: var(--raise);
+  border: 1px solid color-mix(in srgb, var(--tc, var(--muted)) 70%, var(--border));
+  border-radius: 12px;
+  min-height: 0;
+}
+.dv-card.sel {
+  border-color: var(--tc);
+  box-shadow: 0 0 0 1px var(--tc);
+}
+.dv-card.off .dv-params {
+  opacity: 0.4;
+}
+.dv-card > header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.dv-sub {
+  color: var(--muted);
+  font-size: 11px;
+}
+.dv-big {
+  font-family: var(--font-mono);
+  font-size: 32px;
+}
+.dv-empty {
+  color: var(--muted);
+  font-size: 12px;
+  max-width: 260px;
+}
+.dv-none {
+  justify-content: center;
+  align-items: flex-start;
+  min-width: 250px;
+  border-style: dashed;
+  border-top-style: dashed;
+  border-top-width: 1px;
+  background: transparent;
+}
+.dv-inst {
+  min-width: 270px;
+}
+/* a WebCLAP device plays the track instead of the sampler: keep the sampler visible but out of the way */
+.dv-inst.replaced > :not(header):not(.dv-replaced) {
+  opacity: 0.35;
+  pointer-events: none;
+}
+.dv-inst.replaced > header {
+  opacity: 0.55;
+}
+.dv-replaced {
+  font-size: 12px;
+  color: var(--text);
+}
+.dv-zones {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+}
+.dv-zrow {
+  display: grid;
+  grid-template-columns: 78px 150px 44px 76px 44px 88px 88px 24px;
+  align-items: center;
+  gap: 8px;
+}
+.dv-zhead {
+  color: var(--muted);
+  font-size: 10px;
+}
+.dv-zname {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.dv-kmap {
+  height: 16px;
+}
+.dv-keys {
+  width: 100%;
+  height: 100%;
+  display: block;
+  border-radius: 3px;
+}
+.dv-num {
+  width: 44px;
+  height: 22px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--control);
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 0;
+  -moz-appearance: textfield;
+}
+.dv-num::-webkit-inner-spin-button {
+  display: none;
+}
+.dv-rootcell {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.dv-nn {
+  color: var(--muted);
+  font-size: 10px;
+  font-family: var(--font-mono);
+}
+.dv-slider {
+  display: flex;
+}
+.dv-slider > * {
+  width: 100%;
+}
+.dv-play {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--control);
+  color: var(--text);
+}
+.dv-fx {
+  min-width: 190px;
+}
+.dv-params {
+  display: grid;
+  grid-template-columns: repeat(3, 56px);
+  align-content: start;
+  gap: 8px 10px;
+  overflow-y: auto;
+  min-height: 0;
+}
+.dv-pwrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.dv-plabel {
+  font-size: 10px;
+  color: var(--muted);
+  text-align: center;
+}
+.dv-knob {
+  display: flex;
+  justify-content: center;
+}
+.dv-byp {
+  flex: none;
+}
+.dv-modewrap {
+  justify-content: center;
+}
+
+/* ---- WebCLAP plug-ins, macros, response plots, output monitor ---- */
+.dv-plugin {
+  min-width: 300px;
+  max-width: 420px;
+}
+.dv-seg {
+  display: flex;
+  gap: 4px;
+}
+.dv-pbody {
+  min-height: 0;
+  overflow-y: auto;
+}
+.dv-pparams {
+  grid-template-columns: repeat(5, 56px);
+}
+.dv-editor {
+  width: 100%;
+  height: 220px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--well);
+}
+.dv-picker {
+  min-width: 250px;
+}
+.dv-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 10px;
+  color: var(--muted);
+}
+.dv-text,
+.dv-select {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--control);
+  color: var(--text);
+  font-size: 12px;
+}
+.dv-row {
+  display: flex;
+  gap: 6px;
+}
+.dv-plot {
+  width: 100%;
+}
+.dv-plot .ar-frequency-plot,
+.dv-spectrum .ar-frequency-plot {
+  background: var(--control);
+  border-radius: 8px;
+  color: var(--muted);
+}
+.dv-plot .ar-frequency-curve,
+.dv-spectrum .ar-frequency-curve {
+  color: var(--accent-text);
+  stroke-width: 1.5px;
+}
+.dv-plot .ar-eq-band {
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 0;
+  border: 2px solid var(--accent);
+  background: var(--panel);
+  cursor: grab;
+}
+.dv-plot .ar-eq-band:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.dv-fx:has(.dv-plot) {
+  min-width: 270px;
+}
+.dv-eqfields {
+  display: grid;
+  grid-template-columns: 18px repeat(3, 1fr);
+  gap: 4px;
+  align-items: center;
+}
+.dv-eqname {
+  color: var(--muted);
+  font-size: 10px;
+}
+.dv-eqnum {
+  width: 100%;
+}
+.dv-macros {
+  min-width: 280px;
+  overflow-y: auto;
+}
+.dv-macro {
+  display: grid;
+  grid-template-columns: 56px 1fr auto;
+  gap: 8px;
+  align-items: center;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.dv-macro-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-size: 12px;
+}
+.dv-macro-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+.dv-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.dv-chip {
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--control);
+  color: var(--text);
+  font-size: 10px;
+  cursor: pointer;
+}
+span.dv-chip {
+  cursor: default;
+  background: var(--accent-soft);
+}
+.dv-monitor {
+  min-width: 260px;
+}
+.dv-meter .ar-level-meter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-family: var(--font-mono);
+  color: var(--muted);
+}
+.dv-meter meter {
+  width: 90px;
+}

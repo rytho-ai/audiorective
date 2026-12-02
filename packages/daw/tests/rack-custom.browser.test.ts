@@ -217,6 +217,7 @@ describe("custom rack effect in a Workspace", () => {
   test("a missing definition passes dry with one warning that names the track, slot and effect", async () => {
     const { workspace, project, track } = await start((p, t) => p.setTrackEffects(t.id, [scaler().slot({ id: "c" })]));
     expect(workspace.cells.warnings.value).toEqual(['Track "A" insert "c": effect "test.scaler" has no definition in this Workspace.']);
+    expect(workspace.cells.warningEntries.value.map((entry) => [entry.code, entry.severity])).toEqual([["rack.insert-dry", "warning"]]);
     project.setDeviceParameter(rackDeviceId(track.id, "c"), "amount", 2);
     await workspace.flush();
     expect(workspace.cells.warnings.value).toHaveLength(1);

@@ -259,7 +259,8 @@ class ClapHost extends AudioWorkletProcessor {
 
   fail(error) {
     this.ready = false;
-    this.port.postMessage({ type: "error", message: String((error && error.stack) || error) });
+    const message = error && typeof error.message === "string" ? error.message : String(error);
+    this.port.postMessage({ type: "error", message, stack: error && typeof error.stack === "string" ? error.stack : undefined });
   }
 
   log(line) {

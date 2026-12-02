@@ -10,11 +10,12 @@ import { renderStems } from "./exchange";
 import { exportMidiFile } from "./midi-file";
 import type { ControllerExpression } from "./controller-lane";
 import type { Workspace } from "./runtime";
+import type { WorkspaceWarning } from "./workspace-warning";
 import { selectionFor, selectionsOf } from "./selection";
 import { sessionFor } from "./session";
 import type { Project, ProjectClip } from "./model";
 import { generatorDeviceId, rackDeviceId, rackSlotParameters } from "./device-parameters";
-import { bridgeProtocols, callableOperations, operationRefusal, resolveAllow, restrictTools, type McpToolCategory } from "./mcp-policy";
+import { callableOperations, operationRefusal, resolveAllow, restrictTools, type McpToolCategory } from "./mcp-policy";
 
 export { MCP_TOOL_CATEGORIES, type McpToolCategory } from "./mcp-policy";
 
@@ -79,13 +80,11 @@ export type McpToolsOptions = Readonly<{
   }>;
 }>;
 
-/** The WebSocket close code `@audiorective/mcp` sends to a page that a newer page replaced. */
-// Twin of packages/mcp/src/index.ts; scripts/check-mcp-protocol.test.mjs keeps them equal.
-const REPLACED_CODE = 4000;
-
 type Args = Record<string, unknown>;
 
 const round = (value: number, digits = 3) => Number(value.toFixed(digits));
+/** The `{ code, severity, message }` rows a tool result carries next to its plain `warnings` sentences (same order and count; `time` is left out as it means nothing to an agent). */
+const warningRows = (entries: readonly WorkspaceWarning[]) => entries.map(({ code, severity, message }) => ({ code, severity, message }));
 const isRecord = (value: unknown): value is Args => typeof value === "object" && value !== null && !Array.isArray(value);
 const fail = (message: string, data?: unknown): McpToolResult => ({ content: message, isError: true, ...(data === undefined ? {} : { data }) });
 const json = (value: unknown, isError = false): McpToolResult => ({
@@ -546,7 +545,7 @@ export const EDIT_OP_SPECS: Readonly<Record<ProjectEditOperation["type"], OpSpec
   },
   setTrackSampler: {
     summary:
-      "Give a MIDI track a sampler saved in the song, or null to remove it. sampler = { zones: [{ id?, name?, audio: { sampleRate, channels: number[][] }, rootNote?, lowNote?, highNote?, release?, volume? }] }, 1 to 128 zones (rootNote, lowNote, highNote integers 0-127, defaults 60, 0, 127; release seconds 0-30, default 0.005; volume 0-1, default 1). A note sounds every zone whose lowNote..highNote holds it, layered; a drum kit is one zone per key (lowNote = highNote, rootNote defaults to that key). The track plays its first WebCLAP device, else the page's instruments entry for it, else this sampler. A zone whose id the track already has may leave audio out and keeps its sample, so a key range or level changes without sending samples again; read_project lists each zone's keys and length under the track's sampler, never the samples. Inline samples are for short sounds (planar floats -1..1, 8000-192000 Hz, 1-2 channels, up to 60 s); an app sets longer ones with project.setTrackSampler. Other DAWs do not hear the sampler.",
+      "Give a MIDI track a sampler saved in the song, or null to remove it. sampler = { zones: [{ id?, name?, audio: { sampleRate, channels: number[][] }, rootNote?, lowNote?, highNote?, release?, volume?, chokeGroup? }] }, 1 to 128 zones (rootNote, lowNote, highNote integers 0-127, defaults 60, 0, 127; release seconds 0-30, default 0.005; volume 0-1, default 1; chokeGroup optional string of 1-64 letters, digits, - or _: a new note on a zone releases the sounding voices of the other zones with the same chokeGroup, as a drum kit's open and closed hat do). A note sounds every zone whose lowNote..highNote holds it, layered; a drum kit is one zone per key (lowNote = highNote, rootNote defaults to that key). The track plays its first WebCLAP device, else the page's instruments entry for it, else this sampler. A zone whose id the track already has may leave audio out and keeps its sample, so a key range or level changes without sending samples again; read_project lists each zone's keys and length under the track's sampler, never the samples. Inline samples are for short sounds (planar floats -1..1, 8000-192000 Hz, 1-2 channels, up to 60 s); an app sets longer ones with project.setTrackSampler. Other DAWs do not hear the sampler.",
     properties: { trackId: TRACK, sampler: { type: ["object", "null"], description: "{ zones } as described, or null." } },
     required: ["trackId", "sampler"],
   },
@@ -626,14 +625,16 @@ export const EDIT_OP_SPECS: Readonly<Record<ProjectEditOperation["type"], OpSpec
         'A device ID from read_project (devices), or "trackId:slotId" for a built-in effect (read_project effectDevices, which names a custom effect under `effect`).',
       ),
       parameterId: STR("The `id` of a read_device_params row."),
-      value: prop(
-        "number",
-        "In the row's units, within its min and max; a stepped row (`step: 1`) snaps it to the nearest whole step, and the receipt's deviceParameters reports the value applied.",
-      ),
-      expectedValue: prop(
-        "number",
-        "The row's value as you read it; a different current value (beyond a relative 1e-6, so a float32 value copied back still matches) returns status conflict with the current value and changes nothing.",
-      ),
+      value: {
+        oneOf: [{ type: "number" }, { type: "string" }],
+        description:
+          "In the row's units, within its min and max; a stepped row (`step: 1`) snaps it to the nearest whole step, and the receipt's deviceParameters reports the value applied (the index, for a choice row). On a choice row (the read_device_params row has `choices`: an effect's `enabled`, a filter's `mode`) send one of the choices as a string (\"highpass\") or its index; any other string is rejected and the message lists the choices.",
+      },
+      expectedValue: {
+        oneOf: [{ type: "number" }, { type: "string" }],
+        description:
+          "The row's value as you read it (the current label on a choice row); a different current value (beyond a relative 1e-6, so a float32 value copied back still matches) returns status conflict with the current value and changes nothing.",
+      },
     },
     required: ["deviceId", "parameterId", "value"],
   },
@@ -1013,7 +1014,7 @@ function silentSpans(channels: readonly Float32Array[], sampleRate: number, star
 /**
  * The tools an agent uses to work on the project a person has open: read it and the person's selection, query it, edit it as one
  * undoable step, run the app's named operations, listen to a range and save. All logic lives here, so any transport can serve them
- * (see `connectMcpBridge` and the `@audiorective/mcp` server).
+ * (see `connectMcpBridge` from `@audiorective/mcp/page`).
  */
 export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): readonly McpTool[] {
   const prefix = `Agent: ${options.labelPrefix ?? ""}`;
@@ -1334,7 +1335,7 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
       name: "read_device_params",
       category: "read",
       description:
-        "List the parameters of one device in one shape for a WebCLAP plug-in and a built-in effect: `deviceId` is an ID from read_project `devices`, `trackId:slotId` from `effectDevices`, or `trackId::generator` from `generators`. Each row has `id`, `name`, `kind` (webclap, rack or generator), `min`, `max`, `default`, `value` (what plays now, in the row's units), and where known `unit`, `step` (1: whole numbers; a set value snaps to the nearest one) and `text` (the plug-in's display string of the value). To change one, send apply_edits `{ type: \"setDeviceParameter\", deviceId, parameterId: row.id, value, expectedValue: row.value }`; `expectedValue` makes a value the person moved meanwhile come back as a conflict instead of being overwritten. A plug-in that has not loaded yet has no rows (ask the person to open the project in the page). The returned `version` is the project version the rows were read at.",
+        "List the parameters of one device in one shape for a WebCLAP plug-in and a built-in effect: `deviceId` is an ID from read_project `devices`, `trackId:slotId` from `effectDevices`, or `trackId::generator` from `generators`. Each row has `id`, `name`, `kind` (webclap, rack or generator), `min`, `max`, `default`, `value` (what plays now, in the row's units), and where known `unit`, `step` (1: whole numbers; a set value snaps to the nearest one), `text` (the plug-in's display string of the value) and, on a choice row, `choices` (a built-in effect's `enabled`: off, on; a filter's `mode`: lowpass, highpass): `value` is then the index into `choices`, `min` is 0, `max` the last index and `text` the current label. To change one, send apply_edits `{ type: \"setDeviceParameter\", deviceId, parameterId: row.id, value, expectedValue: row.value }`; `expectedValue` makes a value the person moved meanwhile come back as a conflict instead of being overwritten. A plug-in that has not loaded yet has no rows (ask the person to open the project in the page). The returned `version` is the project version the rows were read at.",
       inputSchema: { type: "object", properties: { deviceId: { type: "string" } }, required: ["deviceId"], additionalProperties: false },
       call: guard((args) => {
         const unknown = Object.keys(args).find((key) => key !== "deviceId");
@@ -1643,7 +1644,7 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
       name: "listen",
       category: "read",
       description:
-        "Render a range of the full mix offline (every track, device and effect; playback is not interrupted) and return evidence as JSON: peakDbFS, loudnessLUFS (null when silent or under 400 ms), silentSpans in project seconds, and a click check per `seamBeats` entry (`hasClick`). `range` is { startBeat, endBeat } or { startSeconds, endSeconds }. Renders the whole mix, or only `trackIds` (each through its own effects, instruments and the bus it outputs to; send returns fed by them are included; a muted track stays silent; the numbers measure the sum of those tracks; selecting a bus also brings in the tracks that feed it), so a track or a pair can be checked on its own. Returns numbers only, unless `audio: true` and the app allows sound: then a short WAV of the start of the range comes with the numbers. Renders the current version unless `expectedVersion` is given.",
+        "Render a range of the full mix offline (every track, device and effect; playback is not interrupted) and return evidence as JSON: peakDbFS, truePeakDbTP (true peak, 4x oversampled, within about 0.3 dB; null when silent), loudnessLUFS (null when silent or under 400 ms), silentSpans in project seconds, and a click check per `seamBeats` entry (`hasClick`). `range` is { startBeat, endBeat } or { startSeconds, endSeconds }. Renders the whole mix, or only `trackIds` (each through its own effects, instruments and the bus it outputs to; send returns fed by them are included; a muted track stays silent; the numbers measure the sum of those tracks; selecting a bus also brings in the tracks that feed it), so a track or a pair can be checked on its own. When an insert played dry or the like, `warnings` (sentences) and `warningEntries` (`{ code, severity, message }`, same order; branch on `code`) say so. Returns numbers only, unless `audio: true` and the app allows sound: then a short WAV of the start of the range comes with the numbers. Renders the current version unless `expectedVersion` is given.",
       inputSchema: {
         type: "object",
         properties: {
@@ -1738,6 +1739,7 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
           startSeconds: round(result.startSeconds),
           durationSeconds: round(result.durationSeconds),
           peakDbFS: result.peakDbFS === null ? null : round(result.peakDbFS, 2),
+          truePeakDbTP: result.loudness.truePeakDbTP === null ? null : round(result.loudness.truePeakDbTP, 2),
           loudnessLUFS: result.loudnessLUFS === null ? null : round(result.loudnessLUFS, 2),
           silentSpans: silentSpans(
             result.audio.channels,
@@ -1753,7 +1755,7 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
             localJump: round(localJump, 4),
           })),
           historyTruncated: result.historyTruncated,
-          ...(result.warnings.length ? { warnings: result.warnings } : {}),
+          ...(result.warnings.length ? { warnings: result.warnings, warningEntries: warningRows(result.warningEntries) } : {}),
         };
         return audio ? { ...json(evidence), audio } : json(evidence);
       }),
@@ -1823,7 +1825,7 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
       name: "export_stems",
       category: "export",
       description:
-        "Render every audio and MIDI track to its own 24-bit WAV, all with the same start and length (the song's length plus `tailSeconds`), plus the full mix, and hand each file to the app's save handler as `<name>-<track>.wav` and `<name>-mix.wav`. A stem is the track alone through its own chain and the bus it outputs to; send returns are only in the mix. Muted tracks give silent stems, and the result lists a warning for each silent stem. Playback is not interrupted.",
+        "Render every audio and MIDI track to its own 24-bit WAV, all with the same start and length (the song's length plus `tailSeconds`), plus the full mix, and hand each file to the app's save handler as `<name>-<track>.wav` and `<name>-mix.wav`. A stem is the track alone through its own chain and the bus it outputs to; send returns are only in the mix. Muted tracks give silent stems, and the result lists a warning for each silent stem: `warnings` (sentences) and `warningEntries` (`{ code, severity, message }` in the same order; branch on `code`). Playback is not interrupted.",
       inputSchema: {
         type: "object",
         properties: {
@@ -1889,159 +1891,16 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
           sampleRate: result.sampleRate,
           durationSeconds: round(result.durationSeconds),
           files,
-          ...(result.warnings.length ? { warnings: result.warnings, next: "Tell the person about each warning: those files are silent." } : {}),
+          ...(result.warnings.length
+            ? {
+                warnings: result.warnings,
+                warningEntries: warningRows(result.warningEntries),
+                next: "Tell the person about each warning: those files are silent.",
+              }
+            : {}),
         });
       }),
     },
   ];
   return Object.freeze(restrictTools(author === undefined ? tools.filter(({ name }) => name !== "undo" && name !== "select") : tools, allowed));
-}
-
-/** What `connectMcpBridge` accepts of a WebSocket: the browser's `WebSocket` or a compatible class. */
-export type McpBridgeSocket = {
-  /** Connection-open callback installed by the bridge; null when unset. */
-  onopen: ((event: unknown) => void) | null;
-  /** Incoming-frame callback installed by the bridge; null when unset. */
-  onmessage:
-    | ((event: {
-        /** Incoming WebSocket payload; only string frames are handled. */
-        data: unknown;
-      }) => void)
-    | null;
-  /** Connection-close callback installed by the bridge; null when unset. */
-  onclose:
-    | ((event: {
-        /** WebSocket close code; 4000 means another page replaced this one, and omission is an ordinary close. */
-        code?: number;
-        /** Optional peer-provided text explaining why the connection closed. */
-        reason?: string;
-      }) => void)
-    | null;
-  /** Socket-error callback installed by the bridge; null when unset. */
-  onerror: ((event: unknown) => void) | null;
-  /** Sends one JSON text frame to the agent server; may throw if the socket is closed. */
-  send(data: string): void;
-  /** Closes this socket; the bridge decides whether to reconnect. */
-  close(): void;
-};
-
-export type McpBridgeOptions = Readonly<{
-  /** Default: the global `WebSocket`. */
-  WebSocket?: new (url: string, protocols?: string[]) => McpBridgeSocket;
-  /** First reconnect delay in ms. Default 500; it doubles after each failure. */
-  reconnectMs?: number;
-  /** Longest reconnect delay in ms. Default 10000. */
-  maxReconnectMs?: number;
-  /** Called with `true` when the server connects and `false` when it goes away. */
-  onStatus?: (connected: boolean) => void;
-  /**
-   * Called when the server closed this page because a newer page connected (close code 4000). The bridge then stays closed and does not
-   * reconnect, so two open pages do not take turns replacing each other; call `connect()` on the handle to take the connection back.
-   */
-  onReplaced?: () => void;
-  /**
-   * The pairing token, only for a server that requires one (`--token`, `AUDIORECTIVE_MCP_TOKEN` or the `token` option; a default server
-   * needs none). It travels as a WebSocket subprotocol, not in the URL. Without the right token such a server refuses the page with
-   * HTTP 403 and the page only sees a failed connection (`onStatus(false)`, retried with backoff). Throws when it is not 22 or more
-   * letters, digits, `_` or `-`.
-   */
-  token?: string;
-}>;
-
-/**
- * Serve `tools` to an agent server over a WebSocket, and keep the connection alive (it reconnects with backoff).
- * Frames are JSON. The server sends `{ id, method: "list" }` and `{ id, method: "call", name, args }`; the page answers
- * `{ id, result }` (`list`: `[{ name, description, inputSchema }]`; `call`: an `McpToolResult`) or `{ id, error: string }`.
- */
-export function connectMcpBridge(tools: readonly McpTool[], url: string, options: McpBridgeOptions = {}): { close(): void; connect(): void } {
-  const Socket = options.WebSocket ?? (globalThis as { WebSocket?: new (url: string, protocols?: string[]) => McpBridgeSocket }).WebSocket;
-  const protocols = options.token === undefined ? undefined : bridgeProtocols(options.token);
-  if (!Socket) return { close() {}, connect() {} };
-  const first = options.reconnectMs ?? 500;
-  const max = options.maxReconnectMs ?? 10_000;
-  let delay = first;
-  let socket: McpBridgeSocket | undefined;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let closed = false;
-  let replaced = false;
-
-  const answer = async (current: McpBridgeSocket, text: string) => {
-    let id: unknown;
-    try {
-      const message: unknown = JSON.parse(text);
-      if (!isRecord(message)) return;
-      id = message.id;
-      if (message.method === "list")
-        current.send(JSON.stringify({ id, result: tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) }));
-      else if (message.method === "call") {
-        const tool = tools.find((candidate) => candidate.name === message.name);
-        if (!tool)
-          current.send(
-            JSON.stringify({
-              id,
-              error: `No tool named "${String(message.name)}". This page serves: ${tools.map(({ name }) => name).join(", ") || "none"}.`,
-            }),
-          );
-        else current.send(JSON.stringify({ id, result: await tool.call(message.args) }));
-      } else current.send(JSON.stringify({ id, error: `Unknown method "${String(message.method)}".` }));
-    } catch (error) {
-      try {
-        current.send(JSON.stringify({ id, error: error instanceof Error ? error.message : String(error) }));
-      } catch {
-        // The socket closed while answering; the server's pending call times out.
-      }
-    }
-  };
-
-  const retry = () => {
-    if (closed || replaced) return;
-    timer = setTimeout(connect, delay);
-    delay = Math.min(delay * 2, max);
-  };
-
-  const connect = () => {
-    if (closed) return;
-    if (timer) clearTimeout(timer);
-    timer = undefined;
-    replaced = false;
-    let current: McpBridgeSocket;
-    try {
-      current = protocols ? new Socket(url, protocols) : new Socket(url);
-    } catch {
-      // A bad URL throws here instead of failing later; report it and keep trying, like any other failed connection.
-      options.onStatus?.(false);
-      retry();
-      return;
-    }
-    socket = current;
-    current.onopen = () => {
-      delay = first;
-      options.onStatus?.(true);
-    };
-    current.onmessage = (event) => void answer(current, String(event.data));
-    current.onerror = () => {};
-    current.onclose = (event) => {
-      if (socket === current) socket = undefined;
-      options.onStatus?.(false);
-      if (closed) return;
-      if (event?.code === REPLACED_CODE) {
-        replaced = true;
-        options.onReplaced?.();
-        return;
-      }
-      retry();
-    };
-  };
-  connect();
-  return {
-    close() {
-      closed = true;
-      if (timer) clearTimeout(timer);
-      socket?.close();
-    },
-    /** Opens a connection again after the server replaced this page; does nothing while one is open or after `close()`. */
-    connect() {
-      if (!socket && replaced) connect();
-    },
-  };
 }

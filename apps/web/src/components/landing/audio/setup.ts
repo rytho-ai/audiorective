@@ -1,4 +1,5 @@
-import { Analyser, createEngine } from "@audiorective/core";
+import { createEngine } from "@audiorective/core";
+import { LiveAnalyzer } from "@audiorective/analysis";
 import { Channel, Filter, PingPongDelay } from "@audiorective/effects";
 import { DrumMachine } from "../../../demos/sequencer/audio/DrumMachine";
 import { createDrumKit } from "../../../demos/sequencer/audio/drumKit";
@@ -10,7 +11,7 @@ export function createLandingEngine(context?: AudioContext) {
       const filter = new Filter(ctx, { frequency: 6500, Q: 0.7 });
       const delay = new PingPongDelay(ctx, { delayTime: 0.27, feedback: 0.3, wet: 0.15 });
       const master = new Channel(ctx, { gain: 0.45 });
-      const analyser = new Analyser(ctx, { fftSize: 128 });
+      const analyser = new LiveAnalyzer(ctx, { fftSize: 128 });
       return { machine, filter, delay, master, analyser };
     },
     { context },
