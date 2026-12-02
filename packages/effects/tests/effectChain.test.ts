@@ -431,7 +431,7 @@ describe("EffectChain.toJSON and restore", () => {
       {
         version: 1,
         effects: [
-          { type: "Filter", params: { frequency: 800, Q: -5, nope: 1, type: 3 } },
+          { type: "Filter", params: { frequency: 800, Q: -50, nope: 1, type: 3 } },
           { type: "Reverb9000", params: {} },
           { type: "Equalizer", params: {} },
         ],
