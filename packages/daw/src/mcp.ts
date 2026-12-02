@@ -1643,7 +1643,7 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
       name: "listen",
       category: "read",
       description:
-        "Render a range of the full mix offline (every track, device and effect; playback is not interrupted) and return evidence as JSON: peakDbFS, loudnessLUFS (null when silent or under 400 ms), silentSpans in project seconds, and a click check per `seamBeats` entry (`hasClick`). `range` is { startBeat, endBeat } or { startSeconds, endSeconds }. Renders the whole mix, or only `trackIds` (each through its own effects, instruments and the bus it outputs to; send returns fed by them are included; a muted track stays silent; the numbers measure the sum of those tracks; selecting a bus also brings in the tracks that feed it), so a track or a pair can be checked on its own. Returns numbers only, unless `audio: true` and the app allows sound: then a short WAV of the start of the range comes with the numbers. Renders the current version unless `expectedVersion` is given.",
+        "Render a range of the full mix offline (every track, device and effect; playback is not interrupted) and return evidence as JSON: peakDbFS, truePeakDbTP (true peak, 4x oversampled, within about 0.3 dB; null when silent), loudnessLUFS (null when silent or under 400 ms), silentSpans in project seconds, and a click check per `seamBeats` entry (`hasClick`). `range` is { startBeat, endBeat } or { startSeconds, endSeconds }. Renders the whole mix, or only `trackIds` (each through its own effects, instruments and the bus it outputs to; send returns fed by them are included; a muted track stays silent; the numbers measure the sum of those tracks; selecting a bus also brings in the tracks that feed it), so a track or a pair can be checked on its own. Returns numbers only, unless `audio: true` and the app allows sound: then a short WAV of the start of the range comes with the numbers. Renders the current version unless `expectedVersion` is given.",
       inputSchema: {
         type: "object",
         properties: {
@@ -1738,6 +1738,7 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
           startSeconds: round(result.startSeconds),
           durationSeconds: round(result.durationSeconds),
           peakDbFS: result.peakDbFS === null ? null : round(result.peakDbFS, 2),
+          truePeakDbTP: result.loudness.truePeakDbTP === null ? null : round(result.loudness.truePeakDbTP, 2),
           loudnessLUFS: result.loudnessLUFS === null ? null : round(result.loudnessLUFS, 2),
           silentSpans: silentSpans(
             result.audio.channels,

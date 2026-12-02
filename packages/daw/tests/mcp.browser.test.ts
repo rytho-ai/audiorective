@@ -185,6 +185,32 @@ describe("mcpTools", () => {
     expect(receipt.playback.inPlayback).toBe(false);
   });
 
+  test("listen reports the true peak of an inter-sample peak and keeps the other fields", async () => {
+    const project = new Project({ bpm: 120 });
+    const track = project.addTrack("Tone", "audio");
+    // A tone at a quarter of the sample rate with a 45 degree phase: every sample is +-0.7071 of the amplitude,
+    // so the sample peak sits 3.01 dB under the true peak between the samples.
+    const tone = Float32Array.from({ length: 4 * RATE }, (_, i) => 0.9 * Math.sin((Math.PI / 2) * i + Math.PI / 4));
+    project.addAudioClip(track.id, { sampleRate: RATE, channels: [tone] }, 0);
+    const context = new AudioContext({ sampleRate: RATE });
+    const workspace = await Workspace.create(context, project);
+    cleanups.push(async () => {
+      workspace.dispose();
+      project.dispose();
+      await context.close();
+    });
+    const listen = mcpTools(workspace).find((candidate) => candidate.name === "listen")!;
+    const range = { startSeconds: 0, endSeconds: 3 };
+    const body = parse(await listen.call({ range }));
+    const direct = await renderMixRange(workspace, { expectedVersion: project.cells.version.value, range });
+    if (direct.status !== "rendered") throw new Error("expected a render");
+    expect(body.truePeakDbTP).toBeCloseTo(direct.loudness.truePeakDbTP!, 2);
+    expect(body.truePeakDbTP - body.peakDbFS).toBeGreaterThan(3.01 - 0.3);
+    expect(body.truePeakDbTP - body.peakDbFS).toBeLessThan(3.01 + 0.3);
+    expect(body.peakDbFS).toBeCloseTo(direct.peakDbFS!, 1);
+    expect(body.loudnessLUFS).toBeCloseTo(direct.loudnessLUFS!, 1);
+  });
+
   test("run_operation runs a named operation as one step and reports errors", async () => {
     const { call, project } = await song();
     const done = await call("run_operation", { name: "add-marker", args: { name: "Bridge" } });
@@ -220,6 +246,7 @@ describe("mcpTools", () => {
     // The song is silent before beat 8 (second 4): the whole range reads as one silent span.
     const quiet = parse(await call("listen", { range: { startSeconds: 0, endSeconds: 3 } }));
     expect(quiet.peakDbFS).toBeNull();
+    expect(quiet.truePeakDbTP).toBeNull();
     expect(quiet.silentSpans).toEqual([{ startSeconds: 0, endSeconds: 3 }]);
 
     const stale = await call("listen", { range, expectedVersion: "old" });
