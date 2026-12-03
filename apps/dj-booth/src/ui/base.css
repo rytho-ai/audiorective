@@ -352,12 +352,12 @@ button {
   font-weight: 700;
 }
 
-/* "From URL" import (both library views): an inline row under the toolbar */
+/* "From URL" import (both library views): an inline row under the toolbar, inset like the toolbar (both panes clip their edges) */
 .url-form {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 0;
+  padding: 6px 10px;
 }
 .url-form[hidden] {
   display: none;
