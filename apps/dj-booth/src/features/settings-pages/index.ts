@@ -8,7 +8,10 @@ import { t } from "../../core/i18n";
 import { Scope } from "../../core/scope";
 import { loadDemoTracks, type TrackEntry } from "../../state/tracks";
 import { h } from "../../ui/dom";
-import { buttonRow, group, infoRow, segRow, toggleRow } from "../../ui/rows";
+import { buttonRow, group, infoRow, linkRow, segRow, toggleRow } from "../../ui/rows";
+
+/** the optional final0 model on the audiorective GitHub release (apps/dj-booth/public/models/NOTICES.md) */
+const FINAL0_URL = "https://github.com/rytho-ai/audiorective/releases/download/models-beat-this-1/beat_this_final0.onnx";
 import { clearLibraryAndRestoreDemo } from "../library/api";
 import { installAutoGain } from "./autogain";
 import { installOutputDevice, listOutputs, outputState } from "./output";
@@ -321,6 +324,20 @@ export const feature: Feature = {
       mount(el, app) {
         const scope = new Scope();
         const s = app.settings;
+        // final0 is not in the repo: say whether this server has it, and where to get it when it does not
+        const final0Row = linkRow({
+          id: "final0File",
+          label: t("settings.library.final0.label"),
+          desc: t("settings.library.final0.checking"),
+          link: t("settings.library.final0.download"),
+          href: FINAL0_URL,
+        });
+        void fetch(new URL("models/beat_this_final0.onnx", location.href), { method: "HEAD" })
+          .then(
+            (r) => r.ok && !(r.headers.get("content-type") ?? "").includes("text/html"),
+            () => false,
+          )
+          .then((have) => final0Row.update?.(t(have ? "settings.library.final0.installed" : "settings.library.final0.missing"), !have));
         group(
           el,
           t("settings.library.analysis.title"),
@@ -335,6 +352,7 @@ export const feature: Feature = {
             ],
             cell: s.analysisModel,
           }),
+          final0Row,
           toggleRow(scope, {
             id: "analyzeOnImport",
             label: t("settings.library.analyze.label"),

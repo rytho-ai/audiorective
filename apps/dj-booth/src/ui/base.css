@@ -384,3 +384,13 @@ button {
   color: var(--danger);
   white-space: normal;
 }
+
+/* a link that looks like the row buttons (Settings → Library: the final0 download) */
+a.row-button {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+a.row-button[hidden] {
+  display: none;
+}

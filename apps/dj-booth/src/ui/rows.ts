@@ -55,6 +55,19 @@ export function infoRow(o: RowBase & { value: string }) {
   return el;
 }
 
+/** a row whose control is a link (a download): `update` changes the description and hides or shows the link */
+export function linkRow(o: RowBase & { link: string; href: string; download?: string }) {
+  const a = h("a", { class: "btn row-button", href: o.href, target: "_blank", rel: "noopener" }, o.link);
+  if (o.download) a.setAttribute("download", o.download);
+  const el = row(o, a) as HTMLElement & { update?: (desc: string, showLink: boolean) => void };
+  el.update = (desc, showLink) => {
+    const d = el.querySelector(".row-desc");
+    if (d) d.textContent = desc;
+    a.hidden = !showLink;
+  };
+  return el;
+}
+
 export function buttonRow(o: RowBase & { button: string; onClick: () => void }) {
   const b = h("button", { class: "btn row-button", type: "button" }, o.button);
   b.addEventListener("click", o.onClick);

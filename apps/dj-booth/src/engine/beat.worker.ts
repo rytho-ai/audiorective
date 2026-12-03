@@ -35,7 +35,7 @@ async function checkModel(url: string): Promise<void> {
   if (!ok)
     throw Object.assign(
       new Error(
-        `Beat model ${file} is not installed. Put it in apps/dj-booth/public/models (packages/analysis/scripts/convert-beat-this.md), or choose small0 in Settings → Library.`,
+        `Beat model ${file} is not installed. Download it with "pnpm --filter @audiorective/dj-booth model:final0" or from the release (apps/dj-booth/public/models/NOTICES.md) into apps/dj-booth/public/models, or choose small0 in Settings → Library.`,
       ),
       { name: "ModelMissingError" },
     );
