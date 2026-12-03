@@ -251,6 +251,8 @@ export function mountDeckPanel(scope: Scope, app: App, ctl: DeckCtl) {
     for (const x of loopBtns) lit(x.b, ctl.loopBeats.value === x.n);
     // transport
     lit(syncB, ctl.sync.value);
+    // the range readout turns to the warning colour while SYNC is held at the fader's edge
+    rangeB.dataset.clamped = String(ctl.sync.value && ctl.tempoClamped.value);
     lit(mtB, ctl.keylock.value);
     lit(qB, ctl.quantize.value);
     lit(playB, playing);

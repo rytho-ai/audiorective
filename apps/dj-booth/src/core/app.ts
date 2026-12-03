@@ -95,6 +95,25 @@ export class App {
 
   constructor() {
     this.engine.core.autoStart(document);
+    // SYNC asked for a tempo the fader range cannot reach: say how far it is and what to do, once each time "SYNC on and held at the
+    // fader's edge" begins (either cell may change first: SYNC sets the tempo before it turns itself on)
+    for (const c of this.decks) {
+      let held = false;
+      const check = () => {
+        const now = c.sync.value && c.tempoClamped.value;
+        const m = this.masterDeck();
+        const r = m && m !== c ? this.syncRatio(c, m) : null;
+        if (now && !held && r !== null && c.bpm) {
+          const need = Math.abs(r - 1) * 100;
+          const range = settings.tempoRange.value * 100;
+          const params = { deck: c.id, need: need.toFixed(1), range: Math.round(range), master: (c.bpm * r).toFixed(1) };
+          this.notify(range < 16 && need <= 16 ? "notice.sync.clampedWider" : "notice.sync.clampedFar", params);
+        }
+        held = now;
+      };
+      c.tempoClamped.subscribe(check, { immediate: false });
+      c.sync.subscribe(check, { immediate: false });
+    }
     applySkin(settings.skin.value);
     settings.skin.subscribe((s) => applySkin(s, true), { immediate: false });
     document.documentElement.lang = settings.lang.value;
@@ -191,10 +210,16 @@ export class App {
   }
   /** keep `ctl` at the master's effective tempo, using the x2 or ÷2 reading if that is closer */
   followMaster(ctl: DeckCtl, m: DeckCtl) {
-    if (!ctl.bpm || !m.effectiveBpm) return;
+    const r = this.syncRatio(ctl, m);
+    if (r === null) return;
+    if (Math.abs(ctl.tempo - r) > 1e-5 || ctl.tempoClamped.value) ctl.setTempoRatio(r);
+  }
+  /** the tempo ratio SYNC asks of `ctl` to match `m`: double or half time counts as a match, whichever is the smaller change */
+  syncRatio(ctl: DeckCtl, m: DeckCtl): number | null {
+    if (!ctl.bpm || !m.effectiveBpm) return null;
     let r = m.effectiveBpm / ctl.bpm;
     for (const c of [r * 2, r / 2]) if (Math.abs(c - 1) < Math.abs(r - 1)) r = c;
-    if (Math.abs(ctl.tempo - r) > 1e-5 || ctl.tempoClamped.value) ctl.setTempoRatio(r);
+    return r;
   }
   /** push the FX state and the master tempo it follows to the graph */
   refreshFx() {

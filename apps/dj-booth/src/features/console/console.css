@@ -436,6 +436,10 @@ input.pitch {
   font: 500 10px var(--font-mono);
   color: var(--muted);
 }
+.range-btn[data-clamped="true"] {
+  color: var(--danger);
+  font-weight: 700;
+}
 .nudge {
   display: flex;
   gap: 3px;

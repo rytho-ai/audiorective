@@ -16,12 +16,14 @@
 .brand {
   font-weight: 700;
   font-size: 13px;
+  white-space: nowrap;
 }
 .status {
   display: flex;
   align-items: center;
   gap: 6px;
   color: var(--muted);
+  white-space: nowrap;
 }
 .status-dot {
   width: 7px;

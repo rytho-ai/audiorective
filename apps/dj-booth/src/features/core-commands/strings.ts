@@ -61,6 +61,8 @@ export const strings: StringTable = {
     "notice.load.nothingSelected": "Select a track in the list first.",
     "notice.sync.noGrid": "Deck {deck} has no beat grid yet, so it cannot sync.",
     "notice.sync.otherNoGrid": "Deck {other} has no beat grid yet: deck {deck} stays master.",
+    "notice.sync.clampedWider": "Deck {deck} needs {need}% for {master} BPM, past ±{range}%: click ±{range}% under its pitch fader for ±16%.",
+    "notice.sync.clampedFar": "Deck {deck} needs {need}% for {master} BPM, past ±{range}%: too far to sync; pick a track with a closer tempo.",
     "notice.files.bothOnAir": "Added {n} to the list. Both decks are on air, so nothing was loaded.",
   },
   "zh-Hant": {
@@ -123,6 +125,8 @@ export const strings: StringTable = {
     "notice.load.nothingSelected": "請先在清單中選一首歌。",
     "notice.sync.noGrid": "Deck {deck} 還沒有 beat grid，所以不能 sync。",
     "notice.sync.otherNoGrid": "Deck {other} 還沒有 beat grid：deck {deck} 維持 MASTER。",
+    "notice.sync.clampedWider": "Deck {deck} 要調 {need}% 才到 {master} BPM，超過 ±{range}%：按 pitch 推桿下的 ±{range}% 換成 ±16%。",
+    "notice.sync.clampedFar": "Deck {deck} 要調 {need}% 才到 {master} BPM，超過 ±{range}%：差太多無法 sync，請換速度接近的歌。",
     "notice.files.bothOnAir": "已加入 {n} 首到清單。兩台 deck 都在播放，所以沒有載入。",
   },
 };

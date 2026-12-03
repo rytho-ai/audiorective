@@ -99,6 +99,7 @@ export function mountShell(root: HTMLElement, app: App): Dispose {
   // ---- notice, status, master meter, clock
   scope.sub(app.notice, (n) => {
     notice.textContent = n?.text ?? "";
+    notice.title = n?.text ?? ""; // a long notice is cut with an ellipsis in a narrow bar: the whole text on hover
     notice.dataset.kind = n?.kind ?? "";
   });
   const ctx = app.ctx;
