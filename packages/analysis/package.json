@@ -1,7 +1,7 @@
 {
   "name": "@audiorective/analysis",
   "version": "3.0.0-beta.0",
-  "description": "Analysis socket and plugs for onsets, beats and other timing results, with a Beat This! beat tracker",
+  "description": "Analysis socket and plugs for onsets, beats, loudness and musical key, with a Beat This! beat tracker and an S-KEY key estimator",
   "type": "module",
   "license": "MIT",
   "homepage": "https://github.com/audiorective/audiorective/tree/main/packages/analysis#readme",
@@ -28,6 +28,10 @@
     "./beat-this": {
       "types": "./dist/beat-this.d.ts",
       "import": "./dist/beat-this.js"
+    },
+    "./skey": {
+      "types": "./dist/skey.d.ts",
+      "import": "./dist/skey.js"
     },
     "./package.json": "./package.json"
   },
