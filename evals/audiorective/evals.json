@@ -1589,7 +1589,7 @@
         "Imports `skeyAnalyzer` from `@audiorective/analysis/skey` and passes the `onnxruntime-web` module (the `/wasm` entry) as `ort` together with a `modelUrl`",
         "Reports progress through `onProgress` with `{ stage, fraction }`, using the `model` stage for the download",
         "Passes an `AbortController` signal in the call options and calls `dispose()` when done",
-        "Reads `tonic`, `mode` and `confidence` from the result, where `confidence` is the model's probability for the best key",
+        "Reads `tonic`, `mode` and `confidence` from the result, keeping the `Analyzer<\"key\">` result shape of the built-in analyzer",
         "Does not invent a different package or model name, and does not run the network over chunks of the audio itself"
       ]
     }
