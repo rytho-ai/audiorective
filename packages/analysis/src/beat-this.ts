@@ -50,7 +50,7 @@ export interface BeatThisProgress {
 /**
  * How the beat and downbeat logits become times. `"peaks"` picks the local maxima above one half (fast, no musical model);
  * `"dbn"` decodes them with madmom's dynamic Bayesian network, a model of bar position and tempo (steadier beats and downbeats,
- * especially when the tempo drifts; about a second of work for a 4-minute track).
+ * especially when the tempo drifts; under half a second for a 5-minute track).
  */
 export type BeatThisPostprocessing = "peaks" | "dbn";
 
