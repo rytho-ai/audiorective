@@ -1,6 +1,9 @@
-// features/simple/wave.ts: the 112 px whole-track waveform of a Simple deck card. Real audio only: bars from the rms of `summarizePeaks`,
+// features/simple/wave.ts: the 112 px whole-track waveform of a Simple deck card. Real audio only: bars from the rms of `summarizePeaks`
+// (in "Frequency" colour, the low / mid / high layers of engine/bands.ts once they are rendered),
 // bar lines from the beat grid once it exists. The played part is dimmed, the playhead is a 3 px line. Colours come from skin tokens.
 import { deckColor, token } from "../../core/skin";
+import { settings } from "../../core/settings";
+import { drawBandBars } from "../../ui/wave";
 import { timeOfBeat } from "../../engine/grid";
 import type { DeckCtl } from "../../state/deckctl";
 import { h } from "../../ui/dom";
@@ -30,7 +33,7 @@ export class SimpleWave {
     ctx.clearRect(0, 0, w, hh);
     const peaks = this.ctl.peaks;
     if (!peaks || !dur || !this.ctl.track.value) return null;
-    const key = `${this.ctl.revision.value}|${this.ctl.track.value.id}|${w}|${hh}|${dpr}|${document.documentElement.dataset.skin}`;
+    const key = `${this.ctl.revision.value}|${this.ctl.track.value.id}|${w}|${hh}|${dpr}|${document.documentElement.dataset.skin}|${settings.waveColour.value}`;
     if (this.cache?.key !== key) this.cache = { key, canvas: this.bake(w, hh, dpr, dur) };
     ctx.drawImage(this.cache.canvas, 0, 0, w, hh);
     const x = Math.min(1, Math.max(0, pos / dur)) * w;
@@ -72,6 +75,13 @@ export class SimpleWave {
       g.lineWidth = 1;
       g.stroke(lines);
       g.globalAlpha = 1;
+    }
+    const bands = settings.waveColour.value === "bands" ? ctl.bands : null;
+    if (bands) {
+      g.lineWidth = 3;
+      g.lineCap = "round";
+      drawBandBars(g, bands.coarse, bands.scale, w - 2, hh / 2, (hh / 2) * 0.96, 5, 4);
+      return canvas;
     }
     const { coarse, scale } = ctl.peaks!;
     const bars = new Path2D();

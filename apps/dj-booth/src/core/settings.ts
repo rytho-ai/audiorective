@@ -54,6 +54,8 @@ export const settings = {
   skin: defineSetting<SkinId>("skin", "dark", oneOf("dark", "paper")),
   /** Console waveforms: two parallel columns in the centre, or strips stacked above the decks */
   waveOrientation: defineSetting<"vertical" | "horizontal">("waveOrientation", "vertical", oneOf("vertical", "horizontal")),
+  /** waveform colour: by frequency band (bass blue, mids amber, highs white) or one colour per deck */
+  waveColour: defineSetting<"bands" | "deck">("waveColour", "bands", oneOf("bands", "deck")),
   shortcutHints: defineSetting("shortcutHints", false),
   /** interface motion: follow the system's reduced-motion preference, always reduce, or always animate (core/motion.ts) */
   motion: defineSetting<"system" | "reduce" | "full">("motion", "system", oneOf("system", "reduce", "full")),

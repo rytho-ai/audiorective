@@ -70,6 +70,17 @@ export const feature: Feature = {
             cell: app.settings.waveOrientation,
           }),
           segRow(scope, {
+            id: "waveColour",
+            label: t("settings.appearance.colour.label"),
+            desc: t("settings.appearance.colour.desc"),
+            isNew: true,
+            options: [
+              { value: "bands", label: t("settings.appearance.colour.bands") },
+              { value: "deck", label: t("settings.appearance.colour.deck") },
+            ],
+            cell: app.settings.waveColour,
+          }),
+          segRow(scope, {
             id: "motion",
             label: t("settings.appearance.motion.label"),
             desc: t("settings.appearance.motion.desc"),

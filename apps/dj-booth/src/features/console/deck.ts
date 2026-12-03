@@ -43,7 +43,7 @@ export function mountDeckPanel(scope: Scope, app: App, ctl: DeckCtl) {
   );
 
   // ---- whole-track strip
-  const overview = new OverviewView(scope, ctl, (tm) => ctl.seekTo(tm));
+  const overview = new OverviewView(scope, ctl, (tm) => ctl.jumpTo(tm));
 
   // ---- hot cue pads
   const pads = Array.from({ length: HOT_CUES }, (_, i) => {

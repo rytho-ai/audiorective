@@ -7,6 +7,7 @@
      --selection           the selected row / crate
      --danger              refusals and destructive actions
      --cue-1 .. --cue-8    hot cue slots (identity of a slot, same in every layout)
+     --band-low / -mid / -high  the frequency-coloured waveform: bass (blue), mids (amber), highs (white on dark, ink on paper)
    Neutral ramp: --ground (page) > --panel (cards) > --control (buttons, fields) > --well (waveform / sunken); lines are --line (strong)
    and --line-soft (dividers); --text, --text-2, --muted for ink. --on-colour is the ink on a coloured fill. */
 :root,
@@ -42,6 +43,9 @@
   --cue-6: #b06bf2;
   --cue-7: #2bb5c9;
   --cue-8: #e86fb5;
+  --band-low: #2f6bff;
+  --band-mid: #e3a043;
+  --band-high: #f4f1e8;
 }
 [data-skin="paper"] {
   color-scheme: light;
@@ -75,6 +79,9 @@
   --cue-6: #b06bf2;
   --cue-7: #2bb5c9;
   --cue-8: #e86fb5;
+  --band-low: #1f4fd0;
+  --band-mid: #d08a1c;
+  --band-high: #2a2723;
 }
 :root {
   --font: Inter, system-ui, sans-serif;

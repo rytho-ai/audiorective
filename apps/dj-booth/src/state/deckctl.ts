@@ -4,6 +4,7 @@ import { cell, pcmFromAudioBuffer, type Cell } from "@audiorective/core";
 import type { LivePlayer } from "@audiorective/player";
 import { summarizePeaks, type PeakSummary } from "@audiorective/core/peaks";
 import type { BeatService, AnalysisState } from "../engine/analysis";
+import { analyseBands, type Bands } from "../engine/bands";
 import { barPhase, beatAt, gridBpm, gridConfidence, scaleGrid, snapToStep, timeOfBeat, type BeatGrid, type GridConfidence } from "../engine/grid";
 import type { Strip } from "../engine/strip";
 import { settings } from "../core/settings";
@@ -63,6 +64,11 @@ export class DeckCtl {
   /** bumps when the track's audio, grid or cues changed in a way a view must redraw for */
   readonly revision = cell(0);
   peaks: Peaks | null = null;
+  /** the low / mid / high rms of the loaded track for the coloured waveforms; null until its offline render is done (views draw mono) */
+  bands: Bands | null = null;
+  /** an overview jump waiting for the next bar line: when the deck reaches source time `at` it moves to `to`, keeping its place in the bar */
+  readonly pendingJump = cell<{ at: number; to: number } | null>(null);
+  private jumpTimer = 0;
   /** true while a load puts saved per-track state back, so the library does not save it again as a user change */
   restoring = false;
   private cancelAnalysis: (() => void) | null = null;
@@ -165,10 +171,21 @@ export class DeckCtl {
     let top = 0;
     for (let i = 0; i < fine.max.length; i++) top = Math.max(top, fine.max[i]!, -fine.min[i]!);
     this.peaks = { fine, coarse, scale: top > 0 ? 1 / top : 1 };
+    this.bands = null;
+    this.cancelJump();
     await this.deck.load(buffer);
     if (token !== this.loadToken) return;
     this.revision.value++;
     if (settings.onLoad.value === "start") this.cuePoint.value = 0;
+    // the coloured waveform data: after the deck is playable, so it never holds up a load; views draw mono until it lands
+    void analyseBands(buffer, { pause: yieldToMain }).then(
+      (b) => {
+        if (token !== this.loadToken) return;
+        this.bands = b;
+        this.revision.value++;
+      },
+      () => {}, // a failed band render leaves the mono waveform, which is still the real audio
+    );
     // a per-load cell mirrored onto `analysis` only while this load is current: a cancelled older load must not overwrite a newer state
     const local = cell<AnalysisState>({ kind: "idle" });
     local.subscribe((v) => token === this.loadToken && (this.analysis.value = v));
@@ -201,6 +218,8 @@ export class DeckCtl {
     this.track.value = null;
     this.baseGrid.value = null;
     this.peaks = null;
+    this.bands = null;
+    this.cancelJump();
     this.analysis.value = { kind: "idle" };
     this.sync.value = false;
     this.revision.value++;
@@ -226,15 +245,58 @@ export class DeckCtl {
     const g = this.grid;
     return this.quantize.value && g ? snapToStep(g, t, step) : t;
   }
-  /** a seek from a click on a waveform or overview; lands on a beat when "snap to beat grid" is on */
+  /** a seek from a click on a waveform or the platter; lands on a beat when "snap to beat grid" is on */
   seekTo(t: number) {
+    this.cancelJump();
     const g = this.grid;
     this.deck.seek(settings.snapToGrid.value && g ? snapToStep(g, t, 1) : t);
+  }
+  /**
+   * A jump from the overview. Stopped, without a grid, inside a loop or with Q off it seeks at once (`seekTo`). Playing with Q on, it
+   * waits for the next bar line and lands on the start of the clicked bar, so the beat carries on: a later click replaces the pending one.
+   */
+  jumpTo(t: number) {
+    const g = this.grid;
+    const d = this.deck;
+    if (!g || !this.quantize.value || !d.cells.playing.value || d.cells.loop.value) return this.seekTo(t);
+    const barIndex = (x: number) => Math.floor((beatAt(g, x) - g.barOffset) / g.beatsPerBar);
+    const barStart = (n: number) => timeOfBeat(g, g.barOffset + n * g.beatsPerBar);
+    const pos = d.positionAt();
+    let at = barStart(barIndex(pos) + 1);
+    if ((at - pos) / Math.max(0.05, d.effectiveRate) < 0.03) at = barStart(barIndex(pos) + 2); // too close to make: take the one after
+    const to = Math.max(0, barStart(barIndex(t)));
+    if (at >= d.duration) return this.seekTo(t);
+    this.pendingJump.value = { at, to };
+    this.armJump();
+  }
+  cancelJump() {
+    clearTimeout(this.jumpTimer);
+    this.jumpTimer = 0;
+    if (this.pendingJump.value) this.pendingJump.value = null;
+  }
+  /** poll until the deck reaches the bar line: sleep most of the way, then a few ms at a time; the seek adds how far past the line the
+   *  deck already is, so a late timer shifts the cut by milliseconds but never the beat */
+  private armJump() {
+    clearTimeout(this.jumpTimer);
+    const j = this.pendingJump.value;
+    const d = this.deck;
+    if (!j) return;
+    if (!d.cells.playing.value || d.cells.loop.value || !this.quantize.value) return this.cancelJump();
+    const p = d.positionAt();
+    if (p >= j.at) {
+      this.pendingJump.value = null;
+      d.seek(j.to + (p - j.at));
+      return;
+    }
+    const rate = d.effectiveRate;
+    const ms = rate > 0.01 ? ((j.at - p) / rate) * 1000 : 250;
+    this.jumpTimer = window.setTimeout(() => this.armJump(), Math.min(250, Math.max(1, ms - 6)));
   }
   /** CUE: playing -> return to the cue point and stop; stopped away from it -> set it here; stopped on it -> preview while held */
   cueDown() {
     if (!this.track.value) return;
     const d = this.deck;
+    this.cancelJump();
     if (d.cells.playing.value) {
       d.pause();
       d.seek(this.cuePoint.value);
@@ -262,6 +324,7 @@ export class DeckCtl {
     if (mode === "delete") list[i] = null;
     else if (list[i] === null || list[i] === undefined) list[i] = this.snap(this.deck.positionAt());
     else {
+      this.cancelJump();
       this.deck.seek(list[i]!);
       return;
     }

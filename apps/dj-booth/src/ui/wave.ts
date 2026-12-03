@@ -1,9 +1,14 @@
 // ui/wave.ts: the two waveform views over a deck, both from real audio only.
-//   WaveView      the zoom view around the playhead, horizontal or vertical. Body = rms from `summarizePeaks`, outline = min/max peaks.
+//   WaveView      the zoom view around the playhead, horizontal or vertical. In "Frequency" colour (the default) the body is three layers,
+//                 low / mid / high rms from engine/bands.ts, each against its own peak; in "Deck" colour, or until the bands are rendered,
+//                 body = rms from `summarizePeaks`, outline = min/max peaks, in the deck's colour. The played side is dimmed.
 //                 Beat lines, bars and 16-bar phrases appear only once the analysis exists; before that it says "analyzing N %".
-//   OverviewView  the whole track in about 2400 bins, with the playhead, hot cues and loop; click or drag to seek.
+//   OverviewView  the whole track in about 2400 bins (the same layers), with the playhead, hot cues and loop; click or drag to jump. With Q on
+//                 a playing deck waits for the next bar line and lands on the clicked bar (DeckCtl.jumpTo); a dashed line marks the target.
 // Colours come from skin tokens through `token()`, so a skin change repaints at the next frame.
 import { cueColor, deckColor, token } from "../core/skin";
+import { settings } from "../core/settings";
+import type { BandTriple } from "../engine/bands";
 import { t } from "../core/i18n";
 import type { Scope } from "../core/scope";
 import { beatAt, timeOfBeat } from "../engine/grid";
@@ -177,13 +182,7 @@ export class WaveView {
       else ctx.fillRect(Math.min(a, b), 0, Math.abs(a - b), hh);
       ctx.globalAlpha = 1;
     }
-    // waveform: peak outline (faint) and rms body, one pass over the pixels
-    const { fine, scale } = peaks;
-    const binPerSec = fine.sampleRate / fine.framesPerPeak;
     const half = cross / 2;
-    const amp = half * 0.94 * scale;
-    const outline = new Path2D();
-    const body = new Path2D();
     const step = 2;
     const stroke = (path: Path2D, a: number, r: number) => {
       if (vertical) {
@@ -194,7 +193,35 @@ export class WaveView {
         path.lineTo(a, half + r);
       }
     };
-    for (let p = 0; p < len; p += step) {
+    const bands = settings.waveColour.value === "bands" ? ctl.bands : null;
+    if (bands) {
+      // three layers, back to front: the band's mean rms over the pixel, against its own loudest moment, nested by weight
+      const binPerSec = bands.sampleRate / bands.framesPerPeak;
+      const paths = [new Path2D(), new Path2D(), new Path2D()];
+      for (let p = 0; p < len; p += step) {
+        const t0 = pos + ((vertical ? len - p : p) - headPx) / pxPerSec;
+        const t1 = pos + ((vertical ? len - (p + step) : p + step) - headPx) / pxPerSec;
+        const lo = Math.max(0, Math.floor(Math.min(t0, t1) * binPerSec));
+        const hi = Math.min(bands.fine[0].length - 1, Math.max(lo, Math.floor(Math.max(t0, t1) * binPerSec)));
+        if (lo > hi) continue;
+        for (let b = 0; b < 3; b++) {
+          const a = bandMean(bands.fine, b, lo, hi) * bands.scale[b]! * half * 0.94 * BAND_WEIGHT[b]!;
+          if (a > 0.25) stroke(paths[b]!, p + step / 2, a);
+        }
+      }
+      ctx.lineWidth = step;
+      paths.forEach((path, b) => {
+        ctx.strokeStyle = token(BAND_TOKEN[b]!);
+        ctx.stroke(path);
+      });
+    }
+    // mono waveform: peak outline (faint) and rms body, one pass over the pixels
+    const { fine, scale } = peaks;
+    const binPerSec = fine.sampleRate / fine.framesPerPeak;
+    const amp = half * 0.94 * scale;
+    const outline = new Path2D();
+    const body = new Path2D();
+    for (let p = 0; !bands && p < len; p += step) {
       const t0 = pos + ((vertical ? len - p : p) - headPx) / pxPerSec;
       const t1 = pos + ((vertical ? len - (p + step) : p + step) - headPx) / pxPerSec;
       const lo = Math.max(0, Math.floor(Math.min(t0, t1) * binPerSec));
@@ -215,6 +242,12 @@ export class WaveView {
     ctx.stroke(outline);
     ctx.globalAlpha = 1;
     ctx.stroke(body);
+    // the played side recedes: a wash of the well colour from the playhead into the past
+    ctx.fillStyle = token("--well");
+    ctx.globalAlpha = 0.5;
+    if (vertical) ctx.fillRect(0, len - headPx, w, headPx);
+    else ctx.fillRect(0, 0, headPx, hh);
+    ctx.globalAlpha = 1;
     // cue point, hot cues
     const mark = (tm: number, col: string, wd: number) => {
       const a = u(tm);
@@ -227,6 +260,13 @@ export class WaveView {
     };
     mark(ctl.cuePoint.value, token("--cue"), 1.5);
     ctl.hotcues.value.forEach((c, i) => c !== null && mark(c, cueColor(i), 2));
+    // a pending overview jump: the bar line where it will happen
+    const jump = ctl.pendingJump.value;
+    if (jump) {
+      ctx.setLineDash([4, 3]);
+      mark(jump.at, token("--text"), 2);
+      ctx.setLineDash([]);
+    }
     // playhead
     ctx.strokeStyle = token("--text");
     ctx.lineWidth = 2;
@@ -252,6 +292,44 @@ export class WaveView {
       ctx.fillText(msg, w / 2, 6);
     }
   }
+}
+
+const BAND_TOKEN = ["--band-low", "--band-mid", "--band-high"] as const;
+/** layers nest: the bass is drawn tallest at the back, the highs shortest in front, so all three stay visible where all three play */
+const BAND_WEIGHT = [1, 0.72, 0.42] as const;
+function bandMean(bands: BandTriple, b: number, lo: number, hi: number): number {
+  const a = bands[b]!;
+  let s = 0;
+  for (let i = lo; i <= hi; i++) s += a[i]!;
+  return s / (hi - lo + 1);
+}
+/** draw the three band layers of a whole track into `g` as vertical bars, one every `step` px, centred on `mid` */
+export function drawBandBars(
+  g: CanvasRenderingContext2D,
+  coarse: BandTriple,
+  scale: readonly number[],
+  w: number,
+  mid: number,
+  reach: number,
+  step: number,
+  x0 = 0,
+) {
+  const n = coarse[0].length;
+  const paths = [new Path2D(), new Path2D(), new Path2D()];
+  for (let x = x0; x < w; x += step) {
+    const lo = Math.max(0, Math.floor(((x - step / 2) / w) * n));
+    const hi = Math.min(n - 1, Math.max(lo, Math.floor(((x + step / 2) / w) * n) - 1));
+    for (let b = 0; b < 3; b++) {
+      const a = bandMean(coarse, b, lo, hi) * scale[b]! * reach * BAND_WEIGHT[b]!;
+      if (a < 0.25) continue;
+      paths[b]!.moveTo(x, mid - a);
+      paths[b]!.lineTo(x, mid + a);
+    }
+  }
+  paths.forEach((path, b) => {
+    g.strokeStyle = token(BAND_TOKEN[b]!);
+    g.stroke(path);
+  });
 }
 
 /** 1-based bar number at source time `tm` (counted from the first downbeat), or null before the grid exists */
@@ -299,7 +377,7 @@ export class OverviewView {
     const peaks = ctl.peaks;
     const dur = ctl.deck.duration;
     if (!peaks || !dur) return;
-    const key = `${ctl.revision.value}|${w}|${hh}|${document.documentElement.dataset.skin}|${ctl.id}`;
+    const key = `${ctl.revision.value}|${w}|${hh}|${document.documentElement.dataset.skin}|${ctl.id}|${settings.waveColour.value}`;
     if (this.cache?.key !== key) {
       const c = document.createElement("canvas");
       const dpr = window.devicePixelRatio || 1;
@@ -311,7 +389,9 @@ export class OverviewView {
       g.strokeStyle = deckColor(ctl.id);
       g.lineWidth = 1;
       const path = new Path2D();
-      for (let x = 0; x < w; x++) {
+      const bands = settings.waveColour.value === "bands" ? ctl.bands : null;
+      if (bands) drawBandBars(g, bands.coarse, bands.scale, w, hh / 2, (hh / 2) * 0.95, 1, 0.5);
+      for (let x = 0; !bands && x < w; x++) {
         const lo = Math.floor((x / w) * coarse.max.length);
         const hi = Math.max(lo, Math.floor(((x + 1) / w) * coarse.max.length) - 1);
         let pk = 0;
@@ -341,6 +421,11 @@ export class OverviewView {
       this.cache = { key, canvas: c };
     }
     ctx.drawImage(this.cache.canvas, 0, 0, w, hh);
+    const px = Math.round((pos / dur) * w);
+    ctx.fillStyle = token("--well");
+    ctx.globalAlpha = 0.5;
+    ctx.fillRect(0, 0, px, hh);
+    ctx.globalAlpha = 1;
     const loop = ctl.deck.cells.loop.value;
     if (loop) {
       ctx.fillStyle = token("--playing");
@@ -353,7 +438,18 @@ export class OverviewView {
       ctx.fillStyle = cueColor(i);
       ctx.fillRect(Math.round((c / dur) * w) - 1, hh - 5, 3, 5);
     });
+    const jump = ctl.pendingJump.value;
+    if (jump) {
+      ctx.strokeStyle = token("--text");
+      ctx.lineWidth = 2;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(Math.round((jump.to / dur) * w), 0);
+      ctx.lineTo(Math.round((jump.to / dur) * w), hh);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
     ctx.fillStyle = token("--text");
-    ctx.fillRect(Math.round((pos / dur) * w) - 1, 0, 2, hh);
+    ctx.fillRect(px - 1, 0, 2, hh);
   }
 }
