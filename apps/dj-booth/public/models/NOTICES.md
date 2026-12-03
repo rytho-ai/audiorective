@@ -1,17 +1,18 @@
 # Beat analysis models
 
-dj-booth finds beats with the Beat This! beat and downbeat tracker. The default model, `beat_this_small0.onnx`, is committed here so a
-fresh clone works. The larger `final0` (more accurate on hard material) is not committed: download it from the release below into this
-folder, or run `pnpm --filter @audiorective/dj-booth model:final0`, then choose it in Settings → Library.
+dj-booth finds beats with the Beat This! beat and downbeat tracker. OpenMIRLab exports the ONNX files, compares them with the
+unpatched PyTorch model (logits within 1e-3, identical beat times) and publishes them on Hugging Face:
+[`openmirlab/beat-this-onnx`](https://huggingface.co/openmirlab/beat-this-onnx), revision `1677583e5382330c61ea206c5b84a1460f5cbe0a`.
+The default `small0` is committed here so the app works offline; `final0` loads from that pinned revision the first time it is
+chosen in Settings → Library. The worker checks every download against the sha256 below (`src/engine/models.ts`).
 
-|          | small0 (committed)                                                 | final0 (release asset)                                                                              |
-| -------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
-| File     | `beat_this_small0.onnx`, 10,555,579 bytes                          | `beat_this_final0.onnx`, 83,162,637 bytes                                                           |
-| sha256   | `1ab6bd35339d0bececb6f9acd71c49fe695aa29600b98e2e590e561140d8e912` | `7fede05a33fd1458934f5ba9544e6799ab3156df22e0301f4091f2a5976d213f`                                  |
-| Download | in this folder                                                     | https://github.com/rytho-ai/audiorective/releases/download/models-beat-this-1/beat_this_final0.onnx |
+| Model    | File                    | Bytes      | sha256                                                             | Here              |
+| -------- | ----------------------- | ---------- | ------------------------------------------------------------------ | ----------------- |
+| `small0` | `beat_this_small0.onnx` | 10,557,237 | `74b5d843cf6ace5fd67045b3fa3825a1ed1d4c04ccc6063631484efa2455846d` | committed         |
+| `final0` | `beat_this_final0.onnx` | 83,164,295 | `44405c59fe2448e89bada9b2aba865268f510a4e7643cec91023fdf92497981d` | from Hugging Face |
 
-|            |                                                                                                                                                                                                                                                       |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Upstream   | https://github.com/CPJKU/beat_this, commit `b95c8ab0c58c2d9fcfd40508ae8dffbc05ac4f5c`                                                                                                                                                                 |
-| Licence    | MIT (code and published weights), see `LICENSE` in this folder. The upstream README notes that some training files are fully copyrighted or under limited Creative Commons licences and leaves it to the user to assess the impact on their use case. |
-| Conversion | `small0.ckpt` / `final0.ckpt` to ONNX (fp32, opset 17, free frame count) with `packages/analysis/scripts/convert-beat-this.md`                                                                                                                        |
+|          |                                                                                                                                                                                                                                                       |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Upstream | https://github.com/CPJKU/beat_this, commit `b95c8ab0c58c2d9fcfd40508ae8dffbc05ac4f5c`                                                                                                                                                                 |
+| Licence  | MIT (code and published weights), see `LICENSE` in this folder. The upstream README notes that some training files are fully copyrighted or under limited Creative Commons licences and leaves it to the user to assess the impact on their use case. |
+| Export   | Documented on the model card (OpenMIRLab exporter, versions and comparisons in its `verification.json`).                                                                                                                                              |

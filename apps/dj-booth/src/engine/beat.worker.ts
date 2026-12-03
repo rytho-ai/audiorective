@@ -7,7 +7,7 @@ import wasmUrl from "ort-asset:wasm";
 import { beatThisAnalyzer } from "@audiorective/analysis/beat-this";
 
 export type BeatRequest =
-  | { type: "analyze"; id: number; channels: Float32Array[]; sampleRate: number; modelUrl: string; threads: number }
+  | { type: "analyze"; id: number; channels: Float32Array[]; sampleRate: number; modelUrl: string; modelSha256: string; threads: number }
   | { type: "cancel"; id: number };
 export type BeatReply =
   | { type: "progress"; id: number; stage: "model" | "spectrogram" | "inference"; fraction: number }
@@ -18,6 +18,23 @@ ort.env.wasm.wasmPaths = { wasm: new URL(wasmUrl, self.location.href).href, mjs:
 ort.env.wasm.proxy = false;
 
 const post = (m: BeatReply) => (self as unknown as Worker).postMessage(m);
+/** a `fetch` for the analyzer that refuses a model whose bytes do not hash to `sha256` (a changed or truncated download) */
+function verifiedFetch(sha256: string): typeof fetch {
+  return async (input, init) => {
+    const res = await fetch(input, init);
+    if (!res.ok) return res;
+    const bytes = await res.arrayBuffer();
+    const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (b) => b.toString(16).padStart(2, "0")).join("");
+    if (digest !== sha256)
+      throw Object.assign(
+        new Error(`Beat model ${String(input).split("/").pop()} does not match its checksum (got ${digest.slice(0, 12)}…); not using it.`),
+        {
+          name: "ModelIntegrityError",
+        },
+      );
+    return new Response(bytes, { status: 200, headers: { "content-type": "application/octet-stream" } });
+  };
+}
 const analyzers = new Map<string, ReturnType<typeof beatThisAnalyzer>>();
 /**
  * A missing model must fail with its name, not with ONNX Runtime's "protobuf parsing failed": a dev server answers a missing static
@@ -35,7 +52,9 @@ async function checkModel(url: string): Promise<void> {
   if (!ok)
     throw Object.assign(
       new Error(
-        `Beat model ${file} is not installed. Download it with "pnpm --filter @audiorective/dj-booth model:final0" or from the release (apps/dj-booth/public/models/NOTICES.md) into apps/dj-booth/public/models, or choose small0 in Settings → Library.`,
+        new URL(url).origin === self.location.origin
+          ? `Beat model ${file} is missing from apps/dj-booth/public/models (it is committed: restore it from git).`
+          : `Beat model ${file} could not be fetched from Hugging Face (${new URL(url).host}): check the connection, or choose small0 in Settings → Library.`,
       ),
       { name: "ModelMissingError" },
     );
@@ -58,7 +77,7 @@ self.onmessage = async (event: MessageEvent<BeatRequest>) => {
     if (!analyze) {
       await checkModel(msg.modelUrl);
       ort.env.wasm.numThreads = msg.threads;
-      analyze = beatThisAnalyzer({ modelUrl: msg.modelUrl, ort: ort as never });
+      analyze = beatThisAnalyzer({ modelUrl: msg.modelUrl, ort: ort as never, fetch: verifiedFetch(msg.modelSha256) });
       analyzers.set(msg.modelUrl, analyze);
     }
     const result = await analyze(
