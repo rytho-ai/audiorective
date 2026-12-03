@@ -1,5 +1,6 @@
 import { encodeWavBytes, type PCMData } from "@audiorective/core";
 import { measureLoudness, type LoudnessResult } from "./loudness";
+import { PITCH_CLASSES, scoreKeys, trackChroma, BRAW } from "./key";
 
 export { measureLoudness, type LoudnessResult };
 export { fitBeatGrid, type BeatGrid, type BeatGridOptions } from "./grid";
@@ -45,6 +46,34 @@ export interface TempoCandidate {
   readonly weight: number;
 }
 
+/** A pitch class by name, with sharps: `"C"`, `"C#"`, `"D"`, `"D#"`, `"E"`, `"F"`, `"F#"`, `"G"`, `"G#"`, `"A"`, `"A#"`, `"B"`. */
+export type KeyTonic = (typeof PITCH_CLASSES)[number];
+
+/** The mode of a key. */
+export type KeyMode = "major" | "minor";
+
+/** One reading of the key and how well it fits. */
+export interface KeyCandidate {
+  /** The tonic, a pitch class name with sharps. */
+  readonly tonic: KeyTonic;
+  /** The mode. */
+  readonly mode: KeyMode;
+  /** Fit of this key; finite, larger is better. A probability for a model, a correlation for the built-in analyzer. Only the order across the list is portable. */
+  readonly score: number;
+}
+
+/** The musical key of a piece of audio: one key for the whole piece. */
+export interface KeyResult {
+  /** The tonic, a pitch class name with sharps. A flat key is its sharp spelling: `"A#"` for B flat. */
+  readonly tonic: KeyTonic;
+  /** The mode. */
+  readonly mode: KeyMode;
+  /** How far to trust the key, from 0 to 1. Not a probability; 0 means no key could be found (silence). */
+  readonly confidence: number;
+  /** Other readings, best first; the first entry is the key above. Scores are finite and do not increase along the list. */
+  readonly scores?: readonly KeyCandidate[];
+}
+
 /**
  * Maps each analysis kind to the result an analyzer of that kind returns. Every time is in seconds of the source audio.
  * New kinds extend this interface; the socket itself does not change.
@@ -53,6 +82,7 @@ export interface AnalysisResults {
   onsets: OnsetsResult;
   beats: BeatsResult;
   loudness: LoudnessResult;
+  key: KeyResult;
 }
 
 /** The name of an analysis, a key of `AnalysisResults`. */
@@ -173,17 +203,71 @@ function normalizeLoudness(raw: unknown): LoudnessResult {
   };
 }
 
+const KEY_TONICS: readonly string[] = PITCH_CLASSES;
+const KEY_MODES: readonly string[] = ["major", "minor"];
+
+function keyName(kind: "key", field: string, value: unknown, allowed: readonly string[], what: string): string {
+  if (typeof value !== "string" || !allowed.includes(value)) throw new AnalysisResultError(kind, field, `must be ${what}`);
+  return value;
+}
+
+/** Checks the candidate list: valid keys, finite scores, no key twice, scores not increasing (best first). */
+function keyCandidateList(value: unknown): KeyCandidate[] {
+  if (!Array.isArray(value)) throw new AnalysisResultError("key", "scores", "must be an array of { tonic, mode, score }");
+  const list: KeyCandidate[] = [];
+  const seen = new Set<string>();
+  for (let i = 0; i < value.length; i++) {
+    const item: unknown = value[i];
+    const at = `scores[${i}]`;
+    if (!isRecord(item)) throw new AnalysisResultError("key", at, "must be an object { tonic, mode, score }");
+    const tonic = keyName(
+      "key",
+      `${at}.tonic`,
+      item.tonic,
+      KEY_TONICS,
+      'one of "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"',
+    ) as KeyTonic;
+    const mode = keyName("key", `${at}.mode`, item.mode, KEY_MODES, '"major" or "minor"') as KeyMode;
+    const { score } = item;
+    if (typeof score !== "number" || !Number.isFinite(score)) throw new AnalysisResultError("key", `${at}.score`, "must be a finite number");
+    if (seen.has(`${tonic} ${mode}`)) throw new AnalysisResultError("key", at, "must not repeat a key listed before it");
+    seen.add(`${tonic} ${mode}`);
+    if (i > 0 && score > list[i - 1].score)
+      throw new AnalysisResultError("key", `${at}.score`, "must not be larger than the score before it (best first)");
+    list.push({ tonic, mode, score });
+  }
+  return list;
+}
+
+function normalizeKey(raw: unknown): KeyResult {
+  if (!isRecord(raw)) throw new AnalysisResultError("key", "result", "must be an object");
+  const tonic = keyName("key", "tonic", raw.tonic, KEY_TONICS, 'one of "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"') as KeyTonic;
+  const mode = keyName("key", "mode", raw.mode, KEY_MODES, '"major" or "minor"') as KeyMode;
+  const { confidence } = raw;
+  if (typeof confidence !== "number" || !(confidence >= 0 && confidence <= 1))
+    throw new AnalysisResultError("key", "confidence", "must be a number from 0 to 1");
+  const result: { tonic: KeyTonic; mode: KeyMode; confidence: number; scores?: KeyCandidate[] } = { tonic, mode, confidence };
+  if (raw.scores !== undefined) {
+    const scores = keyCandidateList(raw.scores);
+    if (scores.length > 0 && (scores[0].tonic !== tonic || scores[0].mode !== mode))
+      throw new AnalysisResultError("key", "scores[0]", "must be the same key as tonic and mode");
+    result.scores = scores;
+  }
+  return result;
+}
+
 const gates: { [K in AnalysisKind]: (raw: unknown, duration: number) => AnalysisResults[K] } = {
   onsets: normalizeOnsets,
   beats: normalizeBeats,
   loudness: (raw) => normalizeLoudness(raw),
+  key: (raw) => normalizeKey(raw),
 };
 
 /**
  * The gate every analyzer's output passes before an app sees it. Returns a fresh result of kind `kind` with times sorted and
  * de-duplicated (exact equality), and drops fields the kind does not define. Throws `AnalysisResultError` (naming the kind and field) when a
  * time is not a finite number or lies outside `[0, durationSeconds]` (out-of-range values are rejected, never clipped, so a wrong
- * sample-rate or unit mix-up shows up instead of being hidden), when `downbeats` are not a subset of `beats`, when `bpm` is not finite and above 0, or when a loudness level is neither `null` nor a finite number.
+ * sample-rate or unit mix-up shows up instead of being hidden), when `downbeats` are not a subset of `beats`, when `bpm` is not finite and above 0, when a loudness level is neither `null` nor a finite number, or when a key has an unknown `tonic` or `mode`, a `confidence` outside 0 to 1, or `scores` that are malformed, repeat a key, increase, or do not start with the key itself.
  * Throws `TypeError` for an unknown kind and `RangeError` when `durationSeconds` is not a finite number of at least 0.
  */
 export function normalizeAnalysis<K extends AnalysisKind>(kind: K, raw: unknown, durationSeconds: number): AnalysisResults[K] {
@@ -276,3 +360,42 @@ export const loudnessAnalyzer: Analyzer<"loudness"> = async (audio, options) => 
   options?.signal?.throwIfAborted();
   return normalizeAnalysis("loudness", measureLoudness(audio), durationOf(audio));
 };
+
+/** Options of `keyAnalyzer`. */
+export interface KeyAnalyzerOptions {
+  /** Called while an analysis runs, with the fraction done from 0 to 1. */
+  readonly onProgress?: (fraction: number) => void;
+}
+
+/** Options of one `keyAnalyzer` call: the socket's `signal` plus this call's own progress callback. */
+export interface KeyAnalyzeOptions extends AnalyzeOptions {
+  /** Progress of this call only; when given it replaces `KeyAnalyzerOptions.onProgress` for the call. */
+  readonly onProgress?: (fraction: number) => void;
+}
+
+/** An analyzer of kind `key` that also takes a per-call `onProgress`. */
+export type KeyAnalyzer = (audio: PCMData, options?: KeyAnalyzeOptions) => Promise<KeyResult>;
+
+/** The number of candidate keys `keyAnalyzer` lists in `scores`. */
+const KEY_SCORES = 5;
+
+/**
+ * The built-in key analyzer, with no model and no dependency (a pure-TypeScript front end, so it runs in a Worker). It sums the pitch-class energy of
+ * the whole piece (spectral peaks of 0.19 s frames, a harmonic pitch class profile, a once-per-piece tuning correction) and correlates it with the 24
+ * rotations of the Beatport major and minor profiles of Faraldo et al. (2017). `confidence` is the correlation of the best key, mapped from 0.4
+ * to 0 and from 0.9 to 1; `scores` lists the five best keys by correlation. One key for the whole piece: a piece that modulates reads as its main key.
+ * Silence returns `C` major with `confidence` 0. Calls yield to the event loop about every 25 ms, so `options.signal` takes effect while it runs and rejects with the signal's reason.
+ */
+export function keyAnalyzer(options: KeyAnalyzerOptions = {}): KeyAnalyzer {
+  return async (audio, analyzeOptions) => {
+    const signal = analyzeOptions?.signal;
+    signal?.throwIfAborted();
+    const chroma = await trackChroma(audio, {}, signal, analyzeOptions?.onProgress ?? options.onProgress);
+    const duration = durationOf(audio);
+    if (!chroma) return normalizeAnalysis("key", { tonic: "C", mode: "major", confidence: 0 }, duration);
+    const ranked = scoreKeys(chroma, BRAW);
+    const best = ranked[0];
+    const confidence = Math.min(1, Math.max(0, (best.score - 0.4) / 0.5));
+    return normalizeAnalysis("key", { tonic: best.tonic, mode: best.mode, confidence, scores: ranked.slice(0, KEY_SCORES) }, duration);
+  };
+}
