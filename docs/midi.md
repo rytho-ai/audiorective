@@ -2,7 +2,7 @@
 title: MIDI and Piano Roll
 ---
 
-Use `@audiorective/midi` for MIDI notes that play in time with a clock, and `@audiorective/widgets/piano-roll` to show and edit them. The root entry (`MidiClip`, `parseMidi`, `writeMidi`, `midiGrid`, `visibleMidiNotes`, `compileMidiPlaybackEvents`) needs no DOM or Web Audio globals. `MidiRecorder` and `MidiKeyboard` come from `@audiorective/midi/web` and need Web MIDI and a running `AudioContext`. Mounting a piano roll needs the DOM, but never creates a synth, AudioContext or device connection.
+Use `@audiorective/midi` for MIDI notes that play in time with a clock, and `@audiorective/widgets/piano-roll` to show and edit them. The root entry (`MidiClip`, `parseMidi`, `writeMidi`, `midiGrid`, `visibleMidiNotes`, `compileMidiPlaybackEvents`) needs no DOM or Web Audio globals. `MidiRecorder`, `MidiKeyboard` and `MidiInputs` come from `@audiorective/midi/web` and need Web MIDI and a running `AudioContext`. Mounting a piano roll needs the DOM, but never creates a synth, AudioContext or device connection.
 
 ## Notes, instruments and clips
 
@@ -270,6 +270,264 @@ button.onclick = async () => {
 
 `MidiKeyboard.open(context, { instrument, sustain?, access?, signal? })` resolves listening to every input (`access` is a `MIDIAccess` you already hold, or `null` for on-screen keys only with no permission prompt). It decodes note-on (velocity / 127 becomes 0..1), note-off and note-on with velocity 0 on any channel, ignoring other messages except the sustain pedal (CC 64). With `sustain` true (default) a key released while the pedal is down keeps sounding until the pedal comes up; pass `false` to send every note-off at once. Inputs plugged in later join; unplugging an input releases the notes it held; `dispose()` (also `[Symbol.dispose]`, or abort the `signal`) releases every note and removes the listeners. `keyboard.inputs` lists the connected `MIDIInput`s, `keyboard.held` the sounding notes and `keyboard.sustain` whether a pedal is down; all are tracked cells. `open` rejects with the `DOMException` from `navigator.requestMIDIAccess` (`NotAllowedError` when the user denies access). On-screen keys use the same path as hardware: `keyboard.press(note, { velocity?, when?, channel? })`, `keyboard.release(note, when?)` and `keyboard.setSustain(down, when?)` reach the instrument at `when` (default now) and update `held`, `sustain` and the sustain deferral. Striking a key the pedal alone is holding sends that note's note-off at the new `when` just before the new note-on, so the keyboard keeps one voice per pitch and pedal-up releases only the new note (a `Sampler` used directly still layers voices). A `MidiKeyboard` is a `MidiSource`, so `new MidiRecorder(context, keyboard)` records every input and the on-screen keys together; a `MIDIInput` is also a `MidiSource`.
 
+## Read a controller (CC and pads)
+
+`MidiInputs` is the input half of `MidiKeyboard` with no instrument: it follows every Web MIDI input and re-emits each message, whatever its kind (CC, pad notes, pitch bend, clock), as a `midimessage` event that also says which input sent it. Nothing sounds and nothing is decoded; you read the bytes. Open it from a click, as with `MidiKeyboard`.
+
+```typescript
+import { effect } from "@audiorective/core";
+import { MidiInputs, type MidiInputMessageEvent } from "@audiorective/midi/web";
+
+const midi = await MidiInputs.open();
+effect(() => console.log(midi.inputs.value.map((input) => input.name))); // connected controllers, updated on hot-plug
+
+midi.addEventListener("midimessage", (event: MidiInputMessageEvent) => {
+  const [status = 0, data1 = 0, data2 = 0] = event.data;
+  const channel = status & 0x0f;
+  const device = event.input?.name ?? "unknown"; // the MIDIInput that sent it
+  switch (status & 0xf0) {
+    case 0xb0: // control change: knob or fader `data1` moved to `data2` (0-127)
+      console.log(`${device} ch${channel + 1} CC${data1} = ${data2 / 127}`);
+      break;
+    case 0x90: // note on; a pad hit is a note on with velocity `data2`, and velocity 0 is a note off
+      if (data2 > 0) console.log(`${device} pad ${data1} hit at velocity ${data2 / 127}`);
+      break;
+  }
+});
+
+// On teardown: midi.dispose();
+```
+
+`MidiInputs.open({ access?, signal? })` takes a `MIDIAccess` you already hold (`null` listens to nothing and asks nothing) or requests one, and rejects with the `DOMException` of `navigator.requestMIDIAccess`. `midi.inputs` is a tracked cell of the connected `MIDIInput`s; an input plugged in later joins, and an unplugged one is dropped. `event.data` is the raw message exactly as the device sent it, so it can be one byte long (realtime messages such as clock), and `event.timeStamp` is the Web MIDI timestamp (`performance.now()` based). `dispose()` (also `[Symbol.dispose]`, or abort the `signal`) removes every listener. A `MidiInputs` is a `MidiSource`, so `new MidiRecorder(context, midi)` records every controller at once. A `MidiKeyboard` re-emits the same events and carries the same `input` (`null` for its on-screen keys).
+
+Pairing the two halves of a 14-bit CC, relative jog wheels, soft takeover, MIDI learn and LED output are not part of it; they are app code on top of these events. The recipes below are that code, taken from a working two-deck DJ app. Each is a plain function over the bytes, so a mapping table (control id to channel and number) can drive any of them.
+
+### DJ controller recipes
+
+#### 14-bit faders (MSB and LSB pairs)
+
+A 14-bit control sends two CCs on one channel: the coarse half (MSB) on CC `n` below 32 and the fine half (LSB) on CC `n + 32`. Keep the last value of each half per channel and number, and combine on every message. The LSB usually follows the MSB, so combining on the MSB too keeps a fast sweep smooth; a controller that sends only the MSB still works, at 7-bit resolution.
+
+```typescript
+const halves = new Map<string, { msb: number; lsb: number }>();
+
+/** Feed every CC; returns 0..1 when `cc` is the MSB or LSB of a 14-bit control, `null` otherwise. */
+function cc14(channel: number, cc: number, value: number): number | null {
+  const msbCc = cc < 32 ? cc : cc < 64 ? cc - 32 : -1;
+  if (msbCc < 0) return null;
+  const key = `${channel}:${msbCc}`;
+  const pair = halves.get(key) ?? { msb: 0, lsb: 0 };
+  if (cc < 32) pair.msb = value;
+  else pair.lsb = value;
+  halves.set(key, pair);
+  return ((pair.msb << 7) | pair.lsb) / 16383;
+}
+
+cc14(0, 0x00, 64); // 0.5039 (MSB only)
+cc14(0, 0x20, 127); // 0.5116 (the LSB of the same control)
+```
+
+Decide per control which CC numbers are pairs (a mapping table), since CC 1 to 31 can also be plain 7-bit knobs and CC 32 to 63 plain knobs on a device that does not pair.
+
+#### Relative jog and encoder values
+
+A jog wheel or endless encoder sends a small step per notch instead of a position. Three encodings exist, and they differ in what a backward step looks like; read the controller's raw bytes in a monitor (turn the wheel back by one notch) before choosing:
+
+| Encoding                   | Forward step n | Backward step n | One notch back | Idle |
+| -------------------------- | -------------- | --------------- | -------------- | ---- |
+| Two's complement           | `n` (1..63)    | `128 - n`       | 127            | 0    |
+| 64-centred (offset)        | `64 + n`       | `64 - n`        | 63             | 64   |
+| Sign-magnitude (bit 6 set) | `n` (1..63)    | `64 + n`        | 65             | 0    |
+
+```typescript
+type JogEncoding = "twos" | "centred" | "signMagnitude";
+
+/** Signed notch count of one relative CC value: positive forward, negative backward, 0 for no movement. */
+function jogSteps(value: number, encoding: JogEncoding): number {
+  switch (encoding) {
+    case "twos":
+      return value < 64 ? value : value - 128;
+    case "centred":
+      return value - 64;
+    case "signMagnitude":
+      return value < 64 ? value : -(value - 64);
+  }
+}
+
+jogSteps(127, "twos"); // -1
+jogSteps(63, "centred"); // -1
+jogSteps(65, "signMagnitude"); // -1
+```
+
+Scale the notch count to whatever the jog moves (a seek of a few milliseconds per notch when paused, a momentary rate bend while playing), and let the user pick the encoding when a controller is not in your preset list: one wrong choice makes the wheel run away backward.
+
+#### Soft takeover
+
+A fader that sits at a different place than the on-screen value would make the value jump on the first touch. Soft takeover ignores the hardware until it reaches the on-screen value (within a small window, or crossing it between two messages), then follows it. Re-arm it when something else moves the value (a key, a tool, a preset), so the next touch waits again.
+
+```typescript
+/** Hardware and screen values are 0..1. `accept` returns true once the control may drive the value. */
+class SoftTakeover {
+  private taken = false;
+  private lastHardware: number | undefined;
+  private applied: number | undefined;
+
+  constructor(private readonly window = 0.02) {}
+
+  accept(hardware: number, screen: number): boolean {
+    // the value was changed from elsewhere since our last write: wait for the hardware to catch up again
+    if (this.taken && this.applied !== undefined && Math.abs(screen - this.applied) > this.window) this.taken = false;
+    if (!this.taken) {
+      const previous = this.lastHardware;
+      const crossed = previous !== undefined && (previous - screen) * (hardware - screen) <= 0;
+      this.lastHardware = hardware;
+      if (Math.abs(hardware - screen) > this.window && !crossed) return false;
+      this.taken = true;
+    }
+    this.lastHardware = hardware;
+    this.applied = hardware;
+    return true;
+  }
+}
+
+const volume = new SoftTakeover();
+let screenVolume = 0.8;
+volume.accept(0.1, screenVolume); // false: the fader is far below the screen value
+volume.accept(0.79, screenVolume); // true: within the window, the fader now drives it
+```
+
+Show the waiting state in the UI (the value the hardware has to reach) so a user does not read it as a dead fader. Use it for absolute controls only; a relative jog has no position to match.
+
+#### MIDI learn, and what its type check cannot know
+
+Learn mode maps a control by moving it. Collect the messages that arrive in a short window after the first one (300 ms is enough for a fast sweep), then classify them. A note message is a button, and a CC pair `n` and `n + 32` is a 14-bit fader. A lone CC stream is the hard case: **one CC message cannot say whether it is an absolute knob or a relative jog**, because the bytes look the same. The type check reads the pattern instead: values that are all small steps (1..15 or 113..127) that repeat or include a backward step are a jog, anything else is an absolute 7-bit control. When a jog is the target, a single small step is accepted.
+
+```typescript
+import { MidiInputs, type MidiInputMessageEvent } from "@audiorective/midi/web";
+
+type Learned = { kind: "button" | "abs" | "abs14" | "rel"; channel: number; number: number };
+
+function classify(channel: number, messages: { cc: number; value: number }[], targetIsJog: boolean): Learned {
+  const numbers = new Set(messages.map((m) => m.cc));
+  for (const cc of numbers) if (cc < 32 && numbers.has(cc + 32)) return { kind: "abs14", channel, number: cc };
+  const first = messages[0]!.cc;
+  const values = messages.filter((m) => m.cc === first).map((m) => m.value);
+  const steps = values.every((v) => v >= 1 && (v <= 15 || v >= 113));
+  const repeats = new Set(values).size < values.length;
+  const backward = values.some((v) => v >= 113);
+  const relative = steps && (repeats || backward || targetIsJog);
+  return { kind: relative ? "rel" : "abs", channel, number: first };
+}
+
+/** Resolves with what the user moved next; refuse it in the caller when the kind does not fit the control being learned. */
+async function learn(midi: MidiInputs, targetIsJog: boolean, windowMs = 300): Promise<Learned> {
+  return new Promise((resolve) => {
+    const messages: { cc: number; value: number }[] = [];
+    let channel = 0;
+    const onMessage = (event: MidiInputMessageEvent) => {
+      const [status = 0, data1 = 0, data2 = 0] = event.data;
+      if ((status & 0xf0) === 0x90 && data2 > 0) {
+        midi.removeEventListener("midimessage", onMessage);
+        return resolve({ kind: "button", channel: status & 0x0f, number: data1 });
+      }
+      if ((status & 0xf0) !== 0xb0) return;
+      if (messages.length === 0) {
+        channel = status & 0x0f;
+        setTimeout(() => {
+          midi.removeEventListener("midimessage", onMessage);
+          resolve(classify(channel, messages, targetIsJog));
+        }, windowMs);
+      }
+      if ((status & 0x0f) === channel) messages.push({ cc: data1, value: data2 });
+    };
+    midi.addEventListener("midimessage", onMessage);
+  });
+}
+```
+
+Check the result against what the control accepts (a fader takes `abs` or `abs14`, a button takes `button`, a jog takes `rel`) and keep waiting on a mismatch with a message that names what was received. The limit: a slow, single-direction turn of an absolute knob that starts near 1 to 15 can pass for a jog, and a jog turned once is indistinguishable from a knob nudged up; the target control's kind is the tiebreaker, which is why `classify` takes it. Always offer a way to pick the encoding by hand.
+
+#### LED feedback
+
+Lighting a button means sending the controller a message on its **output** port, usually a note on (velocity 127 lit, 0 dark) on the button's own channel and note. `MidiInputs` follows inputs only, but it keeps the `MIDIAccess` it opened as `midi.access`, so the outputs are one lookup away. Web MIDI offers no link between a controller's input and output ports, so pair them by **name**:
+
+```typescript
+import type { MidiInputs } from "@audiorective/midi/web";
+
+/** The outputs that belong to the controllers currently connected, matched by port name. */
+function outputsFor(midi: MidiInputs): MIDIOutput[] {
+  const names = new Set(midi.inputs.value.map((input) => input.name));
+  const outputs: MIDIOutput[] = [];
+  midi.access?.outputs.forEach((output) => {
+    if (names.has(output.name) && output.state !== "disconnected") outputs.push(output);
+  });
+  return outputs;
+}
+
+/** Send a button's light state; remember the last state per button so an unchanged one sends nothing. */
+const lit = new Map<string, boolean>();
+function light(midi: MidiInputs, channel: number, note: number, on: boolean): void {
+  const key = `${channel}:${note}`;
+  if (lit.get(key) === on) return;
+  lit.set(key, on);
+  for (const output of outputsFor(midi)) {
+    try {
+      output.send([0x90 | channel, note, on ? 127 : 0]);
+    } catch {
+      // a port that closed under us: the next device change rebuilds the list
+    }
+  }
+}
+```
+
+Clear the `lit` map when `midi.inputs` changes, so a device that was plugged in later gets every light again. Limits: a controller that needs a vendor handshake, a different message type per colour or a SysEx init gets nothing from a plain note on, and SysEx needs `navigator.requestMIDIAccess({ sysex: true })` (pass that `MIDIAccess` as the `access` option of `MidiInputs.open`); a name shared by two identical controllers pairs the first output with both.
+
+#### Test a controller without hardware
+
+`MidiInputs` reads only a few fields of what it is given, so a test passes its own `MIDIAccess` through the `access` option and needs no browser permission. The minimum: the access is an `EventTarget` (it receives `statechange`) with an `inputs` map, and each input is an `EventTarget` with an `id` and a `state` that dispatches `midimessage` events carrying `data` and `timeStamp`. Add an `outputs` map of `{ name, state, send }` only when you test lights.
+
+```typescript
+import { MidiInputs, type MidiInputMessageEvent } from "@audiorective/midi/web";
+
+class FakeInput extends EventTarget {
+  state = "connected";
+  constructor(
+    readonly id: string,
+    readonly name: string,
+  ) {
+    super();
+  }
+  /** Deliver one message as the device would. */
+  send(...bytes: number[]): void {
+    const event = new Event("midimessage");
+    Object.defineProperties(event, { data: { value: new Uint8Array(bytes) }, timeStamp: { value: performance.now() } });
+    this.dispatchEvent(event);
+  }
+}
+
+class FakeAccess extends EventTarget {
+  readonly inputs = new Map<string, FakeInput>();
+  readonly outputs = new Map<string, { name: string; state: string; sent: number[][]; send(data: number[]): void }>();
+  plug(input: FakeInput): void {
+    this.inputs.set(input.id, input);
+    this.dispatchEvent(new Event("statechange")); // MidiInputs re-reads the input list on this event
+  }
+}
+
+const access = new FakeAccess();
+const deck = new FakeInput("deck", "Controller");
+access.plug(deck);
+
+const midi = await MidiInputs.open({ access: access as unknown as MIDIAccess });
+const seen: number[][] = [];
+midi.addEventListener("midimessage", (event: MidiInputMessageEvent) => seen.push([...event.data]));
+deck.send(0xb0, 0x21, 127); // a jog notch back, two's complement
+// seen is [[0xb0, 0x21, 127]]; run the message through the code under test instead of a push
+midi.dispose();
+```
+
+Keep the mapping and decoding functions free of Web MIDI types (bytes in, a command out) so most tests need no stub at all; use the stub for the wiring: hot-plug, an ignored input, the order of the two halves of a 14-bit pair.
+
 ## MIDI files
 
 `parseMidi(ArrayBuffer | Uint8Array): ParsedMidi` reads Standard MIDI Files in format 0 or 1 with PPQ division. Notes are in **beats** (ticks / ppq) with velocity 0..1; **the file's own tempo is not applied**, so notes follow the transport. Format 2 and SMPTE division are rejected. The result:
@@ -511,9 +769,9 @@ types: ClipLength, ClipMessage, ClipResetReason, ClipTransport, ClipTransportCha
 ### `@audiorective/midi/web`
 
 ```text
-values: MidiKeyboard, MidiRecorder
-types: MidiKeyboardOptions, MidiRecordOptions, MidiRecorderState, MidiSource, NoteLength, Quantize, RecorderResetReason,
-  RecorderTransport
+values: MidiInputs, MidiKeyboard, MidiRecorder
+types: MidiInputMessageEvent, MidiInputsOptions, MidiKeyboardOptions, MidiRecordOptions, MidiRecorderState, MidiSource,
+  NoteLength, Quantize, RecorderResetReason, RecorderTransport
 ```
 
 ## Common errors

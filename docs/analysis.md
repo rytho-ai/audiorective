@@ -213,6 +213,49 @@ console.log(integratedLUFS, truePeakDbTP, samplePeakDbFS, same.integratedLUFS);
 
 Every channel counts with weight 1, which is right for mono and stereo; the extra weight of surround channels is not applied. A true peak above 0 dBTP means the signal clips between samples even when no sample does. The oversampling filter of the standard is deliberately cheap: its response is within about 0.2 dB, so the true peak can read up to about 0.2 dB off an ideal interpolator (on one real stereo mix it read 0.16 dB above, and on another 0.24 dB below, what `ffmpeg -af ebur128=peak=true` printed; integrated loudness agreed within 0.03 LU). The offline renders of `@audiorective/daw` (`renderMixRange`, `renderStems`) return this measurement for their audio.
 
+### Loudness in a Worker (a recipe)
+
+`measureLoudness` is one synchronous call: a minute of stereo takes well under a second, but an hour-long file blocks the thread that runs it. `PCMData` is plain `Float32Array`s, so move the work to a Worker and transfer the channels instead of copying them:
+
+```typescript
+// loudness.worker.ts
+import { measureLoudness } from "@audiorective/analysis";
+import type { PCMData } from "@audiorective/core";
+
+self.onmessage = (event: MessageEvent<{ id: number; audio: PCMData }>) => {
+  const { id, audio } = event.data;
+  (self as unknown as Worker).postMessage({ id, result: measureLoudness(audio) });
+};
+```
+
+```typescript
+// main thread
+import type { LoudnessResult } from "@audiorective/analysis";
+import type { PCMData } from "@audiorective/core";
+
+const worker = new Worker(new URL("./loudness.worker.ts", import.meta.url), { type: "module" });
+let nextId = 1;
+
+function measureInWorker(audio: PCMData): Promise<LoudnessResult> {
+  const id = nextId++;
+  return new Promise((resolve) => {
+    const onMessage = (event: MessageEvent<{ id: number; result: LoudnessResult }>) => {
+      if (event.data.id !== id) return;
+      worker.removeEventListener("message", onMessage);
+      resolve(event.data.result);
+    };
+    worker.addEventListener("message", onMessage);
+    // an AudioBuffer's channels cannot be transferred: copy them first (`pcmFromAudioBuffer(buffer)` then `.slice()` each channel)
+    worker.postMessage(
+      { id, audio },
+      audio.channels.map((channel) => channel.buffer),
+    );
+  });
+}
+```
+
+Transferring detaches the arrays on the calling side, so keep a copy if you still need the audio. The same shape runs `measureSpectrogram` and `fitBeatGrid`.
+
 ## Live loudness
 
 `LiveLoudness` is the realtime form of `measureLoudness`: an `AudioProcessor` that runs the BS.1770-4 meter in an AudioWorklet and reports momentary, short-term and integrated loudness and the true peak. Like `LiveAnalyzer` it is a pass-through tap (`source → meter.input`, `meter.output → destination`); the output may also stay unconnected, the meter keeps running.
@@ -255,7 +298,7 @@ The meter counts both channels of a stereo input with weight 1; the node has two
 `beatThisAnalyzer` is a ready `Analyzer<"beats">` from the separate entry `@audiorective/analysis/beat-this`. It runs [Beat This!](https://github.com/CPJKU/beat_this) (Foscarin, Schlüter and Widmer, ISMIR 2024), a transformer that tracks beats and downbeats, in your `onnxruntime-web`. The root entry stays free of ONNX: `onnxruntime-web` is an optional peer dependency that you import and pass in, so an app that never calls it never loads it. No model ships in the package; you host a model file and give its URL.
 
 ```typescript fragment: needs onnxruntime-web and a hosted model, which the doc check does not install
-import * as ort from "onnxruntime-web";
+import * as ort from "onnxruntime-web/wasm"; // the wasm entry, not the default one: see "Host the ONNX Runtime files"
 import { pcmFromAudioBuffer } from "@audiorective/core";
 import { beatThisAnalyzer } from "@audiorective/analysis/beat-this";
 
@@ -275,9 +318,66 @@ await analyze.dispose(); // frees the model when you are done
 
 `beatThisAnalyzer({ modelUrl, ort, onProgress?, fetch?, executionProviders? })` returns the analyzer with one extra method, `dispose()`. The first call fetches the model and creates the session; later calls reuse it, and calls run one after another. Each call mixes the channels to mono, resamples to 22 050 Hz with core `resamplePCM`, computes the log-mel spectrogram, runs the network over 30 s chunks that overlap as in the reference implementation, and picks the peaks of the beat and downbeat logits (a logit above 0 that is the maximum within 60 ms; downbeats snap to the nearest beat). The result passes the gate. A longer piece costs more chunks, not more memory per chunk.
 
-- **Progress and abort.** `onProgress` reports each stage with a fraction from 0 to 1. The model stage reports only while the first call downloads. Aborting rejects with the signal's reason; the network run itself cannot be interrupted, so an abort takes effect between chunks (a few seconds at most) and while downloading.
+- **Progress and abort.** `onProgress` reports each stage with a fraction from 0 to 1. The same option on a call (`analyze(audio, { signal, onProgress })`, typed `BeatThisAnalyzeOptions`) replaces the creation-time one for that call alone, so a queue of calls can each drive their own progress bar; the creation-time callback does not fire for a call that has its own. Calls run one after another, and the call that downloads the model gets the `model` stage. The model stage reports only while the first call downloads. Aborting rejects with the signal's reason; the network run itself cannot be interrupted, so an abort takes effect between chunks (a few seconds at most) and while downloading.
 - **Worker.** The entry uses no DOM API: the spectrogram, the chunking and the peak picking are plain TypeScript, and the resampler is core's. Create the analyzer inside a Worker, post the `PCMData` channels in (transfer them), post `onProgress` events out, and call `controller.abort()` through a message. `onnxruntime-web` itself must be importable in the worker; its wasm files load from `ort.env.wasm.wasmPaths`, which you set before the first call. Set `ort.env.wasm.numThreads` as you like; with several threads the page needs cross-origin isolation.
 - **Your own model URL.** `modelUrl` can be any URL your page can fetch: same origin, a release asset or a bucket with CORS. Serve it with a long cache lifetime, since the file never changes under its name. The model must take `spect` of shape `[batch, frames, 128]` with a free frame count and return the beat logits and then the downbeat logits, which is what the recipe in [`packages/analysis/scripts/convert-beat-this.md`](../packages/analysis/scripts/convert-beat-this.md) produces. A model with a fixed frame count only handles pieces of at least 30 s.
+- **What a beat time marks.** A beat time is the network's estimate of where a listener taps, on a 20 ms frame grid, not the first sample of a sound's attack. Against the Ballroom beat annotations (`small0`, 24 excerpts, 1 513 beats matched within 70 ms) the offset, predicted minus annotated, has a median of +3 ms and a mean of +4 ms (standard deviation 14 ms); the pipeline adds no delay of its own. An onset detector marks the start of the attack and reads earlier than a beat on a sound with a slow attack, so a gap of some milliseconds between the two is expected. A fitted grid (a constant-tempo line through many beats) removes the 20 ms quantisation.
+
+### Host the ONNX Runtime files
+
+Import `onnxruntime-web/wasm`, not `onnxruntime-web`. The default entry is the WebGPU/JSEP build and asks for `ort-wasm-simd-threaded.jsep.mjs` next to the page, a file an app does not host; the `/wasm` entry is the plain CPU build, which needs two files from `node_modules/onnxruntime-web/dist/`: `ort-wasm-simd-threaded.wasm` and `ort-wasm-simd-threaded.mjs`. Point `ort.env.wasm.wasmPaths` at them (as URLs) before the first call.
+
+In a Vite app, import both files as URLs so they are served in dev and emitted as hashed assets in a build. The package's `exports` do not expose `dist`, so a small plugin resolves them next to the entry that node finds (this is `apps/daw-studio/vite-ort.mjs`, shared by its config and its beat worker):
+
+```js fragment: vite-ort.mjs, a Vite plugin; needs vite, which the doc check does not install
+// vite-ort.mjs
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { basename, dirname, join } from "node:path";
+
+const PREFIX = "ort-asset:";
+const FILES = { wasm: "ort-wasm-simd-threaded.wasm", loader: "ort-wasm-simd-threaded.mjs" };
+
+export function ortWasm() {
+  const dist = dirname(createRequire(import.meta.url).resolve("onnxruntime-web"));
+  let building = false;
+  return {
+    name: "ort-assets",
+    config: () => ({ optimizeDeps: { exclude: ["onnxruntime-web"] } }),
+    configResolved: (config) => void (building = config.command === "build"),
+    resolveId: (id) => (id.startsWith(PREFIX) ? `\0${id}` : undefined),
+    load(id) {
+      if (!id.startsWith(`\0${PREFIX}`)) return undefined;
+      const file = join(dist, FILES[id.slice(PREFIX.length + 1)]);
+      if (!building) return `export default ${JSON.stringify(`/@fs${file}`)};`;
+      const ref = this.emitFile({ type: "asset", name: basename(file), source: readFileSync(file) });
+      return `export default import.meta.ROLLUP_FILE_URL_${ref};`;
+    },
+  };
+}
+```
+
+```js fragment: vite.config.ts of the app; needs vite and the plugin above, which the doc check does not install
+// vite.config.ts
+export default defineConfig({
+  plugins: [ortWasm()],
+  // onnxruntime-web splits into chunks: a module worker handles that, the default iife worker format does not
+  worker: { format: "es", plugins: () => [ortWasm()] },
+});
+```
+
+```typescript fragment: the worker side; needs onnxruntime-web and the plugin above, which the doc check does not install
+// beat-worker.ts
+import * as ort from "onnxruntime-web/wasm";
+import wasmUrl from "ort-asset:wasm";
+import glueUrl from "ort-asset:loader";
+
+ort.env.wasm.wasmPaths = { wasm: new URL(wasmUrl, self.location.href).href, mjs: new URL(glueUrl, self.location.href).href };
+ort.env.wasm.numThreads = 1; // see below for more
+ort.env.wasm.proxy = false;
+```
+
+A single thread needs no special headers. `numThreads` above 1 uses `SharedArrayBuffer`, which the browser only allows on a cross-origin isolated page: serve the page (and the worker script) with `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` (or `credentialless`). Everything the page loads then has to allow it: the model file and the `.wasm` need `Cross-Origin-Resource-Policy: cross-origin` or CORS if they come from another origin. Without isolation ORT falls back to one thread.
 
 ### Which model
 
@@ -297,6 +397,92 @@ The Beat This! code and its published weights are both MIT-licensed. The upstrea
 Beat This! outputs beats, not a tempo. `bpm` and `tempoCandidates` are derived from the gaps between neighbouring beats: the gaps are grouped, the largest group gives the main tempo (averaged over 8-beat spans so the 20 ms grid of the beat times washes out), and its weight is its share of all gaps. Up to two further groups holding 10% of the gaps or more are listed with their own shares, which is how a tempo change or a mix of levels shows. The x2 and x1/2 readings of every group are added at half that group's weight, unless a found group already sits within 7%; readings outside 30-300 BPM are left out. `bpm` is the first candidate. Downbeats are not used: the bar length does not say which octave a listener counts.
 
 The caveat is real: the network tracks the pulse it finds most natural, and music that can be felt at half or double speed (a slow hip-hop beat with a snare on the third beat only, a fast drum and bass loop) can come out at either. The beats are then right for one reading and twice or half as dense as the other. The gate cannot tell. An app that needs the tempo should show the candidates and let the user pick one, and should halve or double the beat list itself (every second beat, or beats plus midpoints) when the user does. The tempo of music with a tempo change is the dominant one; read the beats for the rest.
+
+## Beat grid
+
+A tracker's beats are not a DJ grid. Beat This! reports beat times on a 20 ms frame grid, with runs of irregular beats in breakdowns, so a naive grid built from the first two beats drifted by seconds on 6 of 10 real tracks. `fitBeatGrid(beats, options?)` turns the beat list into a constant-tempo line you can sync, loop and quantize against. It is pure and synchronous like `measureLoudness` (a few milliseconds for a song), so call it right after the analyzer.
+
+```typescript
+import { fitBeatGrid } from "@audiorective/analysis";
+
+declare const result: import("@audiorective/analysis").BeatsResult; // from beatThisAnalyzer
+
+const grid = fitBeatGrid(result.beats, { downbeats: result.downbeats });
+if (!grid) {
+  // null is a normal answer: show an empty state ("no steady beat"), never a default tempo such as 120 BPM
+  console.log("no steady beat: silence, a pure tone, or too few beats");
+} else {
+  const timeOfBeat = (k: number) => grid.t0 + k * grid.period; // beat k, in seconds of the source
+  const timeOfBar = (n: number) => grid.firstDownbeat + n * grid.beatsPerBar * grid.period;
+  console.log(grid.bpm, timeOfBeat(8), timeOfBar(2), grid.confidence);
+}
+```
+
+It finds the longest steady run of beats, fits `t0 + k * period` through it by least squares, then refits on every beat within a shrinking tolerance down to 35 ms; the beats that never come within 35 ms are the outliers (tempo drift, missed or extra beats). The result is `null`, never an exception and never `NaN`, when there is no grid: fewer than 8 usable beats (silence and a pure tone give none or one beat), fewer than 8 that survive the fit, or a tempo outside 30 to 300 BPM. Non-finite and negative times are ignored and the input need not be sorted.
+
+| Field                                   | Meaning                                                                                                                                                                                     |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bpm`, `period`                         | Tempo and seconds per beat, from the fitted slope (not the median gap, so the 20 ms frame grid washes out).                                                                                 |
+| `t0`                                    | Beat 0 in seconds: the first grid line at or after time 0, so `0 <= t0 < period`.                                                                                                           |
+| `barOffset`, `firstDownbeat`            | Which beat number (0 to `beatsPerBar - 1`) starts a bar, by vote of the `downbeats` option that sit within 50 ms of the line (0 without them), and its time.                                |
+| `beatsPerBar`                           | The option, default 4. Downbeats are not used to find the metre.                                                                                                                            |
+| `rmsResidual`, `maxResidual`            | Root-mean-square and largest distance in seconds between the line and the beats it was fitted on. On nine of the ten GiantSteps probe tracks the rms was 0.0076 to 0.0148 (7.6 to 14.8 ms). |
+| `beatCount`, `outliers`, `outlierShare` | Input beats, beats off the line by 35 ms or more, and their ratio.                                                                                                                          |
+| `confidence`, `octaveAmbiguous`         | Below.                                                                                                                                                                                      |
+
+### Confidence
+
+`confidence` is from 0 to 1: the smaller of `1 - 2 * outlierShare` and `1 - (rmsResidual * 1000 - 5) / 20` (the residual in milliseconds), clamped, and capped at 0.75 when `octaveAmbiguous`. So a 25% outlier share or a 15 ms rms residual gives 0.5, and a clean fit gives 1. **Below 0.5 is low**: the beats wander, so a sync or loop against the grid will audibly slip. `octaveAmbiguous` is true when the tempo is outside `comfortableBpm` (default 80 to 135 BPM), where the tracker often counts half or double: the line is fine but the app should show x2 and ÷2 readings (multiply or halve `bpm`; for ÷2 keep the beats on the downbeat parity, for x2 add the midpoints) and let the user pick. Octave ambiguity only caps the score at 0.75, so it never makes a good fit low by itself: show the x2 and ÷2 choice, but still trust the line.
+
+Measured on the ten GiantSteps tracks with `small0`: nine fit within 15 ms rms and annotated tempo within 1 BPM; the tenth, 3787878, scores 0.20 (rms 17.8 ms) because the tracker's beats wander, and the tracker also reads it at 115.5 BPM against an annotated 130. Other tracks have a quarter or more of their beats off the line (confidence 0.35 to 0.57) but fit within 15 ms rms: the score is deliberately a trust level for locking two tracks together, not a quality mark for the tracker.
+
+### When to offer `final0`
+
+Offer the 83 MB model ([Which model](#which-model)) when the `small0` grid is low (`confidence < 0.5`) or the user reports a drifting sync: it is more accurate (beat F 0.98 against 0.97) and the analysis is a one-time cost per track, so re-run just that track with `final0`, fit again and keep the better `confidence`. Do not ship it as the default; the download costs more than the gain on a steady track.
+
+### Cross-check the tempo (a recipe)
+
+The grid can be steady and still wrong: the tracker may lock onto a pulse that is not the beat. A cheap, independent measurement catches that: look at the tempo near the grid's at which the audio's spectral flux (how fast the spectrum changes) repeats most strongly. If the grid's tempo is where the audio repeats, they agree; if the strongest repeat is a few percent away, the grid sits beside the real pulse. It is a few dozen lines, not API, so adapt it to your music. Treat a disagreement as a lower confidence, or as a prompt to run `final0`. It checks the tempo near the grid's, not the octave: a tracker that counts half or double is `octaveAmbiguous`'s job.
+
+```typescript
+import { measureSpectrogram, type BeatGrid } from "@audiorective/analysis";
+
+declare const decoded: import("@audiorective/core").PCMData;
+declare const grid: BeatGrid;
+
+/** The tempo within 15 % of `bpm` at which the spectral flux of `audio` repeats most strongly. */
+function tempoNear(audio: typeof decoded, bpm: number): number {
+  const hop = 512;
+  const { frames, bins, data } = measureSpectrogram(audio, { fftSize: 1024, hop, scale: "mel", melBands: 40 });
+  const flux = new Float32Array(frames);
+  for (let t = 1; t < frames; t++) {
+    let sum = 0;
+    for (let b = 0; b < bins; b++) sum += Math.max(0, data[t * bins + b]! - data[(t - 1) * bins + b]!);
+    flux[t] = sum;
+  }
+  const mean = flux.reduce((a, v) => a + v, 0) / Math.max(frames, 1);
+  for (let t = 0; t < frames; t++) flux[t] = flux[t]! - mean;
+  const at = (x: number) => {
+    const i = Math.floor(x);
+    return (flux[i] ?? 0) * (1 - (x - i)) + (flux[i + 1] ?? 0) * (x - i);
+  };
+  const frameRate = audio.sampleRate / hop;
+  let best = { bpm, score: -Infinity };
+  for (let candidate = bpm * 0.85; candidate <= bpm * 1.15; candidate += bpm * 0.002) {
+    const lag = (60 / candidate) * frameRate; // one beat, in frames
+    let score = 0;
+    for (let t = 0; t + 4 * lag < frames; t++) score += flux[t]! * (at(t + lag) + at(t + 2 * lag) + at(t + 4 * lag));
+    if (score > best.score) best = { bpm: candidate, score };
+  }
+  return best.bpm;
+}
+
+const off = Math.abs(tempoNear(decoded, grid.bpm) / grid.bpm - 1);
+const trusted = off < 0.02 && grid.confidence >= 0.5;
+console.log(off, trusted);
+```
+
+On the ten GiantSteps tracks the strongest repeat was within 0.2% of the grid's tempo on nine and 5.8% away on 3787878, the track whose grid reads 115.5 BPM against an annotated 130: that grid is not trusted whatever its fit. Run it in a Worker for a long track like any spectrogram.
 
 ## Wrapping a wasm or ONNX library
 
@@ -362,16 +548,17 @@ Every name below is exported by the entry named in its heading, and nothing else
 ### `@audiorective/analysis`
 
 ```text
-values: AnalysisRequestError, AnalysisResultError, LiveAnalyzer, LiveLoudness, SpectrumArgumentError, fft, httpAnalyzer,
-  loudnessAnalyzer, measureLoudness, measureSpectrogram, normalizeAnalysis, staticAnalyzer, windowFunction
-types: AnalysisKind, AnalysisResults, AnalyzeOptions, Analyzer, BeatsResult, FftResult, HttpAnalyzerOptions,
-  LiveAnalyzerOptions, LiveLoudnessLevels, LoudnessResult, OnsetsResult, Spectrogram, SpectrogramOptions,
-  TempoCandidate, WindowKind
+values: AnalysisRequestError, AnalysisResultError, LiveAnalyzer, LiveLoudness, SpectrumArgumentError, fft, fitBeatGrid,
+  httpAnalyzer, loudnessAnalyzer, measureLoudness, measureSpectrogram, normalizeAnalysis, staticAnalyzer, windowFunction
+types: AnalysisKind, AnalysisResults, AnalyzeOptions, Analyzer, BeatGrid, BeatGridOptions, BeatsResult, FftResult,
+  HttpAnalyzerOptions, LiveAnalyzerOptions, LiveLoudnessLevels, LoudnessResult, OnsetsResult, Spectrogram,
+  SpectrogramOptions, TempoCandidate, WindowKind
 ```
 
 ### `@audiorective/analysis/beat-this`
 
 ```text
 values: beatThisAnalyzer
-types: BeatThisAnalyzer, BeatThisOptions, BeatThisOrt, BeatThisProgress, BeatThisSession, BeatThisStage, BeatThisTensor
+types: BeatThisAnalyzeOptions, BeatThisAnalyzer, BeatThisOptions, BeatThisOrt, BeatThisProgress, BeatThisSession,
+  BeatThisStage, BeatThisTensor
 ```

@@ -11,7 +11,11 @@ export interface FilterOptions extends EffectOptions {
   frequency?: number;
   /** Biquad response shape; defaults to "lowpass". */
   type?: BiquadFilterType;
-  /** Resonance amount, 0.0001..1000; defaults to 1. */
+  /**
+   * Resonance, -40..1000; defaults to 1. For `lowpass` and `highpass` it is in decibels (Q_linear = 10^(Q/20); -3.0103 is
+   * Butterworth, 0.7071 linear). For `bandpass`, `notch`, `allpass` and `peaking` it is linear and must stay above 0. Shelves ignore it.
+   * With `rolloff` -24 or -48 every cascaded stage gets the same value.
+   */
   Q?: number;
   /** Shelf or peaking boost in dB, -40..40; defaults to 0. */
   gain?: number;
@@ -23,7 +27,7 @@ export interface FilterOptions extends EffectOptions {
 export class Filter extends Effect<{
   /** Cutoff in Hz; value writes already smooth over 10 ms by default. */
   frequency: SchedulableParam;
-  /** Resonance; value writes already smooth over 10 ms by default. */
+  /** Resonance, -40..1000: dB for lowpass and highpass, linear and above 0 for bandpass, notch, allpass and peaking, ignored by shelves; the same value on every stage. Writes smooth over 10 ms by default. */
   Q: SchedulableParam;
   /** Gain in dB; value writes already smooth over 10 ms by default. */
   gain: SchedulableParam;
@@ -62,7 +66,7 @@ export class Filter extends Effect<{
       ({ param }) => ({
         params: {
           frequency: param({ default: opts.frequency ?? 350, bind: freq.offset, min: 10, max: 22050, smoothing: SMOOTHING }),
-          Q: param({ default: opts.Q ?? 1, bind: q.offset, min: 0.0001, max: 1000, smoothing: SMOOTHING }),
+          Q: param({ default: opts.Q ?? 1, bind: q.offset, min: -40, max: 1000, smoothing: SMOOTHING }),
           gain: param({ default: opts.gain ?? 0, bind: gain.offset, min: -40, max: 40, smoothing: SMOOTHING }),
           type: param<BiquadFilterType>({
             default: type,

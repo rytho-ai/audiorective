@@ -1,15 +1,17 @@
 import { describe, expect, test, vi } from "vitest";
 import { effect } from "@audiorective/core";
 import { MidiClip } from "../src";
-import { MidiKeyboard, MidiRecorder } from "../src/web";
+import { MidiInputs, MidiKeyboard, MidiRecorder } from "../src/web";
 import * as clipSourceModule from "../src/MidiClip.ts?raw";
 import * as recorderSourceModule from "../src/MidiRecorder.ts?raw";
 import * as keyboardSourceModule from "../src/MidiKeyboard.ts?raw";
+import * as inputsSourceModule from "../src/MidiInputs.ts?raw";
 import { coverageGaps, watch } from "../../../scripts/tracking-coverage.mjs";
 
 const touchedClip = new Set<string>();
 const touchedRecorder = new Set<string>();
 const touchedKeyboard = new Set<string>();
+const touchedInputs = new Set<string>();
 
 const note = (id: string) => ({ id, start: 0.5, duration: 1, pitch: 60, velocity: 0.7 });
 
@@ -183,7 +185,37 @@ describe("MidiKeyboard readers are tracked", () => {
   });
 });
 
-describe("every public MidiClip, MidiRecorder and MidiKeyboard member is covered", () => {
+describe("MidiInputs readers are tracked", () => {
+  test("inputs re-runs an effect through hot-plug and dispose", async () => {
+    const access = new EventTarget() as EventTarget & { inputs: Map<string, MIDIInput> };
+    access.inputs = new Map();
+    const knob = Object.assign(new EventTarget(), { id: "k", state: "connected" }) as unknown as MIDIInput;
+    const inputs = watch(await MidiInputs.open({ access: access as unknown as MIDIAccess }), touchedInputs);
+    expectTracked(
+      () => inputs.inputs.value,
+      () => {
+        access.inputs.set("k", knob);
+        access.dispatchEvent(new Event("statechange"));
+      },
+    );
+    expect(inputs.access).toBe(access);
+    expectTracked(
+      () => inputs.inputs.value,
+      () => inputs.dispose(),
+    );
+    inputs[Symbol.dispose]();
+  });
+});
+
+describe("every public MidiClip, MidiRecorder, MidiKeyboard and MidiInputs member is covered", () => {
+  test("MidiInputs", () => {
+    expect(
+      coverageGaps(MidiInputs, inputsSourceModule.default, touchedInputs, {
+        addEventListener: "typing-only override of EventTarget's; events are not cells",
+        removeEventListener: "typing-only override of EventTarget's; events are not cells",
+      }),
+    ).toEqual([]);
+  });
   test("MidiKeyboard", () => {
     expect(coverageGaps(MidiKeyboard, keyboardSourceModule.default, touchedKeyboard, {})).toEqual([]);
   });

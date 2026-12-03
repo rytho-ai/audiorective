@@ -63,3 +63,60 @@ describe("Filter", () => {
     expect(actual / Math.SQRT1_2).toBeCloseTo(mixed, 4);
   });
 });
+
+describe("Filter Q", () => {
+  const BUTTERWORTH_DB = 20 * Math.log10(Math.SQRT1_2); // -3.0103: the lowpass/highpass Q (in dB) of a Butterworth stage
+
+  /** Level of a sine through a lowpass and a highpass at the same cutoff summed, relative to the sine itself, in dB. */
+  async function crossoverSumDb(hz: number, cutoff: number, Q: number): Promise<number> {
+    const ctx = new OfflineAudioContext(1, 44100, 44100);
+    const lp = new Filter(ctx, { frequency: cutoff, type: "lowpass", rolloff: -24, Q });
+    const hp = new Filter(ctx, { frequency: cutoff, type: "highpass", rolloff: -24, Q });
+    const osc = new OscillatorNode(ctx, { frequency: hz });
+    osc.connect(lp.input);
+    osc.connect(hp.input);
+    lp.output.connect(ctx.destination);
+    hp.output.connect(ctx.destination);
+    osc.start();
+    const d = (await ctx.startRendering()).getChannelData(0);
+    let sum = 0;
+    for (let i = d.length / 2; i < d.length; i++) sum += d[i]! * d[i]!;
+    return db(Math.sqrt(sum / (d.length / 2)), Math.SQRT1_2);
+  }
+
+  it("accepts negative dB values and keeps the default", () => {
+    const ctx = new OfflineAudioContext(1, 128, 44100);
+    const f = new Filter(ctx);
+    expect(f.params.Q.value).toBe(1);
+    f.params.Q.value = -40;
+    expect(f.params.Q.value).toBe(-40);
+    expect(f.params.Q.min).toBe(-40);
+  });
+
+  it("a lowpass and highpass pair at -3.01 dB, -24 dB/oct, sums flat within 0.1 dB (an LR4 crossover)", async () => {
+    for (const hz of [50, 200, 500, 800, 1000, 1250, 2000, 5000, 12000]) {
+      expect(Math.abs(await crossoverSumDb(hz, 1000, BUTTERWORTH_DB)), `${hz} Hz`).toBeLessThan(0.1);
+    }
+  });
+
+  it("the default Q of 1 dB is not flat, which is why the minimum had to drop", async () => {
+    expect(Math.abs(await crossoverSumDb(1000, 1000, 1))).toBeGreaterThan(0.1);
+  });
+
+  it.each([
+    ["bandpass", 1, 1],
+    ["allpass", 1, 1],
+    ["notch", 0, 0],
+    ["peaking", 10 ** (6 / 20), 10 ** (6 / 20)],
+  ] as const)("a negative Q on %s is degenerate but finite: flat gain %d across the band", (type, atCutoff, away) => {
+    const ctx = new OfflineAudioContext(1, 128, 44100);
+    const f = new Filter(ctx, { type, frequency: 1000, Q: -10, gain: 6 });
+    const hz = Float32Array.of(100, 1000, 8000);
+    const mags = new Float32Array(3);
+    f.getFrequencyResponse(hz, mags, new Float32Array(3));
+    expect([...mags].every(Number.isFinite)).toBe(true);
+    expect(mags[0]).toBeCloseTo(away, 2);
+    expect(mags[1]).toBeCloseTo(atCutoff, 2);
+    expect(mags[2]).toBeCloseTo(away, 2);
+  });
+});

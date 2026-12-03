@@ -2,7 +2,7 @@
 title: WavePlayer
 ---
 
-Range playback, selection, loading and offline stretch from `@audiorective/player`.
+Range playback, selection, loading and offline stretch (`WavePlayer`), and a live seekable, rate-schedulable player with keylock and scratch (`LivePlayer`), from `@audiorective/player`.
 
 ## WavePlayer
 
@@ -287,6 +287,94 @@ The [pure waveform selection plugin](./widgets-advanced.md#selection-plugin-api)
 
 See [Core](./core.md#pcm-peak-summaries) for pure PCM summaries, [TimeStretch](./effects.md#timestretch) for offline DSP, and [Widgets: advanced](./widgets-advanced.md) for visual plugins, custom drawing and snapping.
 
+## LivePlayer
+
+`LivePlayer` is one playhead on an `AudioBuffer` that you can move, re-time and scratch while it plays: a DJ deck, a practice loop with tempo and keylock, a sampler that scrubs. It extends `AudioProcessor`; unlike `WavePlayer` it has no selection, loading or stretch-render lifecycle, and it is built for live control. The caller supplies the context, routes `output`, and calls `dispose()`.
+
+```typescript
+import { LivePlayer } from "@audiorective/player";
+
+const context = new AudioContext();
+const player = new LivePlayer(context); // keylock needs the optional peer "signalsmith-stretch"
+player.output.connect(context.destination);
+
+await player.load(new AudioBuffer({ length: 48000 * 60, sampleRate: 48000 })); // your decoded AudioBuffer
+player.params.keylock.value = true; // keep the pitch while the rate changes
+player.params.rate.value = 1.08; // 8% faster, same pitch
+player.play();
+
+player.seek(30); // jump without a click, playing or not
+player.setLoop({ start: 30, end: 38 });
+player.params.rate.linearRampToValueAtTime(0.92, context.currentTime + 4); // a ramp the player follows
+player.cells.position.subscribe((seconds) => console.log(seconds)); // display only: source seconds, wrapped inside the loop, refreshed every ~20 ms
+const loopStart = player.positionAt(context.currentTime + 0.1); // audio maths (sync, loop decisions): the exact position at a scheduled time
+```
+
+Read `cells.position` to draw the playhead and `positionAt(contextTime)` for anything that decides audio, such as sync or a loop point: the cell lags by up to 20 ms and `positionAt` is exact at the time you ask for.
+
+| Member                                                         | Behavior                                                                                                                                                                                                                                                                                                                                                 |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `new LivePlayer(context, options?)`                            | `options.rate` and `options.keylock` set the initial params. `options.stretch` is the Signalsmith factory (the default export of `signalsmith-stretch`); omit it to import the optional peer lazily, or pass `false` to skip it (no keylock, no scrub, nothing to install).                                                                              |
+| `ready: Promise<void>`                                         | Settles when the keylock engine exists. Rejects with an install hint when `signalsmith-stretch` is missing; playback without keylock and scrub works either way.                                                                                                                                                                                         |
+| `load(buffer)` / `unload()`                                    | Stops the player, clears the loop and puts the buffer on the deck. `load` resolves when the keylock engine holds the samples (if it is ready).                                                                                                                                                                                                           |
+| `play()` / `pause()`                                           | Start and hold at the playhead. Each fades in or out over 4 ms, so neither clicks. `onEnded` fires when playback reaches the end outside a loop.                                                                                                                                                                                                         |
+| `seek(seconds)`                                                | Clamps into the buffer. While playing the new position is heard 10 ms later behind a 4 ms fade each way; while paused it only moves the playhead.                                                                                                                                                                                                        |
+| `params.rate`                                                  | Playback rate 0.1 to 4, a `SchedulableParam`. `.value`, `setValueAtTime` and the ramp methods all work; the player samples the param every 20 ms and re-times the engine, so a ramp is followed in steps well under a cent of pitch. Negative rates are not accepted here; use `scrub`.                                                                  |
+| `params.keylock`                                               | `true` plays through Signalsmith Stretch (pitch stays), `false` through an `AudioBufferSourceNode` (pitch follows rate, like vinyl). Switchable while playing: a 4 ms fade out, the other engine started at the same source position, a 4 ms fade in. Until `cells.stretchReady`, `true` quietly keeps the buffer engine.                                |
+| `setLoop({ start, end } \| null)`                              | Loops a region in source seconds. Set it while the playhead is inside; `null` releases without a jump.                                                                                                                                                                                                                                                   |
+| `cells.position`                                               | Source seconds of the playhead, refreshed every ~20 ms while it moves and wrapped inside a loop. `positionAt(contextTime?)` is the exact read, and extrapolates from the model for any `contextTime` after the latest change.                                                                                                                            |
+| `cells.playing`, `loaded`, `stretchReady`, `loop`, `scrubbing` | Observable state.                                                                                                                                                                                                                                                                                                                                        |
+| `scrub(rate \| null)`                                          | Scratch: plays at `rate` (any sign, zero allowed) from the playhead, playing or paused, until `scrub(null)`. See below.                                                                                                                                                                                                                                  |
+| `stretchLatency`                                               | Seconds of delay the keylock engine adds, readable once `stretchReady` (about 0.12 s). The player already schedules the engine that much early, so heard audio and `positionAt` agree and `latency` (the `AudioProcessor` param) stays 0; delay compensation must not add it a second time. Read it when you align the output to another signal by hand. |
+| `output`, `duration`, `buffer`, `effectiveRate`, `dispose()`   | The output node, buffer length, loaded buffer, the rate the playhead is moving at, and cleanup.                                                                                                                                                                                                                                                          |
+
+**Position model.** Neither engine reports a playhead, so the player keeps `anchorPos + (t - anchorTime) * rate` and re-anchors it on every rate, seek, loop, scrub or engine change. Measured against the heard audio (3 kHz bursts at rate 1.08, through a loop, both engines) it stays within 5 ms; the browser test `live-player.browser.test.ts` checks it.
+
+**Pitch.** With keylock on, pitch stays within 2 cents of the source over rates 0.92 to 1.16 and through a live ramp (same test file).
+
+**Memory.** The Signalsmith node keeps its own copy of the samples on top of your `AudioBuffer`: about 21 MB for a 2-minute stereo track at 48 kHz. `unload()` and `load()` release it.
+
+### Scratch
+
+A platter or jog wheel moves the playhead at whatever speed the hand moves it: slowly, stopped, backwards. `scrub(rate)` does that. Call it **once per animation frame** while the hand is on the platter, with the rate the hand moved since the last frame (source seconds per second), and `scrub(null)` on release. Pointer events alone are not enough: a hand that stops sends no more moves, so the last rate would keep playing; a frame loop sees no movement and sends rate 0.
+
+```ts fragment: pointer handlers on your own platter element, which the docs page does not have
+let held = false;
+let moved = 0; // source seconds the hand turned since the last frame
+platter.onpointerdown = () => {
+  held = true;
+  let last = performance.now();
+  const frame = (now: number) => {
+    if (!held) return;
+    const dt = (now - last) / 1000;
+    last = now;
+    player.scrub(dt > 0 ? moved / dt : 0); // 0 while the hand holds still
+    moved = 0;
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+};
+platter.onpointermove = (event) => {
+  if (held) moved += event.movementX / 200; // your gesture: pixels to source seconds
+};
+platter.onpointerup = () => {
+  held = false;
+  player.scrub(null); // a playing deck resumes at params.rate, a paused one stays put
+};
+```
+
+Signalsmith Stretch accepts zero and negative rates (checked by rendering a chirp: rate 0 holds one spectral frame, rate -1 plays the chirp backwards at its original pitch), so scrub uses it directly and the package needs no worklet player of its own. Three things follow from that engine:
+
+- With keylock off the pitch follows the rate like a record (`12 * log2(|rate|)` semitones, clamped to -24..+12); with keylock on it stays.
+- Rates under 0.03 in magnitude are muted. A frozen frame would otherwise hum while a held platter is still; the sound returns the moment the rate moves again.
+- Reverse and slow scrubs come out a few dB quieter than forward play; scale `output` if that matters.
+
+`scrub` needs `cells.stretchReady`; before that it does nothing. Scrubbing a playing player pauses nothing: `cells.playing` stays `true`, and `scrub(null)` resumes at `params.rate` (through a 4 ms swap if the engine changes).
+
+### Signalsmith types
+
+`StretchNode`, `StretchSchedule` and `StretchFactory` describe the `signalsmith-stretch` node, which ships no types, so an app that drives the node itself needs no local declaration. One trap they document: the offline render engine creates the node with `numberOfInputs: 0`, which is silent in a live `AudioContext` with no error. `LivePlayer` creates it as `{ numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] }`; do the same if you build one yourself.
+
 ## Exports
 
 Every name below is exported by the entry named in its heading, and nothing else is. `pnpm check:exports` fails when a list and the package's built declarations differ; `node scripts/check-exports.mjs --write` regenerates it.
@@ -294,29 +382,33 @@ Every name below is exported by the entry named in its heading, and nothing else
 ### `@audiorective/player`
 
 ```text
-values: WavePlayer
-types: AudioRange, PlaybackVersion, PlayerResetReason, PlayerTransport, Quantize, WaveLoadProgress, WavePlayOptions,
-  WavePlayerCells, WavePlayerOptions, WavePlayerSource, WaveSourceLoader, WaveStretchAnchor, WaveStretchProcessor
+values: LivePlayer, WavePlayer
+types: AudioRange, LivePlayerCells, LivePlayerOptions, LivePlayerParams, LoopRegion, PlaybackVersion, PlayerResetReason,
+  PlayerTransport, Quantize, StretchConfigureOptions, StretchFactory, StretchNode, StretchSchedule, StretchSpan,
+  WaveLoadProgress, WavePlayOptions, WavePlayerCells, WavePlayerOptions, WavePlayerSource, WaveSourceLoader,
+  WaveStretchAnchor, WaveStretchProcessor
 ```
 
 ## Common errors
 
 Loading, selection and playback messages from `WavePlayer`. Stretch and time-mapping messages are listed with [stretch](#committed-versions-and-offline-stretch); waveform view and plugin messages are in [Widgets](./widgets.md#common-errors).
 
-| Message                                                                                                       | Cause                                            | Fix                                                                             |
-| ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------- |
-| `WavePlayer is disposed.`                                                                                     | Mutating after player cleanup                    | Create a new WavePlayer; shared views must not dispose their caller's player.   |
-| `Position must be finite seconds.` / `Start time must be finite, non-negative seconds.`                       | Invalid `seek` position or `play({ when })` time | Pass finite seconds; `when` is an absolute `AudioContext` time, clamped to now. |
-| `WavePlayer play() takes `when`or`quantize`, not both.`                                                       | Both an absolute time and a boundary were given  | Pass one.                                                                       |
-| `WavePlayer requires a note value such as "4n" or "1m", got "…".`                                             | Invalid `quantize`                               | Use `"none"`, `"<n>m"` or `"<n>n"` such as `"1m"`.                              |
-| `WavePlayer quantize needs clock.attach(player).` (`InvalidStateError`)                                       | A boundary was asked of a player with no clock   | `clock.attach(player)` first, or play now with no `quantize`.                   |
-| `WavePlayer quantize needs a playing clock.` (`InvalidStateError`)                                            | The attached clock is stopped or paused          | `clock.start()` first, or play now with no `quantize`.                          |
-| `Enter an audio URL.`                                                                                         | Empty URL passed to `load`                       | Supply a URL or File.                                                           |
-| `Audio request failed: HTTP 404.` (status varies)                                                             | URL response is unsuccessful                     | Check the URL, access, and server response; call `load` again to recover.       |
-| `Audio request returned text instead of audio.`                                                               | URL served HTML/text                             | Fix routing/proxy to return audio, then retry load.                             |
-| `Audio download size does not match Content-Length.`                                                          | Truncated or incorrect byte length               | Fix the transfer/length, then retry load.                                       |
-| `Load progress needs non-negative byte counts and a null or matching total.` / `Unknown audio loading phase.` | Invalid cache adapter reports                    | Use download/read with safe byte counts or decode; total may be null.           |
-| `Audio file has no playable duration.`                                                                        | Decoded audio has zero duration                  | Supply audio with a positive duration.                                          |
-| `Selection must satisfy 0 <= start < end <= duration (finite seconds).`                                       | Invalid programmatic range                       | Await loading, then pass ordered finite endpoints within duration, or `null`.   |
-| `Source automation must use the player's AudioContext.`                                                       | Binding uses another audio clock                 | Construct it with the same `AudioContext` as the player.                        |
-| `Source automation requires non-looping playback.`                                                            | Loop requested with finite source automation     | Detach the binding before looping, or play the selection once.                  |
+| Message                                                                                                                | Cause                                                           | Fix                                                                                                                 |
+| ---------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `WavePlayer is disposed.`                                                                                              | Mutating after player cleanup                                   | Create a new WavePlayer; shared views must not dispose their caller's player.                                       |
+| `Position must be finite seconds.` / `Start time must be finite, non-negative seconds.`                                | Invalid `seek` position or `play({ when })` time                | Pass finite seconds; `when` is an absolute `AudioContext` time, clamped to now.                                     |
+| `WavePlayer play() takes `when`or`quantize`, not both.`                                                                | Both an absolute time and a boundary were given                 | Pass one.                                                                                                           |
+| `WavePlayer requires a note value such as "4n" or "1m", got "…".`                                                      | Invalid `quantize`                                              | Use `"none"`, `"<n>m"` or `"<n>n"` such as `"1m"`.                                                                  |
+| `WavePlayer quantize needs clock.attach(player).` (`InvalidStateError`)                                                | A boundary was asked of a player with no clock                  | `clock.attach(player)` first, or play now with no `quantize`.                                                       |
+| `WavePlayer quantize needs a playing clock.` (`InvalidStateError`)                                                     | The attached clock is stopped or paused                         | `clock.start()` first, or play now with no `quantize`.                                                              |
+| `Enter an audio URL.`                                                                                                  | Empty URL passed to `load`                                      | Supply a URL or File.                                                                                               |
+| `Audio request failed: HTTP 404.` (status varies)                                                                      | URL response is unsuccessful                                    | Check the URL, access, and server response; call `load` again to recover.                                           |
+| `Audio request returned text instead of audio.`                                                                        | URL served HTML/text                                            | Fix routing/proxy to return audio, then retry load.                                                                 |
+| `Audio download size does not match Content-Length.`                                                                   | Truncated or incorrect byte length                              | Fix the transfer/length, then retry load.                                                                           |
+| `Load progress needs non-negative byte counts and a null or matching total.` / `Unknown audio loading phase.`          | Invalid cache adapter reports                                   | Use download/read with safe byte counts or decode; total may be null.                                               |
+| `Audio file has no playable duration.`                                                                                 | Decoded audio has zero duration                                 | Supply audio with a positive duration.                                                                              |
+| `Selection must satisfy 0 <= start < end <= duration (finite seconds).`                                                | Invalid programmatic range                                      | Await loading, then pass ordered finite endpoints within duration, or `null`.                                       |
+| `LivePlayer keylock and scrub need the optional peer dependency "signalsmith-stretch" (pnpm add signalsmith-stretch).` | `LivePlayer.ready` rejected: the optional peer is not installed | `pnpm add signalsmith-stretch`, or construct with `{ stretch: false }` to use the player without keylock and scrub. |
+| `LivePlayer loop needs 0 <= start < end.`                                                                              | `setLoop` got a region that is empty, reversed or negative      | Pass `{ start, end }` with `0 <= start < end` in source seconds, or `null`.                                         |
+| `Source automation must use the player's AudioContext.`                                                                | Binding uses another audio clock                                | Construct it with the same `AudioContext` as the player.                                                            |
+| `Source automation requires non-looping playback.`                                                                     | Loop requested with finite source automation                    | Detach the binding before looping, or play the selection once.                                                      |

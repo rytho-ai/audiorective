@@ -47,7 +47,7 @@ describe("MCP bridge", () => {
   test("lists and calls the tools the page serves", async () => {
     const { bridge, client } = await setup();
     const { calls } = await connectPage(bridge.port);
-    expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(["echo"]);
+    expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(["audiorective_status", "echo"]);
     const result = await client.callTool({ name: "echo", arguments: { a: 1 } });
     expect(result.content).toEqual([{ type: "text", text: 'echo {"a":1}' }]);
     expect(result.isError).toBe(false);
@@ -78,7 +78,7 @@ describe("MCP bridge", () => {
     const listing = client.listTools();
     await new Promise((resolve) => setTimeout(resolve, 100));
     await connectPage(bridge.port);
-    expect((await listing).tools.map((tool) => tool.name)).toEqual(["echo"]);
+    expect((await listing).tools.map((tool) => tool.name)).toEqual(["audiorective_status", "echo"]);
   });
 
   test("tools/list answers empty after the wait when no page connects", async () => {

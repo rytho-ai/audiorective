@@ -3,13 +3,14 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, test } from "vitest";
 import { WebSocket } from "ws";
 import { PageBridge, createMcpServer } from "../src/index";
-import { connectMcpBridge, paramTools, type McpBridgeSocket, type McpTool } from "../src/page";
+import { audioBlockedResult, connectMcpBridge, paramTools, type McpBridgeSocket, type McpTool } from "../src/page";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
+const notStatus = (name: string) => name !== "audiorective_status";
 const until = async (check: () => boolean) => {
   for (let i = 0; i < 300 && !check(); i++) await new Promise((resolve) => setTimeout(resolve, 10));
   expect(check()).toBe(true);
@@ -81,8 +82,8 @@ describe("connectMcpBridge through the relay", () => {
     const state = { cutoff: 800 };
     const { client } = await serve(synthTools(state));
     const listed = (await client.listTools()).tools;
-    expect(listed.map((tool) => tool.name)).toEqual(["get_cutoff", "set_cutoff", "explode"]);
-    expect(listed[1].inputSchema).toMatchObject({ properties: { hz: { maximum: 20000 } } });
+    expect(listed.map((tool) => tool.name).filter(notStatus)).toEqual(["get_cutoff", "set_cutoff", "explode"]);
+    expect(listed[2].inputSchema).toMatchObject({ properties: { hz: { maximum: 20000 } } });
     expect(await client.callTool({ name: "get_cutoff", arguments: {} })).toMatchObject({ content: [{ type: "text", text: "800" }], isError: false });
     expect(await client.callTool({ name: "set_cutoff", arguments: { hz: 2400 } })).toMatchObject({ content: [{ text: "cutoff 2400" }] });
     expect(state.cutoff).toBe(2400);
@@ -114,7 +115,7 @@ describe("connectMcpBridge through the relay", () => {
       }),
       own,
     ]);
-    expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(["describe_params", "set_params", "darker", "ping"]);
+    expect((await client.listTools()).tools.map((tool) => tool.name).filter(notStatus)).toEqual(["describe_params", "set_params", "darker", "ping"]);
     const described = await client.callTool({ name: "describe_params", arguments: {} });
     expect(JSON.parse((described.content as { text: string }[])[0].text)).toEqual({
       params: [{ name: "cutoff", label: "Cutoff", value: 1200, min: 20, max: 20000 }],
@@ -147,7 +148,7 @@ describe("connectMcpBridge through the relay", () => {
   test("the pairing token travels as a subprotocol: the right one connects, a wrong one is refused", async () => {
     const token = "abcdefghijklmnopqrstuvwxyz012345";
     const { client, statuses } = await serve(synthTools({ cutoff: 5 }), { token }, { token });
-    expect((await client.listTools()).tools).toHaveLength(3);
+    expect((await client.listTools()).tools.filter((tool) => notStatus(tool.name))).toHaveLength(3);
     expect(statuses[0]).toBe(true);
 
     const refused = await serve(synthTools({ cutoff: 5 }), { token: "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" }, { token });
@@ -188,6 +189,7 @@ describe("connectMcpBridge socket behaviour", () => {
     onclose: McpBridgeSocket["onclose"] = null;
     onerror: McpBridgeSocket["onerror"] = null;
     sent: any[] = [];
+    status: any[] = [];
     closed = false;
     constructor(
       readonly url: string,
@@ -197,7 +199,9 @@ describe("connectMcpBridge socket behaviour", () => {
       FakeSocket.protocols.push(protocols);
     }
     send(data: string) {
-      this.sent.push(JSON.parse(data));
+      const frame = JSON.parse(data);
+      // Status frames are the bridge's own and are tested below; the older assertions count only the answers.
+      (frame.type === "status" ? this.status : this.sent).push(frame);
     }
     close() {
       this.closed = true;
@@ -303,5 +307,134 @@ describe("connectMcpBridge socket behaviour", () => {
     FakeSocket.instances[0].onmessage?.({ data: JSON.stringify({ id: 1, method: "call", name: "apply_edits", args: {} }) });
     await until(() => FakeSocket.instances[0].sent.length === 1);
     expect(FakeSocket.instances[0].sent[0]).toEqual({ id: 1, error: 'No tool named "apply_edits". This page serves: ping.' });
+  });
+});
+
+describe("page status", () => {
+  const ORIGIN = "http://localhost:5173";
+  const fakeCtx = (state: string) => {
+    const listeners = new Set<() => void>();
+    return {
+      state,
+      addEventListener: (_: "statechange", fn: () => void) => void listeners.add(fn),
+      removeEventListener: (_: "statechange", fn: () => void) => void listeners.delete(fn),
+      set(next: string) {
+        this.state = next;
+        for (const fn of listeners) fn();
+      },
+      listeners,
+    };
+  };
+  class OriginSocket extends WebSocket {
+    constructor(url: string, protocols?: string[]) {
+      super(url, protocols, { origin: ORIGIN });
+    }
+  }
+  async function setup() {
+    const bridge = await PageBridge.listen({ port: 0, timeoutMs: 1000, waitMs: 200 });
+    cleanups.push(() => bridge.close());
+    const server = createMcpServer(bridge);
+    const client = new Client({ name: "test", version: "0" });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(a), client.connect(b)]);
+    cleanups.push(() => client.close());
+    return { bridge, client };
+  }
+  const text = (result: unknown) => (result as { content: { text: string }[] }).content[0]!.text;
+  const data = (result: unknown) => (result as { structuredContent: any }).structuredContent;
+
+  test("reports URL, title and audio state, and keeps the state current", async () => {
+    const { bridge, client } = await setup();
+    const ctx = fakeCtx("suspended");
+    const page = connectMcpBridge(synthTools({ cutoff: 1 }), `ws://127.0.0.1:${bridge.port}`, {
+      WebSocket: OriginSocket as never,
+      audio: ctx,
+      info: () => ({ url: "http://localhost:5173/a", title: "Booth A" }),
+    });
+    cleanups.push(() => page.close());
+    const names = (await client.listTools()).tools.map((tool) => tool.name);
+    expect(names[0]).toBe("audiorective_status");
+    expect(names).toContain("get_cutoff");
+    const first = await client.callTool({ name: "audiorective_status", arguments: {} });
+    expect(data(first).current.page).toMatchObject({ url: "http://localhost:5173/a", title: "Booth A" });
+    expect(data(first).current.audio).toBe("suspended");
+    expect(text(first)).toContain("silent until the person clicks");
+    ctx.set("running");
+    await until(() => bridge.connected);
+    const second = await client.callTool({ name: "audiorective_status", arguments: {} });
+    expect(data(second).current.audio).toBe("running");
+    expect(data(second).changedSinceLastCheck).toBe(false);
+  });
+
+  test("the agent sees that a second page replaced the first", async () => {
+    const { bridge, client } = await setup();
+    const url = `ws://127.0.0.1:${bridge.port}`;
+    const one = connectMcpBridge([], url, {
+      WebSocket: OriginSocket as never,
+      audio: fakeCtx("running"),
+      info: () => ({ url: "http://localhost:5173/old", title: "Old" }),
+    });
+    cleanups.push(() => one.close());
+    await until(() => bridge.connected);
+    const before = await client.callTool({ name: "audiorective_status", arguments: {} });
+    expect(data(before).current.page.url).toContain("/old");
+    const idOne = data(before).current.page.id;
+    const two = connectMcpBridge([], url, {
+      WebSocket: OriginSocket as never,
+      audio: fakeCtx("suspended"),
+      info: () => ({ url: "http://localhost:5173/new", title: "New" }),
+    });
+    cleanups.push(() => two.close());
+    await until(() => bridge.connected);
+    await new Promise((r) => setTimeout(r, 100));
+    const after = await client.callTool({ name: "audiorective_status", arguments: {} });
+    expect(data(after).current.page.url).toContain("/new");
+    expect(data(after).current.page.id).not.toBe(idOne);
+    expect(data(after).changedSinceLastCheck).toBe(true);
+    expect(data(after).previous).toMatchObject({ endedBy: "replaced", page: { id: idOne } });
+    expect(text(after)).toContain("The page changed since you last checked");
+  });
+
+  test("an older page that reports nothing is still served and says so", async () => {
+    const { bridge, client } = await setup();
+    const socket = new WebSocket(`ws://127.0.0.1:${bridge.port}`, ["audiorective.v1"], { origin: ORIGIN });
+    cleanups.push(() => socket.close());
+    socket.on("message", (d) => {
+      const f = JSON.parse(String(d));
+      socket.send(JSON.stringify(f.method === "list" ? { id: f.id, result: [] } : { id: f.id, error: "Unknown method" }));
+    });
+    await new Promise((r) => socket.once("open", r));
+    await until(() => bridge.connected);
+    const result = await client.callTool({ name: "audiorective_status", arguments: {} });
+    expect(data(result).current.reported).toBe(false);
+    expect(text(result)).toContain("older page");
+  });
+
+  test("status works without a page and the tool list stays empty", async () => {
+    const { client } = await setup();
+    expect((await client.listTools()).tools).toEqual([]);
+    const result = await client.callTool({ name: "audiorective_status", arguments: {} });
+    expect(data(result).connected).toBe(false);
+    expect(text(result)).toContain("No audiorective page is connected");
+  });
+
+  test("audioBlockedResult: null when running, a standard error when suspended, null after a successful resume", async () => {
+    expect(await audioBlockedResult(fakeCtx("running"))).toBeNull();
+    expect(await audioBlockedResult(undefined)).toBeNull();
+    const stuck = await audioBlockedResult(fakeCtx("suspended"), { waitMs: 5 });
+    expect(stuck).toMatchObject({ isError: true, data: { audio: "suspended" } });
+    expect(stuck?.content).toContain("Ask the person to click");
+    const resumable = { state: "suspended", resume: async () => void (resumable.state = "running") };
+    expect(await audioBlockedResult(resumable, { waitMs: 5 })).toBeNull();
+  });
+
+  test("closing the bridge stops listening to the context", async () => {
+    const { bridge } = await setup();
+    const ctx = fakeCtx("running");
+    const page = connectMcpBridge([], `ws://127.0.0.1:${bridge.port}`, { WebSocket: OriginSocket as never, audio: ctx });
+    await until(() => bridge.connected);
+    expect(ctx.listeners.size).toBe(1);
+    page.close();
+    expect(ctx.listeners.size).toBe(0);
   });
 });

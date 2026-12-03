@@ -260,9 +260,68 @@ drive.params.wet.linearRampToValueAtTime(0, ctx.currentTime + 1); // fade to byp
 
 `Filter`'s `params.type` is built with core `choices` (the eight `BiquadFilterType` names; `filter.params.type.choices` lists them), so a write outside the list throws a `RangeError` naming them and the filter keeps the type it plays. It is the only built-in effect param with a fixed list of non-numeric values: the other plain params are booleans (`bypass`, `Channel.enabled`, `muted`, `outputEnabled`), whose type already limits them, and the rest are numeric.
 
+### Filter Q
+
+`params.Q` runs from −40 to 1000 and means what Web Audio's `BiquadFilterNode.Q` means for the current `type`:
+
+| `type`                                    | Unit of `Q`                                     | Notes                                                                                                                                                                                                  |
+| ----------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `lowpass`, `highpass`                     | decibels of resonance: `Q_linear = 10^(Q / 20)` | `0` is no resonance bump, `-3.0103` (`20·log10(√½)`) is Butterworth, flat to the corner; the default `1` is a slight +1 dB peak. Negative values are valid.                                            |
+| `bandpass`, `notch`, `allpass`, `peaking` | linear quality factor, must stay above 0        | At 0 or below the filter degenerates without throwing or producing NaN: `bandpass` and `allpass` pass the signal unchanged, `notch` is silent, `peaking` is a flat boost of `gain` at every frequency. |
+| `lowshelf`, `highshelf`                   | ignored                                         | The shelf slope is fixed.                                                                                                                                                                              |
+
+With `rolloff` `-24` or `-48` the filter is two or four biquads in series and the same `Q` is applied to every stage. Two Butterworth stages (`Q: -3.0103`, `rolloff: -24`) make a Linkwitz-Riley 4th-order response (−6 dB at the corner), so a `lowpass` and a `highpass` at the same `frequency` sum flat (within 0.1 dB, tested) and form a crossover; see [Three-band isolator with kill](#three-band-isolator-with-kill).
+
 ### Filter frequency response
 
 `filter.getFrequencyResponse(frequencies, magnitudes, phases)` fills equal-length `Float32Array` results. Use Hz for frequency, linear amplitude for magnitude and radians for phase. The snapshot includes all stages selected by `rolloff` and the phase-sensitive wet/dry sum. It reads the same current parameter values exposed to other observers. Use it with a standalone [EQ editor](./widgets.md#spectrum-and-eq-editor) or through an effect rack.
+
+### Three-band isolator with kill
+
+A DJ-style low, mid and high isolator cannot be built from [`Equalizer`](#parametric-equalizer): its bands are peaking filters that stop at ±24 dB and only cut around their centre frequency, so no band can be removed completely. Split the signal with Linkwitz-Riley crossovers instead (a `Filter` pair with `rolloff: -24` and `Q` of −3.0103 dB, see [Filter Q](#filter-q)), put a `GainNode` on each band, and kill a band by setting its gain to 0.
+
+```typescript
+import { Filter } from "@audiorective/effects";
+
+function createIsolator(ctx: BaseAudioContext, lowHz = 250, highHz = 2500) {
+  const BUTTERWORTH_DB = 20 * Math.log10(Math.SQRT1_2); // lowpass/highpass Q in dB; two stages in series make an LR4 corner
+  const lr4 = (type: "lowpass" | "highpass", frequency: number) => new Filter(ctx, { type, frequency, rolloff: -24, Q: BUTTERWORTH_DB });
+
+  const input = new GainNode(ctx);
+  const output = new GainNode(ctx);
+  const gains = { low: new GainNode(ctx), mid: new GainNode(ctx), high: new GainNode(ctx) };
+
+  const belowHigh = lr4("lowpass", highHz);
+  const high = lr4("highpass", highHz);
+  const low = lr4("lowpass", lowHz);
+  const mid = lr4("highpass", lowHz);
+  // the high band never crosses the low split, so give it that crossover's phase shift: a 2nd-order allpass at the same corner
+  const align = new Filter(ctx, { type: "allpass", frequency: lowHz, Q: Math.SQRT1_2 });
+
+  input.connect(belowHigh.input);
+  input.connect(high.input);
+  belowHigh.output.connect(low.input);
+  belowHigh.output.connect(mid.input);
+  high.output.connect(align.input);
+  low.output.connect(gains.low).connect(output);
+  mid.output.connect(gains.mid).connect(output);
+  align.output.connect(gains.high).connect(output);
+
+  return { input, output, gains, dispose: () => [belowHigh, high, low, mid, align].forEach((f) => f.dispose()) };
+}
+
+declare const ctx: AudioContext;
+declare const source: AudioNode;
+
+const iso = createIsolator(ctx);
+source.connect(iso.input);
+iso.output.connect(ctx.destination);
+
+iso.gains.low.gain.setTargetAtTime(0, ctx.currentTime, 0.005); // kill the lows (a short ramp avoids a click)
+iso.gains.mid.gain.value = 0.5; // −6 dB; any gain from 0 up works as a fader
+```
+
+With all three gains at 1 the sum is flat within 0.1 dB from 40 Hz to 10 kHz (the two crossovers add up to an allpass). The kill is as deep as the neighbouring crossover slopes allow, since each band's edge leaks into the next: measured with sines at 250 Hz and 2.5 kHz corners, killing a band leaves −56 dB at 50 Hz (low), −34 dB at 790 Hz (mid) and −55 dB at 10 kHz (high), and the bands that stay on lose under 1.5 dB at their own centres. The mid band is two corners wide, so its kill is shallowest; spread the corners further apart for a deeper mid kill. The recipe is mirrored by `packages/effects/tests/isolator.test.ts`.
 
 ### Parametric equalizer
 
@@ -513,6 +572,188 @@ class FxRack extends AudioProcessor<{}, {}> {
     return this.channel.input;
   }
 }
+```
+
+## DJ mixer recipes
+
+A DJ mixer is a few lines of app maths over the pieces above: a `Channel` per deck, a send bus for shared effects and plain gains where the package has no model. No package has a crossfader, a tempo-following delay or a cue bus; these recipes are those lines. Each takes a `BaseAudioContext` and returns what the app keeps.
+
+### Crossfader curves
+
+A crossfader is two gains driven by one position `x` from 0 (all deck A) to 1 (all deck B). The curve is the pair of functions of `x`. Put each gain on a node after the deck's channel (not on the channel fader, which the user also moves) and set them with a short `setTargetAtTime` so a moving fader does not click.
+
+```typescript
+export type CrossfadeCurve = "linear" | "power" | "cut";
+
+/** Gains for a crossfader at `x` (0 = full A, 1 = full B). */
+export function crossfadeGains(x: number, curve: CrossfadeCurve): { a: number; b: number } {
+  if (curve === "linear") return { a: 1 - x, b: x }; // -6 dB at the centre: a dip when one deck plays
+  if (curve === "power") return { a: Math.cos((x * Math.PI) / 2), b: Math.sin((x * Math.PI) / 2) }; // -3 dB each: constant power for uncorrelated decks
+  const knee = 0.08; // cut: full level until 8 % from either end, then a steep fade, for scratching
+  return { a: Math.min(1, (1 - x) / knee), b: Math.min(1, x / knee) };
+}
+
+export function createCrossfader(ctx: BaseAudioContext) {
+  const a = new GainNode(ctx);
+  const b = new GainNode(ctx);
+  const state = { position: 0.5, curve: "power" as CrossfadeCurve };
+  const apply = () => {
+    const gains = crossfadeGains(state.position, state.curve);
+    a.gain.setTargetAtTime(gains.a, ctx.currentTime, 0.004);
+    b.gain.setTargetAtTime(gains.b, ctx.currentTime, 0.004);
+  };
+  apply();
+  return {
+    /** connect deck A into `inputA` and deck B into `inputB` */
+    inputA: a,
+    inputB: b,
+    set(position: number, curve = state.curve) {
+      state.position = Math.min(1, Math.max(0, position));
+      state.curve = curve;
+      apply();
+    },
+  };
+}
+```
+
+At the centre with one deck playing, the measured level is -4.3 dB for `power`, -6.8 dB for `linear` and 0 dB for `cut` (the sum of two decks differs, since correlated material adds in amplitude). A per-deck assign switch (A, B or through) is one more branch in `apply`: a deck that is "through" keeps gain 1.
+
+### A timed blend over N bars
+
+A blend moves the crossfader from one end to the other over a number of bars, so the length depends on the tempo. Convert bars to seconds with the **master BPM** (`bars * beatsPerBar * 60 / bpm`, four beats per bar here) and drive the position from the audio clock. Run it from a frame loop rather than scheduling a long ramp on the gains: a loop can be cancelled when the user touches the fader, and it follows the curve you chose.
+
+```typescript
+declare const ctx: AudioContext;
+declare const crossfader: { set(position: number): void }; // the one from the crossfader recipe: set() writes both gains with a short setTargetAtTime
+declare function masterBpm(): number;
+declare function onFrame(fn: () => void): () => void;
+
+export interface Blend {
+  from: number;
+  to: number;
+  start: number; // context seconds
+  duration: number; // context seconds
+}
+
+export function barsToSeconds(bars: number, bpm: number, beatsPerBar = 4): number {
+  return (bars * beatsPerBar * 60) / Math.max(40, bpm);
+}
+
+/** Start a blend to `to` over `bars` bars at the current master tempo; returns a function that cancels it. */
+export function startBlend(from: number, to: number, bars: number): () => void {
+  const blend: Blend = { from, to, start: ctx.currentTime, duration: barsToSeconds(bars, masterBpm()) * (Math.abs(to - from) || 1) };
+  const stop = onFrame(() => {
+    const progress = Math.min(1, (ctx.currentTime - blend.start) / blend.duration);
+    crossfader.set(blend.from + (blend.to - blend.from) * progress); // smoothed gains, never `gain.value = …` per frame
+    if (progress >= 1) stop();
+  });
+  return stop;
+}
+
+startBlend(0, 1, 16); // A to B over 16 bars of the master tempo
+```
+
+Each frame must set the two gains with a short `setTargetAtTime` (about 4 ms, as `crossfader.set` does) or a ramp, never by assigning `gain.value`: a per-frame step is a staircase at the frame rate, and it is heard as zipper noise. The duration is fixed when the blend starts: a tempo change during a blend does not stretch it. To let the blend yield to a hand on the fader, remember the last position you wrote and cancel when the crossfader's position differs from it.
+
+### A delay time that follows the master BPM
+
+No package follows a tempo, so re-apply the delay time whenever the BPM changes: a note value in beats times the seconds per beat. `delayTime` is a `SchedulableParam`; the delay has a `maxDelay` that bounds the longest note value you can ask for at a slow tempo.
+
+```typescript
+import { PingPongDelay } from "@audiorective/effects";
+
+declare const ctx: AudioContext;
+
+const echo = new PingPongDelay(ctx, { delayTime: 0.5, feedback: 0.45, maxDelay: 3 });
+
+/** Call from wherever the master BPM changes (a frame loop that compares to the last value is enough). */
+function followTempo(bpm: number, beats = 1): void {
+  const seconds = beats * (60 / bpm);
+  echo.params.delayTime.value = Math.min(3, seconds); // clamp to maxDelay
+}
+
+followTempo(124, 0.75); // a dotted eighth: 0.363 s
+```
+
+The same line sets any tempo-locked time: an LFO rate of `1 / (beats * 60 / bpm)` hertz, a reverb pre-delay, a ducker release. A change in time while the line carries sound bends the echoes' pitch; ramp the parameter, or apply it on a beat, when that matters.
+
+### Headphone cue: split output
+
+A cue (pre-listen) is a second mix that only the DJ hears. With one stereo output and a splitter cable, put the cue in the left ear and the master in the right: sum the cue sends of the decks that have CUE on, merge two mono signals into one stereo pair and send that to the destination instead of the main output.
+
+```typescript
+declare const ctx: AudioContext;
+declare const master: AudioNode; // the main mix, post-limiter
+declare const cueSends: GainNode[]; // one pre-fader tap per deck, gain 1 when that deck's CUE is on
+
+const cueSum = new GainNode(ctx);
+for (const send of cueSends) send.connect(cueSum);
+
+const mono = { channelCount: 1, channelCountMode: "explicit" } as const;
+const cueMono = new GainNode(ctx, mono); // downmixes the cue to one channel
+const masterMono = new GainNode(ctx, mono);
+const merger = new ChannelMergerNode(ctx, { numberOfInputs: 2 });
+const splitOut = new GainNode(ctx, { gain: 0 }); // 0 until the split is on
+cueSum.connect(cueMono).connect(merger, 0, 0); // left ear: cue
+master.connect(masterMono).connect(merger, 0, 1); // right ear: master
+merger.connect(splitOut).connect(ctx.destination);
+
+/** Route: the split replaces the main output while it is on. `mainOut` is the gain between the master and the destination. */
+declare const mainOut: GainNode;
+function setSplit(on: boolean): void {
+  mainOut.gain.setTargetAtTime(on ? 0 : 1, ctx.currentTime, 0.01);
+  splitOut.gain.setTargetAtTime(on ? 1 : 0, ctx.currentTime, 0.01);
+}
+```
+
+A cue-to-master balance knob is an equal-power pair on the two mono gains (`cos` and `sin` of `mix * PI / 2`, the same maths as the crossfader above).
+
+### Headphone cue: a second output device
+
+With two audio interfaces, play the cue out of the second one. A second `AudioContext` would not share the first one's clock, so keep one context, send the cue into a `MediaStreamAudioDestinationNode` and play that stream from an `<audio>` element whose output device you choose with `setSinkId`:
+
+```typescript
+declare const ctx: AudioContext;
+declare const cueLevel: GainNode; // the summed cue
+
+const stream = new MediaStreamAudioDestinationNode(ctx);
+cueLevel.connect(stream);
+
+/** Resolves with `null` when the cue plays on `deviceId`, or with the reason it did not (use the split route instead). */
+async function routeCueToDevice(deviceId: string): Promise<string | null> {
+  const audio = Object.assign(new Audio(), { autoplay: true, srcObject: stream.stream });
+  const element = audio as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> };
+  if (!element.setSinkId) return "setSinkId is not available in this browser";
+  try {
+    await element.setSinkId(deviceId);
+    await audio.play();
+    return null;
+  } catch (error) {
+    return String((error as Error).message ?? error);
+  }
+}
+```
+
+Limits: `setSinkId` is missing in some browsers, and the device list (`navigator.mediaDevices.enumerateDevices()`) shows labels and ids only after the page has permission; the stream path adds buffering, so the cue lags the main output by tens of milliseconds (fine for pre-listening, not for beat matching by ear against the master). Keep the split route as the fallback and tell the user why it was used.
+
+### Per-deck effect sends
+
+`channel.send(bus, name, gain)` returns a `Send`. Keep it: `send.params.gain` sets how much of that deck goes to the shared effect, and `send.params.enabled` gates the send without touching its gain, so an effect unit with a target selector is one boolean per deck. An app that discards the return value has no way to change the send later.
+
+```typescript
+import { Channel, SendBus } from "@audiorective/effects";
+
+declare const ctx: AudioContext;
+
+const bus = new SendBus(ctx);
+bus.define("fx");
+const deckA = new Channel(ctx);
+const deckB = new Channel(ctx);
+const sends = { A: deckA.send(bus, "fx", 1), B: deckB.send(bus, "fx", 1) };
+
+sends.A.params.enabled.value = true; // deck A feeds the effect
+sends.B.params.enabled.value = false; // deck B stays dry
+sends.A.params.gain.value = 0.5; // half level; writes smooth over 10 ms
 ```
 
 ## EffectChain
