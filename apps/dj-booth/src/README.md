@@ -23,7 +23,8 @@ engine/                  sound, no DOM
   strip.ts               channel: TRIM, isolator, colour filter, pre-fader cue tap, Channel (fader + level)
   crossfader.ts          crossfade curves   fx.ts  beat FX send/return   phones.ts  headphone split / second device
   engine.ts              createDjEngine(): the whole graph in one createEngine call
-  analysis.ts            BeatService: Worker, serial queue, per-call progress cell, cache   beat.worker.ts  Beat This! in the worker
+  analysis.ts            BeatService: Worker, serial queue, per-call progress cell, cache   beat.worker.ts  Beat This! and S-KEY in the worker
+  key.ts                 Camelot table, key names, sort order and the harmonic-mixing rule (KEY_MODEL_URL: where the S-KEY model is fetched from)
 state/
   deckctl.ts             DeckCtl: deck + track + analysis + grid fixes + cues + loop + tempo fader + sync flag (cells)
   tracks.ts              TrackEntry, decodeTrack(), the demo seed

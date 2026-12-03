@@ -1,7 +1,7 @@
 // The built-in command set: deck transport, cues, loops, tempo, mixer nudges, FX, headphones, library browse, UI. Ids are stable (saved
 // key maps and MIDI maps point at them). Add commands from your own feature with `Feature.commands`.
 //
-//   deck.<A|B>.play | cue (hold) | sync | master | keylock | quantize | phones | tempo.reset | tempo.range
+//   deck.<A|B>.play (state: playing, position, loaded, key) | cue (hold) | sync | master | keylock | quantize | phones | tempo.reset | tempo.range
 //   deck.<X>.nudge.minus | nudge.plus (hold)   deck.<X>.tempo.down | tempo.up (repeat)
 //   deck.<X>.hotcue.<1-8> | hotcue.delete.<1-8>   deck.<X>.loop.<0.5|1|2|4|8|16> | loop.half | loop.double | loop.exit
 //   deck.<X>.grid.half | grid.double
@@ -13,6 +13,7 @@
 import type { App } from "../../core/app";
 import type { CommandDef } from "../../core/commands";
 import type { Feature } from "../../core/features";
+import { keyState } from "../../engine/key";
 import { BEAT_LOOPS, HOT_CUES, JUMP_BEATS, type DeckCtl } from "../../state/deckctl";
 import { strings } from "./strings";
 
@@ -39,7 +40,12 @@ function deckCommands(app: App, ctl: DeckCtl): CommandDef[] {
   });
   const list: CommandDef[] = [
     def("play", "cmd.play", () => ctl.playPause(), {
-      state: () => ({ playing: ctl.deck.cells.playing.value, position: +ctl.deck.positionAt().toFixed(3), loaded: ctl.track.value?.title ?? null }),
+      state: () => ({
+        playing: ctl.deck.cells.playing.value,
+        position: +ctl.deck.positionAt().toFixed(3),
+        loaded: ctl.track.value?.title ?? null,
+        key: keyState(ctl.key.value),
+      }),
     }),
     def("cue", "cmd.cue", () => ctl.cueDown(), { release: () => ctl.cueUp() }),
     def("sync", "cmd.sync", () => app.syncPress(ctl), { state: () => ({ sync: ctl.sync.value, master: app.master.value === id }) }),
