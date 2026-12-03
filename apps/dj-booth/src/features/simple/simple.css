@@ -227,6 +227,19 @@
   font: 600 30px var(--font-mono);
   line-height: 1;
 }
+.sx-bpm-row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.sx-key {
+  font: 600 14px var(--font-mono);
+  color: var(--text-2);
+}
+.sx-key[data-state="uncertain"],
+.sx-key[data-state="none"] {
+  color: var(--muted);
+}
 .sx-bpm-note {
   font-size: 12px;
   color: var(--muted);

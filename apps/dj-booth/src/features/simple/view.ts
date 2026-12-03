@@ -10,6 +10,7 @@ import { KILL_DB } from "../../engine/strip";
 import type { DeckCtl } from "../../state/deckctl";
 import type { TrackEntry } from "../../state/tracks";
 import { fmtBpm, h, setAttr, setText, svg } from "../../ui/dom";
+import { hintsFor, setKeyBadge } from "../../ui/key";
 import { cmdBtn, lit } from "../../ui/widgets";
 import { controllerFor, type SimpleController } from "./controller";
 import { SimpleWave } from "./wave";
@@ -24,6 +25,10 @@ const icon = (path: string, size = 14, extra: Record<string, string | number> = 
     { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 2, "aria-hidden": "true", ...extra },
     svg("path", { d: path }),
   ) as unknown as Node;
+
+/** Up next order: the tempo fit groups come in this order, a key that mixes breaks ties inside a group */
+const FIT_ORDER = { easy: 0, faster: 1, slower: 1, jump: 2, unknown: 3 } as const;
+const HINT_ORDER = { same: 0, step: 1, relative: 2 } as const;
 
 const barsText = (key: string, n: number) => (n === 1 ? t(`${key}.one`) : t(key, { n }));
 
@@ -51,8 +56,16 @@ function deckCard(scope: Scope, app: App, ctl: DeckCtl, sx: SimpleController) {
   const sync = cmdBtn(app, cmd("sync"), syncLabel, { class: "sx-sync", aria: app.commands.label(cmd("sync")) });
   const bpm = h("span", { class: "sx-bpm" });
   const bpmNote = h("span", { class: "sx-bpm-note" });
+  const keyEl = h("span", { class: "sx-key", "data-role": "deck-key" });
   const head = h("div", { class: "sx-card-head" }, badge, h("div", { class: "sx-titles" }, title, artist), live);
-  const transport = h("div", { class: "sx-transport" }, play, sync, h("div", { class: "sx-grow" }), h("div", { class: "sx-bpm-col" }, bpm, bpmNote));
+  const transport = h(
+    "div",
+    { class: "sx-transport" },
+    play,
+    sync,
+    h("div", { class: "sx-grow" }),
+    h("div", { class: "sx-bpm-col" }, h("span", { class: "sx-bpm-row" }, keyEl, bpm), bpmNote),
+  );
 
   // ---- More controls: the three EQ bands, two loops, echo
   const more = h("div", { class: "sx-more" });
@@ -107,6 +120,7 @@ function deckCard(scope: Scope, app: App, ctl: DeckCtl, sx: SimpleController) {
     setText(syncLabel, ctl.sync.value ? t("simple.synced") : t("simple.sync"));
     const eff = ctl.effectiveBpm;
     setText(bpm, fmtBpm(eff));
+    setKeyBadge(keyEl, ctl.key.value);
     const orig = ctl.bpm;
     setText(
       bpmNote,
@@ -132,6 +146,7 @@ function deckCard(scope: Scope, app: App, ctl: DeckCtl, sx: SimpleController) {
   scope.sub(ctl.deck.cells.playing, refresh, false);
   scope.sub(moreControls, refresh, false);
   scope.sub(ctl.baseGrid, refresh, false);
+  scope.sub(ctl.key, refresh, false);
   refresh();
 
   const frame = () => {
@@ -306,10 +321,22 @@ function upNext(scope: Scope, app: App, sx: SimpleController) {
       .filter((e) => !onDeck.has(e.id))
       .map((e) => {
         const bpm = sx.knownBpm(e);
-        return { e, bpm, fit: sx.fit(bpm, ref) };
+        const key = sx.knownKey(e);
+        // best match first: the same key, then one step, then the relative; every deck that matches goes in the tooltip
+        const hints = key ? hintsFor(app, e.id, key).sort((a, b) => HINT_ORDER[a.kind] - HINT_ORDER[b.kind]) : [];
+        return { e, bpm, fit: sx.fit(bpm, ref), hints };
       });
-    const rank = (r: (typeof rows)[number]) => (r.fit.diff === Infinity ? 1e9 : r.fit.diff) + (r.e.crates.includes("demo") ? 0 : 1e8);
-    rows.sort((a, b) => rank(a) - rank(b) || a.e.title.localeCompare(b.e.title));
+    // the demo songs first, then how well the tempo fits (easy, then faster or slower, then a big jump, then not analysed); inside the
+    // same fit a song whose key mixes with a deck comes first, then the smaller tempo difference
+    const group = (r: (typeof rows)[number]) => (r.e.crates.includes("demo") ? 0 : 1);
+    rows.sort(
+      (a, b) =>
+        group(a) - group(b) ||
+        FIT_ORDER[a.fit.kind] - FIT_ORDER[b.fit.kind] ||
+        Number(!a.hints.length) - Number(!b.hints.length) ||
+        (a.fit.diff === b.fit.diff ? 0 : a.fit.diff - b.fit.diff) ||
+        a.e.title.localeCompare(b.e.title),
+    );
     list.replaceChildren(
       ...(rows.length
         ? rows.slice(0, 3).map((r) => {
@@ -329,7 +356,11 @@ function upNext(scope: Scope, app: App, sx: SimpleController) {
                     : t("simple.next.bpm", { artist: r.e.artist, bpm: Math.round(r.bpm) }),
                 ),
               ),
-              h("span", { class: "sx-fit", "data-fit": r.fit.kind }, t(`simple.fit.${r.fit.kind}`)),
+              h(
+                "span",
+                { class: "sx-fit", "data-fit": r.fit.kind, title: r.hints.map((x) => x.text).join(" · ") || undefined },
+                r.hints.length ? `${t(`simple.fit.${r.fit.kind}`)} · ${t(`simple.keyfit.${r.hints[0]!.kind}`)}` : t(`simple.fit.${r.fit.kind}`),
+              ),
               loadBtn("A", r.e),
               loadBtn("B", r.e),
             );
@@ -344,6 +375,7 @@ function upNext(scope: Scope, app: App, sx: SimpleController) {
   for (const c of app.decks) {
     scope.sub(c.track, render, false);
     scope.sub(c.baseGrid, render, false);
+    scope.sub(c.key, render, false);
   }
   scope.sub(app.notice, (n) => {
     notice.hidden = !n;

@@ -4,6 +4,7 @@
 import type { App } from "../../core/app";
 import { settings } from "../../core/settings";
 import { crossfadeGains } from "../../engine/crossfader";
+import type { TrackKey } from "../../engine/key";
 import { beatAt, gridOf, gridBpm, timeOfBeat } from "../../engine/grid";
 import { KILL_DB } from "../../engine/strip";
 import type { DeckCtl } from "../../state/deckctl";
@@ -222,6 +223,10 @@ export class SimpleController {
     const hit = this.app.beats.cache.get(e.id, this.app.beats.variant);
     const g = hit ? gridOf(hit.raw) : null;
     return g ? gridBpm(g) : null;
+  }
+  /** the key of a library track the analyser has seen, or null */
+  knownKey(e: TrackEntry): TrackKey | null {
+    return this.app.beats.cache.get(e.id, this.app.beats.variant)?.key ?? null;
   }
   /** the tempo the next song is judged against: the deck being heard, else any loaded deck */
   referenceBpm(): number | null {
