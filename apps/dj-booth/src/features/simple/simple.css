@@ -530,11 +530,21 @@
   text-overflow: ellipsis;
 }
 .sx-song-sub {
+  display: flex;
+  min-width: 0;
   font-size: 13px;
   color: var(--muted);
   white-space: nowrap;
+}
+.sx-song-artist {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.sx-song-meta,
+.sx-song-key {
+  flex-shrink: 0;
+  white-space: pre;
 }
 .sx-fit {
   height: 26px;
@@ -578,4 +588,10 @@
 .sx-progress {
   flex: 1 1 auto;
   margin-right: 12px;
+}
+
+/* Up next: the Camelot code after the tempo, in the "sounding fine" colour when its key mixes with a deck */
+.sx-song-key[data-fits="true"] {
+  color: var(--playing);
+  font-weight: 600;
 }

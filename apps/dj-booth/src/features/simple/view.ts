@@ -7,6 +7,7 @@ import { Scope } from "../../core/scope";
 import { defineSetting } from "../../core/settings";
 import { crossfadeGains } from "../../engine/crossfader";
 import { KILL_DB } from "../../engine/strip";
+import { camelot } from "../../engine/key";
 import type { DeckCtl } from "../../state/deckctl";
 import type { TrackEntry } from "../../state/tracks";
 import { fmtBpm, h, setAttr, setText, svg } from "../../ui/dom";
@@ -324,7 +325,7 @@ function upNext(scope: Scope, app: App, sx: SimpleController) {
         const key = sx.knownKey(e);
         // best match first: the same key, then one step, then the relative; every deck that matches goes in the tooltip
         const hints = key ? hintsFor(app, e.id, key).sort((a, b) => HINT_ORDER[a.kind] - HINT_ORDER[b.kind]) : [];
-        return { e, bpm, fit: sx.fit(bpm, ref), hints };
+        return { e, bpm, key, fit: sx.fit(bpm, ref), hints };
       });
     // the demo songs first, then how well the tempo fits (easy, then faster or slower, then a big jump, then not analysed); inside the
     // same fit a song whose key mixes with a deck comes first, then the smaller tempo difference
@@ -348,19 +349,27 @@ function upNext(scope: Scope, app: App, sx: SimpleController) {
                 "div",
                 { class: "sx-song-text" },
                 h("span", { class: "sx-song-title" }, r.e.title),
+                // only the artist shrinks: the tempo and the key code must stay readable on a narrow card
                 h(
                   "span",
                   { class: "sx-song-sub" },
-                  r.bpm === null
-                    ? t("simple.next.noBpm", { artist: r.e.artist })
-                    : t("simple.next.bpm", { artist: r.e.artist, bpm: Math.round(r.bpm) }),
+                  h("span", { class: "sx-song-artist" }, r.e.artist),
+                  h(
+                    "span",
+                    { class: "sx-song-meta" },
+                    r.bpm === null ? t("simple.next.noBpmShort") : t("simple.next.bpmShort", { bpm: Math.round(r.bpm) }),
+                  ),
+                  // the Camelot code after the tempo; in the "fits" colour when it mixes with a deck (the tooltip says which and why)
+                  r.key
+                    ? h(
+                        "span",
+                        { class: "sx-song-key", "data-fits": String(r.hints.length > 0), title: r.hints.map((x) => x.text).join(" · ") || undefined },
+                        ` · ${camelot(r.key)}`,
+                      )
+                    : null,
                 ),
               ),
-              h(
-                "span",
-                { class: "sx-fit", "data-fit": r.fit.kind, title: r.hints.map((x) => x.text).join(" · ") || undefined },
-                r.hints.length ? `${t(`simple.fit.${r.fit.kind}`)} · ${t(`simple.keyfit.${r.hints[0]!.kind}`)}` : t(`simple.fit.${r.fit.kind}`),
-              ),
+              h("span", { class: "sx-fit", "data-fit": r.fit.kind }, t(`simple.fit.${r.fit.kind}`)),
               loadBtn("A", r.e),
               loadBtn("B", r.e),
             );

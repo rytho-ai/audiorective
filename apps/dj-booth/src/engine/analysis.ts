@@ -160,8 +160,9 @@ export class BeatService {
       };
       rawJob.then(
         ({ raw: r, key: k, ms, keyMs }) => {
-          // once per job, not once per follower
-          this.cache.set(key, { raw: r, key: k, ms }, variant);
+          // once per job, not once per follower; a result whose key could not be found (model missing, a failed fetch) is used but
+          // not stored, so the key is tried again on the next load instead of staying "—" under this variant
+          if (k) this.cache.set(key, { raw: r, key: k, ms }, variant);
           this.log.push({ key, seconds: buffer.duration, ms, keyMs, bpm: r.bpm });
         },
         () => {},
