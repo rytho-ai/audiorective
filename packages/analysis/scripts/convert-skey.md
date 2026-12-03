@@ -1,5 +1,7 @@
 # Converting S-KEY to ONNX
 
+> **Published model.** OpenMIRLab exports, verifies and publishes this file on Hugging Face: [`openmirlab/skey-onnx`](https://huggingface.co/openmirlab/skey-onnx), pinned revision `399b821bea196e8ec7b67e66604845a02cd209df`, `skey.onnx` sha256 `3255ada85908d37cc7ba2820e03637cab66558e5748f17542cefb7c9074fea88` (byte-identical to the file recorded below). Use that. This page stays as the record of the conversion.
+
 `@audiorective/analysis/skey` runs S-KEY (Deezer, "S-KEY: Self-supervised Learning of Major and Minor Keys from Audio", ICASSP 2025) in `onnxruntime-web`. The model is small enough to be committed: `packages/analysis/tests/fixtures/skey.onnx` (the test fixture, 328,055 bytes) is the file this recipe produces, with its licence next to it in `skey.LICENSE`. The npm package ships no model; host the file where your app can fetch it. This page is the recipe, so a different checkpoint or version can be converted the same way.
 
 ## Source
