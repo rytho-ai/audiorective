@@ -58,6 +58,7 @@ predates that API. See the "Version mismatches" note in the skill.
 
 ### Changed
 
+- **apps:** apps/studio is now apps/daw-studio (@audiorective/daw-studio); run its smoke checks with pnpm --filter @audiorective/daw-studio smoke.
 - **BREAKING, core, analysis:** `Analyser` moved from `@audiorective/core` to `@audiorective/analysis` as `LiveAnalyzer` (options type `AnalyserOptions` is now `LiveAnalyzerOptions`), so all audio analysis has one home. There is no alias in core. Migration: `import { Analyser } from "@audiorective/core"` becomes `import { LiveAnalyzer } from "@audiorective/analysis"` and `new Analyser(` becomes `new LiveAnalyzer(`; the members are unchanged. See [Live analysis](docs/analysis.md#live-analysis).
 - **widgets:** a point added to an automation lane by the add button now has the lane's `newPointShape` (default `"linear"`) and not the shape of the point before it, and a point added after the last one frees the old last point from the `"hold"` an owner stores there as the curve's end marker; Arrow Up and Down on an overlay point move it by 5% of the axis (0.05 on a 0..1 axis, as before).
 - **daw:** markers and automation points saved in seconds are written to `.dawproject` as the beat they were made from, and opening a file no longer rounds their seconds to a picosecond, so a save, open, save round trip no longer drifts to beats like `16.000000000001`.

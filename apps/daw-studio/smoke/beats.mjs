@@ -1,14 +1,14 @@
 // Beat analysis in the Waveform tab (Beat This! in a Worker): a rendered 100 BPM drum loop (32 s) is analysed, the beat ruler and its tempo
 // controls edit the saved grid, Warp to project tempo puts the loop's beats on the 120 BPM grid (checked in an offline render), and undo,
 // save and reopen keep what they should. Needs the small model file; without it the check prints SKIP and exits 0:
-//   apps/studio/public/models/beat_this_small0.onnx  (how to get it: packages/analysis/scripts/convert-beat-this.md)
+//   apps/daw-studio/public/models/beat_this_small0.onnx  (how to get it: packages/analysis/scripts/convert-beat-this.md)
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { assert, run, studioRoot } from "./lib.mjs";
 
 const model = resolve(studioRoot, "public/models/beat_this_small0.onnx");
 if (!existsSync(model)) {
-  console.log("SKIP beats: no model at apps/studio/public/models/beat_this_small0.onnx (see packages/analysis/scripts/convert-beat-this.md)");
+  console.log("SKIP beats: no model at apps/daw-studio/public/models/beat_this_small0.onnx (see packages/analysis/scripts/convert-beat-this.md)");
   process.exit(0);
 }
 

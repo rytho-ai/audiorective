@@ -2,7 +2,7 @@ import { WebClapHost } from "@audiorective/host/webclap";
 import { afterEach, describe, expect, test } from "vitest";
 
 const worklet = "/@fs" + new URL("../../host/dist/webclap-worklet.js", import.meta.url).pathname.replace(/^\/@fs/, "");
-const bundle = "/@fs" + new URL("../../../apps/studio/public/plugin/oxo-synth2.wclap", import.meta.url).pathname.replace(/^\/@fs/, "");
+const bundle = "/@fs" + new URL("../../../apps/daw-studio/public/plugin/oxo-synth2.wclap", import.meta.url).pathname.replace(/^\/@fs/, "");
 const pluginId = "com.oxo.music.oxosynth2";
 const cleanups: Array<() => unknown> = [];
 afterEach(async () => {

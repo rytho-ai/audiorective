@@ -103,7 +103,7 @@ export const wave: Messages<typeof zh> = {
   "wave.beats.edit.clear": "Clear beats",
   "wave.beats.edit.warp": "Warp to project tempo",
   "wave.beats.model.missing":
-    "No beat model at {url}. Put beat_this_small0.onnx in apps/studio/public/models/ (how to convert it: packages/analysis/scripts/convert-beat-this.md), or point Settings > Beat analysis at another URL.",
+    "No beat model at {url}. Put beat_this_small0.onnx in apps/daw-studio/public/models/ (how to convert it: packages/analysis/scripts/convert-beat-this.md), or point Settings > Beat analysis at another URL.",
   "wave.beats.model.network": "Cannot reach the model URL {url}.",
   "wave.beats.model.big": "The model is about {mb} MB; the first analysis downloads it and the browser keeps it.",
   "wave.beats.model.go": "Download and analyze",
