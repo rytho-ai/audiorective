@@ -16,7 +16,9 @@ export type BeatRequest =
       channels: Float32Array[];
       sampleRate: number;
       modelUrl: string;
+      modelSha256: string;
       keyModelUrl: string;
+      keyModelSha256: string;
       postprocessing: "dbn" | "peaks";
       threads: number;
     }
@@ -30,6 +32,23 @@ ort.env.wasm.wasmPaths = { wasm: new URL(wasmUrl, self.location.href).href, mjs:
 ort.env.wasm.proxy = false;
 
 const post = (m: BeatReply) => (self as unknown as Worker).postMessage(m);
+/** a `fetch` for the analyzer that refuses a model whose bytes do not hash to `sha256` (a changed or truncated download) */
+function verifiedFetch(sha256: string): typeof fetch {
+  return async (input, init) => {
+    const res = await fetch(input, init);
+    if (!res.ok) return res;
+    const bytes = await res.arrayBuffer();
+    const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (b) => b.toString(16).padStart(2, "0")).join("");
+    if (digest !== sha256)
+      throw Object.assign(
+        new Error(`Model ${String(input).split("/").pop()} does not match its checksum (got ${digest.slice(0, 12)}…); not using it.`),
+        {
+          name: "ModelIntegrityError",
+        },
+      );
+    return new Response(bytes, { status: 200, headers: { "content-type": "application/octet-stream" } });
+  };
+}
 const analyzers = new Map<string, ReturnType<typeof beatThisAnalyzer>>();
 const keyAnalyzers = new Map<string, ReturnType<typeof skeyAnalyzer>>();
 /**
@@ -48,9 +67,9 @@ async function checkModel(url: string, what = "Beat"): Promise<void> {
   if (!ok)
     throw Object.assign(
       new Error(
-        what === "Beat"
-          ? `Beat model ${file} is not installed. Download it with "pnpm --filter @audiorective/dj-booth model:final0" or from the release (apps/dj-booth/public/models/NOTICES.md) into apps/dj-booth/public/models, or choose small0 in Settings → Library.`
-          : `Key model ${file} is not installed (apps/dj-booth/public/models/NOTICES.md).`,
+        new URL(url).origin === self.location.origin
+          ? `${what} model ${file} is missing from apps/dj-booth/public/models (it is committed: restore it from git).`
+          : `${what} model ${file} could not be fetched from Hugging Face (${new URL(url).host}): check the connection, or choose small0 in Settings → Library.`,
       ),
       { name: "ModelMissingError" },
     );
@@ -73,7 +92,7 @@ self.onmessage = async (event: MessageEvent<BeatRequest>) => {
     if (!analyze) {
       await checkModel(msg.modelUrl);
       ort.env.wasm.numThreads = msg.threads;
-      analyze = beatThisAnalyzer({ modelUrl: msg.modelUrl, ort: ort as never });
+      analyze = beatThisAnalyzer({ modelUrl: msg.modelUrl, ort: ort as never, fetch: verifiedFetch(msg.modelSha256) });
       analyzers.set(msg.modelUrl, analyze);
     }
     const result = await analyze(
@@ -92,7 +111,7 @@ self.onmessage = async (event: MessageEvent<BeatRequest>) => {
       let skey = keyAnalyzers.get(msg.keyModelUrl);
       if (!skey) {
         await checkModel(msg.keyModelUrl, "Key");
-        skey = skeyAnalyzer({ modelUrl: msg.keyModelUrl, ort: ort as never });
+        skey = skeyAnalyzer({ modelUrl: msg.keyModelUrl, ort: ort as never, fetch: verifiedFetch(msg.keyModelSha256) });
         keyAnalyzers.set(msg.keyModelUrl, skey);
       }
       const k = await skey(

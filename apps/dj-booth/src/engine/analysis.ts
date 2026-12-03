@@ -3,11 +3,12 @@
 // 18-90 %; the key (S-KEY, about a second) takes the last 10 %. A call returns the beats and the key; the result is a TrackAnalysis.
 // The result of a call is cached by track key; the default cache is sessionStorage (a reload in the same tab skips the work), and the
 // library feature replaces `cache` with its own store.
+import { BEAT_MODELS, KEY_MODEL } from "./models";
 import type { BeatsResult } from "@audiorective/analysis";
 import { pcmFromAudioBuffer, type Cell } from "@audiorective/core";
 import type { BeatReply, BeatRequest } from "./beat.worker";
 import { gridOf, type BeatGrid } from "./grid";
-import { KEY_MODEL_URL, type TrackKey } from "./key";
+import type { TrackKey } from "./key";
 
 export interface TrackAnalysis {
   raw: BeatsResult;
@@ -64,7 +65,7 @@ interface Done extends CachedAnalysis {
 export class BeatService {
   cache: AnalysisCache = sessionCache;
   /** model file name under /models/ without extension; changing it takes effect on the next call */
-  model = "small0";
+  model: keyof typeof BEAT_MODELS = "small0";
   /** how the logits become beats; changing it takes effect on the next call (cached results of the other kind are misses) */
   postprocessing: "dbn" | "peaks" = "dbn";
   /** what a cached result must have been made with ("+key1": it carries the S-KEY key; earlier results without one are analysed again) */
@@ -144,8 +145,10 @@ export class BeatService {
         id,
         channels,
         sampleRate: pcm.sampleRate,
-        modelUrl: new URL(`models/beat_this_${this.model}.onnx`, location.href).href,
-        keyModelUrl: new URL(KEY_MODEL_URL, location.href).href,
+        modelUrl: new URL(BEAT_MODELS[this.model].url, location.href).href,
+        modelSha256: BEAT_MODELS[this.model].sha256,
+        keyModelUrl: new URL(KEY_MODEL.url, location.href).href,
+        keyModelSha256: KEY_MODEL.sha256,
         postprocessing: this.postprocessing,
         threads,
       };

@@ -4,9 +4,6 @@
 //   (the relative major / minor). Nothing else counts.
 import type { KeyResult } from "@audiorective/analysis";
 
-/** where the S-KEY model is fetched from; moving it to a hosted URL is this one line (a relative path is resolved against the page) */
-export const KEY_MODEL_URL = "models/skey.onnx";
-
 /** what is kept of a key result (the 24 scores are not stored) */
 export type TrackKey = Pick<KeyResult, "tonic" | "mode" | "confidence">;
 /** under this confidence a key is shown muted, with "uncertain" as its tooltip; hints still use it */

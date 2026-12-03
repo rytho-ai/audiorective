@@ -63,12 +63,10 @@ export const strings: StringTable = {
     "settings.library.analysis.title": "ANALYSIS",
     "settings.library.model.label": "Beat model",
     "settings.library.model.desc": "small0 is fast; final0 is more accurate on hard material (83 MB download).",
-    "settings.library.final0.label": "final0 model file",
-    "settings.library.final0.checking": "Checking whether this server has it …",
-    "settings.library.final0.installed": "Installed: final0 is ready to choose above.",
-    "settings.library.final0.missing":
-      "Not on this server. Download it (83 MB, MIT) into apps/dj-booth/public/models, or run pnpm --filter @audiorective/dj-booth model:final0, then reload.",
-    "settings.library.final0.download": "Download",
+    "settings.library.final0.label": "Where the models come from",
+    "settings.library.final0.desc":
+      "small0 ships with the app. final0 (83 MB) downloads from Hugging Face the first time you choose it, then the browser keeps it. Both are checked against their published checksums.",
+    "settings.library.final0.card": "Model card",
     "settings.library.cleanup.label": "Beat clean-up",
     "settings.library.cleanup.desc":
       "Steady follows one tempo and gives one bar start per bar (recommended for mixing). Raw keeps every beat the model heard; bar starts can be noisy. Changing it analyses tracks again.",
@@ -156,12 +154,10 @@ export const strings: StringTable = {
     "settings.library.analysis.title": "分析",
     "settings.library.model.label": "拍點模型",
     "settings.library.model.desc": "small0 較快；final0 在難的素材上較準（需下載 83 MB）。",
-    "settings.library.final0.label": "final0 模型檔",
-    "settings.library.final0.checking": "正在確認這台伺服器有沒有 …",
-    "settings.library.final0.installed": "已安裝：可以在上面選 final0。",
-    "settings.library.final0.missing":
-      "這台伺服器沒有。下載（83 MB，MIT 授權）放進 apps/dj-booth/public/models，或執行 pnpm --filter @audiorective/dj-booth model:final0，再重新整理。",
-    "settings.library.final0.download": "下載",
+    "settings.library.final0.label": "模型從哪裡來",
+    "settings.library.final0.desc":
+      "small0 隨 app 附帶。final0（83 MB）第一次選用時從 Hugging Face 下載，之後由瀏覽器保存。兩者都會核對公開的校驗碼。",
+    "settings.library.final0.card": "模型說明",
     "settings.library.cleanup.label": "拍點整理",
     "settings.library.cleanup.desc":
       "穩定：沿著一致的速度整理，每小節一個小節起點（混音建議）。原始：保留模型聽到的每一拍，小節起點可能比較亂。切換後會重新分析。",

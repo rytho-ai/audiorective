@@ -6,8 +6,7 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5391 --strictPort",
     "build": "vite build",
-    "typecheck": "tsc --noEmit",
-    "model:final0": "node scripts/fetch-model.mjs final0"
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@audiorective/analysis": "workspace:^",
