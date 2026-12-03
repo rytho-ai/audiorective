@@ -16,6 +16,7 @@ import { playedMark } from "../../ui/played";
 import { formatBytes, formatStorage, lib, rowStatus, trackInfo, type RowStatus } from "./api";
 import type { DeletePlan } from "./controller";
 import { folderOfPick } from "./folders";
+import { urlImportControl } from "./url-import";
 
 type SortKey = "title" | "artist" | "bpm" | "length" | "added";
 interface Sort {
@@ -292,6 +293,7 @@ export function mountLibraryRoute(root: HTMLElement, app: App): Dispose {
   const importBtn = h("button", { class: "btn", type: "button", "data-action": "import-files" }, t("lib.import"));
   const folderBtn = h("button", { class: "btn", type: "button", "data-action": "import-folder" }, t("lib.importFolder"));
   const analyseBtn = h("button", { class: "btn", type: "button", "data-action": "analyse-all" }, "");
+  const fromUrl = urlImportControl(scope, app, (row) => (app.selected.value = row.id));
   const queueText = h("span", { class: "lb-queue", "data-role": "queue", role: "status" });
   const count = h("span", { class: "lb-count" });
   const search = h("input", {
@@ -362,7 +364,20 @@ export function mountLibraryRoute(root: HTMLElement, app: App): Dispose {
   const middle = h(
     "section",
     { class: "lb-mid" },
-    h("div", { class: "lb-tools" }, importBtn, folderBtn, picker, folderPicker, analyseBtn, queueText, h("span", { class: "spacer" }), count),
+    h(
+      "div",
+      { class: "lb-tools" },
+      importBtn,
+      folderBtn,
+      fromUrl.button,
+      picker,
+      folderPicker,
+      analyseBtn,
+      queueText,
+      h("span", { class: "spacer" }),
+      count,
+    ),
+    fromUrl.form,
     h("div", { class: "lb-tools" }, h("label", { class: "lb-search-wrap" }, search), sortLabel, dirBtn, copyBtn, clearHistBtn),
     h("div", { class: "lb-table-wrap" }, table, empty),
   );

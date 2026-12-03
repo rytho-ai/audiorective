@@ -9,6 +9,7 @@ import { fmtTime, h } from "../../ui/dom";
 import { playedMark } from "../../ui/played";
 import { lib, rowStatus, trackInfo } from "../library/api";
 import { folderOfPick } from "../library/folders";
+import { urlImportControl } from "../library/url-import";
 import { statusText } from "../library/route";
 
 interface Crate {
@@ -53,6 +54,7 @@ export function mountLibraryPane(scope: Scope, app: App) {
   const importBtn = h("button", { class: "btn", type: "button" }, t("lib.import"));
   const folderBtn = h("button", { class: "btn", type: "button" }, t("lib.importFolder"));
   const manageBtn = h("button", { class: "btn", type: "button", "data-action": "open-library" }, t("route.library"));
+  const fromUrl = urlImportControl(scope, app);
   const count = h("span", { class: "lib-count" });
   const tbody = h("tbody");
   const foot = h("div", { class: "lib-foot" });
@@ -78,6 +80,7 @@ export function mountLibraryPane(scope: Scope, app: App) {
     { class: "lib-tools" },
     importBtn,
     folderBtn,
+    fromUrl.button,
     picker,
     folderPicker,
     count,
@@ -85,7 +88,7 @@ export function mountLibraryPane(scope: Scope, app: App) {
     manageBtn,
     h("label", { class: "search-wrap" }, search),
   );
-  const main = h("div", { class: "lib-main" }, tools, h("div", { class: "table-wrap" }, table, empty), foot);
+  const main = h("div", { class: "lib-main" }, tools, fromUrl.form, h("div", { class: "table-wrap" }, table, empty), foot);
   scope.on(importBtn, "click", () => {
     // cleared before opening, not after reading: a File from the input stays readable until the next pick
     picker.value = "";

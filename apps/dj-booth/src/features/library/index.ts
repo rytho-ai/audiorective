@@ -7,6 +7,7 @@ import { LibraryController } from "./controller";
 import { installFolderDrop } from "./folders";
 import { mountLibraryRoute } from "./route";
 import { strings } from "./strings";
+import { importFromUrl, urlImportMessage } from "./url-import";
 
 export const feature: Feature = {
   strings,
@@ -21,6 +22,18 @@ export const feature: Feature = {
         app.notify(n ? "lib.notice.analyseAll" : "lib.notice.allAnalysed", { n }, "info");
       },
       state: () => ({ queue: app.queue.value, analysed: lib().analysisCount(), tracks: app.library.value.length }),
+    },
+    {
+      id: "library.importUrl",
+      group: "browser",
+      label: "cmd.library.importUrl",
+      run: (a) => {
+        importFromUrl(app, String(a?.url ?? "")).then(
+          (row) => row && app.notify("lib.url.done", { title: row.title }, "info"),
+          (err: unknown) => app.notifyText(urlImportMessage(err)),
+        );
+      },
+      args: { url: { type: "string", description: "direct https link to an audio file; the site must allow cross-origin downloads (CORS)" } },
     },
   ],
   install(app) {
