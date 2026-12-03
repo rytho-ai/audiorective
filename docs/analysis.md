@@ -2,7 +2,7 @@
 title: Analysis
 ---
 
-All audio analysis lives in `@audiorective/analysis`: the realtime `LiveAnalyzer` tap for visualizers ([Live analysis](#live-analysis)) and `LiveLoudness` meter ([Live loudness](#live-loudness)), the plain measurements `fft` and `measureSpectrogram` ([Spectrum](#spectrum)), and one socket for offline analysis: onset times, beat grids and loudness today, more kinds later. The root entry ships the socket, a gate that checks every result, and two plugs (an HTTP client and a fixed result) and contains no analysis algorithm; you bring the engine, or use the Beat This! beat tracker from the `beat-this` entry.
+All audio analysis lives in `@audiorective/analysis`: the realtime `LiveAnalyzer` tap for visualizers ([Live analysis](#live-analysis)) and `LiveLoudness` meter ([Live loudness](#live-loudness)), the plain measurements `fft` and `measureSpectrogram` ([Spectrum](#spectrum)), and one socket for offline analysis: onset times, beat grids, loudness and musical key today, more kinds later. The root entry ships the socket, a gate that checks every result, two plugs (an HTTP client and a fixed result), the plain loudness and key analyzers, and no model; you bring the engine, or use the Beat This! beat tracker from the `beat-this` entry or the S-KEY key estimator from the `skey` entry.
 
 ## The socket
 
@@ -18,6 +18,12 @@ interface AnalysisResults {
     readonly tempoCandidates?: readonly { readonly bpm: number; readonly weight: number }[];
   };
   loudness: { readonly integratedLUFS: number | null; readonly truePeakDbTP: number | null; readonly samplePeakDbFS: number | null };
+  key: {
+    readonly tonic: "C" | "C#" | "D" | "D#" | "E" | "F" | "F#" | "G" | "G#" | "A" | "A#" | "B";
+    readonly mode: "major" | "minor";
+    readonly confidence: number;
+    readonly scores?: readonly { readonly tonic: string; readonly mode: "major" | "minor"; readonly score: number }[];
+  };
 }
 type AnalysisKind = keyof AnalysisResults;
 type Analyzer<K extends AnalysisKind> = (audio: PCMData, options?: { signal?: AbortSignal }) => Promise<AnalysisResults[K]>;
@@ -50,16 +56,19 @@ console.log(beats.length, bpm, times.length);
 
 `normalizeAnalysis(kind, raw, durationSeconds)` checks any analyzer's output before the app sees it, and `httpAnalyzer` and `staticAnalyzer` call it for you. Write it into your own analyzers too. It returns a fresh result and never mutates `raw`.
 
-| Rule                       | Behaviour                                                                                                                |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Times are finite numbers   | `NaN`, `Infinity` and non-numbers are rejected.                                                                          |
-| Times are inside the audio | A time below 0 or above `durationSeconds` is rejected, never clipped, so a unit or sample-rate mix-up shows.             |
-| Sorted, no duplicates      | Times are sorted ascending and exact duplicates are dropped. This is the only repair the gate makes.                     |
-| `downbeats` are beats      | Every downbeat must equal a time in `beats` (after sorting); a stray one is rejected.                                    |
-| `bpm` is usable            | Finite and above 0.                                                                                                      |
-| `tempoCandidates`          | Each `bpm` finite and above 0, each `weight` from 0 to 1, weights not increasing (most likely first).                    |
-| Loudness levels            | `integratedLUFS`, `truePeakDbTP` and `samplePeakDbFS` are `null` (or missing, which reads as `null`) or a finite number. |
-| Unknown fields             | Dropped from the result.                                                                                                 |
+| Rule                       | Behaviour                                                                                                                                                 |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Times are finite numbers   | `NaN`, `Infinity` and non-numbers are rejected.                                                                                                           |
+| Times are inside the audio | A time below 0 or above `durationSeconds` is rejected, never clipped, so a unit or sample-rate mix-up shows.                                              |
+| Sorted, no duplicates      | Times are sorted ascending and exact duplicates are dropped. This is the only repair the gate makes.                                                      |
+| `downbeats` are beats      | Every downbeat must equal a time in `beats` (after sorting); a stray one is rejected.                                                                     |
+| `bpm` is usable            | Finite and above 0.                                                                                                                                       |
+| `tempoCandidates`          | Each `bpm` finite and above 0, each `weight` from 0 to 1, weights not increasing (most likely first).                                                     |
+| Loudness levels            | `integratedLUFS`, `truePeakDbTP` and `samplePeakDbFS` are `null` (or missing, which reads as `null`) or a finite number.                                  |
+| Key names                  | `tonic` is one of the 12 sharp names (`"A#"`, never `"Bb"`) and `mode` is `"major"` or `"minor"`; anything else is rejected.                              |
+| Key `confidence`           | A number from 0 to 1.                                                                                                                                     |
+| Key `scores`               | Each entry a valid `tonic`, `mode` and finite `score`; no key twice; scores not increasing (best first); the first entry is the `tonic` and `mode` above. |
+| Unknown fields             | Dropped from the result.                                                                                                                                  |
 
 ```typescript
 import { AnalysisResultError, normalizeAnalysis } from "@audiorective/analysis";
@@ -72,7 +81,7 @@ try {
 }
 ```
 
-`AnalysisResultError` carries `kind` and `field` (`times[3]`, `downbeats[0]`, `bpm`, `tempoCandidates[1].weight`, or `result` when the whole value is not an object).
+`AnalysisResultError` carries `kind` and `field` (`times[3]`, `downbeats[0]`, `bpm`, `tempoCandidates[1].weight`, `scores[2].tonic`, or `result` when the whole value is not an object).
 
 ## The HTTP contract
 
@@ -398,6 +407,139 @@ Beat This! outputs beats, not a tempo. `bpm` and `tempoCandidates` are derived f
 
 The caveat is real: the network tracks the pulse it finds most natural, and music that can be felt at half or double speed (a slow hip-hop beat with a snare on the third beat only, a fast drum and bass loop) can come out at either. The beats are then right for one reading and twice or half as dense as the other. The gate cannot tell. An app that needs the tempo should show the candidates and let the user pick one, and should halve or double the beat list itself (every second beat, or beats plus midpoints) when the user does. The tempo of music with a tempo change is the dominant one; read the beats for the rest.
 
+## Key
+
+The key of a piece is one result per track: a `tonic`, a `mode` (`"major"` or `"minor"`), a `confidence` from 0 to 1 and, optionally, the candidate keys in `scores`. It travels on the same socket as beats, so `httpAnalyzer("key", { url })`, `staticAnalyzer("key", result)` and `normalizeAnalysis("key", raw, duration)` work as they do for `beats`. Two analyzers ship; pick by whether you can download a model.
+
+| Analyzer                 | Entry                         | Needs                             | GiantSteps Key (604 tracks) correct / MIREX score | Time for a 2 minute track            |
+| ------------------------ | ----------------------------- | --------------------------------- | ------------------------------------------------- | ------------------------------------ |
+| `skeyAnalyzer` (S-KEY)   | `@audiorective/analysis/skey` | `onnxruntime-web`, a 328 KB model | 64.4 % / 0.721                                    | about 0.9 s (Node, WASM, one thread) |
+| `keyAnalyzer` (built-in) | `@audiorective/analysis`      | nothing                           | 59.9 % / 0.684                                    | about 0.4 s (Node, one thread)       |
+
+**Pick S-KEY** when the app can fetch a 328 KB file and load `onnxruntime-web`: on the same 604 tracks it names the right key on 65 tracks that the built-in analyzer misses and loses 38 that it gets (McNemar chi-square 6.6), and its `confidence` is a usable probability. **Pick `keyAnalyzer()`** when there must be no download and no dependency, or the work runs where ONNX does not: it is plain TypeScript and runs in a Worker. Neither is a perfect tagger. GiantSteps is electronic dance music with one annotated key per two-minute preview; roughly one track in six gets a key that is not even a fifth, relative or parallel of the annotation.
+
+### The key result
+
+```typescript fragment: signature listing, not runnable code
+interface KeyResult {
+  readonly tonic: "C" | "C#" | "D" | "D#" | "E" | "F" | "F#" | "G" | "G#" | "A" | "A#" | "B"; // sharps only: B flat is "A#"
+  readonly mode: "major" | "minor";
+  readonly confidence: number; // 0 to 1
+  readonly scores?: readonly { tonic; mode; score }[]; // best first; the first entry is tonic and mode
+}
+```
+
+`confidence` is not a probability you can compare across analyzers. `0` means no key was found (silence); the key is then `C` major. Only the order of `scores` is portable between analyzers; the number is a probability for S-KEY and a correlation for `keyAnalyzer`. One key covers the whole track: a track that modulates reads as its main key, so a DJ app that needs the key of a section should analyze that section's audio.
+
+### The built-in analyzer
+
+`keyAnalyzer(options?)` returns an `Analyzer<"key">` with no model and no dependency.
+
+```typescript
+import { pcmFromAudioBuffer } from "@audiorective/core";
+import { keyAnalyzer } from "@audiorective/analysis";
+
+declare const decoded: AudioBuffer;
+
+const analyze = keyAnalyzer({ onProgress: (fraction) => console.log(Math.round(fraction * 100)) });
+const controller = new AbortController();
+const { tonic, mode, confidence, scores } = await analyze(pcmFromAudioBuffer(decoded), { signal: controller.signal });
+console.log(tonic, mode, confidence.toFixed(2), scores?.[1]); // e.g. "F" "minor" "0.74" { tonic: "G#", mode: "major", score: 0.82 }
+```
+
+It mixes the channels to mono, cuts 0.19 s frames (half overlapping), takes the strongest 30 spectral peaks of each between 25 Hz and 3.5 kHz that persist into the neighbouring frames (which drops drum hits), spreads each peak onto a 36-bin pitch-class profile with its first four harmonics, sums the profiles over the track, corrects a tuning offset of up to a third of a semitone once for the whole track, and correlates the 12 pitch-class energies with the 24 rotations of the Beatport major and minor profiles of Faraldo et al. (2017). `confidence` is the correlation of the best key, mapped from 0.4 (0) to 0.9 (1); `scores` lists the five best keys by correlation. On the GiantSteps tracks the share of right keys is 32 % in the lowest fifth of confidence values and 74 % in the highest. A call yields to the event loop about every 25 ms, so `signal` takes effect while it runs and rejects with the signal's reason; `onProgress` reports the fraction done, and the one on a call replaces the one given at creation.
+
+### S-KEY
+
+`skeyAnalyzer` is a ready `Analyzer<"key">` from the separate entry `@audiorective/analysis/skey`. It runs [S-KEY](https://github.com/deezer/skey) (Deezer, "S-KEY: Self-supervised Learning of Major and Minor Keys from Audio", ICASSP 2025), a small convolutional network over a variable-Q transform, in your `onnxruntime-web`. Everything about hosting the ONNX Runtime files is as for [Beat This!](#host-the-onnx-runtime-files).
+
+```typescript fragment: needs onnxruntime-web and a hosted model, which the doc check does not install
+import * as ort from "onnxruntime-web/wasm";
+import { pcmFromAudioBuffer } from "@audiorective/core";
+import { skeyAnalyzer } from "@audiorective/analysis/skey";
+
+declare const decoded: AudioBuffer;
+
+const analyze = skeyAnalyzer({
+  modelUrl: "/models/skey.onnx",
+  ort,
+  onProgress: ({ stage, fraction }) => console.log(stage, Math.round(fraction * 100)), // "model" | "inference"
+});
+
+const controller = new AbortController();
+const { tonic, mode, confidence, scores } = await analyze(pcmFromAudioBuffer(decoded), { signal: controller.signal });
+console.log(tonic, mode, confidence, scores?.length); // e.g. "A" "minor" 0.9 24
+await analyze.dispose();
+```
+
+`skeyAnalyzer({ modelUrl, ort, onProgress?, fetch?, executionProviders? })` has the options and the `dispose()` of `beatThisAnalyzer`, and the same per-call `signal` and `onProgress` (`SkeyAnalyzeOptions`); stages are `model` and `inference`. The first call fetches the model and creates the session, later calls reuse it, and calls run one after another. Each call mixes to mono, resamples to 22 050 Hz with core `resamplePCM` and runs the network once over the whole signal. `scores` holds all 24 keys by softmax probability and `confidence` is the probability of the best key: on GiantSteps the share of right keys was 37 % when it was below 0.42, 55 % from 0.42 to 0.65 and 79 % or better above 0.77. The network run cannot be interrupted, so an abort takes effect before it starts and after it ends; a 2 minute track takes about a second.
+
+- **The model.** The file is 328,055 bytes (sha256 `3255ada85908d37cc7ba2820e03637cab66558e5748f17542cefb7c9074fea88`). A copy is committed at [`packages/analysis/tests/fixtures/skey.onnx`](../packages/analysis/tests/fixtures/skey.onnx) with its licence beside it; copy it to a host you control. The npm package contains no model. It takes `audio` of shape `[1, samples]` (mono, 22 050 Hz, any length) and returns `[1, 24]` probabilities; [`packages/analysis/scripts/convert-skey.md`](../packages/analysis/scripts/convert-skey.md) is the conversion recipe and the output order.
+- **Licence.** The S-KEY code and weights are MIT, Copyright (c) 2019-present, Deezer SA (`packages/analysis/tests/fixtures/skey.LICENSE`). Keep that notice with a copy of the model you redistribute.
+- **Memory and length.** The network sees the whole signal at once, so memory grows with the track: in Node with the WASM backend a 2 minute track peaked at about 0.4 GB, 10 minutes at 1.1 GB and 20 minutes at 2.2 GB (about 100 MB per minute) and took 1.1, 4.9 and 8.8 s. The WASM heap is limited to 4 GB, so analyze a mix longer than about 30 minutes in pieces and take the key of each.
+
+### How the numbers were measured
+
+GiantSteps Key (Knees et al., ISMIR 2015): the 604 Beatport two-minute previews with the dataset's key annotations (every file checked against its md5), decoded to mono, scored with the MIREX weighting (correct 1, a perfect fifth 0.5, relative major or minor 0.3, parallel 0.2). Flat annotations are read as their sharp spelling.
+
+| Analyzer or profile                         | Correct | Fifth | Relative | Parallel | Other | MIREX |
+| ------------------------------------------- | ------- | ----- | -------- | -------- | ----- | ----- |
+| S-KEY                                       | 64.4 %  | 10.4  | 5.8      | 3.6      | 15.7  | 0.721 |
+| `keyAnalyzer`: Beatport profiles (shipped)  | 59.9 %  | 9.3   | 8.9      | 5.6      | 16.2  | 0.684 |
+| `keyAnalyzer` front end, Beatport gated     | 58.8 %  | 9.6   | 8.4      | 7.9      | 15.2  | 0.677 |
+| `keyAnalyzer` front end, EDM profile (EDMA) | 55.0 %  | 8.6   | 6.8      | 12.4     | 17.2  | 0.638 |
+| `keyAnalyzer` front end, Krumhansl-Kessler  | 49.3 %  | 7.6   | 7.0      | 16.4     | 19.7  | 0.585 |
+| `keyAnalyzer` front end, Temperley          | 41.4 %  | 8.1   | 14.9     | 10.3     | 25.3  | 0.520 |
+
+The profile is the only difference between the five `keyAnalyzer` rows. The dance-music profiles beat the concert-music ones because the annotations are mostly minor (about 85 %) with the tonic and fifth strong. The shipped front end and profile were chosen on these same 604 tracks, so the built-in figure is slightly optimistic; S-KEY was not tuned on them. Profiles that force every track into minor score higher here (Faraldo et al. report 64 % for that choice) and are wrong for any music that is not mostly minor, so they are not used.
+
+### Harmonic mixing notation (a recipe)
+
+Camelot (and Open Key) notation is a relabelling of the 24 keys, so it is a table in your app, not an API. A key is compatible with the same number, the number one up or down, and the same number in the other letter.
+
+```typescript
+import type { KeyResult } from "@audiorective/analysis";
+
+const CAMELOT: Record<string, string> = {
+  "G# minor": "1A",
+  "B major": "1B",
+  "D# minor": "2A",
+  "F# major": "2B",
+  "A# minor": "3A",
+  "C# major": "3B",
+  "F minor": "4A",
+  "G# major": "4B",
+  "C minor": "5A",
+  "D# major": "5B",
+  "G minor": "6A",
+  "A# major": "6B",
+  "D minor": "7A",
+  "F major": "7B",
+  "A minor": "8A",
+  "C major": "8B",
+  "E minor": "9A",
+  "G major": "9B",
+  "B minor": "10A",
+  "D major": "10B",
+  "F# minor": "11A",
+  "A major": "11B",
+  "C# minor": "12A",
+  "E major": "12B",
+};
+
+const camelot = (key: Pick<KeyResult, "tonic" | "mode">): string => CAMELOT[`${key.tonic} ${key.mode}`]!;
+
+/** The Camelot codes that mix with `code`: the same, one number up or down, and the other letter at the same number. */
+function compatible(code: string): string[] {
+  const number = Number.parseInt(code, 10);
+  const letter = code.slice(-1);
+  const wrap = (n: number) => ((n + 11) % 12) + 1;
+  return [code, `${wrap(number + 1)}${letter}`, `${wrap(number - 1)}${letter}`, `${number}${letter === "A" ? "B" : "A"}`];
+}
+
+console.log(camelot({ tonic: "A", mode: "minor" }), compatible("8A")); // "8A" ["8A", "9A", "7A", "8B"]
+```
+
 ## Beat grid
 
 A tracker's beats are not a DJ grid. Beat This! reports beat times on a 20 ms frame grid, with runs of irregular beats in breakdowns, so a naive grid built from the first two beats drifted by seconds on 6 of 10 real tracks. `fitBeatGrid(beats, options?)` turns the beat list into a constant-tempo line you can sync, loop and quantize against. It is pure and synchronous like `measureLoudness` (a few milliseconds for a song), so call it right after the analyzer.
@@ -508,38 +650,50 @@ const wasmOnsets: Analyzer<"onsets"> = async (audio: PCMData, options) => {
 
 `normalizeAnalysis` throws `TypeError` for an unknown kind and `RangeError` for a bad duration; `fft`, `windowFunction` and `measureSpectrogram` throw `SpectrumArgumentError` (a `RangeError` whose `argument` names the offender); the other errors are `AnalysisResultError` (the analyzer's output broke a rule) and `AnalysisRequestError` (`httpAnalyzer` or `beatThisAnalyzer` got no valid answer; `status` is the HTTP status when a response arrived, `cause` the underlying error).
 
-| Message                                                                                                                                  | Cause                                                                          | Fix                                                                     |
-| ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
-| `Analysis result for "<kind>" is invalid: <field> must be an array of times in seconds.`                                                 | The result field is not an array                                               | Return arrays of seconds.                                               |
-| `Analysis result for "<kind>" is invalid: <field> must be a finite number.`                                                              | A time or `bpm` is `NaN`, `Infinity` or not a number                           | Fix the engine's output or filter such values before returning.         |
-| `Analysis result for "<kind>" is invalid: <field> must be within 0 and the audio duration (<n> s).`                                      | A time is negative or past the end of the audio                                | Convert frames to seconds with the audio's sample rate; check the unit. |
-| `Analysis result for "<kind>" is invalid: <field> must also be one of the beats.`                                                        | A downbeat time is not in `beats`                                              | Derive downbeats from the same beat list.                               |
-| `Analysis result for "<kind>" is invalid: bpm must be a finite number above 0.`                                                          | `bpm` is 0, negative, `NaN` or not a number                                    | Omit `bpm` when unknown.                                                |
-| `Analysis result for "<kind>" is invalid: result must be an object.`                                                                     | The result is `null`, an array or a primitive                                  | Return the object shape of the kind.                                    |
-| `Analysis result for "<kind>" is invalid: tempoCandidates must be an array of { bpm, weight }.`                                          | `tempoCandidates` is not an array                                              | Return a list of `{ bpm, weight }` or omit it.                          |
-| `Analysis result for "<kind>" is invalid: tempoCandidates[<i>] must be an object { bpm, weight }.`                                       | A candidate is not an object                                                   | Return `{ bpm, weight }` objects.                                       |
-| `Analysis result for "<kind>" is invalid: tempoCandidates[<i>].bpm must be a finite number above 0.`                                     | A candidate's `bpm` is 0, negative, `NaN` or not a number                      | Drop that candidate.                                                    |
-| `Analysis result for "<kind>" is invalid: tempoCandidates[<i>].weight must be a number from 0 to 1.`                                     | A weight is missing, negative, above 1 or `NaN`                                | Scale weights into 0 to 1.                                              |
-| `Analysis result for "<kind>" is invalid: tempoCandidates[<i>].weight must not be larger than the weight before it (most likely first).` | The candidates are not sorted by weight                                        | Sort with the largest weight first.                                     |
-| `Beat This! model request failed: <reason>`                                                                                              | `beatThisAnalyzer` could not fetch `modelUrl` (offline, CORS)                  | Check the URL and the server's CORS headers; the next call retries.     |
-| `Beat This! model server answered HTTP <status>.`                                                                                        | The model URL answered a non-2xx status                                        | Fix the path; `error.status` has the code.                              |
-| `Beat This! model download failed: <reason>`                                                                                             | The connection broke while the model was downloading                           | Retry; the next call downloads again.                                   |
-| `Analysis result for "<kind>" is invalid: <field> must be null or a finite number.`                                                      | A loudness level is a string, `NaN` or infinite                                | Return `null` for a level that does not exist.                          |
-| `frame.length must be a power of two from 2 to 65536, got <n>.`                                                                          | `fft` got a frame whose length is not a power of two                           | Pad or cut the frame to a power of two.                                 |
-| `fftSize must be a power of two from 2 to 65536, got <n>.`                                                                               | `measureSpectrogram` got an invalid `fftSize`                                  | Use 256, 512, 1024, 2048 ...                                            |
-| `hop must be a whole number of samples of at least 1, got <n>.`                                                                          | `measureSpectrogram` got a `hop` that is 0, negative or fractional             | Use a whole number of samples.                                          |
-| `melBands must be a whole number of at least 1, got <n>.`                                                                                | `measureSpectrogram` got an invalid `melBands`                                 | Use a whole number from 1 up.                                           |
-| `minHz and maxHz must satisfy 0 <= minHz < maxHz <= <nyquist> (the Nyquist frequency), got <min> and <max>.`                             | The mel range is empty or above the Nyquist frequency                          | Keep `maxHz` at or below half the sample rate.                          |
-| `length must be a whole number of at least 1, got <n>.`                                                                                  | `windowFunction` got a length below 1 or fractional                            | Pass the window length in samples.                                      |
-| `registerWorklet: this AudioContext has no audioWorklet, so "audiorective-live-loudness" cannot be loaded. ...`                          | `LiveLoudness.ready` rejects: no AudioWorklet (insecure origin or old browser) | Serve over HTTPS or localhost; the meter then stays at `null` values.   |
-| `Unknown analysis kind "<kind>".`                                                                                                        | `normalizeAnalysis` got a kind that is not in `AnalysisResults`                | Use `onsets`, `beats` or `loudness`.                                    |
-| `normalizeAnalysis: durationSeconds must be a finite number of at least 0`                                                               | The duration passed to the gate is `NaN`, infinite or negative                 | Pass `frames / sampleRate` of the analysed audio.                       |
-| `Analysis request for "<kind>" failed: <reason>`                                                                                         | The network request failed (offline, DNS, CORS, TLS)                           | Check the URL, the server and its CORS headers; the `cause` has detail. |
-| `Analysis server answered HTTP <status> for "<kind>".`                                                                                   | The server returned a non-2xx status                                           | Read `error.status` and the server log.                                 |
-| `Analysis server response for "<kind>" is not valid JSON.`                                                                               | The body is not JSON (often an HTML error page or a proxy)                     | Return the JSON envelope with `Content-Type: application/json`.         |
-| `Analysis server response for "<kind>" must be an object with version 1.`                                                                | Wrong or missing `version`                                                     | Send `{ "version": 1, ... }`; update the client if the server moved on. |
-| `Analysis server answered kind "<other>" for a "<kind>" request.`                                                                        | The envelope's `kind` differs from the requested kind                          | Point each kind at the endpoint that serves it.                         |
-| `Analysis server response for "<kind>" has no result.`                                                                                   | The envelope has no `result` field                                             | Put the kind's result under `result`.                                   |
+| Message                                                                                                                                  | Cause                                                                                     | Fix                                                                     |
+| ---------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `Analysis result for "<kind>" is invalid: <field> must be an array of times in seconds.`                                                 | The result field is not an array                                                          | Return arrays of seconds.                                               |
+| `Analysis result for "<kind>" is invalid: <field> must be a finite number.`                                                              | A time or `bpm` is `NaN`, `Infinity` or not a number                                      | Fix the engine's output or filter such values before returning.         |
+| `Analysis result for "<kind>" is invalid: <field> must be within 0 and the audio duration (<n> s).`                                      | A time is negative or past the end of the audio                                           | Convert frames to seconds with the audio's sample rate; check the unit. |
+| `Analysis result for "<kind>" is invalid: <field> must also be one of the beats.`                                                        | A downbeat time is not in `beats`                                                         | Derive downbeats from the same beat list.                               |
+| `Analysis result for "<kind>" is invalid: bpm must be a finite number above 0.`                                                          | `bpm` is 0, negative, `NaN` or not a number                                               | Omit `bpm` when unknown.                                                |
+| `Analysis result for "<kind>" is invalid: result must be an object.`                                                                     | The result is `null`, an array or a primitive                                             | Return the object shape of the kind.                                    |
+| `Analysis result for "<kind>" is invalid: tempoCandidates must be an array of { bpm, weight }.`                                          | `tempoCandidates` is not an array                                                         | Return a list of `{ bpm, weight }` or omit it.                          |
+| `Analysis result for "<kind>" is invalid: tempoCandidates[<i>] must be an object { bpm, weight }.`                                       | A candidate is not an object                                                              | Return `{ bpm, weight }` objects.                                       |
+| `Analysis result for "<kind>" is invalid: tempoCandidates[<i>].bpm must be a finite number above 0.`                                     | A candidate's `bpm` is 0, negative, `NaN` or not a number                                 | Drop that candidate.                                                    |
+| `Analysis result for "<kind>" is invalid: tempoCandidates[<i>].weight must be a number from 0 to 1.`                                     | A weight is missing, negative, above 1 or `NaN`                                           | Scale weights into 0 to 1.                                              |
+| `Analysis result for "<kind>" is invalid: tempoCandidates[<i>].weight must not be larger than the weight before it (most likely first).` | The candidates are not sorted by weight                                                   | Sort with the largest weight first.                                     |
+| `Beat This! model request failed: <reason>`                                                                                              | `beatThisAnalyzer` could not fetch `modelUrl` (offline, CORS)                             | Check the URL and the server's CORS headers; the next call retries.     |
+| `Beat This! model server answered HTTP <status>.`                                                                                        | The model URL answered a non-2xx status                                                   | Fix the path; `error.status` has the code.                              |
+| `Beat This! model download failed: <reason>`                                                                                             | The connection broke while the model was downloading                                      | Retry; the next call downloads again.                                   |
+| `Analysis result for "<kind>" is invalid: tonic must be one of "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B".`         | A key's `tonic` (also `scores[<i>].tonic`) is a flat name (`"Bb"`), lower case or missing | Spell the tonic with sharps: B flat is `"A#"`.                          |
+| `Analysis result for "<kind>" is invalid: mode must be "major" or "minor".`                                                              | A key's `mode` (also `scores[<i>].mode`) is anything else                                 | Return `"major"` or `"minor"`.                                          |
+| `Analysis result for "<kind>" is invalid: confidence must be a number from 0 to 1.`                                                      | `confidence` is missing, negative, above 1 or `NaN`                                       | Scale it into 0 to 1; use 0 for no key.                                 |
+| `Analysis result for "<kind>" is invalid: scores must be an array of { tonic, mode, score }.`                                            | `scores` is not an array                                                                  | Return a list of candidates or omit it.                                 |
+| `Analysis result for "<kind>" is invalid: scores[<i>] must be an object { tonic, mode, score }.`                                         | A candidate is not an object                                                              | Return `{ tonic, mode, score }` objects.                                |
+| `Analysis result for "<kind>" is invalid: scores[<i>].score must be a finite number.`                                                    | A candidate's score is `NaN`, infinite or not a number                                    | Drop the candidate or fix the score.                                    |
+| `Analysis result for "<kind>" is invalid: scores[<i>] must not repeat a key listed before it.`                                           | The same tonic and mode is listed twice                                                   | List each of the 24 keys once.                                          |
+| `Analysis result for "<kind>" is invalid: scores[<i>].score must not be larger than the score before it (best first).`                   | The candidates are not sorted by score                                                    | Sort with the largest score first.                                      |
+| `Analysis result for "<kind>" is invalid: scores[0] must be the same key as tonic and mode.`                                             | The best candidate is another key than the top-level one                                  | Set `tonic` and `mode` from the first candidate.                        |
+| `S-KEY model request failed: <reason>`                                                                                                   | `skeyAnalyzer` could not fetch `modelUrl` (offline, CORS)                                 | Check the URL and the server's CORS headers; the next call retries.     |
+| `S-KEY model server answered HTTP <status>.`                                                                                             | The model URL answered a non-2xx status                                                   | Fix the path; `error.status` has the code.                              |
+| `S-KEY model download failed: <reason>`                                                                                                  | The connection broke while the model was downloading                                      | Retry; the next call downloads again.                                   |
+| `Analysis result for "<kind>" is invalid: <field> must be null or a finite number.`                                                      | A loudness level is a string, `NaN` or infinite                                           | Return `null` for a level that does not exist.                          |
+| `frame.length must be a power of two from 2 to 65536, got <n>.`                                                                          | `fft` got a frame whose length is not a power of two                                      | Pad or cut the frame to a power of two.                                 |
+| `fftSize must be a power of two from 2 to 65536, got <n>.`                                                                               | `measureSpectrogram` got an invalid `fftSize`                                             | Use 256, 512, 1024, 2048 ...                                            |
+| `hop must be a whole number of samples of at least 1, got <n>.`                                                                          | `measureSpectrogram` got a `hop` that is 0, negative or fractional                        | Use a whole number of samples.                                          |
+| `melBands must be a whole number of at least 1, got <n>.`                                                                                | `measureSpectrogram` got an invalid `melBands`                                            | Use a whole number from 1 up.                                           |
+| `minHz and maxHz must satisfy 0 <= minHz < maxHz <= <nyquist> (the Nyquist frequency), got <min> and <max>.`                             | The mel range is empty or above the Nyquist frequency                                     | Keep `maxHz` at or below half the sample rate.                          |
+| `length must be a whole number of at least 1, got <n>.`                                                                                  | `windowFunction` got a length below 1 or fractional                                       | Pass the window length in samples.                                      |
+| `registerWorklet: this AudioContext has no audioWorklet, so "audiorective-live-loudness" cannot be loaded. ...`                          | `LiveLoudness.ready` rejects: no AudioWorklet (insecure origin or old browser)            | Serve over HTTPS or localhost; the meter then stays at `null` values.   |
+| `Unknown analysis kind "<kind>".`                                                                                                        | `normalizeAnalysis` got a kind that is not in `AnalysisResults`                           | Use `onsets`, `beats`, `loudness` or `key`.                             |
+| `normalizeAnalysis: durationSeconds must be a finite number of at least 0`                                                               | The duration passed to the gate is `NaN`, infinite or negative                            | Pass `frames / sampleRate` of the analysed audio.                       |
+| `Analysis request for "<kind>" failed: <reason>`                                                                                         | The network request failed (offline, DNS, CORS, TLS)                                      | Check the URL, the server and its CORS headers; the `cause` has detail. |
+| `Analysis server answered HTTP <status> for "<kind>".`                                                                                   | The server returned a non-2xx status                                                      | Read `error.status` and the server log.                                 |
+| `Analysis server response for "<kind>" is not valid JSON.`                                                                               | The body is not JSON (often an HTML error page or a proxy)                                | Return the JSON envelope with `Content-Type: application/json`.         |
+| `Analysis server response for "<kind>" must be an object with version 1.`                                                                | Wrong or missing `version`                                                                | Send `{ "version": 1, ... }`; update the client if the server moved on. |
+| `Analysis server answered kind "<other>" for a "<kind>" request.`                                                                        | The envelope's `kind` differs from the requested kind                                     | Point each kind at the endpoint that serves it.                         |
+| `Analysis server response for "<kind>" has no result.`                                                                                   | The envelope has no `result` field                                                        | Put the kind's result under `result`.                                   |
 
 ## Exports
 
@@ -549,10 +703,12 @@ Every name below is exported by the entry named in its heading, and nothing else
 
 ```text
 values: AnalysisRequestError, AnalysisResultError, LiveAnalyzer, LiveLoudness, SpectrumArgumentError, fft, fitBeatGrid,
-  httpAnalyzer, loudnessAnalyzer, measureLoudness, measureSpectrogram, normalizeAnalysis, staticAnalyzer, windowFunction
+  httpAnalyzer, keyAnalyzer, loudnessAnalyzer, measureLoudness, measureSpectrogram, normalizeAnalysis, staticAnalyzer,
+  windowFunction
 types: AnalysisKind, AnalysisResults, AnalyzeOptions, Analyzer, BeatGrid, BeatGridOptions, BeatsResult, FftResult,
-  HttpAnalyzerOptions, LiveAnalyzerOptions, LiveLoudnessLevels, LoudnessResult, OnsetsResult, Spectrogram,
-  SpectrogramOptions, TempoCandidate, WindowKind
+  HttpAnalyzerOptions, KeyAnalyzeOptions, KeyAnalyzer, KeyAnalyzerOptions, KeyCandidate, KeyMode, KeyResult, KeyTonic,
+  LiveAnalyzerOptions, LiveLoudnessLevels, LoudnessResult, OnsetsResult, Spectrogram, SpectrogramOptions,
+  TempoCandidate, WindowKind
 ```
 
 ### `@audiorective/analysis/beat-this`
@@ -561,4 +717,11 @@ types: AnalysisKind, AnalysisResults, AnalyzeOptions, Analyzer, BeatGrid, BeatGr
 values: beatThisAnalyzer
 types: BeatThisAnalyzeOptions, BeatThisAnalyzer, BeatThisOptions, BeatThisOrt, BeatThisProgress, BeatThisSession,
   BeatThisStage, BeatThisTensor
+```
+
+### `@audiorective/analysis/skey`
+
+```text
+values: skeyAnalyzer
+types: SkeyAnalyzeOptions, SkeyAnalyzer, SkeyOptions, SkeyOrt, SkeyProgress, SkeySession, SkeyStage, SkeyTensor
 ```
