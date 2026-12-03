@@ -21,22 +21,23 @@ export type AnalysisState =
   | { kind: "failed"; message: string }
   | { kind: "cancelled" };
 
+/** `variant` names how a result was made (model and clean-up, e.g. "small0+dbn"): a result of another variant is a miss */
 export interface AnalysisCache {
-  get(key: string): { raw: BeatsResult; ms: number } | undefined;
-  set(key: string, value: { raw: BeatsResult; ms: number }): void;
+  get(key: string, variant: string): { raw: BeatsResult; ms: number } | undefined;
+  set(key: string, value: { raw: BeatsResult; ms: number }, variant: string): void;
 }
 export const sessionCache: AnalysisCache = {
-  get(key) {
+  get(key, variant) {
     try {
-      const s = sessionStorage.getItem(`dj-booth:beats:${key}`);
+      const s = sessionStorage.getItem(`dj-booth:beats:${variant}:${key}`);
       return s ? (JSON.parse(s) as { raw: BeatsResult; ms: number }) : undefined;
     } catch {
       return undefined;
     }
   },
-  set(key, value) {
+  set(key, value, variant) {
     try {
-      sessionStorage.setItem(`dj-booth:beats:${key}`, JSON.stringify(value));
+      sessionStorage.setItem(`dj-booth:beats:${variant}:${key}`, JSON.stringify(value));
     } catch {
       /* full: the next load analyses again */
     }
@@ -49,6 +50,12 @@ export class BeatService {
   cache: AnalysisCache = sessionCache;
   /** model file name under /models/ without extension; changing it takes effect on the next call */
   model = "small0";
+  /** how the logits become beats; changing it takes effect on the next call (cached results of the other kind are misses) */
+  postprocessing: "dbn" | "peaks" = "dbn";
+  /** what a cached result must have been made with */
+  get variant(): string {
+    return this.postprocessing === "dbn" ? `${this.model}+dbn` : this.model;
+  }
   readonly log: { key: string; seconds: number; ms: number; bpm?: number }[] = [];
   private worker = new Worker(new URL("./beat.worker.ts", import.meta.url), { type: "module" });
   private nextId = 1;
@@ -88,7 +95,8 @@ export class BeatService {
       if (!grid) throw Object.assign(new Error("too few steady beats to fit a grid"), { name: "NoGrid" });
       return { raw, grid, ms };
     };
-    const hit = this.cache.get(key);
+    const variant = this.variant;
+    const hit = this.cache.get(key, variant);
     if (hit) {
       try {
         const a = finish(hit.raw, hit.ms);
@@ -124,6 +132,7 @@ export class BeatService {
         channels,
         sampleRate: pcm.sampleRate,
         modelUrl: new URL(`models/beat_this_${this.model}.onnx`, location.href).href,
+        postprocessing: this.postprocessing,
         threads,
       };
       this.worker.postMessage(
@@ -138,7 +147,7 @@ export class BeatService {
       rawJob.then(
         ({ raw: r, ms }) => {
           // once per job, not once per follower
-          this.cache.set(key, { raw: r, ms });
+          this.cache.set(key, { raw: r, ms }, variant);
           this.log.push({ key, seconds: buffer.duration, ms, bpm: r.bpm });
         },
         () => {},

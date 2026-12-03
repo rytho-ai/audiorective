@@ -7,7 +7,7 @@ import wasmUrl from "ort-asset:wasm";
 import { beatThisAnalyzer } from "@audiorective/analysis/beat-this";
 
 export type BeatRequest =
-  | { type: "analyze"; id: number; channels: Float32Array[]; sampleRate: number; modelUrl: string; threads: number }
+  | { type: "analyze"; id: number; channels: Float32Array[]; sampleRate: number; modelUrl: string; postprocessing: "dbn" | "peaks"; threads: number }
   | { type: "cancel"; id: number };
 export type BeatReply =
   | { type: "progress"; id: number; stage: "model" | "spectrogram" | "inference"; fraction: number }
@@ -63,7 +63,11 @@ self.onmessage = async (event: MessageEvent<BeatRequest>) => {
     }
     const result = await analyze(
       { channels: msg.channels, sampleRate: msg.sampleRate },
-      { signal: controller.signal, onProgress: ({ stage, fraction }) => post({ type: "progress", id, stage, fraction }) },
+      {
+        signal: controller.signal,
+        postprocessing: msg.postprocessing,
+        onProgress: ({ stage, fraction }) => post({ type: "progress", id, stage, fraction }),
+      },
     );
     post({ type: "done", id, result, ms: performance.now() - t0 });
   } catch (e) {

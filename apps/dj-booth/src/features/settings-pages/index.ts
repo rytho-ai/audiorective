@@ -353,6 +353,17 @@ export const feature: Feature = {
             cell: s.analysisModel,
           }),
           final0Row,
+          segRow(scope, {
+            id: "beatCleanup",
+            label: t("settings.library.cleanup.label"),
+            desc: t("settings.library.cleanup.desc"),
+            isNew: true,
+            options: [
+              { value: "dbn", label: t("settings.library.cleanup.dbn") },
+              { value: "peaks", label: t("settings.library.cleanup.peaks") },
+            ],
+            cell: s.beatCleanup,
+          }),
           toggleRow(scope, {
             id: "analyzeOnImport",
             label: t("settings.library.analyze.label"),

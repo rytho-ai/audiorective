@@ -219,7 +219,7 @@ export class SimpleController {
   // ---------- Up next
   /** BPM of a library track the analyser has seen, or null */
   knownBpm(e: TrackEntry): number | null {
-    const hit = this.app.beats.cache.get(e.id);
+    const hit = this.app.beats.cache.get(e.id, this.app.beats.variant);
     const g = hit ? gridOf(hit.raw) : null;
     return g ? gridBpm(g) : null;
   }

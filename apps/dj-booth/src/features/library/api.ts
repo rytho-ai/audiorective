@@ -49,7 +49,7 @@ export interface TrackInfo {
 const fitted = new WeakMap<object, BeatGrid | null>();
 /** BPM and grid confidence of a track the analyser has seen (the cache), with the track's saved ×2 / ÷2 applied */
 export function trackInfo(app: App, e: TrackEntry): TrackInfo {
-  const hit = app.beats.cache.get(e.id);
+  const hit = app.beats.cache.get(e.id, app.beats.variant);
   if (!hit) return { bpm: null, conf: null, grid: null };
   let base = fitted.get(hit.raw as object);
   if (base === undefined) {

@@ -81,6 +81,8 @@ export const settings = {
   phonesDeviceId: defineSetting("phonesDeviceId", ""),
   // library
   analysisModel: defineSetting<"small0" | "final0">("analysisModel", "small0", oneOf("small0", "final0")),
+  /** how the beat model's output becomes beats: "dbn" (steady bars, madmom's DBN) or "peaks" (every beat the model heard) */
+  beatCleanup: defineSetting<"dbn" | "peaks">("beatCleanup", "dbn", oneOf("dbn", "peaks")),
   analyzeOnImport: defineSetting("analyzeOnImport", true),
 };
 export type Settings = typeof settings;
