@@ -1,0 +1,250 @@
+/* shell.css: top bar, view frame, Settings route, `?` overlay. Tokens only. */
+#root {
+  display: flex;
+  flex-direction: column;
+}
+.topbar {
+  height: 36px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  border-bottom: 1px solid var(--line-soft);
+  padding: 0 14px;
+  font-size: 12px;
+}
+.brand {
+  font-weight: 700;
+  font-size: 13px;
+}
+.status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--line);
+}
+.status-dot[data-on="true"] {
+  background: var(--playing);
+}
+.route-tabs {
+  display: flex;
+  gap: 2px;
+  background: var(--control);
+  border-radius: 6px;
+  padding: 2px;
+}
+.route-tab {
+  height: 24px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-2);
+  font-weight: 600;
+  font-size: 11px;
+  cursor: pointer;
+}
+.route-tab[aria-selected="true"] {
+  background: var(--line);
+  color: var(--text);
+}
+.header-slot {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.notice {
+  color: var(--text-2);
+  font-weight: 500;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.notice[data-kind="warn"] {
+  color: var(--danger);
+}
+.spacer {
+  flex-grow: 1;
+}
+.master-label {
+  color: var(--muted);
+}
+.clock {
+  font-family: var(--font-mono);
+  color: var(--text-2);
+}
+.view {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+.view-root {
+  height: 100%;
+}
+
+/* Settings route */
+.settings {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+}
+.set-nav {
+  width: 264px;
+  flex: none;
+  border-right: 1px solid var(--line-soft);
+  padding: 18px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.set-nav-title {
+  font-size: 20px;
+  font-weight: 700;
+  padding: 0 10px 14px;
+}
+.set-tab {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+  color: var(--text);
+  cursor: pointer;
+}
+.set-tab[aria-current="true"] {
+  background: var(--selection);
+}
+.set-tab-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.set-tab-label {
+  font-size: 14px;
+  font-weight: 600;
+}
+.set-tab-hint {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 190px;
+}
+.set-footer {
+  margin-top: auto;
+  padding: 12px 10px 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.set-page {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: 26px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.set-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 860px;
+}
+.set-title {
+  font-size: 24px;
+  font-weight: 700;
+}
+.set-desc {
+  font-size: 13px;
+  color: var(--muted);
+}
+.set-empty {
+  color: var(--muted);
+  font-size: 13px;
+  margin: 0;
+}
+
+/* the `?` overlay */
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: var(--ground);
+  background: color-mix(in srgb, var(--ground) 82%, transparent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.overlay[hidden] {
+  display: none;
+}
+.overlay-panel {
+  width: min(1100px, 94vw);
+  max-height: 88vh;
+  overflow: auto;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 22px 26px;
+}
+.overlay-title {
+  font-size: 20px;
+  font-weight: 700;
+  margin-bottom: 14px;
+}
+.overlay-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 22px;
+}
+.overlay-group h3 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+.overlay-group[data-group="A"] h3 {
+  color: var(--deck-a);
+}
+.overlay-group[data-group="B"] h3 {
+  color: var(--deck-b);
+}
+.overlay-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 3px 0;
+  font-size: 12px;
+}
+.overlay-row kbd {
+  min-width: 28px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--control);
+  border: 1px solid var(--line);
+  font: 600 12px var(--font-mono);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.overlay-hint {
+  margin: 16px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}

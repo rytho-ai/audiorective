@@ -1,0 +1,3 @@
+# local assets, never committed: the analysis model and the demo tracks (CC tracks + GiantSteps test previews)
+public/models/*.onnx
+public/tracks/
