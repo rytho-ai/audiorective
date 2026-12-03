@@ -254,6 +254,23 @@
 .loop-info[data-on="true"] {
   color: var(--text);
 }
+.loop-line {
+  display: flex;
+  gap: 3px;
+}
+.loop-line .loop-info {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.loop-line .mini {
+  height: 22px;
+}
+.jump-size {
+  min-width: 30px;
+}
 .loop-sizes {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));

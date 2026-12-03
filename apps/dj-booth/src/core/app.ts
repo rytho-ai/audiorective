@@ -4,10 +4,11 @@
 import { cell, type Cell } from "@audiorective/core";
 import { BeatService } from "../engine/analysis";
 import { createDjEngine, type DjEngine } from "../engine/engine";
+import { PlayHistory } from "../state/history";
 import { DeckCtl } from "../state/deckctl";
 import { decodeTrack, loadDemoTracks, type TrackEntry } from "../state/tracks";
 import { Commands } from "./commands";
-import type { LayoutDef, RouteDef, SettingsSection } from "./features";
+import type { IndicatorDef, LayoutDef, RouteDef, SettingsSection } from "./features";
 import { t } from "./i18n";
 import { applySkin } from "./skin";
 import { settings, type Settings } from "./settings";
@@ -33,6 +34,8 @@ export class App {
   readonly A = new DeckCtl("A", this.engine.deckA, this.engine.stripA, this.beats);
   readonly B = new DeckCtl("B", this.engine.deckB, this.engine.stripB, this.beats);
   readonly decks = [this.A, this.B] as const;
+  /** tracks played in the set (features/history counts them; the library shows them) */
+  readonly history = new PlayHistory();
   readonly settings: Settings = settings;
   readonly commands = new Commands();
   /** which deck the other follows with SYNC */
@@ -57,6 +60,7 @@ export class App {
   /** filled by main.ts from the features */
   readonly layouts: LayoutDef[] = [];
   readonly routes: RouteDef[] = [];
+  readonly indicators: IndicatorDef[] = [];
   readonly settingsSections: SettingsSection[] = [];
 
   /** an element in the top bar where the mounted layout may put its own chips; the shell clears it when the layout changes */

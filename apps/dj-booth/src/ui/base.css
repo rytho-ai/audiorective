@@ -343,3 +343,11 @@ button {
     opacity: 0.25;
   }
 }
+
+/* played in this set (library views): a quiet check before the title */
+.played-mark {
+  display: inline-block;
+  margin-right: 6px;
+  color: var(--playing);
+  font-weight: 700;
+}

@@ -24,6 +24,16 @@ export function mountShell(root: HTMLElement, app: App): Dispose {
   const notice = h("span", { class: "notice", role: "status", "aria-live": "polite" });
   const master = levelBar(10);
   const clock = h("span", { class: "clock" });
+  // features' top-bar controls (the mix recorder), each in its own box, unmounted with the shell
+  const indicators = h("span", { class: "indicators" });
+  const indicatorDisposers = [...app.indicators]
+    .sort((a, b) => a.order - b.order)
+    .map((d) => {
+      const box = h("span", { class: "indicator", "data-indicator": d.id });
+      indicators.append(box);
+      return d.mount(box, app);
+    });
+  scope.add(() => indicatorDisposers.forEach((d) => d()));
   const bar = h(
     "header",
     { class: "topbar" },
@@ -33,6 +43,7 @@ export function mountShell(root: HTMLElement, app: App): Dispose {
     slot,
     notice,
     h("span", { class: "spacer" }),
+    indicators,
     h("span", { class: "master-label" }, t("shell.master")),
     master.el,
     clock,

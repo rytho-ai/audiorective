@@ -9,7 +9,7 @@ import { analysisText } from "../../ui/wave";
 import { cmdBtn, lit } from "../../ui/widgets";
 import { attachJog, NATURAL_DEG_PER_SEC, platterState } from "./jog";
 import { fader } from "./slider";
-import { beatLabel, PAD_MODES, padMode, ROLL_BEATS, slip, vinyl, type PadMode } from "./state";
+import { beatLabel, JUMP_PADS, PAD_MODES, padMode, ROLL_BEATS, slip, vinyl, type PadMode } from "./state";
 
 const R_PROGRESS = 82;
 const CIRC = 2 * Math.PI * R_PROGRESS;
@@ -97,7 +97,7 @@ export function mountPlatterDeck(scope: Scope, app: App, ctl: DeckCtl) {
   const main = h("div", { class: "pl-main" }, platter, pitchCol);
 
   // ---- pad modes
-  const modeLabel: Record<PadMode, string> = { hotcue: "HOT CUE", roll: "ROLL", sampler: "SAMPLER", loop: "LOOP" };
+  const modeLabel: Record<PadMode, string> = { hotcue: "HOT CUE", roll: "ROLL", sampler: "SAMPLER", loop: "LOOP", jump: "JUMP" };
   const modeBtns = PAD_MODES.map((m) => {
     const b = h("button", { class: "btn pl-mode", type: "button", "data-mode": m }, modeLabel[m]);
     scope.on(b, "click", () => (padMode[id].value = m));
@@ -152,6 +152,21 @@ export function mountPlatterDeck(scope: Scope, app: App, ctl: DeckCtl) {
           label,
           aria: t("platter.pad.loop", { n, label }),
           on: !fn && loopBeats === b,
+          slot: null,
+          set: true,
+          disabled: false,
+        };
+      }
+      if (mode === "jump") {
+        const pad = JUMP_PADS[i]!;
+        const [kind, beats] = pad.split(".");
+        const label = kind === "back" ? `◀ ${beats}` : kind === "forward" ? `${beats} ▶` : beats === "in" ? "IN" : "OUT";
+        return {
+          cmd: cmd(kind === "loop" ? pad : `jump.${pad}`),
+          hold: false,
+          label,
+          aria: t("platter.pad.jump", { n, label }),
+          on: pad === "loop.in" && ctl.loopIn.value !== null,
           slot: null,
           set: true,
           disabled: false,

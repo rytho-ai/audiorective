@@ -12,6 +12,7 @@ import { defineSetting } from "../../core/settings";
 import { trackDraggable } from "../../core/dnd";
 import type { TrackEntry } from "../../state/tracks";
 import { fmtTime, h } from "../../ui/dom";
+import { playedMark } from "../../ui/played";
 import { formatBytes, formatStorage, lib, rowStatus, trackInfo, type RowStatus } from "./api";
 import type { DeletePlan } from "./controller";
 import { folderOfPick } from "./folders";
@@ -60,9 +61,12 @@ export function mountLibraryRoute(root: HTMLElement, app: App): Dispose {
   const crateForm = cell<"new" | { rename: string } | null>(null);
   let refusal = "";
 
+  /** track id -> when it was played in this set (History crate, played mark); refreshed when the table renders */
+  let played = app.history.playedInSet();
   const crates = (): CrateView[] => [
     { id: "all", label: t("lib.crate.all"), match: () => true, user: false },
     { id: "recent", label: t("lib.crate.recent"), match: (e) => Date.now() - e.added < 86_400_000, user: false },
+    { id: "history", label: t("lib.crate.history"), match: (e) => played.has(e.id), user: false },
     { id: "demo", label: t("lib.crate.demo"), match: (e) => e.crates.includes("demo"), user: false },
     { id: "test", label: t("lib.crate.test"), match: (e) => e.crates.includes("test"), user: false },
     ...L.crates.value.map((c) => ({ id: c.id, label: c.name, match: (e: TrackEntry) => e.crates.includes(c.id), user: true })),
@@ -86,6 +90,8 @@ export function mountLibraryRoute(root: HTMLElement, app: App): Dispose {
       const bpm = trackInfo(app, e).bpm;
       return `${e.title} ${e.artist} ${bpm ? Math.round(bpm) : ""}`.toLowerCase().includes(q);
     });
+    // the History crate is the set in play order, whatever the sort
+    if (c.id === "history") return rows.sort((a, b) => played.get(a.id)! - played.get(b.id)!);
     const { key, dir } = sortSetting.value;
     const sign = dir === "asc" ? 1 : -1;
     // tracks without a value (not analysed, length unknown) sort last in either direction
@@ -108,6 +114,7 @@ export function mountLibraryRoute(root: HTMLElement, app: App): Dispose {
   const left = h("aside", { class: "lb-left" }, crateNav, credits, storage);
 
   function renderCrates() {
+    played = app.history.playedInSet();
     const list = crates();
     const form = crateForm.value;
     const sel = current();
@@ -300,6 +307,12 @@ export function mountLibraryRoute(root: HTMLElement, app: App): Dispose {
     ...SORT_KEYS.map((k) => h("option", { value: k }, t(`lib.sort.${k}`))),
   );
   const dirBtn = h("button", { class: "btn", type: "button", "data-action": "sort-dir" });
+  const sortLabel = h("label", { class: "lb-sort" }, h("span", {}, t("lib.sort")), sortSel);
+  // shown only in the History crate: the set's tracklist to the clipboard, and a fresh start
+  const copyBtn = h("button", { class: "btn", type: "button", "data-action": "copy-tracklist", hidden: true }, t("lib.history.copy"));
+  const clearHistBtn = h("button", { class: "btn", type: "button", "data-action": "clear-history", hidden: true }, t("lib.history.clear"));
+  scope.on(copyBtn, "click", () => app.commands.run("history.copy"));
+  scope.on(clearHistBtn, "click", () => app.commands.run("history.clear"));
   scope.on(importBtn, "click", () => {
     picker.value = "";
     picker.click();
@@ -350,13 +363,7 @@ export function mountLibraryRoute(root: HTMLElement, app: App): Dispose {
     "section",
     { class: "lb-mid" },
     h("div", { class: "lb-tools" }, importBtn, folderBtn, picker, folderPicker, analyseBtn, queueText, h("span", { class: "spacer" }), count),
-    h(
-      "div",
-      { class: "lb-tools" },
-      h("label", { class: "lb-search-wrap" }, search),
-      h("label", { class: "lb-sort" }, h("span", {}, t("lib.sort")), sortSel),
-      dirBtn,
-    ),
+    h("div", { class: "lb-tools" }, h("label", { class: "lb-search-wrap" }, search), sortLabel, dirBtn, copyBtn, clearHistBtn),
     h("div", { class: "lb-table-wrap" }, table, empty),
   );
 
@@ -379,6 +386,7 @@ export function mountLibraryRoute(root: HTMLElement, app: App): Dispose {
     return { text: statusText(s), state: s.kind };
   };
   function renderTable() {
+    played = app.history.playedInSet();
     const rows = visible();
     const s = sortSetting.value;
     for (const th of headCells) {
@@ -405,7 +413,7 @@ export function mountLibraryRoute(root: HTMLElement, app: App): Dispose {
             "data-deck": onA ? "A" : onB ? "B" : undefined,
           },
           h("td", { class: "mono muted" }, String(i + 1)),
-          h("td", { class: "lb-song" }, e.title),
+          h("td", { class: "lb-song" }, playedMark(played.get(e.id)), e.title),
           h("td", { class: "lb-artist" }, e.artist),
           h("td", { class: "mono", "data-col": "bpm" }, info.bpm ? info.bpm.toFixed(2) : "—"),
           h("td", { class: "lb-grid", "data-col": "grid", "data-state": g.state }, g.text),
@@ -423,7 +431,21 @@ export function mountLibraryRoute(root: HTMLElement, app: App): Dispose {
     const total = app.library.value.length;
     count.textContent = t("lib.count", { n: rows.length, total });
     empty.hidden = rows.length > 0;
-    empty.textContent = total === 0 ? t("lib.empty") : query.value.trim() ? t("lib.emptySearch", { q: query.value.trim() }) : t("lib.emptyCrate");
+    empty.textContent =
+      total === 0
+        ? t("lib.empty")
+        : query.value.trim()
+          ? t("lib.emptySearch", { q: query.value.trim() })
+          : crateSel.value === "history"
+            ? t("lib.history.empty")
+            : t("lib.emptyCrate");
+    const inHistory = crateSel.value === "history";
+    copyBtn.hidden = !inHistory;
+    // the History crate is always in play order: no sort to offer there
+    sortLabel.hidden = inHistory;
+    dirBtn.hidden = inHistory;
+    clearHistBtn.hidden = !inHistory;
+    copyBtn.disabled = clearHistBtn.disabled = rows.length === 0;
   }
   function loadBtn(deck: "A" | "B", e: TrackEntry) {
     const b = h(
@@ -635,6 +657,7 @@ export function mountLibraryRoute(root: HTMLElement, app: App): Dispose {
   all();
   scope.sub(app.library, all, false);
   scope.sub(L.crates, all, false);
+  scope.sub(app.history.rows, all, false);
   scope.sub(
     crateSel,
     () =>

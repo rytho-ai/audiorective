@@ -5,13 +5,15 @@
 //   deck.<X>.nudge.minus | nudge.plus (hold)   deck.<X>.tempo.down | tempo.up (repeat)
 //   deck.<X>.hotcue.<1-8> | hotcue.delete.<1-8>   deck.<X>.loop.<0.5|1|2|4|8|16> | loop.half | loop.double | loop.exit
 //   deck.<X>.grid.half | grid.double
+//   deck.<X>.jump.back | jump.forward (by the deck's jump size) | jump.size.down | jump.size.up   deck.<X>.loop.in | loop.out
+//   deck.<X>.jump.back.<n> | jump.forward.<n> (n = 1 2 4 8 16 32)   deck.<X>.jump (typed: beats)
 //   xfader.nudge.left | right | center     fx.toggle     phones.toggle
 //   library.loadSelected.<A|B>   library.browse.up | down
 //   ui.shortcuts   ui.route.<perform|library|settings>
 import type { App } from "../../core/app";
 import type { CommandDef } from "../../core/commands";
 import type { Feature } from "../../core/features";
-import { BEAT_LOOPS, HOT_CUES, type DeckCtl } from "../../state/deckctl";
+import { BEAT_LOOPS, HOT_CUES, JUMP_BEATS, type DeckCtl } from "../../state/deckctl";
 import { strings } from "./strings";
 
 const NUDGE = 0.04;
@@ -54,6 +56,12 @@ function deckCommands(app: App, ctl: DeckCtl): CommandDef[] {
     def("loop.half", "cmd.loopHalf", () => ctl.loopScale(0.5)),
     def("loop.double", "cmd.loopDouble", () => ctl.loopScale(2)),
     def("loop.exit", "cmd.loopExit", () => ctl.loopExit()),
+    def("loop.in", "cmd.loopIn", () => ctl.loopInPress(), { state: () => ({ loopIn: ctl.loopIn.value }) }),
+    def("loop.out", "cmd.loopOut", () => ctl.loopOutPress(), { state: () => ({ loop: ctl.deck.cells.loop.value }) }),
+    def("jump.back", "cmd.jumpBack", () => ctl.beatJump(-ctl.jumpBeats.value), { state: () => ({ beats: ctl.jumpBeats.value }) }),
+    def("jump.forward", "cmd.jumpForward", () => ctl.beatJump(ctl.jumpBeats.value), { state: () => ({ beats: ctl.jumpBeats.value }) }),
+    def("jump.size.down", "cmd.jumpSizeDown", () => ctl.stepJumpSize(-1), { state: () => ({ beats: ctl.jumpBeats.value }) }),
+    def("jump.size.up", "cmd.jumpSizeUp", () => ctl.stepJumpSize(1), { state: () => ({ beats: ctl.jumpBeats.value }) }),
     def("grid.half", "cmd.gridHalf", () => ctl.setGridScale(0.5)),
     def("grid.double", "cmd.gridDouble", () => ctl.setGridScale(2)),
     // absolute controls with typed arguments (the same ids a tool bridge or a MIDI fader would call)
@@ -73,6 +81,17 @@ function deckCommands(app: App, ctl: DeckCtl): CommandDef[] {
       args: { band: { type: "string", enum: ["low", "mid", "high"] }, db: { type: "number", min: -26, max: 6, description: "-26 is a kill" } },
       state: () => ({ low: ctl.strip.params.low.value, mid: ctl.strip.params.mid.value, high: ctl.strip.params.high.value }),
     }),
+    def("jump", "cmd.jumpBeats", (a) => ctl.beatJump(a!.beats as number), {
+      args: {
+        beats: {
+          type: "integer",
+          min: -Math.max(...JUMP_BEATS) * 4,
+          max: Math.max(...JUMP_BEATS) * 4,
+          description: "beats to move, negative = back; keeps the phase; with a loop on, moves the loop",
+        },
+      },
+      state: () => ({ position: +ctl.deck.positionAt().toFixed(3), loop: ctl.deck.cells.loop.value }),
+    }),
     def("seek", "cmd.seek", (a) => ctl.deck.seek(a!.seconds as number), {
       args: { seconds: { type: "number", min: 0, description: "source time in seconds" } },
     }),
@@ -88,6 +107,10 @@ function deckCommands(app: App, ctl: DeckCtl): CommandDef[] {
         { deck: id, n: n === 0.5 ? "½" : n },
       ),
     );
+  }
+  for (const n of JUMP_BEATS) {
+    list.push(def(`jump.back.${n}`, "cmd.jumpBackN", () => ctl.beatJump(-n), {}, { deck: id, n }));
+    list.push(def(`jump.forward.${n}`, "cmd.jumpForwardN", () => ctl.beatJump(n), {}, { deck: id, n }));
   }
   for (let i = 1; i <= HOT_CUES; i++) {
     list.push(def(`hotcue.${i}`, "cmd.hotcue", () => ctl.hotcue(i - 1, "jump"), {}, { deck: id, n: i }));

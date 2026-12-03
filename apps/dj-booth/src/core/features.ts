@@ -41,8 +41,16 @@ export interface SettingsSection {
   mount: (el: HTMLElement, app: App) => Dispose;
 }
 
+/** a small control in the top bar, before the MASTER meter, on every screen (the mix recorder) */
+export interface IndicatorDef {
+  id: string;
+  order: number;
+  mount: Mount;
+}
+
 export interface Feature {
   layouts?: LayoutDef[];
+  indicators?: IndicatorDef[];
   routes?: RouteDef[];
   settings?: SettingsSection[];
   /** commands to register; called once at start */

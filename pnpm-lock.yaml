@@ -47,6 +47,9 @@ importers:
       '@audiorective/player':
         specifier: workspace:^
         version: link:../../packages/player
+      '@audiorective/recorder':
+        specifier: workspace:^
+        version: link:../../packages/recorder
       onnxruntime-web:
         specifier: 1.22.0
         version: 1.22.0

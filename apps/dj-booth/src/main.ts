@@ -25,6 +25,7 @@ const app = new App();
 for (const f of features) {
   app.layouts.push(...(f.layouts ?? []));
   app.routes.push(...(f.routes ?? []));
+  app.indicators.push(...(f.indicators ?? []));
   app.settingsSections.push(...(f.settings ?? []));
   for (const def of f.commands?.(app) ?? []) app.commands.register(def);
 }

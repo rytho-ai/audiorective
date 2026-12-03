@@ -43,6 +43,17 @@ const pairs: [string, string][] = [
   ["M", "deck.B.loop.half"],
   [",", "deck.B.loop.double"],
   [".", "deck.B.loop.exit"],
+  // Shift + the nudge keys: beat jump (nudge is the small move, Shift the big one); Shift + the first two loop keys: loop in / out
+  ["Shift+A", "deck.A.jump.back"],
+  ["Shift+S", "deck.A.jump.forward"],
+  ["Shift+L", "deck.B.jump.back"],
+  ["Shift+;", "deck.B.jump.forward"],
+  ["Shift+Z", "deck.A.loop.in"],
+  ["Shift+X", "deck.A.loop.out"],
+  ["Shift+N", "deck.B.loop.in"],
+  ["Shift+M", "deck.B.loop.out"],
+  // the middle of the number row: record the mix
+  ["5", "mix.record"],
   // arrows: crossfader and browser
   ["ArrowLeft", "xfader.nudge.left"],
   ["ArrowRight", "xfader.nudge.right"],

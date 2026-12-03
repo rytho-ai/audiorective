@@ -62,6 +62,11 @@ export function mountDeckPanel(scope: Scope, app: App, ctl: DeckCtl) {
 
   // ---- loops
   const loopInfo = h("div", { class: "loop-info", "data-role": "loop-info" });
+  // beat jump beside the loop line: ◀ size ▶ (the size button steps through 1-32 beats)
+  const jumpBack = cmdBtn(app, cmd("jump.back"), "◀", { class: "mini jump-btn", title: t("cmd.jumpBack", { deck: id }) });
+  const jumpFwd = cmdBtn(app, cmd("jump.forward"), "▶", { class: "mini jump-btn", title: t("cmd.jumpForward", { deck: id }) });
+  const jumpSize = cmdBtn(app, cmd("jump.size.up"), "4", { class: "mini jump-size" });
+  const loopLine = h("div", { class: "loop-line" }, loopInfo, jumpBack, jumpSize, jumpFwd);
   const loopBtns = BEAT_LOOPS.map((n) => ({
     n,
     b: cmdBtn(app, cmd(`loop.${n}`), n === 0.5 ? "½" : String(n), {
@@ -70,9 +75,13 @@ export function mountDeckPanel(scope: Scope, app: App, ctl: DeckCtl) {
     }),
   }));
   const loopRow = h("div", { class: "loop-sizes" }, ...loopBtns.map((x) => x.b));
+  const loopInB = cmdBtn(app, cmd("loop.in"), "IN", { class: "mini", title: t("cmd.loopIn", { deck: id }) });
+  const loopOutB = cmdBtn(app, cmd("loop.out"), "OUT", { class: "mini", title: t("cmd.loopOut", { deck: id }) });
   const loopFns = h(
     "div",
     { class: "loop-fns" },
+    loopInB,
+    loopOutB,
     cmdBtn(app, cmd("loop.half"), "÷2", { class: "mini", title: t("cmd.loopHalf", { deck: id }) }),
     cmdBtn(app, cmd("loop.double"), "2×", { class: "mini", title: t("cmd.loopDouble", { deck: id }) }),
     cmdBtn(app, cmd("loop.exit"), "EXIT", { class: "mini", title: t("cmd.loopExit", { deck: id }) }),
@@ -168,7 +177,7 @@ export function mountDeckPanel(scope: Scope, app: App, ctl: DeckCtl) {
   );
   const pitchCol = h("div", { class: "pitch-col" }, h("span", { class: "tiny" }, "PITCH"), fader, rangeB, nudgeRow);
 
-  const left = h("div", { class: "deck-left" }, padGrid, loopInfo, loopRow, loopFns, deckTransport);
+  const left = h("div", { class: "deck-left" }, padGrid, loopLine, loopRow, loopFns, deckTransport);
   const mid = h("div", { class: "deck-mid" }, transport, platter);
   const body = h("div", { class: "deck-body" }, left, mid, pitchCol);
   const empty = h("div", { class: "deck-empty" }, h("strong", {}, t("deck.empty")), h("span", {}, t("deck.emptyHint")));
@@ -223,13 +232,22 @@ export function mountDeckPanel(scope: Scope, app: App, ctl: DeckCtl) {
     });
     // loops
     const loop = ctl.deck.cells.loop.value;
+    const inAt = ctl.loopIn.value;
     setText(
       loopInfo,
-      loop && ctl.loopBeats.value
-        ? t("deck.loopActive", { beats: ctl.loopBeats.value === 0.5 ? "½" : ctl.loopBeats.value, from: fmtTime(loop.start), to: fmtTime(loop.end) })
-        : t("deck.loopNone"),
+      inAt !== null
+        ? t("deck.loopInSet", { at: fmtTime(inAt) })
+        : loop && ctl.loopBeats.value
+          ? t("deck.loopActive", { beats: ctl.loopBeats.value === 0.5 ? "½" : ctl.loopBeats.value, from: fmtTime(loop.start), to: fmtTime(loop.end) })
+          : loop
+            ? t("deck.loopManual", { from: fmtTime(loop.start), to: fmtTime(loop.end) })
+            : t("deck.loopNone"),
     );
-    loopInfo.dataset.on = String(!!loop);
+    loopInfo.dataset.on = String(!!loop || inAt !== null);
+    lit(loopInB, inAt !== null);
+    setText(jumpSize, String(ctl.jumpBeats.value));
+    setAttr(jumpSize, "aria-label", t("deck.jumpSize", { n: ctl.jumpBeats.value }));
+    setAttr(jumpSize, "title", t("deck.jumpSize", { n: ctl.jumpBeats.value }));
     for (const x of loopBtns) lit(x.b, ctl.loopBeats.value === x.n);
     // transport
     lit(syncB, ctl.sync.value);

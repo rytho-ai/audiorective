@@ -11,6 +11,8 @@ import { settings } from "../core/settings";
 import type { TrackEntry } from "./tracks";
 
 export const BEAT_LOOPS = [0.5, 1, 2, 4, 8, 16] as const;
+/** beat jump sizes; the deck's size steps through these */
+export const JUMP_BEATS = [1, 2, 4, 8, 16, 32] as const;
 export const HOT_CUES = 8;
 const yieldToMain = () => new Promise<void>((r) => setTimeout(r, 0));
 const mod = (a: number, n: number) => ((a % n) + n) % n;
@@ -52,6 +54,10 @@ export class DeckCtl {
   readonly gridNudge = cell(0);
   readonly barOverride = cell<number | null>(null);
   readonly loopBeats = cell<number | null>(null);
+  /** a manual loop's start, set by LOOP IN and waiting for LOOP OUT (null when none is pending) */
+  readonly loopIn = cell<number | null>(null);
+  /** how far BEAT JUMP moves, in beats */
+  readonly jumpBeats = cell<number>(4);
   readonly cuePoint = cell(0);
   readonly hotcues = cell<(number | null)[]>(Array(HOT_CUES).fill(null));
   /** why the last load or decode failed, in plain text (named in the UI), or null */
@@ -153,6 +159,7 @@ export class DeckCtl {
     this.hotcues.value = entry.hotcues ? [...entry.hotcues] : Array(HOT_CUES).fill(null);
     this.restoring = false;
     this.loopBeats.value = null;
+    this.loopIn.value = null;
     this.cuePoint.value = 0;
     this.keylock.value = settings.keylockOnLoad.value;
     this.analysis.value = { kind: "idle" };
@@ -352,7 +359,57 @@ export class DeckCtl {
   }
   loopExit() {
     this.loopBeats.value = null;
+    this.loopIn.value = null;
     this.deck.setLoop(null);
+  }
+  /** LOOP IN: mark where a manual loop starts (on the quantize step when Q is on); LOOP OUT closes it. */
+  loopInPress() {
+    if (!this.track.value) return;
+    this.loopIn.value = this.snap(this.deck.positionAt());
+  }
+  /** LOOP OUT: loop from the IN point to here (snapped like IN). Before any IN, or not past it, it does nothing. */
+  loopOutPress() {
+    const start = this.loopIn.value;
+    if (start === null || !this.track.value) return;
+    const g = this.grid;
+    const end = Math.min(this.deck.duration, this.snap(this.deck.positionAt()));
+    if (end - start < 0.05) return;
+    this.loopIn.value = null;
+    // a loop of whole beats keeps its length in beats, so ÷2 / 2× and the size buttons read it; any other length is "manual"
+    const beats = g ? (end - start) / g.period : null;
+    this.loopBeats.value = beats !== null && Math.abs(beats - Math.round(beats * 4) / 4) < 0.01 ? Math.round(beats * 4) / 4 : null;
+    this.deck.setLoop({ start, end });
+  }
+  /**
+   * BEAT JUMP: move the playhead by `beats` (negative = back). A whole number of beats keeps the phase, so a synced deck stays on the
+   * beat. With a loop on, the loop moves with it (loop move). Needs a grid; without one it does nothing.
+   */
+  beatJump(beats: number) {
+    const g = this.grid;
+    const d = this.deck;
+    if (!g || !this.track.value || !beats) return;
+    this.cancelJump();
+    const by = beats * g.period;
+    const loop = d.cells.loop.value;
+    const pos = d.positionAt();
+    if (loop) {
+      // keep the loop inside the track: a move that would cross an edge stops at it, still a whole number of beats
+      const room = by < 0 ? Math.floor(loop.start / g.period) * g.period : Math.floor((d.duration - loop.end) / g.period) * g.period;
+      const move = by < 0 ? -Math.min(-by, room) : Math.min(by, room);
+      if (!move) return;
+      d.setLoop({ start: loop.start + move, end: loop.end + move });
+      d.seek(pos + move);
+      return;
+    }
+    const to = pos + by;
+    if (to < 0 || to >= d.duration) return; // past an edge there is no beat to land on
+    d.seek(to);
+  }
+  /** step the jump size up or down through JUMP_BEATS, wrapping at either end (one button can cycle it) */
+  stepJumpSize(dir: 1 | -1) {
+    const n = JUMP_BEATS.length;
+    const i = JUMP_BEATS.indexOf(this.jumpBeats.value as (typeof JUMP_BEATS)[number]);
+    this.jumpBeats.value = JUMP_BEATS[((i < 0 ? 2 : i) + dir + n) % n]!;
   }
 
   // ---------- tempo

@@ -6,6 +6,7 @@ import { t } from "../../core/i18n";
 import type { Scope } from "../../core/scope";
 import type { TrackEntry } from "../../state/tracks";
 import { fmtTime, h } from "../../ui/dom";
+import { playedMark } from "../../ui/played";
 import { lib, rowStatus, trackInfo } from "../library/api";
 import { folderOfPick } from "../library/folders";
 import { statusText } from "../library/route";
@@ -28,9 +29,12 @@ function gridText(app: App, e: TrackEntry) {
 }
 
 export function mountLibraryPane(scope: Scope, app: App) {
+  /** track id -> when it was played in this set; refreshed on every render (History crate, played mark) */
+  let played = app.history.playedInSet();
   const crates: Crate[] = [
     { id: "all", label: t("lib.crate.all"), match: () => true },
     { id: "recent", label: t("lib.crate.recent"), match: (e) => Date.now() - e.added < 86_400_000 },
+    { id: "history", label: t("lib.crate.history"), match: (e) => played.has(e.id) },
     { id: "demo", label: t("lib.crate.demo"), match: (e) => e.crates.includes("demo") },
     { id: "test", label: t("lib.crate.test"), match: (e) => e.crates.includes("test") },
   ];
@@ -104,7 +108,11 @@ export function mountLibraryPane(scope: Scope, app: App) {
     render();
   });
 
-  const visible = () => app.library.value.filter((e) => crate.match(e) && (!query || `${e.title} ${e.artist}`.toLowerCase().includes(query)));
+  const visible = () => {
+    const rows = app.library.value.filter((e) => crate.match(e) && (!query || `${e.title} ${e.artist}`.toLowerCase().includes(query)));
+    // the History crate lists the set in play order
+    return crate.id === "history" ? rows.sort((a, b) => played.get(a.id)! - played.get(b.id)!) : rows;
+  };
   app.browseList = visible;
   scope.add(() => (app.browseList = () => app.library.value));
 
@@ -131,6 +139,7 @@ export function mountLibraryPane(scope: Scope, app: App) {
     return b;
   };
   function render() {
+    played = app.history.playedInSet();
     crateList.replaceChildren(
       h("div", { class: "crate-actions" }, h("span", { class: "tiny" }, t("lib.crates"))),
       ...allCrates().map((c) => {
@@ -157,7 +166,7 @@ export function mountLibraryPane(scope: Scope, app: App) {
           "tr",
           { class: "track", "data-id": e.id, "aria-selected": String(app.selected.value === e.id), "data-deck": onA ? "A" : onB ? "B" : undefined },
           h("td", { class: "mono muted" }, String(i + 1)),
-          h("td", { class: "song" }, e.title),
+          h("td", { class: "song" }, playedMark(played.get(e.id)), e.title),
           h("td", { class: "artist" }, e.artist),
           h("td", { class: "mono" }, k ? k.bpm.toFixed(2) : "—"),
           h("td", { class: "grid-col", "data-col": "grid", "data-state": gridText(app, e).state }, gridText(app, e).text),
@@ -177,6 +186,7 @@ export function mountLibraryPane(scope: Scope, app: App) {
     foot.textContent = t("lib.foot", { n: total });
   }
   scope.sub(app.library, render);
+  scope.sub(app.history.rows, render, false);
   scope.sub(lib().crates, render, false);
   // analysis progress changes one cell per row: do not rebuild the table (a drag in progress would be lost)
   const updateGrid = () => {
