@@ -163,6 +163,19 @@
   font: 600 18px var(--font-mono);
   line-height: 1;
 }
+.deck-meta {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+.deck-key {
+  font: 600 11px var(--font-mono);
+  color: var(--text-2);
+}
+.deck-key[data-state="uncertain"],
+.deck-key[data-state="none"] {
+  color: var(--muted);
+}
 .deck-length {
   font: 500 11px var(--font-mono);
   color: var(--muted);

@@ -6,6 +6,7 @@ import { t } from "../../core/i18n";
 import type { Scope } from "../../core/scope";
 import { BEAT_LOOPS, HOT_CUES, type DeckCtl } from "../../state/deckctl";
 import { fmtBpm, fmtTime, h, setAttr, setText, svg } from "../../ui/dom";
+import { setKeyBadge } from "../../ui/key";
 import { OverviewView, analysisProgress, analysisText, progressRow } from "../../ui/wave";
 import { cmdBtn, lit } from "../../ui/widgets";
 
@@ -22,6 +23,7 @@ export function mountDeckPanel(scope: Scope, app: App, ctl: DeckCtl) {
   const title = h("span", { class: "deck-title" });
   const artist = h("span", { class: "deck-artist" });
   const origBpm = h("span", { class: "orig-bpm" });
+  const origKey = h("span", { class: "deck-key", "data-role": "deck-key" });
   const length = h("span", { class: "deck-length" });
   const gridStatus = h("span", { class: "grid-status", "data-role": "grid-status" });
   // loading and analysis progress: words, a bar and a percentage, in the header from the drop until beats are found
@@ -39,7 +41,7 @@ export function mountDeckPanel(scope: Scope, app: App, ctl: DeckCtl) {
     badge,
     h("div", { class: "titles" }, title, h("span", { class: "sub" }, artist, gridStatus)),
     h("div", { class: "fixes" }, half, double),
-    h("div", { class: "bpm-col" }, origBpm, length),
+    h("div", { class: "bpm-col" }, origBpm, h("span", { class: "deck-meta" }, origKey, length)),
   );
 
   // ---- whole-track strip
@@ -211,6 +213,7 @@ export function mountDeckPanel(scope: Scope, app: App, ctl: DeckCtl) {
     // header: original BPM, grid status
     const g = ctl.grid;
     setText(origBpm, g ? fmtBpm(ctl.bpm, 2) : "—");
+    setKeyBadge(origKey, ctl.key.value);
     prog.update(analysisProgress(ctl));
     const conf = ctl.confidence;
     const msg = analysisText(ctl);

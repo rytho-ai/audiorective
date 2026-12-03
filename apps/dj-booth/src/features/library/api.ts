@@ -8,6 +8,7 @@
 //   queueAnalysisOfAll()          queue every track that has no analysis yet; returns how many
 import type { App } from "../../core/app";
 import type { AnalysisState } from "../../engine/analysis";
+import type { TrackKey } from "../../engine/key";
 import { gridOf, gridBpm, gridConfidence, scaleGrid, type BeatGrid, type GridConfidence } from "../../engine/grid";
 import type { TrackEntry } from "../../state/tracks";
 import type { LibraryController, StorageInfo } from "./controller";
@@ -45,21 +46,23 @@ export interface TrackInfo {
   bpm: number | null;
   conf: GridConfidence | null;
   grid: BeatGrid | null;
+  /** the S-KEY key of the track; null until analysed */
+  key: TrackKey | null;
 }
 const fitted = new WeakMap<object, BeatGrid | null>();
-/** BPM and grid confidence of a track the analyser has seen (the cache), with the track's saved ×2 / ÷2 applied */
+/** BPM, grid confidence and key of a track the analyser has seen (the cache), with the track's saved ×2 / ÷2 applied */
 export function trackInfo(app: App, e: TrackEntry): TrackInfo {
   const hit = app.beats.cache.get(e.id, app.beats.variant);
-  if (!hit) return { bpm: null, conf: null, grid: null };
+  if (!hit) return { bpm: null, conf: null, grid: null, key: null };
   let base = fitted.get(hit.raw as object);
   if (base === undefined) {
     base = gridOf(hit.raw);
     fitted.set(hit.raw as object, base);
   }
-  if (!base) return { bpm: null, conf: null, grid: null };
+  if (!base) return { bpm: null, conf: null, grid: null, key: hit?.key ?? null };
   const scale = e.fix?.scale ?? 1;
   const g = scale === 1 ? base : scaleGrid(base, scale);
-  return { bpm: gridBpm(g), conf: gridConfidence(base), grid: g };
+  return { bpm: gridBpm(g), conf: gridConfidence(base), grid: g, key: hit.key ?? null };
 }
 
 /** the one-line analysis status of a row, as data (the view translates it) */

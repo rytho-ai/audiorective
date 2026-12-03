@@ -352,6 +352,26 @@ button {
   font-weight: 700;
 }
 
+/* the KEY cell of both library views (ui/key.ts): "8A · Am", muted when S-KEY is not sure, and a quiet dot when the track mixes with a deck */
+.key-text {
+  font-family: var(--font-mono);
+  color: var(--text-2);
+}
+.key-text[data-state="uncertain"],
+.key-text[data-state="none"] {
+  color: var(--muted);
+}
+.key-fit {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 7px;
+  border-radius: 50%;
+  vertical-align: 1px;
+  background: var(--text-2);
+  opacity: 0.7;
+}
+
 /* "From URL" import (both library views): an inline row under the toolbar, inset like the toolbar (both panes clip their edges) */
 .url-form {
   display: flex;
