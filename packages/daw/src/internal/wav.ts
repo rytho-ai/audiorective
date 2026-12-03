@@ -1,4 +1,4 @@
-import { encodeWavBytes } from "@audiorective/core";
+import { encodeWavBytes, encodeWavHeader } from "@audiorective/core";
 import type { ProjectAudio } from "../model";
 import { AudioMedia } from "../media";
 import type { StoredZipEntry } from "./stored-zip";
@@ -17,23 +17,15 @@ export function encodeWav(audio: ProjectAudio): Uint8Array {
   }
 }
 
-/** Header for a streamed IEEE float32 WAV. RIFF limits one asset to under 4 GiB. */
-export function encodeWavHeader(sampleRate: number, channels: number, frames: number): Uint8Array {
+/** Header for a streamed IEEE float32 WAV (core's `encodeWavHeader`). RIFF limits one asset to under 4 GiB. */
+export function wavHeader(sampleRate: number, channels: number, frames: number): Uint8Array {
   if (!Number.isInteger(sampleRate) || sampleRate <= 0 || !Number.isInteger(channels) || channels > 32 || !Number.isSafeInteger(frames) || frames < 1)
     throw invalidPcm();
-  const bytes = frames * channels * 4;
-  if (bytes > 0xffffffff - 36) throw invalidPcm();
-  // The header of an empty encode, with the sizes of the frames that are streamed after it.
-  let header: Uint8Array;
   try {
-    header = encodeWavBytes({ sampleRate, channels: Array.from({ length: channels }, () => new Float32Array(0)) }, { bitDepth: 32 });
+    return encodeWavHeader({ sampleRate, channelCount: channels, bitDepth: 32 }, frames);
   } catch {
     throw invalidPcm();
   }
-  const view = new DataView(header.buffer);
-  view.setUint32(4, 36 + bytes, true);
-  view.setUint32(40, bytes, true);
-  return header;
 }
 
 /** Stream a frame window of borrowed interleaved PCM as a WAV archive entry. */
@@ -46,7 +38,7 @@ export function wavMediaEntry(path: string, media: AudioMedia, startFrame: numbe
     startFrame + frameCount > media.frameCount
   )
     throw new RangeError("Project WAV media entry needs a valid frame window.");
-  const header = encodeWavHeader(media.sampleRate, media.channelCount, frameCount);
+  const header = wavHeader(media.sampleRate, media.channelCount, frameCount);
   const stride = media.channelCount * 4;
   const start = media.byteOffset + startFrame * stride;
   const end = start + frameCount * stride;
@@ -77,7 +69,7 @@ export function wavMediaStereoPairEntry(path: string, media: AudioMedia, startFr
     pairIndex * 2 + 1 >= media.channelCount
   )
     throw new RangeError("Project WAV media entry needs a valid frame window and stereo pair.");
-  const header = encodeWavHeader(media.sampleRate, 2, frameCount);
+  const header = wavHeader(media.sampleRate, 2, frameCount);
   const stride = media.channelCount * 4;
   return {
     path,

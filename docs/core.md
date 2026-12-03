@@ -8,7 +8,7 @@ Reactive primitives for Web Audio. Bridges audio parameter automation and UI fra
 
 Audio state is the single source of truth. UI frameworks observe and mutate directly. No state duplication.
 
-For data-only waveform summaries use the [`@audiorective/core/peaks`](#pcm-peak-summaries) entry (`summarizePeaks`, `peakFrameRange`, `PeakSummary`). WAV encoding and resampling of PCM (`encodeWav`, `encodeWavBytes`, `resamplePCM`, the `PCMData` type) come from the root, with `pcmFromAudioBuffer(buffer, { copy? })` to turn a decoded `AudioBuffer` into `PCMData` (shared memory by default, `copy: true` for independent arrays). None of them requires Web Audio or a DOM, and the root loads in plain Node.js.
+For data-only waveform summaries use the [`@audiorective/core/peaks`](#pcm-peak-summaries) entry (`summarizePeaks`, `peakFrameRange`, `PeakSummary`). WAV encoding and resampling of PCM (`encodeWav`, `encodeWavBytes`, `encodeWavHeader`, `encodeWavData`, `resamplePCM`, the `PCMData` type) come from the root, with `pcmFromAudioBuffer(buffer, { copy? })` to turn a decoded `AudioBuffer` into `PCMData` (shared memory by default, `copy: true` for independent arrays). None of them requires Web Audio or a DOM, and the root loads in plain Node.js.
 
 For reactive curves, transport beat loops, native parameter scheduling and domain adapters, use the optional
 [`@audiorective/core/automation`](./automation.md) entry.
@@ -616,28 +616,65 @@ if (result.status === "rendered") {
 
 A WAV file holds under 4 GiB of samples; longer audio throws and must be split.
 
+#### A long recording, written in pieces
+
+`encodeWav` needs the whole take as float PCM in memory: an hour of stereo at 48 kHz is about 1.4 GB. For a long capture, write the file in pieces. `encodeWavData(pcm, { bitDepth? })` returns one chunk's interleaved samples with no header, converted exactly as `encodeWavBytes` converts them; `encodeWavHeader(format, frames)` returns the 44-byte header for the total, with `format` = `{ sampleRate, channelCount, bitDepth? }` (`bitDepth` defaults to `16`). The header first, then every chunk in order, is byte for byte the file `encodeWavBytes` would write for the same samples. Both are pure and exported from the root.
+
+```typescript
+import { encodeWavData, encodeWavHeader } from "@audiorective/core";
+import { AudioRecorder } from "@audiorective/recorder";
+
+declare const context: AudioContext;
+declare const master: AudioNode; // what you record: a bus, the master, a microphone
+
+const recorder = new AudioRecorder(context, { channels: 2 });
+master.connect(recorder.input);
+
+const format = { sampleRate: context.sampleRate, channelCount: 2, bitDepth: 16 } as const;
+const maxFrames = Math.floor((0xffffffff - 36) / ((format.channelCount * format.bitDepth) / 8)); // under 4 GiB, about 6 h here
+const parts: Blob[] = [];
+let frames = 0;
+
+const recording = recorder.record({
+  onChunk: (chunk) => {
+    parts.push(new Blob([encodeWavData({ sampleRate: format.sampleRate, channels: chunk.channels }, format)]));
+    frames += chunk.channels[0]!.length;
+    if (frames > maxFrames - format.sampleRate) void recorder.stop({ result: "span" }); // stop a second before the limit
+  },
+});
+
+// From the Stop button:
+await recorder.stop({ result: "span" });
+await recording;
+const file = new Blob([encodeWavHeader(format, frames), ...parts], { type: "audio/wav" });
+```
+
+Each chunk becomes a `Blob` as it arrives, so the browser can keep the bytes out of the JavaScript heap; nothing holds float PCM. To write straight to a file instead (the File System Access API's `createWritable()`), write `encodeWavHeader(format, 0)` first as a placeholder, append each chunk, and at Stop write the real header at position 0 (`writable.write({ type: "write", position: 0, data: encodeWavHeader(format, frames) })`) before `close()`. The header counts the pad byte RIFF requires after an odd-sized data chunk, so when `frames * channelCount * bitDepth / 8` is odd (only 24-bit audio with an odd sample count) append one zero byte after the last chunk. A frame count past the 4 GiB limit throws the same error as `encodeWav`. See [Long takes](./recorder.md#long-takes) for the recorder side.
+
 ### Resample PCM
 
 `resamplePCM(pcm, targetRate, { quality? })` returns `PCMData` at `targetRate`, pure like `encodeWav` (browsers, Node.js, workers; root entry). It is a polyphase Kaiser-windowed sinc, not the browser's linear resampler: content above `min(source, target) / 2` is removed, and a tone below the cutoff keeps its level within 0.1 dB with THD+N under -80 dB. Output sample `n` is the input at time `n / targetRate`, so frame 0 stays frame 0 and a click at input time `t` lands at `round(t * targetRate)`; the length is `round(frames * targetRate / sampleRate)`. The signal beyond both ends counts as silence. Equal rates return a copy. `quality` is `"standard"` (default, 32 zero crossings per side, about -90 dB), `"high"` (64) or `"fast"` (12, for previews). A 4-minute stereo 44.1 kHz file to 48 kHz takes about 2 s in Node (`"high"` about 4 s); run longer material in a worker.
 
-| Error                                                                        | Fix                                               |
-| ---------------------------------------------------------------------------- | ------------------------------------------------- |
-| `summarizePeaks: sampleRate must be a finite positive number`                | Supply the PCM's positive sample rate.            |
-| `summarizePeaks: framesPerPeak must be a positive safe integer`              | Use an integer of at least 1.                     |
-| `summarizePeaks: at least one channel is required`                           | Supply at least one channel, which may be empty.  |
-| `summarizePeaks: every channel must be a Float32Array`                       | Convert each channel to a Float32Array.           |
-| `summarizePeaks: channels must have equal frame counts`                      | Supply equally sized channels.                    |
-| `encodeWav: sampleRate must be a finite positive number`                     | Supply the PCM's sample rate in Hz.               |
-| `encodeWav: at least one channel is required`                                | Supply at least one channel, which may be empty.  |
-| `encodeWav: channels must have equal frame counts`                           | Supply equally sized channels.                    |
-| `encodeWav: bitDepth must be 16, 24 or 32`                                   | Use one of the three supported depths.            |
-| `encodeWav: audio is too large for a WAV file; split it into shorter pieces` | Encode shorter pieces of under 4 GiB each.        |
-| `resamplePCM: sampleRate must be a finite positive number`                   | Supply the PCM's sample rate in Hz.               |
-| `resamplePCM: targetRate must be a finite positive number`                   | Pass the target rate in Hz.                       |
-| `resamplePCM: channels must have equal frame counts`                         | Supply equally sized channels.                    |
-| `resamplePCM: quality must be "fast", "standard" or "high"`                  | Use one of the three quality names.               |
-| `summarizePeaks: samples must be finite numbers`                             | Remove NaN and infinite samples.                  |
-| `peakFrameRange: index must identify an existing peak`                       | Use a valid bin index; empty summaries have none. |
+| Error                                                                        | Fix                                                  |
+| ---------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `summarizePeaks: sampleRate must be a finite positive number`                | Supply the PCM's positive sample rate.               |
+| `summarizePeaks: framesPerPeak must be a positive safe integer`              | Use an integer of at least 1.                        |
+| `summarizePeaks: at least one channel is required`                           | Supply at least one channel, which may be empty.     |
+| `summarizePeaks: every channel must be a Float32Array`                       | Convert each channel to a Float32Array.              |
+| `summarizePeaks: channels must have equal frame counts`                      | Supply equally sized channels.                       |
+| `encodeWav: sampleRate must be a finite positive number`                     | Supply the PCM's sample rate in Hz.                  |
+| `encodeWav: at least one channel is required`                                | Supply at least one channel, which may be empty.     |
+| `encodeWav: channels must have equal frame counts`                           | Supply equally sized channels.                       |
+| `encodeWav: bitDepth must be 16, 24 or 32`                                   | Use one of the three supported depths.               |
+| `encodeWav: audio is too large for a WAV file; split it into shorter pieces` | Encode shorter pieces of under 4 GiB each.           |
+| `encodeWav: channelCount must be an integer from 1 to 65535`                 | Pass the header's channel count as an integer.       |
+| `encodeWav: frames must be a non-negative safe integer`                      | Pass the total frame count written after the header. |
+| `resamplePCM: sampleRate must be a finite positive number`                   | Supply the PCM's sample rate in Hz.                  |
+| `resamplePCM: targetRate must be a finite positive number`                   | Pass the target rate in Hz.                          |
+| `resamplePCM: channels must have equal frame counts`                         | Supply equally sized channels.                       |
+| `resamplePCM: quality must be "fast", "standard" or "high"`                  | Use one of the three quality names.                  |
+| `summarizePeaks: samples must be finite numbers`                             | Remove NaN and infinite samples.                     |
+| `peakFrameRange: index must identify an existing peak`                       | Use a valid bin index; empty summaries have none.    |
 
 ## Sound Playback
 
@@ -1430,15 +1467,16 @@ Every name below is exported by the entry named in its heading, and nothing else
 values: AudioBufferCache, AudioEngine, AudioProcessor, BufferPlayer, Cell, DEFAULT_SYNC_INTERVAL_MS,
   EngineEnvironmentError, FilePlayer, LatencyUnknownError, Param, ParamSync, ReadonlyCell, Sampler, SchedulableParam,
   Spatial, WorkletUnavailableError, applyEventTransforms, assertSound, batch, cell, computed, createEngine, defineGraph,
-  effect, encodeWav, encodeWavBytes, hash01, loadAudioBuffer, noteNumber, pcmFromAudioBuffer, playSound, readonlyCell,
-  registerWorklet, renderOffline, resamplePCM, resolveHitEdit, untracked, withCancel
+  effect, encodeWav, encodeWavBytes, encodeWavData, encodeWavHeader, hash01, loadAudioBuffer, noteNumber,
+  pcmFromAudioBuffer, playSound, readonlyCell, registerWorklet, renderOffline, resamplePCM, resolveHitEdit, untracked,
+  withCancel
 types: AudioEngineOptions, BeatEvent, BeatTiming, BufferPlayerOptions, BuildHelpers, BuildResult, CancellableEvent,
   CellOptions, ComputedAccessor, EdgeList, EdgeOptions, EncodeWavOptions, EventTransform, EventTransformContext,
   EventTransformInput, EventTransformUnit, FilePlayerOptions, GraphEdge, GraphHandle, GraphOptions, GraphSink,
   GraphSnapshot, GraphSource, HitExpression, HitPoint, HitTiming, NoteName, PCMData, ParamBind, ParamOptions,
   ParamRange, ParamSpec, PcmFromAudioBufferOptions, PlayOptions, PlaySoundOptions, Random, Readable,
   RenderOfflineOptions, ResamplePCMOptions, ResampleQuality, SamplerOptions, ScheduledEvent, SecondsOf, SignalAccessor,
-  Sound, SoundFactory, SoundHit, SoundVoice, SpatialOptions, TimedBeatEvent, TimedEvent, ValueRange, Voice
+  Sound, SoundFactory, SoundHit, SoundVoice, SpatialOptions, TimedBeatEvent, TimedEvent, ValueRange, Voice, WavFormat
 ```
 
 ### `@audiorective/core/peaks`
