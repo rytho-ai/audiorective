@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { encodeWav, encodeWavBytes } from "../src/wav";
+import { encodeWav, encodeWavBytes, encodeWavData, encodeWavHeader } from "../src/wav";
 import * as root from "../src";
 import * as peaks from "../src/peaks";
 
@@ -118,5 +118,73 @@ describe("encodeWavBytes odd-sized data chunk", () => {
     expect(view.getUint32(4, true)).toBe(40);
     expect(view.getUint32(40, true)).toBe(3);
     expect(bytes[47]).toBe(0);
+  });
+});
+
+describe("encodeWavHeader + encodeWavData (a WAV written in pieces)", () => {
+  const signal = (frames: number, channels: number) =>
+    Array.from({ length: channels }, (_, c) => Float32Array.from({ length: frames }, (_, i) => Math.sin((i + 1) * (c + 1) * 0.37) * 1.2));
+  const concat = (parts: Uint8Array[]) => {
+    const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    let at = 0;
+    for (const p of parts) {
+      out.set(p, at);
+      at += p.length;
+    }
+    return out;
+  };
+
+  test.each([16, 24, 32] as const)("header + chunks in order equal encodeWavBytes byte for byte (%i-bit, stereo, uneven chunks)", (bitDepth) => {
+    const channels = signal(1001, 2);
+    const whole = encodeWavBytes({ sampleRate: 44100, channels }, { bitDepth });
+    const cuts = [0, 1, 400, 401, 1001];
+    const chunks = cuts
+      .slice(1)
+      .map((end, i) => encodeWavData({ sampleRate: 44100, channels: channels.map((c) => c.subarray(cuts[i], end)) }, { bitDepth }));
+    const header = encodeWavHeader({ sampleRate: 44100, channelCount: 2, bitDepth }, 1001);
+    expect(header.length).toBe(44);
+    expect(concat([header, ...chunks])).toEqual(whole);
+  });
+
+  test("an odd-sized 24-bit data chunk: the header counts the pad byte, the caller appends it", () => {
+    const channels = signal(3, 1);
+    const whole = encodeWavBytes({ sampleRate: 48000, channels }, { bitDepth: 24 });
+    const header = encodeWavHeader({ sampleRate: 48000, channelCount: 1, bitDepth: 24 }, 3);
+    const data = encodeWavData({ sampleRate: 48000, channels }, { bitDepth: 24 });
+    expect(data.length).toBe(9);
+    expect(concat([header, data, new Uint8Array(1)])).toEqual(whole);
+    expect(decode(whole).samples[0]!.length).toBe(3);
+  });
+
+  test("defaults to 16-bit like encodeWav, and zero frames is a valid empty file", () => {
+    const header = encodeWavHeader({ sampleRate: 22050, channelCount: 1 }, 0);
+    expect(header).toEqual(encodeWavBytes({ sampleRate: 22050, channels: [new Float32Array(0)] }));
+    expect(encodeWavData({ sampleRate: 22050, channels: [new Float32Array(4)] }).length).toBe(8);
+  });
+
+  test("the size limit is the one encodeWavBytes enforces: the largest frame count passes, one more throws", () => {
+    const fmt = { sampleRate: 48000, channelCount: 2, bitDepth: 16 } as const;
+    const maxFrames = Math.floor((0xffffffff - 36) / 4);
+    expect(() => encodeWavHeader(fmt, maxFrames)).not.toThrow();
+    expect(() => encodeWavHeader(fmt, maxFrames + 1)).toThrow("encodeWav: audio is too large for a WAV file; split it into shorter pieces");
+  });
+
+  test("rejects invalid input with documented errors", () => {
+    expect(() => encodeWavHeader({ sampleRate: 48000, channelCount: 0 }, 1)).toThrow("encodeWav: channelCount must be an integer from 1 to 65535");
+    expect(() => encodeWavHeader({ sampleRate: 48000, channelCount: 1.5 }, 1)).toThrow("encodeWav: channelCount must be an integer from 1 to 65535");
+    expect(() => encodeWavHeader({ sampleRate: 48000, channelCount: 2 }, -1)).toThrow("encodeWav: frames must be a non-negative safe integer");
+    expect(() => encodeWavHeader({ sampleRate: 48000, channelCount: 2 }, 1.5)).toThrow("encodeWav: frames must be a non-negative safe integer");
+    expect(() => encodeWavHeader({ sampleRate: 0, channelCount: 2 }, 1)).toThrow("encodeWav: sampleRate must be a finite positive number");
+    expect(() => encodeWavHeader({ sampleRate: 48000, channelCount: 2, bitDepth: 8 as 16 }, 1)).toThrow("encodeWav: bitDepth must be 16, 24 or 32");
+    expect(() => encodeWavData({ sampleRate: 48000, channels: [] })).toThrow("encodeWav: at least one channel is required");
+    expect(() => encodeWavData({ sampleRate: 48000, channels: [new Float32Array(2), new Float32Array(3)] })).toThrow(
+      "encodeWav: channels must have equal frame counts",
+    );
+  });
+
+  test("both are exported from the root", () => {
+    expect(root.encodeWavHeader).toBe(encodeWavHeader);
+    expect(root.encodeWavData).toBe(encodeWavData);
+    expect("encodeWavHeader" in peaks).toBe(false);
   });
 });
