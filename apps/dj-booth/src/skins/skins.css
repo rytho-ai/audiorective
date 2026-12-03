@@ -1,0 +1,89 @@
+/* Skins. A skin is custom properties only: the root carries data-skin="dark" | "paper" and every layout reads these tokens.
+   A layout never writes a colour; radius, type and spacing belong to the layout. Values come from the design canvas (Styles.dc.html,
+   Main.dc.html, MainPaper.dc.html). One colour per job:
+     --deck-a / --deck-b   which deck (badge, waveform, the channel's controls)
+     --playing             sound is running (play button, on-air, level)
+     --cue                 cue point and cue button
+     --selection           the selected row / crate
+     --danger              refusals and destructive actions
+     --cue-1 .. --cue-8    hot cue slots (identity of a slot, same in every layout)
+     --band-low / -mid / -high  the frequency-coloured waveform: bass (blue), mids (amber), highs (white on dark, ink on paper)
+   Neutral ramp: --ground (page) > --panel (cards) > --control (buttons, fields) > --well (waveform / sunken); lines are --line (strong)
+   and --line-soft (dividers); --text, --text-2, --muted for ink. --on-colour is the ink on a coloured fill. */
+:root,
+[data-skin="dark"] {
+  color-scheme: dark;
+  --ground: #0b0c0e;
+  --panel: #111316;
+  --control: #15171b;
+  --control-hover: #1c1f24;
+  --line: #2a2e35;
+  --line-soft: #1f2227;
+  --text: #e8eaed;
+  --text-2: #c3c8cf;
+  --muted: #8b929c;
+  --well: #08090b;
+  --deck-a: #4ea1ff;
+  --deck-b: #ff9a3c;
+  --playing: #36d07f;
+  --cue: #f5c84b;
+  --selection: #1f2a3a;
+  --danger: #ff6b6b;
+  --on-colour: #0b0c0e;
+  --playing-soft: #36d07f26;
+  --platter-disc: #101215;
+  --platter-face: #f1f2f4;
+  --platter-ink: #0b0c0e;
+  --platter-ink-2: #4b515a;
+  --cue-1: #e5484d;
+  --cue-2: #f08c3a;
+  --cue-3: #3e7bfa;
+  --cue-4: #f5c84b;
+  --cue-5: #36d07f;
+  --cue-6: #b06bf2;
+  --cue-7: #2bb5c9;
+  --cue-8: #e86fb5;
+  --band-low: #2f6bff;
+  --band-mid: #e3a043;
+  --band-high: #f4f1e8;
+}
+[data-skin="paper"] {
+  color-scheme: light;
+  --ground: #f6f3ec;
+  --panel: #fffdf8;
+  --control: #f1ede4;
+  --control-hover: #ece8df;
+  --line: #d6cfc2;
+  --line-soft: #e2ddd2;
+  --text: #1d1b18;
+  --text-2: #4a463f;
+  --muted: #6b655c;
+  --well: #fbf9f4;
+  --deck-a: #2f5bd3;
+  --deck-b: #c8561d;
+  --playing: #1f9d55;
+  --cue: #a87a06;
+  --selection: #e6ecfa;
+  --danger: #cc3333;
+  --on-colour: #f6f3ec;
+  --playing-soft: #1f9d5526;
+  --platter-disc: #fbf9f4;
+  --platter-face: #2a2723;
+  --platter-ink: #f6f3ec;
+  --platter-ink-2: #c9c2b4;
+  --cue-1: #e5484d;
+  --cue-2: #f08c3a;
+  --cue-3: #3e7bfa;
+  --cue-4: #a87a06;
+  --cue-5: #1f9d55;
+  --cue-6: #b06bf2;
+  --cue-7: #2bb5c9;
+  --cue-8: #e86fb5;
+  --band-low: #1f4fd0;
+  --band-mid: #d08a1c;
+  --band-high: #2a2723;
+}
+:root {
+  --font: Inter, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}

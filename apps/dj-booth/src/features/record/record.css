@@ -1,0 +1,43 @@
+/* the REC control in the top bar: a dot and a label; recording turns the dot to the danger colour and shows the elapsed time */
+.indicators {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.indicator {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.rec-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.rec-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.5px solid var(--danger);
+  transition: background-color var(--dur-fast, 120ms) ease;
+}
+.rec-btn[data-on="true"] {
+  border-color: var(--danger);
+  color: var(--text);
+}
+.rec-btn[data-on="true"] .rec-dot {
+  background: var(--danger);
+}
+.rec-save {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  text-decoration: none;
+  color: var(--text);
+}
+.rec-save[hidden] {
+  display: none;
+}

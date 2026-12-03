@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en" data-skin="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>audiorective DJ</title>
+    <script>
+      // the saved skin goes on the root before the first paint (default Console · Dark)
+      try {
+        var s = JSON.parse(localStorage.getItem("dj-booth:settings") || "{}");
+        if (s.skin === "paper" || s.skin === "dark") document.documentElement.dataset.skin = s.skin;
+      } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -27,6 +27,43 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  apps/dj-booth:
+    dependencies:
+      '@audiorective/analysis':
+        specifier: workspace:^
+        version: link:../../packages/analysis
+      '@audiorective/core':
+        specifier: workspace:^
+        version: link:../../packages/core
+      '@audiorective/effects':
+        specifier: workspace:^
+        version: link:../../packages/effects
+      '@audiorective/mcp':
+        specifier: workspace:^
+        version: link:../../packages/mcp
+      '@audiorective/midi':
+        specifier: workspace:^
+        version: link:../../packages/midi
+      '@audiorective/player':
+        specifier: workspace:^
+        version: link:../../packages/player
+      '@audiorective/recorder':
+        specifier: workspace:^
+        version: link:../../packages/recorder
+      onnxruntime-web:
+        specifier: 1.22.0
+        version: 1.22.0
+      signalsmith-stretch:
+        specifier: ^1.3.2
+        version: 1.3.2
+    devDependencies:
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vite:
+        specifier: ^8.1.3
+        version: 8.1.3(@types/node@24.10.0)(esbuild@0.28.1)(jiti@2.6.1)(yaml@2.8.1)
+
   apps/studio:
     dependencies:
       '@audiorective/analysis':

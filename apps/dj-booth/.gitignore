@@ -1,0 +1,5 @@
+# local assets: the demo tracks (CC tracks + GiantSteps test previews) are never committed; of the beat models only the default
+# small0 (10 MB) is, the 83 MB final0 comes from the GitHub release (public/models/NOTICES.md, `pnpm --filter @audiorective/dj-booth model:final0`)
+public/models/*.onnx
+!public/models/beat_this_small0.onnx
+public/tracks
