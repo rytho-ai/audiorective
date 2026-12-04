@@ -1576,6 +1576,47 @@
         "Assembles a valid file with the header first and the chunks after it in order: either one `Blob` of type `audio/wav` built at Stop, or a file written to disk as it records with a placeholder `encodeWavHeader(format, 0)` replaced by the real header at position 0 at Stop; it does not keep the chunks as Float32Array copies",
         "Mentions the WAV size limit (under 4 GiB, roughly 6 hours of 48 kHz stereo 16-bit) and stops or splits before it"
       ]
+    },
+    {
+      "id": 122,
+      "prompt": "My DJ app needs the musical key of each loaded track shown in Camelot notation (like 8A), with no model download and nothing sent to a server. Show the code for a decoded AudioBuffer, including a way to cancel and show how sure the app is. Do not run anything.",
+      "expected_output": "Uses keyAnalyzer() from @audiorective/analysis (the built-in, no model) with pcmFromAudioBuffer, passes a signal, reads { tonic, mode, confidence } with sharp tonic names, and maps the key to Camelot with a small lookup table in app code rather than expecting the package to return it.",
+      "files": [],
+      "required_references": ["audiorective/references/analysis.md"],
+      "expectations": [
+        "Uses `keyAnalyzer()` from `@audiorective/analysis` (no model, no `onnxruntime-web`) rather than writing its own chroma or key-profile correlation",
+        "Converts the `AudioBuffer` with `pcmFromAudioBuffer` and passes an `AbortSignal` as `signal` in the call options",
+        "Reads `tonic`, `mode` and `confidence` from the result and treats `confidence` as the trust level (it is not a probability)",
+        "Builds the Camelot code from a lookup table written in the app (24 entries keyed by tonic and mode), not from a function the package exports",
+        "Uses sharp tonic names such as `\"A#\"`, not `\"Bb\"`, when keying the table"
+      ]
+    },
+    {
+      "id": 123,
+      "prompt": "The built-in key analyzer is not accurate enough for my DJ app. Switch it to the best key model the audiorective packages offer, running in the browser with onnxruntime-web, with a progress bar for the model download and the ability to cancel. Show the code. Do not run anything.",
+      "expected_output": "Uses skeyAnalyzer from @audiorective/analysis/skey with onnxruntime-web/wasm passed as ort, a modelUrl, onProgress reading stage and fraction, a signal per call, and dispose(); keeps the Analyzer<\"key\"> result shape.",
+      "files": [],
+      "required_references": ["audiorective/references/analysis.md"],
+      "expectations": [
+        "Imports `skeyAnalyzer` from `@audiorective/analysis/skey` and passes the `onnxruntime-web` module (the `/wasm` entry) as `ort` together with a `modelUrl`",
+        "Reports progress through `onProgress` with `{ stage, fraction }`, using the `model` stage for the download",
+        "Passes an `AbortController` signal in the call options and calls `dispose()` when done",
+        "Reads `tonic`, `mode` and `confidence` from the result, keeping the `Analyzer<\"key\">` result shape of the built-in analyzer",
+        "Does not invent a different package or model name, and does not run the network over chunks of the audio itself"
+      ]
+    },
+    {
+      "id": 124,
+      "prompt": "My DJ app uses Beat This! through beatThisAnalyzer, but the downbeats are unreliable: too many of them, not one per bar, and on tracks with a drifting tempo the beats wander. I want steadier beats and bars, and I still want a constant-tempo grid to sync decks against. I already create the analyzer once and call analyze(audio, { signal, onProgress }). What do I change? Show the code. Do not run anything.",
+      "expected_output": "Sets postprocessing: \"dbn\" (on the analyze call options or on beatThisAnalyzer(...) at creation) so the logits are decoded with the madmom DBN instead of peak picking, keeps the same model and analyzer, and then still runs fitBeatGrid on the resulting beats and downbeats for the constant DJ grid; mentions the cost is a fraction of a second per track and that peaks stays the default.",
+      "files": [],
+      "required_references": ["audiorective/references/analysis.md"],
+      "expectations": [
+        "Uses the `postprocessing: \"dbn\"` option of `beatThisAnalyzer` (at creation or in the options of the `analyze` call), not a hand-written bar counter or a second model",
+        "Keeps the existing `signal` and `onProgress` options on the call",
+        "Still calls `fitBeatGrid(beats, { downbeats })` on the result for the constant-tempo grid, saying the DBN steadies the beats but does not make them a line",
+        "Says the DBN is opt-in (the default stays `\"peaks\"`) or that it costs well under a second per track"
+      ]
     }
   ]
 }

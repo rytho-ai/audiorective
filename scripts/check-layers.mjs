@@ -33,13 +33,15 @@ const CAPABILITIES = {
   pads: { entry: "PadBank.ts", helpers: {}, private: [] },
   analysis: {
     entry: "index.ts",
-    // `beat-this.ts` is a second public entry (`@audiorective/analysis/beat-this`); it may import the root and its own helpers.
-    extraEntries: ["beat-this.ts"],
+    // `beat-this.ts` and `skey.ts` are further public entries (`@audiorective/analysis/beat-this`, `/skey`); each may import the root and its own helpers.
+    extraEntries: ["beat-this.ts", "skey.ts"],
     helpers: {
-      "index.ts": ["loudness.ts", "live-analyzer.ts", "live-loudness.ts", "spectral.ts", "grid.ts"],
+      "index.ts": ["loudness.ts", "live-analyzer.ts", "live-loudness.ts", "spectral.ts", "grid.ts", "key.ts"],
+      "key.ts": ["spectral.ts"],
       "loudness.ts": ["bs1770.ts"],
       "live-loudness.ts": ["bs1770.ts", "live-loudness.worklet.ts"],
       "beat-this.ts": ["index.ts", "beat-this/*"],
+      "skey.ts": ["index.ts"],
       "beat-this/mel.ts": ["spectral.ts"],
     },
     private: [
@@ -50,6 +52,7 @@ const CAPABILITIES = {
       "bs1770.ts",
       "spectral.ts",
       "grid.ts",
+      "key.ts",
       "beat-this/*",
     ],
   },
