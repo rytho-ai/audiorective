@@ -3,8 +3,8 @@
 // 18-90 %; the key (S-KEY, about a second) takes the last 10 %. A call returns the beats and the key; the result is a TrackAnalysis.
 // The result of a call is cached by track key; the default cache is sessionStorage (a reload in the same tab skips the work), and the
 // library feature replaces `cache` with its own store.
-import { BEAT_MODELS, KEY_MODEL } from "./models";
-import type { BeatsResult } from "@audiorective/analysis";
+import { defaultAnalyzerId, type BeatsResult } from "@audiorective/analysis";
+import { modelChoice } from "./models";
 import { pcmFromAudioBuffer, type Cell } from "@audiorective/core";
 import type { BeatReply, BeatRequest } from "./beat.worker";
 import { gridOf, type BeatGrid } from "./grid";
@@ -32,7 +32,7 @@ export interface CachedAnalysis {
   key?: TrackKey;
   ms: number;
 }
-/** `variant` names how a result was made (model and clean-up, e.g. "small0+dbn"): a result of another variant is a miss */
+/** `variant` names how a result was made (both analyzers and the clean-up, e.g. "small0+dbn+key1"): a result of another variant is a miss */
 export interface AnalysisCache {
   get(key: string, variant: string): CachedAnalysis | undefined;
   set(key: string, value: CachedAnalysis, variant: string): void;
@@ -57,6 +57,14 @@ export const sessionCache: AnalysisCache = {
 
 const STAGE: Record<string, [number, number]> = { model: [0, 0.09], spectrogram: [0.09, 0.09], inference: [0.18, 0.72], key: [0.9, 0.1] };
 
+/** short names of the catalog ids in a cache variant; they are what the first versions wrote, so existing caches still match */
+const VARIANT_NAME: Record<string, string> = {
+  "beats/beat-this-small0": "small0",
+  "beats/beat-this-final0": "final0",
+  "key/s-key": "key1",
+  "key/dsp": "keydsp",
+};
+
 /** what a worker job resolves with */
 interface Done extends CachedAnalysis {
   keyMs: number;
@@ -64,13 +72,20 @@ interface Done extends CachedAnalysis {
 
 export class BeatService {
   cache: AnalysisCache = sessionCache;
-  /** model file name under /models/ without extension; changing it takes effect on the next call */
-  model: keyof typeof BEAT_MODELS = "small0";
+  /** the beat analyzer, a `catalog("beats")` id; changing it takes effect on the next call */
+  beatModel: string = defaultAnalyzerId("beats");
+  /** the key analyzer, a `catalog("key")` id; changing it takes effect on the next call */
+  keyModel: string = defaultAnalyzerId("key");
   /** how the logits become beats; changing it takes effect on the next call (cached results of the other kind are misses) */
   postprocessing: "dbn" | "peaks" = "dbn";
-  /** what a cached result must have been made with ("+key1": it carries the S-KEY key; earlier results without one are analysed again) */
+  /**
+   * What a cached result must have been made with: the beat analyzer, its clean-up and the key analyzer, so switching a model analyses
+   * again and switching back finds the earlier result. The default models keep the names earlier caches used ("small0+dbn+key1").
+   */
   get variant(): string {
-    return `${this.postprocessing === "dbn" ? `${this.model}+dbn` : this.model}+key1`;
+    const beat = VARIANT_NAME[this.beatModel] ?? this.beatModel;
+    const key = VARIANT_NAME[this.keyModel] ?? this.keyModel;
+    return `${this.postprocessing === "dbn" ? `${beat}+dbn` : beat}+${key}`;
   }
   readonly log: { key: string; seconds: number; ms: number; keyMs: number; bpm?: number }[] = [];
   private worker = new Worker(new URL("./beat.worker.ts", import.meta.url), { type: "module" });
@@ -145,12 +160,8 @@ export class BeatService {
         id,
         channels,
         sampleRate: pcm.sampleRate,
-        model: this.model,
-        ...(BEAT_MODELS[this.model].url
-          ? { modelUrl: new URL(BEAT_MODELS[this.model].url!, location.href).href, modelSha256: BEAT_MODELS[this.model].sha256 }
-          : {}),
-        keyModelUrl: new URL(KEY_MODEL.url, location.href).href,
-        keyModelSha256: KEY_MODEL.sha256,
+        beat: modelChoice(this.beatModel),
+        key: modelChoice(this.keyModel),
         postprocessing: this.postprocessing,
         threads,
       };

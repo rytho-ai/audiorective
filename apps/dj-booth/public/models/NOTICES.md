@@ -19,7 +19,7 @@ OpenMIRLab. The vendored OpenMIRLab analysis entries check every download agains
 | Licence   | MIT (code and published weights), see `LICENSE`. The upstream README notes that some training files are fully copyrighted or under limited Creative Commons licences and leaves it to the user to assess the impact on their use case. |
 
 `small0` is committed so the app works offline; `final0` loads from the pinned revision the first time it is chosen in
-Settings → Library.
+Settings → Library (the beat model choice lists the `@audiorective/analysis` catalog, `catalog("beats")`).
 
 ## S-KEY
 

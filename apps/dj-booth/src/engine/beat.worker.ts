@@ -1,13 +1,14 @@
-// Beat This! and S-KEY off the main thread: one analyzer (one onnx session) per model, living as long as the worker. Follows
+// The beat and key analyzers off the main thread, chosen by catalog id: one analyzer (one onnx session) per id, living as long as the worker. Follows
 // docs/analysis.md ("Host the ONNX Runtime files"): the wasm entry of onnxruntime-web, its two files as URLs through the vite-ort plugin,
 // per-call onProgress so every queued track drives its own progress bar, abort through a message. The vendored OpenMIRLab entries
-// download and checksum-verify the models; a committed copy is passed as a custom modelUrl with its sha256. The key (S-KEY, ~1 s) runs
-// on the same channels right after the beats, in the same onnxruntime instance.
+// download and checksum-verify the models; a committed copy is passed as a custom modelUrl with its sha256. The key (S-KEY ~1 s, or
+// the DSP finder with no model) runs on the same channels right after the beats, in the same onnxruntime instance.
 import * as ort from "onnxruntime-web/wasm";
 import glueUrl from "ort-asset:loader";
 import wasmUrl from "ort-asset:wasm";
 import { beatThisAnalyzer } from "@audiorective/analysis/beats";
-import { skeyAnalyzer } from "@audiorective/analysis/key";
+import { dspKeyAnalyzer, skeyAnalyzer } from "@audiorective/analysis/key";
+import type { ModelChoice } from "./models";
 import type { TrackKey } from "./key";
 
 export type BeatRequest =
@@ -16,14 +17,10 @@ export type BeatRequest =
       id: number;
       channels: Float32Array[];
       sampleRate: number;
-      /** the pinned model; without `modelUrl` it is downloaded from Hugging Face */
-      model: "small0" | "final0";
-      /** a copy of the model served by this app, with the sha256 it must have */
-      modelUrl?: string;
-      modelSha256?: string;
-      /** the committed S-KEY copy and its sha256 */
-      keyModelUrl: string;
-      keyModelSha256: string;
+      /** the beat analyzer: a catalog id and, when this app serves a copy of its model, the URL and sha256; without one it downloads from Hugging Face */
+      beat: ModelChoice;
+      /** the key analyzer, the same way */
+      key: ModelChoice;
       postprocessing: "dbn" | "peaks";
       threads: number;
     }
@@ -37,9 +34,32 @@ ort.env.wasm.wasmPaths = { wasm: new URL(wasmUrl, self.location.href).href, mjs:
 ort.env.wasm.proxy = false;
 
 const post = (m: BeatReply) => (self as unknown as Worker).postMessage(m);
-/** one analyzer per model, keyed by what it loads */
-const analyzers = new Map<string, ReturnType<typeof beatThisAnalyzer>>();
-const keyAnalyzers = new Map<string, ReturnType<typeof skeyAnalyzer>>();
+type Beats = ReturnType<typeof beatThisAnalyzer>;
+type KeyOut = { tonic: TrackKey["tonic"]; mode: TrackKey["mode"]; confidence: number };
+/** a key analyzer as the job uses it: `onProgress` takes one fraction */
+type Keys = (
+  audio: { channels: Float32Array[]; sampleRate: number },
+  o: { signal: AbortSignal; onProgress: (fraction: number) => void },
+) => Promise<KeyOut>;
+const custom = (c: ModelChoice) => (c.modelUrl ? { modelUrl: c.modelUrl, modelSha256: c.modelSha256 } : {});
+/** catalog id -> how to build it; an id that is not here is not available in this app */
+const beatFactories: Record<string, (c: ModelChoice) => Beats> = {
+  "beats/beat-this-small0": (c) => beatThisAnalyzer({ model: "small0", ...custom(c), ort: ort as never }),
+  "beats/beat-this-final0": (c) => beatThisAnalyzer({ model: "final0", ...custom(c), ort: ort as never }),
+};
+const keyFactories: Record<string, (c: ModelChoice) => Keys> = {
+  "key/s-key": (c) => {
+    const skey = skeyAnalyzer({ ...custom(c), ort: ort as never });
+    return (audio, o) => skey(audio, { signal: o.signal, onProgress: ({ stage, fraction }) => stage === "inference" && o.onProgress(fraction) });
+  },
+  "key/dsp": () => {
+    const dsp = dspKeyAnalyzer();
+    return (audio, o) => dsp(audio, o);
+  },
+};
+/** one analyzer per id, living as long as the worker */
+const analyzers = new Map<string, Beats>();
+const keyAnalyzers = new Map<string, Keys>();
 /**
  * A missing committed model must fail with its name, not with ONNX Runtime's "protobuf parsing failed": a dev server answers a missing static
  * file with the app's index.html, so check the status and the content type before handing the URL to the analyzer.
@@ -77,17 +97,14 @@ self.onmessage = async (event: MessageEvent<BeatRequest>) => {
   controllers.set(id, controller);
   const t0 = performance.now();
   try {
-    const cacheKey = msg.modelUrl ?? msg.model;
-    let analyze = analyzers.get(cacheKey);
+    let analyze = analyzers.get(msg.beat.id);
     if (!analyze) {
-      if (msg.modelUrl) await checkModel(msg.modelUrl);
+      const make = beatFactories[msg.beat.id];
+      if (!make) throw new Error(`The beat analyzer "${msg.beat.id}" is not available in this app.`);
+      if (msg.beat.modelUrl) await checkModel(msg.beat.modelUrl);
       ort.env.wasm.numThreads = msg.threads;
-      analyze = beatThisAnalyzer({
-        model: msg.model,
-        ...(msg.modelUrl ? { modelUrl: msg.modelUrl, modelSha256: msg.modelSha256 } : {}),
-        ort: ort as never,
-      });
-      analyzers.set(cacheKey, analyze);
+      analyze = make(msg.beat);
+      analyzers.set(msg.beat.id, analyze);
     }
     const result = await analyze(
       { channels: msg.channels, sampleRate: msg.sampleRate },
@@ -102,18 +119,17 @@ self.onmessage = async (event: MessageEvent<BeatRequest>) => {
     let key: TrackKey | null = null;
     const k0 = performance.now();
     try {
-      let skey = keyAnalyzers.get(msg.keyModelUrl);
-      if (!skey) {
-        await checkModel(msg.keyModelUrl, "Key");
-        skey = skeyAnalyzer({ modelUrl: msg.keyModelUrl, modelSha256: msg.keyModelSha256, ort: ort as never });
-        keyAnalyzers.set(msg.keyModelUrl, skey);
+      let findKey = keyAnalyzers.get(msg.key.id);
+      if (!findKey) {
+        const make = keyFactories[msg.key.id];
+        if (!make) throw new Error(`The key analyzer "${msg.key.id}" is not available in this app.`);
+        if (msg.key.modelUrl) await checkModel(msg.key.modelUrl, "Key");
+        findKey = make(msg.key);
+        keyAnalyzers.set(msg.key.id, findKey);
       }
-      const k = await skey(
+      const k = await findKey(
         { channels: msg.channels, sampleRate: msg.sampleRate },
-        {
-          signal: controller.signal,
-          onProgress: ({ stage, fraction }) => stage === "inference" && post({ type: "progress", id, stage: "key", fraction }),
-        },
+        { signal: controller.signal, onProgress: (fraction) => post({ type: "progress", id, stage: "key", fraction }) },
       );
       key = { tonic: k.tonic, mode: k.mode, confidence: k.confidence };
     } catch (e) {
@@ -124,8 +140,8 @@ self.onmessage = async (event: MessageEvent<BeatRequest>) => {
     post({ type: "done", id, result, key, ms, keyMs: performance.now() - k0 });
   } catch (e) {
     const err = e as Error;
-    const fromHub = !msg.modelUrl && err?.name === "AnalysisRequestError";
-    const hint = fromHub ? ` (the model comes from Hugging Face: check the connection, or choose small0 in Settings → Library.)` : "";
+    const fromHub = !msg.beat.modelUrl && err?.name === "AnalysisRequestError";
+    const hint = fromHub ? ` (the model comes from Hugging Face: check the connection, or choose the small model in Settings → Library.)` : "";
     post({ type: "error", id, name: err?.name ?? "Error", message: String(err?.message ?? err) + hint });
   } finally {
     controllers.delete(id);
