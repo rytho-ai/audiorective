@@ -1620,7 +1620,7 @@
     },
     {
       "id": 125,
-      "prompt": "My app creates its Beat This! analyzer with beatThisAnalyzer({ modelUrl: \"/models/beat_this_small0.onnx\", ort }) and, after updating @audiorective/analysis (Unreleased build from the repository), it now throws as soon as the analyzer is created. I want to keep serving my own copy of the small model from /models, and also let users pick the large final0 model without me hosting it. What do I change? Show the code, including what happens if the file on my server is corrupted. Do not run anything.",
+      "prompt": "My app creates its Beat This! analyzer with beatThisAnalyzer({ modelUrl: \"/models/beat_this_small0.onnx\", ort }) and, after updating @audiorective/analysis from the repository, it now throws as soon as the analyzer is created. I want to keep serving my own copy of the small model from /models, and also let users pick the large final0 model without me hosting it. What do I change? Show the code, including what happens if the file on my server is corrupted. Do not run anything.",
       "expected_output": "Passes modelSha256 (the pinned small0 digest) next to modelUrl for the self-hosted copy, uses model: \"final0\" with no modelUrl for the pinned Hugging Face download, and explains that a checksum mismatch rejects with AnalysisRequestError before any session is created.",
       "files": [],
       "required_references": ["audiorective/references/analysis.md"],
