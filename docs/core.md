@@ -511,6 +511,55 @@ engine.getPathLatency(proc: AudioProcessor): number; // samples from proc's outp
 
 See the [Step Sequencer demo](../apps/web/src/demos/sequencer)'s latency lab for compensation, bypass, a runtime-adjustable worklet latency, and a playhead that reads the clock's ruler at `perceivedTime` rather than at `ctx.currentTime`.
 
+### Which time base for a position model
+
+An app that tracks where a player is (a playhead, a deck position, a beat counter) keeps an anchor and a rate: `position(t) = anchorPosition + (t - anchorTime) * rate`. The anchor is a time on one clock, and every later `t` must come from the same clock. Two clocks are on offer, and they answer different questions:
+
+| Question                                            | Time base              | Why                                                                                                     |
+| --------------------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------- |
+| What should the screen show now (playhead, meters)? | `engine.perceivedTime` | It is the time the listener hears, so a drawn playhead lands on the sound                               |
+| When do I start, seek, schedule or sync something?  | `ctx.currentTime`      | Every `start(when)`, `setValueAtTime` and look-ahead window is in context time                          |
+| Is deck A's beat on deck B's beat (sync, phase)?    | `ctx.currentTime`      | Both are scheduled in context time; an offset shared by both cancels out only if both use the same base |
+
+Mix the two and the position is off by a constant: the anchor was written in one base and read in the other, so the playhead (or a beat grid, or a sync target) sits **a fixed distance from the audio, equal to the output latency** (`ctx.outputLatency` plus the graph latency). On a laptop speaker that is a few milliseconds; on Bluetooth it is a visible fraction of a beat. The error is constant, not growing, which makes it look like a calibration problem when it is a bookkeeping one.
+
+```typescript
+import type { AudioEngine } from "@audiorective/core";
+
+declare const ctx: AudioContext;
+declare const engine: AudioEngine; // `engine.core` of a `createEngine` consumer
+
+class PositionModel {
+  private anchorPosition = 0;
+  private anchorTime = 0; // context seconds
+  private rate = 1;
+  private playing = false;
+
+  /** Maths and sync: context time. Pass `at` to evaluate a moment you are scheduling. */
+  position(at = ctx.currentTime): number {
+    return this.playing ? this.anchorPosition + (at - this.anchorTime) * this.rate : this.anchorPosition;
+  }
+
+  /** Drawing: the position the listener is hearing right now. */
+  heardPosition(): number {
+    return this.position(engine.perceivedTime);
+  }
+
+  play(when = ctx.currentTime): void {
+    this.anchorPosition = this.position(when);
+    this.anchorTime = when;
+    this.playing = true;
+  }
+}
+
+const deck = new PositionModel();
+deck.play();
+requestAnimationFrame(() => drawPlayhead(deck.heardPosition())); // the picture follows the sound
+declare function drawPlayhead(seconds: number): void;
+```
+
+Rule: anchors and arithmetic stay in context time; only the last step before pixels (and a record-quantize comparison) moves to `perceivedTime`. Never write an anchor from `perceivedTime`, and never draw from `ctx.currentTime` on a device with latency.
+
 ### `LatencyUnknownError`
 
 ```typescript
@@ -595,9 +644,9 @@ const tail = peakFrameRange(summary, 1);
 
 `PCMData` has readonly `channels: readonly Float32Array[]` and `sampleRate: number`. Channels must have equal lengths and finite samples, with at least one channel and a finite positive sample rate. Equally empty channels are valid.
 
-`summarizePeaks(pcm, { framesPerPeak? })` uses **source frames per bin**, defaulting to `128`; the option must be a positive safe integer. Each bin merges the true minimum and maximum across all supplied channels. Channels are not summed. It preserves DC offsets and amplitudes outside ±1, without clipping, zero-baseline expansion or display normalization. It creates `Math.ceil(frameCount / framesPerPeak)` bins, including the full final partial bin, and never changes the source arrays.
+`summarizePeaks(pcm, { framesPerPeak? })` uses **source frames per bin**, defaulting to `128`; the option must be a positive safe integer. Each bin merges the true minimum and maximum across all supplied channels, and holds their root-mean-square (`rms`). Channels are not summed. It preserves DC offsets and amplitudes outside ±1, without clipping, zero-baseline expansion or display normalization. It creates `Math.ceil(frameCount / framesPerPeak)` bins, including the full final partial bin, and never changes the source arrays.
 
-`PeakSummary` has readonly fields `min: Float32Array`, `max: Float32Array`, `sampleRate`, `frameCount`, `framesPerPeak`, and `duration` (`frameCount / sampleRate`). Empty input produces empty extrema arrays and duration zero. Readonly fields do not freeze typed-array elements; treat shared summaries as read-only.
+`PeakSummary` has readonly fields `min: Float32Array`, `max: Float32Array`, `rms: Float32Array`, `sampleRate`, `frameCount`, `framesPerPeak`, and `duration` (`frameCount / sampleRate`). Empty input produces empty `min`, `max` and `rms` arrays and duration zero. `rms[i]` is the square root of the mean of the squared samples of every channel in bin `i` (linear, never above the bin's largest magnitude). Draw it as a second, inner band inside `min`/`max`: the extrema of a loud master sit near full scale in every bin and draw as a flat wall, while the RMS keeps the shape (a sine reads 0.707 of its peak, a full-scale square 1). Readonly fields do not freeze typed-array elements; treat shared summaries as read-only.
 
 `peakFrameRange(summary, index)` returns a half-open `[startFrame, endFrame)` range and its `startTime`/`endTime` in seconds. Coordinates are local to the supplied PCM, including a channel created with `subarray`; the final range ends at `frameCount`. Indices must identify existing bins. It stays a primitive because the last bin is usually short and its end must clamp to `frameCount`, which hand-written index arithmetic gets wrong. Source offsets, source/output edit mapping, cache lifetime and rendering density belong to callers.
 

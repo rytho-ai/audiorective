@@ -5,7 +5,7 @@
  */
 
 import { resamplePCM, type PCMData } from "@audiorective/core";
-import { AnalysisRequestError, normalizeAnalysis, type Analyzer, type AnalyzeOptions, type BeatsResult } from "./index";
+import { AnalysisRequestError, normalizeAnalysis, type AnalysisResults, type AnalyzeOptions, type BeatsResult } from "./index";
 import { CHUNK, FrameAssembler, chunkInput, chunkStarts } from "./beat-this/frames";
 import { MEL_BANDS, MODEL_SAMPLE_RATE, logMelFrames, melFrameCount } from "./beat-this/mel";
 import { beatsFromLogits } from "./beat-this/peaks";
@@ -60,8 +60,18 @@ export interface BeatThisOptions {
   readonly executionProviders?: string[];
 }
 
+/** Options of one `beatThisAnalyzer` call: the socket's `signal` plus this call's own progress callback. */
+export interface BeatThisAnalyzeOptions extends AnalyzeOptions {
+  /**
+   * Progress of this call only. When given it replaces `BeatThisOptions.onProgress` for the call (the creation-time callback does not
+   * fire as well), so a queue of calls can each report to their own handler. If this call is the one that downloads the model, the
+   * `model` stage reports here too.
+   */
+  readonly onProgress?: (progress: BeatThisProgress) => void;
+}
+
 /** An analyzer of kind `beats` that also owns the loaded model. */
-export type BeatThisAnalyzer = Analyzer<"beats"> & {
+export type BeatThisAnalyzer = ((audio: PCMData, options?: BeatThisAnalyzeOptions) => Promise<AnalysisResults["beats"]>) & {
   /** Releases the model session. A later call loads the model again. */
   dispose(): Promise<void>;
 };
@@ -124,16 +134,16 @@ function modelSignal(audio: PCMData): Float32Array {
  * the reference implementation does. The model is fetched and the session created on the first call (and again after `dispose()`
  * or a failed load); later calls reuse them. Calls run one after the other. The result passes `normalizeAnalysis`.
  *
- * Aborting through `options.signal` rejects with the signal's reason; it takes effect between chunks (one network run, a few seconds at most).
+ * `options.onProgress` of a call replaces the creation-time `onProgress` for that call. Aborting through `options.signal` rejects with the signal's reason; it takes effect between chunks (one network run, a few seconds at most).
  * A model that cannot be fetched rejects with `AnalysisRequestError`. The model must take `spect` of shape `[batch, frames, 128]` with a free frame
- * count and return the beat logits first and the downbeat logits second, as the models built by `scripts/convert-beat-this.md` do.
+ * count and return the beat logits first and the downbeat logits second, as the OpenMIRLab models on Hugging Face (`openmirlab/beat-this-onnx`) and those built by `scripts/convert-beat-this.md` do.
  */
 export function beatThisAnalyzer(options: BeatThisOptions): BeatThisAnalyzer {
-  const { modelUrl, ort, onProgress, executionProviders = ["wasm"] } = options;
+  const { modelUrl, ort, executionProviders = ["wasm"] } = options;
   let loading: Promise<BeatThisSession> | undefined;
   let queue: Promise<unknown> = Promise.resolve();
 
-  const session = (signal: AbortSignal | undefined): Promise<BeatThisSession> => {
+  const session = (signal: AbortSignal | undefined, onProgress: BeatThisOptions["onProgress"]): Promise<BeatThisSession> => {
     loading ??= (async () => {
       onProgress?.({ stage: "model", fraction: 0 });
       const bytes = await downloadModel(modelUrl, options.fetch ?? fetch, signal, (fraction) => onProgress?.({ stage: "model", fraction }));
@@ -145,11 +155,12 @@ export function beatThisAnalyzer(options: BeatThisOptions): BeatThisAnalyzer {
     return loading;
   };
 
-  const run = async (audio: PCMData, analyzeOptions?: AnalyzeOptions): Promise<BeatsResult> => {
+  const run = async (audio: PCMData, analyzeOptions?: BeatThisAnalyzeOptions): Promise<BeatsResult> => {
     const signal = analyzeOptions?.signal;
+    const onProgress = analyzeOptions?.onProgress ?? options.onProgress;
     signal?.throwIfAborted();
     const duration = (audio.channels[0]?.length ?? 0) / audio.sampleRate;
-    const model = await session(signal);
+    const model = await session(signal, onProgress);
     signal?.throwIfAborted();
 
     const samples = modelSignal(audio);
@@ -191,7 +202,7 @@ export function beatThisAnalyzer(options: BeatThisOptions): BeatThisAnalyzer {
   };
 
   const analyzer: BeatThisAnalyzer = Object.assign(
-    (audio: PCMData, analyzeOptions?: AnalyzeOptions) => {
+    (audio: PCMData, analyzeOptions?: BeatThisAnalyzeOptions) => {
       const result = queue.then(() => run(audio, analyzeOptions));
       queue = result.catch(() => undefined);
       return result;

@@ -597,9 +597,12 @@ describe("mcpTools through the page bridge", () => {
     socket.onopen?.({});
     socket.onmessage?.({ data: JSON.stringify({ id: 1, method: "list" }) });
     socket.onmessage?.({ data: JSON.stringify({ id: 2, method: "call", name: "read_project", args: {} }) });
-    await until(() => socket.sent.length === 2);
-    expect(socket.sent[0].result.map((tool: McpTool) => tool.name)).toContain("apply_edits");
-    expect(socket.sent[0].result[0].call).toBeUndefined();
-    expect(socket.sent[1].result.content).toContain("title: Agent song");
+    // the bridge also sends `{ type: "status" }` frames (page identity, audio state): match replies by id
+    const reply = (id: number) => socket.sent.find((frame) => frame.id === id);
+    await until(() => reply(1) !== undefined && reply(2) !== undefined);
+    expect(socket.sent.some((frame) => frame.type === "status")).toBe(true);
+    expect(reply(1).result.map((tool: McpTool) => tool.name)).toContain("apply_edits");
+    expect(reply(1).result[0].call).toBeUndefined();
+    expect(reply(2).result.content).toContain("title: Agent song");
   });
 });

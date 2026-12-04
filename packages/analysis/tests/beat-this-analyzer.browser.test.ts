@@ -137,3 +137,25 @@ test("silence and very short audio give an empty beat list without candidates", 
   expectFrames(log, empty);
   expect(await analyze(empty)).toEqual({ beats: [], downbeats: [] });
 });
+
+test("a call's own onProgress replaces the creation-time one, so queued calls report to their own callbacks", async () => {
+  const { ort, log } = fakeOrt();
+  const audio = silence(40, 22050);
+  expectFrames(log, audio);
+  const creation: BeatThisProgress[] = [];
+  const analyze = beatThisAnalyzer({ modelUrl: "http://x/model.onnx", ort, fetch: async () => model(), onProgress: (p) => creation.push(p) });
+  const a: BeatThisProgress[] = [];
+  const b: BeatThisProgress[] = [];
+  const aWhenFirstDone = analyze(audio, { onProgress: (p) => a.push(p) }).then(() => ({ a: a.length, b: b.length }));
+  const second = analyze(audio, { onProgress: (p) => b.push(p) });
+  const third = analyze(audio); // no per-call callback: the creation-time one serves it
+  const [seen] = await Promise.all([aWhenFirstDone, second, third]);
+
+  expect(seen).toEqual({ a: a.length, b: 0 }); // calls are serialised: b had not started when a finished
+  expect(a.some((p) => p.stage === "model")).toBe(true); // the call that downloads the model reports that stage to its own callback
+  expect(b.map((p) => p.stage)).not.toContain("model");
+  expect(a.at(-1)).toEqual({ stage: "inference", fraction: 1 });
+  expect(b.at(-1)).toEqual({ stage: "inference", fraction: 1 });
+  expect(b.length).toBe(a.length - 2); // the same stages, minus the model download
+  expect(creation).toEqual(b); // only the third call reached the creation-time callback, and it ran the same stages as b
+});

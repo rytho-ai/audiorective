@@ -77,6 +77,36 @@ describe("summarizePeaks", () => {
   });
 });
 
+describe("summarizePeaks rms", () => {
+  test("is the per-bin root-mean-square over every channel, including a short last bin", () => {
+    const left = new Float32Array([1, -1, 0.5, 0.5, 0.25]);
+    const right = new Float32Array([0, 0, -0.5, 0.5, 0.75]);
+    const peaks = summarizePeaks({ channels: [left, right], sampleRate: 48000 }, { framesPerPeak: 2 });
+    expect(peaks.rms).toBeInstanceOf(Float32Array);
+    expect(peaks.rms.length).toBe(peaks.max.length);
+    expect(peaks.rms[0]).toBeCloseTo(Math.sqrt((1 + 1) / 4), 6);
+    expect(peaks.rms[1]).toBeCloseTo(0.5, 6);
+    expect(peaks.rms[2]).toBeCloseTo(Math.sqrt((0.25 ** 2 + 0.75 ** 2) / 2), 6);
+  });
+
+  test("a full-scale square wave has RMS 1 and a sine has about 0.707 of its peak, inside the min/max envelope", () => {
+    const sine = Float32Array.from({ length: 4800 }, (_, i) => Math.sin((2 * Math.PI * i) / 48));
+    const square = Float32Array.from({ length: 4800 }, (_, i) => (i % 48 < 24 ? 1 : -1));
+    const s = summarizePeaks({ channels: [sine], sampleRate: 48000 }, { framesPerPeak: 480 });
+    const q = summarizePeaks({ channels: [square], sampleRate: 48000 }, { framesPerPeak: 480 });
+    for (let i = 0; i < s.rms.length; i++) {
+      expect(s.rms[i]).toBeCloseTo(Math.SQRT1_2, 3);
+      expect(q.rms[i]).toBeCloseTo(1, 6);
+      expect(s.rms[i]).toBeLessThanOrEqual(Math.max(-s.min[i], s.max[i]) + 1e-6);
+    }
+  });
+
+  test("silence and empty input give zeros and an empty array", () => {
+    expect([...summarizePeaks({ channels: [new Float32Array(8)], sampleRate: 8 }, { framesPerPeak: 4 }).rms]).toEqual([0, 0]);
+    expect(summarizePeaks({ channels: [new Float32Array()], sampleRate: 8 }).rms.length).toBe(0);
+  });
+});
+
 describe("peakFrameRange", () => {
   test("uses local input coordinates and clamps the final bin", () => {
     const samples = new Float32Array(20).subarray(5, 14);

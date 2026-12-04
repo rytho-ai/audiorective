@@ -1,6 +1,8 @@
 import { defineConfig } from "vitest/config";
 import { playwright } from "@vitest/browser-playwright";
 export default defineConfig({
+  // The Emscripten bundle builds its worklet module from its own script location; pre-bundling breaks that.
+  optimizeDeps: { exclude: ["signalsmith-stretch"] },
   test: {
     fileParallelism: false,
     browser: {
