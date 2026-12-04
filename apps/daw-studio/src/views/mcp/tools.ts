@@ -222,7 +222,7 @@ export function beatTools(app: App): McpTool[] {
       const modelUrl = app.settings.analysisModelUrl.value;
       let found;
       try {
-        found = await detectClipBeats(clip, modelUrl);
+        found = await detectClipBeats(clip, modelUrl, {}, app.settings.analysisModel.value);
       } catch (error) {
         return fail(`Beat analysis failed: ${error instanceof Error ? error.message : String(error)}`);
       }

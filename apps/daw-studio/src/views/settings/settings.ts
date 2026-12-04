@@ -17,6 +17,7 @@ import { clampRowH, MAX_ROW_H, MIN_ROW_H } from "../arrange/track-height";
 import { isBuiltinBundle, trustBundle, trustedBundleUrls, untrustBundle } from "../devices/webclap";
 import { validateBundle } from "../devices/webclap-card";
 import { t } from "../../i18n";
+import { catalog } from "@audiorective/analysis";
 import { DEFAULT_MODEL_URL } from "../wave/beat-analysis";
 import { mcpRows } from "./mcp";
 import { numberField, row, select, seg, slider, themePicker, toggle } from "./controls";
@@ -671,8 +672,21 @@ function analysisSection(d: Disposer): HTMLElement {
     onclick: () => (settings.analysisModelUrl.value = DEFAULT_MODEL_URL),
   }) as HTMLButtonElement;
   d.add(effect(() => void (reset.disabled = settings.analysisModelUrl.value === DEFAULT_MODEL_URL)));
+  const offered = catalog("beats").filter((info) => info.commercialUse);
+  const plain = new Set(["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "CC0-1.0", "Unlicense"]);
+  const choice = select(
+    d,
+    settings.analysisModel,
+    offered.map((info) => ({
+      value: info.id,
+      label: `${info.name} · ${Math.round(info.downloadBytes / 1e6)} MB${plain.has(info.license) ? "" : ` · ${info.license}`}`,
+    })),
+    "analysis-analyzer",
+    (raw) => raw,
+  );
   return wrap(
     "analysis",
+    row(t("settings.analysis.analyzer"), choice, t("settings.analysis.analyzer.note")),
     row(t("settings.analysis.model"), h("span", { class: "st-numwrap" }, input, reset), t("settings.analysis.model.note")),
     row("", null, t("settings.analysis.model.big")),
   );

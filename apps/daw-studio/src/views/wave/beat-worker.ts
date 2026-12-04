@@ -6,12 +6,12 @@
 import * as ort from "onnxruntime-web/wasm";
 import wasmUrl from "ort-asset:wasm";
 import glueUrl from "ort-asset:loader";
-import { beatThisAnalyzer, type BeatThisAnalyzer, type BeatThisOrt } from "@audiorective/analysis/beats";
+import { beatThisAnalyzer, type BeatThisAnalyzer, type BeatThisOrt, type BeatThisProgress } from "@audiorective/analysis/beats";
 
 export interface BeatRequest {
   id: number;
-  /** the pinned model; without `modelUrl` the analyzer downloads it from Hugging Face */
-  model: "small0" | "final0";
+  /** the beats analyzer, a `catalog("beats")` id; without `modelUrl` it downloads its model from Hugging Face */
+  analyzer: string;
   /** a model hosted elsewhere, with the SHA-256 its bytes must have */
   modelUrl?: string;
   modelSha256?: string;
@@ -30,22 +30,35 @@ ort.env.wasm.proxy = false;
 // onnxruntime-web 1.23 logs a harmless "Unknown CPU vendor" warning from its wasm core through console.error on some CPUs; errors only
 ort.env.logLevel = "error";
 
+interface Build {
+  modelUrl?: string;
+  modelSha256?: string;
+  onProgress: (p: BeatThisProgress) => void;
+}
+const custom = (c: Build) => (c.modelUrl ? { modelUrl: c.modelUrl, modelSha256: c.modelSha256 } : {});
+/** catalog id -> how to build it; an id that is not here is not available in this app */
+const factories: Record<string, (c: Build) => BeatThisAnalyzer> = {
+  "beats/beat-this-small0": (c) => beatThisAnalyzer({ model: "small0", ...custom(c), ort: ort as unknown as BeatThisOrt, onProgress: c.onProgress }),
+  "beats/beat-this-final0": (c) => beatThisAnalyzer({ model: "final0", ...custom(c), ort: ort as unknown as BeatThisOrt, onProgress: c.onProgress }),
+};
+
 let analyzer: BeatThisAnalyzer | undefined;
 let analyzerFor = "";
 let job = 0;
 
 self.onmessage = async (event: MessageEvent<BeatRequest>) => {
-  const { id, model, modelUrl, modelSha256, channels, sampleRate } = event.data;
-  const wanted = modelUrl ? `${modelUrl}#${modelSha256}` : model;
+  const { id, analyzer: analyzerId, modelUrl, modelSha256, channels, sampleRate } = event.data;
+  const wanted = `${analyzerId}|${modelUrl ? `${modelUrl}#${modelSha256}` : ""}`;
   job = id;
   try {
     if (analyzerFor !== wanted) {
       await analyzer?.dispose();
       analyzerFor = wanted;
-      analyzer = beatThisAnalyzer({
-        model,
-        ...(modelUrl ? { modelUrl, modelSha256 } : {}),
-        ort: ort as unknown as BeatThisOrt,
+      const make = factories[analyzerId];
+      if (!make) throw new Error(`The beats analyzer "${analyzerId}" is not available in this app.`);
+      analyzer = make({
+        modelUrl,
+        modelSha256,
         onProgress: ({ stage, fraction }) => self.postMessage({ id: job, type: "progress", stage, fraction } satisfies BeatMessage),
       });
     }

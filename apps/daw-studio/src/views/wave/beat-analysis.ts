@@ -3,6 +3,8 @@
  * - The Worker runs Beat This! (onnxruntime-web, wasm); cancelling terminates it, so Cancel is instant (the model reloads next time).
  * - Results are cached in IndexedDB per audio content hash and model URL, so the same audio is never analysed twice, in any project.
  */
+import { beatsCatalog } from "@audiorective/analysis/beats";
+import { defaultAnalyzerId } from "@audiorective/analysis";
 import type { BeatMessage, BeatRequest } from "./beat-worker";
 
 export interface AnalysisResult {
@@ -17,29 +19,44 @@ export type AnalysisStage = "model" | "spectrogram" | "inference";
 export const DEFAULT_MODEL_URL = "models/beat_this_small0.onnx";
 export const DEFAULT_MODEL_BYTES = 10.5e6;
 
-/** SHA-256 of the pinned small0 model (`openmirlab/beat-this-onnx`), which is what the default file must be. */
+/** SHA-256 of the small model's copy beside the app (`openmirlab/beat-this-onnx`), which is what the default file must be. */
 export const SMALL0_SHA256 = "74b5d843cf6ace5fd67045b3fa3825a1ed1d4c04ccc6063631484efa2455846d";
-/** Sizes of the two pinned models (`small0`, `final0`), for the download approval of a model that is not fetched from this origin. */
-export const PINNED_MODEL_BYTES = { small0: 10557237, final0: 83164295 } as const;
+/** The catalog id the copy beside the app belongs to. */
+const LOCAL_COPY_ID = "beats/beat-this-small0";
+/** The setting words `small0` and `final0` (the first versions of the setting) name these analyzers. */
+const LEGACY_WORD: Record<string, string> = { small0: "beats/beat-this-small0", final0: "beats/beat-this-final0" };
+
+/** Download size of a catalog analyzer, for the approval of a model that is not fetched from this origin. */
+export const downloadBytes = (analyzer: string): number => beatsCatalog.find((info) => info.id === analyzer)?.downloadBytes ?? 0;
 
 /**
  * What the beat model setting means. The setting is one string:
- * - `small0` or `final0`: the pinned Hugging Face download (the entry verifies it);
- * - the default path `models/beat_this_small0.onnx`: a copy of small0 beside the app, checked against the pinned SHA-256;
- * - any other URL: a model the person hosts, which must carry its SHA-256 as `#sha256=<64 hex digits>` (the check is made before a session is created).
+ * - `small0` or `final0`: the pinned Hugging Face download of that catalog analyzer (the entry verifies it);
+ * - the default path `models/beat_this_small0.onnx`: a copy of the small model beside the app, checked against its SHA-256;
+ * - any other URL: a model the person hosts, which must carry its SHA-256 as `#sha256=<64 hex digits>` (the check is made before a session is created);
+ *   it runs as the chosen analyzer (`analyzer`, a `catalog("beats")` id).
  */
-export type BeatModelSpec = { model: "small0" | "final0"; modelUrl?: string; modelSha256?: string };
+export type BeatModelSpec = { analyzer: string; modelUrl?: string; modelSha256?: string };
 
-export function parseModelSetting(setting: string): BeatModelSpec {
+/**
+ * The setting string to analyse with, from the chosen analyzer id and the model URL setting. The default path follows the analyzer: the copy beside the
+ * app for the small model, the pinned download of any other (`small0` / `final0` typed by hand and custom URLs stay as written).
+ */
+export function effectiveModelSetting(analyzer: string, urlSetting: string): string {
+  if (urlSetting.trim() !== DEFAULT_MODEL_URL || analyzer === LOCAL_COPY_ID) return urlSetting;
+  return Object.entries(LEGACY_WORD).find(([, id]) => id === analyzer)?.[0] ?? urlSetting;
+}
+
+export function parseModelSetting(setting: string, analyzer: string = defaultAnalyzerId("beats")): BeatModelSpec {
   const value = setting.trim();
-  if (value === "small0" || value === "final0") return { model: value };
+  if (value in LEGACY_WORD) return { analyzer: LEGACY_WORD[value]! };
   const hash = value.indexOf("#");
   const location = hash < 0 ? value : value.slice(0, hash);
   const fragment = hash < 0 ? "" : value.slice(hash + 1);
   const sha = /^sha256=([0-9a-f]{64})$/i.exec(fragment)?.[1]?.toLowerCase();
   if (hash >= 0 && !sha) throw new Error("The beat model URL's #sha256= must be followed by 64 hex digits.");
-  if (sha) return { model: "small0", modelUrl: absoluteModelUrl(location), modelSha256: sha };
-  if (location === DEFAULT_MODEL_URL) return { model: "small0", modelUrl: absoluteModelUrl(location), modelSha256: SMALL0_SHA256 };
+  if (sha) return { analyzer, modelUrl: absoluteModelUrl(location), modelSha256: sha };
+  if (location === DEFAULT_MODEL_URL) return { analyzer: LOCAL_COPY_ID, modelUrl: absoluteModelUrl(location), modelSha256: SMALL0_SHA256 };
   throw new Error(
     `A beat model at "${location}" needs its SHA-256 so it can be verified: write the URL as "${location}#sha256=<64 hex digits>", or use small0 or final0 for the pinned downloads.`,
   );

@@ -105,6 +105,12 @@ await run("beats", async ({ newStudio }) => {
   assert.match(await page.locator('[data-role="beat-status"]').innerText(), /huggingface/);
   await page.evaluate(() => (window.app.settings.analysisModelUrl.value = "models/beat_this_small0.onnx"));
 
+  // ---- the catalog choice: the large analyzer asks before its 83 MB download (nothing is fetched), the default path follows the choice
+  await page.evaluate(() => (window.app.settings.analysisModel.value = "beats/beat-this-final0"));
+  await page.locator('[data-role="beat-analyze"]').click();
+  await page.waitForFunction(() => /83 MB/.test(document.querySelector('[data-role="beat-status"]')?.textContent ?? ""));
+  await page.evaluate(() => (window.app.settings.analysisModel.value = "beats/beat-this-small0"));
+
   // ---- a model by URL needs its SHA-256: without it the analysis refuses, with a wrong one the bytes are refused before any session exists
   const failStatus = async (setting, pattern) => {
     await page.evaluate((v) => (window.app.settings.analysisModelUrl.value = v), setting);

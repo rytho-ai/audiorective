@@ -48,6 +48,20 @@ await run("settings", async ({ browser, newStudio }) => {
   assert.deepEqual(ids, ["general", "audio", "record", "midi", "metronome", "edit", "files", "export", "analysis", "mcp", "plugins", "shortcuts"]);
   await shot(page, "01-general");
 
+  // ---- beat analysis: the analyzer choice lists the package catalog (default first) and writes a catalog id
+  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('[data-setting="analysis-analyzer"] option')].map((o) => o.value)), [
+    "beats/beat-this-small0",
+    "beats/beat-this-final0",
+  ]);
+  await page.evaluate(() => {
+    const sel = document.querySelector('[data-setting="analysis-analyzer"]');
+    sel.value = "beats/beat-this-final0";
+    sel.dispatchEvent(new Event("change"));
+  });
+  assert.equal(await page.evaluate(() => window.app.settings.analysisModel.value), "beats/beat-this-final0");
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("studio-settings-v1")).analysisModel), "beats/beat-this-final0");
+  await page.evaluate(() => (window.app.settings.analysisModel.value = "beats/beat-this-small0"));
+
   // ---- 1. language: the lang attribute and settings.language follow, and it persists
   assert.equal(await page.evaluate(() => document.documentElement.lang), "zh-Hant");
   await seg(page, "language", "en");
