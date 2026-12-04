@@ -61,7 +61,7 @@ export interface ModelOptions {
   readonly modelSha256?: string;
 }
 
-/** What `createAnalyzer` passes to a factory: the `ModelOptions`, plus `postprocessing` (only Beat This! reads it), `threshold` (only DDC reads it) and `padToSeconds` (only EfficientAT reads it) and `soxr` (only LV-Chordia reads it); others ignore them. */
+/** What `createAnalyzer` passes to a factory: the `ModelOptions`, plus `postprocessing` (only Beat This! reads it), `threshold` (only DDC reads it), `padToSeconds` (only EfficientAT reads it), `soxr` (only LV-Chordia reads it), `assets` (only madmom reads it) and `acceptNoncommercialLicense` (required by the analyzers whose licence forbids commercial use); others ignore them. */
 export interface CreateAnalyzerOptions extends ModelOptions {
   /** Beat This! only: `"peaks"` (default) or `"dbn"`. */
   readonly postprocessing?: "peaks" | "dbn";
@@ -71,7 +71,21 @@ export interface CreateAnalyzerOptions extends ModelOptions {
   readonly padToSeconds?: number;
   /** `chords/lv-chordia` only: where its Soxr resampler comes from instead of the copy the package ships (see `SoxrOptions`). */
   readonly soxr?: SoxrOptions;
+  /** The madmom ids only: every file of the task as `{ url, sha256 }`, in place of the pinned Hugging Face files (see `MadmomAssets`). */
+  readonly assets?: MadmomAssets;
+  /**
+   * `true` confirms you have read the licence of the weights and that your use is non-commercial. `createAnalyzer` requires it for every analyzer whose `commercialUse` is
+   * false (the madmom ids) and throws `TypeError` without it, before it imports or downloads anything.
+   */
+  readonly acceptNoncommercialLicense?: true;
 }
+
+/**
+ * Where a madmom task gets its files: one entry per file of the task, each a `url` and the lowercase hex `sha256` of the bytes there (checked before the file is used). A
+ * complete replacement, so a mirror or a copy on your own origin needs every file of the task; `Object.keys` of the pinned set are the names (`key.onnx`, `cnn-frontend.json`;
+ * `onset.onnx`, `cnn-frontend.json`; `deep-chroma.onnx`, `chords-frontend.json`, `crf-layout.json`, `crf-weights.f32`; `downbeats.onnx`, `downbeats-frontend.json`, `dbn-config.json`).
+ */
+export type MadmomAssets = Readonly<Record<string, { readonly url: string; readonly sha256: string }>>;
 
 /**
  * Where LV-Chordia gets its Soxr resampler (the `wasm-audio-resampler@2.0.0` WebAssembly module and its loader). The package ships both and resolves the wasm

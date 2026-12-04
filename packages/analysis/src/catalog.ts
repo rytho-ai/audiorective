@@ -3,6 +3,10 @@ import type { AnalyzerFactory } from "./define";
 import { isBuiltinKind, resolveKind, type KindRef } from "./kinds";
 import type { AnalysisKind, AnalyzerInfo } from "./socket";
 
+/** The sentence every madmom entry ends with: the licence of what it downloads and how the entry is reached. */
+const MADMOM_LICENSE =
+  "Opt-in, never a default: nothing is downloaded unless the app calls its factory (or createAnalyzer) with acceptNoncommercialLicense. The code is BSD and MIT; the downloaded models are madmom's own weights, CC BY-NC-SA 4.0: non-commercial use only.";
+
 /**
  * The built-in analyzers of each category as plain data, default first. Held here, not in the category entries, so `catalog(kind)` lists them
  * from the root without importing a model, a vendored entry or `onnxruntime-web`.
@@ -27,6 +31,19 @@ export const BUILTIN: {
       notes:
         "Where sounds start (drum hits, note attacks): a suggestion layer for slicing, not a beat grid. 1.3 MB model and a 0.3 MB front-end table.",
     },
+    {
+      id: "onsets/madmom",
+      kind: "onsets",
+      name: "madmom onsets",
+      license: "CC-BY-NC-SA-4.0",
+      commercialUse: false,
+      sampleRate: 44100,
+      downloadBytes: 1605501,
+      minSeconds: 6,
+      notes:
+        "Where sounds start, from the CNN onset detector of madmom (Böck et al.) on 100 fps activations. 1.6 MB: the 1.2 MB model and a 0.4 MB front-end table. At least 6 s of audio. " +
+        MADMOM_LICENSE,
+    },
   ],
   beats: [
     {
@@ -49,6 +66,19 @@ export const BUILTIN: {
       downloadBytes: 83_164_295,
       notes: "The larger Beat This! model: more accurate, 83.2 MB.",
     },
+    {
+      id: "beats/madmom",
+      kind: "beats",
+      name: "madmom downbeats",
+      license: "CC-BY-NC-SA-4.0",
+      commercialUse: false,
+      sampleRate: 44100,
+      downloadBytes: 3476641,
+      minSeconds: 6,
+      notes:
+        "Beats and downbeats from madmom's eight-network BLSTM and its native 100 fps dynamic Bayesian network over bars of 3 or 4 beats. 3.5 MB. At least 6 s of audio. " +
+        MADMOM_LICENSE,
+    },
   ],
   key: [
     {
@@ -70,6 +100,19 @@ export const BUILTIN: {
       sampleRate: "native",
       downloadBytes: 0,
       notes: "No model: a harmonic pitch class profile matched to the Beatport key profiles. Runs anywhere, including a Worker.",
+    },
+    {
+      id: "key/madmom",
+      kind: "key",
+      name: "madmom key",
+      license: "CC-BY-NC-SA-4.0",
+      commercialUse: false,
+      sampleRate: 44100,
+      downloadBytes: 3171263,
+      minSeconds: 6,
+      notes:
+        "The key of the whole piece from madmom's genre-agnostic CNN (Korzeniowski and Widmer), 24 keys. 3.2 MB. At least 6 s of audio. " +
+        MADMOM_LICENSE,
     },
   ],
   loudness: [
@@ -108,6 +151,19 @@ export const BUILTIN: {
       downloadBytes: 9_786_644,
       notes:
         "Chords over time with extensions, inversions and no-chord, 301 labels in Harte syntax. 9.8 MB: the 9.6 MB model, two small tables, the Soxr resampler (99 KB) and one 38 to 40 KB tuning plan. The model is MIT; the Soxr resampler it runs is LGPL-2.1-or-later and ships with its notices. Very quiet audio and silence are outside what it was checked on.",
+    },
+    {
+      id: "chords/madmom",
+      kind: "chords",
+      name: "madmom chords",
+      license: "CC-BY-NC-SA-4.0",
+      commercialUse: false,
+      sampleRate: 44100,
+      downloadBytes: 2331303,
+      minSeconds: 6,
+      notes:
+        "Major and minor chords and no-chord (25 labels in Harte syntax) from madmom's DeepChroma network and a CRF, on a 100 ms grid. 2.3 MB. At least 6 s of audio. " +
+        MADMOM_LICENSE,
     },
   ],
 };

@@ -20,6 +20,9 @@ import {
 import { BUILTIN } from "./catalog";
 import { ARTIFACTS, createLVChordia, type Artifacts } from "./vendor/openmirlab/lv-chordia/index.js";
 import { lateFetch, modelFailure } from "./model-analyzer";
+import { frames, madmomInstance, runMadmom, type MadmomOptions } from "./madmom";
+
+export type { MadmomOptions } from "./madmom";
 
 export { chordLabel } from "./chord-label";
 
@@ -181,6 +184,70 @@ export function lvChordiaAnalyzer(options: LvChordiaOptions): LvChordiaAnalyzer 
         segments: rawChords.map(([start, end, label]) => ({ start, end, label })),
         vocabulary: VOCABULARY,
       }),
+    },
+  );
+}
+
+/** One stretch as madmom's chord decoder gives it, in its Harte-syntax labels (`"A:maj"`, `"C#:min"`, `"N"`). */
+export interface MadmomChord {
+  readonly start: number;
+  readonly end: number;
+  readonly label: string;
+}
+
+/**
+ * What madmom's chord recognizer produced, untouched (`native()`): the decoded chords on its 100 ms grid and the DeepChroma network's chroma. The last stretch ends where the
+ * padded network output ends, usually a little past the end of the audio (the socket view cuts it).
+ */
+export interface MadmomChordsNative {
+  /** `{ start, end, label }` per stretch in seconds, on a grid of 0.1 s; the 25 labels are the 12 major and 12 minor chords on the roots `A` to `G#` (`"A:maj"`, `"A#:min"`) and `"N"`. */
+  readonly chords: readonly MadmomChord[];
+  /** The DeepChroma network's 12 chroma activations per frame, from A (`frames` is `ceil(samples / 4410)`, `classes` is 12): independent sigmoids, not a chord posterior or the confidence of a chord. */
+  readonly chroma: NativeArray;
+  /** Frames per second of `chroma`. */
+  readonly frameRate: 10;
+}
+
+/** A madmom chord analyzer: a `DescribedAnalyzer<"chords", MadmomChordsNative>`. */
+export type MadmomChordsAnalyzer = DescribedAnalyzer<"chords", MadmomChordsNative>;
+
+/** The vocabulary name of madmom's chord view: 12 major and 12 minor chords and no-chord. */
+const MADMOM_VOCABULARY = "majmin-25";
+
+/**
+ * madmom's DeepChroma and CRF chord recognizer as a chord analyzer: major and minor chords and no-chord, an alternative to the default (`lvChordiaAnalyzer`) for comparison
+ * when its 25 labels are enough. 2.3 MB: the network, a 0.2 MB front-end table and the learned CRF.
+ *
+ * **Non-commercial and opt-in.** The source is BSD and MIT, but the network and the CRF are madmom's own weights, CC BY-NC-SA 4.0: for non-commercial use only. The entry is
+ * never a default, nothing is downloaded until you call this factory and then analyze, and the factory throws `TypeError` unless `options.acceptNoncommercialLicense` is `true`,
+ * the statement that you have read the licence and your use is non-commercial.
+ *
+ * Each call downmixes to mono, resamples to 44 100 Hz and hands the signal to one reusable OpenMIRLab `createMadmom` instance (`task: "chords"`): it computes the context
+ * spectrogram, runs the network for the chroma and decodes the chords with madmom's CRF. The view `{ segments, vocabulary: "majmin-25" }` keeps the labels in Harte syntax
+ * (`chordLabel` shows them as `"A"`, `"Am"`). The files are downloaded, their SHA-256 checked and the session created on the first call (and again after `dispose()` or a
+ * failed load); later calls reuse them. Calls and `dispose()` run one after the other. The result passes `normalizeAnalysis`. Audio shorter than 6 seconds rejects with
+ * `RangeError` before anything is downloaded (`info.minSeconds`).
+ *
+ * The last stretch ends past the end of the audio (the network pads its input): `{ segments }` cuts it at the end (`pastEnd: "clip"`), `native()` keeps the padded endpoint.
+ * The decode is deterministic and has no confidence per chord. `onProgress(fraction, stage)` reports `"model"` (only while the first call downloads), `"frontend"`,
+ * `"inference"` and `"decode"`. Aborting rejects with the signal's reason; it takes effect between the stages, not inside the synchronous front end, a running network or the CRF.
+ * A file that cannot be fetched, whose checksum does not match or that cannot be loaded rejects with `AnalysisRequestError`, and no session is created from unverified bytes.
+ * `modelUrl` (the network only) needs `modelSha256`; `assets` replaces every file.
+ */
+export function madmomChordsAnalyzer(options: MadmomOptions): MadmomChordsAnalyzer {
+  const recognizer = madmomInstance("madmom chords", "chords", options);
+  const info = BUILTIN.chords.find((entry) => entry.id === "chords/madmom")!;
+  return defineModelAnalyzer<"chords", typeof recognizer, MadmomChordsNative>(
+    "chords",
+    { ...info, pastEnd: "clip" },
+    {
+      load: () => recognizer,
+      release: (instance) => instance.dispose(),
+      async run(instance, audio, run) {
+        const done = await runMadmom("madmom chords", "chords", instance, audio, run);
+        return { chords: done.chords, chroma: frames(done.chroma, 12), frameRate: done.frameRate };
+      },
+      toResult: ({ chords }) => ({ segments: chords.map(({ start, end, label }) => ({ start, end, label })), vocabulary: MADMOM_VOCABULARY }),
     },
   );
 }
