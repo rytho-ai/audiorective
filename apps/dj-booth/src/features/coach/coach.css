@@ -1,0 +1,133 @@
+/* Mixing coach: one card in the bottom-right corner of Perform. Tokens only; no edge lines. */
+.coach {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 20;
+  width: 300px;
+  box-sizing: border-box;
+  padding: 12px 14px 12px;
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--text-2);
+  box-shadow: 0 6px 24px #0006;
+  font:
+    13px/1.5 var(--font),
+    "Noto Sans TC",
+    sans-serif;
+}
+.coach[hidden] {
+  display: none;
+}
+.coach-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.coach-title {
+  flex: 1;
+  font: 600 10px/1 var(--font);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.coach-btn {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font: 600 14px/1 var(--font);
+  cursor: pointer;
+}
+.coach-btn:hover {
+  background: var(--control-hover);
+  color: var(--text);
+}
+.coach-text {
+  color: var(--text);
+}
+.coach-cap {
+  display: inline-block;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  margin: 0 1px;
+  border-radius: 5px;
+  background: var(--text);
+  color: var(--ground);
+  font: 700 11px/18px var(--font-mono);
+  text-align: center;
+  vertical-align: baseline;
+}
+.coach-wait {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  font: 500 11px var(--font-mono);
+  color: var(--muted);
+}
+.coach-wait[hidden] {
+  display: none;
+}
+.coach-bar {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--well);
+  overflow: hidden;
+}
+.coach-fill {
+  height: 100%;
+  width: 0;
+  background: var(--text-2);
+}
+/* collapsed: a small dot */
+.coach[data-collapsed="true"] {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 14px;
+  right: 20px;
+  bottom: 20px;
+}
+.coach[data-collapsed="true"] .coach-head,
+.coach[data-collapsed="true"] .coach-text,
+.coach[data-collapsed="true"] .coach-wait {
+  display: none;
+}
+.coach-dot {
+  display: none;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  cursor: pointer;
+}
+.coach-dot::after {
+  content: "";
+  display: block;
+  width: 10px;
+  height: 10px;
+  margin: auto;
+  border-radius: 5px;
+  background: var(--text);
+}
+.coach[data-collapsed="true"] .coach-dot {
+  display: block;
+}
+
+/* Console: the library list can scroll its last rows clear of the card, so their LOAD buttons stay reachable */
+body[data-coach] .table-wrap {
+  padding-bottom: 120px;
+}
+
+/* Simple: Up next sits above the open card instead of under it */
+body[data-coach] .sx-next {
+  margin-bottom: 96px;
+}

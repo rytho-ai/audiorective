@@ -136,7 +136,7 @@ function modelSignal(audio: PCMData): Float32Array {
  *
  * `options.onProgress` of a call replaces the creation-time `onProgress` for that call. Aborting through `options.signal` rejects with the signal's reason; it takes effect between chunks (one network run, a few seconds at most).
  * A model that cannot be fetched rejects with `AnalysisRequestError`. The model must take `spect` of shape `[batch, frames, 128]` with a free frame
- * count and return the beat logits first and the downbeat logits second, as the models built by `scripts/convert-beat-this.md` do.
+ * count and return the beat logits first and the downbeat logits second, as the OpenMIRLab models on Hugging Face (`openmirlab/beat-this-onnx`) and those built by `scripts/convert-beat-this.md` do.
  */
 export function beatThisAnalyzer(options: BeatThisOptions): BeatThisAnalyzer {
   const { modelUrl, ort, executionProviders = ["wasm"] } = options;

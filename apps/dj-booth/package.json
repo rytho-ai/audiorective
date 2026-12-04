@@ -1,0 +1,26 @@
+{
+  "name": "@audiorective/dj-booth",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5391 --strictPort",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@audiorective/analysis": "workspace:^",
+    "@audiorective/core": "workspace:^",
+    "@audiorective/effects": "workspace:^",
+    "@audiorective/mcp": "workspace:^",
+    "@audiorective/midi": "workspace:^",
+    "@audiorective/player": "workspace:^",
+    "@audiorective/recorder": "workspace:^",
+    "onnxruntime-web": "1.22.0",
+    "signalsmith-stretch": "^1.3.2"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vite": "^8.1.3"
+  }
+}
