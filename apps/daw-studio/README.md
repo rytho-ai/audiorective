@@ -8,15 +8,15 @@ From the repository root:
 
 ```sh
 pnpm -r build
-pnpm --filter @audiorective/studio dev
+pnpm --filter @audiorective/daw-studio dev
 ```
 
-The dev server listens on `127.0.0.1:5380` (`--strictPort`). To use another port, pass it through: `pnpm --filter @audiorective/studio exec vite --host 127.0.0.1 --port 5390`.
+The dev server listens on `127.0.0.1:5380` (`--strictPort`). To use another port, pass it through: `pnpm --filter @audiorective/daw-studio exec vite --host 127.0.0.1 --port 5390`.
 
 ## Smoke checks
 
 ```sh
-pnpm --filter @audiorective/studio smoke
+pnpm --filter @audiorective/daw-studio smoke
 ```
 
 Each smoke starts its own Vite server on a free port and drives the real UI in Chromium (Playwright). Together they cover:
@@ -41,7 +41,7 @@ Each smoke starts its own Vite server on a free port and drives the real UI in C
 - `warp`: warp markers and clip stretch on the built-in Signalsmith engine, no setup: markers added and dragged by pointer, clicks in an offline render land within 5 ms of their anchors, undo / redo, save and reopen, a sine's pitch through a ratio stretch and an Alt-drag.
 - `stretch` (needs `DAW_STRETCH_WASM`, the optional Rubber Band engine) and `webclap` (needs `DAW_WEBCLAP_EFFECT_WASM`): print a SKIP line and pass when the file is not given.
 
-A single check runs with `pnpm --filter @audiorective/studio smoke:<name>`.
+A single check runs with `pnpm --filter @audiorective/daw-studio smoke:<name>`.
 
 ## Fonts
 

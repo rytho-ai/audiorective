@@ -37,5 +37,5 @@ coverage/
 # Local project blueprints
 /blueprints/
 
-# Local analysis model (see apps/studio/public/models/NOTICES.md)
-apps/studio/public/models/*.onnx
+# Local analysis model (see apps/daw-studio/public/models/NOTICES.md)
+apps/daw-studio/public/models/*.onnx

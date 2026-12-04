@@ -72,7 +72,7 @@ async function open(p: Project, opts = {}) {
   return { ws, cap, context };
 }
 const worklet = "/@fs" + new URL("../../host/dist/webclap-worklet.js", import.meta.url).pathname.replace(/^\/@fs/, "");
-const bundle = "/@fs" + new URL("../../../apps/studio/public/plugin/oxo-synth2.wclap", import.meta.url).pathname.replace(/^\/@fs/, "");
+const bundle = "/@fs" + new URL("../../../apps/daw-studio/public/plugin/oxo-synth2.wclap", import.meta.url).pathname.replace(/^\/@fs/, "");
 const pluginId = "com.oxo.music.oxosynth2";
 const rms = (x: Float32Array, a: number, b: number) => {
   let e = 0;

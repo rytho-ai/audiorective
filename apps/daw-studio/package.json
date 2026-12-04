@@ -1,5 +1,5 @@
 {
-  "name": "@audiorective/studio",
+  "name": "@audiorective/daw-studio",
   "version": "0.0.0",
   "private": true,
   "type": "module",

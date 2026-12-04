@@ -1566,6 +1566,18 @@
       ]
     },
     {
+      "id": 121,
+      "prompt": "My browser DJ app has an AudioContext `ctx` and a GainNode `master` that carries the final mix. I want a Record button that captures the whole set, which can last two or three hours, and a Stop button that gives the user a 16-bit stereo WAV file to download. The page must not run out of memory on a long set. Show the code. Do not run anything.",
+      "expected_output": "Taps master into an AudioRecorder from @audiorective/recorder, records with onChunk, converts each chunk with core encodeWavData (16-bit) into Blob parts, counts frames, and at Stop builds new Blob([encodeWavHeader({ sampleRate, channelCount: 2, bitDepth: 16 }, frames), ...parts], { type: 'audio/wav' }); mentions the under-4-GiB limit (about 6 hours at 48 kHz stereo 16-bit) and stops before it.",
+      "files": [],
+      "expectations": [
+        "Records with `AudioRecorder` from `@audiorective/recorder` using `onChunk` (a streaming take), not a buffered `record()` whose whole take goes to `encodeWav`, and not `MediaRecorder`",
+        "Encodes each chunk with core `encodeWavData` (16-bit) and writes the header with core `encodeWavHeader` for the total frame count, rather than hand-writing RIFF/fmt/data fields",
+        "Assembles a valid file with the header first and the chunks after it in order: either one `Blob` of type `audio/wav` built at Stop, or a file written to disk as it records with a placeholder `encodeWavHeader(format, 0)` replaced by the real header at position 0 at Stop; it does not keep the chunks as Float32Array copies",
+        "Mentions the WAV size limit (under 4 GiB, roughly 6 hours of 48 kHz stereo 16-bit) and stops or splits before it"
+      ]
+    },
+    {
       "id": 124,
       "prompt": "My DJ app uses Beat This! through beatThisAnalyzer, but the downbeats are unreliable: too many of them, not one per bar, and on tracks with a drifting tempo the beats wander. I want steadier beats and bars, and I still want a constant-tempo grid to sync decks against. I already create the analyzer once and call analyze(audio, { signal, onProgress }). What do I change? Show the code. Do not run anything.",
       "expected_output": "Sets postprocessing: \"dbn\" (on the analyze call options or on beatThisAnalyzer(...) at creation) so the logits are decoded with the madmom DBN instead of peak picking, keeps the same model and analyzer, and then still runs fitBeatGrid on the resulting beats and downbeats for the constant DJ grid; mentions the cost is a fraction of a second per track and that peaks stays the default.",
