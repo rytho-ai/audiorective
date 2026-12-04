@@ -22,7 +22,6 @@ import { ARTIFACTS, createLVChordia, type Artifacts } from "./vendor/openmirlab/
 import { lateFetch, modelFailure } from "./model-analyzer";
 
 export { chordLabel } from "./chord-label";
-export type { SoxrOptions } from "./index";
 
 /** The built-in chord analyzers, default first (the same list as `catalog("chords")` without your own). */
 export const chordsCatalog: readonly AnalyzerInfo[] = BUILTIN.chords;
