@@ -1,5 +1,5 @@
 import { createEngine } from "@audiorective/core";
-import { LiveAnalyzer } from "@audiorective/analysis";
+import { LiveAnalyzer } from "@audiorective/analysis/live";
 import { Channel, Filter, PingPongDelay } from "@audiorective/effects";
 import { DrumMachine } from "../../../demos/sequencer/audio/DrumMachine";
 import { createDrumKit } from "../../../demos/sequencer/audio/drumKit";

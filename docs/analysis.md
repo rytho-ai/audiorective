@@ -2,7 +2,100 @@
 title: Analysis
 ---
 
-All audio analysis lives in `@audiorective/analysis`: the realtime `LiveAnalyzer` tap for visualizers ([Live analysis](#live-analysis)) and `LiveLoudness` meter ([Live loudness](#live-loudness)), the plain measurements `fft` and `measureSpectrogram` ([Spectrum](#spectrum)), and one socket for offline analysis: onset times, beat grids, loudness and musical key today, more kinds later. The root entry ships the socket, a gate that checks every result, two plugs (an HTTP client and a fixed result), the plain loudness and key analyzers, and no model; you bring the engine, or use the Beat This! beat tracker from the `beat-this` entry or the S-KEY key estimator from the `skey` entry.
+`@audiorective/analysis` turns a piece of audio into facts about it: where sounds start, the beat grid, the key and how loud it is. It has three layers, and each layer is its own import path.
+
+| Layer       | What it is                                                                                                | Import from                           |
+| ----------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| Categories  | A whole piece of audio in, one result out. Each category is a kind with one result shape: its socket.     | `/onsets` `/beats` `/key` `/loudness` |
+| Live meters | Measure while audio plays: an `AudioNode` in, levels out. Not analyzers: no socket, no catalog.           | `/live`                               |
+| Parts       | What analyzers are made of: FFT, STFT, mel filters, windows, PCM preparation, verified download, a queue. | `/dsp`                                |
+
+The root (`@audiorective/analysis`) holds the socket: the result types, `Analyzer`, `normalizeAnalysis`, `httpAnalyzer`, `staticAnalyzer`, the errors, the `catalog` of analyzers, `createAnalyzer` to make any listed one by id, `registerAnalyzer` to list your own, `defineAnalyzer` and `defineModelAnalyzer` to write one, and `withOptions` and `fallbackAnalyzer` to combine them. Importing the root, `/dsp`, `/loudness` or a catalog loads no model code and no `onnxruntime-web`: that optional peer is imported by your app and passed in, so an app that never runs a model never loads it. Every source of a kind (a built-in, your own, an HTTP server or a precomputed result) is a `DescribedAnalyzer<K>`: one shape, so code written against one analyzer of a kind works with any other, and your own is indistinguishable from a built-in.
+
+## Pick an analyzer
+
+Every category lists its analyzers in a catalog: licence of what runs, whether commercial use is allowed, sample rate and download size. Listing downloads nothing.
+
+```typescript
+import { catalog, defaultAnalyzerId } from "@audiorective/analysis";
+import { beatsCatalog } from "@audiorective/analysis/beats";
+
+for (const info of catalog("key")) console.log(info.id, info.license, info.commercialUse, info.sampleRate, info.downloadBytes);
+console.log(defaultAnalyzerId("beats"), beatsCatalog.length); // "beats/beat-this-small0", 2
+```
+
+`catalog(kind)` lists the built-ins (the recommended default first), then the analyzers added with `registerAnalyzer`, in registration order; a module's registration happens when that module runs, so import it before you list. Each category entry also exports its own `<category>Catalog` (the built-ins only). Sizes are decimal MB everywhere (`downloadBytes / 1e6`: 10 557 237 bytes is 10.6 MB).
+
+`createAnalyzer(id, options)` turns any id `catalog()` lists into the analyzer, with **one options type** for every id: `CreateAnalyzerOptions`, the `ModelOptions` (`{ ort, fetch?, executionProviders?, modelUrl?, modelSha256? }`) plus Beat This!'s `postprocessing`. An analyzer that needs no model (`"key/dsp"`, `"loudness/bs1770"`, most of your own) ignores `ort`; for those two built-ins the options can be left out. It loads a built-in's category entry with a dynamic `import()` when you call it, so the root still holds no model code, and returns a promise. A built-in id is typed exactly (`createAnalyzer("key/dsp")` is a `DescribedAnalyzer<"key", DspKeyNative>`); any other id is typed by its prefix. **An id is `"<kind>/<name>"`** (`"key/mine"`; `registerAnalyzer` throws `TypeError` for any other shape), so a literal `"key/mine"` or a variable typed `AnalyzerId<"key">` (that is `` `key/${string}` ``) returns a `DescribedAnalyzer<"key">`, and a plain `string` (an id read from a setting) returns a `DescribedAnalyzer<AnalysisKind>`. An id nobody listed rejects with `TypeError`, and so does one whose analyzer turns out to be of another kind than its prefix. `defaultAnalyzerId(kind)` returns the literal id of the recommended built-in (`"beats/beat-this-small0"`, `"key/s-key"`, `"loudness/bs1770"`), so it goes into `createAnalyzer` without a cast.
+
+```typescript fragment: needs onnxruntime-web and a model download, which the doc check does not install
+import * as ort from "onnxruntime-web/wasm";
+import { createAnalyzer, defaultAnalyzerId } from "@audiorective/analysis";
+
+declare const audio: import("@audiorective/core").PCMData;
+
+const beats = await createAnalyzer(defaultAnalyzerId("beats"), { ort });
+const key = await createAnalyzer("key/dsp"); // no model, no options
+console.log((await beats(audio)).bpm, (await key(audio)).tonic, beats.info.name);
+```
+
+**A settings menu.** List a kind, hide what you may not offer, and make the chosen id. `commercialUse: false` entries must not be offered in a commercial product: filter them out, as below. `downloadBytes` is for the label (`downloadBytes / 1e6` MB; 0 means nothing to download).
+
+```typescript fragment: needs onnxruntime-web and a model download, which the doc check does not install
+import * as ort from "onnxruntime-web/wasm";
+import { catalog, createAnalyzer, type AnalyzerInfo } from "@audiorective/analysis";
+
+const COMMERCIAL_PRODUCT = true;
+const choices = (): readonly AnalyzerInfo[] => catalog("key").filter((info) => info.commercialUse || !COMMERCIAL_PRODUCT);
+const label = (info: AnalyzerInfo) => `${info.name}${info.downloadBytes ? ` (${(info.downloadBytes / 1e6).toFixed(1)} MB)` : ""}`;
+console.log(choices().map(label));
+
+const chosen = await createAnalyzer(choices()[0]!.id, { ort }); // a built-in or your own: one call
+```
+
+**Listing your own: register a factory.** `registerAnalyzer(info, factory)` adds an entry to `catalog(info.kind)` and lets `createAnalyzer(info.id, options)` build it. `info` is the `defineAnalyzer` info plus `kind`, and its `id` must be `"<kind>/<name>"` with that same kind. The factory takes the call's options (so it can use that call's `ort`) and returns the analyzer, or a promise of it. Nothing is built until `createAnalyzer` is called. Registering an id again **replaces** the earlier entry (info and factory, same place in the list), so a module that runs twice (HMR, tests) is safe; a built-in id throws `TypeError`.
+
+```typescript fragment: needs onnxruntime-web and a model download, which the doc check does not install
+import * as ort from "onnxruntime-web/wasm";
+import { createAnalyzer, defineModelAnalyzer, registerAnalyzer, type CreateAnalyzerOptions } from "@audiorective/analysis";
+
+const info = { id: "key/mine", kind: "key", name: "My key model", license: "MIT", sampleRate: 16000, downloadBytes: 5_000_000 } as const;
+
+registerAnalyzer(info, ({ ort }: CreateAnalyzerOptions) =>
+  defineModelAnalyzer("key", info, {
+    load: () => ort.InferenceSession.create(new Uint8Array(0)), // see "Your own model" for a real load
+    run: async () => ({}),
+    toResult: () => ({ tonic: "C", mode: "major", confidence: 0 }),
+    release: (session) => session.release(),
+  }),
+);
+
+const mine = await createAnalyzer("key/mine", { ort }); // a DescribedAnalyzer<"key">: the prefix of the id gives the kind
+```
+
+| Category   | Built-in analyzers (default first)                                 | Entry       |
+| ---------- | ------------------------------------------------------------------ | ----------- |
+| `onsets`   | none yet; write one with `defineAnalyzer`                          | `/onsets`   |
+| `beats`    | `beatThisAnalyzer` (MIT; `small0` or `final0`), plus `fitBeatGrid` | `/beats`    |
+| `key`      | `skeyAnalyzer` (MIT), `dspKeyAnalyzer` (no model)                  | `/key`      |
+| `loudness` | `loudnessAnalyzer`, plus the synchronous `measureLoudness`         | `/loudness` |
+
+Every analyzer is the same thing, a `DescribedAnalyzer<K, Native>`: a function from audio to the result of kind `K`, with `info` (what the catalog lists), `native()`, `analyzeWithNative()` and `dispose()`. `Native` is what the analyzer produced before the gate: a model's output arrays, the DSP key finder's pitch-class profile (`{ profile, ranked }`), the loudness measurement, an HTTP server's raw `result`. Model-backed analyzers take the same options: `{ ort, fetch?, executionProviders?, modelUrl?, modelSha256? }` (`ModelOptions`) plus their own fields (Beat This!: `model`, `postprocessing`), and every call takes the same options, `{ signal?, onProgress?(fraction, stage?) }`. **Create it once and reuse it**: the model downloads and loads on the first call, so an analyzer made per call reloads the model every time. Keep one for the life of the page (or Worker) and call `dispose()` when you are done; a later call loads it again. An analyzer that holds nothing (the DSP key finder, loudness, the HTTP and static plugs) resolves `dispose()` at once.
+
+```typescript fragment: needs onnxruntime-web and a model download, which the doc check does not install
+import * as ort from "onnxruntime-web/wasm";
+import { skeyAnalyzer } from "@audiorective/analysis/key";
+
+declare const audio: import("@audiorective/core").PCMData; // any sample rate, any channel count
+
+const key = skeyAnalyzer({ ort }); // once
+const result = await key(audio); // KeyResult: checked, and cut to the audio's duration
+const { result: same, native } = await key.analyzeWithNative(audio); // one model run, both views
+console.log(result.tonic, same.confidence, native.probabilities.classes); // native: the model's output, untouched, as { data, frames, classes }
+await key.dispose();
+```
+
+You never resample: each analyzer declares its rate in `info.sampleRate` (or `"native"`) and the audio is converted for you, once per source and rate. The socket result is checked and cut to the duration; `native()` is everything the model produced (raw times, logits, probabilities), unchecked, for research and debugging.
 
 ## The socket
 
@@ -26,10 +119,11 @@ interface AnalysisResults {
   };
 }
 type AnalysisKind = keyof AnalysisResults;
-type Analyzer<K extends AnalysisKind> = (audio: PCMData, options?: { signal?: AbortSignal }) => Promise<AnalysisResults[K]>;
+type AnalyzeOptions = { signal?: AbortSignal; onProgress?: (fraction: number, stage?: string) => void };
+type Analyzer<K extends AnalysisKind> = (audio: PCMData, options?: AnalyzeOptions) => Promise<AnalysisResults[K]>;
 ```
 
-New kinds extend `AnalysisResults`; the socket does not change. Aborting through `signal` rejects with the platform `AbortError`.
+New kinds extend `AnalysisResults`; the socket does not change. Aborting through `signal` rejects with the platform `AbortError`. `onProgress` is called with the fraction done (0 to 1, within a stage never backward) and, for an analyzer with phases, the stage name (`"model"`, `"spectrogram"`, `"inference"`); an analyzer with nothing to report never calls it. `Analyzer<K>` is the minimal socket; what `httpAnalyzer`, `staticAnalyzer`, `defineAnalyzer`, `defineModelAnalyzer` and every built-in return is `DescribedAnalyzer<K, Native>`, which is an `Analyzer<K>` plus `info`, `native()`, `analyzeWithNative()` and `dispose()`. `httpAnalyzer`'s `native()` is the response's raw `result`, `staticAnalyzer`'s is the result you gave it.
 
 ```typescript
 import { pcmFromAudioBuffer } from "@audiorective/core";
@@ -110,7 +204,7 @@ A minimal server therefore reads the WAV body, runs its engine, and answers with
 `LiveAnalyzer` is the realtime tap: an `AudioProcessor` that owns an `AnalyserNode` as a **pass-through** (`source → analyser.input`, `analyser.output → destination`) and reads the spectrum or waveform of what is playing now. It is not an `Analyzer<K>`: that socket takes finished `PCMData` and resolves a result once, while `LiveAnalyzer` is polled every frame and has no result type.
 
 ```typescript fragment: signature listing, not runnable code
-import { LiveAnalyzer, type LiveAnalyzerOptions } from "@audiorective/analysis";
+import { LiveAnalyzer, type LiveAnalyzerOptions } from "@audiorective/analysis/live";
 
 class LiveAnalyzer extends AudioProcessor {
   readonly node: AnalyserNode;
@@ -156,7 +250,7 @@ analyser.readFrequencies(bins); // bins[i] = 0–255
 `fft(frame)` and `measureSpectrogram(audio, options?)` are plain functions: pure TypeScript, synchronous, no DOM, no dependency, so they run in a Worker or in Node. The Beat This! front end runs the same transform, window and mel filters (its parity test against torchaudio holds at 8.6e-6).
 
 ```typescript
-import { fft, measureSpectrogram, windowFunction } from "@audiorective/analysis";
+import { fft, measureSpectrogram, windowFunction } from "@audiorective/analysis/dsp";
 
 declare const decoded: import("@audiorective/core").PCMData;
 
@@ -173,6 +267,8 @@ console.log(frames, bins, data[3 * bins + 10], times[3], frequencies[10]); // va
 ```
 
 **`fft(frame)`** takes any array-like of numbers and returns `{ real, imag, magnitude }`, each a `Float32Array` of `size / 2 + 1` values for bins 0 (DC) to `size / 2` (Nyquist). A real input mirrors its own upper half, so that half is not returned. The transform is `X[k] = sum x[n] e^(-2 pi i k n / size)` with no scaling, so a sine of amplitude `A` exactly on bin `k` reads `A * size / 2` in `magnitude[k]`, and Parseval holds as `sum x^2 = (|X0|^2 + 2 sum |Xk|^2 + |X(size/2)|^2) / size`. It is computed in 64-bit floats; the plan for each size is cached.
+
+**`createStft(size, hop, window)`** is the transform behind `measureSpectrogram`, for your own front end. Frames are centred: frame `t` covers samples `t * hop - size / 2` to `t * hop + size / 2` (the signal is reflected at both ends) and is stamped with its centre, `stft.frameTime(t, sampleRate)` = `t * hop / sampleRate`; its start is that minus `size / 2 / sampleRate`. `stft.frameCount(samples)` gives `1 + floor(samples / hop)`, and `stft.magnitudes(signal, frame, out)` writes one frame's magnitudes into `out`. `melFilterbank({ sampleRate, fftSize, bands, fMin?, fMax? })` builds the Slaney mel filters; `apply(magnitude)` turns one spectrum into `bands` values.
 
 **`windowFunction(kind, length, periodic = true)`** gives `"hann"`, `"hamming"`, `"blackman"` or `"rectangular"` as a `Float64Array`. The periodic form (default) is the one for spectral analysis; `periodic: false` is the symmetric form for filter design.
 
@@ -205,7 +301,7 @@ The cost is linear in the length (a minute of mono at 48 kHz with `fftSize` 2048
 `measureLoudness(audio)` measures a piece of audio as ITU-R BS.1770-4 defines it and returns `{ integratedLUFS, truePeakDbTP, samplePeakDbFS }`. `loudnessAnalyzer` is the same measurement as an `Analyzer<"loudness">`, so loudness is requested like any kind and a server can answer it through `httpAnalyzer("loudness", ...)`. Both are pure TypeScript with no dependency and no DOM, synchronous in the core and cheap (a minute of stereo at 48 kHz takes well under a second).
 
 ```typescript
-import { loudnessAnalyzer, measureLoudness } from "@audiorective/analysis";
+import { loudnessAnalyzer, measureLoudness } from "@audiorective/analysis/loudness";
 
 declare const mix: import("@audiorective/core").PCMData;
 
@@ -228,7 +324,7 @@ Every channel counts with weight 1, which is right for mono and stereo; the extr
 
 ```typescript
 // loudness.worker.ts
-import { measureLoudness } from "@audiorective/analysis";
+import { measureLoudness } from "@audiorective/analysis/loudness";
 import type { PCMData } from "@audiorective/core";
 
 self.onmessage = (event: MessageEvent<{ id: number; audio: PCMData }>) => {
@@ -271,7 +367,7 @@ Transferring detaches the arrays on the calling side, so keep a copy if you stil
 
 ```typescript
 import { effect } from "@audiorective/core";
-import { LiveLoudness } from "@audiorective/analysis";
+import { LiveLoudness } from "@audiorective/analysis/live";
 
 declare const ctx: AudioContext;
 declare const master: GainNode;
@@ -304,31 +400,33 @@ The meter counts both channels of a stereo input with weight 1; the node has two
 
 ## Beat This!
 
-`beatThisAnalyzer` is a ready `Analyzer<"beats">` from the separate entry `@audiorective/analysis/beat-this`. It runs [Beat This!](https://github.com/CPJKU/beat_this) (Foscarin, Schlüter and Widmer, ISMIR 2024), a transformer that tracks beats and downbeats, in your `onnxruntime-web`. The root entry stays free of ONNX: `onnxruntime-web` is an optional peer dependency that you import and pass in (the verified version is 1.23.2), so an app that never calls it never loads it. No model ships in the package: by default the first call downloads the pinned model from Hugging Face and checks its SHA-256, or you host a file and give its URL and checksum. The model code (front end, chunking, peak picking, DBN) is OpenMIRLab's [`beat-this-infer`](https://github.com/openmirlab/beat-this-infer) JavaScript entry, vendored unmodified under `packages/analysis/src/vendor/openmirlab/beat-this` (commit in its `PROVENANCE.md`).
+`beatThisAnalyzer` is a ready `DescribedAnalyzer<"beats", BeatThisNative>` from the separate entry `@audiorective/analysis/beats`. It runs [Beat This!](https://github.com/CPJKU/beat_this) (Foscarin, Schlüter and Widmer, ISMIR 2024), a transformer that tracks beats and downbeats, in your `onnxruntime-web`. The root entry stays free of ONNX: `onnxruntime-web` is an optional peer dependency that you import and pass in (the verified version is 1.23.2), so an app that never calls it never loads it. No model ships in the package: by default the first call downloads the pinned model from Hugging Face and checks its SHA-256, or you host a file and give its URL and checksum. The model code (front end, chunking, peak picking, DBN) is OpenMIRLab's [`beat-this-infer`](https://github.com/openmirlab/beat-this-infer) JavaScript entry, vendored unmodified under `packages/analysis/src/vendor/openmirlab/beat-this` (commit in its `PROVENANCE.md`).
 
 ```typescript fragment: needs onnxruntime-web and a hosted model, which the doc check does not install
 import * as ort from "onnxruntime-web/wasm"; // the wasm entry, not the default one: see "Host the ONNX Runtime files"
 import { pcmFromAudioBuffer } from "@audiorective/core";
-import { beatThisAnalyzer } from "@audiorective/analysis/beat-this";
+import { beatThisAnalyzer } from "@audiorective/analysis/beats";
 
 declare const decoded: AudioBuffer;
 
 const analyze = beatThisAnalyzer({
   model: "small0", // or "final0"; downloaded from Hugging Face on the first call and verified. Your own file: modelUrl and modelSha256
   ort,
-  onProgress: ({ stage, fraction }) => console.log(stage, Math.round(fraction * 100)), // "model" | "spectrogram" | "inference"
 });
 
 const controller = new AbortController();
-const { beats, downbeats, bpm, tempoCandidates } = await analyze(pcmFromAudioBuffer(decoded), { signal: controller.signal });
+const { beats, downbeats, bpm, tempoCandidates } = await analyze(pcmFromAudioBuffer(decoded), {
+  signal: controller.signal,
+  onProgress: (fraction, stage) => console.log(stage, Math.round(fraction * 100)), // "model" | "spectrogram" | "inference"
+});
 console.log(beats.length, downbeats?.length, bpm, tempoCandidates); // e.g. 142 36 120 [{ bpm: 120, weight: 1 }, { bpm: 240, weight: 0.5 }, { bpm: 60, weight: 0.5 }]
 await analyze.dispose(); // frees the model when you are done
 ```
 
-`beatThisAnalyzer({ ort, model?, modelUrl?, modelSha256?, onProgress?, postprocessing?, fetch?, executionProviders? })` returns the analyzer with one extra method, `dispose()`. The first call downloads the model, checks its SHA-256 and creates the session; later calls reuse it. Calls and `dispose()` run one after another, so a `dispose()` waits for the calls before it. Each call mixes the channels to mono, resamples to 22 050 Hz with core `resamplePCM`, computes the log-mel spectrogram, runs the network over 30 s chunks that overlap as in the reference implementation, and turns the beat and downbeat logits into times: by default it picks peaks (a logit above 0 that is the maximum within 60 ms; downbeats snap to the nearest beat), or with `postprocessing: "dbn"` it decodes them with a bar-and-tempo model (see [Peaks or DBN](#peaks-or-dbn)). The result passes the gate. A longer piece costs more chunks, not more memory per chunk.
+`beatThisAnalyzer({ ort, model?, modelUrl?, modelSha256?, postprocessing?, fetch?, executionProviders? })` (the `ModelOptions` plus `model` and `postprocessing`) returns a `DescribedAnalyzer` (see [Pick an analyzer](#pick-an-analyzer)): the analyzer itself, plus `info`, `native()` (the logits as `{ data, frames, classes }` and the raw beat times), `analyzeWithNative()` and `dispose()`. The first call downloads the model, checks its SHA-256 and creates the session; later calls reuse it. Calls and `dispose()` run one after another, so a `dispose()` waits for the calls before it. Each call mixes the channels to mono, resamples to 22 050 Hz with core `resamplePCM`, computes the log-mel spectrogram, runs the network over 30 s chunks that overlap as in the reference implementation, and turns the beat and downbeat logits into times: by default it picks peaks (local maxima of a logit above 0, the maximum within 60 ms, with downbeats snapped to the nearest beat), or with `postprocessing: "dbn"` it decodes them with a bar-and-tempo model (see [Peaks or DBN](#peaks-or-dbn)). The result passes the gate. A longer piece costs more chunks, not more memory per chunk.
 
-- **Progress and abort.** `onProgress` reports each stage with a fraction from 0 to 1. The same option on a call (`analyze(audio, { signal, onProgress })`, typed `BeatThisAnalyzeOptions`) replaces the creation-time one for that call alone, so a queue of calls can each drive their own progress bar; the creation-time callback does not fire for a call that has its own. Calls run one after another, and the call that downloads the model gets the `model` stage. The model stage reports its start and its end (0 and 1), not the bytes. Aborting rejects with the signal's reason; the network run itself cannot be interrupted, so an abort takes effect between chunks (a few seconds at most) and while downloading. The DBN is synchronous, so an abort that arrives while it runs takes effect when it ends (under half a second for a 5-minute track).
-- **Peaks or DBN.** `postprocessing: "peaks"` (the default) takes local maxima of the logits and is instant. `postprocessing: "dbn"` runs the same model and then decodes the logits with madmom's dynamic Bayesian network, the option Beat This! itself offers: a hidden Markov model over the position in a bar of 3 or 4 beats and the tempo (55 to 215 BPM), decoded with Viterbi. Set it for every call in `beatThisAnalyzer({ ..., postprocessing: "dbn" })` or for one call in `analyze(audio, { postprocessing: "dbn" })`, which wins; the model is loaded and run once either way, so you can compare both on one analyzer. The result is the same `beats` kind through the same gate. See [Peaks or DBN](#peaks-or-dbn) for when to choose it.
+- **Progress and abort.** `onProgress(fraction, stage)` of a call (`analyze(audio, { signal, onProgress })`) reports each stage (`"model"`, `"spectrogram"`, `"inference"`) with a fraction from 0 to 1. It belongs to that call alone, so a queue of calls can each drive their own progress bar. Calls run one after another, and the call that downloads the model gets the `model` stage. The model stage reports its start and its end (0 and 1), not the bytes. Aborting rejects with the signal's reason; the network run itself cannot be interrupted, so an abort takes effect between chunks (a few seconds at most) and while downloading. The DBN is synchronous, so an abort that arrives while it runs takes effect when it ends (under half a second for a 5-minute track).
+- **Peaks or DBN.** `postprocessing: "peaks"` (the default) takes local maxima of the logits and is instant. `postprocessing: "dbn"` runs the same model and then decodes the logits with madmom's dynamic Bayesian network, the option Beat This! itself offers: a hidden Markov model over the position in a bar of 3 or 4 beats and the tempo (55 to 215 BPM), decoded with Viterbi. Set it when you create the analyzer, `beatThisAnalyzer({ ..., postprocessing: "dbn" })`; it applies to every call. To compare both, make one analyzer per mode (each loads its own session; `dispose()` the one you no longer need). The result is the same `beats` kind through the same gate. See [Peaks or DBN](#peaks-or-dbn) for when to choose it.
 - **Worker.** The entry uses no DOM API: the spectrogram, the chunking and the post-processing are plain JavaScript, and the resampler is core's. The SHA-256 check needs Web Crypto, so serve the page over HTTPS or localhost. Create the analyzer inside a Worker, post the `PCMData` channels in (transfer them), post `onProgress` events out, and call `controller.abort()` through a message. `onnxruntime-web` itself must be importable in the worker; its wasm files load from `ort.env.wasm.wasmPaths`, which you set before the first call. Set `ort.env.wasm.numThreads` as you like; with several threads the page needs cross-origin isolation.
 - **Which model, and your own file.** `model` is `"small0"` (the default) or `"final0"`; each downloads from a pinned Hugging Face revision and must match the SHA-256 pinned in the entry, so a changed or truncated file never reaches `onnxruntime-web` (Hugging Face `resolve` URLs send CORS headers; cache the file or serve it yourself if you need it offline). To serve a file yourself, pass `modelUrl` **and** `modelSha256` (lowercase hex): `beatThisAnalyzer({ modelUrl, ... })` without `modelSha256` throws a `TypeError` when it is created. A checksum that does not match, a server answering an error status and a network failure all reject with `AnalysisRequestError`, and no session is created from unverified bytes. The model must take `spect` of shape `[batch, frames, 128]` with a free frame count and return `beat` and `downbeat` logits, which is what the published OpenMIRLab files do. A model with a fixed frame count only handles pieces of at least 30 s.
 - **What a beat time marks.** A beat time is the network's estimate of where a listener taps, on a 20 ms frame grid, not the first sample of a sound's attack. Against the Ballroom beat annotations (`small0`, 24 excerpts, 1 513 beats matched within 70 ms) the offset, predicted minus annotated, has a median of +3 ms and a mean of +4 ms (standard deviation 14 ms); the pipeline adds no delay of its own. An onset detector marks the start of the attack and reads earlier than a beat on a sound with a slow attack, so a gap of some milliseconds between the two is expected. A fitted grid (a constant-tempo line through many beats) removes the 20 ms quantisation.
@@ -430,10 +528,10 @@ The caveat is real: the network tracks the pulse it finds most natural, and musi
 
 The key of a piece is one result per track: a `tonic`, a `mode` (`"major"` or `"minor"`), a `confidence` from 0 to 1 and, optionally, the candidate keys in `scores`. It travels on the same socket as beats, so `httpAnalyzer("key", { url })`, `staticAnalyzer("key", result)` and `normalizeAnalysis("key", raw, duration)` work as they do for `beats`. Two analyzers ship; pick by whether you can download a model.
 
-| Analyzer                 | Entry                         | Needs                             | GiantSteps Key (604 tracks) correct / MIREX score | Time for a 2 minute track            |
-| ------------------------ | ----------------------------- | --------------------------------- | ------------------------------------------------- | ------------------------------------ |
-| `skeyAnalyzer` (S-KEY)   | `@audiorective/analysis/skey` | `onnxruntime-web`, a 328 KB model | 64.4 % / 0.721                                    | about 0.9 s (Node, WASM, one thread) |
-| `keyAnalyzer` (built-in) | `@audiorective/analysis`      | nothing                           | 59.9 % / 0.684                                    | about 0.4 s (Node, one thread)       |
+| Analyzer                    | Entry                        | Needs                             | GiantSteps Key (604 tracks) correct / MIREX score | Time for a 2 minute track            |
+| --------------------------- | ---------------------------- | --------------------------------- | ------------------------------------------------- | ------------------------------------ |
+| `skeyAnalyzer` (S-KEY)      | `@audiorective/analysis/key` | `onnxruntime-web`, a 328 KB model | 64.4 % / 0.721                                    | about 0.9 s (Node, WASM, one thread) |
+| `dspKeyAnalyzer` (built-in) | `@audiorective/analysis/key` | nothing                           | 59.9 % / 0.684                                    | about 0.4 s (Node, one thread)       |
 
 **Pick S-KEY** when the app can fetch a 328 KB file and load `onnxruntime-web`: on the same 604 tracks it names the right key on 65 tracks that the built-in analyzer misses and loses 38 that it gets (McNemar chi-square 6.6), and its `confidence` is a usable probability. **Pick `keyAnalyzer()`** when there must be no download and no dependency, or the work runs where ONNX does not: it is plain TypeScript and runs in a Worker. S-KEY is the recommended default. The built-in's figure flatters it: its front end and its key profile were chosen while looking at these same 604 tracks (and the profile itself comes from Beatport tracks), while S-KEY was not tuned on them, so on other music expect the gap to be at least this wide. Neither is a perfect tagger. GiantSteps is electronic dance music with one annotated key per two-minute preview; roughly one track in six gets a key that is not even a fifth, relative or parallel of the annotation.
 
@@ -448,49 +546,54 @@ interface KeyResult {
 }
 ```
 
-`confidence` is not a probability you can compare across analyzers. `0` means no key was found (silence); the key is then `C` major. Only the order of `scores` is portable between analyzers; the number is a probability for S-KEY and a correlation for `keyAnalyzer`. One key covers the whole track: a track that modulates reads as its main key, so a DJ app that needs the key of a section should analyze that section's audio.
+`confidence` is not a probability you can compare across analyzers. `0` means no key was found (silence); the key is then `C` major. Only the order of `scores` is portable between analyzers; the number is a probability for S-KEY and a correlation for `dspKeyAnalyzer`. One key covers the whole track: a track that modulates reads as its main key, so a DJ app that needs the key of a section should analyze that section's audio.
 
 ### The built-in analyzer
 
-`keyAnalyzer(options?)` returns an `Analyzer<"key">` with no model and no dependency.
+`dspKeyAnalyzer()` returns a `DescribedAnalyzer<"key", DspKeyNative>` (id `"key/dsp"`) with no model and no dependency. `native()` is `{ profile, ranked }`: the 12 pitch-class energies from C to B (`null` for digital silence) and the correlation with all 24 keys, best first; `dispose()` resolves at once.
 
 ```typescript
 import { pcmFromAudioBuffer } from "@audiorective/core";
-import { keyAnalyzer } from "@audiorective/analysis";
+import { dspKeyAnalyzer } from "@audiorective/analysis/key";
 
 declare const decoded: AudioBuffer;
 
-const analyze = keyAnalyzer({ onProgress: (fraction) => console.log(Math.round(fraction * 100)) });
+const analyze = dspKeyAnalyzer();
 const controller = new AbortController();
-const { tonic, mode, confidence, scores } = await analyze(pcmFromAudioBuffer(decoded), { signal: controller.signal });
+const { tonic, mode, confidence, scores } = await analyze(pcmFromAudioBuffer(decoded), {
+  signal: controller.signal,
+  onProgress: (fraction) => console.log(Math.round(fraction * 100)),
+});
 console.log(tonic, mode, confidence.toFixed(2), scores?.[1]); // e.g. "F" "minor" "0.74" { tonic: "G#", mode: "major", score: 0.82 }
 ```
 
-It mixes the channels to mono, cuts 0.19 s frames (half overlapping), takes the strongest 30 spectral peaks of each between 25 Hz and 3.5 kHz that persist into the neighbouring frames (which drops drum hits), spreads each peak onto a 36-bin pitch-class profile with its first four harmonics, sums the profiles over the track, corrects a tuning offset of up to a third of a semitone once for the whole track, and correlates the 12 pitch-class energies with the 24 rotations of the Beatport major and minor profiles of Faraldo et al. (2017). `confidence` is the correlation of the best key, mapped from 0.4 (0) to 0.9 (1); `scores` lists the five best keys by correlation. On the GiantSteps tracks the share of right keys is 32 % in the lowest fifth of confidence values and 74 % in the highest. A call yields to the event loop about every 25 ms, so `signal` takes effect while it runs and rejects with the signal's reason; `onProgress` reports the fraction done, and the one on a call replaces the one given at creation.
+It mixes the channels to mono, cuts 0.19 s frames (half overlapping), takes the strongest 30 spectral peaks of each between 25 Hz and 3.5 kHz that persist into the neighbouring frames (which drops drum hits), spreads each peak onto a 36-bin pitch-class profile with its first four harmonics, sums the profiles over the track, corrects a tuning offset of up to a third of a semitone once for the whole track, and correlates the 12 pitch-class energies with the 24 rotations of the Beatport major and minor profiles of Faraldo et al. (2017). `confidence` is the correlation of the best key, mapped from 0.4 (0) to 0.9 (1); `scores` lists the five best keys by correlation. On the GiantSteps tracks the share of right keys is 32 % in the lowest fifth of confidence values and 74 % in the highest. A call yields to the event loop about every 25 ms, so `signal` takes effect while it runs and rejects with the signal's reason; `onProgress` reports the fraction done (no stage).
 
 ### S-KEY
 
-`skeyAnalyzer` is a ready `Analyzer<"key">` from the separate entry `@audiorective/analysis/skey`. It runs [S-KEY](https://github.com/deezer/skey) (Deezer, "S-KEY: Self-supervised Learning of Major and Minor Keys from Audio", ICASSP 2025), a small convolutional network over a variable-Q transform, in your `onnxruntime-web`. Everything about hosting the ONNX Runtime files is as for [Beat This!](#host-the-onnx-runtime-files).
+`skeyAnalyzer` is a ready `DescribedAnalyzer<"key", SkeyNative>` from the separate entry `@audiorective/analysis/key`. It runs [S-KEY](https://github.com/deezer/skey) (Deezer, "S-KEY: Self-supervised Learning of Major and Minor Keys from Audio", ICASSP 2025), a small convolutional network over a variable-Q transform, in your `onnxruntime-web`. Everything about hosting the ONNX Runtime files is as for [Beat This!](#host-the-onnx-runtime-files).
 
 ```typescript fragment: needs onnxruntime-web and a hosted model, which the doc check does not install
 import * as ort from "onnxruntime-web/wasm";
 import { pcmFromAudioBuffer } from "@audiorective/core";
-import { skeyAnalyzer } from "@audiorective/analysis/skey";
+import { skeyAnalyzer } from "@audiorective/analysis/key";
 
 declare const decoded: AudioBuffer;
 
 const analyze = skeyAnalyzer({
   ort, // downloads the pinned model from Hugging Face on the first call; your own file: modelUrl and modelSha256
-  onProgress: ({ stage, fraction }) => console.log(stage, Math.round(fraction * 100)), // "model" | "inference"
 });
 
 const controller = new AbortController();
-const { tonic, mode, confidence, scores } = await analyze(pcmFromAudioBuffer(decoded), { signal: controller.signal });
+const { tonic, mode, confidence, scores } = await analyze(pcmFromAudioBuffer(decoded), {
+  signal: controller.signal,
+  onProgress: (fraction, stage) => console.log(stage, Math.round(fraction * 100)), // "model" | "inference"
+});
 console.log(tonic, mode, confidence, scores?.length); // e.g. "A" "minor" 0.9 24
 await analyze.dispose();
 ```
 
-`skeyAnalyzer({ ort, modelUrl?, modelSha256?, onProgress?, fetch?, executionProviders? })` has the options and the `dispose()` of `beatThisAnalyzer`, and the same per-call `signal` and `onProgress` (`SkeyAnalyzeOptions`); stages are `model` and `inference`. The first call downloads the model, checks its SHA-256 and creates the session, later calls reuse it, and calls and `dispose()` run one after another. The network run is OpenMIRLab's [`skey-infer`](https://github.com/openmirlab/skey-infer) JavaScript entry, vendored unmodified under `packages/analysis/src/vendor/openmirlab/skey`. Each call mixes to mono, resamples to 22 050 Hz with core `resamplePCM` and runs the network once over the whole signal. `scores` holds all 24 keys by softmax probability and `confidence` is the probability of the best key: on GiantSteps the share of right keys was 37 % when it was below 0.42, 55 % from 0.42 to 0.65 and 79 % or better above 0.77. The network run cannot be interrupted, so an abort takes effect before it starts and after it ends; a 2 minute track takes about a second.
+`skeyAnalyzer({ ort, modelUrl?, modelSha256?, fetch?, executionProviders? })` takes exactly the `ModelOptions` and has `native()` (the 24 probabilities as `{ data, frames: 1, classes: 24 }`, in the S-KEY checkpoint order: 12 major keys from A, then 12 minor keys from B, sharp spellings), `analyzeWithNative()` and `dispose()` like every analyzer; the per-call `onProgress(fraction, stage)` stages are `"model"` and `"inference"`. The first call downloads the model, checks its SHA-256 and creates the session, later calls reuse it, and calls and `dispose()` run one after another. The network run is OpenMIRLab's [`skey-infer`](https://github.com/openmirlab/skey-infer) JavaScript entry, vendored unmodified under `packages/analysis/src/vendor/openmirlab/skey`. Each call mixes to mono, resamples to 22 050 Hz with core `resamplePCM` and runs the network once over the whole signal. `scores` holds all 24 keys by softmax probability and `confidence` is the probability of the best key: on GiantSteps the share of right keys was 37 % when it was below 0.42, 55 % from 0.42 to 0.65 and 79 % or better above 0.77. The network run cannot be interrupted, so an abort takes effect before it starts and after it ends; a 2 minute track takes about a second.
 
 - **The model.** The file is 328,055 bytes (sha256 `3255ada85908d37cc7ba2820e03637cab66558e5748f17542cefb7c9074fea88`). OpenMIRLab publishes it on Hugging Face ([`openmirlab/skey-onnx`](https://huggingface.co/openmirlab/skey-onnx)), checked against the unpatched PyTorch pipeline; the default is the pinned revision, `https://huggingface.co/openmirlab/skey-onnx/resolve/399b821bea196e8ec7b67e66604845a02cd209df/skey.onnx`, whose checksum above is checked before a session is created. To serve a copy yourself pass `modelUrl` **and** `modelSha256` (without the checksum `skeyAnalyzer` throws a `TypeError` when it is created). The same file is committed at [`packages/analysis/tests/fixtures/skey.onnx`](../packages/analysis/tests/fixtures/skey.onnx) with its licence, for the tests. The npm package contains no model. It takes `audio` of shape `[1, samples]` (mono, 22 050 Hz, any length) and returns `[1, 24]` probabilities (the order is documented in the `skey-infer` repository).
 - **Licence.** The S-KEY code and weights are MIT, Copyright (c) 2019-present, Deezer SA (`packages/analysis/tests/fixtures/skey.LICENSE`). Keep that notice with a copy of the model you redistribute.
@@ -500,16 +603,16 @@ await analyze.dispose();
 
 GiantSteps Key (Knees et al., ISMIR 2015): the 604 Beatport two-minute previews with the dataset's key annotations (every file checked against its md5), decoded to mono, scored with the MIREX weighting (correct 1, a perfect fifth 0.5, relative major or minor 0.3, parallel 0.2). Flat annotations are read as their sharp spelling.
 
-| Analyzer or profile                         | Correct | Fifth | Relative | Parallel | Other | MIREX |
-| ------------------------------------------- | ------- | ----- | -------- | -------- | ----- | ----- |
-| S-KEY                                       | 64.4 %  | 10.4  | 5.8      | 3.6      | 15.7  | 0.721 |
-| `keyAnalyzer`: Beatport profiles (shipped)  | 59.9 %  | 9.3   | 8.9      | 5.6      | 16.2  | 0.684 |
-| `keyAnalyzer` front end, Beatport gated     | 58.8 %  | 9.6   | 8.4      | 7.9      | 15.2  | 0.677 |
-| `keyAnalyzer` front end, EDM profile (EDMA) | 55.0 %  | 8.6   | 6.8      | 12.4     | 17.2  | 0.638 |
-| `keyAnalyzer` front end, Krumhansl-Kessler  | 49.3 %  | 7.6   | 7.0      | 16.4     | 19.7  | 0.585 |
-| `keyAnalyzer` front end, Temperley          | 41.4 %  | 8.1   | 14.9     | 10.3     | 25.3  | 0.520 |
+| Analyzer or profile                            | Correct | Fifth | Relative | Parallel | Other | MIREX |
+| ---------------------------------------------- | ------- | ----- | -------- | -------- | ----- | ----- |
+| S-KEY                                          | 64.4 %  | 10.4  | 5.8      | 3.6      | 15.7  | 0.721 |
+| `dspKeyAnalyzer`: Beatport profiles (shipped)  | 59.9 %  | 9.3   | 8.9      | 5.6      | 16.2  | 0.684 |
+| `dspKeyAnalyzer` front end, Beatport gated     | 58.8 %  | 9.6   | 8.4      | 7.9      | 15.2  | 0.677 |
+| `dspKeyAnalyzer` front end, EDM profile (EDMA) | 55.0 %  | 8.6   | 6.8      | 12.4     | 17.2  | 0.638 |
+| `dspKeyAnalyzer` front end, Krumhansl-Kessler  | 49.3 %  | 7.6   | 7.0      | 16.4     | 19.7  | 0.585 |
+| `dspKeyAnalyzer` front end, Temperley          | 41.4 %  | 8.1   | 14.9     | 10.3     | 25.3  | 0.520 |
 
-The profile is the only difference between the five `keyAnalyzer` rows. The dance-music profiles beat the concert-music ones because the annotations are mostly minor (about 85 %) with the tonic and fifth strong. The shipped front end and profile were chosen on these same 604 tracks, so the built-in figure is slightly optimistic; S-KEY was not tuned on them. Profiles that force every track into minor score higher here (Faraldo et al. report 64 % for that choice) and are wrong for any music that is not mostly minor, so they are not used.
+The profile is the only difference between the five `dspKeyAnalyzer` rows. The dance-music profiles beat the concert-music ones because the annotations are mostly minor (about 85 %) with the tonic and fifth strong. The shipped front end and profile were chosen on these same 604 tracks, so the built-in figure is slightly optimistic; S-KEY was not tuned on them. Profiles that force every track into minor score higher here (Faraldo et al. report 64 % for that choice) and are wrong for any music that is not mostly minor, so they are not used.
 
 ### Harmonic mixing notation (a recipe)
 
@@ -563,7 +666,7 @@ console.log(camelot({ tonic: "A", mode: "minor" }), compatible("8A")); // "8A" [
 A tracker's beats are not a DJ grid. Beat This! reports beat times on a 20 ms frame grid, with runs of irregular beats in breakdowns, so a naive grid built from the first two beats drifted by seconds on 6 of 10 real tracks. `fitBeatGrid(beats, options?)` turns the beat list into a constant-tempo line you can sync, loop and quantize against. It is pure and synchronous like `measureLoudness` (a few milliseconds for a song), so call it right after the analyzer.
 
 ```typescript
-import { fitBeatGrid } from "@audiorective/analysis";
+import { fitBeatGrid } from "@audiorective/analysis/beats";
 
 declare const result: import("@audiorective/analysis").BeatsResult; // from beatThisAnalyzer
 
@@ -605,7 +708,8 @@ Offer the 83 MB model ([Which model](#which-model)) when the `small0` grid is lo
 The grid can be steady and still wrong: the tracker may lock onto a pulse that is not the beat. A cheap, independent measurement catches that: look at the tempo near the grid's at which the audio's spectral flux (how fast the spectrum changes) repeats most strongly. If the grid's tempo is where the audio repeats, they agree; if the strongest repeat is a few percent away, the grid sits beside the real pulse. It is a few dozen lines, not API, so adapt it to your music. Treat a disagreement as a lower confidence, or as a prompt to run `final0`. It checks the tempo near the grid's, not the octave: a tracker that counts half or double is `octaveAmbiguous`'s job.
 
 ```typescript
-import { measureSpectrogram, type BeatGrid } from "@audiorective/analysis";
+import { measureSpectrogram } from "@audiorective/analysis/dsp";
+import type { BeatGrid } from "@audiorective/analysis/beats";
 
 declare const decoded: import("@audiorective/core").PCMData;
 declare const grid: BeatGrid;
@@ -644,25 +748,118 @@ console.log(off, trusted);
 
 On the ten GiantSteps tracks the strongest repeat was within 0.2% of the grid's tempo on nine and 5.8% away on 3787878, the track whose grid reads 115.5 BPM against an annotated 130: that grid is not trusted whatever its fit. Run it in a Worker for a long track like any spectrogram.
 
-## Wrapping a wasm or ONNX library
+## Write your own analyzer
 
-An analyzer is only a function, so any engine fits. Run the model, convert its output to seconds, and let the gate check it.
+There are three levels. Use the lowest one that fits.
+
+### 1. Your own method for an existing category
+
+`defineAnalyzer(kind, info, run)` wraps a function. Before your function runs, the audio is downmixed to mono and resampled to `info.sampleRate` (each rate once per source, cached); after it, the result passes `normalizeAnalysis` against the source duration, so a broken result fails with `AnalysisResultError` naming the field. Calls run one at a time per analyzer. What you get back is the full `DescribedAnalyzer`: `native()` returns what your function returned, `analyzeWithNative()` both views, `dispose()` resolves once the calls ahead of it have finished (there is no model to release). Pass `{ run, toResult }` instead of a function when `run` produces something richer than the result (a profile, scores): `native()` returns that, `toResult` turns it into the category's raw result for the gate.
 
 ```typescript
-import type { PCMData } from "@audiorective/core";
-import { normalizeAnalysis, type Analyzer } from "@audiorective/analysis";
+import { defineAnalyzer } from "@audiorective/analysis";
 
-// Your engine: any wasm or ONNX wrapper that returns onset positions in frames.
-declare function detectOnsetFrames(mono: Float32Array, sampleRate: number): Promise<number[]>;
-
-const wasmOnsets: Analyzer<"onsets"> = async (audio: PCMData, options) => {
-  options?.signal?.throwIfAborted();
-  const mono = audio.channels[0]!;
-  const frames = await detectOnsetFrames(mono, audio.sampleRate);
-  options?.signal?.throwIfAborted();
-  return normalizeAnalysis("onsets", { times: frames.map((frame) => frame / audio.sampleRate) }, mono.length / audio.sampleRate);
-};
+export const energyOnsets = defineAnalyzer(
+  "onsets",
+  { id: "onsets/energy", name: "Energy jumps", license: "MIT", sampleRate: 22050, pastEnd: "clip" },
+  ({ mono, sampleRate }, { signal, onProgress }) => {
+    const hop = 512;
+    const times: number[] = [];
+    let previous = 0;
+    for (let start = 0; start + hop <= mono.length; start += hop) {
+      signal?.throwIfAborted(); // between steps; the wrapper also checks before and after
+      let energy = 0;
+      for (let i = start; i < start + hop; i++) energy += mono[i]! * mono[i]!;
+      if (energy > 4 * previous + 1e-4) times.push(start / sampleRate);
+      previous = energy;
+      if ((start / hop) % 256 === 0) onProgress(start / mono.length); // (fraction, stage?)
+    }
+    return { times };
+  },
+);
 ```
+
+`info` needs `id`, `name`, `license` and `sampleRate` (a number or `"native"`); `commercialUse` defaults to true, `downloadBytes` to 0. To list it in `catalog("onsets")` and let `createAnalyzer` build it, pass it to `registerAnalyzer(info, () => analyzer)`; `defineAnalyzer` itself registers nothing. The function gets `{ mono, sampleRate, duration, source }`: `mono` is shared and cached, so do not write to it. Times must lie within the audio: by default a time past the end fails with `AnalysisResultError`; `pastEnd: "clip"` drops onset and beat times past the end instead (a model that pads its input often reports a few). `minSeconds` rejects shorter audio with `RangeError`. Aborting rejects with the signal's reason, before the call and after your function returns; check `signal` inside it for a long loop.
+
+### 2. Your own model
+
+`defineModelAnalyzer(kind, info, { load, run, toResult?, release? })` is `defineAnalyzer` for a model. It owns what every model analyzer repeats: the lazy load (run on the first call, retried after a failure, a failure is never kept), the serial queue (calls and `dispose()` share it, so a release never lands in the middle of a run), `release` on `dispose()`, and the two views of one run. The result is the same `DescribedAnalyzer` as `defineAnalyzer` makes, with `native()` returning what `run` produced and `dispose()` calling `release`. Give your analyzer the `ModelOptions` field names (`ort`, `fetch`, `executionProviders`, `modelUrl`, `modelSha256`) when you wrap it in a factory, so it is built the same way as the built-ins. `run` returns what the model produced (this is `native()`); `toResult` turns it into the category's raw result, which then passes the gate (omit it when the native output already has that shape).
+
+```typescript
+import { createAnalyzer, defineModelAnalyzer, registerAnalyzer, type KeyTonic, type OrtModule } from "@audiorective/analysis";
+import { fetchVerified } from "@audiorective/analysis/dsp";
+
+declare const ort: OrtModule; // the onnxruntime-web module your app imported
+declare const MODEL_SHA256: string;
+
+const info = { id: "key/mine", kind: "key", name: "My key model", license: "MIT", sampleRate: 16000, downloadBytes: 5_000_000 } as const;
+
+const TONICS: readonly KeyTonic[] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+
+// A model that takes mono 16 kHz audio [1, samples] and returns 24 probabilities: 12 major keys from C, then 12 minor keys from C (this model's own order;
+// the built-in S-KEY answers 12 major keys from A, then 12 minor keys from B).
+export const myKeyAnalyzer = (ort: OrtModule) =>
+  defineModelAnalyzer("key", info, {
+    load: async ({ signal, onProgress }) => {
+      const bytes = await fetchVerified("key", "/models/key.onnx", MODEL_SHA256, { signal, onProgress });
+      return ort.InferenceSession.create(bytes); // typed: a session with run() and release(), no cast
+    },
+    run: async (session, { mono }) => {
+      const out = await session.run({ audio: new ort.Tensor("float32", mono, [1, mono.length]) });
+      return { probabilities: { data: out.probs!.data as Float32Array, frames: 1, classes: 24 } }; // native: { data, frames, classes }
+    },
+    toResult: ({ probabilities }) => {
+      const scores = Array.from(probabilities.data, (score, i) => ({
+        tonic: TONICS[i % 12]!,
+        mode: i < 12 ? ("major" as const) : ("minor" as const),
+        score,
+      }));
+      scores.sort((a, b) => b.score - a.score);
+      const best = scores[0]!;
+      return { tonic: best.tonic, mode: best.mode, confidence: best.score, scores }; // confidence: the top probability
+    },
+    release: (session) => session.release(),
+  });
+
+// Make it reachable by its catalog id, like the built-ins: it then shows up in catalog("key") and `createAnalyzer` builds it with the `ort` of the call.
+registerAnalyzer(info, ({ ort }) => myKeyAnalyzer(ort));
+
+export const myKey = await createAnalyzer("key/mine", { ort }); // or call myKeyAnalyzer(ort) yourself
+```
+
+`registerAnalyzer` is the last step because the catalog lists info (it must not build anything), while the model analyzer needs `ort`, which only the caller of `createAnalyzer` has: the factory defers the build until then.
+
+- **Probability to `confidence`.** A model that ends in a softmax reports the probability of its best class as `confidence` (a number from 0 to 1) and lists every class in `scores`, best first. The built-in S-KEY does exactly this. A model without a softmax maps its own score to 0 to 1; only the order of `scores` is portable across analyzers.
+- **Native output.** Give array outputs as `{ data, frames, classes }`: row-major, the value of frame `t` and class `c` is `data[t * classes + c]` (`frames` is 1 for a clip-level output). Beat This! gives `beatLogits` and `downbeatLogits` this way, S-KEY gives `probabilities`.
+- **Use it like any analyzer.** Create it once and reuse it for every file (the model above downloads and loads once); call `await myKey.dispose()` when done, and a later call loads it again. A rejection from `load` that is not an `AnalysisRequestError` becomes one; a checksum mismatch, an HTTP error or a network failure from `fetchVerified` is already one.
+- **Parts in `/dsp`.** `preparePCM(audio, { sampleRate })` is the preparation `defineAnalyzer` runs (mean downmix, core `resamplePCM`, cached per source and rate). `fetchVerified(kind, url, sha256, options?)` downloads and checks the SHA-256 before returning bytes; `kind` (`"key"`, `"beats"`, ...) is the category the analyzer belongs to, and only labels the `AnalysisRequestError` a failed download throws (its message and `error.kind`), so that a caller can tell which analysis failed. `lazy(load, release?)` and `serialQueue()` are the holder and the queue the helper uses, for code that does not fit `defineModelAnalyzer`. `createStft`, `melFilterbank`, `windowFunction` and `fft` build a front end (see [Spectrum](#spectrum)).
+
+### 3. Combine analyzers
+
+Both helpers return the same `DescribedAnalyzer` shape, so the result goes wherever an analyzer goes.
+
+`withOptions(analyzer, defaults | adjust)` gives every call default options, instead of rebuilding `info`, `native`, `analyzeWithNative` and `dispose` by hand: an object of defaults (the options of a call win field by field) or a function that gets the call's options and returns the ones to use. It covers `native()` and `analyzeWithNative()` too.
+
+`fallbackAnalyzer(primary, fallback)` is "the server first, the built-in if it fails". `fallback` is an analyzer, or a function that makes one (sync or async; called on first need, so a model fallback loads only when used). It falls back on `AnalysisRequestError` and on `AnalysisResultError` (a server that answers garbage has failed too), and rethrows everything else: an abort of the call's `signal`, and `RangeError` and `TypeError`, which are about the audio or the call, not the primary. `info` is the primary's, `native()` is the native output of whichever analyzer answered, and `dispose()` disposes both.
+
+An analyzer that sends the audio to a server must send it untouched: declare `sampleRate: "native"` and read `source` (the untouched `PCMData`) instead of `mono`, which `defineAnalyzer` has downmixed and resampled. `httpAnalyzer` already does this.
+
+```typescript fragment: needs a server and onnxruntime-web, which the doc check does not provide
+import * as ort from "onnxruntime-web/wasm";
+import { createAnalyzer, fallbackAnalyzer, withOptions, type DescribedAnalyzer } from "@audiorective/analysis";
+
+declare const serverBeats: DescribedAnalyzer<"beats">; // e.g. defineAnalyzer("beats", { sampleRate: "native", ... }, ({ source }) => upload(source))
+
+const beats = withOptions(
+  fallbackAnalyzer(serverBeats, () => createAnalyzer("beats/beat-this-small0", { ort })),
+  { onProgress: (fraction, stage) => console.log(stage, fraction) },
+);
+// beats(audio) asks the server and, if it is down, runs the built-in; dispose() releases both.
+```
+
+### 4. A new category
+
+A category of your own (its result type, its gate, its place in the catalog) is not public yet; `AnalysisResults`, `normalizeAnalysis`, `defineAnalyzer`, `registerAnalyzer`, `httpAnalyzer`, `staticAnalyzer` and `catalog` accept only the built-in kinds, and the gate helpers (`ctx`) are not exported. Analyzers of the built-in kinds cover results that fit them, and an HTTP server can answer them through `httpAnalyzer`.
 
 ## Common errors
 
@@ -683,7 +880,7 @@ const wasmOnsets: Analyzer<"onsets"> = async (audio: PCMData, options) => {
 | `Analysis result for "<kind>" is invalid: tempoCandidates[<i>].weight must not be larger than the weight before it (most likely first).` | The candidates are not sorted by weight                                                                                                          | Sort with the largest weight first.                                                        |
 | `Beat This! model request failed: <reason>`                                                                                              | The model could not be fetched (offline, CORS), its SHA-256 did not match or the session could not be created                                    | Check the URL, the server's CORS headers and `modelSha256`; the next call retries.         |
 | `Beat This! model server answered HTTP <status>.`                                                                                        | The model URL answered a non-2xx status                                                                                                          | Fix the path; `error.status` has the code.                                                 |
-| `postprocessing must be "peaks" or "dbn"`                                                                                                | `postprocessing` (at creation or on a call) is another value                                                                                     | Pass `"peaks"` or `"dbn"`.                                                                 |
+| `postprocessing must be "peaks" or "dbn"`                                                                                                | `postprocessing` is another value                                                                                                                | Pass `"peaks"` or `"dbn"`.                                                                 |
 | `A custom modelUrl requires its explicit modelSha256`                                                                                    | `beatThisAnalyzer({ modelUrl })` without `modelSha256` (a `TypeError` at creation; `skeyAnalyzer` says `A custom modelUrl requires modelSha256`) | Pass the lowercase hex SHA-256 of the file, or drop `modelUrl` to use the pinned download. |
 | `Analysis result for "<kind>" is invalid: tonic must be one of "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B".`         | A key's `tonic` (also `scores[<i>].tonic`) is a flat name (`"Bb"`), lower case or missing                                                        | Spell the tonic with sharps: B flat is `"A#"`.                                             |
 | `Analysis result for "<kind>" is invalid: mode must be "major" or "minor".`                                                              | A key's `mode` (also `scores[<i>].mode`) is anything else                                                                                        | Return `"major"` or `"minor"`.                                                             |
@@ -697,6 +894,20 @@ const wasmOnsets: Analyzer<"onsets"> = async (audio: PCMData, options) => {
 | `S-KEY model request failed: <reason>`                                                                                                   | The model could not be fetched (offline, CORS), its SHA-256 did not match or the session could not be created                                    | Check the URL, the server's CORS headers and `modelSha256`; the next call retries.         |
 | `S-KEY model server answered HTTP <status>.`                                                                                             | The model URL answered a non-2xx status                                                                                                          | Fix the path; `error.status` has the code.                                                 |
 | `S-KEY needs audio with at least one sample`                                                                                             | The audio has no frames                                                                                                                          | Skip empty clips.                                                                          |
+| `Download of <url> for "<kind>" answered HTTP <status>.`                                                                                 | `fetchVerified` got a non-2xx status (an `AnalysisRequestError` with `status`)                                                                   | Fix the URL or the server; a later call downloads again                                    |
+| `Download of <url> for "<kind>" failed: <reason>`                                                                                        | The download failed (offline, CORS)                                                                                                              | Check the network and CORS; a later call downloads again                                   |
+| `Download of <url> for "<kind>" has SHA-256 <actual>, expected <expected>.`                                                              | The bytes do not match the checksum you gave                                                                                                     | Re-download or fix the checksum; no session is made from unverified bytes                  |
+| `<name> model load failed: <reason>`                                                                                                     | The `load` of a `defineModelAnalyzer` threw something that is not an `AnalysisRequestError`                                                      | Fix `load`; the next call loads again                                                      |
+| `<name> needs at least <n> s of audio, got <m> s.`                                                                                       | The audio is shorter than the analyzer's `minSeconds` (a `RangeError`)                                                                           | Give it longer audio                                                                       |
+| `Analyzer "<id>" is of kind "<kind>", but its id says "<kind>".`                                                                         | `createAnalyzer` built an analyzer whose `info.kind` differs from the id's prefix (a `TypeError`)                                                | Make the factory return an analyzer of the kind in the id.                                 |
+| `Analyzer id "<id>" must be "<kind>/<name>": the category, a slash and a name.`                                                          | `registerAnalyzer` got an id that does not start with its `kind` and a slash, or has no name (a `TypeError`)                                     | Use an id such as `"key/mine"`.                                                            |
+| `An analyzer needs a non-empty id.`                                                                                                      | `defineAnalyzer` or `defineModelAnalyzer` got an empty `id` (a `TypeError`)                                                                      | Give it an id such as `"onsets/mine"`                                                      |
+| `No analyzer with id "<id>" is in the catalog; catalog(kind) lists the ids.`                                                             | `createAnalyzer` got an id that no built-in or `registerAnalyzer` call listed (a `TypeError`, as a rejection)                                    | Use an id from `catalog(kind)`, or register yours with `registerAnalyzer`.                 |
+| `Analyzer "<id>": sampleRate must be a positive finite number or "native", got <value>`                                                  | `info.sampleRate` is 0, negative, `NaN` or another string (a `RangeError`)                                                                       | Pass the rate your function wants, or `"native"`                                           |
+| `"<id>" is a built-in analyzer id; use another id.`                                                                                      | `registerAnalyzer` got an id that a built-in has (a `TypeError`)                                                                                 | Use a unique id; registering your own id again just replaces it.                           |
+| `preparePCM: sampleRate must be a positive finite number or "native", got <value>`                                                       | `preparePCM` got an unusable rate (a `RangeError`)                                                                                               | Pass a positive rate or `"native"`                                                         |
+| `The "<kind>" category has no built-in analyzer yet.`                                                                                    | `defaultAnalyzerId` of a category with an empty catalog (`onsets`; a `RangeError`)                                                               | Define your own with `defineAnalyzer`, or pick from `catalog(kind)`                        |
+| `model must be "small0" or "final0"`                                                                                                     | `beatThisAnalyzer({ model })` got another value (a `RangeError` at creation)                                                                     | Use `"small0"` or `"final0"`, or `modelUrl` with `modelSha256`                             |
 | `S-KEY reported <tonic> <mode>, which disagrees with the 24-key order of this package (<tonic> <mode>)`                                  | A custom model answers in another key order than the pinned one (a `RangeError`)                                                                 | Use a model with the pinned output order.                                                  |
 | `Analysis result for "<kind>" is invalid: <field> must be null or a finite number.`                                                      | A loudness level is a string, `NaN` or infinite                                                                                                  | Return `null` for a level that does not exist.                                             |
 | `frame.length must be a power of two from 2 to 65536, got <n>.`                                                                          | `fft` got a frame whose length is not a power of two                                                                                             | Pad or cut the frame to a power of two.                                                    |
@@ -722,26 +933,53 @@ Every name below is exported by the entry named in its heading, and nothing else
 ### `@audiorective/analysis`
 
 ```text
-values: AnalysisRequestError, AnalysisResultError, LiveAnalyzer, LiveLoudness, SpectrumArgumentError, fft, fitBeatGrid,
-  httpAnalyzer, keyAnalyzer, loudnessAnalyzer, measureLoudness, measureSpectrogram, normalizeAnalysis, staticAnalyzer,
-  windowFunction
-types: AnalysisKind, AnalysisResults, AnalyzeOptions, Analyzer, BeatGrid, BeatGridOptions, BeatsResult, FftResult,
-  HttpAnalyzerOptions, KeyAnalyzeOptions, KeyAnalyzer, KeyAnalyzerOptions, KeyCandidate, KeyMode, KeyResult, KeyTonic,
-  LiveAnalyzerOptions, LiveLoudnessLevels, LoudnessResult, OnsetsResult, Spectrogram, SpectrogramOptions,
-  TempoCandidate, WindowKind
+values: AnalysisRequestError, AnalysisResultError, catalog, createAnalyzer, defaultAnalyzerId, defineAnalyzer,
+  defineModelAnalyzer, fallbackAnalyzer, httpAnalyzer, normalizeAnalysis, registerAnalyzer, staticAnalyzer, withOptions
+types: AnalysisKind, AnalysisResults, AnalyzeOptions, Analyzer, AnalyzerFactory, AnalyzerId, AnalyzerInfo,
+  AnalyzerInfoInput, BeatsResult, BuiltinAnalyzerId, CreateAnalyzerOptions, CreatedAnalyzer, DefaultAnalyzerId,
+  DefaultAnalyzerIds, DescribedAnalyzer, HttpAnalyzerOptions, KeyCandidate, KeyMode, KeyResult, KeyTonic, LoadContext,
+  LoudnessResult, ModelFreeAnalyzerId, ModelOptions, ModelSpec, NativeArray, NoncommercialAcknowledgement, OnsetsResult,
+  OrtModule, OrtSession, OrtTensor, PCMData, PreparedAudio, RegisterInfo, RunOptions, TempoCandidate
 ```
 
-### `@audiorective/analysis/beat-this`
+### `@audiorective/analysis/onsets`
 
 ```text
-values: beatThisAnalyzer
-types: BeatThisAnalyzeOptions, BeatThisAnalyzer, BeatThisOptions, BeatThisOrt, BeatThisPostprocessing, BeatThisProgress,
-  BeatThisSession, BeatThisStage, BeatThisTensor
+values: onsetsCatalog
 ```
 
-### `@audiorective/analysis/skey`
+### `@audiorective/analysis/beats`
 
 ```text
-values: skeyAnalyzer
-types: SkeyAnalyzeOptions, SkeyAnalyzer, SkeyOptions, SkeyOrt, SkeyProgress, SkeySession, SkeyStage, SkeyTensor
+values: beatThisAnalyzer, beatsCatalog, fitBeatGrid
+types: BeatGrid, BeatGridOptions, BeatThisAnalyzer, BeatThisNative, BeatThisOptions, BeatThisPostprocessing
+```
+
+### `@audiorective/analysis/key`
+
+```text
+values: dspKeyAnalyzer, keyCatalog, skeyAnalyzer
+types: DspKeyNative, SkeyAnalyzer, SkeyNative, SkeyOptions
+```
+
+### `@audiorective/analysis/loudness`
+
+```text
+values: loudnessAnalyzer, loudnessCatalog, measureLoudness
+```
+
+### `@audiorective/analysis/live`
+
+```text
+values: LiveAnalyzer, LiveLoudness
+types: LiveAnalyzerOptions, LiveLoudnessLevels
+```
+
+### `@audiorective/analysis/dsp`
+
+```text
+values: SpectrumArgumentError, createStft, fetchVerified, fft, lazy, measureSpectrogram, melFilterbank, preparePCM,
+  serialQueue, windowFunction
+types: FetchVerifiedOptions, FftResult, MelFilterbank, MelFilterbankOptions, PreparedPCM, Spectrogram,
+  SpectrogramOptions, Stft, WindowKind
 ```

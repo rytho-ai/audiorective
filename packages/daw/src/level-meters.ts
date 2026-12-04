@@ -1,5 +1,5 @@
 import { cell, readonlyCell, type ReadonlyCell } from "@audiorective/core";
-import { LiveLoudness, type LiveLoudnessLevels } from "@audiorective/analysis";
+import { LiveLoudness, type LiveLoudnessLevels } from "@audiorective/analysis/live";
 import type { Channel } from "@audiorective/effects";
 
 /** Post-fader peak in dBFS of the master output and of each track strip; -Infinity when silent. */

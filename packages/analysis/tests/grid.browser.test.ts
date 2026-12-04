@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { fitBeatGrid } from "../src";
+import { fitBeatGrid } from "../src/beats";
 import tracks from "./fixtures/beats-giantsteps.json";
 
 // beats-giantsteps.json: the raw beats Beat This! small0 returns for the ten GiantSteps probe tracks (apps/dj-booth/public/tracks) and

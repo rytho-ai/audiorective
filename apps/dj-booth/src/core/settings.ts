@@ -1,6 +1,7 @@
 // Persisted settings. Every setting is a `cell` backed by one JSON object in localStorage ("dj-booth:settings"), written on change.
 // `defineSetting` is the only way to add one: a feature calls it from its own file (use a key prefix such as "midi.map"), so adding a
 // setting never edits this file. The cells below are the ones the engine and the shared shell read.
+import { catalog, defaultAnalyzerId } from "@audiorective/analysis";
 import { cell, type Cell } from "@audiorective/core";
 
 const STORAGE_KEY = "dj-booth:settings";
@@ -43,6 +44,10 @@ const oneOf =
   (v: unknown) =>
     options.includes(v as T);
 
+/** the analyzers of a category the app offers: the package catalog without what the licence forbids commercially */
+export const offered = (kind: "beats" | "key") => catalog(kind).filter((info) => info.commercialUse);
+const catalogId = (kind: "beats" | "key") => (v: unknown) => offered(kind).some((info) => info.id === v);
+
 export type LayoutId = string;
 export type SkinId = "dark" | "paper";
 export type Lang = "en" | "zh-Hant";
@@ -80,9 +85,20 @@ export const settings = {
   /** the second device the headphone cue plays on in "device" mode */
   phonesDeviceId: defineSetting("phonesDeviceId", ""),
   // library
-  analysisModel: defineSetting<"small0" | "final0">("analysisModel", "small0", oneOf("small0", "final0")),
+  /** the beat analyzer: a `catalog("beats")` id (a model that is not allowed commercially is not offered) */
+  analysisModel: defineSetting<string>("analysisModel", defaultAnalyzerId("beats"), catalogId("beats")),
+  /** the key analyzer: a `catalog("key")` id */
+  keyModel: defineSetting<string>("keyModel", defaultAnalyzerId("key"), catalogId("key")),
   /** how the beat model's output becomes beats: "dbn" (steady bars, madmom's DBN) or "peaks" (every beat the model heard) */
   beatCleanup: defineSetting<"dbn" | "peaks">("beatCleanup", "dbn", oneOf("dbn", "peaks")),
   analyzeOnImport: defineSetting("analyzeOnImport", true),
 };
+// "analysisModel" used to hold the Beat This! model name; those values are the catalog ids of the same models
+const legacyBeatModel: Record<string, string> = { small0: "beats/beat-this-small0", final0: "beats/beat-this-final0" };
+try {
+  const old = legacyBeatModel[String(saved.analysisModel)];
+  if (old) settings.analysisModel.value = old;
+} catch {
+  /* a stored value that cannot be read: the default stays */
+}
 export type Settings = typeof settings;

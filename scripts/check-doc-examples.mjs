@@ -62,7 +62,7 @@ declare const gain: GainNode;
 declare const filter: BiquadFilterNode;
 declare const hatFilter: BiquadFilterNode;
 declare const bus: GainNode;
-declare const analyser: import("@audiorective/analysis").LiveAnalyzer;
+declare const analyser: import("@audiorective/analysis/live").LiveAnalyzer;
 declare const channel: import("@audiorective/effects").Channel;
 declare const library: import("@audiorective/samples").SampleLibrary;
 declare const currentAudioClip: () => import("@audiorective/daw/project").AudioClip;

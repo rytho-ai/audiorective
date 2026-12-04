@@ -188,17 +188,22 @@ export function buildBeats(o: BeatsOptions): () => void {
     setProgress(0);
     setStatus(t("wave.beats.stage.read"));
     try {
-      const found = await detectClipBeats(clip, modelUrl, {
-        confirmed,
-        onRun: (r) => {
-          run = r;
-          cancelBtn.hidden = false;
+      const found = await detectClipBeats(
+        clip,
+        modelUrl,
+        {
+          confirmed,
+          onRun: (r) => {
+            run = r;
+            cancelBtn.hidden = false;
+          },
+          onProgress: (stage, fraction) => {
+            setProgress(fraction);
+            setStatus(t(`wave.beats.stage.${stage}`, { pct: Math.round(fraction * 100) }));
+          },
         },
-        onProgress: (stage, fraction) => {
-          setProgress(fraction);
-          setStatus(t(`wave.beats.stage.${stage}`, { pct: Math.round(fraction * 100) }));
-        },
-      });
+        app.settings.analysisModel.value,
+      );
       if (found.status === "model-missing") {
         setStatus(t(found.reason === "missing" ? "wave.beats.model.missing" : "wave.beats.model.network", { url: modelUrl }), "error");
         return;

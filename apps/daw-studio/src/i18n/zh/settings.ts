@@ -195,9 +195,11 @@ export const settings = {
   "settings.keys.esc": "取消／關閉",
   "settings.keys.note": "目前只能檢視，之後會開放自訂。",
   "settings.section.analysis": "節拍分析",
-  "settings.analysis.model": "節拍模型",
+  "settings.analysis.analyzer": "節拍模型",
+  "settings.analysis.analyzer.note": "「分析節拍」使用的分析器，來自 analysis 套件的目錄。小模型隨 app 附帶；大模型經你同意後從 Hugging Face 下載。",
+  "settings.analysis.model": "模型檔案",
   "settings.analysis.model.note":
-    "Waveform 分頁的「分析節拍」使用的 Beat This! ONNX 模型網址。預設是放在 app 旁邊的固定版本小模型（約 10 MB，相對網址，放在任何子路徑都找得到）。填 small0 或 final0 可下載固定版本模型，或填自己的網址並加上 #sha256=<64 位十六進位>：每個模型執行前都會驗證。",
+    "Waveform 分頁的「分析節拍」使用的 Beat This! ONNX 模型網址。預設是放在 app 旁邊的固定版本小模型（約 10 MB，相對網址，放在任何子路徑都找得到）。保留預設就用上面選的模型，填 small0 或 final0 可下載固定版本模型，或填自己的網址並加上 #sha256=<64 位十六進位>：每個模型執行前都會驗證。",
   "settings.analysis.model.big": "大模型 final0 約 83 MB：首次分析會先問過你再下載，之後由瀏覽器快取。",
   "settings.analysis.model.default": "用預設小模型",
   "settings.analysis.model.placeholder": "models/beat_this_small0.onnx",

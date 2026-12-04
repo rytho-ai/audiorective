@@ -6,12 +6,12 @@
 import * as ort from "onnxruntime-web/wasm";
 import wasmUrl from "ort-asset:wasm";
 import glueUrl from "ort-asset:loader";
-import { beatThisAnalyzer, type BeatThisAnalyzer, type BeatThisOrt } from "@audiorective/analysis/beat-this";
+import { createAnalyzer, type AnalyzerId, type DescribedAnalyzer } from "@audiorective/analysis";
 
 export interface BeatRequest {
   id: number;
-  /** the pinned model; without `modelUrl` the analyzer downloads it from Hugging Face */
-  model: "small0" | "final0";
+  /** the beats analyzer, a `catalog("beats")` id; without `modelUrl` it downloads its model from Hugging Face */
+  analyzer: string;
   /** a model hosted elsewhere, with the SHA-256 its bytes must have */
   modelUrl?: string;
   modelSha256?: string;
@@ -30,26 +30,28 @@ ort.env.wasm.proxy = false;
 // onnxruntime-web 1.23 logs a harmless "Unknown CPU vendor" warning from its wasm core through console.error on some CPUs; errors only
 ort.env.logLevel = "error";
 
-let analyzer: BeatThisAnalyzer | undefined;
+const isBeatsId = (id: string): id is AnalyzerId<"beats"> => id.startsWith("beats/");
+
+let analyzer: DescribedAnalyzer<"beats"> | undefined;
 let analyzerFor = "";
-let job = 0;
 
 self.onmessage = async (event: MessageEvent<BeatRequest>) => {
-  const { id, model, modelUrl, modelSha256, channels, sampleRate } = event.data;
-  const wanted = modelUrl ? `${modelUrl}#${modelSha256}` : model;
-  job = id;
+  const { id, analyzer: analyzerId, modelUrl, modelSha256, channels, sampleRate } = event.data;
+  const wanted = `${analyzerId}|${modelUrl ? `${modelUrl}#${modelSha256}` : ""}`;
   try {
     if (analyzerFor !== wanted) {
       await analyzer?.dispose();
       analyzerFor = wanted;
-      analyzer = beatThisAnalyzer({
-        model,
-        ...(modelUrl ? { modelUrl, modelSha256 } : {}),
-        ort: ort as unknown as BeatThisOrt,
-        onProgress: ({ stage, fraction }) => self.postMessage({ id: job, type: "progress", stage, fraction } satisfies BeatMessage),
-      });
+      if (!isBeatsId(analyzerId)) throw new TypeError(`"${analyzerId}" is not a beats analyzer id.`);
+      analyzer = await createAnalyzer(analyzerId, { ort, ...(modelUrl ? { modelUrl, modelSha256 } : {}) });
     }
-    const r = await analyzer!({ channels, sampleRate });
+    const r = await analyzer!(
+      { channels, sampleRate },
+      {
+        onProgress: (fraction, stage) =>
+          self.postMessage({ id, type: "progress", stage: stage as "model" | "spectrogram" | "inference", fraction } satisfies BeatMessage),
+      },
+    );
     self.postMessage({
       id,
       type: "done",

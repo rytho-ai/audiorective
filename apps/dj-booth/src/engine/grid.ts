@@ -6,7 +6,8 @@
 //   scaleGrid(grid, 2 | 0.5)               the x2 and ÷2 readings of the same grid (÷2 keeps the beats on the downbeat parity)
 //   gridBpm, beatAt, timeOfBeat, snapToBeat, snapToStep, barPhase     time <-> beat arithmetic
 //   gridConfidence(grid)                   "steady" | "check-tempo" | "low"
-import { fitBeatGrid, type BeatGrid, type BeatsResult } from "@audiorective/analysis";
+import type { BeatsResult } from "@audiorective/analysis";
+import { fitBeatGrid, type BeatGrid } from "@audiorective/analysis/beats";
 
 export type { BeatGrid };
 

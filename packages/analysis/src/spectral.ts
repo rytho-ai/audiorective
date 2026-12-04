@@ -157,14 +157,22 @@ function reflect(index: number, length: number): number {
   return i < length ? i : period - i;
 }
 
-/** A short-time Fourier transform with centred frames: frame `t` is centred on sample `t * hop`, reflected at both ends. */
+/**
+ * A short-time Fourier transform with centred frames: frame `t` is centred on sample `t * hop`, reflected at both ends. So frame `t` covers
+ * samples `t * hop - size / 2` up to `t * hop + size / 2` and is stamped with its centre, `frameTime(t, sampleRate)`; the first frame is centred on
+ * the first sample, and a frame's start time is `frameTime(t, sampleRate) - size / 2 / sampleRate`.
+ */
 export interface Stft {
   /** Transform size in samples. */
   readonly size: number;
+  /** Samples between the centres of neighbouring frames. */
+  readonly hop: number;
   /** Bins per frame: `size / 2 + 1`. */
   readonly bins: number;
   /** Frames of a signal of `samples` samples: `1 + floor(samples / hop)`, 0 for none. */
   frameCount(samples: number): number;
+  /** The time in seconds of the centre of frame `frame` for audio at `sampleRate`: `frame * hop / sampleRate`. */
+  frameTime(frame: number, sampleRate: number): number;
   /** Writes the magnitudes `|STFT|` of frame `frame` of `signal` (unnormalised, window applied) into `out` (`bins` values). */
   magnitudes(signal: Float32Array, frame: number, out: Float64Array): void;
 }
@@ -180,7 +188,9 @@ export function createStft(size: number, hop: number, window: WindowKind | Float
   const bins = size / 2 + 1;
   return {
     size,
+    hop,
     bins,
+    frameTime: (frame, sampleRate) => (frame * hop) / sampleRate,
     frameCount: (samples) => (samples === 0 ? 0 : 1 + Math.floor(samples / hop)),
     magnitudes(signal, frame, out) {
       const start = frame * hop - size / 2;
@@ -233,6 +243,64 @@ export function melFilters(bins: number, bands: number, sampleRate: number, minH
     filters.push({ first: Math.max(first, 0), weights: Float64Array.from(weights), centre });
   }
   return filters;
+}
+
+/** Options of {@link melFilterbank}. */
+export interface MelFilterbankOptions {
+  /** Sample rate of the audio the magnitudes come from. */
+  readonly sampleRate: number;
+  /** The transform size the magnitudes come from: a power of two from 2 to 65536. They have `fftSize / 2 + 1` bins. */
+  readonly fftSize: number;
+  /** Number of mel bands, at least 1. */
+  readonly bands: number;
+  /** Lowest frequency in hertz. Default 0. */
+  readonly fMin?: number;
+  /** Highest frequency in hertz, at most the Nyquist frequency. Default the Nyquist frequency. */
+  readonly fMax?: number;
+}
+
+/** A mel filterbank: triangular filters evenly spaced on the Slaney mel scale, unit height, no area normalisation. */
+export interface MelFilterbank {
+  /** Number of bands, the length of what `apply` returns. */
+  readonly bands: number;
+  /** The centre of each band in hertz. */
+  readonly centres: Float32Array;
+  /** Applies the filters to one magnitude spectrum (`fftSize / 2 + 1` bins, linear amplitude), giving one value per band, still linear. */
+  apply(magnitude: ArrayLike<number>): Float32Array;
+}
+
+/**
+ * Builds a mel filterbank for magnitude spectra of `fftSize` at `sampleRate` (the same filters as
+ * `torchaudio.functional.melscale_fbanks(norm=None, mel_scale="slaney")`). Throws `SpectrumArgumentError` for a size that is not a power of two,
+ * `bands` below 1 or a frequency range that is not `0 <= fMin < fMax <= sampleRate / 2`.
+ */
+export function melFilterbank(options: MelFilterbankOptions): MelFilterbank {
+  const { sampleRate, fftSize, bands } = options;
+  assertSize("fftSize", fftSize);
+  if (!Number.isInteger(bands) || bands < 1) throw new SpectrumArgumentError("bands", `bands must be a whole number of at least 1, got ${bands}.`);
+  const fMin = options.fMin ?? 0;
+  const fMax = options.fMax ?? sampleRate / 2;
+  if (!(fMin >= 0 && fMax > fMin && fMax <= sampleRate / 2))
+    throw new SpectrumArgumentError(
+      "fMax",
+      `fMin and fMax must satisfy 0 <= fMin < fMax <= ${sampleRate / 2} (the Nyquist frequency), got ${fMin} and ${fMax}.`,
+    );
+  const bins = fftSize / 2 + 1;
+  const filters = melFilters(bins, bands, sampleRate, fMin, fMax);
+  return {
+    bands,
+    centres: Float32Array.from(filters, (filter) => filter.centre),
+    apply(magnitude) {
+      const out = new Float32Array(bands);
+      for (let m = 0; m < bands; m++) {
+        const { first, weights } = filters[m];
+        let sum = 0;
+        for (let k = 0; k < weights.length; k++) sum += weights[k] * magnitude[first + k];
+        out[m] = sum;
+      }
+      return out;
+    },
+  };
 }
 
 /** Options of {@link measureSpectrogram}. */

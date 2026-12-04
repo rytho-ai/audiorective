@@ -4,6 +4,7 @@
  * song file. Each one is a cell, so a change takes effect immediately wherever it is read; other places that show the
  * same value (the record popover, the snap pill, the follow button) alias these cells instead of keeping a copy.
  */
+import { catalog, defaultAnalyzerId } from "@audiorective/analysis";
 import { cell, effect, untracked, type Cell } from "@audiorective/core";
 
 export type Language = "zh-Hant" | "en";
@@ -90,7 +91,9 @@ const SCHEMA = {
   exportSampleRate: [0, num(0, 192000)],
   exportTailSeconds: [2, num(0, 30)],
   // 節拍分析
-  /** The Beat This! ONNX model of Analyze beats: a URL relative to the page (the model that ships beside the app) or any URL the page can fetch. */
+  /** The beats analyzer of Analyze beats: a `catalog("beats")` id. */
+  analysisModel: [defaultAnalyzerId("beats"), (v: unknown) => catalog("beats").find((info) => info.commercialUse && info.id === v)?.id],
+  /** The model file of that analyzer (the default path means: the copy beside the app for the small model, its pinned download otherwise). Beat This! ONNX model of Analyze beats: a URL relative to the page (the model that ships beside the app) or any URL the page can fetch. */
   analysisModelUrl: ["models/beat_this_small0.onnx", str],
   // 外部 agent（MCP）
   /** Let an external agent (Claude Code, Codex) drive the open song through the local relay. Off until the person turns it on. */

@@ -33,25 +33,44 @@ const CAPABILITIES = {
   pads: { entry: "PadBank.ts", helpers: {}, private: [] },
   analysis: {
     entry: "index.ts",
-    // `beat-this.ts` and `skey.ts` are further public entries (`@audiorective/analysis/beat-this`, `/skey`); each may import the root and its own helpers.
-    extraEntries: ["beat-this.ts", "skey.ts"],
+    // The category entries (`@audiorective/analysis/onsets`, `/beats`, `/key`, `/loudness`, `/live`, `/dsp`) are further public entries; each may
+    // import the root and its own helpers. The socket lives in private modules the root re-exports, so a helper never imports the root.
+    extraEntries: ["onsets.ts", "beats.ts", "key.ts", "loudness.ts", "live.ts", "dsp.ts"],
     helpers: {
-      "index.ts": ["loudness.ts", "live-analyzer.ts", "live-loudness.ts", "spectral.ts", "grid.ts", "key.ts"],
-      "key.ts": ["spectral.ts"],
-      "loudness.ts": ["bs1770.ts"],
+      "index.ts": ["socket.ts", "catalog.ts", "define.ts", "create.ts", "compose.ts"],
+      // `createAnalyzer` reaches the category entries only through dynamic `import()` (so the root loads no model code) and type imports.
+      "create.ts": ["socket.ts", "define.ts", "catalog.ts", "beats.ts", "key.ts", "loudness.ts"],
+      "compose.ts": ["socket.ts"],
+      "socket.ts": [],
+      // `create.ts` and `define.ts` are type imports (the id and factory types); the registry itself imports no value from them.
+      "catalog.ts": ["socket.ts", "create.ts", "define.ts"],
+      "define.ts": ["socket.ts", "catalog.ts", "prepare.ts", "queue.ts"],
+      "fetch-verified.ts": ["socket.ts"],
+      "dsp-key.ts": ["spectral.ts"],
+      "onsets.ts": ["index.ts", "catalog.ts"],
+      "beats.ts": ["index.ts", "catalog.ts", "grid.ts", "beat-this/*", "model-analyzer.ts", "vendor/openmirlab/beat-this/*"],
+      "key.ts": ["index.ts", "catalog.ts", "socket.ts", "dsp-key.ts", "model-analyzer.ts", "vendor/openmirlab/skey/*"],
+      "loudness.ts": ["index.ts", "catalog.ts", "socket.ts", "bs1770.ts"],
+      "live.ts": ["live-analyzer.ts", "live-loudness.ts"],
+      "dsp.ts": ["spectral.ts", "prepare.ts", "fetch-verified.ts", "queue.ts"],
       "live-loudness.ts": ["bs1770.ts", "live-loudness.worklet.ts"],
-      "beat-this.ts": ["index.ts", "beat-this/*", "model-analyzer.ts", "vendor/openmirlab/beat-this/*"],
-      "skey.ts": ["index.ts", "model-analyzer.ts", "vendor/openmirlab/skey/*"],
     },
     private: [
-      "loudness.ts",
+      "socket.ts",
+      "catalog.ts",
+      "define.ts",
+      "create.ts",
+      "compose.ts",
+      "prepare.ts",
+      "queue.ts",
+      "fetch-verified.ts",
       "live-analyzer.ts",
       "live-loudness.ts",
       "live-loudness.worklet.ts",
       "bs1770.ts",
       "spectral.ts",
       "grid.ts",
-      "key.ts",
+      "dsp-key.ts",
       "beat-this/*",
       "model-analyzer.ts",
       // OpenMIRLab inference entries, vendored unmodified (see each folder's PROVENANCE.md); reachable only from their adapter entry.

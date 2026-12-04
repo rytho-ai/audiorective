@@ -62,11 +62,15 @@ export const strings: StringTable = {
     "settings.audio.latency.unknown": "{base} ms (the browser reports no output delay)",
     "settings.library.analysis.title": "ANALYSIS",
     "settings.library.model.label": "Beat model",
-    "settings.library.model.desc": "small0 is fast; final0 is more accurate on hard material (83 MB download).",
-    "settings.library.final0.label": "Where the models come from",
-    "settings.library.final0.desc":
-      "small0 ships with the app. final0 (83 MB) downloads from Hugging Face the first time you choose it, then the browser keeps it. Both are checked against their published checksums.",
-    "settings.library.final0.card": "Model card",
+    "settings.library.model.desc":
+      "The small model is fast; the final one is more accurate on hard material but a bigger download. Changing it analyses tracks again.",
+    "settings.library.model.noDownload": "no download",
+    "settings.library.keyModel.label": "Key model",
+    "settings.library.keyModel.desc": "S-KEY is more accurate; the pitch-class profile needs no model. Changing it analyses tracks again.",
+    "settings.library.models.label": "Where the models come from",
+    "settings.library.models.desc":
+      "The small beat model and S-KEY ship with the app. The final beat model downloads from Hugging Face the first time you choose it, then the browser keeps it. Downloads are checked against their published checksums.",
+    "settings.library.models.card": "Model card",
     "settings.library.cleanup.label": "Beat clean-up",
     "settings.library.cleanup.desc":
       "Steady follows one tempo and gives one bar start per bar (recommended for mixing). Raw keeps every beat the model heard; bar starts can be noisy. Changing it analyses tracks again.",
@@ -153,11 +157,14 @@ export const strings: StringTable = {
     "settings.audio.latency.unknown": "{base} ms（瀏覽器沒有回報輸出延遲）",
     "settings.library.analysis.title": "分析",
     "settings.library.model.label": "拍點模型",
-    "settings.library.model.desc": "small0 較快；final0 在難的素材上較準（需下載 83 MB）。",
-    "settings.library.final0.label": "模型從哪裡來",
-    "settings.library.final0.desc":
-      "small0 隨 app 附帶。final0（83 MB）第一次選用時從 Hugging Face 下載，之後由瀏覽器保存。兩者都會核對公開的校驗碼。",
-    "settings.library.final0.card": "模型說明",
+    "settings.library.model.desc": "small 較快；final 在難的素材上較準，但下載較大。切換後會重新分析。",
+    "settings.library.model.noDownload": "免下載",
+    "settings.library.keyModel.label": "調性模型",
+    "settings.library.keyModel.desc": "S-KEY 較準；音高類別分析不需要模型。切換後會重新分析。",
+    "settings.library.models.label": "模型從哪裡來",
+    "settings.library.models.desc":
+      "small 拍點模型與 S-KEY 隨 app 附帶。final 拍點模型第一次選用時從 Hugging Face 下載，之後由瀏覽器保存。下載會核對公開的校驗碼。",
+    "settings.library.models.card": "模型說明",
     "settings.library.cleanup.label": "拍點整理",
     "settings.library.cleanup.desc":
       "穩定：沿著一致的速度整理，每小節一個小節起點（混音建議）。原始：保留模型聽到的每一拍，小節起點可能比較亂。切換後會重新分析。",

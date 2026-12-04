@@ -620,7 +620,7 @@ Position/orientation are plain `AudioParam`s on `spatial.panner`. Drive them dir
 
 ### Live analyser
 
-The realtime spectrum and waveform tap is `LiveAnalyzer` in `@audiorective/analysis`, not in core; see [Live analysis](./analysis.md#live-analysis). It is an `AudioProcessor` subclass, so it joins a `createEngine` graph like any processor.
+The realtime spectrum and waveform tap is `LiveAnalyzer` in `@audiorective/analysis/live`, not in core; see [Live analysis](./analysis.md#live-analysis). It is an `AudioProcessor` subclass, so it joins a `createEngine` graph like any processor.
 
 ---
 

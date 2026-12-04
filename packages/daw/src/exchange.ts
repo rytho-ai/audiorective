@@ -1,4 +1,5 @@
-import { measureLoudness, type LoudnessResult } from "@audiorective/analysis";
+import type { LoudnessResult } from "@audiorective/analysis";
+import { measureLoudness } from "@audiorective/analysis/loudness";
 import { pcmFromAudioBuffer, resamplePCM, type PCMData } from "@audiorective/core";
 import { decodeWav } from "./internal/wav";
 import { xmlSafeName } from "./midi-file";

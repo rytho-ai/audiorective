@@ -83,6 +83,8 @@ export class LibraryController {
 
   private db: LibraryDb | null = null;
   private analyses = new Map<string, AnalysisRecord>();
+  /** results of other variants (another beat or key model) that a newer analysis replaced in `analyses`: kept this session so switching a model back is a hit, not stored */
+  private replaced = new Map<string, Map<string, AnalysisRecord>>();
   private sigs = new Map<string, string>();
   private dirty = new Set<string>();
   private saveTimer = 0;
@@ -102,11 +104,15 @@ export class LibraryController {
   readonly cache: AnalysisCache = {
     get: (key, variant) => {
       const r = this.analyses.get(key);
-      return r && r.model === variant ? (r as unknown as CachedAnalysis) : undefined;
+      const hit = r && r.model === variant ? r : this.replaced.get(key)?.get(variant);
+      return hit as unknown as CachedAnalysis | undefined;
     },
     set: (key, value, variant) => {
       const raw = JSON.stringify(value.raw);
       const rec: AnalysisRecord = { id: key, raw: value.raw, key: value.key, ms: value.ms, model: variant, bytes: raw.length };
+      const old = this.analyses.get(key);
+      if (old && old.model !== variant) this.replaced.set(key, (this.replaced.get(key) ?? new Map()).set(old.model, old));
+      this.replaced.get(key)?.delete(variant);
       this.analyses.set(key, rec);
       void this.write({ put: { analyses: [rec] } });
       this.touch();
@@ -483,6 +489,7 @@ export class LibraryController {
     this.sigs.delete(e.id);
     this.dirty.delete(e.id);
     this.analyses.delete(e.id);
+    this.replaced.delete(e.id);
     if (this.app.selected.value === e.id) this.app.selected.value = null;
     const ops: Parameters<LibraryDb["write"]>[0] = { del: { tracks: [e.id], files: [e.id], analyses: [e.id] } };
     if (!e.file) {
@@ -524,6 +531,7 @@ export class LibraryController {
     window.clearTimeout(this.saveTimer);
     this.dirty.clear();
     this.analyses.clear();
+    this.replaced.clear();
     this.meta = { demoAdded: 0, deletedDemos: [] };
     this.crates.value = [];
     this.app.selected.value = null;

@@ -1,6 +1,6 @@
 import { describe, test, expect, beforeAll } from "vitest";
 import { AudioProcessor, createEngine } from "@audiorective/core";
-import { LiveAnalyzer } from "../src";
+import { LiveAnalyzer } from "../src/live";
 
 const ctx = new AudioContext();
 beforeAll(async () => {

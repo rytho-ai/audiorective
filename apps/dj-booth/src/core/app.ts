@@ -127,7 +127,8 @@ export class App {
       { immediate: true },
     );
     settings.tempoRange.subscribe(() => this.decks.forEach((d) => d.rescaleFader()));
-    settings.analysisModel.subscribe((m) => (this.beats.model = m), { immediate: true });
+    settings.analysisModel.subscribe((m) => (this.beats.beatModel = m), { immediate: true });
+    settings.keyModel.subscribe((m) => (this.beats.keyModel = m), { immediate: true });
     settings.beatCleanup.subscribe((p) => (this.beats.postprocessing = p), { immediate: true });
     // a deck synced while stopped only had its tempo matched: line its bars up with the master when it starts playing
     for (const ctl of this.decks)

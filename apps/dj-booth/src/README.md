@@ -18,14 +18,14 @@ core/                    state and plumbing, no layout DOM
   scope.ts               Scope: collects listeners / subscriptions / frame callbacks; dispose() undoes them all
   dnd.ts                 trackDraggable(), deckDropZone(): drag a row or a file onto a deck, the on-air refusal
 engine/                  sound, no DOM
-  grid.ts                time <-> beat arithmetic, x2/÷2 and the confidence reading over `fitBeatGrid` (@audiorective/analysis)
+  grid.ts                time <-> beat arithmetic, x2/÷2 and the confidence reading over `fitBeatGrid` (@audiorective/analysis/beats)
   isolator.ts            the docs/effects.md three-band isolator (Filter crossovers, kill = gain 0)
   strip.ts               channel: TRIM, isolator, colour filter, pre-fader cue tap, Channel (fader + level)
   crossfader.ts          crossfade curves   fx.ts  beat FX send/return   phones.ts  headphone split / second device
   engine.ts              createDjEngine(): the whole graph in one createEngine call
   analysis.ts            BeatService: Worker, serial queue, per-call progress cell, cache   beat.worker.ts  Beat This! and S-KEY in the worker
   key.ts                 Camelot table, key names, sort order and the harmonic-mixing rule
-  models.ts              where each model comes from (committed copy or pinned Hugging Face URL) and its sha256
+  models.ts              the committed model copies (catalog id -> url and sha256); the catalog itself comes from @audiorective/analysis
 state/
   deckctl.ts             DeckCtl: deck + track + analysis + grid fixes + cues + loop + tempo fader + sync flag (cells)
   tracks.ts              TrackEntry, decodeTrack(), the demo seed
@@ -90,7 +90,7 @@ Every action is a named command; buttons (`cmdBtn` carries `data-cmd="<id>"` for
 ## Settings and who owns what in P1
 
 Core settings live in `core/settings.ts`; the engine already honours: language, layout, skin, waveform orientation, tempo range, quantize
-size, keylock on load, sync mode, snap to grid, keep sync on load, crossfader curve, analysis model, phones mode, end warning, on-load position.
+size, keylock on load, sync mode, snap to grid, keep sync on load, crossfader curve, beat model, key model, phones mode, end warning, on-load position.
 Not yet honoured (cells exist, the owner wires them): `autoGain` (P1e, `measureLoudness`), `analyzeOnImport` (P1c), `outputDeviceId` for the main
 output (P1e), `shortcutHints` (P1d).
 

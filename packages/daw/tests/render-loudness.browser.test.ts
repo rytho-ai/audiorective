@@ -1,6 +1,6 @@
 /** Offline renders carry the BS.1770 loudness measurement of the audio they return: the mix of `renderMixRange`, and each stem and the mix of `renderStems`. */
 import { afterEach, expect, test } from "vitest";
-import { measureLoudness } from "@audiorective/analysis";
+import { measureLoudness } from "@audiorective/analysis/loudness";
 import { Project, Workspace, renderMixRange, renderStems } from "../src";
 
 const RATE = 48_000;

@@ -207,9 +207,12 @@ export const settings: Messages<typeof zh> = {
   "settings.keys.esc": "Cancel / close",
   "settings.keys.note": "View only for now; customising will come later.",
   "settings.section.analysis": "Beat analysis",
-  "settings.analysis.model": "Beat model",
+  "settings.analysis.analyzer": "Beat model",
+  "settings.analysis.analyzer.note":
+    "The analyzer Analyze beats runs, from the analysis package's catalog. The small model ships beside the app; the final one downloads from Hugging Face after you approve it.",
+  "settings.analysis.model": "Model file",
   "settings.analysis.model.note":
-    "The Beat This! ONNX model the Waveform tab's Analyze beats uses. The default is the pinned small model beside the app (about 10 MB, a relative URL that works under any subpath). Enter small0 or final0 to download a pinned model, or your own URL ending in #sha256=<64 hex digits>: every model is verified before it runs.",
+    "The Beat This! ONNX model the Waveform tab's Analyze beats uses. The default is the pinned small model beside the app (about 10 MB, a relative URL that works under any subpath). Leave the default to use the model chosen above, enter small0 or final0 to download a pinned one, or your own URL ending in #sha256=<64 hex digits>: every model is verified before it runs.",
   "settings.analysis.model.big": "The large final0 model is about 83 MB: the first analysis asks before it downloads, then the browser keeps it.",
   "settings.analysis.model.default": "Use the default small model",
   "settings.analysis.model.placeholder": "models/beat_this_small0.onnx",

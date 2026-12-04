@@ -1,15 +1,14 @@
+/**
+ * `@audiorective/analysis/loudness`: integrated loudness, true peak and sample peak. Results are `LoudnessResult`. `measureLoudness` is the
+ * synchronous measurement; `loudnessAnalyzer` is the same behind the analyzer socket. Pure, so it runs anywhere, including in a Worker.
+ */
 import type { PCMData } from "@audiorective/core";
+import { defineAnalyzer, type AnalyzerInfo, type DescribedAnalyzer, type LoudnessResult } from "./index";
+import { BUILTIN } from "./catalog";
 import { kWeighting, PHASES, TAPS } from "./bs1770";
 
-/** Loudness and peak level of a piece of audio, measured as ITU-R BS.1770-4 defines them. Each value is `null` when it is undefined for the audio. */
-export interface LoudnessResult {
-  /** Gated integrated loudness in LUFS. `null` for silence and for audio shorter than one 400 ms block. */
-  readonly integratedLUFS: number | null;
-  /** True peak in dBTP: the highest level of the signal between the samples, from 4 times oversampling. At least `samplePeakDbFS`. `null` for digital silence. */
-  readonly truePeakDbTP: number | null;
-  /** Sample peak in dBFS: the highest absolute sample over all channels. `null` for digital silence. */
-  readonly samplePeakDbFS: number | null;
-}
+/** The built-in loudness analyzers (the same list as `catalog("loudness")` without your own). */
+export const loudnessCatalog: readonly AnalyzerInfo[] = BUILTIN.loudness;
 
 const SILENCE_POWER = 1e-10;
 const BLOCK_SECONDS = 0.4;
@@ -107,3 +106,14 @@ export function measureLoudness(audio: PCMData): LoudnessResult {
     samplePeakDbFS: toDb(samplePeak),
   };
 }
+
+/**
+ * The built-in loudness analyzer: `measureLoudness` behind the socket, so loudness can be requested like any other kind (and swapped for a server through
+ * `httpAnalyzer("loudness", ...)`). It measures every channel at the audio's own rate (id `"loudness/bs1770"`). `native()` is the measurement itself; `dispose()` resolves
+ * at once. Rejects with the signal's reason when `options.signal` is already aborted.
+ */
+export const loudnessAnalyzer: DescribedAnalyzer<"loudness", LoudnessResult> = defineAnalyzer<"loudness", LoudnessResult>(
+  "loudness",
+  BUILTIN.loudness[0],
+  { run: ({ source }) => measureLoudness(source), toResult: (native) => native },
+);

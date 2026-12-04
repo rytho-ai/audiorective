@@ -1,11 +1,13 @@
 // Settings pages Decks, Sync, Mixer, Audio and Library (P1e) and the behaviour that is not already in core: auto gain, the main output
 // device and the readouts. Most settings are read where they act (deckctl.ts, app.ts, console/deck.ts); each row here just writes its
 // persisted cell (core/settings.ts). `install` wires auto gain and the output device once, at start.
+import type { AnalyzerInfo } from "@audiorective/analysis";
 import { cell } from "@audiorective/core";
 import type { App } from "../../core/app";
 import type { Feature } from "../../core/features";
 import { t } from "../../core/i18n";
 import { Scope } from "../../core/scope";
+import { offered } from "../../core/settings";
 import { loadDemoTracks, type TrackEntry } from "../../state/tracks";
 import { h } from "../../ui/dom";
 import { MODEL_CARD } from "../../engine/models";
@@ -39,6 +41,16 @@ async function fillDevices(select: HTMLSelectElement, first: string, current: st
   } catch (e) {
     return String((e as Error).message ?? e);
   }
+}
+
+/** licences that need no mention beside a model's name */
+const PLAIN_LICENSES = new Set(["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "CC0-1.0", "Unlicense"]);
+
+/** an option of a catalog choice: the name, the download size ("no download" for pure code) and the licence when it is not plainly commercial */
+function modelOption(info: AnalyzerInfo): { value: string; label: string } {
+  const size = info.downloadBytes > 0 ? formatBytes(info.downloadBytes) : t("settings.library.model.noDownload");
+  const licence = PLAIN_LICENSES.has(info.license) ? "" : ` · ${info.license}`;
+  return { value: info.id, label: `${info.name} · ${size}${licence}` };
 }
 
 /** "142 MB / 2.1 GB" */
@@ -323,12 +335,12 @@ export const feature: Feature = {
       mount(el, app) {
         const scope = new Scope();
         const s = app.settings;
-        // where the models come from: small0 ships with the app, final0 downloads from Hugging Face on first use
-        const final0Row = linkRow({
-          id: "final0File",
-          label: t("settings.library.final0.label"),
-          desc: t("settings.library.final0.desc"),
-          link: t("settings.library.final0.card"),
+        // where the models come from: the committed copies ship with the app, the others download from Hugging Face on first use
+        const modelsRow = linkRow({
+          id: "modelFiles",
+          label: t("settings.library.models.label"),
+          desc: t("settings.library.models.desc"),
+          link: t("settings.library.models.card"),
           href: MODEL_CARD,
         });
         group(
@@ -339,13 +351,18 @@ export const feature: Feature = {
             label: t("settings.library.model.label"),
             desc: t("settings.library.model.desc"),
             isNew: true,
-            options: [
-              { value: "small0", label: "small0 · 10 MB" },
-              { value: "final0", label: "final0 · 83 MB" },
-            ],
+            options: offered("beats").map(modelOption),
             cell: s.analysisModel,
           }),
-          final0Row,
+          segRow(scope, {
+            id: "keyModel",
+            label: t("settings.library.keyModel.label"),
+            desc: t("settings.library.keyModel.desc"),
+            isNew: true,
+            options: offered("key").map(modelOption),
+            cell: s.keyModel,
+          }),
+          modelsRow,
           segRow(scope, {
             id: "beatCleanup",
             label: t("settings.library.cleanup.label"),

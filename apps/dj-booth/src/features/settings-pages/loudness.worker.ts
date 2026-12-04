@@ -1,6 +1,6 @@
 // Loudness measurement off the main thread: `measureLoudness` from @audiorective/analysis is synchronous and linear in the length
 // (a few seconds for a long track), so the page hands it the channels and gets the integrated LUFS back.
-import { measureLoudness } from "@audiorective/analysis";
+import { measureLoudness } from "@audiorective/analysis/loudness";
 
 export type LoudnessRequest = { id: number; channels: Float32Array[]; sampleRate: number };
 export type LoudnessReply = { id: number; lufs: number | null; truePeakDb: number | null } | { id: number; error: string };

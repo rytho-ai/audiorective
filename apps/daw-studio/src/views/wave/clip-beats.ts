@@ -3,6 +3,7 @@
  * It reads the clip's source, finds the saved result in the cache or runs Beat This! in the Worker, snaps the beats to their hits and builds the grid
  * the studio would save (a trustworthy detection is extended over the whole clip; a weak one is kept as found). It never writes the song.
  */
+import { defaultAnalyzerId } from "@audiorective/analysis";
 import type { AudioClip } from "@audiorective/daw/project";
 import {
   absoluteModelUrl,
@@ -11,9 +12,10 @@ import {
   checkModel,
   hashAudio,
   modelAddress,
+  effectiveModelSetting,
   parseModelSetting,
   runAnalysis,
-  PINNED_MODEL_BYTES,
+  downloadBytes,
   DEFAULT_MODEL_URL,
   type AnalysisResult,
   type AnalysisStage,
@@ -67,26 +69,28 @@ export interface DetectHooks {
 
 /**
  * Detects the beats of `clip` with the model the setting `modelUrl` names (`small0`, `final0`, the default path, or a URL with `#sha256=`; see `parseModelSetting`).
+ * `analyzer` is the chosen `catalog("beats")` id: it decides what the default path means and which analyzer runs a custom URL (see `effectiveModelSetting`).
  * Rejects with an error that names the problem when a custom URL has no SHA-256. Rejects with an `AbortError` when the run is cancelled and with the worker's error when the model fails (a model that does not match its SHA-256 included). */
-export async function detectClipBeats(clip: AudioClip, modelUrl: string, hooks: DetectHooks = {}): Promise<ClipBeats> {
+export async function detectClipBeats(clip: AudioClip, modelUrl: string, hooks: DetectHooks = {}, analyzer?: string): Promise<ClipBeats> {
   const src = clip.stretch?.source ?? clip;
   const origin = src.sourceOffset;
   const sr = clip.sampleRate;
   const sourceFrames = src.media ? src.frameCount : src.channels![0]!.length;
   const seconds = sourceFrames / sr;
+  modelUrl = effectiveModelSetting(analyzer ?? defaultAnalyzerId("beats"), modelUrl);
   const pinned = modelUrl.trim() === "small0" || modelUrl.trim() === "final0";
   const mono = await readClipMono(clip);
   hooks.onRead?.();
-  const hash = `${await hashAudio(mono, sr)}|${pinned ? `pinned:${modelUrl.trim()}` : absoluteModelUrl(modelAddress(modelUrl))}`;
+  const hash = `${await hashAudio(mono, sr)}|${pinned ? `pinned:${modelUrl.trim()}` : absoluteModelUrl(modelAddress(modelUrl))}${pinned || !analyzer || analyzer === defaultAnalyzerId("beats") ? "" : `|${analyzer}`}`;
   let result = await cacheGet(hash);
   const cached = !!result;
   if (!result) {
     // a pinned download comes from Hugging Face with a known size; a model by URL is looked up first, so a missing file is reported as missing
     const model = pinned
-      ? ({ ok: true, bytes: PINNED_MODEL_BYTES[modelUrl.trim() as "small0" | "final0"] } as const)
+      ? ({ ok: true, bytes: downloadBytes(parseModelSetting(modelUrl).analyzer) } as const)
       : await checkModel(modelAddress(modelUrl));
     if (!model.ok) return { status: "model-missing", url: modelUrl, reason: model.reason };
-    const spec = parseModelSetting(modelUrl);
+    const spec = parseModelSetting(modelUrl, analyzer);
     if (modelUrl !== DEFAULT_MODEL_URL && model.bytes > BIG_MODEL && !hooks.confirmed && !approvedModels.has(modelUrl))
       return { status: "needs-approval", url: modelUrl, bytes: model.bytes };
     approvedModels.add(modelUrl);

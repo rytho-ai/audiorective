@@ -16,7 +16,7 @@ Which `@audiorective/*` packages to install, what they pull in, and how to keep 
 | `@audiorective/recorder`   | Headless `AudioRecorder` and `MicrophoneInput`: AudioWorklet PCM take capture                                | —                                |
 | `@audiorective/samples`    | Headless `SampleLibrary`: imported sample storage and previews                                               | —                                |
 | `@audiorective/pads`       | Headless `PadBank`: sample hits with choke groups                                                            | —                                |
-| `@audiorective/analysis`   | Analysis socket: `Analyzer`, `normalizeAnalysis`, `httpAnalyzer`, `staticAnalyzer`                           | —                                |
+| `@audiorective/analysis`   | Analysis by category: `Analyzer` socket, `catalog`, `/beats`, `/key`, `/loudness`, `/live`, `/dsp`           | —                                |
 | `@audiorective/sequencer`  | Headless `StepSequencer`: lanes of steps from one-line patterns                                              | —                                |
 | `@audiorective/launcher`   | Headless `ClipLauncher`: tracks of clips on quantized boundaries                                             | —                                |
 | `@audiorective/midi`       | MIDI file parsing, shared note data, playback event projection and browser MIDI take recording               | —                                |
