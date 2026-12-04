@@ -39,10 +39,17 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # browsers are cached by the lockfile (it pins the Playwright version); the install still adds the system packages
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+
       - run: pnpm --filter @audiorective/core exec playwright install --with-deps chromium
 
       - run: pnpm -r run build
 
       - run: pnpm -r run typecheck
 
-      - run: pnpm -r run test -- --run
+      # --no-bail: every package's tests run and report even when one fails, so one failure does not hide the rest
+      - run: pnpm -r --no-bail run test -- --run
