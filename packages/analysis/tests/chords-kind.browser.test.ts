@@ -97,8 +97,8 @@ describe("the chords kind", () => {
   });
 
   test("chords is built in: catalog, default id and a defineAnalysisKind collision", () => {
-    expect(catalog("chords").map((info) => info.id)).toEqual(["chords/lv-chordia"]);
-    expect(chordsCatalog.map((info) => info.id)).toEqual(["chords/lv-chordia"]);
+    expect(catalog("chords").map((info) => info.id)).toEqual(["chords/lv-chordia", "chords/madmom"]);
+    expect(chordsCatalog.map((info) => info.id)).toEqual(["chords/lv-chordia", "chords/madmom"]);
     expect(defaultAnalyzerId("chords")).toBe("chords/lv-chordia");
     expect(() => defineAnalysisKind("chords", () => ({ segments: [], vocabulary: "v" }))).toThrow(/built-in/);
   });

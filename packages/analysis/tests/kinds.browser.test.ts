@@ -53,9 +53,9 @@ function failure(run: () => unknown): AnalysisResultError {
 
 describe("built-in catalogs from the root alone", () => {
   test.each([
-    ["onsets", ["onsets/ddc"]],
-    ["beats", ["beats/beat-this-small0", "beats/beat-this-final0"]],
-    ["key", ["key/s-key", "key/dsp"]],
+    ["onsets", ["onsets/ddc", "onsets/madmom"]],
+    ["beats", ["beats/beat-this-small0", "beats/beat-this-final0", "beats/madmom"]],
+    ["key", ["key/s-key", "key/dsp", "key/madmom"]],
     ["loudness", ["loudness/bs1770"]],
     ["tags", ["tags/efficientat"]],
   ] as const)("catalog(%s) lists its built-ins and defaultAnalyzerId is the first", (kind, ids) => {

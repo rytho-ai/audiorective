@@ -212,7 +212,7 @@ describe("catalogs and parts", () => {
       "key/s-key",
       "loudness/bs1770",
     ]);
-    expect(onsetsCatalog.map((info) => info.id)).toEqual(["onsets/ddc"]);
+    expect(onsetsCatalog.map((info) => info.id)).toEqual(["onsets/ddc", "onsets/madmom"]);
     expect(() => defaultAnalyzerId("nope" as never)).toThrow(TypeError);
   });
 

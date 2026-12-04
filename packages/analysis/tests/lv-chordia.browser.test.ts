@@ -379,7 +379,7 @@ describe("catalog and createAnalyzer", () => {
       // model + tuning index + chord table + Soxr wasm + the largest tuning plan (json and kernels)
       downloadBytes: 9_595_856 + 38_851 + 12_441 + 99_386 + 40_110,
     });
-    expect(chordsCatalog).toEqual([info]);
+    expect(chordsCatalog.slice(0, 1)).toEqual([info]); // the madmom entry follows the default
     expect(info.notes).toMatch(/LGPL-2\.1-or-later/);
     const built = await createAnalyzer("chords/lv-chordia", { ...served, ort: fakeOrt().ort, fetch: server().fetcher });
     expect(built.info).toEqual(info);
