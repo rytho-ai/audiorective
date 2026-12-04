@@ -1648,7 +1648,7 @@
     {
       "id": 127,
       "prompt": "I have my own ONNX model that finds the key of a track (mono 16 kHz audio in, 24 probabilities out: 12 major keys then 12 minor keys from C). I want it to behave like the built-in key analyzers in my app: one result shape, a catalog entry, a model that downloads once with a checksum, and a way to free it. Show the code. Do not run anything.",
-      "expected_output": "Uses defineModelAnalyzer(\"key\", info, { load, run, toResult, release }) from @audiorective/analysis with sampleRate 16000 and register: true, downloads with fetchVerified from @audiorective/analysis/dsp, returns the top probability as confidence with sharp tonic names, releases the session in release, and creates the analyzer once and calls dispose() when done.",
+      "expected_output": "Uses defineModelAnalyzer(\"key\", info, { load, run, toResult, release }) from @audiorective/analysis with sampleRate 16000, lists it with registerAnalyzer(info, factory) (not register: true), downloads with fetchVerified from @audiorective/analysis/dsp, returns the top probability as confidence with sharp tonic names, releases the session in release, and creates the analyzer once and calls dispose() when done.",
       "files": [],
       "required_references": ["audiorective/references/analysis.md"],
       "expectations": [

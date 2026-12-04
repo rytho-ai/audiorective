@@ -1,50 +1,80 @@
-import type { BeatThisNative, BeatThisOptions } from "./beats";
+import type { BeatThisNative } from "./beats";
+import { findRegistered } from "./catalog";
+import type { CreateAnalyzerOptions } from "./define";
 import type { DspKeyNative, SkeyNative } from "./key";
-import type { ModelOptions } from "./define";
-import type { DescribedAnalyzer, LoudnessResult } from "./socket";
+import type { AnalysisKind, DescribedAnalyzer, LoudnessResult } from "./socket";
 
-/** Each built-in analyzer by catalog id: the options its factory takes (`undefined`: none) and the analyzer it makes. */
+/** Each built-in analyzer by catalog id, and the analyzer `createAnalyzer` makes for it. */
 interface Creatable {
-  "beats/beat-this-small0": [Omit<BeatThisOptions, "model">, DescribedAnalyzer<"beats", BeatThisNative>];
-  "beats/beat-this-final0": [Omit<BeatThisOptions, "model">, DescribedAnalyzer<"beats", BeatThisNative>];
-  "key/s-key": [ModelOptions, DescribedAnalyzer<"key", SkeyNative>];
-  "key/dsp": [undefined, DescribedAnalyzer<"key", DspKeyNative>];
-  "loudness/bs1770": [undefined, DescribedAnalyzer<"loudness", LoudnessResult>];
+  "beats/beat-this-small0": DescribedAnalyzer<"beats", BeatThisNative>;
+  "beats/beat-this-final0": DescribedAnalyzer<"beats", BeatThisNative>;
+  "key/s-key": DescribedAnalyzer<"key", SkeyNative>;
+  "key/dsp": DescribedAnalyzer<"key", DspKeyNative>;
+  "loudness/bs1770": DescribedAnalyzer<"loudness", LoudnessResult>;
 }
 
-/** The catalog id of a built-in analyzer `createAnalyzer` can make. */
+/** The catalog id of a built-in analyzer. */
 export type BuiltinAnalyzerId = keyof Creatable;
 
-/** The options `createAnalyzer` takes for the built-in analyzer `Id`. */
-export type CreateAnalyzerOptions<Id extends BuiltinAnalyzerId> = Creatable[Id][0];
+/** The built-in ids that need no model: `createAnalyzer` takes no options for them. */
+export type ModelFreeAnalyzerId = "key/dsp" | "loudness/bs1770";
 
-/** The analyzer `createAnalyzer` makes for `Id`. */
-export type CreatedAnalyzer<Id extends BuiltinAnalyzerId> = Creatable[Id][1];
+/** The analyzer `createAnalyzer` makes for the built-in id `Id`. */
+export type CreatedAnalyzer<Id extends BuiltinAnalyzerId> = Creatable[Id];
+
+/** The recommended built-in analyzer id of each kind (what `defaultAnalyzerId(kind)` returns); `never` for a category without a built-in analyzer. */
+export interface DefaultAnalyzerIds {
+  onsets: never;
+  beats: "beats/beat-this-small0";
+  key: "key/s-key";
+  loudness: "loudness/bs1770";
+}
+
+/** The type of `defaultAnalyzerId(kind)`. */
+export type DefaultAnalyzerId<K extends AnalysisKind> = DefaultAnalyzerIds[K];
+
+/** `AnalyzerOptions` of `createAnalyzer`: the one options type for every id (see `CreateAnalyzerOptions`). */
+export type { CreateAnalyzerOptions } from "./define";
 
 /**
- * Makes the built-in analyzer with catalog id `id` (`catalog(kind)` lists them, `defaultAnalyzerId(kind)` names the recommended one). Model-backed
- * analyzers take the `ModelOptions` (`ort`, `fetch`, `executionProviders`, `modelUrl`, `modelSha256`) plus their own fields; `"key/dsp"` and
- * `"loudness/bs1770"` take none. The category entry is loaded with a dynamic `import()` on the call, so the root still imports no model code until you
- * ask for an analyzer that has one, and the promise rejects with the entry's load error if it cannot load. Rejects with `TypeError` for an id that is not a
- * built-in one (an analyzer you registered with `defineAnalyzer` is yours to keep a reference to).
+ * Makes the analyzer with catalog id `id`: any id `catalog(kind)` lists, a built-in or one you added with `registerAnalyzer`, with one options type
+ * (`CreateAnalyzerOptions`: the `ModelOptions` plus Beat This!'s `postprocessing`). An analyzer that needs no model ignores `ort`. Call it once per
+ * analyzer and keep the result (a model analyzer loads its model on its first call). A built-in id returns its exact type
+ * (`createAnalyzer("key/dsp")` is a `DescribedAnalyzer<"key", DspKeyNative>`; the two ids that need no model take no options); any other string returns a
+ * `DescribedAnalyzer<AnalysisKind>`, or a `DescribedAnalyzer<K>` when you pass the `kind` you expect as a third argument (it rejects with `TypeError`
+ * when the id's kind differs). A built-in's category entry is loaded with a dynamic `import()` on the call, so the root imports no model code until you
+ * ask for one, and the promise rejects with the entry's load error if it cannot load. Rejects with `TypeError` for an id that is not in the catalog.
  */
-export async function createAnalyzer<Id extends BuiltinAnalyzerId>(
-  id: Id,
-  ...[options]: undefined extends CreateAnalyzerOptions<Id> ? [options?: CreateAnalyzerOptions<Id>] : [options: CreateAnalyzerOptions<Id>]
-): Promise<CreatedAnalyzer<Id>> {
-  const o = options as never as BeatThisOptions;
+export function createAnalyzer<Id extends ModelFreeAnalyzerId>(id: Id, options?: CreateAnalyzerOptions): Promise<CreatedAnalyzer<Id>>;
+export function createAnalyzer<Id extends BuiltinAnalyzerId>(id: Id, options: CreateAnalyzerOptions): Promise<CreatedAnalyzer<Id>>;
+export function createAnalyzer<K extends AnalysisKind>(id: string, options: CreateAnalyzerOptions, kind: K): Promise<DescribedAnalyzer<K>>;
+export function createAnalyzer(id: string, options: CreateAnalyzerOptions): Promise<DescribedAnalyzer<AnalysisKind>>;
+export async function createAnalyzer(id: string, options?: CreateAnalyzerOptions, kind?: AnalysisKind): Promise<DescribedAnalyzer<AnalysisKind>> {
+  const o = (options ?? {}) as CreateAnalyzerOptions;
+  const made = await build(id, o);
+  if (kind !== undefined && made.info.kind !== kind) {
+    await made.dispose();
+    throw new TypeError(`Analyzer "${id}" is of kind "${made.info.kind}", not "${kind}".`);
+  }
+  return made;
+}
+
+async function build(id: string, o: CreateAnalyzerOptions): Promise<DescribedAnalyzer<AnalysisKind>> {
   switch (id as BuiltinAnalyzerId) {
     case "beats/beat-this-small0":
-      return (await import("./beats")).beatThisAnalyzer({ ...o, model: "small0" }) as CreatedAnalyzer<Id>;
+      return (await import("./beats")).beatThisAnalyzer({ ...o, model: "small0" });
     case "beats/beat-this-final0":
-      return (await import("./beats")).beatThisAnalyzer({ ...o, model: "final0" }) as CreatedAnalyzer<Id>;
+      return (await import("./beats")).beatThisAnalyzer({ ...o, model: "final0" });
     case "key/s-key":
-      return (await import("./key")).skeyAnalyzer(o) as CreatedAnalyzer<Id>;
+      return (await import("./key")).skeyAnalyzer(o);
     case "key/dsp":
-      return (await import("./key")).dspKeyAnalyzer() as CreatedAnalyzer<Id>;
+      return (await import("./key")).dspKeyAnalyzer();
     case "loudness/bs1770":
-      return (await import("./loudness")).loudnessAnalyzer as CreatedAnalyzer<Id>;
-    default:
-      throw new TypeError(`No built-in analyzer with id "${String(id)}"; catalog(kind) lists the ids.`);
+      return (await import("./loudness")).loudnessAnalyzer;
+    default: {
+      const entry = findRegistered(id);
+      if (!entry) throw new TypeError(`No analyzer with id "${id}" is in the catalog; catalog(kind) lists the ids.`);
+      return entry.factory(o);
+    }
   }
 }

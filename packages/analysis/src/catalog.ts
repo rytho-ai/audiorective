@@ -1,3 +1,5 @@
+import type { DefaultAnalyzerId } from "./create";
+import type { AnalyzerFactory } from "./define";
 import type { AnalysisKind, AnalyzerInfo } from "./socket";
 
 /**
@@ -25,7 +27,7 @@ export const BUILTIN: { readonly [K in AnalysisKind]: readonly AnalyzerInfo[] } 
       commercialUse: true,
       sampleRate: 22050,
       downloadBytes: 83_164_295,
-      notes: "The larger Beat This! model: more accurate, 83 MB.",
+      notes: "The larger Beat This! model: more accurate, 83.2 MB.",
     },
   ],
   key: [
@@ -64,32 +66,47 @@ export const BUILTIN: { readonly [K in AnalysisKind]: readonly AnalyzerInfo[] } 
   ],
 };
 
-const registered: AnalyzerInfo[] = [];
+/** One entry registered with `registerAnalyzer`, in registration order. @internal */
+export interface RegisteredAnalyzer {
+  readonly info: AnalyzerInfo;
+  readonly factory: AnalyzerFactory;
+}
 
-/** Adds the info of an analyzer defined with `register: true`. Throws `TypeError` for an id that is listed already. @internal */
-export function registerInfo(info: AnalyzerInfo): void {
-  if ([...Object.values(BUILTIN).flat(), ...registered].some((other) => other.id === info.id))
-    throw new TypeError(`An analyzer with id "${info.id}" is already in the catalog.`);
-  registered.push(info);
+const registered = new Map<string, RegisteredAnalyzer>();
+
+const isBuiltinId = (id: string): boolean => Object.values(BUILTIN).some((list) => list.some((info) => info.id === id));
+
+/**
+ * Lists `info` in the catalog and lets `createAnalyzer` build it with `factory`. A built-in id throws `TypeError`; an id registered before is replaced
+ * in place (keeps its position), so re-running a module (HMR, tests) is safe. @internal
+ */
+export function addRegistered(entry: RegisteredAnalyzer): void {
+  if (isBuiltinId(entry.info.id)) throw new TypeError(`"${entry.info.id}" is a built-in analyzer id; use another id.`);
+  registered.set(entry.info.id, entry);
+}
+
+/** The entry registered under `id`, if any. @internal */
+export function findRegistered(id: string): RegisteredAnalyzer | undefined {
+  return registered.get(id);
 }
 
 /**
- * The analyzers of a kind, in a stable order: the built-ins first, the recommended default first among them, then the ones defined with
- * `defineAnalyzer` or `defineModelAnalyzer` and `register: true`, in definition order. Listing downloads nothing. Throws `TypeError` for an
- * unknown kind.
+ * The analyzers of a kind, in a stable order: the built-ins first, the recommended default first among them, then the ones added with
+ * `registerAnalyzer`, in registration order. Listing downloads nothing. Throws `TypeError` for an unknown kind.
  */
 export function catalog<K extends AnalysisKind>(kind: K): readonly AnalyzerInfo[] {
   if (!Object.hasOwn(BUILTIN, kind)) throw new TypeError(`Unknown analysis kind "${String(kind)}".`);
-  return Object.freeze([...BUILTIN[kind], ...registered.filter((info) => info.kind === kind)]);
+  return Object.freeze([...BUILTIN[kind], ...[...registered.values()].map((entry) => entry.info).filter((info) => info.kind === kind)]);
 }
 
 /**
- * The id of the recommended built-in analyzer of a kind, such as `"beats/beat-this-small0"`: the first entry of its built-in catalog. Throws
- * `RangeError` when the category has no built-in analyzer yet, and `TypeError` for an unknown kind.
+ * The id of the recommended built-in analyzer of a kind: the first entry of its built-in catalog, typed as that literal (`"beats/beat-this-small0"`,
+ * `"key/s-key"`, `"loudness/bs1770"`) so `createAnalyzer(defaultAnalyzerId(kind), options)` needs no cast. Throws `RangeError` when the category has no
+ * built-in analyzer yet (`onsets`: its type is `never`), and `TypeError` for an unknown kind.
  */
-export function defaultAnalyzerId(kind: AnalysisKind): string {
+export function defaultAnalyzerId<K extends AnalysisKind>(kind: K): DefaultAnalyzerId<K> {
   if (!Object.hasOwn(BUILTIN, kind)) throw new TypeError(`Unknown analysis kind "${String(kind)}".`);
   const first = BUILTIN[kind][0];
   if (!first) throw new RangeError(`The "${kind}" category has no built-in analyzer yet.`);
-  return first.id;
+  return first.id as DefaultAnalyzerId<K>;
 }

@@ -72,11 +72,11 @@ describe("createAnalyzer", () => {
     const dsp = await createAnalyzer("key/dsp");
     expect(dsp.info.id).toBe("key/dsp");
     expect((await createAnalyzer("loudness/bs1770")).info.id).toBe("loudness/bs1770");
-    await expect(createAnalyzer("key/nope" as "key/dsp")).rejects.toBeInstanceOf(TypeError);
+    await expect(createAnalyzer("key/nope", {} as never)).rejects.toBeInstanceOf(TypeError);
   });
   test("every built-in catalog id can be created", async () => {
     const ort = { InferenceSession: { create: async () => ({}) }, Tensor: class {} } as never;
     for (const kind of ["beats", "key", "loudness"] as const)
-      for (const { id } of catalog(kind)) expect((await createAnalyzer(id as "key/dsp", { ort })).info.id).toBe(id);
+      for (const { id } of catalog(kind)) expect((await createAnalyzer(id, { ort })).info.id).toBe(id);
   });
 });

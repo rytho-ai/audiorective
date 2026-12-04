@@ -1,7 +1,7 @@
 /**
  * `@audiorective/analysis`: offline analysis of audio, organised by category. This root entry is the socket: the result types, `Analyzer`,
- * `normalizeAnalysis`, `httpAnalyzer`, `staticAnalyzer`, the errors, the `catalog` of analyzers per category, `createAnalyzer` to make one by id, and `defineAnalyzer` and
- * `defineModelAnalyzer` for your own. The categories (`/onsets`, `/beats`, `/key`, `/loudness`) hold the built-in analyzers, `/live` the meters
+ * `normalizeAnalysis`, `httpAnalyzer`, `staticAnalyzer`, the errors, the `catalog` of analyzers per category, `createAnalyzer` to make one by id, `registerAnalyzer` to add your own to the catalog, `defineAnalyzer` and
+ * `defineModelAnalyzer` to write one, and `withOptions` and `fallbackAnalyzer` to compose them. The categories (`/onsets`, `/beats`, `/key`, `/loudness`) hold the built-in analyzers, `/live` the meters
  * that measure while audio plays, `/dsp` the parts analyzers are built from. Importing the root loads no model code and no `onnxruntime-web` (`createAnalyzer` loads a category entry only when called).
  */
 export {
@@ -28,11 +28,23 @@ export {
   type TempoCandidate,
 } from "./socket";
 export { catalog, defaultAnalyzerId } from "./catalog";
-export { createAnalyzer, type BuiltinAnalyzerId, type CreateAnalyzerOptions, type CreatedAnalyzer } from "./create";
+export {
+  createAnalyzer,
+  type BuiltinAnalyzerId,
+  type CreatedAnalyzer,
+  type DefaultAnalyzerId,
+  type DefaultAnalyzerIds,
+  type ModelFreeAnalyzerId,
+} from "./create";
+export { fallbackAnalyzer, withOptions } from "./compose";
 export {
   defineAnalyzer,
   defineModelAnalyzer,
+  registerAnalyzer,
+  type AnalyzerFactory,
   type AnalyzerInfoInput,
+  type CreateAnalyzerOptions,
+  type RegisterInfo,
   type LoadContext,
   type ModelOptions,
   type ModelSpec,

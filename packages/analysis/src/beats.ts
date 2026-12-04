@@ -18,7 +18,7 @@ export { fitBeatGrid, type BeatGrid, type BeatGridOptions } from "./grid";
 export const beatsCatalog: readonly AnalyzerInfo[] = BUILTIN.beats;
 
 /**
- * How the beat and downbeat logits become times. `"peaks"` picks the local maxima above one half (fast, no musical model);
+ * How the beat and downbeat logits become times. `"peaks"` picks the local maxima of a logit above 0, the maximum within 60 ms, with downbeats snapped to the nearest beat (fast, no musical model);
  * `"dbn"` decodes them with madmom's dynamic Bayesian network, a model of bar position and tempo (steadier beats and downbeats,
  * especially when the tempo drifts; under half a second for a 5-minute track).
  */
@@ -26,7 +26,7 @@ export type BeatThisPostprocessing = "peaks" | "dbn";
 
 /** Options of `beatThisAnalyzer`: the `ModelOptions` every model-backed analyzer takes, plus the model and the post-processing. */
 export interface BeatThisOptions extends ModelOptions {
-  /** The pinned model to use: `"small0"` (default, 8 MB) or `"final0"` (78 MB). Downloaded from Hugging Face on the first call and kept; its SHA-256 is checked before a session is created. */
+  /** The pinned model to use: `"small0"` (default, 10.6 MB) or `"final0"` (83.2 MB; decimal MB, bytes / 1e6). Downloaded from Hugging Face on the first call and kept; its SHA-256 is checked before a session is created. */
   readonly model?: "small0" | "final0";
   /** Post-processing of every call; `"peaks"` when absent. The model run is the same for both; make one analyzer per mode when you need both. */
   readonly postprocessing?: BeatThisPostprocessing;

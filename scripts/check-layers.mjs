@@ -37,11 +37,13 @@ const CAPABILITIES = {
     // import the root and its own helpers. The socket lives in private modules the root re-exports, so a helper never imports the root.
     extraEntries: ["onsets.ts", "beats.ts", "key.ts", "loudness.ts", "live.ts", "dsp.ts"],
     helpers: {
-      "index.ts": ["socket.ts", "catalog.ts", "define.ts", "create.ts"],
+      "index.ts": ["socket.ts", "catalog.ts", "define.ts", "create.ts", "compose.ts"],
       // `createAnalyzer` reaches the category entries only through dynamic `import()` (so the root loads no model code) and type imports.
-      "create.ts": ["socket.ts", "define.ts", "beats.ts", "key.ts", "loudness.ts"],
+      "create.ts": ["socket.ts", "define.ts", "catalog.ts", "beats.ts", "key.ts", "loudness.ts"],
+      "compose.ts": ["socket.ts"],
       "socket.ts": [],
-      "catalog.ts": ["socket.ts"],
+      // `create.ts` and `define.ts` are type imports (the id and factory types); the registry itself imports no value from them.
+      "catalog.ts": ["socket.ts", "create.ts", "define.ts"],
       "define.ts": ["socket.ts", "catalog.ts", "prepare.ts", "queue.ts"],
       "fetch-verified.ts": ["socket.ts"],
       "dsp-key.ts": ["spectral.ts"],
@@ -58,6 +60,7 @@ const CAPABILITIES = {
       "catalog.ts",
       "define.ts",
       "create.ts",
+      "compose.ts",
       "prepare.ts",
       "queue.ts",
       "fetch-verified.ts",

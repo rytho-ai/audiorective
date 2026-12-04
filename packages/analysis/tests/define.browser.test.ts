@@ -1,6 +1,15 @@
 import { describe, expect, test } from "vitest";
 import type { PCMData } from "@audiorective/core";
-import { AnalysisRequestError, AnalysisResultError, catalog, defaultAnalyzerId, defineAnalyzer, defineModelAnalyzer } from "../src/index";
+import {
+  AnalysisRequestError,
+  AnalysisResultError,
+  catalog,
+  defaultAnalyzerId,
+  defineAnalyzer,
+  defineModelAnalyzer,
+  registerAnalyzer,
+} from "../src/index";
+import { dspKeyAnalyzer } from "../src/key";
 import { beatsCatalog } from "../src/beats";
 import { keyCatalog } from "../src/key";
 import { loudnessCatalog } from "../src/loudness";
@@ -49,13 +58,18 @@ describe("defineAnalyzer", () => {
     expect(await clip(pcm(8000, 1))).toEqual({ times: [0.5] });
   });
 
-  test("register lists it in the catalog after the built-ins; a repeated id throws", () => {
+  test("registerAnalyzer lists it after the built-ins; a repeated id replaces it; a built-in id throws", () => {
     const listed = id("onsets");
-    defineAnalyzer("onsets", { id: listed, name: "mine", license: "MIT", sampleRate: "native", register: true }, () => ({ times: [] }));
-    expect(catalog("onsets").map((info) => info.id)).toContain(listed);
-    expect(() =>
-      defineAnalyzer("onsets", { id: listed, name: "mine", license: "MIT", sampleRate: "native", register: true }, () => ({ times: [] })),
-    ).toThrow(TypeError);
+    const info = { id: listed, kind: "onsets", name: "mine", license: "MIT", sampleRate: "native" } as const;
+    registerAnalyzer(info, () => defineAnalyzer("onsets", info, () => ({ times: [] })));
+    expect(catalog("onsets").map((i) => i.id)).toContain(listed);
+    registerAnalyzer({ ...info, name: "renamed" }, () => defineAnalyzer("onsets", info, () => ({ times: [] })));
+    expect(
+      catalog("onsets")
+        .filter((i) => i.id === listed)
+        .map((i) => i.name),
+    ).toEqual(["renamed"]);
+    expect(() => registerAnalyzer({ ...info, id: "key/dsp", kind: "key" }, () => dspKeyAnalyzer())).toThrow(TypeError);
     expect(
       catalog("beats")
         .slice(0, 2)

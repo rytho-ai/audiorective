@@ -1,4 +1,4 @@
-import { registerInfo } from "./catalog";
+import { addRegistered } from "./catalog";
 import { preparePCM } from "./prepare";
 import { serialQueue } from "./queue";
 import {
@@ -43,7 +43,10 @@ export interface OrtModule {
   readonly Tensor: new (type: "float32", data: Float32Array, dims: number[]) => OrtTensor;
 }
 
-/** The options every model-backed analyzer takes; a factory adds its own fields (Beat This!: `model`, `postprocessing`). */
+/**
+ * The options every model-backed analyzer takes, and the one options type of `createAnalyzer` and of the factories you give `registerAnalyzer`
+ * (an analyzer that needs no model ignores `ort`). A factory adds its own fields (Beat This!: `model`, `postprocessing`).
+ */
 export interface ModelOptions {
   /** The `onnxruntime-web` module. Choose its wasm path and thread count on `ort.env.wasm` before the first call. */
   readonly ort: OrtModule;
@@ -56,6 +59,17 @@ export interface ModelOptions {
   /** Lowercase hex SHA-256 of the file at `modelUrl`; required with it, and checked before a session is created. The pinned models' checksums are built in. */
   readonly modelSha256?: string;
 }
+
+/** What `createAnalyzer` passes to a factory: the `ModelOptions`, plus `postprocessing`, which only Beat This! reads (others ignore it). */
+export interface CreateAnalyzerOptions extends ModelOptions {
+  /** Beat This! only: `"peaks"` (default) or `"dbn"`. */
+  readonly postprocessing?: "peaks" | "dbn";
+}
+
+/** Makes the analyzer of a registered id; `createAnalyzer(id, options)` calls it with its `options`. May be asynchronous (a dynamic `import()`). */
+export type AnalyzerFactory<K extends AnalysisKind = AnalysisKind> = (
+  options: CreateAnalyzerOptions,
+) => DescribedAnalyzer<K, any> | Promise<DescribedAnalyzer<K, any>>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 /** Confirms you have read the licence of non-commercial weights; required by analyzers whose `commercialUse` is false. */
 export type NoncommercialAcknowledgement = { readonly acceptNoncommercialLicense: true };
@@ -107,8 +121,6 @@ export interface AnalyzerInfoInput {
   /** Shortest audio it accepts, in seconds; shorter audio rejects with `RangeError`. */
   readonly minSeconds?: number;
   readonly notes?: string;
-  /** List it in `catalog(kind)` next to the built-ins. Default false. */
-  readonly register?: boolean;
   /**
    * What to do with times past the end of the audio (a model that pads its input often reports a few): `"reject"` (default) fails the
    * call with `AnalysisResultError`; `"clip"` drops onset and beat times past the end and cuts spans at the end.
@@ -174,7 +186,7 @@ function finish<K extends AnalysisKind>(kind: K, raw: unknown, duration: number,
  * With a function, what it returns is the raw result: the gate checks it and `native()` returns it as it came. Pass `{ run, toResult }`
  * instead when the function produces something richer (a profile, scores, an embedding): `run` returns it, `native()` returns it untouched, and
  * `toResult` turns it into the category's raw result for the gate. `dispose()` resolves once the calls ahead of it have finished (there is no model to release).
- * Throws `RangeError` for a `sampleRate` that is not a positive number or `"native"`, and `TypeError` for a `register: true` id that is already listed.
+ * Throws `RangeError` for a `sampleRate` that is not a positive number or `"native"`. It is not listed in the catalog: to list it and let `createAnalyzer` build it, pass it to `registerAnalyzer`.
  */
 export function defineAnalyzer<K extends AnalysisKind>(
   kind: K,
@@ -202,6 +214,23 @@ export function defineAnalyzer<K extends AnalysisKind, Native>(
     run: (_model, audio, options) => run(audio, options),
     ...(toResult ? { toResult } : {}),
   });
+}
+
+// ---------------------------------------------------------------- registerAnalyzer
+
+/** The description `registerAnalyzer` takes: `AnalyzerInfoInput` and the category (`pastEnd` belongs to `defineAnalyzer`, not here). */
+export type RegisterInfo<K extends AnalysisKind = AnalysisKind> = Omit<AnalyzerInfoInput, "pastEnd"> & { readonly kind: K };
+
+/**
+ * Lists an analyzer in `catalog(info.kind)` and lets `createAnalyzer(info.id, options)` build it by calling `factory(options)`. The factory
+ * runs on every `createAnalyzer` call (so it can use the `ort` of that call) and may be asynchronous; it should return a new analyzer each time.
+ * Registering an id again replaces the earlier entry (info and factory, keeping its place in the list), so a module that runs twice (HMR,
+ * tests) is safe. A built-in id throws `TypeError`, as does an empty id; a bad `sampleRate` throws `RangeError`. Nothing is built or downloaded
+ * until `createAnalyzer` is called. The id's category prefix should match `info.kind` by convention (`"key/mine"`); it is not checked.
+ */
+export function registerAnalyzer<K extends AnalysisKind>(info: RegisterInfo<K>, factory: AnalyzerFactory<K>): void {
+  const { kind, ...input } = info;
+  addRegistered({ info: describe(kind, input), factory: factory as AnalyzerFactory });
 }
 
 // ---------------------------------------------------------------- defineModelAnalyzer
@@ -244,7 +273,6 @@ export function defineModelAnalyzer<K extends AnalysisKind, Model, Native>(
 ): DescribedAnalyzer<K, Native> {
   const described = describe(kind, info);
   const pastEnd = info.pastEnd ?? "reject";
-  if (info.register) registerInfo(described);
   const enqueue = serialQueue();
   let loaded: { readonly model: Model } | undefined;
 

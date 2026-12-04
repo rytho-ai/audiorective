@@ -31,7 +31,7 @@ export type SkeyOptions = ModelOptions;
 
 /** What S-KEY produced, untouched (`native()`). */
 export interface SkeyNative {
-  /** The 24 softmax probabilities in the S-KEY checkpoint order (12 major keys from A, then 12 minor keys from B): `frames` is 1, `classes` is 24. */
+  /** The 24 softmax probabilities in the S-KEY checkpoint order (12 major keys from A, then 12 minor keys from B; each list in the sharp spelling from that tonic up): `frames` is 1, `classes` is 24. */
   readonly probabilities: NativeArray;
 }
 
