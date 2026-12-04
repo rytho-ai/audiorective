@@ -1,10 +1,11 @@
 /**
  * `@audiorective/analysis/skey`: the S-KEY musical key estimator (Deezer, MIT, ICASSP 2025) as an `Analyzer<"key">`.
- * The model runs in the caller's `onnxruntime-web`; this entry holds the resampling, the model download and the mapping of the 24 outputs to keys, and has no
- * DOM dependency, so it runs in a Worker.
+ * The model runs in the caller's `onnxruntime-web`. The model download (checksum-verified) and the network run are OpenMIRLab's `skey-infer`
+ * JavaScript entry, vendored unmodified under `vendor/openmirlab/skey`; this entry adds the audio contract (`PCMData`, any rate, any channel
+ * count), the queue and the mapping of the 24 probabilities to keys. It has no DOM dependency, so it runs in a Worker.
  */
 
-import { resamplePCM, type PCMData } from "@audiorective/core";
+import type { PCMData } from "@audiorective/core";
 import {
   AnalysisRequestError,
   normalizeAnalysis,
@@ -14,6 +15,8 @@ import {
   type KeyMode,
   type KeyTonic,
 } from "./index";
+import { createSKey, type OrtLike } from "./vendor/openmirlab/skey/index.js";
+import { lateFetch, modelFailure, modelSignal, serialQueue } from "./model-analyzer";
 
 /** A model output as `onnxruntime-web` returns it; only the data is read. */
 export interface SkeyTensor {
@@ -52,8 +55,10 @@ export interface SkeyProgress {
 
 /** Options of `skeyAnalyzer`. */
 export interface SkeyOptions {
-  /** URL of the S-KEY ONNX model (see docs). Fetched on the first call and kept. */
-  readonly modelUrl: string | URL;
+  /** URL of an S-KEY ONNX model to use instead of the pinned Hugging Face download (a mirror, or a copy on your own origin). Requires `modelSha256`. */
+  readonly modelUrl?: string | URL;
+  /** Lowercase hex SHA-256 of the file at `modelUrl`; required with it. The default model's checksum is pinned. It is checked before a session is created. */
+  readonly modelSha256?: string;
   /** The `onnxruntime-web` module. Choose its wasm path and thread count on `ort.env.wasm` before the first call. */
   readonly ort: SkeyOrt;
   /** Called while the analysis runs; at least once per stage. */
@@ -76,133 +81,66 @@ export type SkeyAnalyzer = ((audio: PCMData, options?: SkeyAnalyzeOptions) => Pr
   dispose(): Promise<void>;
 };
 
-/** The sample rate the model reads. */
-const MODEL_SAMPLE_RATE = 22050;
-
 /** The 24 outputs in the model's order: the 12 major keys from A, then the 12 minor keys from B (the order of the S-KEY checkpoint's `key_map`). Sharp spellings. */
 const OUTPUT_KEYS: readonly { readonly tonic: KeyTonic; readonly mode: KeyMode }[] = [
   ...(["A", "A#", "B", "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#"] as const).map((tonic) => ({ tonic, mode: "major" as const })),
   ...(["B", "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#"] as const).map((tonic) => ({ tonic, mode: "minor" as const })),
 ];
 
-const nextTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
-
-async function downloadModel(url: string | URL, send: typeof fetch, signal: AbortSignal | undefined, report: (fraction: number) => void) {
-  let response: Response;
-  try {
-    response = await send(url, { signal });
-  } catch (cause) {
-    if (signal?.aborted) throw signal.reason;
-    throw new AnalysisRequestError("key", `S-KEY model request failed: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
-  }
-  if (!response.ok) throw new AnalysisRequestError("key", `S-KEY model server answered HTTP ${response.status}.`, { status: response.status });
-  const total = Number(response.headers.get("content-length")) || 0;
-  if (!response.body) return new Uint8Array(await response.arrayBuffer());
-  const parts: Uint8Array[] = [];
-  let received = 0;
-  const reader = response.body.getReader();
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      parts.push(value);
-      received += value.length;
-      if (total) report(Math.min(1, received / total));
-    }
-  } catch (cause) {
-    if (signal?.aborted) throw signal.reason;
-    throw new AnalysisRequestError("key", `S-KEY model download failed: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
-  }
-  const bytes = new Uint8Array(received);
-  let at = 0;
-  for (const part of parts) {
-    bytes.set(part, at);
-    at += part.length;
-  }
-  return bytes;
-}
-
-/** The mono signal at the model rate: the mean of the channels, resampled with core's Kaiser-windowed sinc. */
-function modelSignal(audio: PCMData): Float32Array {
-  const { channels, sampleRate } = audio;
-  const frames = channels[0]?.length ?? 0;
-  let mono: Float32Array;
-  if (channels.length === 1) mono = channels[0];
-  else {
-    mono = new Float32Array(frames);
-    for (const channel of channels) for (let i = 0; i < frames; i++) mono[i] += channel[i];
-    for (let i = 0; i < frames; i++) mono[i] /= channels.length;
-  }
-  return sampleRate === MODEL_SAMPLE_RATE ? mono : resamplePCM({ channels: [mono], sampleRate }, MODEL_SAMPLE_RATE).channels[0];
-}
+const isTonic = (value: string): value is KeyTonic => OUTPUT_KEYS.some((key) => key.tonic === value);
 
 /**
  * S-KEY as an analyzer: the key of the whole piece, from a 328 KB network (Deezer, ICASSP 2025, MIT).
  *
- * Each call downmixes to mono, resamples to 22 050 Hz and runs the network once over the whole signal (a variable-time-constant-Q front end is part of the
- * graph). `scores` lists all 24 keys by the network's softmax probability, best first; `confidence` is the probability of the best key. The model is fetched
- * and the session created on the first call (and again after `dispose()` or a failed load); later calls reuse it. Calls run one after the other. The result
- * passes `normalizeAnalysis`. Audio shorter than a second, or silence, still returns the network's reading; check `confidence`.
+ * Each call downmixes to mono, resamples to 22 050 Hz and runs the network once over the whole signal through one reusable OpenMIRLab `createSKey`
+ * instance (a variable-time-constant-Q front end is part of the graph). `scores` lists all 24 keys by the network's softmax probability, best first;
+ * `confidence` is the probability of the best key. The model is downloaded, its SHA-256 checked and the session created on the first call (and
+ * again after `dispose()` or a failed load); later calls reuse it. Calls and `dispose()` run one after the other. The result passes
+ * `normalizeAnalysis`. Audio shorter than a second, or silence, still returns the network's reading; check `confidence`; audio with no samples rejects
+ * with a `RangeError`.
  *
- * `options.onProgress` of a call replaces the creation-time `onProgress` for that call. Aborting through `options.signal` rejects with the signal's reason; it
- * takes effect before the run starts and after it ends, since a network run cannot be interrupted. A model that cannot be fetched rejects with
- * `AnalysisRequestError`. The model must take `audio` of shape `[1, samples]` (mono, 22 050 Hz, free length) and return 24 probabilities of shape `[1, 24]`
- * in the order of `scripts/convert-skey.md`.
+ * `options.onProgress` of a call replaces the creation-time `onProgress` for that call. Aborting through `options.signal` rejects with the signal's
+ * reason; it takes effect before the run starts and after it ends, since a network run cannot be interrupted. A model that cannot be fetched, whose
+ * checksum does not match or that cannot be loaded rejects with `AnalysisRequestError`, and no session is created from unverified bytes. `modelUrl`
+ * without `modelSha256` throws a `TypeError` when the analyzer is created. A custom model must take `audio` of shape `[1, samples]` (mono, 22 050 Hz,
+ * free length) and return `probs`, 24 probabilities of shape `[1, 24]` in the order of the pinned model (see the OpenMIRLab `skey-infer` repository).
  */
 export function skeyAnalyzer(options: SkeyOptions): SkeyAnalyzer {
-  const { modelUrl, ort, executionProviders = ["wasm"] } = options;
-  let loading: Promise<SkeySession> | undefined;
-  let queue: Promise<unknown> = Promise.resolve();
-
-  const session = (signal: AbortSignal | undefined, onProgress: SkeyOptions["onProgress"]): Promise<SkeySession> => {
-    loading ??= (async () => {
-      onProgress?.({ stage: "model", fraction: 0 });
-      const bytes = await downloadModel(modelUrl, options.fetch ?? fetch, signal, (fraction) => onProgress?.({ stage: "model", fraction }));
-      const created = await ort.InferenceSession.create(bytes, { executionProviders });
-      onProgress?.({ stage: "model", fraction: 1 });
-      return created;
-    })();
-    loading.catch(() => (loading = undefined));
-    return loading;
-  };
+  const { modelUrl, modelSha256, ort, executionProviders } = options;
+  const estimator = createSKey({
+    ort: ort as unknown as OrtLike,
+    fetch: options.fetch ?? lateFetch,
+    onProgress: options.onProgress,
+    ...(modelUrl === undefined ? {} : { modelUrl: String(modelUrl) }),
+    ...(modelSha256 === undefined ? {} : { modelSha256 }),
+    ...(executionProviders === undefined ? {} : { executionProviders }),
+  });
+  const enqueue = serialQueue();
 
   const run = async (audio: PCMData, analyzeOptions?: SkeyAnalyzeOptions): Promise<AnalysisResults["key"]> => {
     const signal = analyzeOptions?.signal;
-    const onProgress = analyzeOptions?.onProgress ?? options.onProgress;
     signal?.throwIfAborted();
     const duration = (audio.channels[0]?.length ?? 0) / audio.sampleRate;
-    const model = await session(signal, onProgress);
-    signal?.throwIfAborted();
-
-    onProgress?.({ stage: "inference", fraction: 0 });
-    await nextTask();
-    signal?.throwIfAborted();
     const samples = modelSignal(audio);
-    const feeds = { [model.inputNames[0]]: new ort.Tensor("float32", samples, [1, samples.length]) } as Record<string, never>;
-    const out = await model.run(feeds);
-    const probabilities = out[model.outputNames[0]].data;
-    onProgress?.({ stage: "inference", fraction: 1 });
-    signal?.throwIfAborted();
-
-    const scores: KeyCandidate[] = OUTPUT_KEYS.map((key, i) => ({ ...key, score: probabilities[i] })).sort((a, b) => b.score - a.score);
+    if (samples.length === 0) throw new RangeError("S-KEY needs audio with at least one sample");
+    let native: Awaited<ReturnType<typeof estimator.analyze>>;
+    try {
+      native = await estimator.analyze(samples, { signal, onProgress: analyzeOptions?.onProgress });
+    } catch (error) {
+      throw modelFailure("S-KEY", signal, error, (message, status) => new AnalysisRequestError("key", message, { status, cause: error }));
+    }
+    const scores: KeyCandidate[] = OUTPUT_KEYS.map((key, i) => ({ ...key, score: native.probs[i] })).sort((a, b) => b.score - a.score);
     const best = scores[0];
+    // The entry reports its own tonic as a plain string; accept it only when it is a `KeyTonic` and names the key this table puts first.
+    if (!isTonic(native.tonic) || native.tonic !== best.tonic || native.mode !== best.mode) {
+      throw new RangeError(
+        `S-KEY reported ${native.tonic} ${native.mode}, which disagrees with the 24-key order of this package (${best.tonic} ${best.mode})`,
+      );
+    }
     return normalizeAnalysis("key", { tonic: best.tonic, mode: best.mode, confidence: Math.min(1, Math.max(0, best.score)), scores }, duration);
   };
 
-  const analyzer: SkeyAnalyzer = Object.assign(
-    (audio: PCMData, analyzeOptions?: SkeyAnalyzeOptions) => {
-      const result = queue.then(() => run(audio, analyzeOptions));
-      queue = result.catch(() => undefined);
-      return result;
-    },
-    {
-      async dispose() {
-        const pending = loading;
-        loading = undefined;
-        const model = await pending?.catch(() => undefined);
-        await model?.release?.();
-      },
-    },
-  );
-  return analyzer;
+  return Object.assign((audio: PCMData, analyzeOptions?: SkeyAnalyzeOptions) => enqueue(() => run(audio, analyzeOptions)), {
+    dispose: () => enqueue(() => estimator.dispose()),
+  });
 }
