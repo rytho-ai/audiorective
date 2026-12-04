@@ -37,10 +37,11 @@ const CAPABILITIES = {
     // import the root and its own helpers. The socket lives in private modules the root re-exports, so a helper never imports the root.
     extraEntries: ["onsets.ts", "beats.ts", "key.ts", "loudness.ts", "tags.ts", "live.ts", "dsp.ts"],
     helpers: {
-      "index.ts": ["socket.ts", "kinds.ts", "catalog.ts", "define.ts", "create.ts", "compose.ts"],
+      "index.ts": ["socket.ts", "kinds.ts", "catalog.ts", "define.ts", "create.ts", "compose.ts", "generic-tags.ts"],
       // `createAnalyzer` reaches the category entries only through dynamic `import()` (so the root loads no model code) and type imports.
       "create.ts": ["socket.ts", "define.ts", "catalog.ts", "onsets.ts", "beats.ts", "key.ts", "loudness.ts", "tags.ts"],
       "compose.ts": ["socket.ts"],
+      "generic-tags.ts": ["socket.ts"],
       // The kinds registry: the gates of the built-in kinds and the gate context sit below it, the errors below those; the types they check are imports of `socket.ts` (type imports only).
       "socket.ts": ["errors.ts", "gate-context.ts", "kinds.ts", "builtin-gates.ts"],
       "errors.ts": ["socket.ts"],
@@ -71,6 +72,7 @@ const CAPABILITIES = {
       "define.ts",
       "create.ts",
       "compose.ts",
+      "generic-tags.ts",
       "prepare.ts",
       "queue.ts",
       "fetch-verified.ts",

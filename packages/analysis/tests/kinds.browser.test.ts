@@ -8,7 +8,9 @@ import {
   defineAnalysisKind,
   defineAnalyzer,
   defineModelAnalyzer,
+  GENERIC_TAG_LABELS,
   httpAnalyzer,
+  isGenericTag,
   normalizeAnalysis,
   registerAnalyzer,
   staticAnalyzer,
@@ -48,6 +50,28 @@ function failure(run: () => unknown): AnalysisResultError {
   }
   throw new Error("expected AnalysisResultError");
 }
+
+describe("built-in catalogs from the root alone", () => {
+  test.each([
+    ["onsets", ["onsets/ddc"]],
+    ["beats", ["beats/beat-this-small0", "beats/beat-this-final0"]],
+    ["key", ["key/s-key", "key/dsp"]],
+    ["loudness", ["loudness/bs1770"]],
+    ["tags", ["tags/efficientat"]],
+  ] as const)("catalog(%s) lists its built-ins and defaultAnalyzerId is the first", (kind, ids) => {
+    expect(catalog(kind).map((info) => info.id)).toEqual(ids);
+    expect(defaultAnalyzerId(kind)).toBe(ids[0]);
+  });
+});
+
+describe("generic tags", () => {
+  test("GENERIC_TAG_LABELS and isGenericTag skip broad labels", () => {
+    expect(isGenericTag({ label: "Music" })).toBe(true);
+    expect(isGenericTag({ label: "Musical instrument" })).toBe(true);
+    expect(isGenericTag({ label: "Guitar" })).toBe(false);
+    expect(GENERIC_TAG_LABELS.has("Silence")).toBe(true);
+  });
+});
 
 describe("the tags kind", () => {
   const tag = (label: string, id: string, score: number) => ({ label, id, score });
@@ -278,6 +302,44 @@ describe("GateContext", () => {
   });
 
   describe("spans", () => {
+    test("rejects overlapping spans, names the later one by input position, and allows touching spans", () => {
+      const spansOf = (value: unknown) => normalizeAnalysis(sections, { sections: value }, 10);
+      const bad = failure(() =>
+        spansOf([
+          { start: 0, end: 4, label: "a" },
+          { start: 4, end: 6, label: "b" },
+          { start: 5, end: 8, label: "c" },
+        ]),
+      );
+      expect(bad).toMatchObject({ kind: "sections", field: "sections[2].start" });
+      expect(bad.message).toBe(
+        'Analysis result for "sections" is invalid: sections[2].start must not overlap sections[1] (it ends at 6 s, this one starts at 5 s).',
+      );
+      // unsorted input: the position in the input is reported, not the sorted one
+      expect(
+        failure(() =>
+          spansOf([
+            { start: 5, end: 8, label: "c" },
+            { start: 0, end: 6, label: "a" },
+          ]),
+        ),
+      ).toMatchObject({ field: "sections[0].start" });
+      // a span inside another one overlaps it too
+      expect(
+        failure(() =>
+          spansOf([
+            { start: 0, end: 9, label: "a" },
+            { start: 2, end: 3, label: "b" },
+          ]),
+        ),
+      ).toMatchObject({ field: "sections[1].start" });
+      expect(
+        spansOf([
+          { start: 0, end: 4, label: "a" },
+          { start: 4, end: 8, label: "b" },
+        ]).sections,
+      ).toHaveLength(2);
+    });
     const spans = (value: unknown, duration = 10) => normalizeAnalysis(sections, { sections: value }, duration);
     test("returns fresh objects sorted by start, without extra fields", () => {
       const input = [

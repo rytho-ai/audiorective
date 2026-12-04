@@ -28,7 +28,11 @@ export interface GateContext {
   fail(field: string, problem: string): never;
   /** A list of times: finite numbers inside `[0, duration]`. Returns it sorted, with exact duplicates removed. */
   times(field: string, value: unknown): number[];
-  /** A list of `{ start, end, label }`: finite times with `0 <= start < end <= duration`, and a non-empty string `label`. Returns fresh objects sorted by `start` (then `end`). */
+  /**
+   * A list of `{ start, end, label }`: finite times with `0 <= start < end <= duration`, a non-empty string `label`, and no two spans overlapping
+   * (a span may start exactly where the previous one ends). Returns fresh objects sorted by `start`, so the result is ascending and non-overlapping. An overlap
+   * fails naming the later span's `start` by its position in the input, such as `segments[3].start`.
+   */
   spans(field: string, value: unknown): Span[];
   /** A finite number, inside `range` when one is given. */
   number(field: string, value: unknown, range?: NumberRange): number;
@@ -71,7 +75,7 @@ export function contextFor(kind: AnalysisKind, duration: number): GateContext {
     string: (field, value) => (typeof value === "string" ? value : fail(field, "must be a string")),
     spans(field, value) {
       if (!Array.isArray(value)) return fail(field, "must be an array of { start, end, label }");
-      const list: Span[] = [];
+      const list: { span: Span; at: number }[] = [];
       for (let i = 0; i < value.length; i++) {
         const item: unknown = value[i];
         const at = `${field}[${i}]`;
@@ -83,9 +87,19 @@ export function contextFor(kind: AnalysisKind, duration: number): GateContext {
         if (end <= start) return fail(`${at}.end`, "must be after start");
         const { label } = item;
         if (typeof label !== "string" || label.trim() === "") return fail(`${at}.label`, "must be a non-empty string");
-        list.push({ start, end, label });
+        list.push({ span: { start, end, label }, at: i });
       }
-      return list.sort((a, b) => a.start - b.start || a.end - b.end);
+      list.sort((a, b) => a.span.start - b.span.start || a.span.end - b.span.end || a.at - b.at);
+      for (let i = 1; i < list.length; i++) {
+        const before = list[i - 1]!;
+        const here = list[i]!;
+        if (here.span.start < before.span.end)
+          return fail(
+            `${field}[${here.at}].start`,
+            `must not overlap ${field}[${before.at}] (it ends at ${before.span.end} s, this one starts at ${here.span.start} s)`,
+          );
+      }
+      return list.map(({ span }) => span);
     },
   };
 }
