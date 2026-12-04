@@ -13,6 +13,7 @@ export const BUILTIN: {
   readonly key: readonly AnalyzerInfo[];
   readonly loudness: readonly AnalyzerInfo[];
   readonly tags: readonly AnalyzerInfo[];
+  readonly chords: readonly AnalyzerInfo[];
 } = {
   onsets: [
     {
@@ -96,6 +97,19 @@ export const BUILTIN: {
         "What the whole clip sounds like: 527 AudioSet labels (instruments, voices, genres), no times. 4.0 MB: the model and three small tables. Upstream MIT plus the author's written clarification for the checkpoint; the AudioSet label list is CC BY-SA 4.0.",
     },
   ],
+  chords: [
+    {
+      id: "chords/lv-chordia",
+      kind: "chords",
+      name: "LV-Chordia",
+      license: "MIT",
+      commercialUse: true,
+      sampleRate: 22050,
+      downloadBytes: 9_786_644,
+      notes:
+        "Chords over time with extensions, inversions and no-chord, 301 labels in Harte syntax. 9.8 MB: the 9.6 MB model, two small tables, the Soxr resampler (99 KB) and one 38 to 40 KB tuning plan. The model is MIT; the Soxr resampler it runs is LGPL-2.1-or-later and ships with its notices. Very quiet audio and silence are outside what it was checked on.",
+    },
+  ],
 };
 
 /** The built-in analyzers of `kind`; none for a kind of your own. */
@@ -136,7 +150,7 @@ export function catalog<K extends AnalysisKind>(kindRef: KindRef<K>): readonly A
 
 /**
  * The id of the recommended built-in analyzer of a kind: the first entry of its built-in catalog, typed as that literal (`"onsets/ddc"`, `"beats/beat-this-small0"`,
- * `"key/s-key"`, `"loudness/bs1770"`, `"tags/efficientat"`) so `createAnalyzer(defaultAnalyzerId(kind), options)` needs no cast. Throws `RangeError` when the category has no
+ * `"key/s-key"`, `"loudness/bs1770"`, `"tags/efficientat"`, `"chords/lv-chordia"`) so `createAnalyzer(defaultAnalyzerId(kind), options)` needs no cast. Throws `RangeError` when the category has no
  * built-in analyzer (a type of `never`), and `TypeError` for an unknown kind.
  */
 export function defaultAnalyzerId<K extends AnalysisKind>(kindRef: KindRef<K>): DefaultAnalyzerId<K> {

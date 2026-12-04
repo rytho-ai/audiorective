@@ -3,6 +3,7 @@ import { findRegistered } from "./catalog";
 import type { CreateAnalyzerOptions } from "./define";
 import type { DspKeyNative, SkeyNative } from "./key";
 import type { DdcOnsetsNative } from "./onsets";
+import type { LvChordiaNative } from "./chords";
 import type { EfficientAtNative } from "./tags";
 import type { AnalysisKind, DescribedAnalyzer, LoudnessResult } from "./socket";
 
@@ -15,6 +16,7 @@ interface Creatable {
   "key/dsp": DescribedAnalyzer<"key", DspKeyNative>;
   "loudness/bs1770": DescribedAnalyzer<"loudness", LoudnessResult>;
   "tags/efficientat": DescribedAnalyzer<"tags", EfficientAtNative>;
+  "chords/lv-chordia": DescribedAnalyzer<"chords", LvChordiaNative>;
 }
 
 /** The catalog id of a built-in analyzer. */
@@ -33,6 +35,7 @@ export interface DefaultAnalyzerIds {
   key: "key/s-key";
   loudness: "loudness/bs1770";
   tags: "tags/efficientat";
+  chords: "chords/lv-chordia";
 }
 
 /** The type of `defaultAnalyzerId(kind)`. */
@@ -46,7 +49,7 @@ export type AnalyzerId<K extends AnalysisKind = AnalysisKind> = `${K}/${string}`
 
 /**
  * Makes the analyzer with catalog id `id`: any id `catalog(kind)` lists, a built-in or one you added with `registerAnalyzer`, with one options type
- * (`CreateAnalyzerOptions`: the `ModelOptions` plus the fields of one analyzer: Beat This!'s `postprocessing`, DDC's `threshold`, EfficientAT's `padToSeconds`). An analyzer that needs no model ignores `ort`. Call it once per
+ * (`CreateAnalyzerOptions`: the `ModelOptions` plus the fields of one analyzer: Beat This!'s `postprocessing`, DDC's `threshold`, EfficientAT's `padToSeconds`, LV-Chordia's `soxr`). An analyzer that needs no model ignores `ort`. Call it once per
  * analyzer and keep the result (a model analyzer loads its model on its first call). Ids are `"<kind>/<name>"`, and the type follows the prefix: a built-in id
  * returns its exact type (`createAnalyzer("key/dsp")` is a `DescribedAnalyzer<"key", DspKeyNative>`; the two ids that need no model take no options), any
  * other id typed `AnalyzerId<K>` (`"key/mine"`, or a variable you typed `` `key/${string}` ``) returns a `DescribedAnalyzer<K>`, and a plain `string`
@@ -84,6 +87,8 @@ async function build(id: string, o: CreateAnalyzerOptions): Promise<DescribedAna
       return (await import("./loudness")).loudnessAnalyzer;
     case "tags/efficientat":
       return (await import("./tags")).efficientAtAnalyzer(o);
+    case "chords/lv-chordia":
+      return (await import("./chords")).lvChordiaAnalyzer(o);
     default: {
       const entry = findRegistered(id);
       if (!entry) throw new TypeError(`No analyzer with id "${id}" is in the catalog; catalog(kind) lists the ids.`);

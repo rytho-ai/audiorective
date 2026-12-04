@@ -1,7 +1,7 @@
 {
   "name": "@audiorective/analysis",
   "version": "3.0.0-beta.0",
-  "description": "Analysis by category: onsets, beats, key, loudness and tags behind one analyzer socket, with a catalog, DDC, Beat This!, S-KEY and EfficientAT built in, your own categories, live meters, and the parts to write your own analyzer",
+  "description": "Analysis by category: onsets, beats, key, loudness, tags and chords behind one analyzer socket, with a catalog, DDC, Beat This!, S-KEY, EfficientAT and LV-Chordia built in, your own categories, live meters, and the parts to write your own analyzer",
   "type": "module",
   "license": "MIT",
   "homepage": "https://github.com/audiorective/audiorective/tree/main/packages/analysis#readme",
@@ -44,6 +44,10 @@
     "./tags": {
       "types": "./dist/tags.d.ts",
       "import": "./dist/tags.js"
+    },
+    "./chords": {
+      "types": "./dist/chords.d.ts",
+      "import": "./dist/chords.js"
     },
     "./live": {
       "types": "./dist/live.d.ts",
