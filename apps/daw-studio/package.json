@@ -7,7 +7,7 @@
     "dev": "vite --host 127.0.0.1 --port 5380 --strictPort",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
-    "smoke": "node smoke/tokens.mjs && node smoke/boot.mjs && node smoke/projects.mjs && node smoke/start.mjs && node smoke/reference.mjs && node smoke/recovery.mjs && node smoke/session.mjs && node smoke/mixer.mjs && node smoke/settings.mjs && node smoke/themes.mjs && node smoke/i18n.mjs && node smoke/samples.mjs && node smoke/fades.mjs && node smoke/rhythm.mjs && node smoke/live.mjs && node smoke/export.mjs && node smoke/editor.mjs && node smoke/dock.mjs && node smoke/dock.mjs en && node smoke/warp.mjs && node smoke/stretch.mjs && node smoke/webclap.mjs && node smoke/listen.mjs && node smoke/listen.mjs en && node smoke/pitch.mjs && node smoke/pitch.mjs en && node smoke/beats.mjs && node smoke/onsets.mjs && node smoke/comments.mjs && node smoke/mcp.mjs",
+    "smoke": "node smoke/tokens.mjs && node smoke/boot.mjs && node smoke/projects.mjs && node smoke/start.mjs && node smoke/reference.mjs && node smoke/recovery.mjs && node smoke/session.mjs && node smoke/mixer.mjs && node smoke/settings.mjs && node smoke/themes.mjs && node smoke/i18n.mjs && node smoke/samples.mjs && node smoke/fades.mjs && node smoke/rhythm.mjs && node smoke/live.mjs && node smoke/export.mjs && node smoke/editor.mjs && node smoke/dock.mjs && node smoke/dock.mjs en && node smoke/warp.mjs && node smoke/stretch.mjs && node smoke/webclap.mjs && node smoke/listen.mjs && node smoke/listen.mjs en && node smoke/pitch.mjs && node smoke/pitch.mjs en && node smoke/beats.mjs && node smoke/onsets.mjs && node smoke/chords.mjs && node smoke/comments.mjs && node smoke/mcp.mjs",
     "smoke:tokens": "node smoke/tokens.mjs",
     "smoke:boot": "node smoke/boot.mjs",
     "smoke:projects": "node smoke/projects.mjs",
@@ -31,6 +31,7 @@
     "smoke:stretch": "node smoke/stretch.mjs",
     "smoke:beats": "node smoke/beats.mjs",
     "smoke:onsets": "node smoke/onsets.mjs",
+    "smoke:chords": "node smoke/chords.mjs",
     "smoke:comments": "node smoke/comments.mjs",
     "smoke:mcp": "node smoke/mcp.mjs",
     "smoke:webclap": "node smoke/webclap.mjs"
