@@ -323,6 +323,40 @@ iso.gains.mid.gain.value = 0.5; // −6 dB; any gain from 0 up works as a fader
 
 With all three gains at 1 the sum is flat within 0.1 dB from 40 Hz to 10 kHz (the two crossovers add up to an allpass). The kill is as deep as the neighbouring crossover slopes allow, since each band's edge leaks into the next: measured with sines at 250 Hz and 2.5 kHz corners, killing a band leaves −56 dB at 50 Hz (low), −34 dB at 790 Hz (mid) and −55 dB at 10 kHz (high), and the bands that stay on lose under 1.5 dB at their own centres. The mid band is two corners wide, so its kill is shallowest; spread the corners further apart for a deeper mid kill. The recipe is mirrored by `packages/effects/tests/isolator.test.ts`.
 
+### Frequency-coloured waveform
+
+A DJ waveform that shows where the energy sits (bass blue, mids amber, highs white) is the [isolator](#three-band-isolator-with-kill) run offline, one band per output channel, then [`summarizePeaks`](core.md#pcm-peak-summaries) on each channel. No analysis package is involved, and the layers match the mixer EQ exactly: what the LOW kill removes is the blue layer.
+
+```typescript
+import { summarizePeaks } from "@audiorective/core/peaks";
+
+declare function createIsolator(ctx: BaseAudioContext): {
+  input: AudioNode;
+  gains: { low: GainNode; mid: GainNode; high: GainNode };
+  dispose(): void;
+};
+
+async function bandRms(buffer: AudioBuffer, framesPerPeak = 128): Promise<Float32Array[]> {
+  const ctx = new OfflineAudioContext({ numberOfChannels: 3, length: buffer.length, sampleRate: buffer.sampleRate });
+  const source = new AudioBufferSourceNode(ctx, { buffer });
+  const iso = createIsolator(ctx);
+  const merger = new ChannelMergerNode(ctx, { numberOfInputs: 3 }); // each merger input is mono: a band arrives as its downmix
+  source.connect(iso.input);
+  iso.gains.low.connect(merger, 0, 0);
+  iso.gains.mid.connect(merger, 0, 1);
+  iso.gains.high.connect(merger, 0, 2);
+  merger.connect(ctx.destination);
+  source.start();
+  const rendered = await ctx.startRendering();
+  iso.dispose();
+  return [0, 1, 2].map((b) => summarizePeaks({ channels: [rendered.getChannelData(b)], sampleRate: rendered.sampleRate }, { framesPerPeak }).rms);
+}
+```
+
+Draw the three `rms` arrays as layers, low at the back and tallest, high in front and shortest, so all three show where all three play. Scale each band by its own loudest bin rather than one shared scale: the high band carries far less energy than the bass and would otherwise be a thin line, and "the bass drops out here" is what the picture is for. For a whole-track overview, merge runs of fine bins (the RMS of equal-length bins is the root of their mean square) instead of summarising again. The colours describe frequency, not instruments: a vocal and a snare both land in the mid band.
+
+Cost, measured in Chrome on a 4:35 stereo track at 44.1 kHz: the offline render takes about 4 s on the rendering thread and does not block the page; the three summaries are main-thread passes of under 100 ms each, so yield between them. Start it after the track is playable and draw a single-colour waveform until it lands.
+
 ### Parametric equalizer
 
 `Equalizer(context, { bands, wet? })` chains peaking Filter bands. Give each band a center `frequency` in 20–20,000 Hz, `gain` from −24 to +24 dB and `q` from 0.1 to 20. The band controls on `equalizer.bands` are schedulable Params; the same Params are registered in `equalizer.params` as `band<i>Frequency`, `band<i>Gain` and `band<i>Q` (zero-based `i`). Call `setBands()` with the same number of bands to update an existing bank. `params.wet` controls one wet/dry mix around the entire chain.

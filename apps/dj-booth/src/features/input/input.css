@@ -1,0 +1,244 @@
+/* features/input: key caps on controls, the key map editor, the MIDI page. Tokens only, no raw colours. */
+
+/* key hints: a cap on the corner of every control with a shortcut */
+:where([data-cmd]:has(> .keycap)) {
+  position: relative;
+}
+.keycap.inset {
+  top: 2px;
+  right: 2px;
+  border-color: transparent;
+}
+.keycap {
+  position: absolute;
+  top: -7px;
+  right: -5px;
+  z-index: 2;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  box-sizing: border-box;
+  border-radius: 4px;
+  border: 1px solid var(--ground);
+  background: var(--text);
+  color: var(--ground);
+  font: 700 9px/1 var(--font-mono);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+/* Settings → Keyboard: key map */
+.keymap {
+  padding-bottom: 14px;
+}
+.keymap-bar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 6px 18px 10px;
+}
+.keymap-filter {
+  width: 240px;
+  height: 32px;
+  box-sizing: border-box;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--control);
+  color: var(--text);
+  font: 13px var(--font);
+}
+.keymap-msg {
+  font-size: 12px;
+  color: var(--muted);
+  min-width: 0;
+}
+.keymap-msg[data-kind="warn"] {
+  color: var(--danger);
+}
+.keymap-groups {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 28px;
+  padding: 0 18px;
+}
+.keymap-group h3 {
+  margin: 12px 0 6px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+.keymap-group[data-group="A"] h3 {
+  color: var(--deck-a);
+}
+.keymap-group[data-group="B"] h3 {
+  color: var(--deck-b);
+}
+.keymap-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 30px;
+  font-size: 13px;
+}
+.keymap-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.keycap-btn {
+  min-width: 52px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--control);
+  color: var(--text);
+  font: 600 12px var(--font-mono);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.keycap-btn[data-key=""] {
+  color: var(--muted);
+  font-weight: 500;
+}
+.keycap-btn:hover {
+  background: var(--control-hover);
+}
+.keycap-btn[data-capturing="true"] {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--ground);
+}
+
+/* Settings → MIDI */
+.midi-controls,
+.midi-monitor {
+  padding-bottom: 14px;
+}
+.midi-banner {
+  margin: 4px 18px 12px;
+  min-height: 38px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid var(--line-soft);
+  background: var(--control);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.midi-banner[data-learning="true"] {
+  border-color: var(--text);
+  color: var(--text);
+}
+.midi-cols {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding: 0 18px;
+}
+.midi-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.midi-col h3 {
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+.midi-col[data-group="A"] h3 {
+  color: var(--deck-a);
+}
+.midi-col[data-group="B"] h3 {
+  color: var(--deck-b);
+}
+.midi-card {
+  min-height: 48px;
+  padding: 6px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  text-align: left;
+  border-radius: 8px;
+  border: 1px dashed var(--line);
+  background: var(--control);
+  color: var(--text);
+  font-family: inherit;
+}
+.midi-card[data-mapped="true"] {
+  border-style: solid;
+}
+.midi-card:not(:disabled) {
+  cursor: pointer;
+}
+.midi-card:not(:disabled):hover {
+  background: var(--control-hover);
+}
+.midi-card:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.midi-card[data-state="target"] {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--ground);
+}
+.midi-card[data-state="waiting"] {
+  border-color: var(--text-2);
+  border-style: solid;
+}
+.midi-card-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+.midi-card-sub {
+  font: 500 11px var(--font-mono);
+  color: var(--muted);
+}
+.midi-card[data-state="target"] .midi-card-sub {
+  color: var(--ground);
+}
+.midi-card[data-state="waiting"] .midi-card-sub {
+  color: var(--text);
+}
+.midi-log {
+  padding: 4px 18px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.midi-line {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: 14px;
+  font-size: 12px;
+}
+.midi-raw {
+  font-family: var(--font-mono);
+  color: var(--muted);
+}
+.midi-line[data-kind="ok"] .midi-did {
+  color: var(--text);
+}
+.midi-line[data-kind="wait"] .midi-did {
+  color: var(--text-2);
+}
+.midi-line[data-kind="bad"] .midi-did {
+  color: var(--danger);
+}
+.midi-handled {
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
