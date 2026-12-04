@@ -153,7 +153,7 @@ The `schedulableParam` helper (without `bind`) creates a `SchedulableParam` back
 - **Live-clock tests assert contracts, not coincidences.** A browser test on a live `AudioContext` checks ordering, membership, "never in the past", lengths and placement in the audio clock's own terms. It never derives a bound from a `setTimeout`/sleep or from how fast the machine is: a shared CI runner can stall the main thread or the audio thread for tens of milliseconds. A start-up allowance is stated as such (for example "the first window of a fresh segment", not "the first point"). When the timing itself is under test, prefer an `OfflineAudioContext` or an injected tick source.
 - **A test that fails in CI and passes locally is a defect, not noise.** Read the CI log for the assertion and the numbers, fix the cause (in the test or the code), and leave the measured numbers in a comment. Do not add retries to hide it.
 - **Changing a shared contract runs its consumers' tests.** Before pushing a change to a protocol frame, a public type or an event order, run the tests of every package that consumes it (or `pnpm -r test`), not only the package you changed.
-- CI runs every package's tests with `--no-bail`, so read every failure in a run, not only the first.
+- CI runs tests with `--no-bail`, so read every failure in a run, not only the first. A pull request tests only the packages it changes plus their dependents (`pnpm --filter "...[<base>]"`); a change outside `packages/`, `apps/` and the docs-only paths, and every push to main, tests every package. A red main after a green scoped PR is that PR's defect.
 
 ## AudioProcessor Base Class
 
