@@ -6,8 +6,8 @@
 import * as ort from "onnxruntime-web/wasm";
 import glueUrl from "ort-asset:loader";
 import wasmUrl from "ort-asset:wasm";
-import { beatThisAnalyzer } from "@audiorective/analysis/beat-this";
-import { skeyAnalyzer } from "@audiorective/analysis/skey";
+import { beatThisAnalyzer } from "@audiorective/analysis/beats";
+import { skeyAnalyzer } from "@audiorective/analysis/key";
 import type { TrackKey } from "./key";
 
 export type BeatRequest =

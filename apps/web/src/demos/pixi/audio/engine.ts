@@ -1,5 +1,5 @@
 import { createEngine } from "@audiorective/core";
-import { LiveAnalyzer } from "@audiorective/analysis";
+import { LiveAnalyzer } from "@audiorective/analysis/live";
 import { DroneSynth } from "./DroneSynth";
 
 /** Pure audio. No renderer references anywhere in this file. */

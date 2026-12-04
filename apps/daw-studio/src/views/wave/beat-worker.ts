@@ -6,7 +6,7 @@
 import * as ort from "onnxruntime-web/wasm";
 import wasmUrl from "ort-asset:wasm";
 import glueUrl from "ort-asset:loader";
-import { beatThisAnalyzer, type BeatThisAnalyzer, type BeatThisOrt } from "@audiorective/analysis/beat-this";
+import { beatThisAnalyzer, type BeatThisAnalyzer, type BeatThisOrt } from "@audiorective/analysis/beats";
 
 export interface BeatRequest {
   id: number;

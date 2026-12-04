@@ -1,7 +1,7 @@
 import type { PCMData } from "@audiorective/core";
 import { RenderControl, renderSnapshotFrames } from "./offline-render";
 import type { WorkspaceWarning } from "./workspace-warning";
-import { measureLoudness } from "@audiorective/analysis";
+import { measureLoudness } from "@audiorective/analysis/loudness";
 import { renderSnapshot, type Project, type ProjectClip } from "./model";
 import type { ProjectVersion } from "./project-edits";
 import type { Workspace } from "./runtime";

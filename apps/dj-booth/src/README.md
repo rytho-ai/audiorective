@@ -18,7 +18,7 @@ core/                    state and plumbing, no layout DOM
   scope.ts               Scope: collects listeners / subscriptions / frame callbacks; dispose() undoes them all
   dnd.ts                 trackDraggable(), deckDropZone(): drag a row or a file onto a deck, the on-air refusal
 engine/                  sound, no DOM
-  grid.ts                time <-> beat arithmetic, x2/÷2 and the confidence reading over `fitBeatGrid` (@audiorective/analysis)
+  grid.ts                time <-> beat arithmetic, x2/÷2 and the confidence reading over `fitBeatGrid` (@audiorective/analysis/beats)
   isolator.ts            the docs/effects.md three-band isolator (Filter crossovers, kill = gain 0)
   strip.ts               channel: TRIM, isolator, colour filter, pre-fader cue tap, Channel (fader + level)
   crossfader.ts          crossfade curves   fx.ts  beat FX send/return   phones.ts  headphone split / second device

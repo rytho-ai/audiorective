@@ -1,6 +1,7 @@
 import { renderSnapshot, type Project } from "./model";
 import type { PCMData } from "@audiorective/core";
-import { measureLoudness, type LoudnessResult } from "@audiorective/analysis";
+import type { LoudnessResult } from "@audiorective/analysis";
+import { measureLoudness } from "@audiorective/analysis/loudness";
 import { measureSeam } from "./internal/mix-measure";
 import type { BeatRange, ProjectVersion, TimeRange } from "./project-edits";
 import { timeRangeKind } from "./ripple-delete";
