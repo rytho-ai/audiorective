@@ -11,6 +11,7 @@ import { camelot } from "../../engine/key";
 import type { DeckCtl } from "../../state/deckctl";
 import type { TrackEntry } from "../../state/tracks";
 import { fmtBpm, h, setAttr, setText, svg } from "../../ui/dom";
+import { chordReadout } from "../../ui/chord";
 import { hintsFor, setKeyBadge } from "../../ui/key";
 import { cmdBtn, lit } from "../../ui/widgets";
 import { controllerFor, type SimpleController } from "./controller";
@@ -58,6 +59,7 @@ function deckCard(scope: Scope, app: App, ctl: DeckCtl, sx: SimpleController) {
   const bpm = h("span", { class: "sx-bpm" });
   const bpmNote = h("span", { class: "sx-bpm-note" });
   const keyEl = h("span", { class: "sx-key", "data-role": "deck-key" });
+  const chord = chordReadout("sx-chord");
   const head = h("div", { class: "sx-card-head" }, badge, h("div", { class: "sx-titles" }, title, artist), live);
   const transport = h(
     "div",
@@ -65,7 +67,7 @@ function deckCard(scope: Scope, app: App, ctl: DeckCtl, sx: SimpleController) {
     play,
     sync,
     h("div", { class: "sx-grow" }),
-    h("div", { class: "sx-bpm-col" }, h("span", { class: "sx-bpm-row" }, keyEl, bpm), bpmNote),
+    h("div", { class: "sx-bpm-col" }, h("span", { class: "sx-bpm-row" }, keyEl, bpm), chord.el, bpmNote),
   );
 
   // ---- More controls: the three EQ bands, two loops, echo
@@ -154,6 +156,7 @@ function deckCard(scope: Scope, app: App, ctl: DeckCtl, sx: SimpleController) {
   const frame = () => {
     refresh();
     const pos = app.position(ctl);
+    chord.update(ctl, pos);
     const hx = wave.draw(pos);
     const track = ctl.track.value;
     const a = ctl.analysis.value;

@@ -452,3 +452,20 @@ a.row-button {
 a.row-button[hidden] {
   display: none;
 }
+
+/* the chord under a deck's playhead and the next one (ui/chord.ts); each layout sets its own size */
+.chord {
+  white-space: nowrap;
+  font: 600 11px var(--font-mono);
+}
+.chord[hidden] {
+  display: none;
+}
+.chord-now {
+  color: var(--text);
+}
+.chord-next {
+  margin-left: 6px;
+  font-weight: 500;
+  color: var(--muted);
+}

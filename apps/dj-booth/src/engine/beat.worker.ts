@@ -3,13 +3,15 @@
 // per-call onProgress so every queued track drives its own progress bar, abort through a message. The vendored OpenMIRLab entries
 // download and checksum-verify the models; a committed copy is passed as modelUrl + modelSha256 to createAnalyzer. The key (S-KEY ~1 s, or
 // the DSP finder with no model) runs on the same channels right after the beats, in the same onnxruntime instance; so do the sound tags (EfficientAT,
-// downloaded from Hugging Face on the first call, the whole track in one pass) when they are on.
+// downloaded from Hugging Face on the first call, the whole track in one pass) when they are on, then the chords (LV-Chordia, 9.6 MB from Hugging Face on the first
+// call; its Soxr resampler is the wasm the analysis package ships, which Vite emits as a hashed asset next to the worker) when they are on.
 import * as ort from "onnxruntime-web/wasm";
 import glueUrl from "ort-asset:loader";
 import wasmUrl from "ort-asset:wasm";
 import { createAnalyzer, type DescribedAnalyzer } from "@audiorective/analysis";
 import { isAnalyzerId, type ModelChoice } from "./models";
 import type { TrackKey } from "./key";
+import { storedChords, type TrackChord } from "./chords";
 import { storedTags, type TrackTag } from "./tags";
 
 export type BeatRequest =
@@ -24,13 +26,26 @@ export type BeatRequest =
       key: ModelChoice;
       /** the tag analyzer, or null for no tags */
       tags: ModelChoice | null;
+      /** the chord analyzer, or null for no chords */
+      chords: ModelChoice | null;
       postprocessing: "dbn" | "peaks";
       threads: number;
     }
   | { type: "cancel"; id: number };
 export type BeatReply =
-  | { type: "progress"; id: number; stage: "model" | "spectrogram" | "inference" | "key" | "tags"; fraction: number }
-  | { type: "done"; id: number; result: unknown; key: TrackKey | null; tags: TrackTag[] | null; ms: number; keyMs: number; tagsMs: number }
+  | { type: "progress"; id: number; stage: "model" | "spectrogram" | "inference" | "key" | "tags" | "chords"; fraction: number }
+  | {
+      type: "done";
+      id: number;
+      result: unknown;
+      key: TrackKey | null;
+      tags: TrackTag[] | null;
+      chords: TrackChord[] | null;
+      ms: number;
+      keyMs: number;
+      tagsMs: number;
+      chordsMs: number;
+    }
   | { type: "error"; id: number; name: string; message: string };
 
 ort.env.wasm.wasmPaths = { wasm: new URL(wasmUrl, self.location.href).href, mjs: new URL(glueUrl, self.location.href).href };
@@ -43,6 +58,7 @@ const local = (c: ModelChoice) => (c.modelUrl ? { modelUrl: c.modelUrl, modelSha
 const analyzers = new Map<string, DescribedAnalyzer<"beats">>();
 const keyAnalyzers = new Map<string, DescribedAnalyzer<"key">>();
 const tagAnalyzers = new Map<string, DescribedAnalyzer<"tags">>();
+const chordAnalyzers = new Map<string, DescribedAnalyzer<"chords">>();
 /**
  * A missing committed model must fail with its name, not with ONNX Runtime's "protobuf parsing failed": a dev server answers a missing static
  * file with the app's index.html, so check the status and the content type before handing the URL to the analyzer.
@@ -66,6 +82,13 @@ async function checkModel(url: string, what = "Beat"): Promise<void> {
       { name: "ModelMissingError" },
     );
 }
+
+/** LV-Chordia reports four stages of its own; the bar shows them as one, in the share of time each took on two minutes of audio (one wasm thread): 4 %, 8 %, 87 % and 1 % */
+const CHORD_STAGES: Record<string, [number, number]> = { tuning: [0, 0.04], cqt: [0.04, 0.08], inference: [0.12, 0.87], decoding: [0.99, 0.01] };
+const chordsFraction = (stage: string | undefined, fraction: number) => {
+  const [base, span] = CHORD_STAGES[stage ?? ""] ?? [0, 0];
+  return base + span * fraction;
+};
 
 const controllers = new Map<number, AbortController>();
 
@@ -152,7 +175,37 @@ self.onmessage = async (event: MessageEvent<BeatRequest>) => {
       }
       post({ type: "progress", id, stage: "tags", fraction: 1 });
     }
-    post({ type: "done", id, result, key, tags, ms, keyMs, tagsMs: performance.now() - g0 });
+    const tagsMs = performance.now() - g0;
+    // the chords are a bonus as well (9.6 MB from Hugging Face): without them the track keeps its grid, key and tags, and the decks show no chord
+    let chords: TrackChord[] | null = null;
+    const c0 = performance.now();
+    if (msg.chords) {
+      const choice = msg.chords;
+      try {
+        let chordia = chordAnalyzers.get(choice.id);
+        if (!chordia) {
+          if (!isAnalyzerId("chords", choice.id)) throw new TypeError(`"${choice.id}" is not a chords analyzer id.`);
+          if (choice.modelUrl) await checkModel(choice.modelUrl, "Chord");
+          chordia = await createAnalyzer(choice.id, { ort, ...local(choice) });
+          chordAnalyzers.set(choice.id, chordia);
+        }
+        const found = await chordia(
+          { channels: msg.channels, sampleRate: msg.sampleRate },
+          // the first call downloads the model; the bar shows the work after it (tuning, features, network, decoding) as one stage
+          {
+            signal: controller.signal,
+            onProgress: (fraction, stage) =>
+              stage !== "model" && post({ type: "progress", id, stage: "chords", fraction: chordsFraction(stage, fraction) }),
+          },
+        );
+        chords = storedChords(found);
+      } catch (e) {
+        if (controller.signal.aborted) throw e;
+        console.warn("[beat.worker] chord analysis failed:", e);
+      }
+      post({ type: "progress", id, stage: "chords", fraction: 1 });
+    }
+    post({ type: "done", id, result, key, tags, chords, ms, keyMs, tagsMs, chordsMs: performance.now() - c0 });
   } catch (e) {
     const err = e as Error;
     const fromHub = !msg.beat.modelUrl && err?.name === "AnalysisRequestError";

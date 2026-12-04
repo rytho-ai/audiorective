@@ -15,7 +15,7 @@ import { fmtTime, h } from "../../ui/dom";
 import { keyCell } from "../../ui/key";
 import { playedMark } from "../../ui/played";
 import { camelotRank } from "../../engine/key";
-import { formatBytes, formatStorage, lib, rowStatus, tagName, trackInfo, type RowStatus } from "./api";
+import { formatBytes, formatStorage, lib, rowStatus, tagChip, tagName, trackInfo, type RowStatus } from "./api";
 import { ROW_TAGS, type ShownTag } from "../../engine/tags";
 import type { DeletePlan } from "./controller";
 import { folderOfPick } from "./folders";
@@ -455,14 +455,7 @@ export function mountLibraryRoute(root: HTMLElement, app: App): Dispose {
     return (sel ? [sel, ...all.filter((x) => x !== sel)] : all).slice(0, ROW_TAGS);
   };
   /** the chips of a row */
-  const tagChips = (e: TrackEntry): Node[] =>
-    rowTags(e).map((tag) =>
-      h(
-        "span",
-        { class: "lb-tag", "data-tag": tag.id, title: t("lib.tags.tip", { name: tagName(tag), pct: Math.round(tag.score * 100) }) },
-        tagName(tag),
-      ),
-    );
+  const tagChips = (e: TrackEntry): Node[] => rowTags(e).map(tagChip);
   /** grid word and status of one row; used on render and on every progress tick */
   const gridCell = (e: TrackEntry) => {
     const s = rowStatus(app, e);

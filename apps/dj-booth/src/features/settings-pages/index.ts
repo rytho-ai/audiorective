@@ -382,6 +382,13 @@ export const feature: Feature = {
             cell: s.tagAnalysis,
           }),
           toggleRow(scope, {
+            id: "chordAnalysis",
+            label: t("settings.library.chords.label"),
+            desc: t("settings.library.chords.desc"),
+            isNew: true,
+            cell: s.chordAnalysis,
+          }),
+          toggleRow(scope, {
             id: "analyzeOnImport",
             label: t("settings.library.analyze.label"),
             desc: t("settings.library.analyze.desc"),

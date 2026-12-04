@@ -4,6 +4,7 @@ import { cell, pcmFromAudioBuffer, type Cell } from "@audiorective/core";
 import type { LivePlayer } from "@audiorective/player";
 import { summarizePeaks, type PeakSummary } from "@audiorective/core/peaks";
 import type { BeatService, AnalysisState } from "../engine/analysis";
+import type { TrackChord } from "../engine/chords";
 import { MAX_KEY_SHIFT, shiftKey, type TrackKey } from "../engine/key";
 import { analyseBands, type Bands } from "../engine/bands";
 import { barPhase, beatAt, gridBpm, gridConfidence, scaleGrid, snapToStep, timeOfBeat, type BeatGrid, type GridConfidence } from "../engine/grid";
@@ -70,6 +71,8 @@ export class DeckCtl {
   readonly baseGrid = cell<BeatGrid | null>(null);
   /** the musical key of the loaded track once analysed (null before, or when the key model could not run) */
   readonly key = cell<TrackKey | null>(null);
+  /** the chords of the loaded track (LV-Chordia stretches in source seconds); null before the analysis, with chord analysis off or when the chord model could not run */
+  readonly chords = cell<TrackChord[] | null>(null);
   /** key shift in semitones (integers, +-6): written to the player's `pitch`; per deck and per load, 0 for every new track */
   readonly keyShift = cell(0);
   /** the key the audience hears: the analysed key moved by the shift (null while there is none). Hints and headers read this one. */
@@ -171,6 +174,7 @@ export class DeckCtl {
     this.error.value = null;
     this.baseGrid.value = null;
     this.key.value = null;
+    this.chords.value = null;
     this.keyShift.value = 0;
     this.restoring = true;
     this.gridScale.value = entry.fix?.scale ?? 1;
@@ -223,6 +227,7 @@ export class DeckCtl {
         if (token !== this.loadToken) return;
         this.baseGrid.value = a.grid;
         this.key.value = a.key ?? null;
+        this.chords.value = a.chords ?? null;
         const firstCue = this.hotcues.value.find((c) => c !== null);
         const g = this.grid!;
         this.cuePoint.value =
@@ -246,6 +251,7 @@ export class DeckCtl {
     this.track.value = null;
     this.baseGrid.value = null;
     this.key.value = null;
+    this.chords.value = null;
     this.keyShift.value = 0;
     this.peaks = null;
     this.bands = null;

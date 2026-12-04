@@ -94,6 +94,8 @@ export const settings = {
   analyzeOnImport: defineSetting("analyzeOnImport", true),
   /** name what a track sounds like (vocals, drums, synth, genre) with EfficientAT while a track is analysed; off skips the model and the library shows no tags */
   tagAnalysis: defineSetting("tagAnalysis", true),
+  /** read the chords of a track with LV-Chordia while it is analysed; the decks show the chord under the playhead. Off skips the model and the decks show no chord */
+  chordAnalysis: defineSetting("chordAnalysis", true),
 };
 // "analysisModel" used to hold the Beat This! model name; those values are the catalog ids of the same models
 const legacyBeatModel: Record<string, string> = { small0: "beats/beat-this-small0", final0: "beats/beat-this-final0" };

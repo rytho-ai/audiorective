@@ -10,6 +10,7 @@ import type { App } from "../../core/app";
 import type { AnalysisState } from "../../engine/analysis";
 import type { TrackKey } from "../../engine/key";
 import { t } from "../../core/i18n";
+import { h } from "../../ui/dom";
 import { SHORT_IDS, trackTagList, type ShownTag } from "../../engine/tags";
 import { gridOf, gridBpm, gridConfidence, scaleGrid, type BeatGrid, type GridConfidence } from "../../engine/grid";
 import type { TrackEntry } from "../../state/tracks";
@@ -86,3 +87,11 @@ export function rowStatus(app: App, e: TrackEntry): RowStatus {
 
 /** the name a tag is shown under: its short name in the active language, or the AudioSet label when it has none */
 export const tagName = (tag: ShownTag): string => (SHORT_IDS.includes(tag.id) ? t(`tag.${tag.id}`) : tag.label);
+
+/** the chip a track row shows for one tag: its name, and the score in the tooltip */
+export const tagChip = (tag: ShownTag): HTMLElement =>
+  h(
+    "span",
+    { class: "lb-tag", "data-tag": tag.id, title: t("lib.tags.tip", { name: tagName(tag), pct: Math.round(tag.score * 100) }) },
+    tagName(tag),
+  );
