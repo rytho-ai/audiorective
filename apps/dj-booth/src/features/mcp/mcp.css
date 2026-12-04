@@ -1,0 +1,45 @@
+/* features/mcp: the "AI connected" chip and the port field. Tokens only; the one colour is --playing for "connected" (a live state). */
+.mcp-chip {
+  position: fixed;
+  right: 14px;
+  bottom: 14px;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px 5px 10px;
+  border-radius: 999px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--text-2);
+  font-size: 12px;
+  box-shadow: 0 2px 10px #0004;
+}
+.mcp-chip[hidden] {
+  display: none;
+}
+.mcp-chip .mcp-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.mcp-chip[data-state="connected"] {
+  color: var(--text);
+}
+.mcp-chip[data-state="connected"] .mcp-dot {
+  background: var(--playing);
+}
+.mcp-chip .mcp-act {
+  padding: 2px 10px;
+  font-size: 11px;
+}
+.mcp-port {
+  width: 84px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--control);
+  color: var(--text);
+  font: inherit;
+}

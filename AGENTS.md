@@ -34,14 +34,14 @@ Modular toolkit for web audio development. Independent, composable packages that
 └── playcanvas   # PlayCanvas bindings (engine glue, entity-to-panner transform sync)
 ```
 
-`apps/web` (site and demos) and `apps/studio` (the reference DAW) consume these packages; nothing in `packages/` imports from `apps/`.
+`apps/web` (site and demos) and `apps/daw-studio` (the reference DAW) consume these packages; nothing in `packages/` imports from `apps/`.
 
 ## Layering
 
 Four layers; an import points down, never up, and never sideways inside layer 2 or 3:
 
 ```
-4  apps          apps/web, apps/studio, a drum machine, a project-file tool
+4  apps          apps/web, apps/daw-studio, a drum machine, a project-file tool
 3  widgets ∥ daw (daw/runtime, daw/dawproject, daw/selection, daw/project)
 2  capabilities  clock, midi, effects, host, player, recorder, samples, pads, analysis, sequencer, launcher
 1  core
