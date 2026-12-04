@@ -1671,6 +1671,20 @@
         "Reads the marker positions from `times` of the result (seconds) and draws them as suggestions; the slice itself is made by the app on the user's action, not by the analyzer",
         "Gives the audio as `PCMData` of any rate and channel count without resampling it itself, and may pass `signal` and `onProgress(fraction, stage)` on the call"
       ]
+    },
+    {
+      "id": 129,
+      "prompt": "My DJ library should show what each track sounds like (vocals, drums, synth, genre) and let the user filter by one of those tags. I also want a \"sections\" analysis (intro, verse, chorus as labelled time spans) that my own server computes, checked like the built-in analyses. The page already imports onnxruntime-web/wasm as `ort` and decodes the file into PCMData. What should I use and how do I wire both? Show the code. Do not run anything.",
+      "expected_output": "Uses efficientAtAnalyzer from @audiorective/analysis/tags (or createAnalyzer(defaultAnalyzerId(\"tags\"), { ort })) created once, reads { tags, vocabulary } and shows the few best tags above a threshold skipping generic labels, never treating a label as a certain verdict. For sections, declares the result on AnalysisResults by declaration merging, registers the gate with defineAnalysisKind using GateContext.spans, and uses the returned handle with httpAnalyzer.",
+      "files": [],
+      "required_references": ["audiorective/references/analysis.md"],
+      "expectations": [
+        "Uses `efficientAtAnalyzer` from `@audiorective/analysis/tags` (or `createAnalyzer` with the tags default id) with the caller's `onnxruntime-web` module as `ort`, created once and reused, and calls `dispose()` when done",
+        "Reads `tags` (each `{ label, id, score }`, all labels, best first) from the result and shows only the best few above a score threshold, treating scores as independent (several can be high) and not as probabilities; does not claim a track is an instrument from one label",
+        "Does not pad short audio silently: `padToSeconds` is passed only deliberately",
+        "Adds the sections category with a `declare module \"@audiorective/analysis\"` augmentation of `AnalysisResults` and `defineAnalysisKind(\"sections\", gate)`, with the gate using `ctx.spans` (or `ctx.fail`) rather than hand-written checks scattered in the app, and passes the returned handle to `httpAnalyzer`",
+        "Does not cast to `any` to add a kind and does not use a kind name before its registration module has run"
+      ]
     }
   ]
 }
