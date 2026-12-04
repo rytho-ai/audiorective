@@ -14,3 +14,8 @@ packages/analysis/tests/fixtures/ddc-frontend.json
 packages/analysis/tests/fixtures/efficientat-frontend.json
 packages/analysis/tests/fixtures/efficientat-labels.json
 packages/analysis/tests/fixtures/efficientat-mids.json
+
+# Pinned LV-Chordia tables, byte-identical (their SHA-256 is checked by the vendored entry)
+packages/analysis/tests/fixtures/lv-chordia-chords.json
+packages/analysis/tests/fixtures/lv-chordia-dsp-manifest.json
+packages/analysis/tests/fixtures/lv-chordia-dsp
