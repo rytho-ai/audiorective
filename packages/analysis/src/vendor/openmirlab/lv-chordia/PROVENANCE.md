@@ -43,3 +43,20 @@ node src/vendor/openmirlab/lv-chordia/tools/prepare-assets.mjs \
 ```
 
 or `pnpm --filter @audiorective/analysis run vendor:lv-assets`. See `assets/DEPENDENCY.txt` for the corresponding source, the rebuild route and the notices that must travel with the binary.
+
+### Generated assets (`assets/`, committed)
+
+Produced by the command above from the pinned dependency; the helper checked the sha256 of the binary. They are not part of the upstream source and not under the MIT grant of the model:
+
+| File | sha256 | bytes |
+| --- | --- | --- |
+| `assets/COPYING.LESSER` | `20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95` | 26419 |
+| `assets/DEPENDENCY.txt` | `71b4084ea9b5e81388571a82a53ffdad6c66c36b864aae1623f6252411830cbf` | 559 |
+| `assets/LICENSE.soxr` | `dc98676341fdcd29d9f279c9679d6a75288785b174ded8d1b2e316c366166135` | 1024 |
+| `assets/LICENSE.wrapper` | `925de27a33f4acf1150023d87c58decbba3c04eac9924497f99cf7ef1b02d478` | 1073 |
+| `assets/soxr-factory.mjs` | `e4cd7b37a63dc6432b6738b6f8a71b61d3dee1c718e1df58a614791d31a82427` | 87946 |
+| `assets/soxr.wasm` | `8ba2dbc5fcb132feb603ef0393b9bee4dba8bf7d5ce45ed6da21ec119586b207` | 99386 |
+
+- `soxr.wasm`: the `wasm-audio-resampler@2.0.0` binary (libsoxr, LGPL-2.1-or-later). Replace it by rebuilding from the source in `assets/DEPENDENCY.txt` and passing `soxr: { wasmUrl, wasmSha256 }` to `lvChordiaAnalyzer`, or serve any binary with the pinned hash from another URL.
+- `soxr-factory.mjs`: the wrapper's Emscripten loader adapted to an ES module (MIT, `LICENSE.wrapper`); pass your own through `soxr: { factory }` to replace it.
+- `LICENSE.soxr`, `COPYING.LESSER`, `LICENSE.wrapper`, `DEPENDENCY.txt`: the notices and the corresponding-source route. The package build copies them with `soxr.wasm` into `dist/vendor/openmirlab/lv-chordia/assets/`.
