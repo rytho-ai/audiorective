@@ -2,13 +2,15 @@
 // docs/analysis.md ("Host the ONNX Runtime files"): the wasm entry of onnxruntime-web, its two files as URLs through the vite-ort plugin,
 // per-call onProgress so every queued track drives its own progress bar, abort through a message. The vendored OpenMIRLab entries
 // download and checksum-verify the models; a committed copy is passed as modelUrl + modelSha256 to createAnalyzer. The key (S-KEY ~1 s, or
-// the DSP finder with no model) runs on the same channels right after the beats, in the same onnxruntime instance.
+// the DSP finder with no model) runs on the same channels right after the beats, in the same onnxruntime instance; so do the sound tags (EfficientAT,
+// downloaded from Hugging Face on the first call, the whole track in one pass) when they are on.
 import * as ort from "onnxruntime-web/wasm";
 import glueUrl from "ort-asset:loader";
 import wasmUrl from "ort-asset:wasm";
 import { createAnalyzer, type DescribedAnalyzer } from "@audiorective/analysis";
 import { isAnalyzerId, type ModelChoice } from "./models";
 import type { TrackKey } from "./key";
+import { storedTags, type TrackTag } from "./tags";
 
 export type BeatRequest =
   | {
@@ -20,13 +22,15 @@ export type BeatRequest =
       beat: ModelChoice;
       /** the key analyzer, the same way */
       key: ModelChoice;
+      /** the tag analyzer, or null for no tags */
+      tags: ModelChoice | null;
       postprocessing: "dbn" | "peaks";
       threads: number;
     }
   | { type: "cancel"; id: number };
 export type BeatReply =
-  | { type: "progress"; id: number; stage: "model" | "spectrogram" | "inference" | "key"; fraction: number }
-  | { type: "done"; id: number; result: unknown; key: TrackKey | null; ms: number; keyMs: number }
+  | { type: "progress"; id: number; stage: "model" | "spectrogram" | "inference" | "key" | "tags"; fraction: number }
+  | { type: "done"; id: number; result: unknown; key: TrackKey | null; tags: TrackTag[] | null; ms: number; keyMs: number; tagsMs: number }
   | { type: "error"; id: number; name: string; message: string };
 
 ort.env.wasm.wasmPaths = { wasm: new URL(wasmUrl, self.location.href).href, mjs: new URL(glueUrl, self.location.href).href };
@@ -38,6 +42,7 @@ const local = (c: ModelChoice) => (c.modelUrl ? { modelUrl: c.modelUrl, modelSha
 /** one analyzer per id and post-processing, living as long as the worker (the post-processing is fixed when an analyzer is made) */
 const analyzers = new Map<string, DescribedAnalyzer<"beats">>();
 const keyAnalyzers = new Map<string, DescribedAnalyzer<"key">>();
+const tagAnalyzers = new Map<string, DescribedAnalyzer<"tags">>();
 /**
  * A missing committed model must fail with its name, not with ONNX Runtime's "protobuf parsing failed": a dev server answers a missing static
  * file with the app's index.html, so check the status and the content type before handing the URL to the analyzer.
@@ -117,8 +122,37 @@ self.onmessage = async (event: MessageEvent<BeatRequest>) => {
       if (controller.signal.aborted) throw e;
       console.warn("[beat.worker] key analysis failed:", e);
     }
+    const keyMs = performance.now() - k0;
     post({ type: "progress", id, stage: "key", fraction: 1 });
-    post({ type: "done", id, result, key, ms, keyMs: performance.now() - k0 });
+    // the tags are a bonus too (the model comes from Hugging Face): if they cannot be found the track keeps its grid and key, and shows no tags
+    let tags: TrackTag[] | null = null;
+    const g0 = performance.now();
+    if (msg.tags) {
+      const choice = msg.tags;
+      try {
+        let tag = tagAnalyzers.get(choice.id);
+        if (!tag) {
+          if (!isAnalyzerId("tags", choice.id)) throw new TypeError(`"${choice.id}" is not a tags analyzer id.`);
+          if (choice.modelUrl) await checkModel(choice.modelUrl, "Tag");
+          tag = await createAnalyzer(choice.id, { ort, ...local(choice) });
+          tagAnalyzers.set(choice.id, tag);
+        }
+        const found = await tag(
+          { channels: msg.channels, sampleRate: msg.sampleRate },
+          // the first call downloads the model (4 MB); the bar shows the inference only
+          {
+            signal: controller.signal,
+            onProgress: (fraction, stage) => stage !== "model" && post({ type: "progress", id, stage: "tags", fraction }),
+          },
+        );
+        tags = storedTags(found);
+      } catch (e) {
+        if (controller.signal.aborted) throw e;
+        console.warn("[beat.worker] tag analysis failed:", e);
+      }
+      post({ type: "progress", id, stage: "tags", fraction: 1 });
+    }
+    post({ type: "done", id, result, key, tags, ms, keyMs, tagsMs: performance.now() - g0 });
   } catch (e) {
     const err = e as Error;
     const fromHub = !msg.beat.modelUrl && err?.name === "AnalysisRequestError";

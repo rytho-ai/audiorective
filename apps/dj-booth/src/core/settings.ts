@@ -92,6 +92,8 @@ export const settings = {
   /** how the beat model's output becomes beats: "dbn" (steady bars, madmom's DBN) or "peaks" (every beat the model heard) */
   beatCleanup: defineSetting<"dbn" | "peaks">("beatCleanup", "dbn", oneOf("dbn", "peaks")),
   analyzeOnImport: defineSetting("analyzeOnImport", true),
+  /** name what a track sounds like (vocals, drums, synth, genre) with EfficientAT while a track is analysed; off skips the model and the library shows no tags */
+  tagAnalysis: defineSetting("tagAnalysis", true),
 };
 // "analysisModel" used to hold the Beat This! model name; those values are the catalog ids of the same models
 const legacyBeatModel: Record<string, string> = { small0: "beats/beat-this-small0", final0: "beats/beat-this-final0" };
