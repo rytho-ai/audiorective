@@ -229,7 +229,7 @@ export function beatTools(app: App): McpTool[] {
       if (found.status === "model-missing")
         return fail(
           found.reason === "missing"
-            ? `The beat model is missing at "${found.url}" (Settings > beat model). Ask the person to install it; see packages/analysis/scripts/convert-beat-this.md.`
+            ? `The beat model is missing at "${found.url}" (Settings > beat model). Ask the person to install the pinned beat_this_small0.onnx there (huggingface.co/openmirlab/beat-this-onnx) or set the model to small0.`
             : `The beat model at "${found.url}" could not be fetched (network).`,
         );
       if (found.status === "needs-approval")

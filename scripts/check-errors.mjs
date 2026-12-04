@@ -419,7 +419,8 @@ export function checkErrors({ files, docs }) {
 
 // ---------------------------------------------------------------- filesystem
 
-const SKIP_DIRS = new Set(["node_modules", "dist", "tests", "__tests__"]);
+// `vendor`: third-party source kept byte-identical (packages/analysis/src/vendor/openmirlab); its messages are the entry authors', not this package's contract.
+const SKIP_DIRS = new Set(["node_modules", "dist", "tests", "__tests__", "vendor"]);
 const SRC_FILE = /\.(ts|tsx|js)$/;
 const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$|\.d\.ts$/;
 

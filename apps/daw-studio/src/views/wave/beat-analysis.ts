@@ -17,6 +17,34 @@ export type AnalysisStage = "model" | "spectrogram" | "inference";
 export const DEFAULT_MODEL_URL = "models/beat_this_small0.onnx";
 export const DEFAULT_MODEL_BYTES = 10.5e6;
 
+/** SHA-256 of the pinned small0 model (`openmirlab/beat-this-onnx`), which is what the default file must be. */
+export const SMALL0_SHA256 = "74b5d843cf6ace5fd67045b3fa3825a1ed1d4c04ccc6063631484efa2455846d";
+/** Sizes of the two pinned models (`small0`, `final0`), for the download approval of a model that is not fetched from this origin. */
+export const PINNED_MODEL_BYTES = { small0: 10557237, final0: 83164295 } as const;
+
+/**
+ * What the beat model setting means. The setting is one string:
+ * - `small0` or `final0`: the pinned Hugging Face download (the entry verifies it);
+ * - the default path `models/beat_this_small0.onnx`: a copy of small0 beside the app, checked against the pinned SHA-256;
+ * - any other URL: a model the person hosts, which must carry its SHA-256 as `#sha256=<64 hex digits>` (the check is made before a session is created).
+ */
+export type BeatModelSpec = { model: "small0" | "final0"; modelUrl?: string; modelSha256?: string };
+
+export function parseModelSetting(setting: string): BeatModelSpec {
+  const value = setting.trim();
+  if (value === "small0" || value === "final0") return { model: value };
+  const hash = value.indexOf("#");
+  const location = hash < 0 ? value : value.slice(0, hash);
+  const fragment = hash < 0 ? "" : value.slice(hash + 1);
+  const sha = /^sha256=([0-9a-f]{64})$/i.exec(fragment)?.[1]?.toLowerCase();
+  if (hash >= 0 && !sha) throw new Error("The beat model URL's #sha256= must be followed by 64 hex digits.");
+  if (sha) return { model: "small0", modelUrl: absoluteModelUrl(location), modelSha256: sha };
+  if (location === DEFAULT_MODEL_URL) return { model: "small0", modelUrl: absoluteModelUrl(location), modelSha256: SMALL0_SHA256 };
+  throw new Error(
+    `A beat model at "${location}" needs its SHA-256 so it can be verified: write the URL as "${location}#sha256=<64 hex digits>", or use small0 or final0 for the pinned downloads.`,
+  );
+}
+
 const DB = "studio-beat-cache";
 const STORE = "results";
 
@@ -78,6 +106,8 @@ export async function hashAudio(mono: Float32Array, sampleRate: number): Promise
 }
 
 export const absoluteModelUrl = (url: string): string => new URL(url, document.baseURI).href;
+/** The model setting without its `#sha256=` part: the address to fetch. */
+export const modelAddress = (setting: string): string => setting.split("#")[0]!;
 
 export type ModelCheck = { ok: true; bytes: number } | { ok: false; reason: "missing" | "network" };
 
@@ -105,7 +135,7 @@ export interface AnalyzeRun {
 export function runAnalysis(
   mono: Float32Array,
   sampleRate: number,
-  modelUrl: string,
+  spec: BeatModelSpec,
   onProgress: (stage: AnalysisStage, fraction: number) => void,
 ): AnalyzeRun {
   const id = ++nextId;
@@ -122,7 +152,7 @@ export function runAnalysis(
   };
   w.addEventListener("message", onMessage);
   w.addEventListener("error", (e) => settle!.fail(new Error(e.message || "worker failed")), { once: true });
-  const request: BeatRequest = { id, modelUrl: absoluteModelUrl(modelUrl), channels: [mono], sampleRate };
+  const request: BeatRequest = { id, ...spec, channels: [mono], sampleRate };
   w.postMessage(request, [mono.buffer]);
   return {
     result,

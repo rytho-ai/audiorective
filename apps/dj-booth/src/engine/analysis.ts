@@ -124,8 +124,10 @@ export class BeatService {
         id,
         channels,
         sampleRate: pcm.sampleRate,
-        modelUrl: new URL(BEAT_MODELS[this.model].url, location.href).href,
-        modelSha256: BEAT_MODELS[this.model].sha256,
+        model: this.model,
+        ...(BEAT_MODELS[this.model].url
+          ? { modelUrl: new URL(BEAT_MODELS[this.model].url!, location.href).href, modelSha256: BEAT_MODELS[this.model].sha256 }
+          : {}),
         threads,
       };
       this.worker.postMessage(

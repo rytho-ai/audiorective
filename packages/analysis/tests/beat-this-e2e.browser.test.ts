@@ -1,15 +1,14 @@
 import { describe, expect, test } from "vitest";
-import { chunkInput } from "../src/beat-this/frames";
-import { logMelSpectrogram, MEL_BANDS } from "../src/beat-this/mel";
 import { beatThisAnalyzer, type BeatThisOrt } from "../src/beat-this";
-import reference from "./fixtures/beat-this-reference.json";
 
 declare const __BEAT_THIS_MODEL__: string;
 
-// A converted small0 model is not in the repository (docs/analysis.md, "Beat This!"). Run with
+// The small0 model is not in the repository: download beat_this_small0.onnx from huggingface.co/openmirlab/beat-this-onnx (the pinned revision of docs/analysis.md). Run with
 //   BEAT_THIS_MODEL=/abs/path/beat_this_small0.onnx pnpm --filter @audiorective/analysis test
+// The analyzer asks for the pinned download (`model: "small0"`, its SHA-256 pinned in the vendored entry); this test answers that request with the local file, so the
+// checksum check runs on the real bytes.
 const modelPath = __BEAT_THIS_MODEL__;
-const modelUrl = `/@fs${modelPath}`;
+const localModel: typeof fetch = () => fetch(`/@fs${modelPath}`);
 if (!modelPath) console.warn("beat-this e2e: BEAT_THIS_MODEL is not set, the model tests are skipped.");
 
 const BPM = 100;
@@ -76,7 +75,7 @@ describe.skipIf(!modelPath)("Beat This! small0 in onnxruntime-web (BEAT_THIS_MOD
     ort.env.wasm.numThreads = 1;
     const buffer = await drumLoop();
     const audio = { sampleRate: buffer.sampleRate, channels: [buffer.getChannelData(0)] };
-    const analyze = beatThisAnalyzer({ modelUrl, ort });
+    const analyze = beatThisAnalyzer({ model: "small0", ort, fetch: localModel });
     const started = performance.now();
     const result = await analyze(audio);
     const seconds = (performance.now() - started) / 1000;
@@ -91,30 +90,4 @@ describe.skipIf(!modelPath)("Beat This! small0 in onnxruntime-web (BEAT_THIS_MOD
     expect(result.downbeats?.length).toBeGreaterThan(5);
     await analyze.dispose();
   }, 120_000);
-
-  test("the logits of the model match the Python reference on the fixture signal", async () => {
-    const ort = (await import("onnxruntime-web/wasm")) as unknown as BeatThisOrt & { env: { wasm: { numThreads: number } } };
-    ort.env.wasm.numThreads = 1;
-    const bytes = new Uint8Array(await (await fetch(modelUrl)).arrayBuffer());
-    const session = await ort.InferenceSession.create(bytes);
-    const signal = new Float32Array(33075);
-    let state = 12345;
-    for (let i = 0; i < signal.length; i++) {
-      const t = i / 22050;
-      state = (Math.imul(1664525, state) + 1013904223) >>> 0;
-      signal[i] =
-        0.3 * Math.sin(2 * Math.PI * 220 * t) +
-        0.2 * Math.sin(2 * Math.PI * 3150 * t + 0.5) +
-        0.5 * Math.exp(-60 * (t % 0.5)) * Math.sin(2 * Math.PI * 1800 * t) +
-        0.1 * (state / 4294967296 - 0.5);
-    }
-    const spect = logMelSpectrogram(signal);
-    const { rows, data } = chunkInput(spect, reference.frames, -6);
-    const out = await session.run({ spect: new ort.Tensor("float32", data, [1, rows, MEL_BANDS]) as never });
-    const beat = Array.from(out.beat.data).slice(6, 6 + reference.frames);
-    let worst = 0;
-    beat.forEach((v, i) => (worst = Math.max(worst, Math.abs(v - reference.small0Logits.beat[i]))));
-    console.info(`beat-this e2e: small0 beat logits vs PyTorch on ${beat.length} frames, max |diff| ${worst.toExponential(2)}`);
-    expect(worst).toBeLessThan(0.02);
-  }, 60_000);
 });

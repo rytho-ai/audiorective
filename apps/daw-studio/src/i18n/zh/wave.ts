@@ -99,7 +99,7 @@ export const wave = {
   "wave.beats.edit.clear": "清除節拍",
   "wave.beats.edit.warp": "對齊專案速度",
   "wave.beats.model.missing":
-    "找不到節拍模型（{url}）。把 beat_this_small0.onnx 放進 apps/daw-studio/public/models/（轉檔方式見 packages/analysis/scripts/convert-beat-this.md），或到 設定 > 節拍分析 改用其他網址。",
+    "找不到節拍模型（{url}）。把固定版本的 beat_this_small0.onnx（huggingface.co/openmirlab/beat-this-onnx）放進 apps/daw-studio/public/models/，或到 設定 > 節拍分析 填 small0 直接下載。",
   "wave.beats.model.network": "連不到模型網址 {url}。",
   "wave.beats.model.big": "模型約 {mb} MB，首次分析會下載並快取在瀏覽器。",
   "wave.beats.model.go": "下載並分析",

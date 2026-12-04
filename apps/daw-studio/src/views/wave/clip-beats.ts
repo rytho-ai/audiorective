@@ -10,7 +10,10 @@ import {
   cachePut,
   checkModel,
   hashAudio,
+  modelAddress,
+  parseModelSetting,
   runAnalysis,
+  PINNED_MODEL_BYTES,
   DEFAULT_MODEL_URL,
   type AnalysisResult,
   type AnalysisStage,
@@ -62,25 +65,32 @@ export interface DetectHooks {
   onRead?(): void;
 }
 
-/** Detects the beats of `clip` with the model at `modelUrl`. Rejects with an `AbortError` when the run is cancelled and with the worker's error when the model fails. */
+/**
+ * Detects the beats of `clip` with the model the setting `modelUrl` names (`small0`, `final0`, the default path, or a URL with `#sha256=`; see `parseModelSetting`).
+ * Rejects with an error that names the problem when a custom URL has no SHA-256. Rejects with an `AbortError` when the run is cancelled and with the worker's error when the model fails (a model that does not match its SHA-256 included). */
 export async function detectClipBeats(clip: AudioClip, modelUrl: string, hooks: DetectHooks = {}): Promise<ClipBeats> {
   const src = clip.stretch?.source ?? clip;
   const origin = src.sourceOffset;
   const sr = clip.sampleRate;
   const sourceFrames = src.media ? src.frameCount : src.channels![0]!.length;
   const seconds = sourceFrames / sr;
+  const pinned = modelUrl.trim() === "small0" || modelUrl.trim() === "final0";
   const mono = await readClipMono(clip);
   hooks.onRead?.();
-  const hash = `${await hashAudio(mono, sr)}|${absoluteModelUrl(modelUrl)}`;
+  const hash = `${await hashAudio(mono, sr)}|${pinned ? `pinned:${modelUrl.trim()}` : absoluteModelUrl(modelAddress(modelUrl))}`;
   let result = await cacheGet(hash);
   const cached = !!result;
   if (!result) {
-    const model = await checkModel(modelUrl);
+    // a pinned download comes from Hugging Face with a known size; a model by URL is looked up first, so a missing file is reported as missing
+    const model = pinned
+      ? ({ ok: true, bytes: PINNED_MODEL_BYTES[modelUrl.trim() as "small0" | "final0"] } as const)
+      : await checkModel(modelAddress(modelUrl));
     if (!model.ok) return { status: "model-missing", url: modelUrl, reason: model.reason };
+    const spec = parseModelSetting(modelUrl);
     if (modelUrl !== DEFAULT_MODEL_URL && model.bytes > BIG_MODEL && !hooks.confirmed && !approvedModels.has(modelUrl))
       return { status: "needs-approval", url: modelUrl, bytes: model.bytes };
     approvedModels.add(modelUrl);
-    const run = runAnalysis(mono.slice(), sr, modelUrl, (stage, fraction) => hooks.onProgress?.(stage, fraction));
+    const run = runAnalysis(mono.slice(), sr, spec, (stage, fraction) => hooks.onProgress?.(stage, fraction));
     hooks.onRun?.(run);
     result = await run.result;
     await cachePut(hash, result);
