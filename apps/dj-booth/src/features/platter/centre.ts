@@ -211,7 +211,7 @@ export function mountCentre(scope: Scope, app: App) {
         prog.update(busy);
         meta.hidden = !!busy;
         key.hidden = !!busy || !c.key.value;
-        setKeyBadge(key, c.key.value);
+        setKeyBadge(key, c.key.value, c.keyShift.value);
         setText(name, tr?.title ?? t("platter.head.empty"));
         setText(meta, tr ? `${fmtBpm(c.effectiveBpm)} · −${fmtTime(c.deck.duration - app.position(c), false)}` : "");
         if (view === "waves") waves[i]!.draw(c, app.position(c));

@@ -729,7 +729,7 @@ export function mountLibraryRoute(root: HTMLElement, app: App): Dispose {
   );
   for (const c of app.decks) {
     scope.sub(c.track, () => (renderTable(), renderDetail()), false);
-    scope.sub(c.key, renderTable, false);
+    scope.sub(c.effectiveKey, renderTable, false);
     scope.sub(c.analysis, updateStatus, false);
   }
   return () => scope.dispose();

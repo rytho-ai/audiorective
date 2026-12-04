@@ -5,6 +5,7 @@ import { t } from "../../core/i18n";
 import type { Scope } from "../../core/scope";
 import { HOT_CUES, type DeckCtl } from "../../state/deckctl";
 import { fmtBpm, fmtTime, h, setAttr, setText, svg } from "../../ui/dom";
+import { keyShiftControl } from "../../ui/key";
 import { analysisText } from "../../ui/wave";
 import { cmdBtn, lit } from "../../ui/widgets";
 import { attachJog, NATURAL_DEG_PER_SEC, platterState } from "./jog";
@@ -29,6 +30,7 @@ export function mountPlatterDeck(scope: Scope, app: App, ctl: DeckCtl) {
   scope.on(slipB, "click", () => (slip.value = !slip.value));
   const keylockB = cmdBtn(app, cmd("keylock"), "KEYLOCK", { class: "pl-toggle", title: app.commands.label(cmd("keylock")) });
   const quantB = cmdBtn(app, cmd("quantize"), "QUANTIZE", { class: "pl-toggle", title: app.commands.label(cmd("quantize")) });
+  const keyShift = keyShiftControl(app, ctl, "pl-keyshift");
   const top = h(
     "div",
     { class: "pl-top" },
@@ -36,6 +38,7 @@ export function mountPlatterDeck(scope: Scope, app: App, ctl: DeckCtl) {
     slipB,
     keylockB,
     quantB,
+    keyShift.el,
     h("span", { class: "pl-spacer" }),
     h("span", { class: "pl-deck-name" }, deckName),
   );
@@ -245,6 +248,7 @@ export function mountPlatterDeck(scope: Scope, app: App, ctl: DeckCtl) {
     lit(vinylB, vinyl.value);
     lit(slipB, slip.value);
     lit(keylockB, ctl.keylock.value);
+    keyShift.update();
     lit(quantB, ctl.quantize.value);
     lit(syncB, ctl.sync.value);
     syncB.dataset.master = String(app.master.value === id);

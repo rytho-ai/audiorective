@@ -121,7 +121,7 @@ function deckCard(scope: Scope, app: App, ctl: DeckCtl, sx: SimpleController) {
     setText(syncLabel, ctl.sync.value ? t("simple.synced") : t("simple.sync"));
     const eff = ctl.effectiveBpm;
     setText(bpm, fmtBpm(eff));
-    setKeyBadge(keyEl, ctl.key.value);
+    setKeyBadge(keyEl, ctl.key.value, ctl.keyShift.value);
     const orig = ctl.bpm;
     setText(
       bpmNote,
@@ -148,6 +148,7 @@ function deckCard(scope: Scope, app: App, ctl: DeckCtl, sx: SimpleController) {
   scope.sub(moreControls, refresh, false);
   scope.sub(ctl.baseGrid, refresh, false);
   scope.sub(ctl.key, refresh, false);
+  scope.sub(ctl.keyShift, refresh, false);
   refresh();
 
   const frame = () => {
@@ -384,7 +385,7 @@ function upNext(scope: Scope, app: App, sx: SimpleController) {
   for (const c of app.decks) {
     scope.sub(c.track, render, false);
     scope.sub(c.baseGrid, render, false);
-    scope.sub(c.key, render, false);
+    scope.sub(c.effectiveKey, render, false);
   }
   scope.sub(app.notice, (n) => {
     notice.hidden = !n;

@@ -1,9 +1,12 @@
 // ui/key.ts: how a musical key shows. The KEY cell of both library views (Camelot code, short name, a quiet mark when the track mixes with a
-// deck), the key in a deck header, and the harmonic hints Simple's Up next also uses. The rule itself is engine/key.ts `harmony`.
+// deck), the key in a deck header ("8A · Am", or "8A → 9A · +1" once the deck is key-shifted), and the harmonic hints Simple's Up next
+// also uses. The hints compare against each deck's EFFECTIVE key (analysed key + shift). The rule itself is engine/key.ts `harmony`.
 import type { App } from "../core/app";
 import { t } from "../core/i18n";
-import { camelot, harmony, isUncertain, keyLabel, longName, type Harmony, type TrackKey } from "../engine/key";
+import { camelot, harmony, isUncertain, keyLabel, longName, shiftKey, shiftText, type Harmony, type TrackKey } from "../engine/key";
+import type { DeckCtl } from "../state/deckctl";
 import { h, setAttr, setText } from "./dom";
+import { cmdBtn, lit } from "./widgets";
 
 /** how a track relates to one deck */
 export interface Hint {
@@ -21,9 +24,9 @@ export function keyTip(k: TrackKey): string {
   return isUncertain(k) ? `${t("key.uncertain")} · ${base}` : base;
 }
 
-/** the key of the track on each deck that has been analysed */
+/** the key each loaded deck sounds in (analysed key moved by the shift) */
 export function deckKeys(app: App): { deck: "A" | "B"; id: string | null; key: TrackKey }[] {
-  return app.decks.flatMap((c) => (c.key.value ? [{ deck: c.id, id: c.track.value?.id ?? null, key: c.key.value }] : []));
+  return app.decks.flatMap((c) => (c.effectiveKey.value ? [{ deck: c.id, id: c.track.value?.id ?? null, key: c.effectiveKey.value }] : []));
 }
 
 /** how `key` (of library track `id`) mixes with the loaded decks; a deck that holds the track itself is not a hint */
@@ -54,9 +57,56 @@ export function keyCell(app: App, id: string, key: TrackKey | null): Node[] {
   return [label, h("span", { class: "key-fit", role: "img", title: text, "aria-label": text })];
 }
 
-/** the key in a deck header: "8A · Am"; "—" while there is none */
-export function setKeyBadge(el: HTMLElement, key: TrackKey | null) {
-  setText(el, key ? keyLabel(key) : "—");
-  setAttr(el, "data-state", !key ? "none" : isUncertain(key) ? "uncertain" : "sure");
-  setAttr(el, "title", key ? keyTip(key) : "");
+/** the key in a deck header: "8A · Am", or "8A → 9A · +1" while shifted; "—" while there is none */
+export function setKeyBadge(el: HTMLElement, key: TrackKey | null, shift = 0) {
+  if (!key) {
+    setText(el, "—");
+    setAttr(el, "data-state", "none");
+    setAttr(el, "title", "");
+    return;
+  }
+  const to = shiftKey(key, shift);
+  setText(el, shift ? `${camelot(key)} \u2192 ${camelot(to)} \u00b7 ${shiftText(shift)}` : keyLabel(key));
+  setAttr(el, "data-state", isUncertain(key) ? "uncertain" : "sure");
+  setAttr(el, "data-shifted", String(shift !== 0));
+  setAttr(
+    el,
+    "title",
+    shift
+      ? t("key.shift.tip", { from: longName(key), fromCode: camelot(key), to: longName(to), toCode: camelot(to), shift: shiftText(shift) })
+      : keyTip(key),
+  );
+}
+
+/**
+ * The KEY group of a deck: - value + and MATCH, all commands (`deck.X.keyshift.*`). Clicking the value resets. The value lights while the deck is
+ * shifted; MATCH is off while either deck has no key. `update()` redraws from the deck (call it from the frame loop).
+ */
+export function keyShiftControl(app: App, ctl: DeckCtl, cls = ""): { el: HTMLElement; update: () => void } {
+  const cmd = (s: string) => `deck.${ctl.id}.keyshift.${s}`;
+  const down = cmdBtn(app, cmd("down"), "\u2212", { class: "ks-step", title: t("key.shift.down"), aria: t("key.shift.down") });
+  const up = cmdBtn(app, cmd("up"), "+", { class: "ks-step", title: t("key.shift.up"), aria: t("key.shift.up") });
+  const value = cmdBtn(app, cmd("reset"), "0", { class: "ks-value" });
+  const match = cmdBtn(app, cmd("match"), "MATCH", { class: "ks-match", title: t("key.shift.match"), aria: t("key.shift.match") });
+  const el = h(
+    "div",
+    { class: `key-shift ${cls}`.trim(), role: "group", "aria-label": t("key.shift.label"), title: t("key.shift.keylock") },
+    h("span", { class: "ks-label" }, t("key.shift.label")),
+    down,
+    value,
+    up,
+    match,
+  );
+  const update = () => {
+    const n = ctl.keyShift.value;
+    setText(value, shiftText(n));
+    setAttr(value, "title", t("key.shift.value", { shift: shiftText(n) }));
+    setAttr(value, "aria-label", t("key.shift.value", { shift: shiftText(n) }));
+    lit(value, n !== 0);
+    const loaded = !!ctl.track.value;
+    (down as HTMLButtonElement).disabled = (up as HTMLButtonElement).disabled = !loaded;
+    (value as HTMLButtonElement).disabled = !loaded || n === 0;
+    (match as HTMLButtonElement).disabled = !ctl.key.value || !app.other(ctl).effectiveKey.value;
+  };
+  return { el, update };
 }

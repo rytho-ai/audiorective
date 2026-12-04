@@ -76,7 +76,7 @@ Every action is a named command; buttons (`cmdBtn` carries `data-cmd="<id>"` for
 - `state()`: reads the state the command acts on (JSON), so a read-state tool can report it.
 - `commands.describe()` returns `{ id, group, label, labelEn, args, hold, state }` for every command, no functions: that is the tool list.
 - Ids are stable (saved key maps and MIDI maps point at them). Built-in set: see `features/core-commands/index.ts` header. Absolute controls with
-  arguments: `deck.<X>.tempo.set`, `.hotcue`, `.loop.beats`, `.eq`, `.seek`, `xfader.set`, `fx.set`, `library.load`.
+  arguments: `deck.<X>.tempo.set`, `.keyshift` (semitones), `.hotcue`, `.loop.beats`, `.eq`, `.seek`, `xfader.set`, `fx.set`, `library.load`.
 
 ## State rules
 
