@@ -3,7 +3,9 @@ import type { PCMData } from "@audiorective/core";
 import { skeyAnalyzer, type SkeyOrt } from "../src/skey";
 import modelUrl from "./fixtures/skey.onnx?url";
 
-// The converted S-KEY model (328 KB, MIT, scripts/convert-skey.md) is committed as tests/fixtures/skey.onnx, so this test needs no setup.
+// The pinned S-KEY model (328 KB, MIT, openmirlab/skey-onnx) is committed as tests/fixtures/skey.onnx, so this test needs no setup. It is passed as a custom model
+// with the checksum of the pinned file, so the analyzer verifies the committed bytes.
+const SKEY_SHA256 = "3255ada85908d37cc7ba2820e03637cab66558e5748f17542cefb7c9074fea88";
 const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"] as const;
 
 /** A chord progression with a few harmonics per note, one chord per 1.5 s; `chords` are semitone offsets from the tonic. */
@@ -39,7 +41,7 @@ const MINOR = [
 test("S-KEY in onnxruntime-web reads rendered chord progressions", async () => {
   const ort = (await import("onnxruntime-web/wasm")) as unknown as SkeyOrt & { env: { wasm: { numThreads: number } } };
   ort.env.wasm.numThreads = 1;
-  const analyze = skeyAnalyzer({ modelUrl, ort });
+  const analyze = skeyAnalyzer({ modelUrl, modelSha256: SKEY_SHA256, ort });
   const cases: [number, "major" | "minor", number][] = [
     [0, "major", 44100],
     [7, "major", 48000],

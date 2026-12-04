@@ -4,7 +4,7 @@ dj-booth finds beats with the Beat This! beat and downbeat tracker. OpenMIRLab e
 unpatched PyTorch model (logits within 1e-3, identical beat times) and publishes them on Hugging Face:
 [`openmirlab/beat-this-onnx`](https://huggingface.co/openmirlab/beat-this-onnx), revision `1677583e5382330c61ea206c5b84a1460f5cbe0a`.
 The default `small0` is committed here so the app works offline; `final0` loads from that pinned revision the first time it is
-chosen in Settings → Library. The worker checks every download against the sha256 below (`src/engine/models.ts`).
+chosen in Settings → Library. The analysis entry checks every download against the sha256 below before it creates a session (`src/engine/models.ts`).
 
 | Model    | File                    | Bytes      | sha256                                                             | Here              |
 | -------- | ----------------------- | ---------- | ------------------------------------------------------------------ | ----------------- |

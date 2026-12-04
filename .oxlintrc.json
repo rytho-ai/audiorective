@@ -1,4 +1,5 @@
 {
+  "ignorePatterns": ["packages/analysis/src/vendor"],
   "plugins": ["import"],
   "overrides": [
     {
