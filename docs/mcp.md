@@ -21,16 +21,31 @@ The socket belongs to every app: `connectMcpBridge` takes a list of `{ name, des
 
 ```ts
 import { mcpTools } from "@audiorective/daw/mcp";
-import { connectMcpBridge } from "@audiorective/mcp/page";
+import { audioBlockedResult, connectMcpBridge, type McpTool } from "@audiorective/mcp/page";
 
-const tools = mcpTools(workspace, {
-  save: (bytes, name) => download(new Blob([bytes]), name), // the page decides where a saved file goes
-});
-const bridge = connectMcpBridge(tools, "ws://127.0.0.1:7777"); // reconnects with backoff
+declare const ctx: AudioContext; // the page's context
+declare const transport: { play(): void };
+
+const play: McpTool = {
+  name: "play",
+  description: "Start playback.",
+  inputSchema: { type: "object", properties: {} },
+  // a tool that makes sound: never hand-write a ctx.state check, audioBlockedResult(ctx) does it
+  call: async () => (await audioBlockedResult(ctx)) ?? (transport.play(), { content: "playing" }),
+};
+const tools = [
+  ...mcpTools(workspace, {
+    save: (bytes, name) => download(new Blob([bytes]), name), // the page decides where a saved file goes
+  }),
+  play,
+];
+const bridge = connectMcpBridge(tools, "ws://127.0.0.1:7777", { audio: ctx }); // reconnects with backoff
 // bridge.close() when the page unmounts
 ```
 
-Run the server and register it with the agent (see `packages/mcp/README.md`):
+`audio: ctx` lets the server report whether the page can sound, and `audioBlockedResult(ctx)` makes a sound-making tool answer with a readable "ask the person to click the page" error while the context is `suspended`, instead of a `play` that succeeds in silence. The agent calls `audiorective_status` first to see which tab it drives and whether audio runs (see [Page status](#page-status)).
+
+Run the server and register it with the agent (see `packages/mcp/README.md`). In a checkout of this repository there is no `dist` until you build it, so run `pnpm --filter @audiorective/mcp build` first (`node packages/mcp/dist/cli.js --port 7777` then starts it; a fresh worktree fails with a missing-module error otherwise):
 
 ```sh
 claude mcp add audiorective -- npx -y @audiorective/mcp --port 7777
@@ -40,6 +55,8 @@ claude mcp add audiorective -- npx -y @audiorective/mcp --port 7777
 # args = ["-y", "@audiorective/mcp", "--port", "7777"]
 ```
 
+Pass the page's `AudioContext` so the agent can tell whether the page can sound: `connectMcpBridge(tools, url, { audio: ctx })` (or `audio: () => engine.ctx` when it is created later). See [Page status](#page-status).
+
 `mcpTools(workspace, options?)` returns `readonly McpTool[]`; its type is structurally the same as the `McpTool` of `@audiorective/mcp/page`, so the list passes straight to `connectMcpBridge` and `@audiorective/daw` takes no dependency on the MCP package. Each tool is `{ name, description, inputSchema, call(args) }` and a `mcpTools` tool's `call` never rejects: bad input, a conflict or a failure comes back as `{ content, isError: true }` so the agent can read it. `McpToolResult` is `{ content: string, isError?: boolean, data?: unknown }`; `content` is what the agent reads and `data` is the same facts as a value.
 
 ## MCP for an app without the DAW
@@ -47,9 +64,20 @@ claude mcp add audiorective -- npx -y @audiorective/mcp --port 7777
 `paramTools(params, options?)` turns a processor's params into tools, so an agent can turn any knob of a synth, an effect or a sampler built on `@audiorective/core`. It returns plain `McpTool`s; pass them to `connectMcpBridge`, next to your own tools if you have any.
 
 ```ts
-import { connectMcpBridge, paramTools, type McpTool, type ParamChange } from "@audiorective/mcp/page";
+import { audioBlockedResult, connectMcpBridge, paramTools, type McpTool, type ParamChange } from "@audiorective/mcp/page";
+
+declare const ctx: AudioContext; // the page's context
+declare const transport: { play(): void };
 
 const log: { tool: string; changes: readonly ParamChange[] }[] = []; // your own history list
+
+const play: McpTool = {
+  name: "play",
+  description: "Start playback.",
+  inputSchema: { type: "object", properties: {} },
+  // a sound-making tool: `audioBlockedResult(ctx)` is null when the context runs, else the "ask the person to click" error; never hand-write a ctx.state check
+  call: async () => (await audioBlockedResult(ctx)) ?? (transport.play(), { content: "playing" }),
+};
 
 const tools = paramTools(synth.params, {
   exclude: ["volume"], // the agent can neither read nor write it, not even inside an action
@@ -62,11 +90,11 @@ const tools = paramTools(synth.params, {
   },
   onChange: (tool, changes) => log.push({ tool, changes }), // [{ name, before, after }]: keep `before` for your own Undo
 });
-const bridge = connectMcpBridge(tools, "ws://127.0.0.1:7777");
+const bridge = connectMcpBridge([...tools, play], "ws://127.0.0.1:7777", { audio: ctx }); // `audio: ctx` is what lets `audiorective_status` report whether the page can sound
 // bridge.close() when the page unmounts
 ```
 
-The agent gets:
+The agent calls `audiorective_status` first (see [Page status](#page-status)). It gets:
 
 | Tool                  | Input                              | What it does                                                                                                                   |
 | --------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
@@ -352,13 +380,42 @@ Each public method of `Project` and `ProjectSession` either has an operation or 
 
 Frames are JSON text. The server sends, the page answers with the same `id`:
 
-| Server to page                                  | Page to server                                                      |
-| ----------------------------------------------- | ------------------------------------------------------------------- |
-| `{ "id": 1, "method": "list" }`                 | `{ "id": 1, "result": [{ "name", "description", "inputSchema" }] }` |
-| `{ "id": 2, "method": "call", "name", "args" }` | `{ "id": 2, "result": { "content", "isError?", "data?" } }`         |
-| anything it cannot serve                        | `{ "id": 2, "error": "message" }`                                   |
+| Server to page                                  | Page to server                                                                                                  |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `{ "id": 1, "method": "list" }`                 | `{ "id": 1, "result": [{ "name", "description", "inputSchema" }] }`                                             |
+| `{ "id": 2, "method": "call", "name", "args" }` | `{ "id": 2, "result": { "content", "isError?", "data?" } }`                                                     |
+| `{ "id": 3, "method": "status" }`               | `{ "id": 3, "result": { "v": 1, "page": { "id", "url", "title" }, "audio" } }`                                  |
+| anything it cannot serve                        | `{ "id": 2, "error": "message" }`                                                                               |
+|                                                 | unsolicited, no `id`: `{ "type": "status", "v": 1, "page", "audio" }` on connect and on each audio state change |
+
+The status frame and the `status` request are additive to the `audiorective.v1` subprotocol: a page that does not send them is still served (the status tool says it is an older page that reports nothing), and a server that does not know them ignores the frame (it has no `id`). Their version is the `v` field.
 
 `connectMcpBridge(tools, url, options?)` (from `@audiorective/mcp/page`) returns `{ close(), connect() }`. The message types and close codes both ends use live in one file of the package, so the page and the server cannot drift. It reconnects with a doubling delay (`reconnectMs` 500, `maxReconnectMs` 10000) and reports `onStatus(connected)`; a `WebSocket` constructor that throws (a bad URL) is reported as `onStatus(false)` and retried like any failed connection. `@audiorective/mcp` accepts one page at a time and listens on `127.0.0.1` only.
+
+## Page status
+
+An agent that drives "the page" has to know which page that is and whether it can make sound. The socket answers both itself, so no app writes it:
+
+- **Identity.** On connect the page sends its `url`, `title` and a random page `id` (stable across that page's reconnects; a reload is a new id). Pass `info: () => ({ url, title })` only outside a browser.
+- **Audio.** With `audio: ctx` (an `AudioContext`, or a function returning it or `undefined`) the page reports `running`, `suspended`, `interrupted` or `closed` and sends a new status on every `statechange`. Without it the state is `unknown`. A browser keeps a new context `suspended` until the person clicks or presses a key on the page; an agent cannot do that.
+- **Status tool.** The server adds `audiorective_status` to the tool list of a connected page (listed first; a page tool with that name is hidden by it; an empty list still means no page). It also answers when no page is connected. It asks the page for a fresh state (2 s at most; an older page falls back to its last report) and returns text plus `structuredContent`: `{ connected, current: { page: { id, url, title }, reported, audio, connectedAt } | null, connections, previous: { …, endedAt, endedBy: "replaced" | "disconnected" } | null, changedSinceLastCheck, statusVersion }`. `changedSinceLastCheck` is true when this is a different page connection than the one the agent last read, and the text says the old reads are stale. The server's `instructions` tell the agent to call it first and when something looks wrong. URL and title are chosen by the page: the agent treats them as data.
+- **Tools that need sound.** `await audioBlockedResult(ctx)` (from `@audiorective/mcp/page`) returns `null` when the context is running and otherwise the standard `isError` result ("the browser holds audio paused until the person clicks the page; ask them to click, then try again", `data: { audio }`). It tries `ctx.resume()` once and waits `waitMs` (default 250) first. Return it from a play or listen tool: `const blocked = await audioBlockedResult(engine.ctx); if (blocked) return blocked;`.
+
+```ts
+import { audioBlockedResult, connectMcpBridge } from "@audiorective/mcp/page";
+
+declare const ctx: AudioContext;
+declare const transport: { play(): void };
+const tools = [
+  {
+    name: "play",
+    description: "Start playback.",
+    inputSchema: { type: "object", properties: {} },
+    call: async () => (await audioBlockedResult(ctx)) ?? (transport.play(), { content: "playing" }),
+  },
+];
+connectMcpBridge(tools, "ws://127.0.0.1:7777", { audio: ctx });
+```
 
 **Plain HTTP.** A request that is not a WebSocket upgrade (a browser tab, `curl`) gets `426 Upgrade Required` with `Connection: close` and a one-line body.
 
@@ -415,15 +472,17 @@ Every name below is exported by the entry named in its heading, and nothing else
 ### `@audiorective/mcp`
 
 ```text
-values: PageBridge, REPLACED_CODE, createMcpServer, createToken
-types: AudiorectiveMcpOptions, BridgeToolInfo, BridgeToolResult
+values: PageBridge, REPLACED_CODE, STATUS_TOOL, createMcpServer, createToken
+types: AudiorectiveMcpOptions, BridgeStatus, BridgeToolInfo, BridgeToolResult, PageSnapshot, PreviousPage
 ```
 
 ### `@audiorective/mcp/page`
 
 ```text
-values: ParamToolsError, connectMcpBridge, paramTools
-types: McpBridgeOptions, McpBridgeSocket, McpTool, McpToolResult, ParamAction, ParamChange, ParamLike, ParamLikeRegistry, ParamToolsOptions, ParamValues
+values: ParamToolsError, audioBlockedResult, connectMcpBridge, paramTools
+types: BridgeAudioState, BridgePageInfo, BridgePageStatus, McpAudioContext, McpBridgeOptions, McpBridgeSocket,
+  McpPageInfo, McpTool, McpToolResult, ParamAction, ParamChange, ParamLike, ParamLikeRegistry, ParamToolsOptions,
+  ParamValues
 ```
 
 ## Common errors

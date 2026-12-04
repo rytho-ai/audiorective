@@ -2,6 +2,7 @@ import { encodeWavBytes, type PCMData } from "@audiorective/core";
 import { measureLoudness, type LoudnessResult } from "./loudness";
 
 export { measureLoudness, type LoudnessResult };
+export { fitBeatGrid, type BeatGrid, type BeatGridOptions } from "./grid";
 export { LiveAnalyzer, type LiveAnalyzerOptions } from "./live-analyzer";
 export { LiveLoudness, type LiveLoudnessLevels } from "./live-loudness";
 export {

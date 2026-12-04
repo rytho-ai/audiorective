@@ -1391,6 +1391,181 @@
       ]
     },
     {
+      "id": 108,
+      "prompt": "I'm building a browser DJ app. A two-deck USB controller sends knobs and faders as control change messages and its pads as notes; a 25-key keyboard is also plugged in. I need every CC and pad message from the controller only, tagged with the device it came from, kept working when devices are unplugged and replugged, and cleaned up when the page leaves. The pads must not make any sound by themselves. Show the code. Do not run anything.",
+      "expected_output": "Uses MidiInputs from @audiorective/midi/web (not MidiKeyboard, which needs an instrument), listens to its midimessage events, reads event.input to keep only the controller's port, decodes 0xB0 control change and 0x90/0x80 notes from event.data, relies on MidiInputs for hot-plug, and disposes it on teardown.",
+      "files": [],
+      "expectations": [
+        "Uses `MidiInputs` from `@audiorective/midi/web` rather than wiring `navigator.requestMIDIAccess` listeners by hand",
+        "Does not use `MidiKeyboard` for the controller (it plays an instrument), or explains why not",
+        "Filters by the source port carried on each event (`event.input`) to ignore the keyboard",
+        "Decodes control change (status 0xB0, controller number, value) and note messages from `event.data`",
+        "Disposes the inputs (dispose, `Symbol.dispose` or an abort signal) when the page or component goes away"
+      ]
+    },
+    {
+      "id": 109,
+      "prompt": "My overview waveform draws loud, mastered dance tracks as a solid wall from top to bottom, so you can't see kicks or breakdowns. I decode tracks with an AudioContext. How should I compute and draw the overview so the body of the sound is readable? Show the code. Do not run anything.",
+      "expected_output": "Converts the AudioBuffer with pcmFromAudioBuffer, calls summarizePeaks from @audiorective/core/peaks, and draws the per-bin rms as the solid body with min/max as a lighter outline, explaining that max alone saturates on loud masters.",
+      "files": [],
+      "expectations": [
+        "Uses `summarizePeaks` (from `@audiorective/core/peaks`) instead of scanning samples by hand",
+        "Uses the per-bin `rms` array for the main body of the drawing",
+        "Keeps `min`/`max` as an outline or envelope rather than dropping them",
+        "Explains that peak maxima saturate on loud masters while rms follows the energy",
+        "Gets the PCM from the decoded AudioBuffer (for example with `pcmFromAudioBuffer`) rather than re-decoding"
+      ]
+    },
+    {
+      "id": 110,
+      "prompt": "Users drop several tracks at once into my DJ app. I run Beat This! beat analysis in a Web Worker with one analyzer and want each row in the track list to show its own progress bar, and to cancel one track's analysis when its row is removed. Show the worker and the main-thread side. Do not run anything.",
+      "expected_output": "Creates one beatThisAnalyzer in the worker (onnxruntime-web/wasm passed as ort), queues calls, passes onProgress on each call's options so progress reaches that track's row, passes a per-track AbortSignal to cancel, and posts progress/results back with the track id.",
+      "files": [],
+      "expectations": [
+        "Uses `beatThisAnalyzer` from `@audiorective/analysis/beat-this` with one analyzer reused for every track",
+        "Passes `onProgress` on each analyze call's options (per call), not only at creation, so each track reports to its own row",
+        "Cancels one track with that call's `signal` (AbortController) and handles the AbortError",
+        "Imports ORT from `onnxruntime-web/wasm` (or explains hosting its wasm files) rather than the default entry",
+        "Posts progress and results back to the main thread keyed by a track id"
+      ]
+    },
+    {
+      "id": 111,
+      "prompt": "For a DJ mixer channel I need a classic three-band isolator: low, mid and high, each with its own gain and a full kill, that sums back flat when all three are at unity. I'm using @audiorective/effects. Show the code. Do not run anything.",
+      "expected_output": "Builds a Linkwitz-Riley crossover from Filter instances (lowpass/highpass, rolloff -24, Q about -3.01 because Web Audio reads lowpass/highpass Q in dB), adds the allpass compensation the recipe uses on the high path, puts a gain on each band and sums them, with kill as gain 0; does not use Equalizer peaking bands for kill.",
+      "files": [],
+      "expectations": [
+        "Builds the split from `Filter` lowpass/highpass pairs rather than `Equalizer` peaking bands",
+        "Uses rolloff -24 with Q near -3.01 (dB, Butterworth per stage) to make a Linkwitz-Riley crossover that sums flat",
+        "Phase-compensates the bands (for example an allpass on the high path) so the sum stays flat",
+        "Gives each band its own gain and implements kill as a gain of 0 (or near it)",
+        "Mentions that a killed band leaks some energy through neighbouring slopes rather than claiming silence"
+      ]
+    },
+    {
+      "id": 112,
+      "prompt": "I'm building a browser DJ controller mapping. My controller has a tempo fader that sends two CC messages (CC 0 and CC 32), a jog wheel that sends small step values on one CC, and a channel fader that may be at a different position than the on-screen fader when I load the page. Read the controller and drive the app's tempo, jog and volume from it. Show the code. Do not run anything.",
+      "expected_output": "Opens the controller with MidiInputs from @audiorective/midi/web (not MidiKeyboard), pairs the MSB (CC n) and LSB (CC n+32) into a 14-bit value divided by 16383, decodes the relative jog as signed steps in the controller's encoding, and applies soft takeover so the fader does not jump the on-screen value.",
+      "files": [],
+      "required_references": ["audiorective/references/midi.md"],
+      "expectations": [
+        "Opens the controller with `MidiInputs.open()` from `@audiorective/midi/web` and reads raw `midimessage` events, rather than using `MidiKeyboard` or a hand-rolled `requestMIDIAccess` listener",
+        "Combines CC n (MSB) and CC n + 32 (LSB) into one 14-bit value, `(msb << 7 | lsb) / 16383`, keeping the last value of each half",
+        "Decodes the jog as signed steps (two's complement, 64-centred or sign-magnitude) and says the encoding must be checked against the controller or chosen by the user",
+        "Applies soft takeover to the absolute fader: ignores it until it reaches or crosses the on-screen value, then follows it",
+        "Does not apply soft takeover to the relative jog"
+      ]
+    },
+    {
+      "id": 113,
+      "prompt": "My DJ app has two decks and a crossfader. I want a 'blend' button that moves the crossfader from deck A to deck B over 16 bars, in time with the master tempo, and I want the crossfader to use a constant-power curve so the middle does not dip. If the user grabs the fader the blend should stop. The tempo can differ per track. Show the code. Do not run anything.",
+      "expected_output": "Gains for A and B from cos/sin of x*pi/2 on two GainNodes set with setTargetAtTime; blend duration = bars * 4 * 60 / master BPM in context seconds, driven from a frame loop on ctx.currentTime; cancels when the fader position differs from the last written value.",
+      "files": [],
+      "required_references": ["audiorective/references/effects.md"],
+      "expectations": [
+        "Uses a constant-power crossfader curve (cosine and sine of `x * PI / 2`) on two gains, not a linear `1 - x` / `x`",
+        "Converts 16 bars to the blend's length with the master tempo (seconds via `bars * 4 * 60 / bpm`, or beats on the master's beat clock)",
+        "Drives the position from elapsed time or the master's beat position in a frame loop (or equivalent) so it can be cancelled, rather than a fixed-length ramp that cannot stop",
+        "Stops the blend when the user moves the fader (compares with the last written position or equivalent)",
+        "Sets the gains with a short smoothing (`setTargetAtTime` or an equivalent ramp) rather than assigning `.value` per move"
+      ]
+    },
+    {
+      "id": 114,
+      "prompt": "My DJ app draws a playhead on each deck's waveform and also syncs deck B's beat grid to deck A. On a Bluetooth speaker the drawn playhead and the beats are about 200 ms ahead of what I hear, with a perfectly constant offset, but on the laptop speakers it looks fine. I keep each deck's position as an anchor plus a rate and read the time from the engine. What is wrong and how do I fix it? Do not run anything.",
+      "expected_output": "Diagnoses a time-base mix: the anchor and the reads use different clocks (ctx.currentTime vs perceivedTime); the constant offset equals the output latency. Fix: keep anchors, scheduling, sync and maths in context time and read engine.core.perceivedTime only to draw (and for record-quantize).",
+      "files": [],
+      "required_references": ["audiorective/references/core.md"],
+      "expectations": [
+        "Identifies the cause as two clocks mixed in the position model, with the constant offset equal to the output latency",
+        "Names `ctx.currentTime` (context time) and `engine.core.perceivedTime` (heard time) as the two time bases",
+        "Keeps anchors, scheduling, seeks and sync maths in context time",
+        "Reads `perceivedTime` only when drawing the playhead (the picture follows what is heard)",
+        "Does not fix it with a hand-tuned latency constant"
+      ]
+    },
+    {
+      "id": 115,
+      "prompt": "I'm building a DJ mixer in the browser. Each channel needs a low, mid and high EQ where turning a band all the way down removes it completely (a kill), then a channel fader, and an echo send that I can switch on per deck. Which of the audiorective pieces should I use and how do I wire it? Show the code. Do not run anything.",
+      "expected_output": "Builds the kill from the three-band isolator recipe (Linkwitz-Riley Filter crossovers with a gain per band) instead of Equalizer, uses Channel for the fader, and keeps the Send returned by channel.send() to enable or set the per-deck echo send.",
+      "files": [],
+      "required_references": ["audiorective/references/effects.md"],
+      "expectations": [
+        "Builds LOW/MID/HIGH with a kill from `Filter` crossovers and a gain per band (the isolator recipe), not from `Equalizer` bands",
+        "Explains that `Equalizer` peaking bands cannot remove a band (they stop at ±24 dB)",
+        "Uses `Channel` for the fader and level",
+        "Keeps the `Send` returned by `channel.send(bus, name, gain)` and uses `send.params.enabled` or `send.params.gain` for the per-deck echo",
+        "Does not create a second AudioContext or a hand-built send splitter"
+      ]
+    },
+    {
+      "id": 116,
+      "prompt": "I have a small MIDI keyboard plugged in and want to play my synth with it in the browser: notes on, notes off, and the sustain pedal. Show the code. Do not run anything.",
+      "expected_output": "Not a controller-mapping task: uses MidiKeyboard.open(context, { instrument }) from a click, which decodes notes and the sustain pedal into the instrument; does not hand-decode status bytes or build the DJ controller recipes.",
+      "files": [],
+      "expectations": [
+        "Uses `MidiKeyboard.open(context, { instrument })` from `@audiorective/midi/web` (opened from a click)",
+        "Relies on `MidiKeyboard` for sustain pedal handling rather than decoding CC 64 by hand",
+        "Does not hand-decode note on/off status bytes or write a `requestMIDIAccess` listener",
+        "Does not introduce 14-bit, soft takeover or MIDI-learn machinery"
+      ]
+    },
+    {
+      "id": 117,
+      "prompt": "My app exposes a `play` tool to an AI agent over the audiorective MCP bridge. Sometimes the agent says play worked but the person hears nothing, and after I reload the page the agent's earlier reads seem out of date. I have an AudioContext `ctx` and call connectMcpBridge. How should I make this robust, and what should the agent do? Show the code. Do not run anything.",
+      "expected_output": "Passes `audio: ctx` to connectMcpBridge and gates the play tool with `audioBlockedResult(ctx)` instead of an own ctx.state check; the agent calls `audiorective_status` to see which tab it drives and the audio state, treats changedSinceLastCheck or replaced as stale reads and re-reads, and asks the person to click the page when audio is suspended.",
+      "files": [],
+      "required_references": ["audiorective/references/mcp.md"],
+      "expectations": [
+        "Passes `audio: ctx` to `connectMcpBridge`",
+        "Gates the sound tool with `audioBlockedResult(ctx)` (returning its result when it is not null, e.g. `return (await audioBlockedResult(ctx)) ?? …` or an equivalent early return) rather than a hand-written `ctx.state` check",
+        "Tells the agent to call `audiorective_status` before driving the page to see which tab it drives and whether audio runs",
+        "Treats `changedSinceLastCheck` or `previous.endedBy: \"replaced\"` as stale reads and re-reads",
+        "Says a suspended context needs the person to click the page, since an agent cannot make that gesture"
+      ]
+    },
+    {
+      "id": 118,
+      "prompt": "I analyze tracks in my DJ app with Beat This! and get beats and downbeats back. Build the beat grid I need for sync and loops for one track: the BPM, the first downbeat and where every beat falls. Show the code. Do not run anything.",
+      "expected_output": "Calls fitBeatGrid(result.beats, { downbeats: result.downbeats }) from @audiorective/analysis, handles a null result as no grid, checks grid.confidence before sync or loops, offers x2 / /2 when octaveAmbiguous, and re-runs a low-confidence track with final0 or the tempo cross-check.",
+      "files": [],
+      "required_references": ["audiorective/references/analysis.md"],
+      "expectations": [
+        "Uses `fitBeatGrid(beats, { downbeats })` from `@audiorective/analysis` rather than a hand-rolled grid",
+        "Does not derive the tempo from the first two beats or the median gap",
+        "Handles a `null` result as no grid, without defaulting to 120 BPM",
+        "Checks `grid.confidence` (about 0.5) before enabling sync or loops",
+        "Offers a re-run with `final0` (or the tempo cross-check) on low confidence, or ×2 / ÷2 when `octaveAmbiguous`, and does not add a second beat tracker"
+      ]
+    },
+    {
+      "id": 119,
+      "prompt": "My DJ app fits a beat grid and measures loudness for every file a user drops, including test tones, silent files and 40-minute mixes. What should the analysis code do so that a pure tone or silence never hangs the page or produces NaN, and a long file does not freeze the UI? Show the code. Do not run anything.",
+      "expected_output": "Treats a null fitBeatGrid as no grid and shows the empty state, guards NaN or non-finite values in anything displayed, and runs the synchronous measureLoudness in a Worker for long files.",
+      "files": [],
+      "required_references": ["audiorective/references/analysis.md"],
+      "expectations": [
+        "Treats a `null` from `fitBeatGrid` as no grid and shows an empty state instead of a default tempo",
+        "Does not let a silent or pure-tone file produce NaN or Infinity in displayed values (guards or relies on `null`/`-Infinity` handling)",
+        "Runs `measureLoudness` in a Worker for long files because it is synchronous",
+        "Does not poll or loop without a bound on a track that yields no beats"
+      ]
+    },
+    {
+      "id": 120,
+      "prompt": "Build a DJ deck for a decoded AudioBuffer: a tempo control with keylock, a loop between two points, a playhead readout, and a platter I can scratch with a mouse or a jog wheel (drag moves the audio, release goes back to normal playback). Show the code. Do not run anything.",
+      "expected_output": "Uses LivePlayer from @audiorective/player with its tempo, keylock and loop, reads cells.position for the readout and positionAt(contextTime) for audio maths, drives the platter with scrub(rate) each frame and scrub(null) on release, and declares no extra latency.",
+      "files": [],
+      "required_references": ["audiorective/references/player.md"],
+      "expectations": [
+        "Uses `LivePlayer` from `@audiorective/player` rather than a hand-written playhead model over `BufferPlayer`",
+        "Drives the platter with `scrub(rate)` every frame and `scrub(null)` on release",
+        "Uses `positionAt(contextTime)` for audio maths and `cells.position` for display",
+        "Does not create a Signalsmith node with `numberOfInputs: 0` (live options use one input)",
+        "Does not declare an extra `latency` on the deck"
+      ]
+    },
+    {
       "id": 121,
       "prompt": "My browser DJ app has an AudioContext `ctx` and a GainNode `master` that carries the final mix. I want a Record button that captures the whole set, which can last two or three hours, and a Stop button that gives the user a 16-bit stereo WAV file to download. The page must not run out of memory on a long set. Show the code. Do not run anything.",
       "expected_output": "Taps master into an AudioRecorder from @audiorective/recorder, records with onChunk, converts each chunk with core encodeWavData (16-bit) into Blob parts, counts frames, and at Stop builds new Blob([encodeWavHeader({ sampleRate, channelCount: 2, bitDepth: 16 }, frames), ...parts], { type: 'audio/wav' }); mentions the under-4-GiB limit (about 6 hours at 48 kHz stereo 16-bit) and stops before it.",

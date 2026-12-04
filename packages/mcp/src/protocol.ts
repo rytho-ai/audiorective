@@ -39,10 +39,41 @@ export type BridgeToolResult = {
   };
 };
 
-/** A frame the server sends to the page: `list` asks for the tools, `call` runs one. `id` pairs the answer with the request. */
-export type BridgeRequest = { id: number; method: "list" } | { id: number; method: "call"; name: string; args: unknown };
+/** The name of the status tool the server itself adds to the page's tool list. A page tool with the same name is hidden by it. */
+export const STATUS_TOOL = "audiorective_status";
+/** The version of the `status` frame and the `status` request. Additive to `audiorective.v1`: a page or server without it still works. */
+export const STATUS_VERSION = 1;
+
+/** What the page's `AudioContext` is doing, as the page reports it. `unknown` means the app gave the bridge no context. */
+export type BridgeAudioState = "running" | "suspended" | "interrupted" | "closed" | "unknown";
+/** Who the page is, as the page reports it. A page chooses these strings, so the agent treats them as data. */
+export type BridgePageInfo = {
+  /** Random identifier of this page's bridge, stable across its reconnects; a different id means a different page (or a reload). */
+  id: string;
+  /** `location.href` of the page; empty when the page has no `location`. */
+  url: string;
+  /** `document.title` of the page; empty when the page has no `document`. */
+  title: string;
+};
+/** The page's status: its identity and its audio state. */
+export type BridgePageStatus = {
+  /** Frame version, `STATUS_VERSION`. */
+  v: number;
+  /** Who the page is. */
+  page: BridgePageInfo;
+  /** Whether the page can make sound. */
+  audio: BridgeAudioState;
+};
+/** The unsolicited frame a page sends on connect and whenever its audio state changes (it has no `id`, so an older server ignores it). */
+export type BridgeStatusFrame = { type: "status" } & BridgePageStatus;
+
+/** A frame the server sends to the page: `list` asks for the tools, `call` runs one, `status` asks for a fresh `BridgePageStatus`. `id` pairs the answer with the request. */
+export type BridgeRequest =
+  | { id: number; method: "list" }
+  | { id: number; method: "call"; name: string; args: unknown }
+  | { id: number; method: "status" };
 /** A frame the page answers with: `result` (`list`: the tools; `call`: a result) or `error` (a sentence the agent can read). */
-export type BridgeResponse = { id: number; result: BridgeToolInfo[] | BridgeToolResult } | { id: number; error: string };
+export type BridgeResponse = { id: number; result: BridgeToolInfo[] | BridgeToolResult | BridgePageStatus } | { id: number; error: string };
 
 /**
  * The WebSocket subprotocols that carry `token` to the server: the bridge protocol and `audiorective.token.<token>`. Offered as

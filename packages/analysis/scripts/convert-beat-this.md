@@ -1,5 +1,7 @@
 # Converting Beat This! to ONNX
 
+> **Published models.** OpenMIRLab exports, verifies and publishes the ONNX files on Hugging Face: [`openmirlab/beat-this-onnx`](https://huggingface.co/openmirlab/beat-this-onnx), pinned revision `1677583e5382330c61ea206c5b84a1460f5cbe0a` (`beat_this_small0.onnx` sha256 `74b5d843cf6ace5fd67045b3fa3825a1ed1d4c04ccc6063631484efa2455846d`, `beat_this_final0.onnx` sha256 `44405c59fe2448e89bada9b2aba865268f510a4e7643cec91023fdf92497981d`). Use those. They differ in bytes from the files recorded below (a dynamic-batch repair and newer tools) and give the same beat and downbeat times. This page stays as the record of the first conversion and of the test fixtures.
+
 `@audiorective/analysis/beat-this` runs the official Beat This! networks (CPJKU/beat_this, MIT) in `onnxruntime-web`. No model ships in the npm package; this page is the recipe that turns the official PyTorch checkpoints into the ONNX files the analyzer loads, and the record of what was produced. The repository has no Python tooling, so the scripts live here instead of under `scripts/`; copy a script into a file and run it with [uv](https://docs.astral.sh/uv/) (the `# /// script` header pins every dependency, uv creates the environment).
 
 ## Source

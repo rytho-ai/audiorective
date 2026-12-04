@@ -1,10 +1,11 @@
 /** Plays every Web MIDI input, and on-screen keys, live into an instrument. Mirrors MicrophoneInput.open: the caller owns the gesture, the instrument and the AudioContext.
  * Reads: ./midi-data for the Instrument contract.
  */
-import { batch, cell, readonlyCell, untracked, type Cell, type ReadonlyCell } from "@audiorective/core";
+import { batch, cell, effect, readonlyCell, untracked, type Cell, type ReadonlyCell } from "@audiorective/core";
 import type { Instrument } from "./midi-data";
+import { MidiInputs, type MidiInputMessageEvent } from "./MidiInputs";
 
-/** Anything that emits `midimessage` events: a `MIDIInput`, or a `MidiKeyboard` (which re-emits hardware messages and its own `press`, `release` and `setSustain`). A `MidiRecorder` records from one. */
+/** Anything that emits `midimessage` events: a `MIDIInput`, a `MidiInputs`, or a `MidiKeyboard` (which re-emits hardware messages and its own `press`, `release` and `setSustain`). A `MidiRecorder` records from one. */
 export interface MidiSource {
   /** Subscribes to raw midimessage events using the browser EventTarget contract. */
   addEventListener(type: "midimessage", listener: EventListener): void;
@@ -24,20 +25,21 @@ export interface MidiKeyboardOptions {
 }
 
 type Port = {
-  input: MIDIInput | null;
   /** Keys (channel * 128 + pitch) held down, and keys released while the pedal was down. */
   down: Set<number>;
   sustained: Set<number>;
   pedal: Set<number>;
-  listener: (event: Event) => void;
 };
 
 /**
  * Plays every Web MIDI input live into an instrument: note-on (velocity / 127), note-off and note-on with velocity 0 on any channel; other messages are ignored except the sustain pedal.
  * `press`, `release` and `setSustain` are the same path for on-screen keys. Inputs plugged in later join; unplugging an input releases the notes it held or sustained; `dispose()` releases every note.
- * It is also a `MidiSource`: a recorder can record every input and the on-screen keys at once.
+ * It is also a `MidiSource`: a recorder can record every input and the on-screen keys at once; each re-emitted `midimessage` event carries `input` (the `MIDIInput`, or `null` for an on-screen key).
+ * The inputs are managed by a `MidiInputs`; use that directly when no instrument should sound.
  */
 export class MidiKeyboard extends EventTarget implements MidiSource {
+  /** The `MIDIAccess` in use, or null for on-screen keys only. */
+  readonly access: MIDIAccess | null;
   /** The connected inputs, updated on hot-plug. Empty with `access: null`. */
   readonly inputs: ReadonlyCell<readonly MIDIInput[]>;
   /** Notes sounding now (held or sustained), lowest first. */
@@ -45,15 +47,15 @@ export class MidiKeyboard extends EventTarget implements MidiSource {
   /** True while a sustain pedal is down. */
   readonly sustain: ReadonlyCell<boolean>;
 
-  private readonly inputsStore: Cell<readonly MIDIInput[]> = cell<readonly MIDIInput[]>(Object.freeze([]));
   private readonly heldStore: Cell<readonly number[]> = cell<readonly number[]>(Object.freeze([]));
   private readonly sustainStore: Cell<boolean> = cell(false);
-  private readonly ports = new Map<string, Port>();
-  private readonly screen: Port = { input: null, down: new Set(), sustained: new Set(), pedal: new Set(), listener: () => {} };
+  private readonly ports = new Map<MIDIInput, Port>();
+  private readonly screen: Port = { down: new Set(), sustained: new Set(), pedal: new Set() };
   private readonly signal: AbortSignal | undefined;
+  private readonly stopFollowing: () => void;
   private disposed = false;
-  private readonly onState = () => this.sync();
   private readonly onAbort = () => this.dispose();
+  private readonly onInput = (event: MidiInputMessageEvent) => this.onMessage(event);
 
   /** Resolves listening to every input of `access` (default: requests Web MIDI access, call it from a click; `null` is on-screen only). Rejects with the DOMException of `navigator.requestMIDIAccess` (`NotAllowedError`, `NotSupportedError`). */
   static async open(context: BaseAudioContext, options: MidiKeyboardOptions): Promise<MidiKeyboard> {
@@ -64,21 +66,21 @@ export class MidiKeyboard extends EventTarget implements MidiSource {
         throw new DOMException("Web MIDI is not supported in this browser.", "NotSupportedError");
       access = await navigator.requestMIDIAccess();
     }
-    return new MidiKeyboard(context, access, options);
+    return new MidiKeyboard(context, await MidiInputs.open({ access }), options);
   }
 
   private constructor(
     private readonly context: BaseAudioContext,
-    /** The `MIDIAccess` in use, or null for on-screen keys only. */
-    readonly access: MIDIAccess | null,
+    private readonly source: MidiInputs,
     private readonly options: MidiKeyboardOptions,
   ) {
     super();
-    this.inputs = readonlyCell(this.inputsStore);
+    this.access = source.access;
+    this.inputs = source.inputs;
     this.held = readonlyCell(this.heldStore);
     this.sustain = readonlyCell(this.sustainStore);
-    access?.addEventListener("statechange", this.onState);
-    this.sync();
+    source.addEventListener("midimessage", this.onInput);
+    this.stopFollowing = effect(() => this.drop(source.inputs.value));
     this.signal = options.signal;
     if (this.signal) {
       if (this.signal.aborted) this.dispose();
@@ -86,34 +88,17 @@ export class MidiKeyboard extends EventTarget implements MidiSource {
     }
   }
 
-  /** Adds listeners to inputs that connected, drops (and releases) inputs that went away. */
-  private sync(): void {
-    if (this.disposed || !this.access) return;
-    const connected = new Map<string, MIDIInput>();
-    this.access.inputs.forEach((input) => {
-      if (input.state !== "disconnected") connected.set(input.id, input);
-    });
-    for (const [id, port] of [...this.ports])
-      if (connected.get(id) !== port.input) {
-        this.detach(port, id);
+  /** Releases the notes of inputs that went away and forgets their state. */
+  private drop(connected: readonly MIDIInput[]): void {
+    untracked(() => {
+      if (this.disposed) return;
+      for (const [input, port] of [...this.ports]) {
+        if (connected.includes(input)) continue;
+        this.ports.delete(input);
+        this.releaseAll(port);
       }
-    for (const [id, input] of connected) {
-      if (this.ports.has(id)) continue;
-      const port: Port = { input, down: new Set(), sustained: new Set(), pedal: new Set(), listener: () => {} };
-      port.listener = (event) => this.onMessage(port, event as MIDIMessageEvent);
-      input.addEventListener("midimessage", port.listener);
-      this.ports.set(id, port);
-    }
-    batch(() => {
-      this.inputsStore.value = Object.freeze([...connected.values()]);
       this.publish();
     });
-  }
-
-  private detach(port: Port, id: string): void {
-    port.input?.removeEventListener("midimessage", port.listener);
-    this.ports.delete(id);
-    this.releaseAll(port);
   }
 
   private now(): number {
@@ -121,17 +106,20 @@ export class MidiKeyboard extends EventTarget implements MidiSource {
   }
 
   /** Re-emits a message to `MidiSource` listeners (a recorder), with the original timestamp for hardware and `performance.now()` shifted to `when` for on-screen keys. */
-  private emit(data: Uint8Array, timeStamp: number): void {
+  private emit(data: Uint8Array, timeStamp: number, input: MIDIInput | null = null): void {
     const event = new Event("midimessage");
-    Object.defineProperties(event, { data: { value: data }, timeStamp: { value: timeStamp } });
+    Object.defineProperties(event, { data: { value: data }, timeStamp: { value: timeStamp }, input: { value: input } });
     this.dispatchEvent(event);
   }
 
-  private onMessage(port: Port, event: MIDIMessageEvent): void {
+  private onMessage(event: MidiInputMessageEvent): void {
     const data = event.data;
-    if (this.disposed || !data || data.length < 2) return;
+    const input = event.input;
+    if (this.disposed || !input || data.length < 2) return;
+    let port = this.ports.get(input);
+    if (!port) this.ports.set(input, (port = { down: new Set(), sustained: new Set(), pedal: new Set() }));
     this.apply(port, data[0]!, data[1]!, data.length > 2 ? data[2]! : 0, this.now());
-    this.emit(data, event.timeStamp);
+    this.emit(data, event.timeStamp, input);
   }
 
   /** The one decoder: hardware messages and on-screen keys both end here. */
@@ -231,12 +219,14 @@ export class MidiKeyboard extends EventTarget implements MidiSource {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.access?.removeEventListener("statechange", this.onState);
+    this.stopFollowing();
     this.signal?.removeEventListener("abort", this.onAbort);
-    for (const [id, port] of [...this.ports]) this.detach(port, id);
+    this.source.removeEventListener("midimessage", this.onInput);
+    this.source.dispose();
+    for (const port of this.ports.values()) this.releaseAll(port);
+    this.ports.clear();
     this.releaseAll(this.screen);
     batch(() => {
-      this.inputsStore.value = Object.freeze([]);
       this.heldStore.value = Object.freeze([]);
       this.sustainStore.value = false;
     });

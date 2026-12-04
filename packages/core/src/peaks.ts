@@ -1,11 +1,13 @@
 import type { PCMData } from "./pcm";
 
-/** Extrema across all channels in fixed source-frame bins. */
+/** Extrema and RMS across all channels in fixed source-frame bins. */
 export interface PeakSummary {
   /** Lowest linear sample value across all channels in each source-frame bucket. */
   readonly min: Float32Array;
   /** Highest linear sample value across all channels in each source-frame bucket. */
   readonly max: Float32Array;
+  /** Root-mean-square of every sample of every channel in each source-frame bucket (linear, 0 or more, never above `max(|min|, |max|)`). Draw it inside the min/max envelope so a loud master keeps its shape. */
+  readonly rms: Float32Array;
   /** Source sample-frame rate in hertz. */
   readonly sampleRate: number;
   /** Total source sample frames per channel. */
@@ -44,11 +46,13 @@ export function summarizePeaks(pcm: PCMData, options: { framesPerPeak?: number }
   const peakCount = Math.ceil(frameCount / framesPerPeak);
   const min = new Float32Array(peakCount);
   const max = new Float32Array(peakCount);
+  const rms = new Float32Array(peakCount);
   for (let peak = 0; peak < peakCount; peak++) {
     const start = peak * framesPerPeak;
     const end = Math.min(start + framesPerPeak, frameCount);
     let low = Infinity;
     let high = -Infinity;
+    let energy = 0;
     for (const channel of channels) {
       for (let frame = start; frame < end; frame++) {
         const sample = channel[frame];
@@ -57,12 +61,14 @@ export function summarizePeaks(pcm: PCMData, options: { framesPerPeak?: number }
         }
         low = Math.min(low, sample);
         high = Math.max(high, sample);
+        energy += sample * sample;
       }
     }
     min[peak] = low;
     max[peak] = high;
+    rms[peak] = Math.sqrt(energy / ((end - start) * channels.length));
   }
-  return { min, max, sampleRate, frameCount, framesPerPeak, duration: frameCount / sampleRate };
+  return { min, max, rms, sampleRate, frameCount, framesPerPeak, duration: frameCount / sampleRate };
 }
 
 /** The half-open frame/time range of a bin, relative to the supplied PCM. */
