@@ -105,6 +105,16 @@ await run("beats", async ({ newStudio }) => {
   assert.match(await page.locator('[data-role="beat-status"]').innerText(), /huggingface/);
   await page.evaluate(() => (window.app.settings.analysisModelUrl.value = "models/beat_this_small0.onnx"));
 
+  // ---- a model by URL needs its SHA-256: without it the analysis refuses, with a wrong one the bytes are refused before any session exists
+  const failStatus = async (setting, pattern) => {
+    await page.evaluate((v) => (window.app.settings.analysisModelUrl.value = v), setting);
+    await page.locator('[data-role="beat-analyze"]').click();
+    await page.waitForFunction((src) => new RegExp(src).test(document.querySelector('[data-role="beat-status"]')?.textContent ?? ""), pattern.source);
+  };
+  await failStatus("models/beat_this_small0.onnx?copy=1", /SHA-256/);
+  await failStatus(`models/beat_this_small0.onnx?copy=2#sha256=${"0".repeat(64)}`, /SHA-256 mismatch/);
+  await page.evaluate(() => (window.app.settings.analysisModelUrl.value = "models/beat_this_small0.onnx"));
+
   // ---- cancel: the Worker is stopped at once and nothing is saved
   await page.locator('[data-role="beat-analyze"]').click();
   await page.locator('[data-role="beat-cancel"]').waitFor({ state: "visible" });

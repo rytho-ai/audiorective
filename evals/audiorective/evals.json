@@ -1617,6 +1617,19 @@
         "Still calls `fitBeatGrid(beats, { downbeats })` on the result for the constant-tempo grid, saying the DBN steadies the beats but does not make them a line",
         "Says the DBN is opt-in (the default stays `\"peaks\"`) or that it costs well under a second per track"
       ]
+    },
+    {
+      "id": 125,
+      "prompt": "My app creates its Beat This! analyzer with beatThisAnalyzer({ modelUrl: \"/models/beat_this_small0.onnx\", ort }) and, after updating @audiorective/analysis (Unreleased build from the repository), it now throws as soon as the analyzer is created. I want to keep serving my own copy of the small model from /models, and also let users pick the large final0 model without me hosting it. What do I change? Show the code, including what happens if the file on my server is corrupted. Do not run anything.",
+      "expected_output": "Passes modelSha256 (the pinned small0 digest) next to modelUrl for the self-hosted copy, uses model: \"final0\" with no modelUrl for the pinned Hugging Face download, and explains that a checksum mismatch rejects with AnalysisRequestError before any session is created.",
+      "files": [],
+      "required_references": ["audiorective/references/analysis.md"],
+      "expectations": [
+        "Adds `modelSha256` (the lowercase hex SHA-256 of the served file; for small0 `74b5d843cf6ace5fd67045b3fa3825a1ed1d4c04ccc6063631484efa2455846d`) alongside `modelUrl`, saying a custom `modelUrl` without it throws a `TypeError` when the analyzer is created",
+        "Offers the large model with `model: \"final0\"` and no `modelUrl`, so the analyzer downloads the pinned Hugging Face file itself and verifies it, instead of telling the user to host or convert the file",
+        "Says a file whose SHA-256 does not match rejects with `AnalysisRequestError` and that no ONNX session is created from it (the next call retries)",
+        "Keeps `ort` from `onnxruntime-web/wasm` as the caller-owned module and does not hand-write a fetch-and-hash step or a conversion script"
+      ]
     }
   ]
 }
