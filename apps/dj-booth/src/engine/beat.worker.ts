@@ -1,14 +1,13 @@
-// The beat and key analyzers off the main thread, chosen by catalog id: one analyzer (one onnx session) per id, living as long as the worker. Follows
+// The beat and key analyzers off the main thread, built with createAnalyzer from a catalog id: one analyzer (one onnx session) per id, living as long as the worker. Follows
 // docs/analysis.md ("Host the ONNX Runtime files"): the wasm entry of onnxruntime-web, its two files as URLs through the vite-ort plugin,
 // per-call onProgress so every queued track drives its own progress bar, abort through a message. The vendored OpenMIRLab entries
-// download and checksum-verify the models; a committed copy is passed as a custom modelUrl with its sha256. The key (S-KEY ~1 s, or
+// download and checksum-verify the models; a committed copy is passed as modelUrl + modelSha256 to createAnalyzer. The key (S-KEY ~1 s, or
 // the DSP finder with no model) runs on the same channels right after the beats, in the same onnxruntime instance.
 import * as ort from "onnxruntime-web/wasm";
 import glueUrl from "ort-asset:loader";
 import wasmUrl from "ort-asset:wasm";
-import { beatThisAnalyzer } from "@audiorective/analysis/beats";
-import { dspKeyAnalyzer, skeyAnalyzer } from "@audiorective/analysis/key";
-import type { ModelChoice } from "./models";
+import { createAnalyzer, type DescribedAnalyzer } from "@audiorective/analysis";
+import { isAnalyzerId, type ModelChoice } from "./models";
 import type { TrackKey } from "./key";
 
 export type BeatRequest =
@@ -34,32 +33,11 @@ ort.env.wasm.wasmPaths = { wasm: new URL(wasmUrl, self.location.href).href, mjs:
 ort.env.wasm.proxy = false;
 
 const post = (m: BeatReply) => (self as unknown as Worker).postMessage(m);
-type Beats = ReturnType<typeof beatThisAnalyzer>;
-type KeyOut = { tonic: TrackKey["tonic"]; mode: TrackKey["mode"]; confidence: number };
-/** a key analyzer as the job uses it: `onProgress` takes one fraction */
-type Keys = (
-  audio: { channels: Float32Array[]; sampleRate: number },
-  o: { signal: AbortSignal; onProgress: (fraction: number) => void },
-) => Promise<KeyOut>;
-const custom = (c: ModelChoice) => (c.modelUrl ? { modelUrl: c.modelUrl, modelSha256: c.modelSha256 } : {});
-/** catalog id -> how to build it; an id that is not here is not available in this app */
-const beatFactories: Record<string, (c: ModelChoice, postprocessing: "dbn" | "peaks") => Beats> = {
-  "beats/beat-this-small0": (c, postprocessing) => beatThisAnalyzer({ model: "small0", postprocessing, ...custom(c), ort: ort as never }),
-  "beats/beat-this-final0": (c, postprocessing) => beatThisAnalyzer({ model: "final0", postprocessing, ...custom(c), ort: ort as never }),
-};
-const keyFactories: Record<string, (c: ModelChoice) => Keys> = {
-  "key/s-key": (c) => {
-    const skey = skeyAnalyzer({ ...custom(c), ort: ort as never });
-    return (audio, o) => skey(audio, { signal: o.signal, onProgress: (fraction, stage) => stage === "inference" && o.onProgress(fraction) });
-  },
-  "key/dsp": () => {
-    const dsp = dspKeyAnalyzer();
-    return (audio, o) => dsp(audio, o);
-  },
-};
+/** the committed copy of a model, when the app serves one, as `createAnalyzer` options */
+const local = (c: ModelChoice) => (c.modelUrl ? { modelUrl: c.modelUrl, modelSha256: c.modelSha256 } : {});
 /** one analyzer per id and post-processing, living as long as the worker (the post-processing is fixed when an analyzer is made) */
-const analyzers = new Map<string, Beats>();
-const keyAnalyzers = new Map<string, Keys>();
+const analyzers = new Map<string, DescribedAnalyzer<"beats">>();
+const keyAnalyzers = new Map<string, DescribedAnalyzer<"key">>();
 /**
  * A missing committed model must fail with its name, not with ONNX Runtime's "protobuf parsing failed": a dev server answers a missing static
  * file with the app's index.html, so check the status and the content type before handing the URL to the analyzer.
@@ -100,15 +78,14 @@ self.onmessage = async (event: MessageEvent<BeatRequest>) => {
     const beatKey = `${msg.beat.id}|${msg.postprocessing}`;
     let analyze = analyzers.get(beatKey);
     if (!analyze) {
-      const make = beatFactories[msg.beat.id];
-      if (!make) throw new Error(`The beat analyzer "${msg.beat.id}" is not available in this app.`);
+      if (!isAnalyzerId("beats", msg.beat.id)) throw new TypeError(`"${msg.beat.id}" is not a beats analyzer id.`);
       if (msg.beat.modelUrl) await checkModel(msg.beat.modelUrl);
       ort.env.wasm.numThreads = msg.threads;
       // one onnx session per id: the other post-processing's analyzer of this id is released before this one loads its own
       const other = analyzers.get(`${msg.beat.id}|${msg.postprocessing === "dbn" ? "peaks" : "dbn"}`);
       analyzers.delete(`${msg.beat.id}|${msg.postprocessing === "dbn" ? "peaks" : "dbn"}`);
       await other?.dispose();
-      analyze = make(msg.beat, msg.postprocessing);
+      analyze = await createAnalyzer(msg.beat.id, { ort, postprocessing: msg.postprocessing, ...local(msg.beat) });
       analyzers.set(beatKey, analyze);
     }
     const result = await analyze(
@@ -125,15 +102,15 @@ self.onmessage = async (event: MessageEvent<BeatRequest>) => {
     try {
       let findKey = keyAnalyzers.get(msg.key.id);
       if (!findKey) {
-        const make = keyFactories[msg.key.id];
-        if (!make) throw new Error(`The key analyzer "${msg.key.id}" is not available in this app.`);
+        if (!isAnalyzerId("key", msg.key.id)) throw new TypeError(`"${msg.key.id}" is not a key analyzer id.`);
         if (msg.key.modelUrl) await checkModel(msg.key.modelUrl, "Key");
-        findKey = make(msg.key);
+        findKey = await createAnalyzer(msg.key.id, { ort, ...local(msg.key) });
         keyAnalyzers.set(msg.key.id, findKey);
       }
       const k = await findKey(
         { channels: msg.channels, sampleRate: msg.sampleRate },
-        { signal: controller.signal, onProgress: (fraction) => post({ type: "progress", id, stage: "key", fraction }) },
+        // S-KEY reports its model download too; the bar shows the inference only
+        { signal: controller.signal, onProgress: (fraction, stage) => stage !== "model" && post({ type: "progress", id, stage: "key", fraction }) },
       );
       key = { tonic: k.tonic, mode: k.mode, confidence: k.confidence };
     } catch (e) {

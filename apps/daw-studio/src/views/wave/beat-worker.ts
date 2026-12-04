@@ -6,7 +6,7 @@
 import * as ort from "onnxruntime-web/wasm";
 import wasmUrl from "ort-asset:wasm";
 import glueUrl from "ort-asset:loader";
-import { beatThisAnalyzer, type BeatThisAnalyzer } from "@audiorective/analysis/beats";
+import { createAnalyzer, type AnalyzerId, type DescribedAnalyzer } from "@audiorective/analysis";
 
 export interface BeatRequest {
   id: number;
@@ -30,18 +30,9 @@ ort.env.wasm.proxy = false;
 // onnxruntime-web 1.23 logs a harmless "Unknown CPU vendor" warning from its wasm core through console.error on some CPUs; errors only
 ort.env.logLevel = "error";
 
-interface Build {
-  modelUrl?: string;
-  modelSha256?: string;
-}
-const custom = (c: Build) => (c.modelUrl ? { modelUrl: c.modelUrl, modelSha256: c.modelSha256 } : {});
-/** catalog id -> how to build it; an id that is not here is not available in this app */
-const factories: Record<string, (c: Build) => BeatThisAnalyzer> = {
-  "beats/beat-this-small0": (c) => beatThisAnalyzer({ model: "small0", ...custom(c), ort: ort as never }),
-  "beats/beat-this-final0": (c) => beatThisAnalyzer({ model: "final0", ...custom(c), ort: ort as never }),
-};
+const isBeatsId = (id: string): id is AnalyzerId<"beats"> => id.startsWith("beats/");
 
-let analyzer: BeatThisAnalyzer | undefined;
+let analyzer: DescribedAnalyzer<"beats"> | undefined;
 let analyzerFor = "";
 
 self.onmessage = async (event: MessageEvent<BeatRequest>) => {
@@ -51,9 +42,8 @@ self.onmessage = async (event: MessageEvent<BeatRequest>) => {
     if (analyzerFor !== wanted) {
       await analyzer?.dispose();
       analyzerFor = wanted;
-      const make = factories[analyzerId];
-      if (!make) throw new Error(`The beats analyzer "${analyzerId}" is not available in this app.`);
-      analyzer = make({ modelUrl, modelSha256 });
+      if (!isBeatsId(analyzerId)) throw new TypeError(`"${analyzerId}" is not a beats analyzer id.`);
+      analyzer = await createAnalyzer(analyzerId, { ort, ...(modelUrl ? { modelUrl, modelSha256 } : {}) });
     }
     const r = await analyzer!(
       { channels, sampleRate },
