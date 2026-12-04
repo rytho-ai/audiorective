@@ -66,6 +66,7 @@ predates that API. See the "Version mismatches" note in the skill.
 
 ### Changed
 
+- **apps:** apps/studio is now apps/daw-studio (@audiorective/daw-studio); run its smoke checks with pnpm --filter @audiorective/daw-studio smoke.
 - **effects:** `Filter`'s `params.Q` range goes from 0.0001..1000 to -40..1000 (default 1 unchanged). For `lowpass` and `highpass` Web Audio reads Q in decibels (`10^(Q/20)`), so `-3.0103` is Butterworth; the old minimum made a flat crossover impossible. A lowpass and a highpass at the same frequency with `rolloff: -24` and `Q: -3.0103` now sum flat within 0.1 dB (Linkwitz-Riley 4th order). Docs: [Filter Q](docs/effects.md#filter-q) (per-type meaning; with `rolloff` -24/-48 every stage gets the same Q; a Q of 0 or less on bandpass, notch, allpass or peaking degenerates without NaN).
 - **effects:** docs recipe, no API change: [Frequency-coloured waveform](docs/effects.md#frequency-coloured-waveform), the isolator rendered offline with one band per channel and `summarizePeaks` per band (layers scaled per band; render cost measured).
 - **effects:** docs recipe, no API change: [Three-band isolator with kill](docs/effects.md#three-band-isolator-with-kill), built from the `Filter` Linkwitz-Riley crossover, three `GainNode`s and an allpass alignment (flat within 0.1 dB; kill 0 leaves -56 dB at 50 Hz, -34 dB at 790 Hz, -55 dB at 10 kHz with 250 Hz / 2.5 kHz corners). `Equalizer` is unchanged.

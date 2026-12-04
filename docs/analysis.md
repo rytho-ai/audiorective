@@ -327,7 +327,7 @@ await analyze.dispose(); // frees the model when you are done
 
 Import `onnxruntime-web/wasm`, not `onnxruntime-web`. The default entry is the WebGPU/JSEP build and asks for `ort-wasm-simd-threaded.jsep.mjs` next to the page, a file an app does not host; the `/wasm` entry is the plain CPU build, which needs two files from `node_modules/onnxruntime-web/dist/`: `ort-wasm-simd-threaded.wasm` and `ort-wasm-simd-threaded.mjs`. Point `ort.env.wasm.wasmPaths` at them (as URLs) before the first call.
 
-In a Vite app, import both files as URLs so they are served in dev and emitted as hashed assets in a build. The package's `exports` do not expose `dist`, so a small plugin resolves them next to the entry that node finds (this is `apps/studio/vite-ort.mjs`, shared by its config and its beat worker):
+In a Vite app, import both files as URLs so they are served in dev and emitted as hashed assets in a build. The package's `exports` do not expose `dist`, so a small plugin resolves them next to the entry that node finds (this is `apps/daw-studio/vite-ort.mjs`, shared by its config and its beat worker):
 
 ```js fragment: vite-ort.mjs, a Vite plugin; needs vite, which the doc check does not install
 // vite-ort.mjs
