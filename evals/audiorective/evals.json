@@ -1380,10 +1380,10 @@
     {
       "id": 107,
       "prompt": "My web app plays through a Web Audio graph whose last node is `master` (a GainNode) on an AudioContext `ctx`. I want a live loudness readout in the UI (momentary and short-term LUFS, integrated since the user presses Reset, and the true peak) that agrees with what a file measurement of the same audio would give. Show the code. Do not run anything.",
-      "expected_output": "Uses LiveLoudness from @audiorective/analysis as a pass-through tap (master -> meter.input, meter.output -> destination), awaits meter.ready, reads meter.cells.levels (momentaryLUFS, shortTermLUFS, integratedLUFS, truePeakDbTP, each possibly null) inside an effect or subscribe, and calls meter.reset() from the Reset button.",
+      "expected_output": "Uses LiveLoudness from @audiorective/analysis/live as a pass-through tap (master -> meter.input, meter.output -> destination), awaits meter.ready, reads meter.cells.levels (momentaryLUFS, shortTermLUFS, integratedLUFS, truePeakDbTP, each possibly null) inside an effect or subscribe, and calls meter.reset() from the Reset button.",
       "files": [],
       "expectations": [
-        "Uses `LiveLoudness` from `@audiorective/analysis` rather than computing K-weighting and gating by hand or polling an AnalyserNode",
+        "Uses `LiveLoudness` from `@audiorective/analysis/live` rather than computing K-weighting and gating by hand or polling an AnalyserNode",
         "Connects the tap as a pass-through and awaits `meter.ready` (the worklet loads asynchronously)",
         "Reads `meter.cells.levels.value` reactively (an effect, subscribe or useValue) and handles `null` for values that do not exist yet or for silence",
         "Wires the Reset button to `meter.reset()` for the integrated value and true peak",
@@ -1422,7 +1422,7 @@
       "expected_output": "Creates one beatThisAnalyzer in the worker (onnxruntime-web/wasm passed as ort), queues calls, passes onProgress on each call's options so progress reaches that track's row, passes a per-track AbortSignal to cancel, and posts progress/results back with the track id.",
       "files": [],
       "expectations": [
-        "Uses `beatThisAnalyzer` from `@audiorective/analysis/beat-this` with one analyzer reused for every track",
+        "Uses `beatThisAnalyzer` from `@audiorective/analysis/beats` with one analyzer reused for every track",
         "Passes `onProgress` on each analyze call's options (per call), not only at creation, so each track reports to its own row",
         "Cancels one track with that call's `signal` (AbortController) and handles the AbortError",
         "Imports ORT from `onnxruntime-web/wasm` (or explains hosting its wasm files) rather than the default entry",
@@ -1527,11 +1527,11 @@
     {
       "id": 118,
       "prompt": "I analyze tracks in my DJ app with Beat This! and get beats and downbeats back. Build the beat grid I need for sync and loops for one track: the BPM, the first downbeat and where every beat falls. Show the code. Do not run anything.",
-      "expected_output": "Calls fitBeatGrid(result.beats, { downbeats: result.downbeats }) from @audiorective/analysis, handles a null result as no grid, checks grid.confidence before sync or loops, offers x2 / /2 when octaveAmbiguous, and re-runs a low-confidence track with final0 or the tempo cross-check.",
+      "expected_output": "Calls fitBeatGrid(result.beats, { downbeats: result.downbeats }) from @audiorective/analysis/beats, handles a null result as no grid, checks grid.confidence before sync or loops, offers x2 / /2 when octaveAmbiguous, and re-runs a low-confidence track with final0 or the tempo cross-check.",
       "files": [],
       "required_references": ["audiorective/references/analysis.md"],
       "expectations": [
-        "Uses `fitBeatGrid(beats, { downbeats })` from `@audiorective/analysis` rather than a hand-rolled grid",
+        "Uses `fitBeatGrid(beats, { downbeats })` from `@audiorective/analysis/beats` rather than a hand-rolled grid",
         "Does not derive the tempo from the first two beats or the median gap",
         "Handles a `null` result as no grid, without defaulting to 120 BPM",
         "Checks `grid.confidence` (about 0.5) before enabling sync or loops",
@@ -1580,11 +1580,11 @@
     {
       "id": 122,
       "prompt": "My DJ app needs the musical key of each loaded track shown in Camelot notation (like 8A), with no model download and nothing sent to a server. Show the code for a decoded AudioBuffer, including a way to cancel and show how sure the app is. Do not run anything.",
-      "expected_output": "Uses keyAnalyzer() from @audiorective/analysis (the built-in, no model) with pcmFromAudioBuffer, passes a signal, reads { tonic, mode, confidence } with sharp tonic names, and maps the key to Camelot with a small lookup table in app code rather than expecting the package to return it.",
+      "expected_output": "Uses dspKeyAnalyzer() from @audiorective/analysis/key (the built-in, no model) with pcmFromAudioBuffer, passes a signal, reads { tonic, mode, confidence } with sharp tonic names, and maps the key to Camelot with a small lookup table in app code rather than expecting the package to return it.",
       "files": [],
       "required_references": ["audiorective/references/analysis.md"],
       "expectations": [
-        "Uses `keyAnalyzer()` from `@audiorective/analysis` (no model, no `onnxruntime-web`) rather than writing its own chroma or key-profile correlation",
+        "Uses `dspKeyAnalyzer()` from `@audiorective/analysis/key` (no model, no `onnxruntime-web`) rather than writing its own chroma or key-profile correlation",
         "Converts the `AudioBuffer` with `pcmFromAudioBuffer` and passes an `AbortSignal` as `signal` in the call options",
         "Reads `tonic`, `mode` and `confidence` from the result and treats `confidence` as the trust level (it is not a probability)",
         "Builds the Camelot code from a lookup table written in the app (24 entries keyed by tonic and mode), not from a function the package exports",
@@ -1594,11 +1594,11 @@
     {
       "id": 123,
       "prompt": "The built-in key analyzer is not accurate enough for my DJ app. Switch it to the best key model the audiorective packages offer, running in the browser with onnxruntime-web, with a progress bar for the model download and the ability to cancel. Show the code. Do not run anything.",
-      "expected_output": "Uses skeyAnalyzer from @audiorective/analysis/skey with onnxruntime-web/wasm passed as ort, a modelUrl, onProgress reading stage and fraction, a signal per call, and dispose(); keeps the Analyzer<\"key\"> result shape.",
+      "expected_output": "Uses skeyAnalyzer from @audiorective/analysis/key with onnxruntime-web/wasm passed as ort, a modelUrl, onProgress reading stage and fraction, a signal per call, and dispose(); keeps the Analyzer<\"key\"> result shape.",
       "files": [],
       "required_references": ["audiorective/references/analysis.md"],
       "expectations": [
-        "Imports `skeyAnalyzer` from `@audiorective/analysis/skey` and passes the `onnxruntime-web` module (the `/wasm` entry) as `ort` together with a `modelUrl`",
+        "Imports `skeyAnalyzer` from `@audiorective/analysis/key` and passes the `onnxruntime-web` module (the `/wasm` entry) as `ort` together with a `modelUrl`",
         "Reports progress through `onProgress` with `{ stage, fraction }`, using the `model` stage for the download",
         "Passes an `AbortController` signal in the call options and calls `dispose()` when done",
         "Reads `tonic`, `mode` and `confidence` from the result, keeping the `Analyzer<\"key\">` result shape of the built-in analyzer",
@@ -1643,6 +1643,20 @@
         "Does not schedule pitch (no `setValueAtTime` or ramp on `params.pitch`), since it is a plain param",
         "Reads `player.cells.stretchReady` (or the rejection of `player.ready`) to show that the key shift cannot work without `signalsmith-stretch`",
         "Does not invent a different API name such as `transpose`, `semitones` or `keyShift` on LivePlayer"
+      ]
+    },
+    {
+      "id": 127,
+      "prompt": "I have my own ONNX model that finds the key of a track (mono 16 kHz audio in, 24 probabilities out: 12 major keys then 12 minor keys from C). I want it to behave like the built-in key analyzers in my app: one result shape, a catalog entry, a model that downloads once with a checksum, and a way to free it. Show the code. Do not run anything.",
+      "expected_output": "Uses defineModelAnalyzer(\"key\", info, { load, run, toResult, release }) from @audiorective/analysis with sampleRate 16000 and register: true, downloads with fetchVerified from @audiorective/analysis/dsp, returns the top probability as confidence with sharp tonic names, releases the session in release, and creates the analyzer once and calls dispose() when done.",
+      "files": [],
+      "required_references": ["audiorective/references/analysis.md"],
+      "expectations": [
+        "Uses `defineModelAnalyzer(\"key\", ...)` from `@audiorective/analysis` with `sampleRate: 16000` (the audio arrives already mono at that rate) instead of resampling by hand or writing its own lazy load and queue",
+        "Downloads the model with `fetchVerified` from `@audiorective/analysis/dsp` and a SHA-256, creates the session with the `ort` module the app passes in, and frees it with `release`",
+        "Maps the probabilities to `{ tonic, mode, confidence, scores }` with sharp tonic names, using the top probability as `confidence`",
+        "Creates the analyzer once and reuses it for every track, and calls `dispose()` when done, rather than creating one per call",
+        "Does not invent a new analysis kind or cast the ONNX session with `as any`"
       ]
     }
   ]
