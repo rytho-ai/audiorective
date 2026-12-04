@@ -86,13 +86,13 @@ const stop = effect(() => {
 
 ### Audio → visual, per-frame (use `ticker` + `LiveAnalyzer`)
 
-`LiveAnalyzer` (from `@audiorective/analysis`) is a pass-through tap exposing the live spectrum and
+`LiveAnalyzer` (from `@audiorective/analysis/live`) is a pass-through tap exposing the live spectrum and
 waveform. Wire it into the engine graph, then poll it from the ticker.
 
 ```ts fragment: application sketch; app-specific classes or callbacks omitted
 // audio/engine.ts
 import { createEngine } from "@audiorective/core";
-import { LiveAnalyzer } from "@audiorective/analysis";
+import { LiveAnalyzer } from "@audiorective/analysis/live";
 export const engine = createEngine((ctx) => {
   const synth = new DroneSynth(ctx);
   const analyser = new LiveAnalyzer(ctx, { fftSize: 256 });

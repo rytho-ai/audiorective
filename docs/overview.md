@@ -34,7 +34,7 @@ Choose a source for the job:
 - **FilePlayer** streams longer tracks with play, pause, and seek.
 - **AudioProcessor** is the base for your own instruments and effects.
 
-Route sources through effects, add a `Spatial` processor for positional sound, and use `LiveAnalyzer` (from `@audiorective/analysis`) for waveform or frequency data. See [Choosing Playback](/docs/choosing-playback).
+Route sources through effects, add a `Spatial` processor for positional sound, and use `LiveAnalyzer` (from `@audiorective/analysis/live`) for waveform or frequency data. See [Choosing Playback](/docs/choosing-playback).
 
 ## Waveform tools
 
