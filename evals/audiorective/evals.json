@@ -1658,6 +1658,19 @@
         "Creates the analyzer once and reuses it for every track, and calls `dispose()` when done, rather than creating one per call",
         "Does not invent a new analysis kind or cast the ONNX session with `as any`"
       ]
+    },
+    {
+      "id": 128,
+      "prompt": "My waveform editor should suggest where to slice a drum loop: show a marker at every hit the user can accept or ignore, and let them lower the sensitivity. The page already imports onnxruntime-web/wasm as `ort` and decodes the file into PCMData. What should I use and how do I wire it? Show the code. Do not run anything.",
+      "expected_output": "Uses ddcOnsetsAnalyzer from @audiorective/analysis/onsets (or createAnalyzer(defaultAnalyzerId(\"onsets\"), { ort })) created once with ort and a threshold, calls it with the PCMData to get { times }, draws markers from the times without editing the project, treats a lower threshold as more onsets, and calls dispose() when done.",
+      "files": [],
+      "required_references": ["audiorective/references/analysis.md"],
+      "expectations": [
+        "Uses `ddcOnsetsAnalyzer` from `@audiorective/analysis/onsets` (or `createAnalyzer` with the onsets default id) with the caller's `onnxruntime-web` module as `ort`, not a hand-written energy-jump detector and not the beats analyzer",
+        "Creates the analyzer once and reuses it, setting the sensitivity with the `threshold` option (0.20 default; lower finds more onsets), and calls `dispose()` when done",
+        "Reads the marker positions from `times` of the result (seconds) and draws them as suggestions; the slice itself is made by the app on the user's action, not by the analyzer",
+        "Gives the audio as `PCMData` of any rate and channel count without resampling it itself, and may pass `signal` and `onProgress(fraction, stage)` on the call"
+      ]
     }
   ]
 }
