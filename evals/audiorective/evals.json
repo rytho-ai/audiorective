@@ -1617,6 +1617,20 @@
         "Still calls `fitBeatGrid(beats, { downbeats })` on the result for the constant-tempo grid, saying the DBN steadies the beats but does not make them a line",
         "Says the DBN is opt-in (the default stays `\"peaks\"`) or that it costs well under a second per track"
       ]
+    },
+    {
+      "id": 126,
+      "prompt": "My DJ deck uses LivePlayer with keylock on and a tempo slider. I want a key-shift control for the DJ: a slider from -6 to +6 semitones in half-step increments that moves the track's key without changing its speed, and it has to work while the deck plays. Some browsers will not have signalsmith-stretch installed; the deck should say when the key shift cannot work. Show the code. Do not run anything.",
+      "expected_output": "Binds the slider to player.params.pitch.value (semitones, a plain param), keeps rate for tempo and keylock as it is, and reads cells.stretchReady to tell the user the key shift cannot sound without the engine; does not build a second stretch pipeline or change rate to shift pitch.",
+      "files": [],
+      "required_references": ["audiorective/references/player.md"],
+      "expectations": [
+        "Sets `player.params.pitch.value` to the slider's semitone value (step 0.5, inside the -12 to +12 range), not `rate` and not a detune on another node",
+        "Leaves `params.rate` for tempo only and says pitch and rate are independent (pitch does not change the speed)",
+        "Does not schedule pitch (no `setValueAtTime` or ramp on `params.pitch`), since it is a plain param",
+        "Reads `player.cells.stretchReady` (or the rejection of `player.ready`) to show that the key shift cannot work without `signalsmith-stretch`",
+        "Does not invent a different API name such as `transpose`, `semitones` or `keyShift` on LivePlayer"
+      ]
     }
   ]
 }
