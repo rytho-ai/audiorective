@@ -15,6 +15,12 @@ export type LivePlayerParams = {
   rate: SchedulableParam;
   /** `true` keeps the pitch when `rate` changes (Signalsmith Stretch); `false` lets pitch follow rate like a record. Switchable while playing. */
   keylock: Param<boolean>;
+  /**
+   * Key shift in semitones, -12 to +12 (fractions allowed: 0.01 is a cent), default 0. Moves the pitch without changing the speed, on top of
+   * whatever `keylock` does; with keylock off the pitch still follows `rate` like a record, plus this. Not schedulable. Switchable while
+   * playing. Needs the keylock engine (`cells.stretchReady`): without it a non-zero value is kept but has no effect.
+   */
+  pitch: Param<number>;
 };
 
 /** Observable state of a {@link LivePlayer}. */
@@ -36,6 +42,8 @@ export type LivePlayerCells = {
 export interface LivePlayerOptions {
   /** Initial `params.keylock`. Default false. */
   keylock?: boolean;
+  /** Initial `params.pitch` in semitones. Default 0. */
+  pitch?: number;
   /** Start rate. Default 1. */
   rate?: number;
   /**
@@ -52,6 +60,12 @@ const LEAD = 0.01;
 /** Scrub rates below this are muted: a frozen Signalsmith frame would otherwise hum while a held platter is still. */
 const SCRUB_MUTE = 0.03;
 const TICK_MS = 20;
+const PITCH_LIMIT = 12;
+
+/** A `pitch` value the engine can take: finite and inside +-12 semitones. */
+function clampPitch(v: number): number {
+  return Number.isFinite(v) ? Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, v)) : 0;
+}
 
 /** Takes a gain to zero by `end` from wherever it is: a linear ramp would start at the previous event, which may be long ago. */
 function fadeOut(gain: AudioParam, end: number) {
@@ -71,13 +85,15 @@ interface BufferVoice {
  *
  * - `rate` is a schedulable param; `keylock` switches pitch preservation live. Keylock off plays an `AudioBufferSourceNode` (pitch follows
  *   rate); keylock on plays a Signalsmith Stretch node. Switching, `seek()` and `pause()` hide the swap behind a 4 ms fade each way.
+ * - `pitch` shifts the key in semitones without changing the speed. A non-zero pitch always plays through Signalsmith Stretch, with
+ *   keylock off too (then the stretcher is also told the record-like pitch of `rate`); at 0 with keylock off the buffer path plays.
  * - `cells.position` is the source-time playhead, correct inside a loop. Neither engine reports a playhead, so the player keeps an
  *   (anchor, rate) model re-anchored on every change; it holds within ~3 ms of the audio.
  * - `scrub(rate)` plays at any rate, zero or negative, including while paused. Signalsmith Stretch accepts them, so scrub always
  *   uses that engine.
  *
  * The Signalsmith node keeps its own copy of the samples (about 21 MB for a 2-minute stereo track at 48 kHz) on top of the `AudioBuffer`.
- * It needs the optional peer dependency `signalsmith-stretch`; without it `ready` rejects and everything but keylock and scrub works.
+ * It needs the optional peer dependency `signalsmith-stretch`; without it `ready` rejects and everything but keylock, pitch and scrub works (a non-zero `pitch` is kept and has no effect).
  */
 export class LivePlayer extends AudioProcessor<LivePlayerParams, LivePlayerCells> {
   private readonly out: GainNode;
@@ -121,7 +137,14 @@ export class LivePlayer extends AudioProcessor<LivePlayerParams, LivePlayerCells
     super(ctx, ({ param, schedulableParam }) => ({
       params: {
         rate: schedulableParam({ default: options.rate ?? 1, min: 0.1, max: 4 }),
-        keylock: param<boolean>({ default: options.keylock ?? false, bind: { set: (v: boolean) => untracked(() => live.player?.applyKeylock(v)) } }),
+        keylock: param<boolean>({ default: options.keylock ?? false, bind: { set: () => untracked(() => live.player?.applyEngine()) } }),
+        pitch: param<number>({
+          default: options.pitch ?? 0,
+          min: -PITCH_LIMIT,
+          max: PITCH_LIMIT,
+          step: 0.01,
+          bind: { set: () => untracked(() => live.player?.applyEngine()) },
+        }),
       },
       cells: {
         position: readonlyCell(position),
@@ -190,7 +213,7 @@ export class LivePlayer extends AudioProcessor<LivePlayerParams, LivePlayerCells
     if (this.buffer) await this.feedStretch(this.buffer);
     this.stretchLatency = await ss.latency();
     this._ssReady.value = true;
-    if (this._playing.value && !this._scrubbing.value) this.applyKeylock(this.params.keylock.value);
+    if (this._playing.value && !this._scrubbing.value) this.applyEngine();
   }
 
   private async feedStretch(buffer: AudioBuffer) {
@@ -333,7 +356,7 @@ export class LivePlayer extends AudioProcessor<LivePlayerParams, LivePlayerCells
         this.anchorTime = t;
         this.ssGain.gain.cancelScheduledValues(t);
         this.ssGain.gain.setTargetAtTime(1, t, 0.004);
-        void this.ss!.schedule({ output: t, rate: this.rate, semitones: 0, active: true });
+        void this.ss!.schedule({ output: t, rate: this.rate, semitones: this.ssSemitones(), active: true });
       } else {
         this.transition("bp", p);
       }
@@ -345,10 +368,21 @@ export class LivePlayer extends AudioProcessor<LivePlayerParams, LivePlayerCells
     }
   }
 
-  /** Without keylock a scrub's pitch follows the rate like a record, within what the stretcher handles. */
+  /** Without keylock a scrub's pitch follows the rate like a record, within what the stretcher handles; `pitch` rides on top. */
   private scrubSemitones(): number {
     const a = Math.abs(this.scrubRate);
-    return this.params.keylock.value || a < SCRUB_MUTE ? 0 : Math.max(-24, Math.min(12, 12 * Math.log2(a)));
+    const follow = this.params.keylock.value || a < SCRUB_MUTE ? 0 : Math.max(-24, Math.min(12, 12 * Math.log2(a)));
+    return follow + this.pitch;
+  }
+
+  private get pitch(): number {
+    return clampPitch(this.params.pitch.value);
+  }
+
+  /** The semitones the stretcher is told: `pitch`, plus the record-like pitch of `rate` when keylock is off. */
+  private ssSemitones(): number {
+    if (this._scrubbing.value) return this.scrubSemitones();
+    return this.pitch + (this.params.keylock.value ? 0 : 12 * Math.log2(Math.max(this.rate, 1e-3)));
   }
 
   private pushScrub(t: number) {
@@ -358,7 +392,7 @@ export class LivePlayer extends AudioProcessor<LivePlayerParams, LivePlayerCells
   }
 
   private desiredMode(): Mode {
-    return this.params.keylock.value && this.ss ? "ss" : "bp";
+    return this.ss && (this.params.keylock.value || this.pitch !== 0) ? "ss" : "bp";
   }
 
   private reanchor(t: number) {
@@ -376,13 +410,16 @@ export class LivePlayer extends AudioProcessor<LivePlayerParams, LivePlayerCells
     this.reanchor(t);
     this.rate = r;
     if (this.mode === "bp" && this.voice) this.voice.src.playbackRate.value = r;
-    else if (this.mode === "ss") void this.ss!.schedule({ output: t, rate: r });
+    else if (this.mode === "ss") void this.ss!.schedule({ output: t, rate: r, semitones: this.ssSemitones() });
   }
 
-  private applyKeylock(on: boolean) {
+  /** Follows a `keylock` or `pitch` change: swaps the engine when the wanted one differs, else re-tunes the stretcher in place. */
+  private applyEngine() {
     if (!this._playing.value || this._scrubbing.value) return;
-    const target: Mode = on && this.ss ? "ss" : "bp";
-    if (target !== this.mode) this.transition(target, null);
+    const target = this.desiredMode();
+    // Inside the 4 ms after a start the engine holds a pending segment that a plain schedule would drop, so restart it instead.
+    if (target !== this.mode || (this.mode === "ss" && this.now < this.busyUntil)) this.transition(target, null);
+    else if (this.mode === "ss") void this.ss!.schedule({ output: this.now, semitones: this.ssSemitones() });
   }
 
   /** Fades the current voice out by `end`, starts `mode` at source position `pos` (default: where the playhead will be) from `end`. */
@@ -417,7 +454,7 @@ export class LivePlayer extends AudioProcessor<LivePlayerParams, LivePlayerCells
         output: end,
         input: at,
         rate: this.rate,
-        semitones: this._scrubbing.value ? this.scrubSemitones() : 0,
+        semitones: this.ssSemitones(),
         active: true,
         loopStart: loop?.start ?? 0,
         loopEnd: loop?.end ?? 0,
