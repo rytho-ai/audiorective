@@ -1,6 +1,14 @@
 import { defineConfig } from "tsdown";
 export default defineConfig({
-  entry: { index: "src/index.ts", "beat-this": "src/beat-this.ts", skey: "src/skey.ts" },
+  entry: {
+    index: "src/index.ts",
+    onsets: "src/onsets.ts",
+    beats: "src/beats.ts",
+    key: "src/key.ts",
+    loudness: "src/loudness.ts",
+    live: "src/live.ts",
+    dsp: "src/dsp.ts",
+  },
   format: "esm",
   dts: true,
 });

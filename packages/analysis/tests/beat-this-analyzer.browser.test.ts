@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { PCMData } from "@audiorective/core";
 import { AnalysisRequestError } from "../src/index";
-import { beatThisAnalyzer, type BeatThisOrt, type BeatThisProgress, type BeatThisSession } from "../src/beat-this";
+import { beatThisAnalyzer, type BeatThisOrt, type BeatThisProgress, type BeatThisSession } from "../src/beats";
 // Frame geometry of the vendored OpenMIRLab entry, so the fake model can place its beats on the global frame grid. Test-only.
 // @ts-expect-error the vendored internal modules ship no declarations
 import { chunkStarts } from "../src/vendor/openmirlab/beat-this/frames.js";

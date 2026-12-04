@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { AudioProcessor, effect } from "@audiorective/core";
-import { LiveLoudness, measureLoudness, type LiveLoudnessLevels } from "../src";
+import { measureLoudness } from "../src/loudness";
+import { LiveLoudness, type LiveLoudnessLevels } from "../src/live";
 
 const RATE = 48_000;
 const sine = (seconds: number, frequency: number, amplitude: number, phase = 0) =>

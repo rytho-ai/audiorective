@@ -1,7 +1,7 @@
 {
   "name": "@audiorective/analysis",
   "version": "3.0.0-beta.0",
-  "description": "Analysis socket and plugs for onsets, beats, loudness and musical key, with a Beat This! beat tracker and an S-KEY key estimator",
+  "description": "Analysis by category: onsets, beats, key and loudness behind one analyzer socket, with a catalog, Beat This! and S-KEY built in, live meters, and the parts to write your own analyzer",
   "type": "module",
   "license": "MIT",
   "homepage": "https://github.com/audiorective/audiorective/tree/main/packages/analysis#readme",
@@ -25,13 +25,29 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
-    "./beat-this": {
-      "types": "./dist/beat-this.d.ts",
-      "import": "./dist/beat-this.js"
+    "./onsets": {
+      "types": "./dist/onsets.d.ts",
+      "import": "./dist/onsets.js"
     },
-    "./skey": {
-      "types": "./dist/skey.d.ts",
-      "import": "./dist/skey.js"
+    "./beats": {
+      "types": "./dist/beats.d.ts",
+      "import": "./dist/beats.js"
+    },
+    "./key": {
+      "types": "./dist/key.d.ts",
+      "import": "./dist/key.js"
+    },
+    "./loudness": {
+      "types": "./dist/loudness.d.ts",
+      "import": "./dist/loudness.js"
+    },
+    "./live": {
+      "types": "./dist/live.d.ts",
+      "import": "./dist/live.js"
+    },
+    "./dsp": {
+      "types": "./dist/dsp.d.ts",
+      "import": "./dist/dsp.js"
     },
     "./package.json": "./package.json"
   },

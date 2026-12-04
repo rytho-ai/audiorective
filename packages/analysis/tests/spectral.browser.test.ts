@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { PCMData } from "@audiorective/core";
-import { fft, measureSpectrogram, SpectrumArgumentError, windowFunction } from "../src/index";
+import { fft, measureSpectrogram, SpectrumArgumentError, windowFunction } from "../src/dsp";
 import { hzToMel, melToHz } from "../src/spectral";
 
 const sine = (seconds: number, rate: number, frequency: number, amplitude: number): PCMData => ({

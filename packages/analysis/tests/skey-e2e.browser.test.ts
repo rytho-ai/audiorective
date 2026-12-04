@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { PCMData } from "@audiorective/core";
-import { skeyAnalyzer, type SkeyOrt } from "../src/skey";
+import { skeyAnalyzer, type SkeyOrt } from "../src/key";
 import modelUrl from "./fixtures/skey.onnx?url";
 
 // The pinned S-KEY model (328 KB, MIT, openmirlab/skey-onnx) is committed as tests/fixtures/skey.onnx, so this test needs no setup. It is passed as a custom model

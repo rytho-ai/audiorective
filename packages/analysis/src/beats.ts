@@ -1,16 +1,21 @@
 /**
- * `@audiorective/analysis/beat-this`: the Beat This! beat and downbeat tracker (CPJKU/beat_this, MIT) as an `Analyzer<"beats">`.
- * The model runs in the caller's `onnxruntime-web`. The model download (checksum-verified), front end, chunking and post-processing are
- * OpenMIRLab's `beat-this-infer` JavaScript entry, vendored unmodified under `vendor/openmirlab/beat-this`; this entry adds the
- * audio contract (`PCMData`, any rate, any channel count), the queue, the tempo candidates and the result checks. It has no DOM
- * dependency, so it runs in a Worker.
+ * `@audiorective/analysis/beats`: beats, downbeats and tempo. Results are `BeatsResult`. `beatThisAnalyzer` is the Beat This! tracker
+ * (CPJKU/beat_this, MIT) as a `ModelAnalyzer<"beats">`. The model runs in the caller's `onnxruntime-web`. The model download
+ * (checksum-verified), front end, chunking and post-processing are OpenMIRLab's `beat-this-infer` JavaScript entry, vendored unmodified under
+ * `vendor/openmirlab/beat-this`; this entry adds the audio contract (`PCMData`, any rate, any channel count), the queue, the tempo candidates
+ * and the result checks. It has no DOM dependency, so it runs in a Worker. `fitBeatGrid` fits a steady grid to a beats result.
  */
 
-import type { PCMData } from "@audiorective/core";
-import { AnalysisRequestError, normalizeAnalysis, type AnalysisResults, type AnalyzeOptions, type BeatsResult } from "./index";
+import { AnalysisRequestError, defineModelAnalyzer, type AnalyzeOptions, type AnalyzerInfo, type ModelAnalyzer, type NativeArray } from "./index";
+import { BUILTIN } from "./catalog";
 import { createBeatThis, type BeatThisOptions as VendorOptions } from "./vendor/openmirlab/beat-this/index.js";
-import { lateFetch, modelFailure, modelSignal, serialQueue } from "./model-analyzer";
+import { lateFetch, modelFailure } from "./model-analyzer";
 import { tempoCandidates } from "./beat-this/tempo";
+
+export { fitBeatGrid, type BeatGrid, type BeatGridOptions } from "./grid";
+
+/** The built-in beat analyzers, default first (the same list as `catalog("beats")` without your own). */
+export const beatsCatalog: readonly AnalyzerInfo[] = BUILTIN.beats;
 
 /** A model output as `onnxruntime-web` returns it; only the data is read. */
 export interface BeatThisTensor {
@@ -86,11 +91,25 @@ export interface BeatThisAnalyzeOptions extends AnalyzeOptions {
   readonly postprocessing?: BeatThisPostprocessing;
 }
 
-/** An analyzer of kind `beats` that also owns the loaded model. */
-export type BeatThisAnalyzer = ((audio: PCMData, options?: BeatThisAnalyzeOptions) => Promise<AnalysisResults["beats"]>) & {
-  /** Releases the model session. A later call loads the model again. */
-  dispose(): Promise<void>;
-};
+/**
+ * What Beat This! produced, untouched (`native()`): the logits per 20 ms frame and the beat and downbeat times of the post-processing, before
+ * the socket view clamps them to the duration and adds tempo candidates.
+ */
+export interface BeatThisNative {
+  /** Beat logits, one per frame (`frames` is the frame count, `classes` is 1). */
+  readonly beatLogits: NativeArray;
+  /** Downbeat logits, one per frame. */
+  readonly downbeatLogits: NativeArray;
+  /** Beat times in seconds as the post-processing found them; can lie slightly past the end. */
+  readonly beats: readonly number[];
+  /** Downbeat times in seconds as the post-processing found them. */
+  readonly downbeats: readonly number[];
+  /** Frames per second of the logits. */
+  readonly fps: 50;
+}
+
+/** A Beat This! analyzer: a `ModelAnalyzer<"beats">` that also owns the loaded model and takes the staged progress and `postprocessing` per call. */
+export type BeatThisAnalyzer = ModelAnalyzer<"beats", BeatThisNative, BeatThisAnalyzeOptions>;
 
 /** The vendored entry names the peak picker `"minimal"`; this package kept `"peaks"`. */
 function toModelPostprocessing(value: BeatThisPostprocessing): "minimal" | "dbn" {
@@ -127,38 +146,45 @@ export function beatThisAnalyzer(options: BeatThisOptions): BeatThisAnalyzer {
     ...(modelSha256 === undefined ? {} : { modelSha256 }),
     ...(executionProviders === undefined ? {} : { executionProviders }),
   };
+  // Created now so an invalid option (a `modelUrl` without `modelSha256`) throws at creation. The entry downloads and verifies the model
+  // lazily inside `analyze`, reloads it after `dispose()` and retries after a failed load itself, so one instance serves every load.
   const tracker = createBeatThis(vendorOptions);
-  const enqueue = serialQueue();
+  const info = BUILTIN.beats.find((entry) => entry.id === `beats/beat-this-${model ?? "small0"}`);
+  if (!info) throw new RangeError('model must be "small0" or "final0"');
+  const frames = (data: Float32Array): NativeArray => ({ data, frames: data.length, classes: 1 });
 
-  const run = async (audio: PCMData, analyzeOptions?: BeatThisAnalyzeOptions): Promise<BeatsResult> => {
-    const signal = analyzeOptions?.signal;
-    signal?.throwIfAborted();
-    const postprocessing = analyzeOptions?.postprocessing === undefined ? undefined : toModelPostprocessing(analyzeOptions.postprocessing);
-    const duration = (audio.channels[0]?.length ?? 0) / audio.sampleRate;
-    const samples = modelSignal(audio);
-    let beats: number[] = [];
-    let downbeats: number[] = [];
-    if (samples.length > 0) {
+  return defineModelAnalyzer<"beats", typeof tracker, BeatThisNative, BeatThisAnalyzeOptions>("beats", info, {
+    load: () => tracker,
+    release: (instance) => instance.dispose(),
+    async run(instance, audio, { signal, call }) {
+      const postprocessing = call.postprocessing === undefined ? undefined : toModelPostprocessing(call.postprocessing);
+      if (audio.mono.length === 0)
+        return { beatLogits: frames(new Float32Array(0)), downbeatLogits: frames(new Float32Array(0)), beats: [], downbeats: [], fps: 50 };
       try {
-        ({ beats, downbeats } = await tracker.analyze(samples, { signal, onProgress: analyzeOptions?.onProgress, postprocessing }));
+        const done = await instance.analyze(audio.mono, { signal, onProgress: call.onProgress, postprocessing });
+        return {
+          beatLogits: frames(done.beatLogits),
+          downbeatLogits: frames(done.downbeatLogits),
+          beats: done.beats,
+          downbeats: done.downbeats,
+          fps: done.fps,
+        };
       } catch (error) {
         throw modelFailure("Beat This!", signal, error, (message, status) => new AnalysisRequestError("beats", message, { status, cause: error }));
       }
-    }
-    const clamp = (times: number[]) => times.map((time) => Math.min(time, duration));
-    const candidates = tempoCandidates(beats);
-    const raw: { beats: number[]; downbeats: number[]; bpm?: number; tempoCandidates?: typeof candidates } = {
-      beats: clamp(beats),
-      downbeats: clamp(downbeats),
-    };
-    if (candidates.length > 0) {
-      raw.bpm = candidates[0].bpm;
-      raw.tempoCandidates = candidates;
-    }
-    return normalizeAnalysis("beats", raw, duration);
-  };
-
-  return Object.assign((audio: PCMData, analyzeOptions?: BeatThisAnalyzeOptions) => enqueue(() => run(audio, analyzeOptions)), {
-    dispose: () => enqueue(() => tracker.dispose()),
+    },
+    toResult({ beats, downbeats }, { duration }) {
+      const clamp = (times: readonly number[]) => times.map((time) => Math.min(time, duration));
+      const candidates = tempoCandidates([...beats]);
+      const raw: { beats: number[]; downbeats: number[]; bpm?: number; tempoCandidates?: typeof candidates } = {
+        beats: clamp(beats),
+        downbeats: clamp(downbeats),
+      };
+      if (candidates.length > 0) {
+        raw.bpm = candidates[0].bpm;
+        raw.tempoCandidates = candidates;
+      }
+      return raw;
+    },
   });
 }

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { AnalysisResultError, httpAnalyzer, keyAnalyzer, normalizeAnalysis, staticAnalyzer, type KeyResult, type PCMData } from "../src/index";
+import { AnalysisResultError, httpAnalyzer, normalizeAnalysis, staticAnalyzer, type KeyResult, type PCMData } from "../src/index";
+import { dspKeyAnalyzer as keyAnalyzer } from "../src/key";
 
 const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"] as const;
 

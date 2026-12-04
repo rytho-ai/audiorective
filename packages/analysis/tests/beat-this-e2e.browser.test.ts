@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { beatThisAnalyzer, type BeatThisOrt } from "../src/beat-this";
+import { beatThisAnalyzer, type BeatThisOrt } from "../src/beats";
 
 declare const __BEAT_THIS_MODEL__: string;
 

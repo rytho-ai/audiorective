@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { PCMData } from "@audiorective/core";
 import { AnalysisRequestError } from "../src/index";
-import { skeyAnalyzer, type SkeyOrt, type SkeyProgress, type SkeySession } from "../src/skey";
+import { skeyAnalyzer, type SkeyOrt, type SkeyProgress, type SkeySession } from "../src/key";
 
 /** An `onnxruntime-web` stand-in whose "model" puts its probability on output `winner`, the rest evenly, whatever the audio. */
 function fakeOrt(winner: number, top = 0.5) {

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { PCMData } from "@audiorective/core";
-import { AnalysisResultError, loudnessAnalyzer, measureLoudness, normalizeAnalysis } from "../src/index";
+import { AnalysisResultError, normalizeAnalysis } from "../src/index";
+import { loudnessAnalyzer, measureLoudness } from "../src/loudness";
 
 const sine = (seconds: number, rate: number, frequency: number, amplitude: number, phase = 0) =>
   Float32Array.from({ length: Math.round(seconds * rate) }, (_, i) => amplitude * Math.sin((2 * Math.PI * frequency * i) / rate + phase));
