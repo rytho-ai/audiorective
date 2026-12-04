@@ -1,0 +1,227 @@
+/* motion.css: every duration, easing and transition rule for the interface, in one place. Tokens only (no colours here).
+   Motion explains where something came from or went; it is short, and it never touches direct data (playheads, waveforms, platter,
+   meters, BPM / time readouts follow the clock). core/motion.ts sets <html data-motion="reduced"> (Settings → Appearance → Reduce
+   motion, default: the system preference), which zeroes every duration below, so each rule here turns itself off. */
+:root {
+  --dur-fast: 120ms; /* hover, press, on/off of a control */
+  --dur-pop: 150ms; /* popovers, overlays, confirmations: in and out */
+  --dur-text: 160ms; /* a text swap (coach step) */
+  --dur-view: 190ms; /* a route, layout, skin, language, Settings tab or crate swap */
+  --ease: cubic-bezier(0.2, 0, 0, 1); /* things arriving */
+  --ease-in: cubic-bezier(0.4, 0, 1, 1); /* things leaving */
+  --shift: 6px; /* the slight slide */
+  --pop-from: translateY(-4px) scale(0.98);
+  interpolate-size: allow-keywords; /* height: auto <-> 0 */
+}
+:root[data-motion="reduced"] {
+  --dur-fast: 0ms;
+  --dur-pop: 0ms;
+  --dur-text: 0ms;
+  --dur-view: 0ms;
+  --shift: 0px;
+}
+
+/* ---- controls: colour only, plus a small press */
+button,
+.switch-knob,
+.pad-bar,
+.status-dot {
+  transition-property: background-color, color, border-color, opacity, box-shadow;
+  transition-duration: var(--dur-fast);
+  transition-timing-function: var(--ease);
+}
+.switch,
+.switch-knob {
+  transition-property: background-color, left;
+}
+.btn:not(:disabled):active,
+.chip:active,
+.route-tab:active,
+.seg-btn:active,
+.pad:not(:disabled):active,
+.pl-pad:not(:disabled):active,
+.set-tab:active,
+.lb-crate:active,
+.sx-pill:active,
+.sx-load:active,
+.sx-more-btn:active,
+.keycap-btn:active,
+.midi-card:not(:disabled):active {
+  transform: scale(0.97);
+}
+.btn,
+.chip,
+.route-tab,
+.seg-btn,
+.pad,
+.pl-pad,
+.set-tab,
+.lb-crate,
+.sx-pill,
+.sx-load,
+.sx-more-btn,
+.keycap-btn,
+.midi-card {
+  transition-property: background-color, color, border-color, opacity, box-shadow, transform;
+}
+
+/* ---- appear / disappear: display flips after the exit, so leaving animates too (needs transition-behavior; older browsers just cut) */
+.popover,
+.overlay,
+.sx-more,
+.lb-confirm {
+  transition:
+    opacity var(--dur-pop) var(--ease),
+    transform var(--dur-pop) var(--ease),
+    display var(--dur-pop) allow-discrete,
+    overlay var(--dur-pop) allow-discrete;
+}
+.popover[hidden],
+.sx-more[hidden],
+.coach[hidden],
+.lb-confirm[data-leaving] {
+  opacity: 0;
+  transform: var(--pop-from);
+  transition-timing-function: var(--ease-in);
+}
+.overlay[hidden] {
+  opacity: 0;
+}
+.overlay-panel {
+  transition: transform var(--dur-pop) var(--ease);
+}
+.overlay[hidden] .overlay-panel {
+  transform: scale(0.97) translateY(var(--shift));
+}
+@starting-style {
+  .popover,
+  .sx-more,
+  .coach,
+  .lb-confirm {
+    opacity: 0;
+    transform: var(--pop-from);
+  }
+  .overlay {
+    opacity: 0;
+  }
+  .overlay .overlay-panel {
+    transform: scale(0.97) translateY(var(--shift));
+  }
+}
+
+/* ---- the progress row: fades and gives its height back (no layout jump), the bar's own width ease stays as it was */
+.prog-row {
+  height: auto;
+  transition:
+    height var(--dur-pop) var(--ease),
+    padding var(--dur-pop) var(--ease),
+    min-height var(--dur-pop) var(--ease),
+    opacity var(--dur-pop) var(--ease),
+    visibility var(--dur-pop) allow-discrete;
+}
+.prog-row[hidden] {
+  display: flex;
+  height: 0;
+  min-height: 0;
+  padding-block: 0;
+  opacity: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
+/* ---- coach card: collapse to the dot and back (size eases; the contents fade), step text crossfade */
+.coach {
+  overflow: hidden;
+  transition-property: opacity, transform, display, overlay, width, height, padding, border-radius, right, bottom;
+  transition-duration: var(--dur-pop);
+  transition-behavior: allow-discrete;
+}
+.coach-head,
+.coach-text,
+.coach-wait,
+.coach-dot {
+  transition:
+    opacity var(--dur-pop) var(--ease),
+    display var(--dur-pop) allow-discrete;
+}
+.coach[data-collapsed="true"] .coach-head,
+.coach[data-collapsed="true"] .coach-text,
+.coach[data-collapsed="true"] .coach-wait,
+.coach[data-collapsed="false"] .coach-dot {
+  opacity: 0;
+}
+@starting-style {
+  .coach .coach-dot,
+  .coach .coach-head,
+  .coach .coach-text {
+    opacity: 0;
+  }
+}
+.coach-ghost {
+  position: absolute; /* the previous step text, fading out over the new one (placed by coach.ts) */
+  pointer-events: none;
+}
+
+/* ---- view swaps (View Transitions). Each kind names the region that changes; everything else stays put and live. */
+html[data-vt="view"] .view {
+  view-transition-name: view;
+}
+html[data-vt="tab"] .set-page {
+  view-transition-name: tab;
+}
+html[data-vt="crate"] .lb-mid {
+  view-transition-name: crate;
+}
+html[data-vt="view"]::view-transition-old(root),
+html[data-vt="view"]::view-transition-new(root),
+html[data-vt="tab"]::view-transition-old(root),
+html[data-vt="tab"]::view-transition-new(root),
+html[data-vt="crate"]::view-transition-old(root),
+html[data-vt="crate"]::view-transition-new(root) {
+  animation: none;
+}
+::view-transition-group(*) {
+  animation-duration: var(--dur-view);
+  animation-timing-function: var(--ease);
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: var(--dur-view);
+  animation-timing-function: var(--ease);
+}
+::view-transition-old(view),
+::view-transition-old(tab),
+::view-transition-old(crate) {
+  animation: m-out var(--dur-view) var(--ease-in) both;
+}
+::view-transition-new(view),
+::view-transition-new(tab),
+::view-transition-new(crate) {
+  animation: m-in var(--dur-view) var(--ease) both;
+}
+@keyframes m-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--shift));
+  }
+}
+@keyframes m-out {
+  to {
+    opacity: 0;
+    transform: translateY(calc(var(--shift) * -0.5));
+  }
+}
+/* fallback without View Transitions: the new view fades in; a skin change eases the colour tokens */
+.m-enter {
+  animation: m-in var(--dur-view) var(--ease) both;
+}
+html[data-skin-fade] *,
+html[data-skin-fade] *::before,
+html[data-skin-fade] *::after {
+  transition:
+    background-color var(--dur-view) var(--ease),
+    color var(--dur-view) var(--ease),
+    border-color var(--dur-view) var(--ease),
+    fill var(--dur-view) var(--ease),
+    stroke var(--dur-view) var(--ease) !important;
+}

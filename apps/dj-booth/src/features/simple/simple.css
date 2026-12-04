@@ -1,0 +1,568 @@
+/* Simple layout. Tokens only (skins/skins.css); radius, type and spacing live here. Every selector sits under .simple or an sx- class. */
+.simple {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 20px 32px 22px;
+  min-height: 0;
+  overflow: auto;
+}
+.sx-main {
+  flex: 1 0 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+  align-content: center;
+}
+.sx-card {
+  position: relative;
+  background: var(--panel);
+  border: 1px solid var(--line-soft);
+  border-radius: 20px;
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.sx-deck[data-deck="A"] {
+  grid-column: 1;
+  grid-row: 1;
+}
+.sx-deck[data-deck="B"] {
+  grid-column: 3;
+  grid-row: 1;
+}
+.sx-mix {
+  grid-column: 2;
+  grid-row: 1;
+  padding: 22px 20px;
+  gap: 16px;
+}
+.sx-grow {
+  flex-grow: 1;
+}
+.sx-card-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.sx-badge {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  color: var(--on-colour);
+  font: 700 18px var(--font);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+.sx-deck[data-deck="A"] .sx-badge {
+  background: var(--deck-a);
+}
+.sx-deck[data-deck="B"] .sx-badge {
+  background: var(--deck-b);
+}
+.sx-titles {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex-grow: 1;
+}
+.sx-title {
+  font-size: 20px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sx-artist {
+  font-size: 14px;
+  color: var(--muted);
+  min-height: 1.3em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sx-live {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 13px;
+  background: var(--playing-soft);
+  font: 600 12px var(--font);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.sx-live[hidden] {
+  display: none;
+}
+.sx-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--playing);
+}
+.sx-wave-box {
+  position: relative;
+  height: 112px;
+  border-radius: 14px;
+  background: var(--well);
+  overflow: hidden;
+}
+.sx-wave {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.sx-chip-bar {
+  position: absolute;
+  top: 8px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 11px;
+  background: var(--text);
+  color: var(--ground);
+  font: 600 11px var(--font);
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+}
+.sx-chip-bar[hidden],
+.sx-empty[hidden] {
+  display: none;
+}
+.sx-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+  padding: 0 16px;
+}
+.sx-empty strong {
+  color: var(--text-2);
+  font-size: 15px;
+}
+.sx-row-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 18px;
+}
+.sx-coming {
+  font-size: 14px;
+  color: var(--muted);
+}
+.sx-beats {
+  display: flex;
+  gap: 4px;
+}
+.sx-beat {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  background: var(--line-soft);
+}
+.sx-beat[data-state="on"] {
+  background: var(--text);
+}
+.sx-beat[data-state="down"] {
+  background: var(--deck-a);
+}
+.sx-deck[data-deck="B"] .sx-beat[data-state="down"] {
+  background: var(--deck-b);
+}
+.sx-transport {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.simple .sx-play {
+  width: 76px;
+  height: 76px;
+  padding: 0;
+  border-radius: 50%;
+  border: 0;
+  color: var(--on-colour);
+}
+.sx-deck[data-deck="A"] .sx-play,
+.sx-deck[data-deck="A"] .sx-play:hover {
+  background: var(--deck-a);
+}
+.sx-deck[data-deck="B"] .sx-play,
+.sx-deck[data-deck="B"] .sx-play:hover {
+  background: var(--deck-b);
+}
+.simple .sx-play.on {
+  color: var(--on-colour);
+}
+.simple .sx-sync {
+  height: 48px;
+  padding: 0 18px;
+  border-radius: 24px;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0;
+  background: var(--control);
+  color: var(--text);
+}
+.sx-bpm-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.sx-bpm {
+  font: 600 30px var(--font-mono);
+  line-height: 1;
+}
+.sx-bpm-note {
+  font-size: 12px;
+  color: var(--muted);
+}
+.sx-more {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line-soft);
+}
+.sx-more[hidden] {
+  display: none;
+}
+.sx-eq-row {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) 64px;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.sx-eq-row input,
+.sx-fader {
+  width: 100%;
+  accent-color: var(--text);
+}
+.sx-eq-val {
+  font: 500 13px var(--font-mono);
+  color: var(--text);
+  text-align: right;
+}
+.sx-extra {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 14px;
+  color: var(--muted);
+  flex-wrap: wrap;
+}
+.sx-gap {
+  margin-left: 6px;
+}
+.sx-pill,
+.sx-more-btn,
+.sx-load {
+  font:
+    600 13px var(--font),
+    "Noto Sans TC",
+    sans-serif;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background: var(--control);
+  color: var(--text);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.simple .sx-pill {
+  height: 36px;
+  padding: 0 14px;
+  font-size: 13px;
+  letter-spacing: 0;
+}
+.sx-pill:hover,
+.sx-more-btn:hover,
+.sx-load:hover {
+  background: var(--control-hover);
+}
+.simple .sx-pill.on,
+.sx-more-btn.on {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--ground);
+}
+.sx-more-btn {
+  height: 28px;
+  padding: 0 14px;
+}
+
+/* mix card */
+.sx-match {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  font: 600 14px var(--font);
+  background: var(--control);
+  color: var(--text-2);
+}
+.sx-match svg {
+  flex: none;
+}
+.sx-match[data-state="ok"] {
+  background: var(--playing-soft);
+  color: var(--text);
+}
+.sx-match[data-state="ok"] svg {
+  color: var(--playing);
+}
+.sx-match[data-state="tempo"],
+.sx-match[data-state="phase"] {
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+  color: var(--text);
+}
+.sx-match[data-state="tempo"] svg,
+.sx-match[data-state="phase"] svg {
+  color: var(--danger);
+}
+.sx-match[data-state="none"] svg {
+  visibility: hidden;
+  width: 0;
+}
+.sx-who {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sx-caps {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+.sx-levels {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  height: 72px;
+}
+.sx-ab {
+  font-size: 16px;
+  font-weight: 700;
+  width: 14px;
+}
+.sx-ab[data-deck="A"] {
+  color: var(--deck-a);
+}
+.sx-ab[data-deck="B"] {
+  color: var(--deck-b);
+  text-align: right;
+}
+.sx-well {
+  flex-grow: 1;
+  height: 72px;
+  border-radius: 10px;
+  background: var(--well);
+  position: relative;
+  overflow: hidden;
+}
+.sx-level {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  border-radius: 10px;
+  opacity: 0.35;
+}
+.sx-level[data-live="true"] {
+  opacity: 1;
+}
+.sx-level[data-deck="A"] {
+  background: var(--deck-a);
+}
+.sx-level[data-deck="B"] {
+  background: var(--deck-b);
+}
+.sx-fade-text {
+  font-size: 13px;
+  color: var(--muted);
+  text-align: center;
+}
+.sx-swap {
+  min-height: 56px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--control);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 6px 10px;
+  cursor: pointer;
+  font:
+    15px var(--font),
+    "Noto Sans TC",
+    sans-serif;
+}
+.sx-swap:hover {
+  background: var(--control-hover);
+}
+.sx-bass-label {
+  font-weight: 600;
+}
+.sx-bass-text {
+  font-size: 12px;
+  color: var(--muted);
+  text-align: center;
+}
+.sx-blend {
+  min-height: 52px;
+  border-radius: 26px;
+  border: 0;
+  background: var(--text);
+  color: var(--ground);
+  font:
+    600 15px var(--font),
+    "Noto Sans TC",
+    sans-serif;
+  cursor: pointer;
+  padding: 0 14px;
+}
+.sx-blend.on {
+  background: var(--control);
+  color: var(--text);
+  outline: 1px solid var(--text);
+}
+
+/* up next */
+.sx-next {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.sx-next-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+}
+.sx-next-title {
+  font-size: 16px;
+  font-weight: 700;
+}
+.sx-next-hint {
+  font-size: 13px;
+  color: var(--muted);
+}
+.sx-notice {
+  min-height: 26px;
+  padding: 0 10px;
+  border-radius: 13px;
+  display: flex;
+  align-items: center;
+  font: 600 12px var(--font);
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+  color: var(--text);
+}
+.sx-notice[hidden] {
+  display: none;
+}
+.sx-next-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.sx-song {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--panel);
+  border: 1px solid var(--line-soft);
+  cursor: grab;
+  color: var(--muted);
+  min-width: 0;
+}
+.sx-song-text {
+  display: flex;
+  flex-direction: column;
+  flex-grow: 1;
+  min-width: 0;
+  color: var(--text);
+}
+.sx-song-title {
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sx-song-sub {
+  font-size: 13px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sx-fit {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 13px;
+  font: 600 12px var(--font);
+  display: flex;
+  align-items: center;
+  background: var(--control);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.sx-fit[data-fit="easy"] {
+  background: var(--playing-soft);
+  color: var(--text);
+}
+.sx-fit[data-fit="jump"] {
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+  color: var(--text);
+}
+.sx-load {
+  height: 34px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+.sx-load[data-deck="A"] {
+  color: var(--deck-a);
+}
+.sx-load[data-deck="B"] {
+  color: var(--deck-b);
+}
+.sx-none {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.simple .drop-zone {
+  position: relative;
+}
+.sx-progress {
+  flex: 1 1 auto;
+  margin-right: 12px;
+}

@@ -648,6 +648,8 @@ const tail = peakFrameRange(summary, 1);
 
 `PeakSummary` has readonly fields `min: Float32Array`, `max: Float32Array`, `rms: Float32Array`, `sampleRate`, `frameCount`, `framesPerPeak`, and `duration` (`frameCount / sampleRate`). Empty input produces empty `min`, `max` and `rms` arrays and duration zero. `rms[i]` is the square root of the mean of the squared samples of every channel in bin `i` (linear, never above the bin's largest magnitude). Draw it as a second, inner band inside `min`/`max`: the extrema of a loud master sit near full scale in every bin and draw as a flat wall, while the RMS keeps the shape (a sine reads 0.707 of its peak, a full-scale square 1). Readonly fields do not freeze typed-array elements; treat shared summaries as read-only.
 
+For a waveform coloured by frequency band, see [Frequency-coloured waveform](effects.md#frequency-coloured-waveform): split offline with the isolator recipe, then summarise each band.
+
 `peakFrameRange(summary, index)` returns a half-open `[startFrame, endFrame)` range and its `startTime`/`endTime` in seconds. Coordinates are local to the supplied PCM, including a channel created with `subarray`; the final range ends at `frameCount`. Indices must identify existing bins. It stays a primitive because the last bin is usually short and its end must clamp to `frameCount`, which hand-written index arithmetic gets wrong. Source offsets, source/output edit mapping, cache lifetime and rendering density belong to callers.
 
 ### Encode WAV
