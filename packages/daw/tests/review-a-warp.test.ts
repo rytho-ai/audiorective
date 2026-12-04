@@ -46,6 +46,8 @@ describe("a compressed file that decodes a little shorter than its stated durati
 });
 
 describe("a stretched clip keeps its ratio through every save and reopen", () => {
+  // Twenty full open/edit/save round trips are CPU-bound: about 1.3 s locally, 1.9 s, 2.9 s and 5.07 s on shared CI runners (the
+  // last one over vitest's 5 s default while the browser suites ran). The timeout bounds a hang, not speed.
   test("twenty cycles of split, trim and move leave the ratio within 1e-9 of the file's 1.2", () => {
     let bytes = B;
     const ratios: number[] = [];
@@ -67,7 +69,7 @@ describe("a stretched clip keeps its ratio through every save and reopen", () =>
     }
     expect(ratios.length).toBeGreaterThan(20);
     for (const ratio of ratios) expect(Math.abs(ratio - 1.2)).toBeLessThan(1e-9);
-  });
+  }, 60_000);
 
   test("a save that does not change a clip's time map keeps the file's own warp points", () => {
     const { project } = openDawProject(B);
