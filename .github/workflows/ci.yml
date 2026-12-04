@@ -29,6 +29,9 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          # the test scope below diffs a pull request against its base commit
+          fetch-depth: 0
 
       - uses: pnpm/action-setup@v4
 
@@ -51,5 +54,36 @@ jobs:
 
       - run: pnpm -r run typecheck
 
-      # --no-bail: every package's tests run and report even when one fails, so one failure does not hide the rest
-      - run: pnpm -r --no-bail run test -- --run
+      # A pull request tests the packages it changes plus every package that depends on them. Every package is tested
+      # when the PR touches a path outside packages/, apps/ and the docs-only paths (lockfile, root config, scripts,
+      # .github), and on every push to main, which catches anything a scoped PR run missed.
+      - name: Choose the packages to test
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "Not a pull request: testing every package."
+            echo "all=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed=$(git diff --name-only "$BASE" HEAD)
+          printf 'Changed files:\n%s\n' "$changed"
+          if [ -z "$changed" ] || printf '%s\n' "$changed" | grep -qvE '^(packages/|apps/|docs/|evals/|skills/|notes/|\.claude-plugin/|[^/]+\.md$)'; then
+            echo "A change outside the package and docs paths: testing every package."
+            echo "all=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Testing the changed packages and their dependents:"
+            pnpm --filter "...[$BASE]" exec sh -c 'echo "  $PNPM_PACKAGE_NAME"' || true
+            echo "all=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # --no-bail: every selected package's tests run and report even when one fails, so one failure does not hide the rest
+      - if: steps.scope.outputs.all == 'true'
+        run: pnpm -r --no-bail run test -- --run
+
+      - if: steps.scope.outputs.all == 'false'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: pnpm --filter "...[$BASE]" --no-bail run test -- --run
