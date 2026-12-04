@@ -23,8 +23,7 @@ import { BUILTIN } from "./catalog";
 import { BRAW, scoreKeys, trackChroma } from "./dsp-key";
 import { createSKey, type OrtLike } from "./vendor/openmirlab/skey/index.js";
 import { lateFetch, modelFailure } from "./model-analyzer";
-import { frames, madmomInstance, runMadmom } from "./madmom";
-import { KEY_LABELS } from "./vendor/openmirlab/madmom/index.js";
+import { frames, madmomInstance, runMadmom, vendoredMadmom, type MadmomEntry } from "./madmom";
 
 /** The built-in key analyzers, default first (the same list as `catalog("key")` without your own). */
 export const keyCatalog: readonly AnalyzerInfo[] = BUILTIN.key;
@@ -203,13 +202,14 @@ function rankMadmom(labels: readonly string[], probabilities: ArrayLike<number>)
  * be loaded rejects with `AnalysisRequestError`, and no session is created from unverified bytes. `modelUrl` (the network only) needs `modelSha256`; `assets` replaces every file.
  */
 export function madmomKeyAnalyzer(options: MadmomOptions): MadmomKeyAnalyzer {
-  const estimator = madmomInstance("madmom key", "key", options);
+  const loadInstance = madmomInstance("madmom key", "key", options);
   const info = BUILTIN.key.find((entry) => entry.id === "key/madmom")!;
-  return defineModelAnalyzer<"key", typeof estimator, MadmomKeyNative>("key", info, {
-    load: () => estimator,
+  return defineModelAnalyzer<"key", MadmomEntry<"key">, MadmomKeyNative>("key", info, {
+    load: loadInstance,
     release: (instance) => instance.dispose(),
     async run(instance, audio, run) {
       const done = await runMadmom("madmom key", "key", instance, audio, run);
+      const { KEY_LABELS } = await vendoredMadmom();
       const best = rankMadmom(KEY_LABELS, done.probabilities)[0];
       // The entry names its best key by its own label; accept it only when it is the key this table puts first.
       const named = parseMadmomKey(done.key);

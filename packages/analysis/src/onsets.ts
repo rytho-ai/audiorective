@@ -19,7 +19,7 @@ import {
 import { BUILTIN } from "./catalog";
 import { createDDCOnset, type DDCOptions } from "./vendor/openmirlab/ddc-onset/index.js";
 import { lateFetch, modelFailure } from "./model-analyzer";
-import { frames, madmomInstance, runMadmom } from "./madmom";
+import { frames, madmomInstance, runMadmom, type MadmomEntry } from "./madmom";
 
 /** The built-in onset analyzers, default first (the same list as `catalog("onsets")` without your own). */
 export const onsetsCatalog: readonly AnalyzerInfo[] = BUILTIN.onsets;
@@ -145,13 +145,13 @@ export type MadmomOnsetsAnalyzer = DescribedAnalyzer<"onsets", MadmomOnsetsNativ
  * replaces every file.
  */
 export function madmomOnsetsAnalyzer(options: MadmomOptions): MadmomOnsetsAnalyzer {
-  const detector = madmomInstance("madmom onsets", "onsets", options);
+  const loadInstance = madmomInstance("madmom onsets", "onsets", options);
   const info = BUILTIN.onsets.find((entry) => entry.id === "onsets/madmom")!;
-  return defineModelAnalyzer<"onsets", typeof detector, MadmomOnsetsNative>(
+  return defineModelAnalyzer<"onsets", MadmomEntry<"onsets">, MadmomOnsetsNative>(
     "onsets",
     { ...info, pastEnd: "clip" },
     {
-      load: () => detector,
+      load: loadInstance,
       release: (instance) => instance.dispose(),
       async run(instance, audio, run) {
         const done = await runMadmom("madmom onsets", "onsets", instance, audio, run);

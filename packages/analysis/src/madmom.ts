@@ -9,7 +9,12 @@ import type { MadmomOptions, NativeArray, PreparedAudio, RunOptions } from "./de
 import type { AnalysisKind } from "./socket";
 import { AnalysisRequestError } from "./errors";
 import { lateFetch, modelFailure } from "./model-analyzer";
-import { createMadmom, MODELS, type MadmomEntry, type MadmomResult, type MadmomTask } from "./vendor/openmirlab/madmom/index.js";
+import type { MadmomEntry, MadmomResult, MadmomTask } from "./vendor/openmirlab/madmom/index.js";
+
+export type { MadmomEntry };
+
+/** The vendored madmom entry, imported the first time an analyzer loads (so an app that never calls a madmom factory never fetches this chunk). */
+export const vendoredMadmom = () => import("./vendor/openmirlab/madmom/index.js");
 
 /** The sample rate every madmom task reads. */
 export const MADMOM_SAMPLE_RATE = 44100;
@@ -32,23 +37,33 @@ export function requireAcknowledgement(what: string, options: { readonly acceptN
 }
 
 /**
- * One madmom instance for `task` (created now, so an invalid option throws at creation; it fetches and verifies its files on the first analysis, reloads them after
- * `dispose()` and retries after a failed load itself).
+ * A loader of one madmom instance for `task`. The licence and option checks run now, so an invalid option throws at creation; the vendored entry is imported, and the
+ * instance created (it validates the file descriptors), on the first call of the loader, and the same instance is returned after. The instance fetches and verifies its
+ * files on the first analysis, reloads them after `dispose()` and retries after a failed load itself.
  */
-export function madmomInstance<T extends MadmomTask>(what: string, task: T, options: MadmomOptions): MadmomEntry<T> {
+export function madmomInstance<T extends MadmomTask>(what: string, task: T, options: MadmomOptions): () => Promise<MadmomEntry<T>> {
   requireAcknowledgement(what, options);
   const { ort, executionProviders, modelUrl, modelSha256, assets } = options;
   if (modelUrl !== undefined && assets !== undefined) throw new TypeError("Pass assets or modelUrl, not both");
   if (modelUrl !== undefined && !modelSha256) throw new TypeError("A custom modelUrl requires modelSha256");
-  const files =
-    assets ?? (modelUrl === undefined ? undefined : { ...MODELS[task], [NETWORK[task]]: { url: String(modelUrl), sha256: modelSha256! } });
-  return createMadmom<T>({
-    ort: ort as never,
-    task,
-    fetch: options.fetch ?? lateFetch,
-    ...(files === undefined ? {} : { assets: files as never }),
-    ...(executionProviders === undefined ? {} : { executionProviders }),
-  });
+  let instance: Promise<MadmomEntry<T>> | undefined;
+  return () =>
+    (instance ??= vendoredMadmom()
+      .then(({ createMadmom, MODELS }) => {
+        const files =
+          assets ?? (modelUrl === undefined ? undefined : { ...MODELS[task], [NETWORK[task]]: { url: String(modelUrl), sha256: modelSha256! } });
+        return createMadmom<T>({
+          ort: ort as never,
+          task,
+          fetch: options.fetch ?? lateFetch,
+          ...(files === undefined ? {} : { assets: files as never }),
+          ...(executionProviders === undefined ? {} : { executionProviders }),
+        });
+      })
+      .catch((error: unknown) => {
+        instance = undefined; // a failed import or a bad descriptor is retried by the next call
+        throw error;
+      }));
 }
 
 /**

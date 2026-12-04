@@ -19,7 +19,7 @@ import { BUILTIN } from "./catalog";
 import { createBeatThis, type BeatThisOptions as VendorOptions } from "./vendor/openmirlab/beat-this/index.js";
 import { lateFetch, modelFailure } from "./model-analyzer";
 import { tempoCandidates } from "./beat-this/tempo";
-import { frames as nativeFrames, madmomInstance, runMadmom } from "./madmom";
+import { frames as nativeFrames, madmomInstance, runMadmom, type MadmomEntry } from "./madmom";
 
 export { fitBeatGrid, type BeatGrid, type BeatGridOptions } from "./grid";
 
@@ -176,13 +176,13 @@ export type MadmomBeatsAnalyzer = DescribedAnalyzer<"beats", MadmomBeatsNative>;
  * loaded rejects with `AnalysisRequestError`, and no session is created from unverified bytes. `modelUrl` (the network only) needs `modelSha256`; `assets` replaces every file.
  */
 export function madmomBeatsAnalyzer(options: MadmomOptions): MadmomBeatsAnalyzer {
-  const tracker = madmomInstance("madmom downbeats", "downbeats", options);
+  const loadInstance = madmomInstance("madmom downbeats", "downbeats", options);
   const info = BUILTIN.beats.find((entry) => entry.id === "beats/madmom")!;
-  return defineModelAnalyzer<"beats", typeof tracker, MadmomBeatsNative>(
+  return defineModelAnalyzer<"beats", MadmomEntry<"downbeats">, MadmomBeatsNative>(
     "beats",
     { ...info, pastEnd: "clip" },
     {
-      load: () => tracker,
+      load: loadInstance,
       release: (instance) => instance.dispose(),
       async run(instance, audio, run) {
         const done = await runMadmom("madmom downbeats", "beats", instance, audio, run);

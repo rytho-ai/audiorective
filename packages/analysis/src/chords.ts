@@ -21,7 +21,7 @@ import {
 import { BUILTIN } from "./catalog";
 import { ARTIFACTS, createLVChordia, type Artifacts } from "./vendor/openmirlab/lv-chordia/index.js";
 import { lateFetch, modelFailure } from "./model-analyzer";
-import { frames, madmomInstance, runMadmom } from "./madmom";
+import { frames, madmomInstance, runMadmom, type MadmomEntry } from "./madmom";
 
 export { chordLabel } from "./chord-label";
 
@@ -234,13 +234,13 @@ const MADMOM_VOCABULARY = "majmin-25";
  * `modelUrl` (the network only) needs `modelSha256`; `assets` replaces every file.
  */
 export function madmomChordsAnalyzer(options: MadmomOptions): MadmomChordsAnalyzer {
-  const recognizer = madmomInstance("madmom chords", "chords", options);
+  const loadInstance = madmomInstance("madmom chords", "chords", options);
   const info = BUILTIN.chords.find((entry) => entry.id === "chords/madmom")!;
-  return defineModelAnalyzer<"chords", typeof recognizer, MadmomChordsNative>(
+  return defineModelAnalyzer<"chords", MadmomEntry<"chords">, MadmomChordsNative>(
     "chords",
     { ...info, pastEnd: "clip" },
     {
-      load: () => recognizer,
+      load: loadInstance,
       release: (instance) => instance.dispose(),
       async run(instance, audio, run) {
         const done = await runMadmom("madmom chords", "chords", instance, audio, run);
