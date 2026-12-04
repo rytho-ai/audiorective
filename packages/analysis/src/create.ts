@@ -2,10 +2,12 @@ import type { BeatThisNative } from "./beats";
 import { findRegistered } from "./catalog";
 import type { CreateAnalyzerOptions } from "./define";
 import type { DspKeyNative, SkeyNative } from "./key";
+import type { DdcOnsetsNative } from "./onsets";
 import type { AnalysisKind, DescribedAnalyzer, LoudnessResult } from "./socket";
 
 /** Each built-in analyzer by catalog id, and the analyzer `createAnalyzer` makes for it. */
 interface Creatable {
+  "onsets/ddc": DescribedAnalyzer<"onsets", DdcOnsetsNative>;
   "beats/beat-this-small0": DescribedAnalyzer<"beats", BeatThisNative>;
   "beats/beat-this-final0": DescribedAnalyzer<"beats", BeatThisNative>;
   "key/s-key": DescribedAnalyzer<"key", SkeyNative>;
@@ -24,7 +26,7 @@ export type CreatedAnalyzer<Id extends BuiltinAnalyzerId> = Creatable[Id];
 
 /** The recommended built-in analyzer id of each kind (what `defaultAnalyzerId(kind)` returns); `never` for a category without a built-in analyzer. */
 export interface DefaultAnalyzerIds {
-  onsets: never;
+  onsets: "onsets/ddc";
   beats: "beats/beat-this-small0";
   key: "key/s-key";
   loudness: "loudness/bs1770";
@@ -65,6 +67,8 @@ export async function createAnalyzer(id: string, options?: CreateAnalyzerOptions
 
 async function build(id: string, o: CreateAnalyzerOptions): Promise<DescribedAnalyzer<AnalysisKind>> {
   switch (id as BuiltinAnalyzerId) {
+    case "onsets/ddc":
+      return (await import("./onsets")).ddcOnsetsAnalyzer(o);
     case "beats/beat-this-small0":
       return (await import("./beats")).beatThisAnalyzer({ ...o, model: "small0" });
     case "beats/beat-this-final0":

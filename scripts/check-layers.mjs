@@ -39,7 +39,7 @@ const CAPABILITIES = {
     helpers: {
       "index.ts": ["socket.ts", "catalog.ts", "define.ts", "create.ts", "compose.ts"],
       // `createAnalyzer` reaches the category entries only through dynamic `import()` (so the root loads no model code) and type imports.
-      "create.ts": ["socket.ts", "define.ts", "catalog.ts", "beats.ts", "key.ts", "loudness.ts"],
+      "create.ts": ["socket.ts", "define.ts", "catalog.ts", "onsets.ts", "beats.ts", "key.ts", "loudness.ts"],
       "compose.ts": ["socket.ts"],
       "socket.ts": [],
       // `create.ts` and `define.ts` are type imports (the id and factory types); the registry itself imports no value from them.
@@ -47,7 +47,7 @@ const CAPABILITIES = {
       "define.ts": ["socket.ts", "catalog.ts", "prepare.ts", "queue.ts"],
       "fetch-verified.ts": ["socket.ts"],
       "dsp-key.ts": ["spectral.ts"],
-      "onsets.ts": ["index.ts", "catalog.ts"],
+      "onsets.ts": ["index.ts", "catalog.ts", "model-analyzer.ts", "vendor/openmirlab/ddc-onset/*"],
       "beats.ts": ["index.ts", "catalog.ts", "grid.ts", "beat-this/*", "model-analyzer.ts", "vendor/openmirlab/beat-this/*"],
       "key.ts": ["index.ts", "catalog.ts", "socket.ts", "dsp-key.ts", "model-analyzer.ts", "vendor/openmirlab/skey/*"],
       "loudness.ts": ["index.ts", "catalog.ts", "socket.ts", "bs1770.ts"],

@@ -76,7 +76,7 @@ describe("createAnalyzer", () => {
   });
   test("every built-in catalog id can be created", async () => {
     const ort = { InferenceSession: { create: async () => ({}) }, Tensor: class {} } as never;
-    for (const kind of ["beats", "key", "loudness"] as const)
+    for (const kind of ["onsets", "beats", "key", "loudness"] as const)
       for (const { id } of catalog(kind)) expect((await createAnalyzer(id, { ort })).info.id).toBe(id);
   });
 });

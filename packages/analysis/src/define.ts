@@ -60,10 +60,12 @@ export interface ModelOptions {
   readonly modelSha256?: string;
 }
 
-/** What `createAnalyzer` passes to a factory: the `ModelOptions`, plus `postprocessing`, which only Beat This! reads (others ignore it). */
+/** What `createAnalyzer` passes to a factory: the `ModelOptions`, plus `postprocessing` (only Beat This! reads it) and `threshold` (only DDC reads it); others ignore them. */
 export interface CreateAnalyzerOptions extends ModelOptions {
   /** Beat This! only: `"peaks"` (default) or `"dbn"`. */
   readonly postprocessing?: "peaks" | "dbn";
+  /** `onsets/ddc` only: the salience a peak needs to count as an onset, 0 to 1; 0.20 by default. */
+  readonly threshold?: number;
 }
 
 /** Makes the analyzer of a registered id; `createAnalyzer(id, options)` calls it with its `options`. May be asynchronous (a dynamic `import()`). */
