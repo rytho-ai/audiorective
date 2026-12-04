@@ -6,6 +6,7 @@ import { t } from "../../core/i18n";
 import type { Scope } from "../../core/scope";
 import type { TrackEntry } from "../../state/tracks";
 import { fmtTime, h } from "../../ui/dom";
+import { keyCell } from "../../ui/key";
 import { playedMark } from "../../ui/played";
 import { lib, rowStatus, trackInfo } from "../library/api";
 import { folderOfPick } from "../library/folders";
@@ -67,9 +68,17 @@ export function mountLibraryPane(scope: Scope, app: App) {
       h(
         "tr",
         {},
-        ...["#", t("lib.col.song"), t("lib.col.artist"), "BPM", t("lib.col.grid"), t("lib.col.length"), t("lib.col.added"), t("lib.col.load")].map(
-          (c) => h("th", {}, c),
-        ),
+        ...[
+          "#",
+          t("lib.col.song"),
+          t("lib.col.artist"),
+          "BPM",
+          "KEY",
+          t("lib.col.grid"),
+          t("lib.col.length"),
+          t("lib.col.added"),
+          t("lib.col.load"),
+        ].map((c) => h("th", {}, c)),
       ),
     ),
     tbody,
@@ -172,6 +181,7 @@ export function mountLibraryPane(scope: Scope, app: App) {
           h("td", { class: "song" }, playedMark(played.get(e.id)), e.title),
           h("td", { class: "artist" }, e.artist),
           h("td", { class: "mono" }, k ? k.bpm.toFixed(2) : "—"),
+          h("td", { class: "key-col", "data-col": "key" }, ...keyCell(app, e.id, trackInfo(app, e).key)),
           h("td", { class: "grid-col", "data-col": "grid", "data-state": gridText(app, e).state }, gridText(app, e).text),
           h("td", { class: "mono artist" }, e.duration ? fmtTime(e.duration, false) : "—"),
           h("td", { class: "muted" }, day(e.added)),
@@ -200,6 +210,16 @@ export function mountLibraryPane(scope: Scope, app: App) {
       const g = gridText(app, e);
       if (td.textContent !== g.text) td.textContent = g.text;
       td.dataset.state = g.state;
+      // the key arrives with the beats (a queue job finishes without a re-render); the marks follow the decks
+      const kd = tr.querySelector<HTMLElement>('[data-col="key"]');
+      if (kd) {
+        const nodes = keyCell(app, e.id, trackInfo(app, e).key);
+        const sig = nodes.map((n) => (n as HTMLElement).outerHTML).join("");
+        if (kd.dataset.sig !== sig) {
+          kd.replaceChildren(...nodes);
+          kd.dataset.sig = sig;
+        }
+      }
     }
   };
   scope.sub(lib().status, updateGrid, false);
@@ -213,6 +233,7 @@ export function mountLibraryPane(scope: Scope, app: App) {
   for (const c of app.decks) {
     scope.sub(c.track, render, false);
     scope.sub(c.baseGrid, render, false);
+    scope.sub(c.key, render, false);
   }
   return h("section", { class: "library", "aria-label": t("lib.title") }, crateList, main);
 }

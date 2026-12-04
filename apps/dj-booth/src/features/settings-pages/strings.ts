@@ -67,6 +67,11 @@ export const strings: StringTable = {
     "settings.library.final0.desc":
       "small0 ships with the app. final0 (83 MB) downloads from Hugging Face the first time you choose it, then the browser keeps it. Both are checked against their published checksums.",
     "settings.library.final0.card": "Model card",
+    "settings.library.cleanup.label": "Beat clean-up",
+    "settings.library.cleanup.desc":
+      "Steady follows one tempo and gives one bar start per bar (recommended for mixing). Raw keeps every beat the model heard; bar starts can be noisy. Changing it analyses tracks again.",
+    "settings.library.cleanup.dbn": "Steady",
+    "settings.library.cleanup.peaks": "Raw",
     "settings.library.analyze.label": "Analyse on import",
     "settings.library.analyze.desc": "New tracks queue for beat analysis in the background.",
     "settings.library.storage.title": "STORAGE",
@@ -153,6 +158,11 @@ export const strings: StringTable = {
     "settings.library.final0.desc":
       "small0 隨 app 附帶。final0（83 MB）第一次選用時從 Hugging Face 下載，之後由瀏覽器保存。兩者都會核對公開的校驗碼。",
     "settings.library.final0.card": "模型說明",
+    "settings.library.cleanup.label": "拍點整理",
+    "settings.library.cleanup.desc":
+      "穩定：沿著一致的速度整理，每小節一個小節起點（混音建議）。原始：保留模型聽到的每一拍，小節起點可能比較亂。切換後會重新分析。",
+    "settings.library.cleanup.dbn": "穩定",
+    "settings.library.cleanup.peaks": "原始",
     "settings.library.analyze.label": "匯入時自動分析",
     "settings.library.analyze.desc": "新歌會在背景排隊分析拍點。",
     "settings.library.storage.title": "儲存",

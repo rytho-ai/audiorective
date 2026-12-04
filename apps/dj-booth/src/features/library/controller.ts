@@ -10,7 +10,8 @@ import { cell, type Cell } from "@audiorective/core";
 import type { App } from "../../core/app";
 import { t } from "../../core/i18n";
 import { settings } from "../../core/settings";
-import type { AnalysisCache, AnalysisState } from "../../engine/analysis";
+import type { AnalysisCache, AnalysisState, CachedAnalysis } from "../../engine/analysis";
+import type { TrackKey } from "../../engine/key";
 import type { DeckCtl } from "../../state/deckctl";
 import { decodeTrack, loadDemoTracks, type TrackEntry } from "../../state/tracks";
 import { loadCredits } from "./credits";
@@ -38,6 +39,7 @@ interface TrackRecord {
 interface AnalysisRecord {
   id: string;
   raw: unknown;
+  key?: TrackKey;
   ms: number;
   model: string;
   bytes: number;
@@ -98,13 +100,13 @@ export class LibraryController {
 
   // ---------- the cache the analysis service uses
   readonly cache: AnalysisCache = {
-    get: (key) => {
+    get: (key, variant) => {
       const r = this.analyses.get(key);
-      return r && r.model === this.app.beats.model ? (r as unknown as { raw: never; ms: number }) : undefined;
+      return r && r.model === variant ? (r as unknown as CachedAnalysis) : undefined;
     },
-    set: (key, value) => {
+    set: (key, value, variant) => {
       const raw = JSON.stringify(value.raw);
-      const rec: AnalysisRecord = { id: key, raw: value.raw, ms: value.ms, model: this.app.beats.model, bytes: raw.length };
+      const rec: AnalysisRecord = { id: key, raw: value.raw, key: value.key, ms: value.ms, model: variant, bytes: raw.length };
       this.analyses.set(key, rec);
       void this.write({ put: { analyses: [rec] } });
       this.touch();
@@ -365,12 +367,12 @@ export class LibraryController {
       const a = c.analysis.value;
       if (c.track.value?.id === e.id && (a.kind === "queued" || a.kind === "running")) return a;
     }
-    if (this.cache.get(e.id)) return { kind: "idle" };
+    if (this.cache.get(e.id, this.app.beats.variant)) return { kind: "idle" };
     return s ?? { kind: "idle" };
   }
   /** a track the analyser has seen with the current model */
   analysed(e: TrackEntry) {
-    return !!this.cache.get(e.id);
+    return !!this.cache.get(e.id, this.app.beats.variant);
   }
   /** queue tracks that have no analysis yet */
   enqueue(entries: TrackEntry[]) {

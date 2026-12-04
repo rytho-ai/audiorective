@@ -137,6 +137,8 @@
   gap: 8px;
   font-size: 11px;
   color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
 }
 .deck[data-deck="B"] .sub {
   justify-content: flex-end;
@@ -147,11 +149,16 @@
 .grid-status[data-state="check-tempo"] {
   color: var(--cue);
 }
+.fixes,
+.deck-head .key-shift {
+  flex: none;
+}
 .fixes {
   display: flex;
   gap: 3px;
 }
 .bpm-col {
+  flex: none;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -162,6 +169,20 @@
 .orig-bpm {
   font: 600 18px var(--font-mono);
   line-height: 1;
+}
+.deck-meta {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+.deck-key {
+  white-space: nowrap;
+  font: 600 11px var(--font-mono);
+  color: var(--text-2);
+}
+.deck-key[data-state="uncertain"],
+.deck-key[data-state="none"] {
+  color: var(--muted);
 }
 .deck-length {
   font: 500 11px var(--font-mono);
@@ -811,4 +832,12 @@ input.pitch {
   position: relative;
   z-index: 2;
   background: var(--panel);
+}
+.deck-artist {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.grid-status {
+  flex: none;
 }

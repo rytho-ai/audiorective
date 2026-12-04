@@ -424,10 +424,28 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.pl-head-meta,
+.pl-head-key {
+  white-space: nowrap;
+}
 .pl-head-meta {
   font: 500 11px var(--font-mono);
   color: var(--muted);
   min-height: 14px;
+}
+.pl-head-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  align-items: baseline;
+  min-height: 14px;
+}
+.pl-head-key {
+  font: 600 11px var(--font-mono);
+  color: var(--text-2);
+}
+.pl-head-key[data-state="uncertain"] {
+  color: var(--muted);
 }
 .pl-waves {
   flex: 1;

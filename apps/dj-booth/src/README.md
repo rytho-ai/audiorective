@@ -23,7 +23,9 @@ engine/                  sound, no DOM
   strip.ts               channel: TRIM, isolator, colour filter, pre-fader cue tap, Channel (fader + level)
   crossfader.ts          crossfade curves   fx.ts  beat FX send/return   phones.ts  headphone split / second device
   engine.ts              createDjEngine(): the whole graph in one createEngine call
-  analysis.ts            BeatService: Worker, serial queue, per-call progress cell, cache   beat.worker.ts  Beat This! in the worker
+  analysis.ts            BeatService: Worker, serial queue, per-call progress cell, cache   beat.worker.ts  Beat This! and S-KEY in the worker
+  key.ts                 Camelot table, key names, sort order and the harmonic-mixing rule
+  models.ts              where each model comes from (committed copy or pinned Hugging Face URL) and its sha256
 state/
   deckctl.ts             DeckCtl: deck + track + analysis + grid fixes + cues + loop + tempo fader + sync flag (cells)
   tracks.ts              TrackEntry, decodeTrack(), the demo seed
@@ -74,7 +76,7 @@ Every action is a named command; buttons (`cmdBtn` carries `data-cmd="<id>"` for
 - `state()`: reads the state the command acts on (JSON), so a read-state tool can report it.
 - `commands.describe()` returns `{ id, group, label, labelEn, args, hold, state }` for every command, no functions: that is the tool list.
 - Ids are stable (saved key maps and MIDI maps point at them). Built-in set: see `features/core-commands/index.ts` header. Absolute controls with
-  arguments: `deck.<X>.tempo.set`, `.hotcue`, `.loop.beats`, `.eq`, `.seek`, `xfader.set`, `fx.set`, `library.load`.
+  arguments: `deck.<X>.tempo.set`, `.keyshift` (semitones), `.hotcue`, `.loop.beats`, `.eq`, `.seek`, `xfader.set`, `fx.set`, `library.load`.
 
 ## State rules
 

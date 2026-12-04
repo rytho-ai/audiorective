@@ -1,9 +1,10 @@
 // The built-in command set: deck transport, cues, loops, tempo, mixer nudges, FX, headphones, library browse, UI. Ids are stable (saved
 // key maps and MIDI maps point at them). Add commands from your own feature with `Feature.commands`.
 //
-//   deck.<A|B>.play | cue (hold) | sync | master | keylock | quantize | phones | tempo.reset | tempo.range
+//   deck.<A|B>.play (state: playing, position, loaded, key) | cue (hold) | sync | master | keylock | quantize | phones | tempo.reset | tempo.range
 //   deck.<X>.nudge.minus | nudge.plus (hold)   deck.<X>.tempo.down | tempo.up (repeat)
 //   deck.<X>.hotcue.<1-8> | hotcue.delete.<1-8>   deck.<X>.loop.<0.5|1|2|4|8|16> | loop.half | loop.double | loop.exit
+//   deck.<X>.keyshift.up | keyshift.down | keyshift.reset | keyshift.match (state: keyShift, key, effectiveKey)   deck.<X>.keyshift (typed: semitones)
 //   deck.<X>.grid.half | grid.double
 //   deck.<X>.jump.back | jump.forward (by the deck's jump size) | jump.size.down | jump.size.up   deck.<X>.loop.in | loop.out
 //   deck.<X>.jump.back.<n> | jump.forward.<n> (n = 1 2 4 8 16 32)   deck.<X>.jump (typed: beats)
@@ -13,6 +14,7 @@
 import type { App } from "../../core/app";
 import type { CommandDef } from "../../core/commands";
 import type { Feature } from "../../core/features";
+import { keyState, MAX_KEY_SHIFT } from "../../engine/key";
 import { BEAT_LOOPS, HOT_CUES, JUMP_BEATS, type DeckCtl } from "../../state/deckctl";
 import { strings } from "./strings";
 
@@ -37,9 +39,17 @@ function deckCommands(app: App, ctl: DeckCtl): CommandDef[] {
     run,
     ...extra,
   });
+  const keyShiftState = () => ({ keyShift: ctl.keyShift.value, key: keyState(ctl.key.value), effectiveKey: keyState(ctl.effectiveKey.value) });
   const list: CommandDef[] = [
     def("play", "cmd.play", () => ctl.playPause(), {
-      state: () => ({ playing: ctl.deck.cells.playing.value, position: +ctl.deck.positionAt().toFixed(3), loaded: ctl.track.value?.title ?? null }),
+      state: () => ({
+        playing: ctl.deck.cells.playing.value,
+        position: +ctl.deck.positionAt().toFixed(3),
+        loaded: ctl.track.value?.title ?? null,
+        key: keyState(ctl.key.value),
+        effectiveKey: keyState(ctl.effectiveKey.value),
+        keyShift: ctl.keyShift.value,
+      }),
     }),
     def("cue", "cmd.cue", () => ctl.cueDown(), { release: () => ctl.cueUp() }),
     def("sync", "cmd.sync", () => app.syncPress(ctl), { state: () => ({ sync: ctl.sync.value, master: app.master.value === id }) }),
@@ -53,6 +63,10 @@ function deckCommands(app: App, ctl: DeckCtl): CommandDef[] {
     def("nudge.plus", "cmd.nudgePlus", () => ctl.nudge(NUDGE), { release: () => ctl.nudge(0) }),
     def("tempo.down", "cmd.tempoDown", () => ctl.setFader(ctl.fader.value - TEMPO_STEP), { repeat: true }),
     def("tempo.up", "cmd.tempoUp", () => ctl.setFader(ctl.fader.value + TEMPO_STEP), { repeat: true }),
+    def("keyshift.up", "cmd.keyShiftUp", () => ctl.setKeyShift(ctl.keyShift.value + 1), { state: keyShiftState }),
+    def("keyshift.down", "cmd.keyShiftDown", () => ctl.setKeyShift(ctl.keyShift.value - 1), { state: keyShiftState }),
+    def("keyshift.reset", "cmd.keyShiftReset", () => ctl.setKeyShift(0), { state: keyShiftState }),
+    def("keyshift.match", "cmd.keyShiftMatch", () => app.matchKey(ctl), { state: keyShiftState }),
     def("loop.half", "cmd.loopHalf", () => ctl.loopScale(0.5)),
     def("loop.double", "cmd.loopDouble", () => ctl.loopScale(2)),
     def("loop.exit", "cmd.loopExit", () => ctl.loopExit()),
@@ -68,6 +82,17 @@ function deckCommands(app: App, ctl: DeckCtl): CommandDef[] {
     def("tempo.set", "cmd.tempoSet", (a) => ctl.setFader((a!.percent as number) / 100 / app.settings.tempoRange.value), {
       args: { percent: { type: "number", min: -16, max: 16, description: "tempo change in percent; the fader range clamps it" } },
       state: () => ({ percent: +((ctl.tempo - 1) * 100).toFixed(2), bpm: ctl.effectiveBpm }),
+    }),
+    def("keyshift", "cmd.keyShiftSet", (a) => ctl.setKeyShift(a!.semitones as number), {
+      args: {
+        semitones: {
+          type: "integer",
+          min: -MAX_KEY_SHIFT,
+          max: MAX_KEY_SHIFT,
+          description: "key shift in semitones (0 = original key); with keylock on the speed does not change",
+        },
+      },
+      state: keyShiftState,
     }),
     def("hotcue", "cmd.hotcueSlot", (a) => ctl.hotcue((a!.slot as number) - 1, "jump"), {
       args: { slot: { type: "integer", min: 1, max: HOT_CUES, description: "slot 1-8: sets the cue when empty, jumps to it when set" } },

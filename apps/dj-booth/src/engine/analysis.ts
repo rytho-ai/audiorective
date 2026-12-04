@@ -1,15 +1,19 @@
 // engine/analysis.ts: the beat analysis service. One Worker, calls run one after another, each with its own progress cell.
-// Progress is real: "model" (first call only) 0-10 %, "spectrogram" 10-20 %, "inference" 20-100 %, from the analyzer's per-call onProgress.
+// Progress is real, from the analyzers' per-call onProgress: beats are "model" (first call only) 0-9 %, "spectrogram" 9-18 %, "inference"
+// 18-90 %; the key (S-KEY, about a second) takes the last 10 %. A call returns the beats and the key; the result is a TrackAnalysis.
 // The result of a call is cached by track key; the default cache is sessionStorage (a reload in the same tab skips the work), and the
 // library feature replaces `cache` with its own store.
-import { BEAT_MODELS } from "./models";
+import { BEAT_MODELS, KEY_MODEL } from "./models";
 import type { BeatsResult } from "@audiorective/analysis";
 import { pcmFromAudioBuffer, type Cell } from "@audiorective/core";
 import type { BeatReply, BeatRequest } from "./beat.worker";
 import { gridOf, type BeatGrid } from "./grid";
+import type { TrackKey } from "./key";
 
 export interface TrackAnalysis {
   raw: BeatsResult;
+  /** the musical key; absent when the key model could not run */
+  key?: TrackKey;
   grid: BeatGrid;
   /** worker wall time of the call, model download included on the first one */
   ms: number;
@@ -22,43 +26,61 @@ export type AnalysisState =
   | { kind: "failed"; message: string }
   | { kind: "cancelled" };
 
+/** what is cached per track: the beats, the key and how long the beats took */
+export interface CachedAnalysis {
+  raw: BeatsResult;
+  key?: TrackKey;
+  ms: number;
+}
+/** `variant` names how a result was made (model and clean-up, e.g. "small0+dbn"): a result of another variant is a miss */
 export interface AnalysisCache {
-  get(key: string): { raw: BeatsResult; ms: number } | undefined;
-  set(key: string, value: { raw: BeatsResult; ms: number }): void;
+  get(key: string, variant: string): CachedAnalysis | undefined;
+  set(key: string, value: CachedAnalysis, variant: string): void;
 }
 export const sessionCache: AnalysisCache = {
-  get(key) {
+  get(key, variant) {
     try {
-      const s = sessionStorage.getItem(`dj-booth:beats:${key}`);
-      return s ? (JSON.parse(s) as { raw: BeatsResult; ms: number }) : undefined;
+      const s = sessionStorage.getItem(`dj-booth:beats:${variant}:${key}`);
+      return s ? (JSON.parse(s) as CachedAnalysis) : undefined;
     } catch {
       return undefined;
     }
   },
-  set(key, value) {
+  set(key, value, variant) {
     try {
-      sessionStorage.setItem(`dj-booth:beats:${key}`, JSON.stringify(value));
+      sessionStorage.setItem(`dj-booth:beats:${variant}:${key}`, JSON.stringify(value));
     } catch {
       /* full: the next load analyses again */
     }
   },
 };
 
-const STAGE: Record<string, [number, number]> = { model: [0, 0.1], spectrogram: [0.1, 0.1], inference: [0.2, 0.8] };
+const STAGE: Record<string, [number, number]> = { model: [0, 0.09], spectrogram: [0.09, 0.09], inference: [0.18, 0.72], key: [0.9, 0.1] };
+
+/** what a worker job resolves with */
+interface Done extends CachedAnalysis {
+  keyMs: number;
+}
 
 export class BeatService {
   cache: AnalysisCache = sessionCache;
   /** model file name under /models/ without extension; changing it takes effect on the next call */
   model: keyof typeof BEAT_MODELS = "small0";
-  readonly log: { key: string; seconds: number; ms: number; bpm?: number }[] = [];
+  /** how the logits become beats; changing it takes effect on the next call (cached results of the other kind are misses) */
+  postprocessing: "dbn" | "peaks" = "dbn";
+  /** what a cached result must have been made with ("+key1": it carries the S-KEY key; earlier results without one are analysed again) */
+  get variant(): string {
+    return `${this.postprocessing === "dbn" ? `${this.model}+dbn` : this.model}+key1`;
+  }
+  readonly log: { key: string; seconds: number; ms: number; keyMs: number; bpm?: number }[] = [];
   private worker = new Worker(new URL("./beat.worker.ts", import.meta.url), { type: "module" });
   private nextId = 1;
   private pending = new Map<
     number,
-    { resolve: (r: { raw: BeatsResult; ms: number }) => void; reject: (e: Error) => void; states: Set<Cell<AnalysisState>>; last: AnalysisState }
+    { resolve: (r: Done) => void; reject: (e: Error) => void; states: Set<Cell<AnalysisState>>; last: AnalysisState }
   >();
   /** one worker job per track: a second request for a track already in flight (a deck and the library queue) shares it */
-  private inflight = new Map<string, { id: number; raw: Promise<{ raw: BeatsResult; ms: number }> }>();
+  private inflight = new Map<string, { id: number; raw: Promise<Done> }>();
 
   constructor() {
     this.worker.onmessage = (event: MessageEvent<BeatReply>) => {
@@ -71,7 +93,7 @@ export class BeatService {
         for (const st of p.states) st.value = p.last;
       } else if (msg.type === "done") {
         this.pending.delete(msg.id);
-        p.resolve({ raw: msg.result as BeatsResult, ms: msg.ms });
+        p.resolve({ raw: msg.result as BeatsResult, key: msg.key ?? undefined, ms: msg.ms, keyMs: msg.keyMs });
       } else {
         this.pending.delete(msg.id);
         p.reject(Object.assign(new Error(msg.message), { name: msg.name }));
@@ -84,15 +106,16 @@ export class BeatService {
    * fitted grid; rejects if cancelled, failed, or the beats are too few to fit a grid.
    */
   analyze(key: string, buffer: AudioBuffer, state: Cell<AnalysisState>): { promise: Promise<TrackAnalysis>; cancel: () => void } {
-    const finish = (raw: BeatsResult, ms: number): TrackAnalysis => {
+    const finish = ({ raw, key, ms }: CachedAnalysis): TrackAnalysis => {
       const grid = gridOf(raw);
       if (!grid) throw Object.assign(new Error("too few steady beats to fit a grid"), { name: "NoGrid" });
-      return { raw, grid, ms };
+      return { raw, key, grid, ms };
     };
-    const hit = this.cache.get(key);
+    const variant = this.variant;
+    const hit = this.cache.get(key, variant);
     if (hit) {
       try {
-        const a = finish(hit.raw, hit.ms);
+        const a = finish(hit);
         state.value = { kind: "done", analysis: a };
         return { promise: Promise.resolve(a), cancel() {} };
       } catch {
@@ -114,9 +137,7 @@ export class BeatService {
       const channels = pcm.channels.map((c) => c.slice());
       state.value = { kind: "queued" };
       const states = new Set<Cell<AnalysisState>>([state]);
-      const rawJob = new Promise<{ raw: BeatsResult; ms: number }>((resolve, reject) =>
-        this.pending.set(id, { resolve, reject, states, last: { kind: "queued" } }),
-      );
+      const rawJob = new Promise<Done>((resolve, reject) => this.pending.set(id, { resolve, reject, states, last: { kind: "queued" } }));
       const threads =
         Number(new URLSearchParams(location.search).get("threads")) || Math.min(4, Math.max(1, Math.floor((navigator.hardwareConcurrency || 2) / 2)));
       const request: BeatRequest = {
@@ -128,6 +149,9 @@ export class BeatService {
         ...(BEAT_MODELS[this.model].url
           ? { modelUrl: new URL(BEAT_MODELS[this.model].url!, location.href).href, modelSha256: BEAT_MODELS[this.model].sha256 }
           : {}),
+        keyModelUrl: new URL(KEY_MODEL.url, location.href).href,
+        keyModelSha256: KEY_MODEL.sha256,
+        postprocessing: this.postprocessing,
         threads,
       };
       this.worker.postMessage(
@@ -140,10 +164,11 @@ export class BeatService {
         if (this.inflight.get(key) === job) this.inflight.delete(key);
       };
       rawJob.then(
-        ({ raw: r, ms }) => {
-          // once per job, not once per follower
-          this.cache.set(key, { raw: r, ms });
-          this.log.push({ key, seconds: buffer.duration, ms, bpm: r.bpm });
+        ({ raw: r, key: k, ms, keyMs }) => {
+          // once per job, not once per follower; a result whose key could not be found (model missing, a failed fetch) is used but
+          // not stored, so the key is tried again on the next load instead of staying "—" under this variant
+          if (k) this.cache.set(key, { raw: r, key: k, ms }, variant);
+          this.log.push({ key, seconds: buffer.duration, ms, keyMs, bpm: r.bpm });
         },
         () => {},
       );
@@ -154,8 +179,8 @@ export class BeatService {
     // a cancelled follower never writes its state again (the cell may already belong to the next track on that deck)
     let dropped = false;
     const promise = raw.then(
-      ({ raw: r, ms }) => {
-        const a = finish(r, ms);
+      ({ raw: r, key: k, ms }) => {
+        const a = finish({ raw: r, key: k, ms });
         if (dropped) throw Object.assign(new Error("analysis cancelled"), { name: "AbortError" });
         state.value = { kind: "done", analysis: a };
         return a;

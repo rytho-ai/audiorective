@@ -3,6 +3,7 @@
 // Views read cells and `onFrame`; every change goes through `commands`.
 import { cell, type Cell } from "@audiorective/core";
 import { BeatService } from "../engine/analysis";
+import { camelot, matchShift, shiftText } from "../engine/key";
 import { createDjEngine, type DjEngine } from "../engine/engine";
 import { PlayHistory } from "../state/history";
 import { DeckCtl } from "../state/deckctl";
@@ -127,6 +128,7 @@ export class App {
     );
     settings.tempoRange.subscribe(() => this.decks.forEach((d) => d.rescaleFader()));
     settings.analysisModel.subscribe((m) => (this.beats.model = m), { immediate: true });
+    settings.beatCleanup.subscribe((p) => (this.beats.postprocessing = p), { immediate: true });
     // a deck synced while stopped only had its tempo matched: line its bars up with the master when it starts playing
     for (const ctl of this.decks)
       ctl.deck.cells.playing.subscribe((playing) => {
@@ -199,6 +201,22 @@ export class App {
     // both decks are read at the same context time: alignTo moves this deck by its own context-time position
     const mp = m.phase(m.deck.positionAt());
     if (mp !== null && settings.syncMode.value === "phase") ctl.alignTo(mp);
+  }
+  /** MATCH KEY on `ctl`: shift it (-6..+6, smallest first) so its key mixes with the other deck's effective key; says why when it cannot */
+  matchKey(ctl: DeckCtl) {
+    const other = this.other(ctl);
+    const own = ctl.key.value;
+    const target = other.effectiveKey.value;
+    if (!own) return this.notify("notice.key.noOwn", { deck: ctl.id });
+    if (!target) return this.notify("notice.key.noOther", { deck: ctl.id, other: other.id });
+    const s = matchShift(own, target);
+    if (s === null) return this.notify("notice.key.noFit", { deck: ctl.id, other: other.id, key: camelot(target) });
+    ctl.setKeyShift(s);
+    this.notify(
+      s === 0 ? "notice.key.already" : "notice.key.matched",
+      { deck: ctl.id, other: other.id, shift: shiftText(s), key: camelot(target) },
+      "info",
+    );
   }
   /** SYNC on a stopped deck matches tempo only; when that deck starts while the master plays, align its bar phase (tempo + phase mode) */
   alignOnStart(ctl: DeckCtl) {

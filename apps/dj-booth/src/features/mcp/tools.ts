@@ -8,6 +8,7 @@
 import { audioBlockedResult, paramTools, type McpTool, type McpToolResult, type ParamLikeRegistry } from "@audiorective/mcp/page";
 import type { App } from "../../core/app";
 import type { ArgSpec, CommandDef } from "../../core/commands";
+import { keyState } from "../../engine/key";
 import type { DeckCtl } from "../../state/deckctl";
 import type { TrackEntry } from "../../state/tracks";
 
@@ -174,6 +175,9 @@ export function buildTools(app: App, onCall: (tool: string) => void): BoothTools
       position: r3(ctl.deck.positionAt()),
       bpm: ctl.bpm === null ? null : r3(ctl.bpm),
       effectiveBpm: ctl.effectiveBpm === null ? null : r3(ctl.effectiveBpm),
+      key: keyState(ctl.key.value),
+      keyShift: ctl.keyShift.value,
+      effectiveKey: keyState(ctl.effectiveKey.value),
       tempoPercent: r3((ctl.tempo - 1) * 100),
       keylock: ctl.keylock.value,
       quantize: ctl.quantize.value,
@@ -196,7 +200,7 @@ export function buildTools(app: App, onCall: (tool: string) => void): BoothTools
   const describeBooth: McpTool = {
     name: "describe_booth",
     description:
-      "The whole booth now: both decks (track, play state, BPM, tempo, sync, loop, cues, analysis, levels), crossfader and curve, FX, master level, the running blend, the last notice. Read this before acting.",
+      "The whole booth now: both decks (track, play state, BPM, musical key, tempo, sync, loop, cues, analysis, levels), crossfader and curve, FX, master level, the running blend, the last notice. Read this before acting.",
     inputSchema: objectSchema({}),
     call: async () =>
       ok({

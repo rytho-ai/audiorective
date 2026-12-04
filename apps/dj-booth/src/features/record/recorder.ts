@@ -1,15 +1,18 @@
 // features/record/recorder.ts: record the mix (what the audience hears: the master after the limiter) to a 16-bit WAV file.
-// `AudioRecorder` from @audiorective/recorder streams chunks (`onChunk`), so a long set never sits in memory as float PCM: each chunk
-// becomes interleaved 16-bit samples, and every ~4 MB of them is sealed into a Blob the browser may keep on disk. Stop writes the
-// 44-byte header in front and offers the file. A WAV header counts bytes in 32 bits, so a take stops itself before 4 GB (about 6 h).
-import { cell } from "@audiorective/core";
+// `AudioRecorder` from @audiorective/recorder streams chunks (`onChunk`), so a long set never sits in memory as float PCM: core's
+// `encodeWavData` turns each chunk into 16-bit samples, and every ~4 MB of them is sealed into a Blob the browser may keep on disk.
+// Stop puts `encodeWavHeader` in front and offers the file (docs/core.md "A long recording, written in pieces"). A WAV holds under
+// 4 GiB, so a take stops itself a second before that (about 6 h of 48 kHz stereo).
+import { cell, encodeWavData, encodeWavHeader } from "@audiorective/core";
 import { AudioRecorder, type RecordedAudioChunk } from "@audiorective/recorder";
 import type { App } from "../../core/app";
 import { t } from "../../core/i18n";
 
 const CHANNELS = 2;
-const BYTES_PER_SAMPLE = 2;
-const MAX_DATA_BYTES = 0xffffffff - 44 - 1024 * 1024; // keep clear of the 32-bit RIFF size
+const BIT_DEPTH = 16;
+const BLOCK = CHANNELS * (BIT_DEPTH / 8);
+/** the most frames a WAV of this format holds (encodeWavHeader throws past it) */
+const MAX_FRAMES = Math.floor((0xffffffff - 36) / BLOCK);
 const SEAL_BYTES = 4 * 1024 * 1024;
 
 export interface Take {
@@ -29,7 +32,7 @@ export class MixRecorder {
   private sealed: Blob[] = [];
   private pending: ArrayBuffer[] = [];
   private pendingBytes = 0;
-  private dataBytes = 0;
+  private frames = 0;
   private sampleRate = 48000;
   private startedAt = new Date();
   private stopping = false;
@@ -53,7 +56,7 @@ export class MixRecorder {
     this.sealed = [];
     this.pending = [];
     this.pendingBytes = 0;
-    this.dataBytes = 0;
+    this.frames = 0;
     this.sampleRate = ctx.sampleRate;
     this.startedAt = new Date();
     this.seconds.value = 0;
@@ -79,18 +82,14 @@ export class MixRecorder {
 
   private write(chunk: RecordedAudioChunk) {
     const [l, r = l] = chunk.channels as Float32Array[];
-    const n = l!.length;
-    const out = new Int16Array(n * CHANNELS);
-    for (let i = 0; i < n; i++) {
-      out[2 * i] = toInt16(l![i]!);
-      out[2 * i + 1] = toInt16(r![i]!);
-    }
-    this.pending.push(out.buffer);
-    this.pendingBytes += out.byteLength;
-    this.dataBytes += out.byteLength;
+    // a mono capture is written as two equal channels, so every take is a stereo file
+    const bytes = encodeWavData({ sampleRate: this.sampleRate, channels: [l!, r!] }, { bitDepth: BIT_DEPTH });
+    this.pending.push(bytes.buffer);
+    this.pendingBytes += bytes.byteLength;
+    this.frames += l!.length;
     if (this.pendingBytes >= SEAL_BYTES) this.seal();
-    this.seconds.value = this.dataBytes / (CHANNELS * BYTES_PER_SAMPLE * this.sampleRate);
-    if (this.dataBytes >= MAX_DATA_BYTES && !this.stopping) {
+    this.seconds.value = this.frames / this.sampleRate;
+    if (this.frames >= MAX_FRAMES - this.sampleRate && !this.stopping) {
       this.app.notify("rec.limit", {}, "info");
       void this.stop();
     }
@@ -105,7 +104,8 @@ export class MixRecorder {
 
   private finish() {
     this.seal();
-    const blob = new Blob([wavHeader(this.dataBytes, this.sampleRate, CHANNELS), ...this.sealed], { type: "audio/wav" });
+    const header = encodeWavHeader({ sampleRate: this.sampleRate, channelCount: CHANNELS, bitDepth: BIT_DEPTH }, this.frames);
+    const blob = new Blob([header, ...this.sealed], { type: "audio/wav" });
     this.sealed = [];
     const old = this.last.value;
     if (old) URL.revokeObjectURL(old.url);
@@ -116,27 +116,4 @@ export class MixRecorder {
     this.recording.value = false;
     this.stopping = false;
   }
-}
-
-const toInt16 = (v: number) => Math.max(-32768, Math.min(32767, Math.round(v * 32767)));
-
-/** the canonical 44-byte PCM WAV header for `dataBytes` of 16-bit interleaved samples */
-function wavHeader(dataBytes: number, sampleRate: number, channels: number): ArrayBuffer {
-  const b = new DataView(new ArrayBuffer(44));
-  const ascii = (at: number, s: string) => [...s].forEach((c, i) => b.setUint8(at + i, c.charCodeAt(0)));
-  const blockAlign = channels * BYTES_PER_SAMPLE;
-  ascii(0, "RIFF");
-  b.setUint32(4, 36 + dataBytes, true);
-  ascii(8, "WAVE");
-  ascii(12, "fmt ");
-  b.setUint32(16, 16, true);
-  b.setUint16(20, 1, true); // PCM
-  b.setUint16(22, channels, true);
-  b.setUint32(24, Math.round(sampleRate), true);
-  b.setUint32(28, Math.round(sampleRate) * blockAlign, true);
-  b.setUint16(32, blockAlign, true);
-  b.setUint16(34, 16, true);
-  ascii(36, "data");
-  b.setUint32(40, dataBytes, true);
-  return b.buffer;
 }

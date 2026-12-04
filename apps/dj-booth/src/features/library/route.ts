@@ -12,18 +12,20 @@ import { defineSetting } from "../../core/settings";
 import { trackDraggable } from "../../core/dnd";
 import type { TrackEntry } from "../../state/tracks";
 import { fmtTime, h } from "../../ui/dom";
+import { keyCell } from "../../ui/key";
 import { playedMark } from "../../ui/played";
+import { camelotRank } from "../../engine/key";
 import { formatBytes, formatStorage, lib, rowStatus, trackInfo, type RowStatus } from "./api";
 import type { DeletePlan } from "./controller";
 import { folderOfPick } from "./folders";
 import { urlImportControl } from "./url-import";
 
-type SortKey = "title" | "artist" | "bpm" | "length" | "added";
+type SortKey = "title" | "artist" | "bpm" | "key" | "length" | "added";
 interface Sort {
   key: SortKey;
   dir: "asc" | "desc";
 }
-const SORT_KEYS: readonly SortKey[] = ["title", "artist", "bpm", "length", "added"];
+const SORT_KEYS: readonly SortKey[] = ["title", "artist", "bpm", "key", "length", "added"];
 const sortSetting = defineSetting<Sort>(
   "library.sort",
   { key: "added", dir: "desc" },
@@ -79,6 +81,10 @@ export function mountLibraryRoute(root: HTMLElement, app: App): Dispose {
     if (k === "title") return e.title.toLowerCase();
     if (k === "artist") return e.artist.toLowerCase();
     if (k === "bpm") return trackInfo(app, e).bpm;
+    if (k === "key") {
+      const key = trackInfo(app, e).key;
+      return key ? camelotRank(key) : null;
+    }
     if (k === "length") return e.duration ?? null;
     return e.added;
   };
@@ -340,6 +346,7 @@ export function mountLibraryRoute(root: HTMLElement, app: App): Dispose {
     { key: "title", label: t("lib.col.song") },
     { key: "artist", label: t("lib.col.artist") },
     { key: "bpm", label: "BPM" },
+    { key: "key", label: "KEY" },
     { key: null, label: t("lib.col.grid") },
     { key: "length", label: t("lib.col.length") },
     { key: "added", label: t("lib.col.added") },
@@ -431,6 +438,7 @@ export function mountLibraryRoute(root: HTMLElement, app: App): Dispose {
           h("td", { class: "lb-song" }, playedMark(played.get(e.id)), e.title),
           h("td", { class: "lb-artist" }, e.artist),
           h("td", { class: "mono", "data-col": "bpm" }, info.bpm ? info.bpm.toFixed(2) : "—"),
+          h("td", { class: "lb-key", "data-col": "key" }, ...keyCell(app, e.id, info.key)),
           h("td", { class: "lb-grid", "data-col": "grid", "data-state": g.state }, g.text),
           h("td", { class: "mono lb-artist" }, e.duration ? fmtTime(e.duration, false) : "—"),
           h("td", { class: "muted" }, dayText(e.added)),
@@ -483,6 +491,16 @@ export function mountLibraryRoute(root: HTMLElement, app: App): Dispose {
       const cellEl = tr.querySelector<HTMLElement>('[data-col="grid"]')!;
       if (cellEl.textContent !== g.text) cellEl.textContent = g.text;
       if (cellEl.dataset.state !== g.state) cellEl.dataset.state = g.state;
+      // the key arrives with the beats (a queue job finishes without a re-render)
+      const kd = tr.querySelector<HTMLElement>('[data-col="key"]');
+      if (kd) {
+        const nodes = keyCell(app, e.id, trackInfo(app, e).key);
+        const sig = nodes.map((n) => (n as HTMLElement).outerHTML).join("");
+        if (kd.dataset.sig !== sig) {
+          kd.replaceChildren(...nodes);
+          kd.dataset.sig = sig;
+        }
+      }
     }
     renderDetailStatus();
     updateToolbar();
@@ -711,6 +729,7 @@ export function mountLibraryRoute(root: HTMLElement, app: App): Dispose {
   );
   for (const c of app.decks) {
     scope.sub(c.track, () => (renderTable(), renderDetail()), false);
+    scope.sub(c.effectiveKey, renderTable, false);
     scope.sub(c.analysis, updateStatus, false);
   }
   return () => scope.dispose();

@@ -5,6 +5,7 @@ import { t } from "../../core/i18n";
 import type { Scope } from "../../core/scope";
 import type { TrackEntry } from "../../state/tracks";
 import { channelKnob, type ChannelKnob } from "../../ui/channel";
+import { setKeyBadge } from "../../ui/key";
 import { fmtBpm, fmtTime, h, setText } from "../../ui/dom";
 import { WaveView, analysisProgress, progressRow } from "../../ui/wave";
 import { cmdBtn, lit, levelBar, svgKnob } from "../../ui/widgets";
@@ -36,7 +37,15 @@ export function mountCentre(scope: Scope, app: App) {
     const name = h("span", { class: "pl-head-name" });
     const meta = h("span", { class: "pl-head-meta" });
     const prog = progressRow("pl-progress");
-    return { c, name, meta, prog, el: h("div", { class: "pl-head", "data-deck": c.id }, name, meta, prog.el) };
+    const key = h("span", { class: "pl-head-key", "data-role": "deck-key" });
+    return {
+      c,
+      name,
+      meta,
+      key,
+      prog,
+      el: h("div", { class: "pl-head", "data-deck": c.id }, name, h("div", { class: "pl-head-row" }, meta, key), prog.el),
+    };
   });
   const waves = app.decks.map((c) => new WaveView(scope, "vertical", c.id));
   const wavesEl = h("div", { class: "pl-waves", role: "img", "aria-label": t("platter.wavesAria") }, ...waves.map((w) => w.el));
@@ -196,11 +205,13 @@ export function mountCentre(scope: Scope, app: App) {
     app.onFrame(() => {
       refreshers.forEach((r) => r());
       master.set(app.engine.master.cells.level.value);
-      heads.forEach(({ c, name, meta, prog }, i) => {
+      heads.forEach(({ c, name, meta, key, prog }, i) => {
         const tr = c.track.value;
         const busy = analysisProgress(c);
         prog.update(busy);
         meta.hidden = !!busy;
+        key.hidden = !!busy || !c.key.value;
+        setKeyBadge(key, c.key.value, c.keyShift.value);
         setText(name, tr?.title ?? t("platter.head.empty"));
         setText(meta, tr ? `${fmtBpm(c.effectiveBpm)} · −${fmtTime(c.deck.duration - app.position(c), false)}` : "");
         if (view === "waves") waves[i]!.draw(c, app.position(c));

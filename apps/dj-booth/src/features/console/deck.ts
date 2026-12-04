@@ -1,11 +1,12 @@
-// Console deck panel: header (badge, title, BPM, grid status), whole-track strip, hot cue pads, loops, SYNC / MT / Q / CUE / PLAY, the
-// platter display (ring = whole-track progress, click to seek) and the pitch fader with nudge. Everything it changes is a command.
+// Console deck panel: header (badge, title, grid fixes, KEY shift group, BPM, key, grid status), whole-track strip, hot cue pads, loops,
+// SYNC / MT / Q / CUE / PLAY, the platter display (ring = whole-track progress, click to seek) and the pitch fader with nudge. Everything it changes is a command.
 import type { App } from "../../core/app";
 import { deckDropZone } from "../../core/dnd";
 import { t } from "../../core/i18n";
 import type { Scope } from "../../core/scope";
 import { BEAT_LOOPS, HOT_CUES, type DeckCtl } from "../../state/deckctl";
 import { fmtBpm, fmtTime, h, setAttr, setText, svg } from "../../ui/dom";
+import { keyShiftControl, setKeyBadge } from "../../ui/key";
 import { OverviewView, analysisProgress, analysisText, progressRow } from "../../ui/wave";
 import { cmdBtn, lit } from "../../ui/widgets";
 
@@ -22,6 +23,7 @@ export function mountDeckPanel(scope: Scope, app: App, ctl: DeckCtl) {
   const title = h("span", { class: "deck-title" });
   const artist = h("span", { class: "deck-artist" });
   const origBpm = h("span", { class: "orig-bpm" });
+  const origKey = h("span", { class: "deck-key", "data-role": "deck-key" });
   const length = h("span", { class: "deck-length" });
   const gridStatus = h("span", { class: "grid-status", "data-role": "grid-status" });
   // loading and analysis progress: words, a bar and a percentage, in the header from the drop until beats are found
@@ -33,13 +35,15 @@ export function mountDeckPanel(scope: Scope, app: App, ctl: DeckCtl) {
     title: t("cmd.gridDouble", { deck: id }),
     aria: t("cmd.gridDouble", { deck: id }),
   });
+  const keyShift = keyShiftControl(app, ctl);
   const head = h(
     "div",
     { class: "deck-head" },
     badge,
     h("div", { class: "titles" }, title, h("span", { class: "sub" }, artist, gridStatus)),
     h("div", { class: "fixes" }, half, double),
-    h("div", { class: "bpm-col" }, origBpm, length),
+    keyShift.el,
+    h("div", { class: "bpm-col" }, origBpm, h("span", { class: "deck-meta" }, origKey, length)),
   );
 
   // ---- whole-track strip
@@ -211,6 +215,8 @@ export function mountDeckPanel(scope: Scope, app: App, ctl: DeckCtl) {
     // header: original BPM, grid status
     const g = ctl.grid;
     setText(origBpm, g ? fmtBpm(ctl.bpm, 2) : "—");
+    setKeyBadge(origKey, ctl.key.value, ctl.keyShift.value);
+    keyShift.update();
     prog.update(analysisProgress(ctl));
     const conf = ctl.confidence;
     const msg = analysisText(ctl);

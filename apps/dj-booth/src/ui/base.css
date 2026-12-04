@@ -62,6 +62,44 @@ button {
   cursor: not-allowed;
 }
 
+/* key shift group (Console and Platter decks): KEY - value + MATCH; the value lights only while the deck is shifted */
+.key-shift {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.ks-label {
+  margin-right: 2px;
+  font: 700 9px var(--font);
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+.ks-step,
+.ks-value,
+.ks-match {
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+}
+.ks-step {
+  min-width: 22px;
+  justify-content: center;
+}
+.ks-value {
+  min-width: 34px;
+  justify-content: center;
+}
+.ks-value:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.ks-match {
+  letter-spacing: 0.05em;
+}
+
 /* knob */
 .knob {
   display: flex;
@@ -350,6 +388,26 @@ button {
   margin-right: 6px;
   color: var(--playing);
   font-weight: 700;
+}
+
+/* the KEY cell of both library views (ui/key.ts): "8A · Am", muted when S-KEY is not sure, and a quiet dot when the track mixes with a deck */
+.key-text {
+  font-family: var(--font-mono);
+  color: var(--text-2);
+}
+.key-text[data-state="uncertain"],
+.key-text[data-state="none"] {
+  color: var(--muted);
+}
+.key-fit {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 7px;
+  border-radius: 50%;
+  vertical-align: 1px;
+  background: var(--text-2);
+  opacity: 0.7;
 }
 
 /* "From URL" import (both library views): an inline row under the toolbar, inset like the toolbar (both panes clip their edges) */
