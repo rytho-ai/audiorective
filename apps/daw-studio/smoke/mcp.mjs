@@ -243,7 +243,7 @@ await run("mcp", async ({ newStudio, errors }) => {
       assert.equal(r.isError, true, "without the model analyze_beats says so");
       assert.match(r.content[0].text, /beat model is missing/);
       console.log(
-        "SKIP analyze_beats tempo: no model at apps/daw-studio/public/models/beat_this_small0.onnx (see packages/analysis/scripts/convert-beat-this.md)",
+        "SKIP analyze_beats tempo: no model at apps/daw-studio/public/models/beat_this_small0.onnx (the pinned small0 of huggingface.co/openmirlab/beat-this-onnx, see public/models/NOTICES.md)",
       );
     } else {
       const before = await page.evaluate(() => window.app.project.cells.history.value.undo);

@@ -1,14 +1,16 @@
 // Beat analysis in the Waveform tab (Beat This! in a Worker): a rendered 100 BPM drum loop (32 s) is analysed, the beat ruler and its tempo
 // controls edit the saved grid, Warp to project tempo puts the loop's beats on the 120 BPM grid (checked in an offline render), and undo,
 // save and reopen keep what they should. Needs the small model file; without it the check prints SKIP and exits 0:
-//   apps/daw-studio/public/models/beat_this_small0.onnx  (how to get it: packages/analysis/scripts/convert-beat-this.md)
+//   apps/daw-studio/public/models/beat_this_small0.onnx  (the pinned small0 of huggingface.co/openmirlab/beat-this-onnx, sha256 74b5d843cf6a...)
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { assert, run, studioRoot } from "./lib.mjs";
 
 const model = resolve(studioRoot, "public/models/beat_this_small0.onnx");
 if (!existsSync(model)) {
-  console.log("SKIP beats: no model at apps/daw-studio/public/models/beat_this_small0.onnx (see packages/analysis/scripts/convert-beat-this.md)");
+  console.log(
+    "SKIP beats: no model at apps/daw-studio/public/models/beat_this_small0.onnx (the pinned small0 of huggingface.co/openmirlab/beat-this-onnx, see public/models/NOTICES.md)",
+  );
   process.exit(0);
 }
 
@@ -100,7 +102,7 @@ await run("beats", async ({ newStudio }) => {
   await page.evaluate(() => (window.app.settings.analysisModelUrl.value = "models/nope.onnx"));
   await page.locator('[data-role="beat-analyze"]').click();
   await page.waitForFunction(() => /找不到節拍模型/.test(document.querySelector('[data-role="beat-status"]')?.textContent ?? ""));
-  assert.match(await page.locator('[data-role="beat-status"]').innerText(), /convert-beat-this\.md/);
+  assert.match(await page.locator('[data-role="beat-status"]').innerText(), /huggingface/);
   await page.evaluate(() => (window.app.settings.analysisModelUrl.value = "models/beat_this_small0.onnx"));
 
   // ---- cancel: the Worker is stopped at once and nothing is saved
