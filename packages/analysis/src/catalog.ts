@@ -1,12 +1,19 @@
 import type { DefaultAnalyzerId } from "./create";
 import type { AnalyzerFactory } from "./define";
+import { isBuiltinKind, resolveKind, type KindRef } from "./kinds";
 import type { AnalysisKind, AnalyzerInfo } from "./socket";
 
 /**
  * The built-in analyzers of each category as plain data, default first. Held here, not in the category entries, so `catalog(kind)` lists them
  * from the root without importing a model, a vendored entry or `onnxruntime-web`.
  */
-export const BUILTIN: { readonly [K in AnalysisKind]: readonly AnalyzerInfo[] } = {
+export const BUILTIN: {
+  readonly onsets: readonly AnalyzerInfo[];
+  readonly beats: readonly AnalyzerInfo[];
+  readonly key: readonly AnalyzerInfo[];
+  readonly loudness: readonly AnalyzerInfo[];
+  readonly tags: readonly AnalyzerInfo[];
+} = {
   onsets: [
     {
       id: "onsets/ddc",
@@ -76,7 +83,23 @@ export const BUILTIN: { readonly [K in AnalysisKind]: readonly AnalyzerInfo[] } 
       notes: "Integrated loudness, true peak and sample peak at the audio's own rate.",
     },
   ],
+  tags: [
+    {
+      id: "tags/efficientat",
+      kind: "tags",
+      name: "EfficientAT (mn04)",
+      license: "MIT",
+      commercialUse: true,
+      sampleRate: 32000,
+      downloadBytes: 4_027_923,
+      notes:
+        "What the whole clip sounds like: 527 AudioSet labels (instruments, voices, genres), no times. 4.0 MB: the model and three small tables. Upstream MIT plus the author's written clarification for the checkpoint; the AudioSet label list is CC BY-SA 4.0.",
+    },
+  ],
 };
+
+/** The built-in analyzers of `kind`; none for a kind of your own. */
+const builtinOf = (kind: string): readonly AnalyzerInfo[] => (isBuiltinKind(kind) ? BUILTIN[kind as keyof typeof BUILTIN] : []);
 
 /** One entry registered with `registerAnalyzer`, in registration order. @internal */
 export interface RegisteredAnalyzer {
@@ -104,21 +127,21 @@ export function findRegistered(id: string): RegisteredAnalyzer | undefined {
 
 /**
  * The analyzers of a kind, in a stable order: the built-ins first, the recommended default first among them, then the ones added with
- * `registerAnalyzer`, in registration order. Listing downloads nothing. Throws `TypeError` for an unknown kind.
+ * `registerAnalyzer`, in registration order. Listing downloads nothing. Throws `TypeError` for a kind that is not registered (a kind of your own needs `defineAnalysisKind` first).
  */
-export function catalog<K extends AnalysisKind>(kind: K): readonly AnalyzerInfo[] {
-  if (!Object.hasOwn(BUILTIN, kind)) throw new TypeError(`Unknown analysis kind "${String(kind)}".`);
-  return Object.freeze([...BUILTIN[kind], ...[...registered.values()].map((entry) => entry.info).filter((info) => info.kind === kind)]);
+export function catalog<K extends AnalysisKind>(kindRef: KindRef<K>): readonly AnalyzerInfo[] {
+  const kind = resolveKind(kindRef);
+  return Object.freeze([...builtinOf(kind), ...[...registered.values()].map((entry) => entry.info).filter((info) => info.kind === kind)]);
 }
 
 /**
  * The id of the recommended built-in analyzer of a kind: the first entry of its built-in catalog, typed as that literal (`"onsets/ddc"`, `"beats/beat-this-small0"`,
- * `"key/s-key"`, `"loudness/bs1770"`) so `createAnalyzer(defaultAnalyzerId(kind), options)` needs no cast. Throws `RangeError` when the category has no
+ * `"key/s-key"`, `"loudness/bs1770"`, `"tags/efficientat"`) so `createAnalyzer(defaultAnalyzerId(kind), options)` needs no cast. Throws `RangeError` when the category has no
  * built-in analyzer (a type of `never`), and `TypeError` for an unknown kind.
  */
-export function defaultAnalyzerId<K extends AnalysisKind>(kind: K): DefaultAnalyzerId<K> {
-  if (!Object.hasOwn(BUILTIN, kind)) throw new TypeError(`Unknown analysis kind "${String(kind)}".`);
-  const first = BUILTIN[kind][0];
+export function defaultAnalyzerId<K extends AnalysisKind>(kindRef: KindRef<K>): DefaultAnalyzerId<K> {
+  const kind = resolveKind(kindRef);
+  const first = builtinOf(kind)[0];
   if (!first) throw new RangeError(`The "${kind}" category has no built-in analyzer yet.`);
   return first.id as DefaultAnalyzerId<K>;
 }

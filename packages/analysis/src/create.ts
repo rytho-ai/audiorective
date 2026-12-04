@@ -3,6 +3,7 @@ import { findRegistered } from "./catalog";
 import type { CreateAnalyzerOptions } from "./define";
 import type { DspKeyNative, SkeyNative } from "./key";
 import type { DdcOnsetsNative } from "./onsets";
+import type { EfficientAtNative } from "./tags";
 import type { AnalysisKind, DescribedAnalyzer, LoudnessResult } from "./socket";
 
 /** Each built-in analyzer by catalog id, and the analyzer `createAnalyzer` makes for it. */
@@ -13,6 +14,7 @@ interface Creatable {
   "key/s-key": DescribedAnalyzer<"key", SkeyNative>;
   "key/dsp": DescribedAnalyzer<"key", DspKeyNative>;
   "loudness/bs1770": DescribedAnalyzer<"loudness", LoudnessResult>;
+  "tags/efficientat": DescribedAnalyzer<"tags", EfficientAtNative>;
 }
 
 /** The catalog id of a built-in analyzer. */
@@ -30,10 +32,11 @@ export interface DefaultAnalyzerIds {
   beats: "beats/beat-this-small0";
   key: "key/s-key";
   loudness: "loudness/bs1770";
+  tags: "tags/efficientat";
 }
 
 /** The type of `defaultAnalyzerId(kind)`. */
-export type DefaultAnalyzerId<K extends AnalysisKind> = DefaultAnalyzerIds[K];
+export type DefaultAnalyzerId<K extends AnalysisKind> = K extends keyof DefaultAnalyzerIds ? DefaultAnalyzerIds[K] : never;
 
 /** `AnalyzerOptions` of `createAnalyzer`: the one options type for every id (see `CreateAnalyzerOptions`). */
 export type { CreateAnalyzerOptions } from "./define";
@@ -43,7 +46,7 @@ export type AnalyzerId<K extends AnalysisKind = AnalysisKind> = `${K}/${string}`
 
 /**
  * Makes the analyzer with catalog id `id`: any id `catalog(kind)` lists, a built-in or one you added with `registerAnalyzer`, with one options type
- * (`CreateAnalyzerOptions`: the `ModelOptions` plus Beat This!'s `postprocessing`). An analyzer that needs no model ignores `ort`. Call it once per
+ * (`CreateAnalyzerOptions`: the `ModelOptions` plus the fields of one analyzer: Beat This!'s `postprocessing`, DDC's `threshold`, EfficientAT's `padToSeconds`). An analyzer that needs no model ignores `ort`. Call it once per
  * analyzer and keep the result (a model analyzer loads its model on its first call). Ids are `"<kind>/<name>"`, and the type follows the prefix: a built-in id
  * returns its exact type (`createAnalyzer("key/dsp")` is a `DescribedAnalyzer<"key", DspKeyNative>`; the two ids that need no model take no options), any
  * other id typed `AnalyzerId<K>` (`"key/mine"`, or a variable you typed `` `key/${string}` ``) returns a `DescribedAnalyzer<K>`, and a plain `string`
@@ -79,6 +82,8 @@ async function build(id: string, o: CreateAnalyzerOptions): Promise<DescribedAna
       return (await import("./key")).dspKeyAnalyzer();
     case "loudness/bs1770":
       return (await import("./loudness")).loudnessAnalyzer;
+    case "tags/efficientat":
+      return (await import("./tags")).efficientAtAnalyzer(o);
     default: {
       const entry = findRegistered(id);
       if (!entry) throw new TypeError(`No analyzer with id "${id}" is in the catalog; catalog(kind) lists the ids.`);

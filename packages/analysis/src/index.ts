@@ -1,7 +1,7 @@
 /**
  * `@audiorective/analysis`: offline analysis of audio, organised by category. This root entry is the socket: the result types, `Analyzer`,
  * `normalizeAnalysis`, `httpAnalyzer`, `staticAnalyzer`, the errors, the `catalog` of analyzers per category, `createAnalyzer` to make one by id, `registerAnalyzer` to add your own to the catalog, `defineAnalyzer` and
- * `defineModelAnalyzer` to write one, and `withOptions` and `fallbackAnalyzer` to compose them. The categories (`/onsets`, `/beats`, `/key`, `/loudness`) hold the built-in analyzers, `/live` the meters
+ * `defineModelAnalyzer` to write one, `defineAnalysisKind` to add a category, and `withOptions` and `fallbackAnalyzer` to compose them. The categories (`/onsets`, `/beats`, `/key`, `/loudness`, `/tags`) hold the built-in analyzers, `/live` the meters
  * that measure while audio plays, `/dsp` the parts analyzers are built from. Importing the root loads no model code and no `onnxruntime-web` (`createAnalyzer` loads a category entry only when called).
  */
 export {
@@ -25,8 +25,11 @@ export {
   type LoudnessResult,
   type OnsetsResult,
   type PCMData,
+  type Tag,
+  type TagsResult,
   type TempoCandidate,
 } from "./socket";
+export { defineAnalysisKind, type AnalysisKindHandle, type GateContext, type KindGate, type KindRef, type NumberRange, type Span } from "./kinds";
 export { catalog, defaultAnalyzerId } from "./catalog";
 export {
   createAnalyzer,

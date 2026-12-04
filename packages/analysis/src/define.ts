@@ -1,4 +1,5 @@
 import { addRegistered } from "./catalog";
+import { resolveKind, type KindRef } from "./kinds";
 import { preparePCM } from "./prepare";
 import { serialQueue } from "./queue";
 import {
@@ -60,12 +61,14 @@ export interface ModelOptions {
   readonly modelSha256?: string;
 }
 
-/** What `createAnalyzer` passes to a factory: the `ModelOptions`, plus `postprocessing` (only Beat This! reads it) and `threshold` (only DDC reads it); others ignore them. */
+/** What `createAnalyzer` passes to a factory: the `ModelOptions`, plus `postprocessing` (only Beat This! reads it), `threshold` (only DDC reads it) and `padToSeconds` (only EfficientAT reads it); others ignore them. */
 export interface CreateAnalyzerOptions extends ModelOptions {
   /** Beat This! only: `"peaks"` (default) or `"dbn"`. */
   readonly postprocessing?: "peaks" | "dbn";
   /** `onsets/ddc` only: the salience a peak needs to count as an onset, 0 to 1; 0.20 by default. */
   readonly threshold?: number;
+  /** `tags/efficientat` only: pad shorter audio with silence to this many seconds before tagging (the model was trained on 10 s clips); never done unless you set it. */
+  readonly padToSeconds?: number;
 }
 
 /** Makes the analyzer of a registered id; `createAnalyzer(id, options)` calls it with its `options`. May be asynchronous (a dynamic `import()`). */
@@ -191,12 +194,12 @@ function finish<K extends AnalysisKind>(kind: K, raw: unknown, duration: number,
  * Throws `RangeError` for a `sampleRate` that is not a positive number or `"native"`. It is not listed in the catalog: to list it and let `createAnalyzer` build it, pass it to `registerAnalyzer`.
  */
 export function defineAnalyzer<K extends AnalysisKind>(
-  kind: K,
+  kind: KindRef<K>,
   info: AnalyzerInfoInput,
   run: (audio: PreparedAudio, options: RunOptions) => AnalysisResults[K] | Promise<AnalysisResults[K]>,
 ): DescribedAnalyzer<K, AnalysisResults[K]>;
 export function defineAnalyzer<K extends AnalysisKind, Native>(
-  kind: K,
+  kind: KindRef<K>,
   info: AnalyzerInfoInput,
   spec: {
     run(audio: PreparedAudio, options: RunOptions): Native | Promise<Native>;
@@ -204,7 +207,7 @@ export function defineAnalyzer<K extends AnalysisKind, Native>(
   },
 ): DescribedAnalyzer<K, Native>;
 export function defineAnalyzer<K extends AnalysisKind, Native>(
-  kind: K,
+  kind: KindRef<K>,
   info: AnalyzerInfoInput,
   third:
     | ((audio: PreparedAudio, options: RunOptions) => Native | Promise<Native>)
@@ -224,7 +227,8 @@ export function defineAnalyzer<K extends AnalysisKind, Native>(
 export type RegisterInfo<K extends AnalysisKind = AnalysisKind> = Omit<AnalyzerInfoInput, "pastEnd" | "id"> & {
   /** `"<kind>/<name>"`: the category, a slash and a non-empty name. */
   readonly id: `${K}/${string}`;
-  readonly kind: K;
+  /** The category: its name or the handle `defineAnalysisKind` returned. */
+  readonly kind: KindRef<K>;
 };
 
 /**
@@ -235,7 +239,8 @@ export type RegisterInfo<K extends AnalysisKind = AnalysisKind> = Omit<AnalyzerI
  * until `createAnalyzer` is called.
  */
 export function registerAnalyzer<K extends AnalysisKind>(info: RegisterInfo<K>, factory: AnalyzerFactory<K>): void {
-  const { kind, ...input } = info;
+  const { kind: kindRef, ...input } = info;
+  const kind = resolveKind(kindRef);
   if (!input.id.startsWith(`${kind}/`) || input.id.length === kind.length + 1)
     throw new TypeError(`Analyzer id "${input.id}" must be "${kind}/<name>": the category, a slash and a name.`);
   addRegistered({ info: describe(kind, input), factory: factory as AnalyzerFactory });
@@ -275,10 +280,11 @@ export interface ModelSpec<Model, Native> {
  * loaded model: it loads on the first call, and `dispose()` releases it (a later call loads it again).
  */
 export function defineModelAnalyzer<K extends AnalysisKind, Model, Native>(
-  kind: K,
+  kindRef: KindRef<K>,
   info: AnalyzerInfoInput,
   spec: ModelSpec<Model, Native>,
 ): DescribedAnalyzer<K, Native> {
+  const kind = resolveKind(kindRef);
   const described = describe(kind, info);
   const pastEnd = info.pastEnd ?? "reject";
   const enqueue = serialQueue();
