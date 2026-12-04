@@ -2,6 +2,7 @@
 // Camelot table, the short display names, the sort order and the harmonic-mixing rule. Pure: no DOM, no app state.
 //   compatible = the same key, the Camelot number one up or down with the same letter, or the same number with the other letter
 //   (the relative major / minor). Nothing else counts.
+// A key shift moves the tonic by semitones and keeps the mode, so it can never turn a major key into a minor one (`matchShift`).
 import type { KeyResult } from "@audiorective/analysis";
 
 /** what is kept of a key result (the 24 scores are not stored) */
@@ -75,4 +76,23 @@ export function keyState(k: TrackKey | null) {
         uncertain: isUncertain(k),
       }
     : null;
+}
+
+/** the most a deck is shifted for mixing (the player allows 12) */
+export const MAX_KEY_SHIFT = 6;
+const PITCH_CLASSES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+/** the key `semitones` up (negative = down): the tonic moves, the mode stays */
+export function shiftKey<K extends Pick<TrackKey, "tonic" | "mode">>(k: K, semitones: number): K {
+  const at = PITCH_CLASSES.indexOf(k.tonic);
+  return { ...k, tonic: PITCH_CLASSES[(((at + Math.round(semitones)) % 12) + 12) % 12] as K["tonic"] };
+}
+/** "+1", "-2", "0" with a real minus sign */
+export const shiftText = (n: number): string => (n > 0 ? `+${n}` : n < 0 ? `\u2212${-n}` : "0");
+
+/** the shift (-6..+6) that makes `own` mix with `target`: the smallest |shift|, upward on a tie; null when none can (major vs minor with other numbers) */
+export function matchShift(own: TrackKey, target: TrackKey): number | null {
+  for (let a = 0; a <= MAX_KEY_SHIFT; a++) {
+    for (const s of a === 0 ? [0] : [a, -a]) if (harmony(target, shiftKey(own, s))) return s;
+  }
+  return null;
 }

@@ -4,7 +4,7 @@ import { cell, pcmFromAudioBuffer, type Cell } from "@audiorective/core";
 import type { LivePlayer } from "@audiorective/player";
 import { summarizePeaks, type PeakSummary } from "@audiorective/core/peaks";
 import type { BeatService, AnalysisState } from "../engine/analysis";
-import type { TrackKey } from "../engine/key";
+import { MAX_KEY_SHIFT, shiftKey, type TrackKey } from "../engine/key";
 import { analyseBands, type Bands } from "../engine/bands";
 import { barPhase, beatAt, gridBpm, gridConfidence, scaleGrid, snapToStep, timeOfBeat, type BeatGrid, type GridConfidence } from "../engine/grid";
 import type { Strip } from "../engine/strip";
@@ -70,6 +70,10 @@ export class DeckCtl {
   readonly baseGrid = cell<BeatGrid | null>(null);
   /** the musical key of the loaded track once analysed (null before, or when the key model could not run) */
   readonly key = cell<TrackKey | null>(null);
+  /** key shift in semitones (integers, +-6): written to the player's `pitch`; per deck and per load, 0 for every new track */
+  readonly keyShift = cell(0);
+  /** the key the audience hears: the analysed key moved by the shift (null while there is none). Hints and headers read this one. */
+  readonly effectiveKey = cell<TrackKey | null>(null);
   /** bumps when the track's audio, grid or cues changed in a way a view must redraw for */
   readonly revision = cell(0);
   peaks: Peaks | null = null;
@@ -95,6 +99,17 @@ export class DeckCtl {
   ) {
     this.keylock = cell(settings.keylockOnLoad.value);
     this.keylock.subscribe((v) => (deck.params.keylock.value = v), { immediate: true });
+    this.keyShift.subscribe((v) => (deck.params.pitch.value = v), { immediate: true });
+    const effective = () => (this.effectiveKey.value = this.key.value && shiftKey(this.key.value, this.keyShift.value));
+    this.key.subscribe(effective);
+    this.keyShift.subscribe(effective);
+  }
+
+  /** shift the key by whole semitones (clamped to +-6); returns the shift now set */
+  setKeyShift(semitones: number): number {
+    const n = Math.max(-MAX_KEY_SHIFT, Math.min(MAX_KEY_SHIFT, Math.round(Number.isFinite(semitones) ? semitones : 0)));
+    this.keyShift.value = n;
+    return n;
   }
 
   // ---------- grid
@@ -156,6 +171,7 @@ export class DeckCtl {
     this.error.value = null;
     this.baseGrid.value = null;
     this.key.value = null;
+    this.keyShift.value = 0;
     this.restoring = true;
     this.gridScale.value = entry.fix?.scale ?? 1;
     this.gridNudge.value = entry.fix?.nudge ?? 0;
@@ -230,6 +246,7 @@ export class DeckCtl {
     this.track.value = null;
     this.baseGrid.value = null;
     this.key.value = null;
+    this.keyShift.value = 0;
     this.peaks = null;
     this.bands = null;
     this.cancelJump();

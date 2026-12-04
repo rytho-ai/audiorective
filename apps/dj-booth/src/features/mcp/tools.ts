@@ -176,6 +176,8 @@ export function buildTools(app: App, onCall: (tool: string) => void): BoothTools
       bpm: ctl.bpm === null ? null : r3(ctl.bpm),
       effectiveBpm: ctl.effectiveBpm === null ? null : r3(ctl.effectiveBpm),
       key: keyState(ctl.key.value),
+      keyShift: ctl.keyShift.value,
+      effectiveKey: keyState(ctl.effectiveKey.value),
       tempoPercent: r3((ctl.tempo - 1) * 100),
       keylock: ctl.keylock.value,
       quantize: ctl.quantize.value,
