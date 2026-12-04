@@ -95,6 +95,10 @@ const SCHEMA = {
   analysisModel: [defaultAnalyzerId("beats"), (v: unknown) => catalog("beats").find((info) => info.commercialUse && info.id === v)?.id],
   /** The model file of that analyzer (the default path means: the copy beside the app for the small model, its pinned download otherwise). Beat This! ONNX model of Analyze beats: a URL relative to the page (the model that ships beside the app) or any URL the page can fetch. */
   analysisModelUrl: ["models/beat_this_small0.onnx", str],
+  /** The salience a peak needs to count as a transient marker in the Waveform tab (DDC): lower finds more, fainter hits. */
+  onsetThreshold: [0.2, num(0.05, 0.9)],
+  /** Draw the transient markers over the waveform once they have been found. */
+  showOnsets: [true, bool],
   // 外部 agent（MCP）
   /** Let an external agent (Claude Code, Codex) drive the open song through the local relay. Off until the person turns it on. */
   mcpEnabled: [false, bool],

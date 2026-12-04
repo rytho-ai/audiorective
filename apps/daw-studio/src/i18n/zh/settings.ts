@@ -194,7 +194,10 @@ export const settings = {
   "settings.keys.escWhen": "對話框、選單、MIDI Learn",
   "settings.keys.esc": "取消／關閉",
   "settings.keys.note": "目前只能檢視，之後會開放自訂。",
-  "settings.section.analysis": "節拍分析",
+  "settings.section.analysis": "音訊分析",
+  "settings.analysis.onsets": "瞬態門檻",
+  "settings.analysis.onsets.note":
+    "「找出瞬態」判定一個起音要有多明顯（DDC 的 salience 門檻）：調低會找到更多、更弱的起音，調高只留下明顯的。預設 0.20。模型約 1.6 MB，首次分析時從 Hugging Face 下載並驗證，之後由瀏覽器快取。",
   "settings.analysis.analyzer": "節拍模型",
   "settings.analysis.analyzer.note": "「分析節拍」使用的分析器，來自 analysis 套件的目錄。小模型隨 app 附帶；大模型經你同意後從 Hugging Face 下載。",
   "settings.analysis.model": "模型檔案",

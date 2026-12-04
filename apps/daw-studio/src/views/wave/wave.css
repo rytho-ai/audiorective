@@ -15,7 +15,8 @@
 }
 .wv-header,
 .wv-row,
-.wv-beatrow {
+.wv-beatrow,
+.wv-onsetrow {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -28,7 +29,8 @@
   height: 44px;
 }
 .wv-row,
-.wv-beatrow {
+.wv-beatrow,
+.wv-onsetrow {
   min-height: 40px;
   flex-wrap: wrap;
   padding-top: 4px;
@@ -142,10 +144,12 @@
   font-variant-numeric: tabular-nums;
   font-weight: 600;
 }
-.wv-beatrow .spacer {
+.wv-beatrow .spacer,
+.wv-onsetrow .spacer {
   flex: 1;
 }
-.wv-beatrow .wv-mode[data-tone="error"] {
+.wv-beatrow .wv-mode[data-tone="error"],
+.wv-onsetrow .wv-mode[data-tone="error"] {
   color: var(--danger);
   white-space: normal;
 }
@@ -222,4 +226,58 @@
 }
 .wv-line.down {
   border-left-color: color-mix(in srgb, var(--text) 60%, transparent);
+}
+
+/* transient markers (DDC): a strip of handles above the waveform and faint lines through it */
+.wv-onset-strip {
+  position: relative;
+  flex: none;
+  height: 16px;
+  overflow: hidden;
+  cursor: pointer;
+  user-select: none;
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--border);
+}
+.wv-onset-strip:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+.wv-onset-ticks {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  overflow: hidden;
+}
+.wv-onset-tick {
+  position: absolute;
+  top: 3px;
+  width: 0;
+  height: 0;
+  margin-left: -4px;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 8px solid color-mix(in srgb, var(--accent) 70%, var(--text));
+}
+.wv-onset-tick.sel {
+  top: 1px;
+  margin-left: -5px;
+  border-left-width: 5px;
+  border-right-width: 5px;
+  border-top: 12px solid var(--text);
+}
+.wv-onset-lines {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.wv-onset-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-left: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.wv-onset-line.sel {
+  border-left: 2px solid var(--text);
 }
