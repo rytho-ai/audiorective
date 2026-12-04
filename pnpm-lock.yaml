@@ -184,6 +184,9 @@ importers:
       motion:
         specifier: ^11.11.0
         version: 11.18.2(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
+      onnxruntime-web:
+        specifier: 1.23.2
+        version: 1.23.2
       pixi.js:
         specifier: ^8.6.6
         version: 8.19.0

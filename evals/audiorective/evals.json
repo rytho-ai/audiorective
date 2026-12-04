@@ -1713,6 +1713,20 @@
         "Notes that a commercial build must hide `commercialUse: false` catalog entries (filter `catalog(kind)` on `commercialUse`)",
         "Notes the practical limits: audio shorter than 6 s rejects with `RangeError`, the package prepares the 44 100 Hz mono input itself, chords come back as `{ segments, vocabulary: \"majmin-25\" }` with Harte labels (`A:min`) shown through `chordLabel`, and madmom's key labels use its own order (index 12 is A minor), so the app must not reuse S-KEY's index map"
       ]
+    },
+    {
+      "id": 132,
+      "prompt": "I am building a company website page that analyses an uploaded song and shows its onsets, beats, key, chords, tags and loudness on one timeline. I want a dropdown per category so visitors can choose the analyzer, with the download size shown, and the models must not freeze the page. How should I build it?",
+      "expected_output": "Lists each category from catalog(kind) filtered on commercialUse, labels entries with name and downloadBytes, creates the chosen one with createAnalyzer(id, { ort }) inside a Worker (one per category, onnxruntime-web/wasm with wasmPaths, one thread), forwards onProgress for the download bar, shows chords through chordLabel and tags without isGenericTag ones, and does not offer the madmom entries.",
+      "files": [],
+      "required_references": ["audiorective/references/analysis.md"],
+      "expectations": [
+        "Builds each select from `catalog(kind)` (not a hard-coded list) and filters out `commercialUse: false` entries, so no madmom analyzer is offered on a company site",
+        "Makes the analyzer with `createAnalyzer(id, { ort })` using `onnxruntime-web/wasm`, inside a Worker, and keeps it for the next run of the same id",
+        "Labels the choices with `downloadBytes` from the catalog and shows model download progress from `onProgress` (stage `\"model\"`)",
+        "Displays chords with `chordLabel(segment.label)` and skips generic tags with `isGenericTag`",
+        "Does not resample the audio by hand: each analyzer converts to its own `info.sampleRate`"
+      ]
     }
   ]
 }
