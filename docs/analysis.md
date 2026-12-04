@@ -24,7 +24,7 @@ for (const info of catalog("key")) console.log(info.id, info.license, info.comme
 console.log(defaultAnalyzerId("beats"), beatsCatalog.length); // "beats/beat-this-small0", 2
 ```
 
-`catalog(kind)` lists the built-ins (the recommended default first), then the analyzers added with `registerAnalyzer`, in registration order; a module's registration happens when that module runs, so import it before you list. Each category entry also exports its own `<category>Catalog` (the built-ins only). Sizes are decimal MB everywhere (`downloadBytes / 1e6`: 10 557 237 bytes is 10.6 MB).
+`catalog(kind)` lists the built-ins (the recommended default first), then the analyzers added with `registerAnalyzer`, in registration order; the built-ins of every category (`onsets`, `beats`, `key`, `loudness`, `tags`) are plain data in the root, so they are listed without importing any category entry; only an analyzer you add with `registerAnalyzer` appears once the module that registers it has run. Each category entry also exports its own `<category>Catalog` (the built-ins only). Sizes are decimal MB everywhere (`downloadBytes / 1e6`: 10 557 237 bytes is 10.6 MB).
 
 `createAnalyzer(id, options)` turns any id `catalog()` lists into the analyzer, with **one options type** for every id: `CreateAnalyzerOptions`, the `ModelOptions` (`{ ort, fetch?, executionProviders?, modelUrl?, modelSha256? }`) plus the field of one analyzer: Beat This!'s `postprocessing`, DDC's `threshold`, EfficientAT's `padToSeconds`, LV-Chordia's `soxr`. An analyzer that needs no model (`"key/dsp"`, `"loudness/bs1770"`, most of your own) ignores `ort`; for those two built-ins the options can be left out. It loads a built-in's category entry with a dynamic `import()` when you call it, so the root still holds no model code, and returns a promise. A built-in id is typed exactly (`createAnalyzer("key/dsp")` is a `DescribedAnalyzer<"key", DspKeyNative>`); any other id is typed by its prefix. **An id is `"<kind>/<name>"`** (`"key/mine"`; `registerAnalyzer` throws `TypeError` for any other shape), so a literal `"key/mine"` or a variable typed `AnalyzerId<"key">` (that is `` `key/${string}` ``) returns a `DescribedAnalyzer<"key">`, and a plain `string` (an id read from a setting) returns a `DescribedAnalyzer<AnalysisKind>`. An id nobody listed rejects with `TypeError`, and so does one whose analyzer turns out to be of another kind than its prefix. `defaultAnalyzerId(kind)` returns the literal id of the recommended built-in (`"onsets/ddc"`, `"beats/beat-this-small0"`, `"key/s-key"`, `"loudness/bs1770"`, `"tags/efficientat"`, `"chords/lv-chordia"`), so it goes into `createAnalyzer` without a cast.
 
@@ -808,7 +808,7 @@ console.log(result.tags.length, native.scores.classes, native.embedding.classes)
 await tagger.dispose();
 ```
 
-**The result.** `TagsResult` is `{ tags, vocabulary }`. `tags` lists **every** label of the vocabulary as `{ label, id, score }`, sorted by `score` from high to low (ties keep the vocabulary's order); `id` is the label's stable identifier (for AudioSet its MID, such as `"/m/0342h"`), unique in the list; `score` is from 0 to 1. `vocabulary` names the label set (`"audioset-527"`): scores of two analyzers are only comparable when it is the same. Taking "the top few above a threshold" is the app's job, and the generic labels (`Music`, `Musical instrument`) are on almost every track, so an app that shows tags usually skips them. Any analyzer of this kind, a server through `httpAnalyzer("tags", ...)` or your own through `defineAnalyzer("tags", ...)`, returns the same shape and passes the same gate.
+**The result.** `TagsResult` is `{ tags, vocabulary }`. `tags` lists **every** label of the vocabulary as `{ label, id, score }`, sorted by `score` from high to low (ties keep the vocabulary's order); `id` is the label's stable identifier (for AudioSet its MID, such as `"/m/0342h"`), unique in the list; `score` is from 0 to 1. `vocabulary` names the label set (`"audioset-527"`): scores of two analyzers are only comparable when it is the same. Taking "the top few above a threshold" is the app's job, and the generic labels (`Music`, `Musical instrument`, noise and room descriptions) are on almost every track, so an app that shows tags skips them: `isGenericTag(tag)` from the root says whether a tag is one, and `GENERIC_TAG_LABELS` is the set of those AudioSet labels (both are plain data, importable without the `/tags` entry). Any analyzer of this kind, a server through `httpAnalyzer("tags", ...)` or your own through `defineAnalyzer("tags", ...)`, returns the same shape and passes the same gate.
 
 `efficientAtAnalyzer({ ort, padToSeconds?, fetch?, executionProviders?, modelUrl?, modelSha256? })` (the `ModelOptions` plus `padToSeconds`) follows the lifecycle of the other model analyzers: the first call downloads the model (3 971 465 bytes) and three small tables (the front end, the label names and the MIDs), checks all four SHA-256, creates the session, and later calls reuse it; calls and `dispose()` run one after another; a failed download rejects with `AnalysisRequestError` and the next call retries; no session is created from unverified bytes. Each call mixes the channels to mono, resamples to 32 000 Hz with core `resamplePCM`, computes the log-mel features (a native port of the TorchAudio front end) and runs the network once over the **whole** clip: no windowing and no averaging over ten-second windows.
 
@@ -1018,16 +1018,16 @@ A result that fits no built-in kind (song sections, a transcription, a structure
    ```ts
    declare module "@audiorective/analysis" {
      interface AnalysisResults {
-       sections: { readonly sections: readonly { start: number; end: number; label: string }[] };
+       segments: { readonly segments: readonly { start: number; end: number; label: string }[] };
      }
    }
    ```
 
-   `AnalysisKind` is `keyof AnalysisResults`, so `"sections"` is now a kind everywhere in the types.
+   `AnalysisKind` is `keyof AnalysisResults`, so `"segments"` is now a kind everywhere in the types.
 
-2. **The gate.** `defineAnalysisKind(kind, gate)` registers the checker that every result of the kind passes (the `normalizeAnalysis` of your kind) and returns a **handle**. `gate(raw, ctx)` gets what an analyzer produced and returns the result as a fresh value, or rejects it. `ctx` is a `GateContext`: `duration` (the source's, in seconds), `fail(field, problem)` (throws `AnalysisResultError`), `times(field, value)` (finite times inside `[0, duration]`, returned sorted and de-duplicated), `spans(field, value)` (`{ start, end, label }` with `0 <= start < end <= duration` and a non-empty string `label`, returned sorted by `start`), `number(field, value, range?)` (a finite number, within `{ min?, max? }`) and `string(field, value)`. A gate that throws anything else rejects with `AnalysisResultError` too.
+2. **The gate.** `defineAnalysisKind(kind, gate)` registers the checker that every result of the kind passes (the `normalizeAnalysis` of your kind) and returns a **handle**. `gate(raw, ctx)` gets what an analyzer produced and returns the result as a fresh value, or rejects it. `ctx` is a `GateContext`: `duration` (the source's, in seconds), `fail(field, problem)` (throws `AnalysisResultError`), `times(field, value)` (finite times inside `[0, duration]`, returned sorted and de-duplicated), `spans(field, value)` (`{ start, end, label }` with `0 <= start < end <= duration` and a non-empty string `label`, returned sorted by `start`, and no two spans overlapping: one that starts before the previous one ends fails naming `<field>[i].start`, while spans that touch, `end == next start`, are allowed; a result of consecutive spans such as sections or chords uses this as is), `number(field, value, range?)` (a finite number, within `{ min?, max? }`) and `string(field, value)`. A gate that throws anything else rejects with `AnalysisResultError` too.
 
-3. **Use the handle.** `httpAnalyzer`, `staticAnalyzer`, `defineAnalyzer`, `defineModelAnalyzer`, `registerAnalyzer`, `normalizeAnalysis` and `catalog` take the handle where they take a kind. Export the handle from the module that registers it and import it where you use it: importing runs the registration first, so a kind cannot be used before it exists (a kind name used before its registration throws `TypeError`). The plain name keeps working once it is registered. Ids stay `"<kind>/<name>"` (`"sections/halves"`).
+3. **Use the handle.** `httpAnalyzer`, `staticAnalyzer`, `defineAnalyzer`, `defineModelAnalyzer`, `registerAnalyzer`, `normalizeAnalysis` and `catalog` take the handle where they take a kind. Export the handle from the module that registers it and import it where you use it: importing runs the registration first, so a kind cannot be used before it exists (a kind name used before its registration throws `TypeError`). The plain name keeps working once it is registered. Ids stay `"<kind>/<name>"` (`"segments/halves"`).
 
 ```typescript
 import {
@@ -1042,33 +1042,33 @@ import {
 
 declare module "@audiorective/analysis" {
   interface AnalysisResults {
-    sections: { readonly sections: readonly { start: number; end: number; label: string }[] };
+    segments: { readonly segments: readonly { start: number; end: number; label: string }[] };
   }
 }
 
-export const sectionsKind = defineAnalysisKind("sections", (raw, ctx) => {
-  const { sections } = (raw ?? {}) as { sections?: unknown };
-  const list = ctx.spans("sections", sections); // sorted by start; bad times and empty labels fail with the field named
-  if (list.length > 0 && list[0]!.start !== 0) ctx.fail("sections[0].start", "must be 0: the sections cover the whole piece");
-  return { sections: list };
+export const segmentsKind = defineAnalysisKind("segments", (raw, ctx) => {
+  const { segments } = (raw ?? {}) as { segments?: unknown };
+  const list = ctx.spans("segments", segments); // ascending and non-overlapping; bad times, overlaps and empty labels fail with the field named
+  if (list.length > 0 && list[0]!.start !== 0) ctx.fail("segments[0].start", "must be 0: the segments cover the whole piece");
+  return { segments: list };
 });
 
-const halves = defineAnalyzer(sectionsKind, { id: "sections/halves", name: "Two halves", license: "MIT", sampleRate: "native" }, ({ duration }) => ({
-  sections: [
+const halves = defineAnalyzer(segmentsKind, { id: "segments/halves", name: "Two halves", license: "MIT", sampleRate: "native" }, ({ duration }) => ({
+  segments: [
     { start: 0, end: duration / 2, label: "first half" },
     { start: duration / 2, end: duration, label: "second half" },
   ],
 }));
-registerAnalyzer({ id: "sections/halves", kind: sectionsKind, name: "Two halves", license: "MIT", sampleRate: "native" }, () => halves);
+registerAnalyzer({ id: "segments/halves", kind: segmentsKind, name: "Two halves", license: "MIT", sampleRate: "native" }, () => halves);
 
-console.log(catalog(sectionsKind).map((info) => info.id)); // ["sections/halves"]
-const same = await createAnalyzer("sections/halves", {} as never); // no model: the options are ignored
-const server = httpAnalyzer(sectionsKind, { url: "https://analysis.example/sections" }); // the server answers { version: 1, kind: "sections", result }
+console.log(catalog(segmentsKind).map((info) => info.id)); // ["segments/halves"]
+const same = await createAnalyzer("segments/halves", {} as never); // no model: the options are ignored
+const server = httpAnalyzer(segmentsKind, { url: "https://analysis.example/segments" }); // the server answers { version: 1, kind: "segments", result }
 console.log(
   normalizeAnalysis(
-    sectionsKind,
+    segmentsKind,
     {
-      sections: [
+      segments: [
         { start: 4, end: 8, label: "chorus" },
         { start: 0, end: 4, label: "verse" },
       ],
@@ -1181,6 +1181,8 @@ Registering a kind again **replaces** its gate (a module that runs twice, HMR an
 | `Analysis server response for "<kind>" must be an object with version 1.`                                                                | Wrong or missing `version`                                                                                                                                            | Send `{ "version": 1, ... }`; update the client if the server moved on.                                                                                                          |
 | `Analysis server answered kind "<other>" for a "<kind>" request.`                                                                        | The envelope's `kind` differs from the requested kind                                                                                                                 | Point each kind at the endpoint that serves it.                                                                                                                                  |
 | `Analysis server response for "<kind>" has no result.`                                                                                   | The envelope has no `result` field                                                                                                                                    | Put the kind's result under `result`.                                                                                                                                            |
+| ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------                      | -------------------------------------------------------------------------------------------                                                                                      |
+| `Analysis result for "<kind>" is invalid: <field> must not overlap <field>[j] (it ends at … s, this one starts at … s).`                 | A span starts before an earlier span ends (touching is fine)                                                                                                          | Return spans that do not overlap.                                                                                                                                                |
 
 ## Exports
 
@@ -1189,9 +1191,9 @@ Every name below is exported by the entry named in its heading, and nothing else
 ### `@audiorective/analysis`
 
 ```text
-values: AnalysisRequestError, AnalysisResultError, catalog, createAnalyzer, defaultAnalyzerId, defineAnalysisKind,
-  defineAnalyzer, defineModelAnalyzer, fallbackAnalyzer, httpAnalyzer, normalizeAnalysis, registerAnalyzer,
-  staticAnalyzer, withOptions
+values: AnalysisRequestError, AnalysisResultError, GENERIC_TAG_LABELS, catalog, createAnalyzer, defaultAnalyzerId,
+  defineAnalysisKind, defineAnalyzer, defineModelAnalyzer, fallbackAnalyzer, httpAnalyzer, isGenericTag,
+  normalizeAnalysis, registerAnalyzer, staticAnalyzer, withOptions
 types: AnalysisKind, AnalysisKindHandle, AnalysisResults, AnalyzeOptions, Analyzer, AnalyzerFactory, AnalyzerId,
   AnalyzerInfo, AnalyzerInfoInput, BeatsResult, BuiltinAnalyzerId, ChordSegment, ChordsResult, CreateAnalyzerOptions,
   CreatedAnalyzer, DefaultAnalyzerId, DefaultAnalyzerIds, DescribedAnalyzer, GateContext, HttpAnalyzerOptions,

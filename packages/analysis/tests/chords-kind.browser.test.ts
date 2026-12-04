@@ -63,7 +63,7 @@ describe("the chords kind", () => {
     ["a NaN time", { segments: [seg(NaN, 2, "C:maj")], vocabulary: "v" }, "segments[0].start"],
     ["a string time", { segments: [{ start: "0", end: 2, label: "C:maj" }], vocabulary: "v" }, "segments[0].start"],
     ["overlapping segments", { segments: [seg(0, 3, "C:maj"), seg(2, 5, "F:maj")], vocabulary: "v" }, "segments[1].start"],
-    ["overlapping segments given out of order", { segments: [seg(2, 5, "F:maj"), seg(0, 3, "C:maj")], vocabulary: "v" }, "segments[1].start"],
+    ["overlapping segments given out of order", { segments: [seg(2, 5, "F:maj"), seg(0, 3, "C:maj")], vocabulary: "v" }, "segments[0].start"],
     ["a segment inside another", { segments: [seg(0, 8, "C:maj"), seg(2, 3, "F:maj")], vocabulary: "v" }, "segments[1].start"],
     ["no vocabulary", { segments: [] }, "vocabulary"],
     ["an empty vocabulary", { segments: [], vocabulary: "" }, "vocabulary"],

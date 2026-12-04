@@ -3,7 +3,7 @@
 // labels say the same thing to a DJ (Singing, Male singing, Female singing are all vocals), so a label can map to a short name; that name is
 // also what the library filters by. A label with no short name keeps its AudioSet name. Generic labels ("Music", "Musical instrument") are
 // true of almost every track and tell nothing, so they are never shown. Names are looked up by key `tag.<id>` in the library strings.
-import type { TagsResult } from "@audiorective/analysis";
+import { isGenericTag, type TagsResult } from "@audiorective/analysis";
 
 /** what is stored per track: an AudioSet label and its score (0 to 1, three decimals) */
 export interface TrackTag {
@@ -62,30 +62,6 @@ group("classical", ["Classical music"]);
 /** the ids that have a translated short name (the keys `tag.<id>` of the library strings) */
 export const SHORT_IDS: readonly string[] = [...new Set(Object.values(SHORT))];
 
-/** labels that fit almost every track, or are not about the sound of the music: never shown */
-const GENERIC = new Set([
-  "Music",
-  "Musical instrument",
-  "Plucked string instrument",
-  "Bowed string instrument",
-  "Sound effect",
-  "Noise",
-  "Silence",
-  "Static",
-  "Mains hum",
-  "Hum",
-  "Throbbing",
-  "Buzz",
-  "Hiss",
-  "Rumble",
-  "Environmental noise",
-  "Inside, small room",
-  "Inside, large room or hall",
-  "Inside, public space",
-  "Outside, urban or manmade",
-  "Outside, rural or natural",
-]);
-
 /** one tag as the library shows and filters it: `id` is the short name's id (or the lower-cased AudioSet label), `label` the AudioSet label it stands for */
 export interface ShownTag {
   id: string;
@@ -97,7 +73,7 @@ export interface ShownTag {
 export function trackTagList(tags: readonly TrackTag[] | undefined): ShownTag[] {
   const best = new Map<string, ShownTag>();
   for (const { label, score } of tags ?? []) {
-    if (score < MIN_TAG_SCORE || GENERIC.has(label)) continue;
+    if (score < MIN_TAG_SCORE || isGenericTag({ label })) continue;
     const id = SHORT[label] ?? label.toLowerCase();
     const have = best.get(id);
     if (!have || score > have.score) best.set(id, { id, label, score });

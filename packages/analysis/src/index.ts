@@ -33,6 +33,7 @@ export {
 } from "./socket";
 export { defineAnalysisKind, type AnalysisKindHandle, type GateContext, type KindGate, type KindRef, type NumberRange, type Span } from "./kinds";
 export { catalog, defaultAnalyzerId } from "./catalog";
+export { GENERIC_TAG_LABELS, isGenericTag } from "./generic-tags";
 export {
   createAnalyzer,
   type AnalyzerId,
