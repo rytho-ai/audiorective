@@ -6,14 +6,20 @@
  * and the result checks. It has no DOM dependency, so it runs in a Worker. `fitBeatGrid` fits a steady grid to a beats result.
  */
 
-import { AnalysisRequestError, defineModelAnalyzer, type AnalyzerInfo, type DescribedAnalyzer, type ModelOptions, type NativeArray } from "./index";
+import {
+  AnalysisRequestError,
+  defineModelAnalyzer,
+  type AnalyzerInfo,
+  type DescribedAnalyzer,
+  type MadmomOptions,
+  type ModelOptions,
+  type NativeArray,
+} from "./index";
 import { BUILTIN } from "./catalog";
 import { createBeatThis, type BeatThisOptions as VendorOptions } from "./vendor/openmirlab/beat-this/index.js";
 import { lateFetch, modelFailure } from "./model-analyzer";
 import { tempoCandidates } from "./beat-this/tempo";
-import { frames as nativeFrames, madmomInstance, runMadmom, type MadmomOptions } from "./madmom";
-
-export type { MadmomOptions } from "./madmom";
+import { frames as nativeFrames, madmomInstance, runMadmom } from "./madmom";
 
 export { fitBeatGrid, type BeatGrid, type BeatGridOptions } from "./grid";
 

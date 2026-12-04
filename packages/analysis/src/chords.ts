@@ -13,6 +13,7 @@ import {
   defineModelAnalyzer,
   type AnalyzerInfo,
   type DescribedAnalyzer,
+  type MadmomOptions,
   type ModelOptions,
   type NativeArray,
   type SoxrOptions,
@@ -20,9 +21,7 @@ import {
 import { BUILTIN } from "./catalog";
 import { ARTIFACTS, createLVChordia, type Artifacts } from "./vendor/openmirlab/lv-chordia/index.js";
 import { lateFetch, modelFailure } from "./model-analyzer";
-import { frames, madmomInstance, runMadmom, type MadmomOptions } from "./madmom";
-
-export type { MadmomOptions } from "./madmom";
+import { frames, madmomInstance, runMadmom } from "./madmom";
 
 export { chordLabel } from "./chord-label";
 

@@ -101,6 +101,12 @@ export interface SoxrOptions {
   readonly wasmSha256?: string;
 }
 
+/** Options of the four madmom factories (`madmomKeyAnalyzer`, `madmomOnsetsAnalyzer`, `madmomChordsAnalyzer`, `madmomBeatsAnalyzer`): the `ModelOptions`, the licence acknowledgement and, optionally, every file of the task from your own origin. */
+export interface MadmomOptions extends ModelOptions, NoncommercialAcknowledgement {
+  /** Every file of the task as `{ url, sha256 }`, in place of the pinned Hugging Face files; a complete replacement (see `MadmomAssets`). Not with `modelUrl`, which replaces the network file only. */
+  readonly assets?: MadmomAssets;
+}
+
 /** Makes the analyzer of a registered id; `createAnalyzer(id, options)` calls it with its `options`. May be asynchronous (a dynamic `import()`). */
 export type AnalyzerFactory<K extends AnalysisKind = AnalysisKind> = (
   options: CreateAnalyzerOptions,

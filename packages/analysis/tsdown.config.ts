@@ -31,5 +31,10 @@ export default defineConfig({
       to: `dist/vendor/openmirlab/lv-chordia/assets/${file}`,
     })),
     { from: "src/vendor/openmirlab/lv-chordia/assets/soxr.wasm", to: "dist/assets/soxr.wasm" },
+    // The bundled madmom source (BSD-2-Clause with MIT parts) travels with its notices; the CC BY-NC-SA weights it downloads are not part of the package.
+    ...["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"].map((file) => ({
+      from: `src/vendor/openmirlab/madmom/${file}`,
+      to: `dist/vendor/openmirlab/madmom/${file}`,
+    })),
   ],
 });

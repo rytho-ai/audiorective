@@ -7,13 +7,19 @@
  * `httpAnalyzer("onsets", ...)`.
  */
 
-import { AnalysisRequestError, defineModelAnalyzer, type AnalyzerInfo, type DescribedAnalyzer, type ModelOptions, type NativeArray } from "./index";
+import {
+  AnalysisRequestError,
+  defineModelAnalyzer,
+  type AnalyzerInfo,
+  type DescribedAnalyzer,
+  type MadmomOptions,
+  type ModelOptions,
+  type NativeArray,
+} from "./index";
 import { BUILTIN } from "./catalog";
 import { createDDCOnset, type DDCOptions } from "./vendor/openmirlab/ddc-onset/index.js";
 import { lateFetch, modelFailure } from "./model-analyzer";
-import { frames, madmomInstance, runMadmom, type MadmomOptions } from "./madmom";
-
-export type { MadmomOptions } from "./madmom";
+import { frames, madmomInstance, runMadmom } from "./madmom";
 
 /** The built-in onset analyzers, default first (the same list as `catalog("onsets")` without your own). */
 export const onsetsCatalog: readonly AnalyzerInfo[] = BUILTIN.onsets;

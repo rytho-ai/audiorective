@@ -5,19 +5,11 @@
  * fetches its task's files on the first analysis.
  */
 
-import type { MadmomAssets, ModelOptions, NativeArray, NoncommercialAcknowledgement, PreparedAudio, RunOptions } from "./define";
+import type { MadmomOptions, NativeArray, PreparedAudio, RunOptions } from "./define";
 import type { AnalysisKind } from "./socket";
 import { AnalysisRequestError } from "./errors";
 import { lateFetch, modelFailure } from "./model-analyzer";
 import { createMadmom, MODELS, type MadmomEntry, type MadmomResult, type MadmomTask } from "./vendor/openmirlab/madmom/index.js";
-
-/** Options of the four madmom factories: the `ModelOptions`, the licence acknowledgement and, optionally, every file of the task from your own origin. */
-export interface MadmomOptions extends ModelOptions, NoncommercialAcknowledgement {
-  /**
-   * Every file of the task as `{ url, sha256 }`, in place of the pinned Hugging Face files; a complete replacement (see `MadmomAssets`). Not with `modelUrl`.
-   */
-  readonly assets?: MadmomAssets;
-}
 
 /** The sample rate every madmom task reads. */
 export const MADMOM_SAMPLE_RATE = 44100;

@@ -9,12 +9,12 @@ import {
   defineAnalyzer,
   type AnalysisKind,
   type DescribedAnalyzer,
+  type MadmomOptions,
 } from "../src/index";
 import { madmomBeatsAnalyzer } from "../src/beats";
 import { chordLabel, madmomChordsAnalyzer } from "../src/chords";
 import { madmomKeyAnalyzer } from "../src/key";
 import { madmomOnsetsAnalyzer } from "../src/onsets";
-import type { MadmomOptions } from "../src/madmom";
 import { createMadmom, getTaskMetadata, KEY_LABELS, MODELS } from "../src/vendor/openmirlab/madmom/index.js";
 import { assetsOf, fakeOrt, NETWORK, oneHot, server, silence, type Answers, type Task } from "./madmom-fixtures";
 

@@ -55,6 +55,7 @@ export {
   type RegisterInfo,
   type LoadContext,
   type MadmomAssets,
+  type MadmomOptions,
   type ModelOptions,
   type ModelSpec,
   type NativeArray,

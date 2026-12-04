@@ -15,6 +15,7 @@ import {
   type KeyCandidate,
   type KeyMode,
   type KeyTonic,
+  type MadmomOptions,
   type ModelOptions,
   type NativeArray,
 } from "./index";
@@ -22,10 +23,8 @@ import { BUILTIN } from "./catalog";
 import { BRAW, scoreKeys, trackChroma } from "./dsp-key";
 import { createSKey, type OrtLike } from "./vendor/openmirlab/skey/index.js";
 import { lateFetch, modelFailure } from "./model-analyzer";
-import { frames, madmomInstance, runMadmom, type MadmomOptions } from "./madmom";
+import { frames, madmomInstance, runMadmom } from "./madmom";
 import { KEY_LABELS } from "./vendor/openmirlab/madmom/index.js";
-
-export type { MadmomOptions } from "./madmom";
 
 /** The built-in key analyzers, default first (the same list as `catalog("key")` without your own). */
 export const keyCatalog: readonly AnalyzerInfo[] = BUILTIN.key;
