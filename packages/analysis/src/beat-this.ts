@@ -8,6 +8,7 @@ import { resamplePCM, type PCMData } from "@audiorective/core";
 import { AnalysisRequestError, normalizeAnalysis, type AnalysisResults, type AnalyzeOptions, type BeatsResult } from "./index";
 import { CHUNK, FrameAssembler, chunkInput, chunkStarts } from "./beat-this/frames";
 import { MEL_BANDS, MODEL_SAMPLE_RATE, logMelFrames, melFrameCount } from "./beat-this/mel";
+import { dbnBeatsFromLogits } from "./beat-this/dbn";
 import { beatsFromLogits } from "./beat-this/peaks";
 import { tempoCandidates } from "./beat-this/tempo";
 
@@ -46,6 +47,13 @@ export interface BeatThisProgress {
   readonly fraction: number;
 }
 
+/**
+ * How the beat and downbeat logits become times. `"peaks"` picks the local maxima above one half (fast, no musical model);
+ * `"dbn"` decodes them with madmom's dynamic Bayesian network, a model of bar position and tempo (steadier beats and downbeats,
+ * especially when the tempo drifts; under half a second for a 5-minute track).
+ */
+export type BeatThisPostprocessing = "peaks" | "dbn";
+
 /** Options of `beatThisAnalyzer`. */
 export interface BeatThisOptions {
   /** URL of the Beat This! ONNX model (`small0` or `final0`, see docs). Fetched on the first call and kept. */
@@ -54,6 +62,8 @@ export interface BeatThisOptions {
   readonly ort: BeatThisOrt;
   /** Called while the analysis runs; at least once per stage. */
   readonly onProgress?: (progress: BeatThisProgress) => void;
+  /** Default post-processing of every call; `"peaks"` when absent. */
+  readonly postprocessing?: BeatThisPostprocessing;
   /** The `fetch` to use for the model; defaults to the global one. */
   readonly fetch?: typeof fetch;
   /** ONNX execution providers; default `["wasm"]`. */
@@ -68,6 +78,8 @@ export interface BeatThisAnalyzeOptions extends AnalyzeOptions {
    * `model` stage reports here too.
    */
   readonly onProgress?: (progress: BeatThisProgress) => void;
+  /** Post-processing of this call only; replaces `BeatThisOptions.postprocessing`. */
+  readonly postprocessing?: BeatThisPostprocessing;
 }
 
 /** An analyzer of kind `beats` that also owns the loaded model. */
@@ -134,7 +146,7 @@ function modelSignal(audio: PCMData): Float32Array {
  * the reference implementation does. The model is fetched and the session created on the first call (and again after `dispose()`
  * or a failed load); later calls reuse them. Calls run one after the other. The result passes `normalizeAnalysis`.
  *
- * `options.onProgress` of a call replaces the creation-time `onProgress` for that call. Aborting through `options.signal` rejects with the signal's reason; it takes effect between chunks (one network run, a few seconds at most).
+ * `options.onProgress` of a call replaces the creation-time `onProgress` for that call. `postprocessing` works the same way: `"peaks"` (default) or `"dbn"`, per call or as the creation-time default; the model run is the same, only the last step differs. Aborting through `options.signal` rejects with the signal's reason; it takes effect between chunks (one network run, a few seconds at most).
  * A model that cannot be fetched rejects with `AnalysisRequestError`. The model must take `spect` of shape `[batch, frames, 128]` with a free frame
  * count and return the beat logits first and the downbeat logits second, as the OpenMIRLab models on Hugging Face (`openmirlab/beat-this-onnx`) and those built by `scripts/convert-beat-this.md` do.
  */
@@ -187,7 +199,8 @@ export function beatThisAnalyzer(options: BeatThisOptions): BeatThisAnalyzer {
       signal?.throwIfAborted();
     }
 
-    const { beats, downbeats } = beatsFromLogits(assembler.beat, assembler.downbeat);
+    const postprocessing = analyzeOptions?.postprocessing ?? options.postprocessing ?? "peaks";
+    const { beats, downbeats } = (postprocessing === "dbn" ? dbnBeatsFromLogits : beatsFromLogits)(assembler.beat, assembler.downbeat);
     const clamp = (times: number[]) => times.map((time) => Math.min(time, duration));
     const candidates = tempoCandidates(beats);
     const raw: { beats: number[]; downbeats: number[]; bpm?: number; tempoCandidates?: typeof candidates } = {

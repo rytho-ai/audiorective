@@ -159,3 +159,23 @@ test("a call's own onProgress replaces the creation-time one, so queued calls re
   expect(b.length).toBe(a.length - 2); // the same stages, minus the model download
   expect(creation).toEqual(b); // only the third call reached the creation-time callback, and it ran the same stages as b
 });
+
+test("postprocessing 'dbn' decodes the same logits with the DBN, per call or as the creation-time default; peaks stay the default", async () => {
+  const { ort, log } = fakeOrt();
+  const audio = silence(65, 22050, 1);
+  expectFrames(log, audio);
+  const analyze = beatThisAnalyzer({ modelUrl: "http://x/model.onnx", ort, fetch: async () => model() });
+  const peaks = await analyze(audio);
+  log.runs.length = 0;
+  const dbn = await analyze(audio, { postprocessing: "dbn" });
+  expect(log.runs.length).toBe(3); // the same model run, only the last step differs
+  expect(dbn.beats.length).toBe(peaks.beats.length);
+  dbn.beats.forEach((t, i) => expect(Math.abs(t - peaks.beats[i])).toBeLessThanOrEqual(0.02 + 1e-9));
+  expect(dbn.bpm).toBeCloseTo(120, 0);
+  expect(dbn.downbeats?.length).toBeGreaterThan(30);
+  const preset = beatThisAnalyzer({ modelUrl: "http://x/model.onnx", ort, fetch: async () => model(), postprocessing: "dbn" });
+  log.runs.length = 0; // the fake answers by the index of the run
+  expect(await preset(audio)).toEqual(dbn);
+  log.runs.length = 0;
+  expect(await preset(audio, { postprocessing: "peaks" })).toEqual(peaks);
+});
