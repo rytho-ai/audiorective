@@ -30,6 +30,7 @@ export {
 export { catalog, defaultAnalyzerId } from "./catalog";
 export {
   createAnalyzer,
+  type AnalyzerId,
   type BuiltinAnalyzerId,
   type CreatedAnalyzer,
   type DefaultAnalyzerId,

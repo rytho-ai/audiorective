@@ -99,11 +99,11 @@ export interface AnalyzeOptions {
 export type Analyzer<K extends AnalysisKind> = (audio: PCMData, options?: AnalyzeOptions) => Promise<AnalysisResults[K]>;
 
 /** What a catalog lists about one analyzer. Listing a catalog downloads nothing. */
-export interface AnalyzerInfo {
+export interface AnalyzerInfo<K extends AnalysisKind = AnalysisKind> {
   /** Unique id: the category and a name, such as `"beats/beat-this-small0"`. */
   readonly id: string;
   /** The category the analyzer belongs to. */
-  readonly kind: AnalysisKind;
+  readonly kind: K;
   /** Display name, such as `"Beat This! (small)"`. */
   readonly name: string;
   /** SPDX licence of what runs: for a model, the weights' licence (it can differ from the code's). */
@@ -129,7 +129,7 @@ export interface AnalyzerInfo {
  */
 export type DescribedAnalyzer<K extends AnalysisKind, Native = unknown> = Analyzer<K> & {
   /** What the analyzer says about itself; listed in `catalog(kind)` when registered. */
-  readonly info: AnalyzerInfo;
+  readonly info: AnalyzerInfo<K>;
   /** What the analyzer produced for `audio`, untouched. */
   native(audio: PCMData, options?: AnalyzeOptions): Promise<Native>;
   /** Both views from one run. */
@@ -140,7 +140,7 @@ export type DescribedAnalyzer<K extends AnalysisKind, Native = unknown> = Analyz
 
 /** Builds a `DescribedAnalyzer` from one function that returns both views. @internal */
 export function describeRun<K extends AnalysisKind, Native>(
-  info: AnalyzerInfo,
+  info: AnalyzerInfo<K>,
   run: (audio: PCMData, options: AnalyzeOptions | undefined) => Promise<{ result: AnalysisResults[K]; native: Native }>,
 ): DescribedAnalyzer<K, Native> {
   return Object.assign(async (audio: PCMData, options?: AnalyzeOptions) => (await run(audio, options)).result, {
@@ -361,7 +361,7 @@ export interface HttpAnalyzerOptions {
  */
 export function httpAnalyzer<K extends AnalysisKind>(kind: K, options: HttpAnalyzerOptions): DescribedAnalyzer<K> {
   const { url, headers, bitDepth } = options;
-  const info: AnalyzerInfo = Object.freeze({
+  const info: AnalyzerInfo<K> = Object.freeze({
     id: `${kind}/http`,
     kind,
     name: "HTTP analyzer",
@@ -411,7 +411,7 @@ export function httpAnalyzer<K extends AnalysisKind>(kind: K, options: HttpAnaly
  * times you already have. Rejects with the signal's reason when `options.signal` is already aborted.
  */
 export function staticAnalyzer<K extends AnalysisKind>(kind: K, result: AnalysisResults[K]): DescribedAnalyzer<K, AnalysisResults[K]> {
-  const info: AnalyzerInfo = Object.freeze({
+  const info: AnalyzerInfo<K> = Object.freeze({
     id: `${kind}/static`,
     kind,
     name: "Static result",

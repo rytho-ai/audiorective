@@ -1,5 +1,7 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, expectTypeOf, test } from "vitest";
 import type { PCMData } from "@audiorective/core";
+import type { BeatThisAnalyzer } from "../src/beats";
+import type { DspKeyNative } from "../src/key";
 import {
   AnalysisRequestError,
   AnalysisResultError,
@@ -10,6 +12,9 @@ import {
   fallbackAnalyzer,
   registerAnalyzer,
   withOptions,
+  type AnalysisKind,
+  type AnalyzeOptions,
+  type AnalyzerId,
   type CreateAnalyzerOptions,
   type DescribedAnalyzer,
 } from "../src/index";
@@ -35,10 +40,26 @@ describe("registerAnalyzer and createAnalyzer", () => {
     expect(await first(audio)).toEqual({ times: [0.1] });
     registerAnalyzer(info, async () => made([0.2]));
     expect(catalog("onsets").filter((i) => i.id === info.id)).toHaveLength(1);
-    const kinded: DescribedAnalyzer<"onsets"> = await createAnalyzer(info.id, options, "onsets");
-    expect(await kinded(audio)).toEqual({ times: [0.2] });
-    await expect(createAnalyzer(info.id, options, "key")).rejects.toBeInstanceOf(TypeError);
+    const typed = await createAnalyzer(info.id, options); // "onsets/compose-test": typed by its prefix
+    expectTypeOf(typed).toEqualTypeOf<DescribedAnalyzer<"onsets">>();
+    expect(await typed(audio)).toEqual({ times: [0.2] });
+    const stored: AnalyzerId<"onsets"> = info.id;
+    expectTypeOf(await createAnalyzer(stored, options)).toEqualTypeOf<DescribedAnalyzer<"onsets">>();
+    expectTypeOf(await createAnalyzer(String(stored), options)).toEqualTypeOf<DescribedAnalyzer<AnalysisKind>>();
+    expectTypeOf(await createAnalyzer("key/dsp")).toEqualTypeOf<DescribedAnalyzer<"key", DspKeyNative>>();
+    // a factory whose analyzer is of another kind than the id's prefix is refused
+    registerAnalyzer({ ...info, id: "onsets/liar" }, (() => failing(new Error("x"))) as never);
+    await expect(createAnalyzer("onsets/liar", options)).resolves.toBeDefined();
+    registerAnalyzer({ ...info, id: "onsets/wrong" }, (() => defineAnalyzer("beats", { ...info, id: "beats/x" }, () => ({ beats: [] }))) as never);
+    await expect(createAnalyzer("onsets/wrong", options)).rejects.toBeInstanceOf(TypeError);
     await expect(createAnalyzer("onsets/unlisted", options)).rejects.toBeInstanceOf(TypeError);
+  });
+
+  test("registerAnalyzer requires the id to be <kind>/<name>", () => {
+    const factory = () => made([]);
+    expect(() => registerAnalyzer({ ...info, id: "compose-test" as never }, factory)).toThrow(TypeError);
+    expect(() => registerAnalyzer({ ...info, id: "key/compose-test" as never }, factory)).toThrow(TypeError);
+    expect(() => registerAnalyzer({ ...info, id: "onsets/" as never }, factory)).toThrow(TypeError);
   });
 
   test("defaultAnalyzerId is a literal id createAnalyzer takes without a cast", async () => {
@@ -66,6 +87,17 @@ describe("withOptions", () => {
     await adjusted(audio);
     expect(seen.at(-1)).toBe(5);
     await wrapped.dispose();
+  });
+
+  test("both forms infer the kind and native type from the analyzer", () => {
+    const beats = {} as BeatThisAnalyzer;
+    const plain = withOptions(beats, { onProgress: () => {} });
+    const adjusted = withOptions(beats, (options) => ({ ...options, onProgress: (fraction, stage) => void [fraction, stage] }));
+    const annotated = withOptions(beats, (options: AnalyzeOptions) => options);
+    expectTypeOf(plain).toEqualTypeOf<BeatThisAnalyzer>();
+    expectTypeOf(adjusted).toEqualTypeOf<BeatThisAnalyzer>();
+    expectTypeOf(annotated).toEqualTypeOf<BeatThisAnalyzer>();
+    expectTypeOf(fallbackAnalyzer(beats, () => beats)).toEqualTypeOf<BeatThisAnalyzer>();
   });
 });
 

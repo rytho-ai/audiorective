@@ -11,7 +11,7 @@ import {
 /**
  * Wraps `analyzer` so every call uses default call options, in the same `DescribedAnalyzer` shape (`info` and `dispose()` are the analyzer's own; `native`
  * and `analyzeWithNative` get the same options as a plain call). Pass an object of defaults (`{ onProgress }`, `{ signal }`): the options of a call win
- * field by field. Pass a function to combine them yourself: it gets the call's options (or `undefined`) and returns the ones to use.
+ * field by field. Pass a function to combine them yourself: it gets the call's options (`{}` when the call gave none) and returns the ones to use.
  *
  * ```ts
  * const logged = withOptions(analyzer, { onProgress: (fraction, stage) => console.log(stage, fraction) });
@@ -19,9 +19,12 @@ import {
  */
 export function withOptions<K extends AnalysisKind, Native>(
   analyzer: DescribedAnalyzer<K, Native>,
-  defaultsOrAdjust: AnalyzeOptions | ((options: AnalyzeOptions | undefined) => AnalyzeOptions | undefined),
+  defaultsOrAdjust: AnalyzeOptions | ((options: AnalyzeOptions) => AnalyzeOptions),
 ): DescribedAnalyzer<K, Native> {
-  const adjust = typeof defaultsOrAdjust === "function" ? defaultsOrAdjust : (options?: AnalyzeOptions) => ({ ...defaultsOrAdjust, ...options });
+  const adjust =
+    typeof defaultsOrAdjust === "function"
+      ? (options?: AnalyzeOptions) => defaultsOrAdjust(options ?? {})
+      : (options?: AnalyzeOptions) => ({ ...defaultsOrAdjust, ...options });
   return Object.assign((audio: PCMData, options?: AnalyzeOptions) => analyzer(audio, adjust(options)), {
     info: analyzer.info,
     native: (audio: PCMData, options?: AnalyzeOptions) => analyzer.native(audio, adjust(options)),

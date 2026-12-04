@@ -36,25 +36,29 @@ export type DefaultAnalyzerId<K extends AnalysisKind> = DefaultAnalyzerIds[K];
 /** `AnalyzerOptions` of `createAnalyzer`: the one options type for every id (see `CreateAnalyzerOptions`). */
 export type { CreateAnalyzerOptions } from "./define";
 
+/** The id of an analyzer of kind `K`: `"<kind>/<name>"`, such as `"key/mine"`. Type a stored id as `AnalyzerId<"key">` and `createAnalyzer` returns a `DescribedAnalyzer<"key">`. */
+export type AnalyzerId<K extends AnalysisKind = AnalysisKind> = `${K}/${string}`;
+
 /**
  * Makes the analyzer with catalog id `id`: any id `catalog(kind)` lists, a built-in or one you added with `registerAnalyzer`, with one options type
  * (`CreateAnalyzerOptions`: the `ModelOptions` plus Beat This!'s `postprocessing`). An analyzer that needs no model ignores `ort`. Call it once per
- * analyzer and keep the result (a model analyzer loads its model on its first call). A built-in id returns its exact type
- * (`createAnalyzer("key/dsp")` is a `DescribedAnalyzer<"key", DspKeyNative>`; the two ids that need no model take no options); any other string returns a
- * `DescribedAnalyzer<AnalysisKind>`, or a `DescribedAnalyzer<K>` when you pass the `kind` you expect as a third argument (it rejects with `TypeError`
- * when the id's kind differs). A built-in's category entry is loaded with a dynamic `import()` on the call, so the root imports no model code until you
- * ask for one, and the promise rejects with the entry's load error if it cannot load. Rejects with `TypeError` for an id that is not in the catalog.
+ * analyzer and keep the result (a model analyzer loads its model on its first call). Ids are `"<kind>/<name>"`, and the type follows the prefix: a built-in id
+ * returns its exact type (`createAnalyzer("key/dsp")` is a `DescribedAnalyzer<"key", DspKeyNative>`; the two ids that need no model take no options), any
+ * other id typed `AnalyzerId<K>` (`"key/mine"`, or a variable you typed `` `key/${string}` ``) returns a `DescribedAnalyzer<K>`, and a plain `string`
+ * returns a `DescribedAnalyzer<AnalysisKind>`. A built-in's category entry is loaded with a dynamic `import()` on the call, so the root imports no model
+ * code until you ask for one, and the promise rejects with the entry's load error if it cannot load. Rejects with `TypeError` for an id that is not in the
+ * catalog, and when the analyzer built is of another kind than the id's prefix.
  */
 export function createAnalyzer<Id extends ModelFreeAnalyzerId>(id: Id, options?: CreateAnalyzerOptions): Promise<CreatedAnalyzer<Id>>;
 export function createAnalyzer<Id extends BuiltinAnalyzerId>(id: Id, options: CreateAnalyzerOptions): Promise<CreatedAnalyzer<Id>>;
-export function createAnalyzer<K extends AnalysisKind>(id: string, options: CreateAnalyzerOptions, kind: K): Promise<DescribedAnalyzer<K>>;
+export function createAnalyzer<K extends AnalysisKind>(id: AnalyzerId<K>, options: CreateAnalyzerOptions): Promise<DescribedAnalyzer<K>>;
 export function createAnalyzer(id: string, options: CreateAnalyzerOptions): Promise<DescribedAnalyzer<AnalysisKind>>;
-export async function createAnalyzer(id: string, options?: CreateAnalyzerOptions, kind?: AnalysisKind): Promise<DescribedAnalyzer<AnalysisKind>> {
-  const o = (options ?? {}) as CreateAnalyzerOptions;
-  const made = await build(id, o);
-  if (kind !== undefined && made.info.kind !== kind) {
+export async function createAnalyzer(id: string, options?: CreateAnalyzerOptions): Promise<DescribedAnalyzer<AnalysisKind>> {
+  const made = await build(id, (options ?? {}) as CreateAnalyzerOptions);
+  const prefix = id.slice(0, id.indexOf("/"));
+  if (made.info.kind !== prefix) {
     await made.dispose();
-    throw new TypeError(`Analyzer "${id}" is of kind "${made.info.kind}", not "${kind}".`);
+    throw new TypeError(`Analyzer "${id}" is of kind "${made.info.kind}", but its id says "${prefix}".`);
   }
   return made;
 }

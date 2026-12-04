@@ -26,7 +26,7 @@ console.log(defaultAnalyzerId("beats"), beatsCatalog.length); // "beats/beat-thi
 
 `catalog(kind)` lists the built-ins (the recommended default first), then the analyzers added with `registerAnalyzer`, in registration order; a module's registration happens when that module runs, so import it before you list. Each category entry also exports its own `<category>Catalog` (the built-ins only). Sizes are decimal MB everywhere (`downloadBytes / 1e6`: 10 557 237 bytes is 10.6 MB).
 
-`createAnalyzer(id, options)` turns any id `catalog()` lists into the analyzer, with **one options type** for every id: `CreateAnalyzerOptions`, the `ModelOptions` (`{ ort, fetch?, executionProviders?, modelUrl?, modelSha256? }`) plus Beat This!'s `postprocessing`. An analyzer that needs no model (`"key/dsp"`, `"loudness/bs1770"`, most of your own) ignores `ort`; for those two built-ins the options can be left out. It loads a built-in's category entry with a dynamic `import()` when you call it, so the root still holds no model code, and returns a promise. A built-in id is typed exactly (`createAnalyzer("key/dsp")` is a `DescribedAnalyzer<"key", DspKeyNative>`); any other string returns a `DescribedAnalyzer<AnalysisKind>`, or a `DescribedAnalyzer<K>` when you pass the kind you expect as a third argument (it rejects with `TypeError` if the id is of another kind). An id nobody listed rejects with `TypeError`. `defaultAnalyzerId(kind)` returns the literal id of the recommended built-in (`"beats/beat-this-small0"`, `"key/s-key"`, `"loudness/bs1770"`), so it goes into `createAnalyzer` without a cast.
+`createAnalyzer(id, options)` turns any id `catalog()` lists into the analyzer, with **one options type** for every id: `CreateAnalyzerOptions`, the `ModelOptions` (`{ ort, fetch?, executionProviders?, modelUrl?, modelSha256? }`) plus Beat This!'s `postprocessing`. An analyzer that needs no model (`"key/dsp"`, `"loudness/bs1770"`, most of your own) ignores `ort`; for those two built-ins the options can be left out. It loads a built-in's category entry with a dynamic `import()` when you call it, so the root still holds no model code, and returns a promise. A built-in id is typed exactly (`createAnalyzer("key/dsp")` is a `DescribedAnalyzer<"key", DspKeyNative>`); any other id is typed by its prefix. **An id is `"<kind>/<name>"`** (`"key/mine"`; `registerAnalyzer` throws `TypeError` for any other shape), so a literal `"key/mine"` or a variable typed `AnalyzerId<"key">` (that is `` `key/${string}` ``) returns a `DescribedAnalyzer<"key">`, and a plain `string` (an id read from a setting) returns a `DescribedAnalyzer<AnalysisKind>`. An id nobody listed rejects with `TypeError`, and so does one whose analyzer turns out to be of another kind than its prefix. `defaultAnalyzerId(kind)` returns the literal id of the recommended built-in (`"beats/beat-this-small0"`, `"key/s-key"`, `"loudness/bs1770"`), so it goes into `createAnalyzer` without a cast.
 
 ```typescript fragment: needs onnxruntime-web and a model download, which the doc check does not install
 import * as ort from "onnxruntime-web/wasm";
@@ -53,7 +53,7 @@ console.log(choices().map(label));
 const chosen = await createAnalyzer(choices()[0]!.id, { ort }); // a built-in or your own: one call
 ```
 
-**Listing your own: register a factory.** `registerAnalyzer(info, factory)` adds an entry to `catalog(info.kind)` and lets `createAnalyzer(info.id, options)` build it. `info` is the `defineAnalyzer` info plus `kind`. The factory takes the call's options (so it can use that call's `ort`) and returns the analyzer, or a promise of it. Nothing is built until `createAnalyzer` is called. Registering an id again **replaces** the earlier entry (info and factory, same place in the list), so a module that runs twice (HMR, tests) is safe; a built-in id throws `TypeError`.
+**Listing your own: register a factory.** `registerAnalyzer(info, factory)` adds an entry to `catalog(info.kind)` and lets `createAnalyzer(info.id, options)` build it. `info` is the `defineAnalyzer` info plus `kind`, and its `id` must be `"<kind>/<name>"` with that same kind. The factory takes the call's options (so it can use that call's `ort`) and returns the analyzer, or a promise of it. Nothing is built until `createAnalyzer` is called. Registering an id again **replaces** the earlier entry (info and factory, same place in the list), so a module that runs twice (HMR, tests) is safe; a built-in id throws `TypeError`.
 
 ```typescript fragment: needs onnxruntime-web and a model download, which the doc check does not install
 import * as ort from "onnxruntime-web/wasm";
@@ -70,7 +70,7 @@ registerAnalyzer(info, ({ ort }: CreateAnalyzerOptions) =>
   }),
 );
 
-const mine = await createAnalyzer("key/mine", { ort }); // typed as a DescribedAnalyzer<AnalysisKind>
+const mine = await createAnalyzer("key/mine", { ort }); // a DescribedAnalyzer<"key">: the prefix of the id gives the kind
 ```
 
 | Category   | Built-in analyzers (default first)                                 | Entry       |
@@ -786,20 +786,20 @@ export const energyOnsets = defineAnalyzer(
 `defineModelAnalyzer(kind, info, { load, run, toResult?, release? })` is `defineAnalyzer` for a model. It owns what every model analyzer repeats: the lazy load (run on the first call, retried after a failure, a failure is never kept), the serial queue (calls and `dispose()` share it, so a release never lands in the middle of a run), `release` on `dispose()`, and the two views of one run. The result is the same `DescribedAnalyzer` as `defineAnalyzer` makes, with `native()` returning what `run` produced and `dispose()` calling `release`. Give your analyzer the `ModelOptions` field names (`ort`, `fetch`, `executionProviders`, `modelUrl`, `modelSha256`) when you wrap it in a factory, so it is built the same way as the built-ins. `run` returns what the model produced (this is `native()`); `toResult` turns it into the category's raw result, which then passes the gate (omit it when the native output already has that shape).
 
 ```typescript
-import { defineModelAnalyzer, type KeyTonic, type OrtModule } from "@audiorective/analysis";
+import { createAnalyzer, defineModelAnalyzer, registerAnalyzer, type KeyTonic, type OrtModule } from "@audiorective/analysis";
 import { fetchVerified } from "@audiorective/analysis/dsp";
 
 declare const ort: OrtModule; // the onnxruntime-web module your app imported
 declare const MODEL_SHA256: string;
 
+const info = { id: "key/mine", kind: "key", name: "My key model", license: "MIT", sampleRate: 16000, downloadBytes: 5_000_000 } as const;
+
 const TONICS: readonly KeyTonic[] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 
 // A model that takes mono 16 kHz audio [1, samples] and returns 24 probabilities: 12 major keys from C, then 12 minor keys from C (this model's own order;
 // the built-in S-KEY answers 12 major keys from A, then 12 minor keys from B).
-export const myKey = defineModelAnalyzer(
-  "key",
-  { id: "key/mine", name: "My key model", license: "MIT", sampleRate: 16000, downloadBytes: 5_000_000 },
-  {
+export const myKeyAnalyzer = (ort: OrtModule) =>
+  defineModelAnalyzer("key", info, {
     load: async ({ signal, onProgress }) => {
       const bytes = await fetchVerified("key", "/models/key.onnx", MODEL_SHA256, { signal, onProgress });
       return ort.InferenceSession.create(bytes); // typed: a session with run() and release(), no cast
@@ -819,9 +819,15 @@ export const myKey = defineModelAnalyzer(
       return { tonic: best.tonic, mode: best.mode, confidence: best.score, scores }; // confidence: the top probability
     },
     release: (session) => session.release(),
-  },
-);
+  });
+
+// Make it reachable by its catalog id, like the built-ins: it then shows up in catalog("key") and `createAnalyzer` builds it with the `ort` of the call.
+registerAnalyzer(info, ({ ort }) => myKeyAnalyzer(ort));
+
+export const myKey = await createAnalyzer("key/mine", { ort }); // or call myKeyAnalyzer(ort) yourself
 ```
+
+`registerAnalyzer` is the last step because the catalog lists info (it must not build anything), while the model analyzer needs `ort`, which only the caller of `createAnalyzer` has: the factory defers the build until then.
 
 - **Probability to `confidence`.** A model that ends in a softmax reports the probability of its best class as `confidence` (a number from 0 to 1) and lists every class in `scores`, best first. The built-in S-KEY does exactly this. A model without a softmax maps its own score to 0 to 1; only the order of `scores` is portable across analyzers.
 - **Native output.** Give array outputs as `{ data, frames, classes }`: row-major, the value of frame `t` and class `c` is `data[t * classes + c]` (`frames` is 1 for a clip-level output). Beat This! gives `beatLogits` and `downbeatLogits` this way, S-KEY gives `probabilities`.
@@ -893,7 +899,8 @@ A category of your own (its result type, its gate, its place in the catalog) is 
 | `Download of <url> for "<kind>" has SHA-256 <actual>, expected <expected>.`                                                              | The bytes do not match the checksum you gave                                                                                                     | Re-download or fix the checksum; no session is made from unverified bytes                  |
 | `<name> model load failed: <reason>`                                                                                                     | The `load` of a `defineModelAnalyzer` threw something that is not an `AnalysisRequestError`                                                      | Fix `load`; the next call loads again                                                      |
 | `<name> needs at least <n> s of audio, got <m> s.`                                                                                       | The audio is shorter than the analyzer's `minSeconds` (a `RangeError`)                                                                           | Give it longer audio                                                                       |
-| `Analyzer "<id>" is of kind "<kind>", not "<kind>".`                                                                                     | `createAnalyzer(id, options, kind)` made an analyzer of another kind than the one you named (a `TypeError`)                                      | Pass the kind of that id, or leave the third argument out.                                 |
+| `Analyzer "<id>" is of kind "<kind>", but its id says "<kind>".`                                                                         | `createAnalyzer` built an analyzer whose `info.kind` differs from the id's prefix (a `TypeError`)                                                | Make the factory return an analyzer of the kind in the id.                                 |
+| `Analyzer id "<id>" must be "<kind>/<name>": the category, a slash and a name.`                                                          | `registerAnalyzer` got an id that does not start with its `kind` and a slash, or has no name (a `TypeError`)                                     | Use an id such as `"key/mine"`.                                                            |
 | `An analyzer needs a non-empty id.`                                                                                                      | `defineAnalyzer` or `defineModelAnalyzer` got an empty `id` (a `TypeError`)                                                                      | Give it an id such as `"onsets/mine"`                                                      |
 | `No analyzer with id "<id>" is in the catalog; catalog(kind) lists the ids.`                                                             | `createAnalyzer` got an id that no built-in or `registerAnalyzer` call listed (a `TypeError`, as a rejection)                                    | Use an id from `catalog(kind)`, or register yours with `registerAnalyzer`.                 |
 | `Analyzer "<id>": sampleRate must be a positive finite number or "native", got <value>`                                                  | `info.sampleRate` is 0, negative, `NaN` or another string (a `RangeError`)                                                                       | Pass the rate your function wants, or `"native"`                                           |
@@ -928,11 +935,11 @@ Every name below is exported by the entry named in its heading, and nothing else
 ```text
 values: AnalysisRequestError, AnalysisResultError, catalog, createAnalyzer, defaultAnalyzerId, defineAnalyzer,
   defineModelAnalyzer, fallbackAnalyzer, httpAnalyzer, normalizeAnalysis, registerAnalyzer, staticAnalyzer, withOptions
-types: AnalysisKind, AnalysisResults, AnalyzeOptions, Analyzer, AnalyzerFactory, AnalyzerInfo, AnalyzerInfoInput,
-  BeatsResult, BuiltinAnalyzerId, CreateAnalyzerOptions, CreatedAnalyzer, DefaultAnalyzerId, DefaultAnalyzerIds,
-  DescribedAnalyzer, HttpAnalyzerOptions, KeyCandidate, KeyMode, KeyResult, KeyTonic, LoadContext, LoudnessResult,
-  ModelFreeAnalyzerId, ModelOptions, ModelSpec, NativeArray, NoncommercialAcknowledgement, OnsetsResult, OrtModule,
-  OrtSession, OrtTensor, PCMData, PreparedAudio, RegisterInfo, RunOptions, TempoCandidate
+types: AnalysisKind, AnalysisResults, AnalyzeOptions, Analyzer, AnalyzerFactory, AnalyzerId, AnalyzerInfo,
+  AnalyzerInfoInput, BeatsResult, BuiltinAnalyzerId, CreateAnalyzerOptions, CreatedAnalyzer, DefaultAnalyzerId,
+  DefaultAnalyzerIds, DescribedAnalyzer, HttpAnalyzerOptions, KeyCandidate, KeyMode, KeyResult, KeyTonic, LoadContext,
+  LoudnessResult, ModelFreeAnalyzerId, ModelOptions, ModelSpec, NativeArray, NoncommercialAcknowledgement, OnsetsResult,
+  OrtModule, OrtSession, OrtTensor, PCMData, PreparedAudio, RegisterInfo, RunOptions, TempoCandidate
 ```
 
 ### `@audiorective/analysis/onsets`

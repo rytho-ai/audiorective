@@ -128,12 +128,12 @@ export interface AnalyzerInfoInput {
   readonly pastEnd?: "reject" | "clip";
 }
 
-function describe(kind: AnalysisKind, input: AnalyzerInfoInput): AnalyzerInfo {
+function describe<K extends AnalysisKind>(kind: K, input: AnalyzerInfoInput): AnalyzerInfo<K> {
   const { sampleRate } = input;
   if (sampleRate !== "native" && !(typeof sampleRate === "number" && Number.isFinite(sampleRate) && sampleRate > 0))
     throw new RangeError(`Analyzer "${input.id}": sampleRate must be a positive finite number or "native", got ${String(sampleRate)}`);
   if (!input.id) throw new TypeError("An analyzer needs a non-empty id.");
-  const info: AnalyzerInfo = {
+  const info: AnalyzerInfo<K> = {
     id: input.id,
     kind,
     name: input.name,
@@ -219,17 +219,23 @@ export function defineAnalyzer<K extends AnalysisKind, Native>(
 // ---------------------------------------------------------------- registerAnalyzer
 
 /** The description `registerAnalyzer` takes: `AnalyzerInfoInput` and the category (`pastEnd` belongs to `defineAnalyzer`, not here). */
-export type RegisterInfo<K extends AnalysisKind = AnalysisKind> = Omit<AnalyzerInfoInput, "pastEnd"> & { readonly kind: K };
+export type RegisterInfo<K extends AnalysisKind = AnalysisKind> = Omit<AnalyzerInfoInput, "pastEnd" | "id"> & {
+  /** `"<kind>/<name>"`: the category, a slash and a non-empty name. */
+  readonly id: `${K}/${string}`;
+  readonly kind: K;
+};
 
 /**
  * Lists an analyzer in `catalog(info.kind)` and lets `createAnalyzer(info.id, options)` build it by calling `factory(options)`. The factory
  * runs on every `createAnalyzer` call (so it can use the `ort` of that call) and may be asynchronous; it should return a new analyzer each time.
  * Registering an id again replaces the earlier entry (info and factory, keeping its place in the list), so a module that runs twice (HMR,
- * tests) is safe. A built-in id throws `TypeError`, as does an empty id; a bad `sampleRate` throws `RangeError`. Nothing is built or downloaded
- * until `createAnalyzer` is called. The id's category prefix should match `info.kind` by convention (`"key/mine"`); it is not checked.
+ * tests) is safe. The id must be `"<kind>/<name>"` with `kind` equal to `info.kind` and a non-empty name, so `createAnalyzer` can type it from the id; any other id, and a built-in id, throws `TypeError`. A bad `sampleRate` throws `RangeError`. Nothing is built or downloaded
+ * until `createAnalyzer` is called.
  */
 export function registerAnalyzer<K extends AnalysisKind>(info: RegisterInfo<K>, factory: AnalyzerFactory<K>): void {
   const { kind, ...input } = info;
+  if (!input.id.startsWith(`${kind}/`) || input.id.length === kind.length + 1)
+    throw new TypeError(`Analyzer id "${input.id}" must be "${kind}/<name>": the category, a slash and a name.`);
   addRegistered({ info: describe(kind, input), factory: factory as AnalyzerFactory });
 }
 
