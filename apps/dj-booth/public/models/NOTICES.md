@@ -1,7 +1,8 @@
 # Analysis models
 
 dj-booth runs two models, both exported, compared with their unpatched PyTorch originals and published on Hugging Face by
-OpenMIRLab. The worker checks every download against the sha256 below (`src/engine/models.ts`).
+OpenMIRLab. The vendored OpenMIRLab analysis entries check every download against the sha256 below before they create a session
+(`src/engine/models.ts`).
 
 | Model               | File                    | Bytes      | sha256                                                             | Here              |
 | ------------------- | ----------------------- | ---------- | ------------------------------------------------------------------ | ----------------- |

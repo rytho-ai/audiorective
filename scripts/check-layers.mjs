@@ -40,9 +40,8 @@ const CAPABILITIES = {
       "key.ts": ["spectral.ts"],
       "loudness.ts": ["bs1770.ts"],
       "live-loudness.ts": ["bs1770.ts", "live-loudness.worklet.ts"],
-      "beat-this.ts": ["index.ts", "beat-this/*"],
-      "skey.ts": ["index.ts"],
-      "beat-this/mel.ts": ["spectral.ts"],
+      "beat-this.ts": ["index.ts", "beat-this/*", "model-analyzer.ts", "vendor/openmirlab/beat-this/*"],
+      "skey.ts": ["index.ts", "model-analyzer.ts", "vendor/openmirlab/skey/*"],
     },
     private: [
       "loudness.ts",
@@ -54,6 +53,9 @@ const CAPABILITIES = {
       "grid.ts",
       "key.ts",
       "beat-this/*",
+      "model-analyzer.ts",
+      // OpenMIRLab inference entries, vendored unmodified (see each folder's PROVENANCE.md); reachable only from their adapter entry.
+      "vendor/openmirlab/*",
     ],
   },
   sequencer: {

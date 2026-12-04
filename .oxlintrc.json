@@ -1,8 +1,9 @@
 {
+  "ignorePatterns": ["packages/analysis/src/vendor"],
   "plugins": ["import"],
   "overrides": [
     {
-      "files": ["apps/studio/**"],
+      "files": ["apps/daw-studio/**"],
       "rules": { "no-unused-expressions": "off" }
     }
   ]

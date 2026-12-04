@@ -34,14 +34,14 @@ Modular toolkit for web audio development. Independent, composable packages that
 └── playcanvas   # PlayCanvas bindings (engine glue, entity-to-panner transform sync)
 ```
 
-`apps/web` (site and demos) and `apps/studio` (the reference DAW) consume these packages; nothing in `packages/` imports from `apps/`.
+`apps/web` (site and demos) and `apps/daw-studio` (the reference DAW) consume these packages; nothing in `packages/` imports from `apps/`.
 
 ## Layering
 
 Four layers; an import points down, never up, and never sideways inside layer 2 or 3:
 
 ```
-4  apps          apps/web, apps/studio, a drum machine, a project-file tool
+4  apps          apps/web, apps/daw-studio, a drum machine, a project-file tool
 3  widgets ∥ daw (daw/runtime, daw/dawproject, daw/selection, daw/project)
 2  capabilities  clock, midi, effects, host, player, recorder, samples, pads, analysis, sequencer, launcher
 1  core
@@ -147,6 +147,13 @@ The `schedulableParam` helper (without `bind`) creates a `SchedulableParam` back
 9. **Unified SchedulableParam** — one type regardless of backing. `bind` with AudioParam is an internal optimization, not a type distinction.
 10. **Observable state lives in `cells` or `params`** — for the capability packages as for core processors. A cell is the only store: no private field mirrored by `subscribe`. State whose change involves validation, playback or cancellation is registered as `readonlyCell(...)` over a private `Cell` and written only through the owner's methods; multi-field operations commit in one `batch`. Public readers are tracked, the owner's internal reads are `untracked`. Clock-derived values such as `position` stay plain getters. `getState()`/`subscribe()`, where a capability class has them, are thin wrappers over the cells. The tracking tests (`packages/{player,recorder,pads,sequencer,launcher,midi,daw}/tests/tracking*.test.ts`) enforce this: each tracked class is wrapped in `watch(...)`, and a completeness check fails when a public method or getter is neither exercised by a row nor excluded with a reason, so a new command or reader needs a row.
 11. **Light edits propagate; interrupting rebuilds are explicit** — a running `Workspace` (`daw/runtime`) applies light `Project` edits automatically (coalesced, serialized, errors in `cells.error`). A structural rebuild that stops audio and reloads hosts never runs by itself: topology changes set `cells.needsSync` and the caller runs `sync()`. See [Project edits](docs/daw.md#apply-project-edits-to-the-live-graph) for the waiting and error contract.
+
+## Tests and CI
+
+- **Live-clock tests assert contracts, not coincidences.** A browser test on a live `AudioContext` checks ordering, membership, "never in the past", lengths and placement in the audio clock's own terms. It never derives a bound from a `setTimeout`/sleep or from how fast the machine is: a shared CI runner can stall the main thread or the audio thread for tens of milliseconds. A start-up allowance is stated as such (for example "the first window of a fresh segment", not "the first point"). When the timing itself is under test, prefer an `OfflineAudioContext` or an injected tick source.
+- **A test that fails in CI and passes locally is a defect, not noise.** Read the CI log for the assertion and the numbers, fix the cause (in the test or the code), and leave the measured numbers in a comment. Do not add retries to hide it.
+- **Changing a shared contract runs its consumers' tests.** Before pushing a change to a protocol frame, a public type or an event order, run the tests of every package that consumes it (or `pnpm -r test`), not only the package you changed.
+- CI runs every package's tests with `--no-bail`, so read every failure in a run, not only the first.
 
 ## AudioProcessor Base Class
 

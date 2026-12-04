@@ -1,7 +1,8 @@
 // Beat This! and S-KEY off the main thread: one analyzer (one onnx session) per model, living as long as the worker. Follows
 // docs/analysis.md ("Host the ONNX Runtime files"): the wasm entry of onnxruntime-web, its two files as URLs through the vite-ort plugin,
-// per-call onProgress so every queued track drives its own progress bar, abort through a message. The key (S-KEY, ~1 s) runs on the same
-// channels right after the beats, in the same onnxruntime instance.
+// per-call onProgress so every queued track drives its own progress bar, abort through a message. The vendored OpenMIRLab entries
+// download and checksum-verify the models; a committed copy is passed as a custom modelUrl with its sha256. The key (S-KEY, ~1 s) runs
+// on the same channels right after the beats, in the same onnxruntime instance.
 import * as ort from "onnxruntime-web/wasm";
 import glueUrl from "ort-asset:loader";
 import wasmUrl from "ort-asset:wasm";
@@ -15,8 +16,12 @@ export type BeatRequest =
       id: number;
       channels: Float32Array[];
       sampleRate: number;
-      modelUrl: string;
-      modelSha256: string;
+      /** the pinned model; without `modelUrl` it is downloaded from Hugging Face */
+      model: "small0" | "final0";
+      /** a copy of the model served by this app, with the sha256 it must have */
+      modelUrl?: string;
+      modelSha256?: string;
+      /** the committed S-KEY copy and its sha256 */
       keyModelUrl: string;
       keyModelSha256: string;
       postprocessing: "dbn" | "peaks";
@@ -32,27 +37,11 @@ ort.env.wasm.wasmPaths = { wasm: new URL(wasmUrl, self.location.href).href, mjs:
 ort.env.wasm.proxy = false;
 
 const post = (m: BeatReply) => (self as unknown as Worker).postMessage(m);
-/** a `fetch` for the analyzer that refuses a model whose bytes do not hash to `sha256` (a changed or truncated download) */
-function verifiedFetch(sha256: string): typeof fetch {
-  return async (input, init) => {
-    const res = await fetch(input, init);
-    if (!res.ok) return res;
-    const bytes = await res.arrayBuffer();
-    const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (b) => b.toString(16).padStart(2, "0")).join("");
-    if (digest !== sha256)
-      throw Object.assign(
-        new Error(`Model ${String(input).split("/").pop()} does not match its checksum (got ${digest.slice(0, 12)}…); not using it.`),
-        {
-          name: "ModelIntegrityError",
-        },
-      );
-    return new Response(bytes, { status: 200, headers: { "content-type": "application/octet-stream" } });
-  };
-}
+/** one analyzer per model, keyed by what it loads */
 const analyzers = new Map<string, ReturnType<typeof beatThisAnalyzer>>();
 const keyAnalyzers = new Map<string, ReturnType<typeof skeyAnalyzer>>();
 /**
- * A missing model must fail with its name, not with ONNX Runtime's "protobuf parsing failed": a dev server answers a missing static
+ * A missing committed model must fail with its name, not with ONNX Runtime's "protobuf parsing failed": a dev server answers a missing static
  * file with the app's index.html, so check the status and the content type before handing the URL to the analyzer.
  */
 async function checkModel(url: string, what = "Beat"): Promise<void> {
@@ -69,7 +58,7 @@ async function checkModel(url: string, what = "Beat"): Promise<void> {
       new Error(
         new URL(url).origin === self.location.origin
           ? `${what} model ${file} is missing from apps/dj-booth/public/models (it is committed: restore it from git).`
-          : `${what} model ${file} could not be fetched from Hugging Face (${new URL(url).host}): check the connection, or choose small0 in Settings → Library.`,
+          : `${what} model ${file} could not be fetched from ${new URL(url).host}.`,
       ),
       { name: "ModelMissingError" },
     );
@@ -88,12 +77,17 @@ self.onmessage = async (event: MessageEvent<BeatRequest>) => {
   controllers.set(id, controller);
   const t0 = performance.now();
   try {
-    let analyze = analyzers.get(msg.modelUrl);
+    const cacheKey = msg.modelUrl ?? msg.model;
+    let analyze = analyzers.get(cacheKey);
     if (!analyze) {
-      await checkModel(msg.modelUrl);
+      if (msg.modelUrl) await checkModel(msg.modelUrl);
       ort.env.wasm.numThreads = msg.threads;
-      analyze = beatThisAnalyzer({ modelUrl: msg.modelUrl, ort: ort as never, fetch: verifiedFetch(msg.modelSha256) });
-      analyzers.set(msg.modelUrl, analyze);
+      analyze = beatThisAnalyzer({
+        model: msg.model,
+        ...(msg.modelUrl ? { modelUrl: msg.modelUrl, modelSha256: msg.modelSha256 } : {}),
+        ort: ort as never,
+      });
+      analyzers.set(cacheKey, analyze);
     }
     const result = await analyze(
       { channels: msg.channels, sampleRate: msg.sampleRate },
@@ -111,7 +105,7 @@ self.onmessage = async (event: MessageEvent<BeatRequest>) => {
       let skey = keyAnalyzers.get(msg.keyModelUrl);
       if (!skey) {
         await checkModel(msg.keyModelUrl, "Key");
-        skey = skeyAnalyzer({ modelUrl: msg.keyModelUrl, ort: ort as never, fetch: verifiedFetch(msg.keyModelSha256) });
+        skey = skeyAnalyzer({ modelUrl: msg.keyModelUrl, modelSha256: msg.keyModelSha256, ort: ort as never });
         keyAnalyzers.set(msg.keyModelUrl, skey);
       }
       const k = await skey(
@@ -130,7 +124,9 @@ self.onmessage = async (event: MessageEvent<BeatRequest>) => {
     post({ type: "done", id, result, key, ms, keyMs: performance.now() - k0 });
   } catch (e) {
     const err = e as Error;
-    post({ type: "error", id, name: err?.name ?? "Error", message: String(err?.message ?? err) });
+    const fromHub = !msg.modelUrl && err?.name === "AnalysisRequestError";
+    const hint = fromHub ? ` (the model comes from Hugging Face: check the connection, or choose small0 in Settings → Library.)` : "";
+    post({ type: "error", id, name: err?.name ?? "Error", message: String(err?.message ?? err) + hint });
   } finally {
     controllers.delete(id);
   }

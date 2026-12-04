@@ -5,3 +5,6 @@ pnpm-lock.yaml
 
 # Astro generated metadata
 .astro
+
+# Vendored upstream source, kept byte-identical
+packages/analysis/src/vendor
