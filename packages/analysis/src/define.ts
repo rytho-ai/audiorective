@@ -11,7 +11,6 @@ import {
   type AnalyzerInfo,
   type DescribedAnalyzer,
   type PCMData,
-  type ProgressAnalyzeOptions,
 } from "./socket";
 
 // ---------------------------------------------------------------- the model runtime, typed
@@ -44,14 +43,18 @@ export interface OrtModule {
   readonly Tensor: new (type: "float32", data: Float32Array, dims: number[]) => OrtTensor;
 }
 
-/** Options the model-backed analyzers take. */
+/** The options every model-backed analyzer takes; a factory adds its own fields (Beat This!: `model`, `postprocessing`). */
 export interface ModelOptions {
-  /** The `onnxruntime-web` module. */
+  /** The `onnxruntime-web` module. Choose its wasm path and thread count on `ort.env.wasm` before the first call. */
   readonly ort: OrtModule;
   /** The `fetch` for model files; defaults to the global one. */
   readonly fetch?: typeof fetch;
   /** ONNX execution providers; default `["wasm"]`. */
   readonly executionProviders?: string[];
+  /** URL of a model file to use instead of the pinned download (a mirror, or a copy served from your own origin). Requires `modelSha256`. */
+  readonly modelUrl?: string | URL;
+  /** Lowercase hex SHA-256 of the file at `modelUrl`; required with it, and checked before a session is created. The pinned models' checksums are built in. */
+  readonly modelSha256?: string;
 }
 
 /** Confirms you have read the licence of non-commercial weights; required by analyzers whose `commercialUse` is false. */
@@ -84,8 +87,8 @@ export interface PreparedAudio {
 export interface RunOptions {
   /** Check it between steps (`signal?.throwIfAborted()`); the wrapper also checks it before and after your function. */
   readonly signal?: AbortSignal;
-  /** Report the fraction done, 0 to 1. Forwards to the caller's `onProgress` when it gave one. */
-  readonly onProgress: (fraction: number) => void;
+  /** Report progress as the fraction done, 0 to 1, and a stage name when you have several phases. Forwards to the caller's `onProgress` when it gave one. */
+  readonly onProgress: (fraction: number, stage?: string) => void;
 }
 
 /** The description you give `defineAnalyzer` and `defineModelAnalyzer`. */
@@ -163,31 +166,42 @@ function finish<K extends AnalysisKind>(kind: K, raw: unknown, duration: number,
 }
 
 /**
- * Wraps your function as an analyzer of a built-in category. Before your function runs, the audio is downmixed and resampled to
- * `info.sampleRate` (each rate once per source, cached); after, the result passes `normalizeAnalysis` against the source duration, so a
- * broken result fails with `AnalysisResultError` naming the field. Calls run one at a time per analyzer; a signal that is already aborted
- * rejects with its reason before the function starts, and one aborted while the function runs rejects after it returns. Throws `RangeError`
- * for a `sampleRate` that is not a positive number or `"native"`, and `TypeError` for a `register: true` id that is already listed.
+ * Wraps your function as an analyzer of a built-in category, in the full `DescribedAnalyzer` shape. Before your function runs, the audio is
+ * downmixed and resampled to `info.sampleRate` (each rate once per source, cached); after, the result passes `normalizeAnalysis` against the
+ * source duration, so a broken result fails with `AnalysisResultError` naming the field. Calls run one at a time per analyzer; a signal that is already
+ * aborted rejects with its reason before the function starts, and one aborted while the function runs rejects after it returns.
+ *
+ * With a function, what it returns is the raw result: the gate checks it and `native()` returns it as it came. Pass `{ run, toResult }`
+ * instead when the function produces something richer (a profile, scores, an embedding): `run` returns it, `native()` returns it untouched, and
+ * `toResult` turns it into the category's raw result for the gate. `dispose()` resolves once the calls ahead of it have finished (there is no model to release).
+ * Throws `RangeError` for a `sampleRate` that is not a positive number or `"native"`, and `TypeError` for a `register: true` id that is already listed.
  */
 export function defineAnalyzer<K extends AnalysisKind>(
   kind: K,
   info: AnalyzerInfoInput,
   run: (audio: PreparedAudio, options: RunOptions) => AnalysisResults[K] | Promise<AnalysisResults[K]>,
-): DescribedAnalyzer<K> {
-  const described = describe(kind, info);
-  const pastEnd = info.pastEnd ?? "reject";
-  if (info.register) registerInfo(described);
-  const enqueue = serialQueue();
-  const analyzer = (audio: PCMData, options?: ProgressAnalyzeOptions) =>
-    enqueue(async () => {
-      const signal = options?.signal;
-      signal?.throwIfAborted();
-      const prepared = prepare(described, audio);
-      const raw = await run(prepared, { signal, onProgress: (fraction) => options?.onProgress?.(fraction) });
-      signal?.throwIfAborted();
-      return finish(kind, raw, prepared.duration, pastEnd);
-    });
-  return Object.assign(analyzer, { info: described });
+): DescribedAnalyzer<K, AnalysisResults[K]>;
+export function defineAnalyzer<K extends AnalysisKind, Native>(
+  kind: K,
+  info: AnalyzerInfoInput,
+  spec: {
+    run(audio: PreparedAudio, options: RunOptions): Native | Promise<Native>;
+    toResult(native: Native, audio: PreparedAudio): unknown;
+  },
+): DescribedAnalyzer<K, Native>;
+export function defineAnalyzer<K extends AnalysisKind, Native>(
+  kind: K,
+  info: AnalyzerInfoInput,
+  third:
+    | ((audio: PreparedAudio, options: RunOptions) => Native | Promise<Native>)
+    | { run(audio: PreparedAudio, options: RunOptions): Native | Promise<Native>; toResult(native: Native, audio: PreparedAudio): unknown },
+): DescribedAnalyzer<K, Native> {
+  const { run, toResult } = typeof third === "function" ? { run: third, toResult: undefined } : third;
+  return defineModelAnalyzer<K, undefined, Native>(kind, info, {
+    load: () => undefined,
+    run: (_model, audio, options) => run(audio, options),
+    ...(toResult ? { toResult } : {}),
+  });
 }
 
 // ---------------------------------------------------------------- defineModelAnalyzer
@@ -195,25 +209,19 @@ export function defineAnalyzer<K extends AnalysisKind>(
 /** What `load` receives: the signal and progress callback of the call that triggers the load. */
 export interface LoadContext {
   readonly signal?: AbortSignal;
-  /** Report the fraction downloaded, 0 to 1. */
-  readonly onProgress: (fraction: number) => void;
-}
-
-/** Options `defineModelAnalyzer` passes to `run`: those of `defineAnalyzer`, plus the caller's own options object. */
-export interface ModelRunOptions<Options extends AnalyzeOptions = ProgressAnalyzeOptions> extends RunOptions {
-  /** The options object the caller passed, for model-specific options. `{}` when none. */
-  readonly call: Options;
+  /** Report the fraction downloaded, 0 to 1 (the caller sees it as stage `"model"` unless you name another). */
+  readonly onProgress: (fraction: number, stage?: string) => void;
 }
 
 /** The parts of a model-backed analyzer. */
-export interface ModelSpec<Model, Native, Options extends AnalyzeOptions = ProgressAnalyzeOptions> {
+export interface ModelSpec<Model, Native> {
   /**
    * Builds the model: download it with `fetchVerified`, create the session. Runs on the first call, and again after `dispose()` or a failed
    * load; a failure is never kept. A rejection other than an `AnalysisRequestError` or an abort becomes an `AnalysisRequestError`.
    */
   load(context: LoadContext): Model | Promise<Model>;
   /** Runs the model once and returns what it produced, untouched: this is what `native()` returns. */
-  run(model: Model, audio: PreparedAudio, options: ModelRunOptions<Options>): Native | Promise<Native>;
+  run(model: Model, audio: PreparedAudio, options: RunOptions): Native | Promise<Native>;
   /**
    * Turns the native output into the category's raw result, which then passes `normalizeAnalysis` (and `pastEnd`). Omit it when the native
    * output already has the category's shape.
@@ -224,41 +232,27 @@ export interface ModelSpec<Model, Native, Options extends AnalyzeOptions = Progr
 }
 
 /**
- * A model-backed analyzer. Calling it returns the category's result (the socket view: checked, and cut to the source duration). `native()`
- * returns everything the model produced, untouched (raw times, probability arrays, embeddings), for research and debugging; it is not
- * checked by the gate and may contain times past the end. `analyzeWithNative()` gives both from one model run. All share one loaded model:
- * it loads on the first call, and `dispose()` releases it (a later call loads it again). Calls and `dispose()` run one at a time.
+ * Builds a model-backed analyzer from its parts, in the full `DescribedAnalyzer` shape. It owns what every model analyzer repeats: the lazy load
+ * (retried after a failure, never cached when it fails), the serial queue (calls and `dispose()` share it, so a release never lands in the middle of
+ * a run), the audio preparation and result checks of `defineAnalyzer`, and the two views of one run (`native`, `analyzeWithNative`). All share one
+ * loaded model: it loads on the first call, and `dispose()` releases it (a later call loads it again).
  */
-export type ModelAnalyzer<K extends AnalysisKind, Native, Options extends AnalyzeOptions = ProgressAnalyzeOptions> = DescribedAnalyzer<K, Options> & {
-  /** What the model produced for `audio`, untouched. */
-  native(audio: PCMData, options?: Options): Promise<Native>;
-  /** Both views from one model run. */
-  analyzeWithNative(audio: PCMData, options?: Options): Promise<{ result: AnalysisResults[K]; native: Native }>;
-  /** Releases the model once the calls ahead of it have finished. */
-  dispose(): Promise<void>;
-};
-
-/**
- * Builds a model-backed analyzer from its parts. It owns what every model analyzer repeats: the lazy load (retried after a failure, never
- * cached when it fails), the serial queue (calls and `dispose()` share it, so a release never lands in the middle of a run), the audio
- * preparation and result checks of `defineAnalyzer`, and the two views of one run (`native`, `analyzeWithNative`).
- */
-export function defineModelAnalyzer<K extends AnalysisKind, Model, Native, Options extends AnalyzeOptions = ProgressAnalyzeOptions>(
+export function defineModelAnalyzer<K extends AnalysisKind, Model, Native>(
   kind: K,
   info: AnalyzerInfoInput,
-  spec: ModelSpec<Model, Native, Options>,
-): ModelAnalyzer<K, Native, Options> {
+  spec: ModelSpec<Model, Native>,
+): DescribedAnalyzer<K, Native> {
   const described = describe(kind, info);
   const pastEnd = info.pastEnd ?? "reject";
   if (info.register) registerInfo(described);
   const enqueue = serialQueue();
   let loaded: { readonly model: Model } | undefined;
 
-  const ensure = async (options: Options | undefined): Promise<Model> => {
+  const ensure = async (options: AnalyzeOptions | undefined): Promise<Model> => {
     if (loaded) return loaded.model;
     const signal = options?.signal;
     try {
-      const model = await spec.load({ signal, onProgress: (fraction) => (options as ProgressAnalyzeOptions | undefined)?.onProgress?.(fraction) });
+      const model = await spec.load({ signal, onProgress: (fraction, stage = "model") => options?.onProgress?.(fraction, stage) });
       loaded = { model };
       return model;
     } catch (cause) {
@@ -270,18 +264,14 @@ export function defineModelAnalyzer<K extends AnalysisKind, Model, Native, Optio
     }
   };
 
-  const execute = (audio: PCMData, options: Options | undefined) =>
+  const execute = (audio: PCMData, options: AnalyzeOptions | undefined) =>
     enqueue(async () => {
       const signal = options?.signal;
       signal?.throwIfAborted();
       const prepared = prepare(described, audio);
       const model = await ensure(options);
       signal?.throwIfAborted();
-      const native = await spec.run(model, prepared, {
-        signal,
-        onProgress: (fraction) => (options as ProgressAnalyzeOptions | undefined)?.onProgress?.(fraction),
-        call: options ?? ({} as Options),
-      });
+      const native = await spec.run(model, prepared, { signal, onProgress: (fraction, stage) => options?.onProgress?.(fraction, stage) });
       signal?.throwIfAborted();
       return { native, prepared };
     });
@@ -289,11 +279,11 @@ export function defineModelAnalyzer<K extends AnalysisKind, Model, Native, Optio
   const result = (done: { native: Native; prepared: PreparedAudio }): AnalysisResults[K] =>
     finish(kind, spec.toResult ? spec.toResult(done.native, done.prepared) : done.native, done.prepared.duration, pastEnd);
 
-  const analyzer = async (audio: PCMData, options?: Options) => result(await execute(audio, options));
+  const analyzer = async (audio: PCMData, options?: AnalyzeOptions) => result(await execute(audio, options));
   return Object.assign(analyzer, {
     info: described,
-    native: async (audio: PCMData, options?: Options) => (await execute(audio, options)).native,
-    analyzeWithNative: async (audio: PCMData, options?: Options) => {
+    native: async (audio: PCMData, options?: AnalyzeOptions) => (await execute(audio, options)).native,
+    analyzeWithNative: async (audio: PCMData, options?: AnalyzeOptions) => {
       const done = await execute(audio, options);
       return { result: result(done), native: done.native };
     },

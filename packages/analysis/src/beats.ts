@@ -1,12 +1,12 @@
 /**
  * `@audiorective/analysis/beats`: beats, downbeats and tempo. Results are `BeatsResult`. `beatThisAnalyzer` is the Beat This! tracker
- * (CPJKU/beat_this, MIT) as a `ModelAnalyzer<"beats">`. The model runs in the caller's `onnxruntime-web`. The model download
+ * (CPJKU/beat_this, MIT) as a `DescribedAnalyzer<"beats", BeatThisNative>`. The model runs in the caller's `onnxruntime-web`. The model download
  * (checksum-verified), front end, chunking and post-processing are OpenMIRLab's `beat-this-infer` JavaScript entry, vendored unmodified under
  * `vendor/openmirlab/beat-this`; this entry adds the audio contract (`PCMData`, any rate, any channel count), the queue, the tempo candidates
  * and the result checks. It has no DOM dependency, so it runs in a Worker. `fitBeatGrid` fits a steady grid to a beats result.
  */
 
-import { AnalysisRequestError, defineModelAnalyzer, type AnalyzeOptions, type AnalyzerInfo, type ModelAnalyzer, type NativeArray } from "./index";
+import { AnalysisRequestError, defineModelAnalyzer, type AnalyzerInfo, type DescribedAnalyzer, type ModelOptions, type NativeArray } from "./index";
 import { BUILTIN } from "./catalog";
 import { createBeatThis, type BeatThisOptions as VendorOptions } from "./vendor/openmirlab/beat-this/index.js";
 import { lateFetch, modelFailure } from "./model-analyzer";
@@ -17,41 +17,6 @@ export { fitBeatGrid, type BeatGrid, type BeatGridOptions } from "./grid";
 /** The built-in beat analyzers, default first (the same list as `catalog("beats")` without your own). */
 export const beatsCatalog: readonly AnalyzerInfo[] = BUILTIN.beats;
 
-/** A model output as `onnxruntime-web` returns it; only the data is read. */
-export interface BeatThisTensor {
-  readonly data: ArrayLike<number>;
-}
-
-/** The part of an `onnxruntime-web` `InferenceSession` this entry uses. */
-export interface BeatThisSession {
-  readonly inputNames: readonly string[];
-  readonly outputNames: readonly string[];
-  run(feeds: Record<string, never>): Promise<Record<string, BeatThisTensor>>;
-  release?(): Promise<void>;
-}
-
-/**
- * The part of the `onnxruntime-web` module this entry uses, so the package needs no dependency on it. Pass the module itself:
- * `import * as ort from "onnxruntime-web"`.
- */
-export interface BeatThisOrt {
-  readonly InferenceSession: {
-    create(model: Uint8Array, options?: { executionProviders?: string[] }): Promise<BeatThisSession>;
-  };
-  readonly Tensor: new (type: "float32", data: Float32Array, dims: number[]) => unknown;
-}
-
-/** Where the work is: loading the model, computing the spectrogram or running the network. */
-export type BeatThisStage = "model" | "spectrogram" | "inference";
-
-/** A progress report of `beatThisAnalyzer`. */
-export interface BeatThisProgress {
-  /** The stage that is running. */
-  readonly stage: BeatThisStage;
-  /** Progress of that stage, from 0 to 1. `model` reports only while the first call downloads the model. */
-  readonly fraction: number;
-}
-
 /**
  * How the beat and downbeat logits become times. `"peaks"` picks the local maxima above one half (fast, no musical model);
  * `"dbn"` decodes them with madmom's dynamic Bayesian network, a model of bar position and tempo (steadier beats and downbeats,
@@ -59,35 +24,11 @@ export interface BeatThisProgress {
  */
 export type BeatThisPostprocessing = "peaks" | "dbn";
 
-/** Options of `beatThisAnalyzer`. */
-export interface BeatThisOptions {
+/** Options of `beatThisAnalyzer`: the `ModelOptions` every model-backed analyzer takes, plus the model and the post-processing. */
+export interface BeatThisOptions extends ModelOptions {
   /** The pinned model to use: `"small0"` (default, 8 MB) or `"final0"` (78 MB). Downloaded from Hugging Face on the first call and kept; its SHA-256 is checked before a session is created. */
   readonly model?: "small0" | "final0";
-  /** URL of a model file to use instead of the pinned download (a mirror, or a copy served from your own origin). Requires `modelSha256`. */
-  readonly modelUrl?: string | URL;
-  /** Lowercase hex SHA-256 of the file at `modelUrl`; required with it, and checked before a session is created. */
-  readonly modelSha256?: string;
-  /** The `onnxruntime-web` module. Choose its wasm path and thread count on `ort.env.wasm` before the first call. */
-  readonly ort: BeatThisOrt;
-  /** Called while the analysis runs; at least once per stage. */
-  readonly onProgress?: (progress: BeatThisProgress) => void;
-  /** Default post-processing of every call; `"peaks"` when absent. */
-  readonly postprocessing?: BeatThisPostprocessing;
-  /** The `fetch` to use for the model; defaults to the global one. */
-  readonly fetch?: typeof fetch;
-  /** ONNX execution providers; default `["wasm"]`. */
-  readonly executionProviders?: string[];
-}
-
-/** Options of one `beatThisAnalyzer` call: the socket's `signal` plus this call's own progress callback. */
-export interface BeatThisAnalyzeOptions extends AnalyzeOptions {
-  /**
-   * Progress of this call only. When given it replaces `BeatThisOptions.onProgress` for the call (the creation-time callback does not
-   * fire as well), so a queue of calls can each report to their own handler. If this call is the one that downloads the model, the
-   * `model` stage reports here too.
-   */
-  readonly onProgress?: (progress: BeatThisProgress) => void;
-  /** Post-processing of this call only; replaces `BeatThisOptions.postprocessing`. */
+  /** Post-processing of every call; `"peaks"` when absent. The model run is the same for both; make one analyzer per mode when you need both. */
   readonly postprocessing?: BeatThisPostprocessing;
 }
 
@@ -108,8 +49,8 @@ export interface BeatThisNative {
   readonly fps: 50;
 }
 
-/** A Beat This! analyzer: a `ModelAnalyzer<"beats">` that also owns the loaded model and takes the staged progress and `postprocessing` per call. */
-export type BeatThisAnalyzer = ModelAnalyzer<"beats", BeatThisNative, BeatThisAnalyzeOptions>;
+/** A Beat This! analyzer: a `DescribedAnalyzer<"beats", BeatThisNative>`. */
+export type BeatThisAnalyzer = DescribedAnalyzer<"beats", BeatThisNative>;
 
 /** The vendored entry names the peak picker `"minimal"`; this package kept `"peaks"`. */
 function toModelPostprocessing(value: BeatThisPostprocessing): "minimal" | "dbn" {
@@ -126,7 +67,8 @@ function toModelPostprocessing(value: BeatThisPostprocessing): "minimal" | "dbn"
  * checked and the session created on the first call (and again after `dispose()` or a failed load); later calls reuse them. Calls and
  * `dispose()` run one after the other. The result passes `normalizeAnalysis`.
  *
- * `options.onProgress` of a call replaces the creation-time `onProgress` for that call. `postprocessing` works the same way: `"peaks"` (default) or `"dbn"`, per call or as the creation-time default; the model run is the same, only the last step differs.
+ * `onProgress(fraction, stage)` of a call reports the stages `"model"` (only while the first call downloads the model), `"spectrogram"` and `"inference"`, each from 0 to 1.
+ * `postprocessing` is `"peaks"` (default) or `"dbn"`; the model run is the same, only the last step differs.
  * Aborting through `options.signal` rejects with the signal's reason; it takes effect between chunks (one network run, a few seconds at most). The DBN
  * runs synchronously, so an abort that arrives during it takes effect when it ends (under half a second for a 5-minute track).
  * A model that cannot be fetched, whose checksum does not match or that cannot be loaded rejects with `AnalysisRequestError`, and no session is
@@ -140,7 +82,6 @@ export function beatThisAnalyzer(options: BeatThisOptions): BeatThisAnalyzer {
     ort: ort as unknown as VendorOptions["ort"],
     postprocessing: toModelPostprocessing(options.postprocessing ?? "peaks"),
     fetch: options.fetch ?? lateFetch,
-    onProgress: options.onProgress,
     ...(model === undefined ? {} : { model }),
     ...(modelUrl === undefined ? {} : { modelUrl }),
     ...(modelSha256 === undefined ? {} : { modelSha256 }),
@@ -153,15 +94,14 @@ export function beatThisAnalyzer(options: BeatThisOptions): BeatThisAnalyzer {
   if (!info) throw new RangeError('model must be "small0" or "final0"');
   const frames = (data: Float32Array): NativeArray => ({ data, frames: data.length, classes: 1 });
 
-  return defineModelAnalyzer<"beats", typeof tracker, BeatThisNative, BeatThisAnalyzeOptions>("beats", info, {
+  return defineModelAnalyzer<"beats", typeof tracker, BeatThisNative>("beats", info, {
     load: () => tracker,
     release: (instance) => instance.dispose(),
-    async run(instance, audio, { signal, call }) {
-      const postprocessing = call.postprocessing === undefined ? undefined : toModelPostprocessing(call.postprocessing);
+    async run(instance, audio, { signal, onProgress }) {
       if (audio.mono.length === 0)
         return { beatLogits: frames(new Float32Array(0)), downbeatLogits: frames(new Float32Array(0)), beats: [], downbeats: [], fps: 50 };
       try {
-        const done = await instance.analyze(audio.mono, { signal, onProgress: call.onProgress, postprocessing });
+        const done = await instance.analyze(audio.mono, { signal, onProgress: ({ stage, fraction }) => onProgress(fraction, stage) });
         return {
           beatLogits: frames(done.beatLogits),
           downbeatLogits: frames(done.downbeatLogits),

@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { PCMData } from "@audiorective/core";
-import { AnalysisRequestError } from "../src/index";
-import { skeyAnalyzer, type SkeyOrt, type SkeyProgress, type SkeySession } from "../src/key";
+import { AnalysisRequestError, type OrtModule, type OrtSession } from "../src/index";
+import { skeyAnalyzer } from "../src/key";
 
 /** An `onnxruntime-web` stand-in whose "model" puts its probability on output `winner`, the rest evenly, whatever the audio. */
 function fakeOrt(winner: number, top = 0.5) {
@@ -22,14 +22,14 @@ function fakeOrt(winner: number, top = 0.5) {
     ) {}
     dispose() {}
   }
-  const ort: SkeyOrt = {
+  const ort = {
     Tensor: FakeTensor,
     InferenceSession: {
       async create(model) {
         log.created++;
         log.bytes = model.length;
         log.events.push("create");
-        const session: SkeySession = {
+        const session = {
           inputNames: ["audio"],
           outputNames: ["probs"],
           async run(feeds) {
@@ -52,10 +52,10 @@ function fakeOrt(winner: number, top = 0.5) {
             log.events.push("release");
           },
         };
-        return session;
+        return session as unknown as OrtSession;
       },
     },
-  };
+  } as unknown as OrtModule;
   return { ort, log };
 }
 
@@ -138,17 +138,16 @@ test("an aborted signal rejects with its reason", async () => {
   expect(log.runs).toHaveLength(0);
 });
 
-test("a call's own onProgress replaces the creation-time one", async () => {
+test("a call's onProgress gets the model download and the inference as stages", async () => {
   const { ort } = fakeOrt(3);
-  const created: SkeyProgress[] = [];
-  const own: SkeyProgress[] = [];
-  const analyze = skeyAnalyzer({ ...served, ort, fetch: (async () => model()) as typeof fetch, onProgress: (p) => created.push(p) });
-  await analyze(silence(2), { onProgress: (p) => own.push(p) });
-  expect(created).toEqual([]);
+  const own: { stage?: string; fraction: number }[] = [];
+  const analyze = skeyAnalyzer({ ...served, ort, fetch: (async () => model()) as typeof fetch });
+  await analyze(silence(2), { onProgress: (fraction, stage) => own.push({ stage, fraction }) });
   expect(own.map((p) => p.stage)).toContain("model");
   expect(own.at(-1)).toEqual({ stage: "inference", fraction: 1 });
-  await analyze(silence(2));
-  expect(created.at(-1)).toEqual({ stage: "inference", fraction: 1 });
+  const again: string[] = [];
+  await analyze(silence(2), { onProgress: (_fraction, stage) => again.push(String(stage)) });
+  expect(again).not.toContain("model"); // the model is loaded already
 });
 
 test("a model whose checksum does not match is refused with AnalysisRequestError and no session is created", async () => {
@@ -186,7 +185,7 @@ test("an abort during the network run rejects with the reason once the run has e
   const during = new AbortController();
   const pending = analyze(silence(2), {
     signal: during.signal,
-    onProgress: (p) => p.stage === "inference" && p.fraction === 0 && during.abort(new Error("mid")),
+    onProgress: (fraction, stage) => stage === "inference" && fraction === 0 && during.abort(new Error("mid")),
   });
   await expect(pending).rejects.toThrow("mid");
   const download = new AbortController();

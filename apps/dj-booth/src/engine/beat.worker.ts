@@ -43,21 +43,21 @@ type Keys = (
 ) => Promise<KeyOut>;
 const custom = (c: ModelChoice) => (c.modelUrl ? { modelUrl: c.modelUrl, modelSha256: c.modelSha256 } : {});
 /** catalog id -> how to build it; an id that is not here is not available in this app */
-const beatFactories: Record<string, (c: ModelChoice) => Beats> = {
-  "beats/beat-this-small0": (c) => beatThisAnalyzer({ model: "small0", ...custom(c), ort: ort as never }),
-  "beats/beat-this-final0": (c) => beatThisAnalyzer({ model: "final0", ...custom(c), ort: ort as never }),
+const beatFactories: Record<string, (c: ModelChoice, postprocessing: "dbn" | "peaks") => Beats> = {
+  "beats/beat-this-small0": (c, postprocessing) => beatThisAnalyzer({ model: "small0", postprocessing, ...custom(c), ort: ort as never }),
+  "beats/beat-this-final0": (c, postprocessing) => beatThisAnalyzer({ model: "final0", postprocessing, ...custom(c), ort: ort as never }),
 };
 const keyFactories: Record<string, (c: ModelChoice) => Keys> = {
   "key/s-key": (c) => {
     const skey = skeyAnalyzer({ ...custom(c), ort: ort as never });
-    return (audio, o) => skey(audio, { signal: o.signal, onProgress: ({ stage, fraction }) => stage === "inference" && o.onProgress(fraction) });
+    return (audio, o) => skey(audio, { signal: o.signal, onProgress: (fraction, stage) => stage === "inference" && o.onProgress(fraction) });
   },
   "key/dsp": () => {
     const dsp = dspKeyAnalyzer();
     return (audio, o) => dsp(audio, o);
   },
 };
-/** one analyzer per id, living as long as the worker */
+/** one analyzer per id and post-processing, living as long as the worker (the post-processing is fixed when an analyzer is made) */
 const analyzers = new Map<string, Beats>();
 const keyAnalyzers = new Map<string, Keys>();
 /**
@@ -97,21 +97,25 @@ self.onmessage = async (event: MessageEvent<BeatRequest>) => {
   controllers.set(id, controller);
   const t0 = performance.now();
   try {
-    let analyze = analyzers.get(msg.beat.id);
+    const beatKey = `${msg.beat.id}|${msg.postprocessing}`;
+    let analyze = analyzers.get(beatKey);
     if (!analyze) {
       const make = beatFactories[msg.beat.id];
       if (!make) throw new Error(`The beat analyzer "${msg.beat.id}" is not available in this app.`);
       if (msg.beat.modelUrl) await checkModel(msg.beat.modelUrl);
       ort.env.wasm.numThreads = msg.threads;
-      analyze = make(msg.beat);
-      analyzers.set(msg.beat.id, analyze);
+      // one onnx session per id: the other post-processing's analyzer of this id is released before this one loads its own
+      const other = analyzers.get(`${msg.beat.id}|${msg.postprocessing === "dbn" ? "peaks" : "dbn"}`);
+      analyzers.delete(`${msg.beat.id}|${msg.postprocessing === "dbn" ? "peaks" : "dbn"}`);
+      await other?.dispose();
+      analyze = make(msg.beat, msg.postprocessing);
+      analyzers.set(beatKey, analyze);
     }
     const result = await analyze(
       { channels: msg.channels, sampleRate: msg.sampleRate },
       {
         signal: controller.signal,
-        postprocessing: msg.postprocessing,
-        onProgress: ({ stage, fraction }) => post({ type: "progress", id, stage, fraction }),
+        onProgress: (fraction, stage) => post({ type: "progress", id, stage: stage as "model" | "spectrogram" | "inference", fraction }),
       },
     );
     const ms = performance.now() - t0;

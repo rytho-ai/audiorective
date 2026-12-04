@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { PCMData } from "@audiorective/core";
-import { AnalysisRequestError } from "../src/index";
-import { beatThisAnalyzer, type BeatThisOrt, type BeatThisProgress, type BeatThisSession } from "../src/beats";
+import { AnalysisRequestError, type OrtModule, type OrtSession } from "../src/index";
+import { beatThisAnalyzer } from "../src/beats";
 // Frame geometry of the vendored OpenMIRLab entry, so the fake model can place its beats on the global frame grid. Test-only.
 // @ts-expect-error the vendored internal modules ship no declarations
 import { chunkStarts } from "../src/vendor/openmirlab/beat-this/frames.js";
@@ -29,14 +29,14 @@ function fakeOrt(beatFrames?: readonly number[]) {
     ) {}
     dispose() {}
   }
-  const ort: BeatThisOrt = {
+  const ort = {
     Tensor: FakeTensor,
     InferenceSession: {
       async create(model) {
         log.created++;
         log.bytes = model.length;
         log.events.push("create");
-        const session: BeatThisSession = {
+        const session = {
           inputNames: ["spect"],
           outputNames: ["beat", "downbeat"],
           async run(feeds) {
@@ -58,12 +58,15 @@ function fakeOrt(beatFrames?: readonly number[]) {
             log.events.push("release");
           },
         };
-        return session;
+        return session as unknown as OrtSession;
       },
     },
-  };
+  } as unknown as OrtModule;
   return { ort, log };
 }
+
+/** One `onProgress(fraction, stage)` report. */
+type Progress = { stage?: string; fraction: number };
 
 const model = () => new Response(MODEL_BYTES);
 const silence = (seconds: number, rate = 44100, channels = 1): PCMData => ({
@@ -79,9 +82,9 @@ test("runs the model over chunks and returns beats, downbeats, bpm and candidate
   const { ort, log } = fakeOrt();
   const audio = silence(65, 22050, 2);
   expectFrames(log, audio);
-  const progress: BeatThisProgress[] = [];
-  const analyze = beatThisAnalyzer({ ...served, ort, fetch: async () => model(), onProgress: (p) => progress.push(p) });
-  const result = await analyze(audio);
+  const progress: Progress[] = [];
+  const analyze = beatThisAnalyzer({ ...served, ort, fetch: async () => model() });
+  const result = await analyze(audio, { onProgress: (fraction, stage) => progress.push({ stage, fraction }) });
   expect(log.bytes).toBe(1000);
   expect(log.runs.length).toBe(3); // 65 s = 3250 frames = three chunks
   expect(log.runs.every((dims) => dims[0] === 1 && dims[2] === 128)).toBe(true);
@@ -141,13 +144,10 @@ test("an aborted signal rejects with its reason before and between chunks", asyn
   await expect(analyze(audio, { signal: early.signal })).rejects.toThrow("stop");
   expect(log.runs.length).toBe(0);
   const later = new AbortController();
-  const midway = beatThisAnalyzer({
-    ...served,
-    ort,
-    fetch: async () => model(),
-    onProgress: (event) => event.stage === "inference" && later.abort(new Error("mid")),
-  });
-  await expect(midway(audio, { signal: later.signal })).rejects.toThrow("mid");
+  const midway = beatThisAnalyzer({ ...served, ort, fetch: async () => model() });
+  await expect(
+    midway(audio, { signal: later.signal, onProgress: (_fraction, stage) => stage === "inference" && later.abort(new Error("mid")) }),
+  ).rejects.toThrow("mid");
   expect(log.runs.length).toBe(1); // 100 s need 4 chunks; the first one ran, then the call stopped
 });
 
@@ -159,17 +159,16 @@ test("silence and very short audio give an empty beat list without candidates", 
   expect(await analyze(empty)).toEqual({ beats: [], downbeats: [] });
 });
 
-test("a call's own onProgress replaces the creation-time one, so queued calls report to their own callbacks", async () => {
+test("each call reports to its own onProgress, so queued calls drive their own callbacks", async () => {
   const { ort, log } = fakeOrt();
   const audio = silence(40, 22050);
   expectFrames(log, audio);
-  const creation: BeatThisProgress[] = [];
-  const analyze = beatThisAnalyzer({ ...served, ort, fetch: async () => model(), onProgress: (p) => creation.push(p) });
-  const a: BeatThisProgress[] = [];
-  const b: BeatThisProgress[] = [];
-  const aWhenFirstDone = analyze(audio, { onProgress: (p) => a.push(p) }).then(() => ({ a: a.length, b: b.length }));
-  const second = analyze(audio, { onProgress: (p) => b.push(p) });
-  const third = analyze(audio); // no per-call callback: the creation-time one serves it
+  const analyze = beatThisAnalyzer({ ...served, ort, fetch: async () => model() });
+  const a: Progress[] = [];
+  const b: Progress[] = [];
+  const aWhenFirstDone = analyze(audio, { onProgress: (fraction, stage) => a.push({ stage, fraction }) }).then(() => ({ a: a.length, b: b.length }));
+  const second = analyze(audio, { onProgress: (fraction, stage) => b.push({ stage, fraction }) });
+  const third = analyze(audio); // no callback: nothing is reported
   const [seen] = await Promise.all([aWhenFirstDone, second, third]);
 
   expect(seen).toEqual({ a: a.length, b: 0 }); // calls are serialised: b had not started when a finished
@@ -178,27 +177,25 @@ test("a call's own onProgress replaces the creation-time one, so queued calls re
   expect(a.at(-1)).toEqual({ stage: "inference", fraction: 1 });
   expect(b.at(-1)).toEqual({ stage: "inference", fraction: 1 });
   expect(b.length).toBe(a.length - 2); // the same stages, minus the model download
-  expect(creation).toEqual(b); // only the third call reached the creation-time callback, and it ran the same stages as b
 });
 
-test("postprocessing 'dbn' decodes the same logits with the DBN, per call or as the creation-time default; peaks stay the default", async () => {
+test("postprocessing 'dbn' decodes the same logits with the DBN; peaks stay the default", async () => {
   const { ort, log } = fakeOrt();
   const audio = silence(65, 22050, 1);
   expectFrames(log, audio);
   const analyze = beatThisAnalyzer({ ...served, ort, fetch: async () => model() });
   const peaks = await analyze(audio);
   log.runs.length = 0;
-  const dbn = await analyze(audio, { postprocessing: "dbn" });
+  const preset = beatThisAnalyzer({ ...served, ort, fetch: async () => model(), postprocessing: "dbn" });
+  const dbn = await preset(audio);
   expect(log.runs.length).toBe(3); // the same model run, only the last step differs
   expect(dbn.beats.length).toBe(peaks.beats.length);
   dbn.beats.forEach((t, i) => expect(Math.abs(t - peaks.beats[i])).toBeLessThanOrEqual(0.02 + 1e-9));
   expect(dbn.bpm).toBeCloseTo(120, 0);
   expect(dbn.downbeats?.length).toBeGreaterThan(30);
-  const preset = beatThisAnalyzer({ ...served, ort, fetch: async () => model(), postprocessing: "dbn" });
+  const explicit = beatThisAnalyzer({ ...served, ort, fetch: async () => model(), postprocessing: "peaks" });
   log.runs.length = 0; // the fake answers by the index of the run
-  expect(await preset(audio)).toEqual(dbn);
-  log.runs.length = 0;
-  expect(await preset(audio, { postprocessing: "peaks" })).toEqual(peaks);
+  expect(await explicit(audio)).toEqual(peaks);
 });
 
 test("a model whose checksum does not match is refused with AnalysisRequestError and no session is created", async () => {

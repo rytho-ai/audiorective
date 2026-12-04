@@ -69,11 +69,16 @@ describe("keyAnalyzer", () => {
     expect(await keyAnalyzer()({ sampleRate: 44100, channels: [new Float32Array(0)] })).toEqual({ tonic: "C", mode: "major", confidence: 0 });
   });
 
-  test("per-call onProgress replaces the creation-time one and ends at 1", async () => {
-    const created: number[] = [];
+  test("per-call onProgress ends at 1 and names no stage", async () => {
     const call: number[] = [];
-    await keyAnalyzer({ onProgress: (f) => created.push(f) })(progression(0, MAJOR, 20), { onProgress: (f) => call.push(f) });
-    expect(created).toEqual([]);
+    const stages: unknown[] = [];
+    await keyAnalyzer()(progression(0, MAJOR, 20), {
+      onProgress: (f, stage) => {
+        call.push(f);
+        stages.push(stage);
+      },
+    });
+    expect(stages.every((stage) => stage === undefined)).toBe(true);
     expect(call.at(-1)).toBe(1);
     expect(call).toEqual([...call].sort((a, b) => a - b));
   });

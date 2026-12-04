@@ -3,9 +3,8 @@
  * synchronous measurement; `loudnessAnalyzer` is the same behind the analyzer socket. Pure, so it runs anywhere, including in a Worker.
  */
 import type { PCMData } from "@audiorective/core";
-import { normalizeAnalysis, type AnalyzerInfo, type DescribedAnalyzer, type LoudnessResult } from "./index";
+import { defineAnalyzer, type AnalyzerInfo, type DescribedAnalyzer, type LoudnessResult } from "./index";
 import { BUILTIN } from "./catalog";
-import { durationOf } from "./socket";
 import { kWeighting, PHASES, TAPS } from "./bs1770";
 
 /** The built-in loudness analyzers (the same list as `catalog("loudness")` without your own). */
@@ -110,13 +109,11 @@ export function measureLoudness(audio: PCMData): LoudnessResult {
 
 /**
  * The built-in loudness analyzer: `measureLoudness` behind the socket, so loudness can be requested like any other kind (and swapped for a server through
- * `httpAnalyzer("loudness", ...)`). It measures every channel at the audio's own rate (id `"loudness/bs1770"`). Rejects with the signal's reason when
- * `options.signal` is already aborted.
+ * `httpAnalyzer("loudness", ...)`). It measures every channel at the audio's own rate (id `"loudness/bs1770"`). `native()` is the measurement itself; `dispose()` resolves
+ * at once. Rejects with the signal's reason when `options.signal` is already aborted.
  */
-export const loudnessAnalyzer: DescribedAnalyzer<"loudness"> = Object.assign(
-  async (audio: PCMData, options?: { readonly signal?: AbortSignal }) => {
-    options?.signal?.throwIfAborted();
-    return normalizeAnalysis("loudness", measureLoudness(audio), durationOf(audio));
-  },
-  { info: BUILTIN.loudness[0] },
+export const loudnessAnalyzer: DescribedAnalyzer<"loudness", LoudnessResult> = defineAnalyzer<"loudness", LoudnessResult>(
+  "loudness",
+  BUILTIN.loudness[0],
+  { run: ({ source }) => measureLoudness(source), toResult: (native) => native },
 );

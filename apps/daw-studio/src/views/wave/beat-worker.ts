@@ -6,7 +6,7 @@
 import * as ort from "onnxruntime-web/wasm";
 import wasmUrl from "ort-asset:wasm";
 import glueUrl from "ort-asset:loader";
-import { beatThisAnalyzer, type BeatThisAnalyzer, type BeatThisOrt, type BeatThisProgress } from "@audiorective/analysis/beats";
+import { beatThisAnalyzer, type BeatThisAnalyzer } from "@audiorective/analysis/beats";
 
 export interface BeatRequest {
   id: number;
@@ -33,36 +33,35 @@ ort.env.logLevel = "error";
 interface Build {
   modelUrl?: string;
   modelSha256?: string;
-  onProgress: (p: BeatThisProgress) => void;
 }
 const custom = (c: Build) => (c.modelUrl ? { modelUrl: c.modelUrl, modelSha256: c.modelSha256 } : {});
 /** catalog id -> how to build it; an id that is not here is not available in this app */
 const factories: Record<string, (c: Build) => BeatThisAnalyzer> = {
-  "beats/beat-this-small0": (c) => beatThisAnalyzer({ model: "small0", ...custom(c), ort: ort as unknown as BeatThisOrt, onProgress: c.onProgress }),
-  "beats/beat-this-final0": (c) => beatThisAnalyzer({ model: "final0", ...custom(c), ort: ort as unknown as BeatThisOrt, onProgress: c.onProgress }),
+  "beats/beat-this-small0": (c) => beatThisAnalyzer({ model: "small0", ...custom(c), ort: ort as never }),
+  "beats/beat-this-final0": (c) => beatThisAnalyzer({ model: "final0", ...custom(c), ort: ort as never }),
 };
 
 let analyzer: BeatThisAnalyzer | undefined;
 let analyzerFor = "";
-let job = 0;
 
 self.onmessage = async (event: MessageEvent<BeatRequest>) => {
   const { id, analyzer: analyzerId, modelUrl, modelSha256, channels, sampleRate } = event.data;
   const wanted = `${analyzerId}|${modelUrl ? `${modelUrl}#${modelSha256}` : ""}`;
-  job = id;
   try {
     if (analyzerFor !== wanted) {
       await analyzer?.dispose();
       analyzerFor = wanted;
       const make = factories[analyzerId];
       if (!make) throw new Error(`The beats analyzer "${analyzerId}" is not available in this app.`);
-      analyzer = make({
-        modelUrl,
-        modelSha256,
-        onProgress: ({ stage, fraction }) => self.postMessage({ id: job, type: "progress", stage, fraction } satisfies BeatMessage),
-      });
+      analyzer = make({ modelUrl, modelSha256 });
     }
-    const r = await analyzer!({ channels, sampleRate });
+    const r = await analyzer!(
+      { channels, sampleRate },
+      {
+        onProgress: (fraction, stage) =>
+          self.postMessage({ id, type: "progress", stage: stage as "model" | "spectrogram" | "inference", fraction } satisfies BeatMessage),
+      },
+    );
     self.postMessage({
       id,
       type: "done",

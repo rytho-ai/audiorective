@@ -83,13 +83,19 @@ export interface AnalysisResults {
 /** The name of an analysis, a key of `AnalysisResults`. */
 export type AnalysisKind = keyof AnalysisResults;
 
-/** Options every analyzer call accepts. */
+/** Options every analyzer call accepts, the same for every analyzer. */
 export interface AnalyzeOptions {
   /** Aborts the analysis; the returned promise then rejects with the platform `AbortError` (the signal's reason). */
   readonly signal?: AbortSignal;
+  /**
+   * Called as the analysis advances. `fraction` is the fraction done, 0 to 1 (not time remaining); within one `stage` it does not go down.
+   * `stage` names the phase when the analyzer has several (Beat This!: `"model"`, `"spectrogram"`, `"inference"`; S-KEY: `"model"`, `"inference"`)
+   * and is `undefined` when it has one. An analyzer that has nothing to report never calls it.
+   */
+  readonly onProgress?: (fraction: number, stage?: string) => void;
 }
 
-/** The socket: any function from audio to the result of kind `K` (a built-in, a wasm or ONNX wrapper, an HTTP plug). */
+/** The socket: any function from audio to the result of kind `K` (a built-in, a wasm or ONNX wrapper, an HTTP plug). The minimal shape; see `DescribedAnalyzer` for what every analyzer in this package returns. */
 export type Analyzer<K extends AnalysisKind> = (audio: PCMData, options?: AnalyzeOptions) => Promise<AnalysisResults[K]>;
 
 /** What a catalog lists about one analyzer. Listing a catalog downloads nothing. */
@@ -114,20 +120,36 @@ export interface AnalyzerInfo {
   readonly notes?: string;
 }
 
-/** Per-call options of an analyzer that reports progress as one fraction (the analyzers made by `defineAnalyzer` and `defineModelAnalyzer`). */
-export interface ProgressAnalyzeOptions extends AnalyzeOptions {
-  /** Fraction done, 0 to 1. Not time remaining. */
-  readonly onProgress?: (fraction: number) => void;
-}
-
 /**
- * An analyzer that also describes itself in `info`. The built-in analyzers and those made by `defineAnalyzer` are this type; it is an
- * `Analyzer<K>`, so it goes wherever an analyzer goes.
+ * The one shape every analyzer has, built-in or your own: calling it returns the category's result (the socket view: checked by
+ * `normalizeAnalysis` and cut to the source duration), and it carries `info`, `native()`, `analyzeWithNative()` and `dispose()`. It is an
+ * `Analyzer<K>`, so it goes wherever an analyzer goes. `Native` is what the analyzer produced before the gate: a model's output arrays,
+ * the DSP key finder's pitch-class profile, the loudness measurement, an HTTP server's raw `result`. `native()` and `analyzeWithNative()` run the
+ * same analysis as a call and are not checked by the gate (they may contain times past the end).
  */
-export type DescribedAnalyzer<K extends AnalysisKind, Options extends AnalyzeOptions = ProgressAnalyzeOptions> = ((
-  audio: PCMData,
-  options?: Options,
-) => Promise<AnalysisResults[K]>) & { readonly info: AnalyzerInfo };
+export type DescribedAnalyzer<K extends AnalysisKind, Native = unknown> = Analyzer<K> & {
+  /** What the analyzer says about itself; listed in `catalog(kind)` when registered. */
+  readonly info: AnalyzerInfo;
+  /** What the analyzer produced for `audio`, untouched. */
+  native(audio: PCMData, options?: AnalyzeOptions): Promise<Native>;
+  /** Both views from one run. */
+  analyzeWithNative(audio: PCMData, options?: AnalyzeOptions): Promise<{ result: AnalysisResults[K]; native: Native }>;
+  /** Releases what the analyzer holds (a loaded model, caches) once the calls ahead of it have finished; a later call loads it again. Resolves at once when it holds nothing. */
+  dispose(): Promise<void>;
+};
+
+/** Builds a `DescribedAnalyzer` from one function that returns both views. @internal */
+export function describeRun<K extends AnalysisKind, Native>(
+  info: AnalyzerInfo,
+  run: (audio: PCMData, options: AnalyzeOptions | undefined) => Promise<{ result: AnalysisResults[K]; native: Native }>,
+): DescribedAnalyzer<K, Native> {
+  return Object.assign(async (audio: PCMData, options?: AnalyzeOptions) => (await run(audio, options)).result, {
+    info,
+    native: async (audio: PCMData, options?: AnalyzeOptions) => (await run(audio, options)).native,
+    analyzeWithNative: (audio: PCMData, options?: AnalyzeOptions) => run(audio, options),
+    dispose: () => Promise.resolve(),
+  });
+}
 
 /** Thrown when an analyzer's output breaks the rules of its kind; `kind` and `field` name what was wrong (`times[3]`, `bpm`). */
 export class AnalysisResultError extends Error {
@@ -331,15 +353,25 @@ export interface HttpAnalyzerOptions {
 }
 
 /**
- * An analyzer that sends the audio to an HTTP server. It POSTs the audio as WAV bytes (`Content-Type: audio/wav`, same sample rate and
+ * An analyzer that sends the audio to an HTTP server (`native()` is the response's raw `result`; `dispose()` does nothing). It POSTs the audio as WAV bytes (`Content-Type: audio/wav`, same sample rate and
  * channels as the input) and expects JSON `{ "version": 1, "kind": "<kind>", "result": { ... } }`; `result` then passes `normalizeAnalysis`.
  * A failed request, a non-2xx status, a body that is not JSON, or a wrong `version` or `kind` rejects with `AnalysisRequestError`
  * (`status` when a response arrived, `cause` when there is an underlying error); an invalid `result` rejects with `AnalysisResultError`.
  * Aborting through `options.signal` rejects with the platform `AbortError` (the signal's reason), not an `AnalysisRequestError`.
  */
-export function httpAnalyzer<K extends AnalysisKind>(kind: K, options: HttpAnalyzerOptions): Analyzer<K> {
+export function httpAnalyzer<K extends AnalysisKind>(kind: K, options: HttpAnalyzerOptions): DescribedAnalyzer<K> {
   const { url, headers, bitDepth } = options;
-  return async (audio, analyzeOptions) => {
+  const info: AnalyzerInfo = Object.freeze({
+    id: `${kind}/http`,
+    kind,
+    name: "HTTP analyzer",
+    license: "unknown",
+    commercialUse: true,
+    sampleRate: "native",
+    downloadBytes: 0,
+    notes: "Sends the audio to a server; what runs there is the server's.",
+  });
+  return describeRun<K, unknown>(info, async (audio, analyzeOptions) => {
     const signal = analyzeOptions?.signal;
     signal?.throwIfAborted();
     const body = encodeWavBytes(audio, { bitDepth });
@@ -370,17 +402,27 @@ export function httpAnalyzer<K extends AnalysisKind>(kind: K, options: HttpAnaly
     if (envelope.kind !== kind)
       throw new AnalysisRequestError(kind, `Analysis server answered kind "${String(envelope.kind)}" for a "${kind}" request.`, { status });
     if (!("result" in envelope)) throw new AnalysisRequestError(kind, `Analysis server response for "${kind}" has no result.`, { status });
-    return normalizeAnalysis(kind, envelope.result, durationOf(audio));
-  };
+    return { result: normalizeAnalysis(kind, envelope.result, durationOf(audio)), native: envelope.result };
+  });
 }
 
 /**
- * An analyzer that ignores the audio and returns `result`, checked by `normalizeAnalysis` against each call's audio duration. For tests, demos, and
+ * An analyzer that ignores the audio and returns `result` (`native()` is `result` as given; `dispose()` does nothing), checked by `normalizeAnalysis` against each call's audio duration. For tests, demos, and
  * times you already have. Rejects with the signal's reason when `options.signal` is already aborted.
  */
-export function staticAnalyzer<K extends AnalysisKind>(kind: K, result: AnalysisResults[K]): Analyzer<K> {
-  return async (audio, options) => {
+export function staticAnalyzer<K extends AnalysisKind>(kind: K, result: AnalysisResults[K]): DescribedAnalyzer<K, AnalysisResults[K]> {
+  const info: AnalyzerInfo = Object.freeze({
+    id: `${kind}/static`,
+    kind,
+    name: "Static result",
+    license: "n/a",
+    commercialUse: true,
+    sampleRate: "native",
+    downloadBytes: 0,
+    notes: "Ignores the audio and returns the result it was given.",
+  });
+  return describeRun<K, AnalysisResults[K]>(info, async (audio, options) => {
     options?.signal?.throwIfAborted();
-    return normalizeAnalysis(kind, result, durationOf(audio));
-  };
+    return { result: normalizeAnalysis(kind, result, durationOf(audio)), native: result };
+  });
 }

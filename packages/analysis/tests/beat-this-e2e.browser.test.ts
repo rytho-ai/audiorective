@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { beatThisAnalyzer, type BeatThisOrt } from "../src/beats";
+import type { OrtModule } from "../src/index";
+import { beatThisAnalyzer } from "../src/beats";
 
 declare const __BEAT_THIS_MODEL__: string;
 
@@ -71,7 +72,7 @@ const fMeasure = (found: readonly number[], truth: readonly number[], tolerance 
 
 describe.skipIf(!modelPath)("Beat This! small0 in onnxruntime-web (BEAT_THIS_MODEL)", () => {
   test("beats a rendered drum loop: tempo and beat F-measure against the grid", async () => {
-    const ort = (await import("onnxruntime-web/wasm")) as unknown as BeatThisOrt & { env: { wasm: { numThreads: number } } };
+    const ort = (await import("onnxruntime-web/wasm")) as unknown as OrtModule & { env: { wasm: { numThreads: number } } };
     ort.env.wasm.numThreads = 1;
     const buffer = await drumLoop();
     const audio = { sampleRate: buffer.sampleRate, channels: [buffer.getChannelData(0)] };
