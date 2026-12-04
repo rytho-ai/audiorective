@@ -23,8 +23,13 @@ export default defineConfig({
   },
   dts: true,
   // `/chords` resolves the Soxr resampler (an LGPL-2.1-or-later wasm) beside its own entry, at the same relative path the source tree has, and the notices travel with it.
-  copy: ["soxr.wasm", "COPYING.LESSER", "LICENSE.soxr", "LICENSE.wrapper", "DEPENDENCY.txt"].map((file) => ({
-    from: `src/vendor/openmirlab/lv-chordia/assets/${file}`,
-    to: `dist/vendor/openmirlab/lv-chordia/assets/${file}`,
-  })),
+  // The vendored entry names the same wasm as its own default (`./assets/soxr.wasm`, which `lvChordiaAnalyzer` never uses because it always passes its own URL), and a bundler that
+  // sees that path warns when the file is missing, so the wasm is also there; a bundler that emits assets gives both paths one hashed file (same content).
+  copy: [
+    ...["soxr.wasm", "COPYING.LESSER", "LICENSE.soxr", "LICENSE.wrapper", "DEPENDENCY.txt"].map((file) => ({
+      from: `src/vendor/openmirlab/lv-chordia/assets/${file}`,
+      to: `dist/vendor/openmirlab/lv-chordia/assets/${file}`,
+    })),
+    { from: "src/vendor/openmirlab/lv-chordia/assets/soxr.wasm", to: "dist/assets/soxr.wasm" },
+  ],
 });
