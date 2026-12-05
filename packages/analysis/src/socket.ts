@@ -1,4 +1,10 @@
 import { encodeWavBytes, type PCMData } from "@audiorective/core";
+import { AnalysisRequestError, AnalysisResultError } from "./errors";
+import { isRecord } from "./gate-context";
+import type { PITCH_CLASSES } from "./builtin-gates";
+import { resolveKind, runGate, type KindRef } from "./kinds";
+
+export { AnalysisRequestError, AnalysisResultError };
 
 export type { PCMData };
 
@@ -69,6 +75,24 @@ export interface LoudnessResult {
   readonly samplePeakDbFS: number | null;
 }
 
+/** One label of a tag vocabulary and how strongly the audio matches it. */
+export interface Tag {
+  /** The label, such as `"Guitar"`; non-empty. */
+  readonly label: string;
+  /** The label's stable identifier in its vocabulary (for AudioSet, the MID such as `"/m/0342h"`); non-empty and unique within a result. */
+  readonly id: string;
+  /** How strongly the audio matches, from 0 to 1. Each label is scored on its own (several can be high at once); not a calibrated probability. */
+  readonly score: number;
+}
+
+/** Whole-clip labels of a piece of audio: what it sounds like (instruments, voices, genres), with no times. */
+export interface TagsResult {
+  /** Every label of the vocabulary, with its score, sorted by `score` from high to low (ties keep the vocabulary's order). */
+  readonly tags: readonly Tag[];
+  /** Names the label set the scores belong to, such as `"audioset-527"`; compare it before comparing scores across analyzers. */
+  readonly vocabulary: string;
+}
+
 /**
  * Maps each analysis kind to the result an analyzer of that kind returns. Every time is in seconds of the source audio.
  * New kinds extend this interface; the socket itself does not change.
@@ -78,9 +102,20 @@ export interface AnalysisResults {
   beats: BeatsResult;
   loudness: LoudnessResult;
   key: KeyResult;
+  tags: TagsResult;
 }
 
-/** The name of an analysis, a key of `AnalysisResults`. */
+/**
+ * The name of an analysis, a key of `AnalysisResults`. A kind of your own joins it by declaration merging, then `defineAnalysisKind` registers its gate:
+ *
+ * ```ts
+ * declare module "@audiorective/analysis" {
+ *   interface AnalysisResults {
+ *     sections: { sections: { start: number; end: number; label: string }[] };
+ *   }
+ * }
+ * ```
+ */
 export type AnalysisKind = keyof AnalysisResults;
 
 /** Options every analyzer call accepts, the same for every analyzer. */
@@ -151,185 +186,19 @@ export function describeRun<K extends AnalysisKind, Native>(
   });
 }
 
-/** Thrown when an analyzer's output breaks the rules of its kind; `kind` and `field` name what was wrong (`times[3]`, `bpm`). */
-export class AnalysisResultError extends Error {
-  /** The analysis kind whose result was rejected. */
-  readonly kind: AnalysisKind;
-  /** The offending field, for example `times[3]` or `bpm`; `result` when the whole value has the wrong shape. */
-  readonly field: string;
-  constructor(kind: AnalysisKind, field: string, problem: string) {
-    super(`Analysis result for "${kind}" is invalid: ${field} ${problem}.`);
-    this.name = "AnalysisResultError";
-    this.kind = kind;
-    this.field = field;
-  }
-}
-
-/** Thrown when `httpAnalyzer` could not get a valid response; `status` is the HTTP status when one arrived, `cause` the underlying error. */
-export class AnalysisRequestError extends Error {
-  /** The analysis kind that was requested. */
-  readonly kind: AnalysisKind;
-  /** The HTTP status code, or `undefined` when no response arrived (network failure). */
-  readonly status: number | undefined;
-  constructor(kind: AnalysisKind, message: string, options: { status?: number; cause?: unknown } = {}) {
-    super(message, options.cause === undefined ? undefined : { cause: options.cause });
-    this.name = "AnalysisRequestError";
-    this.kind = kind;
-    this.status = options.status;
-  }
-}
-
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
-
-/** Checks a time list: finite numbers inside `[0, duration]`. Returns it sorted with duplicates removed. */
-function timeList(kind: AnalysisKind, field: string, value: unknown, duration: number): number[] {
-  if (!Array.isArray(value)) throw new AnalysisResultError(kind, field, "must be an array of times in seconds");
-  const times: number[] = [];
-  for (let i = 0; i < value.length; i++) {
-    const time: unknown = value[i];
-    const at = `${field}[${i}]`;
-    if (typeof time !== "number" || !Number.isFinite(time)) throw new AnalysisResultError(kind, at, "must be a finite number");
-    if (time < 0 || time > duration) throw new AnalysisResultError(kind, at, `must be within 0 and the audio duration (${duration} s)`);
-    times.push(time);
-  }
-  times.sort((a, b) => a - b);
-  return times.filter((time, i) => i === 0 || time !== times[i - 1]);
-}
-
-function normalizeOnsets(raw: unknown, duration: number): OnsetsResult {
-  if (!isRecord(raw)) throw new AnalysisResultError("onsets", "result", "must be an object");
-  return { times: timeList("onsets", "times", raw.times, duration) };
-}
-
-/** Checks the tempo candidates: finite `bpm` above 0, `weight` from 0 to 1, weights not increasing. */
-function tempoCandidateList(value: unknown): TempoCandidate[] {
-  if (!Array.isArray(value)) throw new AnalysisResultError("beats", "tempoCandidates", "must be an array of { bpm, weight }");
-  const list: TempoCandidate[] = [];
-  for (let i = 0; i < value.length; i++) {
-    const item: unknown = value[i];
-    const at = `tempoCandidates[${i}]`;
-    if (!isRecord(item)) throw new AnalysisResultError("beats", at, "must be an object { bpm, weight }");
-    const { bpm, weight } = item;
-    if (typeof bpm !== "number" || !Number.isFinite(bpm) || bpm <= 0)
-      throw new AnalysisResultError("beats", `${at}.bpm`, "must be a finite number above 0");
-    if (typeof weight !== "number" || !(weight >= 0 && weight <= 1))
-      throw new AnalysisResultError("beats", `${at}.weight`, "must be a number from 0 to 1");
-    if (i > 0 && weight > list[i - 1].weight)
-      throw new AnalysisResultError("beats", `${at}.weight`, "must not be larger than the weight before it (most likely first)");
-    list.push({ bpm, weight });
-  }
-  return list;
-}
-
-function normalizeBeats(raw: unknown, duration: number): BeatsResult {
-  if (!isRecord(raw)) throw new AnalysisResultError("beats", "result", "must be an object");
-  const beats = timeList("beats", "beats", raw.beats, duration);
-  const result: { beats: number[]; downbeats?: number[]; bpm?: number; tempoCandidates?: TempoCandidate[] } = { beats };
-  if (raw.downbeats !== undefined) {
-    const downbeats = timeList("beats", "downbeats", raw.downbeats, duration);
-    const known = new Set(beats);
-    const stray = downbeats.findIndex((time) => !known.has(time));
-    if (stray !== -1) throw new AnalysisResultError("beats", `downbeats[${stray}]`, "must also be one of the beats");
-    result.downbeats = downbeats;
-  }
-  if (raw.bpm !== undefined) {
-    if (typeof raw.bpm !== "number" || !Number.isFinite(raw.bpm) || raw.bpm <= 0)
-      throw new AnalysisResultError("beats", "bpm", "must be a finite number above 0");
-    result.bpm = raw.bpm;
-  }
-  if (raw.tempoCandidates !== undefined) result.tempoCandidates = tempoCandidateList(raw.tempoCandidates);
-  return result;
-}
-
-/** A level that is `null` for audio where it is undefined (silence), else a finite number. A missing field counts as `null`. */
-function levelOrNull(field: string, value: unknown): number | null {
-  if (value === undefined || value === null) return null;
-  if (typeof value !== "number" || !Number.isFinite(value)) throw new AnalysisResultError("loudness", field, "must be null or a finite number");
-  return value;
-}
-
-function normalizeLoudness(raw: unknown): LoudnessResult {
-  if (!isRecord(raw)) throw new AnalysisResultError("loudness", "result", "must be an object");
-  return {
-    integratedLUFS: levelOrNull("integratedLUFS", raw.integratedLUFS),
-    truePeakDbTP: levelOrNull("truePeakDbTP", raw.truePeakDbTP),
-    samplePeakDbFS: levelOrNull("samplePeakDbFS", raw.samplePeakDbFS),
-  };
-}
-
-const PITCH_CLASSES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"] as const;
-const KEY_TONICS: readonly string[] = PITCH_CLASSES;
-const KEY_MODES: readonly string[] = ["major", "minor"];
-
-function keyName(kind: "key", field: string, value: unknown, allowed: readonly string[], what: string): string {
-  if (typeof value !== "string" || !allowed.includes(value)) throw new AnalysisResultError(kind, field, `must be ${what}`);
-  return value;
-}
-
-/** Checks the candidate list: valid keys, finite scores, no key twice, scores not increasing (best first). */
-function keyCandidateList(value: unknown): KeyCandidate[] {
-  if (!Array.isArray(value)) throw new AnalysisResultError("key", "scores", "must be an array of { tonic, mode, score }");
-  const list: KeyCandidate[] = [];
-  const seen = new Set<string>();
-  for (let i = 0; i < value.length; i++) {
-    const item: unknown = value[i];
-    const at = `scores[${i}]`;
-    if (!isRecord(item)) throw new AnalysisResultError("key", at, "must be an object { tonic, mode, score }");
-    const tonic = keyName(
-      "key",
-      `${at}.tonic`,
-      item.tonic,
-      KEY_TONICS,
-      'one of "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"',
-    ) as KeyTonic;
-    const mode = keyName("key", `${at}.mode`, item.mode, KEY_MODES, '"major" or "minor"') as KeyMode;
-    const { score } = item;
-    if (typeof score !== "number" || !Number.isFinite(score)) throw new AnalysisResultError("key", `${at}.score`, "must be a finite number");
-    if (seen.has(`${tonic} ${mode}`)) throw new AnalysisResultError("key", at, "must not repeat a key listed before it");
-    seen.add(`${tonic} ${mode}`);
-    if (i > 0 && score > list[i - 1].score)
-      throw new AnalysisResultError("key", `${at}.score`, "must not be larger than the score before it (best first)");
-    list.push({ tonic, mode, score });
-  }
-  return list;
-}
-
-function normalizeKey(raw: unknown): KeyResult {
-  if (!isRecord(raw)) throw new AnalysisResultError("key", "result", "must be an object");
-  const tonic = keyName("key", "tonic", raw.tonic, KEY_TONICS, 'one of "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"') as KeyTonic;
-  const mode = keyName("key", "mode", raw.mode, KEY_MODES, '"major" or "minor"') as KeyMode;
-  const { confidence } = raw;
-  if (typeof confidence !== "number" || !(confidence >= 0 && confidence <= 1))
-    throw new AnalysisResultError("key", "confidence", "must be a number from 0 to 1");
-  const result: { tonic: KeyTonic; mode: KeyMode; confidence: number; scores?: KeyCandidate[] } = { tonic, mode, confidence };
-  if (raw.scores !== undefined) {
-    const scores = keyCandidateList(raw.scores);
-    if (scores.length > 0 && (scores[0].tonic !== tonic || scores[0].mode !== mode))
-      throw new AnalysisResultError("key", "scores[0]", "must be the same key as tonic and mode");
-    result.scores = scores;
-  }
-  return result;
-}
-
-const gates: { [K in AnalysisKind]: (raw: unknown, duration: number) => AnalysisResults[K] } = {
-  onsets: normalizeOnsets,
-  beats: normalizeBeats,
-  loudness: (raw) => normalizeLoudness(raw),
-  key: (raw) => normalizeKey(raw),
-};
-
 /**
  * The gate every analyzer's output passes before an app sees it. Returns a fresh result of kind `kind` with times sorted and
  * de-duplicated (exact equality), and drops fields the kind does not define. Throws `AnalysisResultError` (naming the kind and field) when a
  * time is not a finite number or lies outside `[0, durationSeconds]` (out-of-range values are rejected, never clipped, so a wrong
- * sample-rate or unit mix-up shows up instead of being hidden), when `downbeats` are not a subset of `beats`, when `bpm` is not finite and above 0, when a loudness level is neither `null` nor a finite number, or when a key has an unknown `tonic` or `mode`, a `confidence` outside 0 to 1, or `scores` that are malformed, repeat a key, increase, or do not start with the key itself.
+ * sample-rate or unit mix-up shows up instead of being hidden), when `downbeats` are not a subset of `beats`, when `bpm` is not finite and above 0, when a loudness level is neither `null` nor a finite number, when a key has an unknown `tonic` or `mode`, a `confidence` outside 0 to 1, or `scores` that are malformed, repeat a key, increase, or do not start with the key itself, or when a tag has an empty `label` or `id`, a repeated `id` or a `score` outside 0 to 1 (the tags come back sorted by score, high to low).
+ * `kind` is a built-in kind's name, the name of a kind added with `defineAnalysisKind` or its handle; the gate of a kind of your own is the one you gave it.
  * Throws `TypeError` for an unknown kind and `RangeError` when `durationSeconds` is not a finite number of at least 0.
  */
-export function normalizeAnalysis<K extends AnalysisKind>(kind: K, raw: unknown, durationSeconds: number): AnalysisResults[K] {
-  if (!Object.hasOwn(gates, kind)) throw new TypeError(`Unknown analysis kind "${String(kind)}".`);
+export function normalizeAnalysis<K extends AnalysisKind>(kind: KindRef<K>, raw: unknown, durationSeconds: number): AnalysisResults[K] {
+  const name = resolveKind(kind);
   if (!Number.isFinite(durationSeconds) || durationSeconds < 0)
     throw new RangeError("normalizeAnalysis: durationSeconds must be a finite number of at least 0");
-  return gates[kind](raw, durationSeconds) as AnalysisResults[K];
+  return runGate(name, raw, durationSeconds) as AnalysisResults[K];
 }
 
 /** The duration of `audio` in seconds. @internal */
@@ -359,7 +228,8 @@ export interface HttpAnalyzerOptions {
  * (`status` when a response arrived, `cause` when there is an underlying error); an invalid `result` rejects with `AnalysisResultError`.
  * Aborting through `options.signal` rejects with the platform `AbortError` (the signal's reason), not an `AnalysisRequestError`.
  */
-export function httpAnalyzer<K extends AnalysisKind>(kind: K, options: HttpAnalyzerOptions): DescribedAnalyzer<K> {
+export function httpAnalyzer<K extends AnalysisKind>(kindRef: KindRef<K>, options: HttpAnalyzerOptions): DescribedAnalyzer<K> {
+  const kind = resolveKind(kindRef);
   const { url, headers, bitDepth } = options;
   const info: AnalyzerInfo<K> = Object.freeze({
     id: `${kind}/http`,
@@ -410,7 +280,8 @@ export function httpAnalyzer<K extends AnalysisKind>(kind: K, options: HttpAnaly
  * An analyzer that ignores the audio and returns `result` (`native()` is `result` as given; `dispose()` does nothing), checked by `normalizeAnalysis` against each call's audio duration. For tests, demos, and
  * times you already have. Rejects with the signal's reason when `options.signal` is already aborted.
  */
-export function staticAnalyzer<K extends AnalysisKind>(kind: K, result: AnalysisResults[K]): DescribedAnalyzer<K, AnalysisResults[K]> {
+export function staticAnalyzer<K extends AnalysisKind>(kindRef: KindRef<K>, result: AnalysisResults[K]): DescribedAnalyzer<K, AnalysisResults[K]> {
+  const kind = resolveKind(kindRef);
   const info: AnalyzerInfo<K> = Object.freeze({
     id: `${kind}/static`,
     kind,

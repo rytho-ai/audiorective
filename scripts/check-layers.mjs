@@ -33,34 +33,46 @@ const CAPABILITIES = {
   pads: { entry: "PadBank.ts", helpers: {}, private: [] },
   analysis: {
     entry: "index.ts",
-    // The category entries (`@audiorective/analysis/onsets`, `/beats`, `/key`, `/loudness`, `/live`, `/dsp`) are further public entries; each may
+    // The category entries (`@audiorective/analysis/onsets`, `/beats`, `/key`, `/loudness`, `/tags`, `/live`, `/dsp`) are further public entries; each may
     // import the root and its own helpers. The socket lives in private modules the root re-exports, so a helper never imports the root.
-    extraEntries: ["onsets.ts", "beats.ts", "key.ts", "loudness.ts", "live.ts", "dsp.ts"],
+    extraEntries: ["onsets.ts", "beats.ts", "key.ts", "loudness.ts", "tags.ts", "live.ts", "dsp.ts"],
     helpers: {
-      "index.ts": ["socket.ts", "catalog.ts", "define.ts", "create.ts", "compose.ts"],
+      "index.ts": ["socket.ts", "kinds.ts", "catalog.ts", "define.ts", "create.ts", "compose.ts", "generic-tags.ts"],
       // `createAnalyzer` reaches the category entries only through dynamic `import()` (so the root loads no model code) and type imports.
-      "create.ts": ["socket.ts", "define.ts", "catalog.ts", "onsets.ts", "beats.ts", "key.ts", "loudness.ts"],
+      "create.ts": ["socket.ts", "define.ts", "catalog.ts", "onsets.ts", "beats.ts", "key.ts", "loudness.ts", "tags.ts"],
       "compose.ts": ["socket.ts"],
-      "socket.ts": [],
+      "generic-tags.ts": ["socket.ts"],
+      // The kinds registry: the gates of the built-in kinds and the gate context sit below it, the errors below those; the types they check are imports of `socket.ts` (type imports only).
+      "socket.ts": ["errors.ts", "gate-context.ts", "kinds.ts", "builtin-gates.ts"],
+      "errors.ts": ["socket.ts"],
+      "gate-context.ts": ["errors.ts", "socket.ts"],
+      "builtin-gates.ts": ["errors.ts", "gate-context.ts", "socket.ts"],
+      "kinds.ts": ["builtin-gates.ts", "errors.ts", "gate-context.ts", "socket.ts"],
       // `create.ts` and `define.ts` are type imports (the id and factory types); the registry itself imports no value from them.
-      "catalog.ts": ["socket.ts", "create.ts", "define.ts"],
-      "define.ts": ["socket.ts", "catalog.ts", "prepare.ts", "queue.ts"],
+      "catalog.ts": ["socket.ts", "kinds.ts", "create.ts", "define.ts"],
+      "define.ts": ["socket.ts", "kinds.ts", "catalog.ts", "prepare.ts", "queue.ts"],
       "fetch-verified.ts": ["socket.ts"],
       "dsp-key.ts": ["spectral.ts"],
       "onsets.ts": ["index.ts", "catalog.ts", "model-analyzer.ts", "vendor/openmirlab/ddc-onset/*"],
       "beats.ts": ["index.ts", "catalog.ts", "grid.ts", "beat-this/*", "model-analyzer.ts", "vendor/openmirlab/beat-this/*"],
       "key.ts": ["index.ts", "catalog.ts", "socket.ts", "dsp-key.ts", "model-analyzer.ts", "vendor/openmirlab/skey/*"],
       "loudness.ts": ["index.ts", "catalog.ts", "socket.ts", "bs1770.ts"],
+      "tags.ts": ["index.ts", "catalog.ts", "model-analyzer.ts", "vendor/openmirlab/efficientat/*"],
       "live.ts": ["live-analyzer.ts", "live-loudness.ts"],
       "dsp.ts": ["spectral.ts", "prepare.ts", "fetch-verified.ts", "queue.ts"],
       "live-loudness.ts": ["bs1770.ts", "live-loudness.worklet.ts"],
     },
     private: [
       "socket.ts",
+      "errors.ts",
+      "gate-context.ts",
+      "builtin-gates.ts",
+      "kinds.ts",
       "catalog.ts",
       "define.ts",
       "create.ts",
       "compose.ts",
+      "generic-tags.ts",
       "prepare.ts",
       "queue.ts",
       "fetch-verified.ts",

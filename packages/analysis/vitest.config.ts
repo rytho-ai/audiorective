@@ -5,11 +5,15 @@ import { playwright } from "@vitest/browser-playwright";
 const model = process.env.BEAT_THIS_MODEL ?? "";
 // The end-to-end test of `ddcOnsetsAnalyzer` needs ddc.onnx from huggingface.co/openmirlab/ddc-onset-onnx (pinned revision and sha256 in docs/analysis.md); DDC_MODEL is its absolute path.
 const ddc = process.env.DDC_MODEL ?? "";
+// The end-to-end test of `efficientAtAnalyzer` needs efficientat-mn04.onnx from huggingface.co/openmirlab/efficientat-onnx (pinned revision and sha256 in docs/analysis.md); EFFICIENTAT_MODEL is its absolute path.
+const efficientat = process.env.EFFICIENTAT_MODEL ?? "";
 
 export default defineConfig({
   optimizeDeps: { exclude: ["onnxruntime-web"] },
-  define: { __BEAT_THIS_MODEL__: JSON.stringify(model), __DDC_MODEL__: JSON.stringify(ddc) },
-  server: { fs: { allow: [".", "../..", ...(model ? [dirname(model)] : []), ...(ddc ? [dirname(ddc)] : [])] } },
+  define: { __BEAT_THIS_MODEL__: JSON.stringify(model), __DDC_MODEL__: JSON.stringify(ddc), __EFFICIENTAT_MODEL__: JSON.stringify(efficientat) },
+  server: {
+    fs: { allow: [".", "../..", ...(model ? [dirname(model)] : []), ...(ddc ? [dirname(ddc)] : []), ...(efficientat ? [dirname(efficientat)] : [])] },
+  },
   test: {
     fileParallelism: false,
     browser: {

@@ -12,6 +12,7 @@ import { t } from "../../core/i18n";
 import { settings } from "../../core/settings";
 import type { AnalysisCache, AnalysisState, CachedAnalysis } from "../../engine/analysis";
 import type { TrackKey } from "../../engine/key";
+import type { TrackTag } from "../../engine/tags";
 import type { DeckCtl } from "../../state/deckctl";
 import { decodeTrack, loadDemoTracks, type TrackEntry } from "../../state/tracks";
 import { loadCredits } from "./credits";
@@ -40,6 +41,8 @@ interface AnalysisRecord {
   id: string;
   raw: unknown;
   key?: TrackKey;
+  /** the best sound tags; absent for a result made without them */
+  tags?: TrackTag[];
   ms: number;
   model: string;
   bytes: number;
@@ -109,7 +112,7 @@ export class LibraryController {
     },
     set: (key, value, variant) => {
       const raw = JSON.stringify(value.raw);
-      const rec: AnalysisRecord = { id: key, raw: value.raw, key: value.key, ms: value.ms, model: variant, bytes: raw.length };
+      const rec: AnalysisRecord = { id: key, raw: value.raw, key: value.key, tags: value.tags, ms: value.ms, model: variant, bytes: raw.length };
       const old = this.analyses.get(key);
       if (old && old.model !== variant) this.replaced.set(key, (this.replaced.get(key) ?? new Map()).set(old.model, old));
       this.replaced.get(key)?.delete(variant);

@@ -6,6 +6,7 @@ export default defineConfig({
     beats: "src/beats.ts",
     key: "src/key.ts",
     loudness: "src/loudness.ts",
+    tags: "src/tags.ts",
     live: "src/live.ts",
     dsp: "src/dsp.ts",
   },

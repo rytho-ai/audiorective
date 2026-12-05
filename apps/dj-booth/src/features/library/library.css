@@ -393,3 +393,57 @@
 .lb-tools [hidden] {
   display: none;
 }
+
+/* sound tags: neutral chips, the selected filter uses the selection token (no colour carries a meaning here) */
+.lb-tagbox {
+  flex: none;
+  border-top: 1px solid var(--line-soft);
+  padding: 8px;
+  max-height: 190px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.lb-taglist {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.lb-tag-chip {
+  height: 22px;
+  padding: 0 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--control);
+  color: var(--text-2);
+  font: 11px var(--font);
+  cursor: pointer;
+}
+.lb-tag-chip:hover {
+  background: var(--control-hover);
+}
+.lb-tag-chip[aria-pressed="true"] {
+  background: var(--selection);
+  border-color: var(--text-2);
+  color: var(--text);
+}
+.lb-tag-chip .n {
+  font: 500 10px var(--font-mono);
+  color: var(--muted);
+}
+.lb-table td.lb-tags {
+  max-width: 168px;
+}
+.lb-tag {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 1px 7px;
+  border-radius: 9px;
+  background: var(--control);
+  color: var(--text-2);
+  font-size: 11px;
+}

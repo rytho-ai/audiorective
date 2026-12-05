@@ -375,6 +375,13 @@ export const feature: Feature = {
             cell: s.beatCleanup,
           }),
           toggleRow(scope, {
+            id: "tagAnalysis",
+            label: t("settings.library.tags.label"),
+            desc: t("settings.library.tags.desc"),
+            isNew: true,
+            cell: s.tagAnalysis,
+          }),
+          toggleRow(scope, {
             id: "analyzeOnImport",
             label: t("settings.library.analyze.label"),
             desc: t("settings.library.analyze.desc"),

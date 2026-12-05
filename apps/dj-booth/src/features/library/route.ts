@@ -8,14 +8,15 @@ import type { Dispose } from "../../core/features";
 import { t } from "../../core/i18n";
 import { dismiss, swap } from "../../core/motion";
 import { Scope } from "../../core/scope";
-import { defineSetting } from "../../core/settings";
+import { defineSetting, settings } from "../../core/settings";
 import { trackDraggable } from "../../core/dnd";
 import type { TrackEntry } from "../../state/tracks";
 import { fmtTime, h } from "../../ui/dom";
 import { keyCell } from "../../ui/key";
 import { playedMark } from "../../ui/played";
 import { camelotRank } from "../../engine/key";
-import { formatBytes, formatStorage, lib, rowStatus, trackInfo, type RowStatus } from "./api";
+import { formatBytes, formatStorage, lib, rowStatus, tagName, trackInfo, type RowStatus } from "./api";
+import { ROW_TAGS, type ShownTag } from "../../engine/tags";
 import type { DeletePlan } from "./controller";
 import { folderOfPick } from "./folders";
 import { urlImportControl } from "./url-import";
@@ -59,6 +60,8 @@ export function mountLibraryRoute(root: HTMLElement, app: App): Dispose {
   const L = lib();
   const crateSel = cell("all");
   const query = cell("");
+  /** the id of the tag the table is filtered by (engine/tags.ts), or null for all */
+  const tagSel = cell<string | null>(null);
   /** a pending confirmation: a track delete, a crate delete or the reset */
   const confirm = cell<{ kind: "track"; plan: DeletePlan } | { kind: "crate"; id: string } | { kind: "reset" } | null>(null);
   const crateForm = cell<"new" | { rename: string } | null>(null);
@@ -93,6 +96,7 @@ export function mountLibraryRoute(root: HTMLElement, app: App): Dispose {
     const q = query.value.trim().toLowerCase();
     const rows = app.library.value.filter((e) => {
       if (!c.match(e)) return false;
+      if (tagSel.value && !trackInfo(app, e).tags.some((x) => x.id === tagSel.value)) return false;
       if (!q) return true;
       const bpm = trackInfo(app, e).bpm;
       return `${e.title} ${e.artist} ${bpm ? Math.round(bpm) : ""}`.toLowerCase().includes(q);
@@ -118,7 +122,8 @@ export function mountLibraryRoute(root: HTMLElement, app: App): Dispose {
   const crateNav = h("nav", { class: "lb-crates", "aria-label": t("lib.crates") });
   const credits = h("details", { class: "lb-credits" });
   const storage = h("div", { class: "lb-storage" });
-  const left = h("aside", { class: "lb-left" }, crateNav, credits, storage);
+  const tagBox = h("div", { class: "lb-tagbox", "data-role": "tag-filter" });
+  const left = h("aside", { class: "lb-left" }, crateNav, tagBox, credits, storage);
 
   function renderCrates() {
     played = app.history.playedInSet();
@@ -222,6 +227,48 @@ export function mountLibraryRoute(root: HTMLElement, app: App): Dispose {
       }
     }
     crateNav.replaceChildren(head, ...extras, h("div", { class: "lb-crate-list" }, ...items));
+  }
+
+  /** the tags of the tracks in the open crate, most common first: each one filters the table */
+  let tagsSig = "";
+  function renderTags() {
+    const counts = new Map<string, { tag: ShownTag; n: number }>();
+    for (const e of app.library.value.filter(current().match))
+      for (const tag of trackInfo(app, e).tags) counts.set(tag.id, { tag, n: (counts.get(tag.id)?.n ?? 0) + 1 });
+    const list = [...counts.values()].sort((a, b) => b.n - a.n || tagName(a.tag).localeCompare(tagName(b.tag))).slice(0, 14);
+    const sig = JSON.stringify([tagSel.value, settings.tagAnalysis.value, list.map((x) => [x.tag.id, x.n])]);
+    if (sig === tagsSig) return;
+    tagsSig = sig;
+    const sel = tagSel.value;
+    const head = h("div", { class: "lb-head" }, h("span", { class: "lb-title" }, t("lib.tags")));
+    if (sel) {
+      const clear = h("button", { class: "btn", type: "button", "data-action": "tag-clear" }, t("lib.tags.clear"));
+      clear.addEventListener("click", () => (tagSel.value = null));
+      head.append(clear);
+    }
+    const chips = list.map(({ tag, n }) => {
+      const b = h(
+        "button",
+        {
+          class: "lb-tag-chip",
+          type: "button",
+          "aria-pressed": String(tag.id === sel),
+          "data-tag": tag.id,
+          title: t("lib.tags.filter", { tag: tagName(tag) }),
+        },
+        h("span", {}, tagName(tag)),
+        h("span", { class: "n" }, String(n)),
+      );
+      b.addEventListener("click", () => (tagSel.value = tag.id === tagSel.value ? null : tag.id));
+      return b;
+    });
+    tagBox.replaceChildren(
+      head,
+      chips.length
+        ? h("div", { class: "lb-taglist" }, ...chips)
+        : h("p", { class: "lb-note" }, settings.tagAnalysis.value ? t("lib.tags.none") : t("lib.tags.off")),
+      ...(chips.length ? [h("p", { class: "lb-note" }, t("lib.tags.note"))] : []),
+    );
   }
 
   function renderCredits() {
@@ -347,6 +394,7 @@ export function mountLibraryRoute(root: HTMLElement, app: App): Dispose {
     { key: "artist", label: t("lib.col.artist") },
     { key: "bpm", label: "BPM" },
     { key: "key", label: "KEY" },
+    { key: null, label: t("lib.col.tags") },
     { key: null, label: t("lib.col.grid") },
     { key: "length", label: t("lib.col.length") },
     { key: "added", label: t("lib.col.added") },
@@ -400,12 +448,35 @@ export function mountLibraryRoute(root: HTMLElement, app: App): Dispose {
     if (e.fix) parts.push(t("lib.saved.grid"));
     return parts.join(" · ");
   };
+  /** the tags a row shows: the best few, with the tag the table is filtered by first so a match is never hidden among the rest */
+  const rowTags = (e: TrackEntry): ShownTag[] => {
+    const all = trackInfo(app, e).tags;
+    const sel = all.find((x) => x.id === tagSel.value);
+    return (sel ? [sel, ...all.filter((x) => x !== sel)] : all).slice(0, ROW_TAGS);
+  };
+  /** the chips of a row */
+  const tagChips = (e: TrackEntry): Node[] =>
+    rowTags(e).map((tag) =>
+      h(
+        "span",
+        { class: "lb-tag", "data-tag": tag.id, title: t("lib.tags.tip", { name: tagName(tag), pct: Math.round(tag.score * 100) }) },
+        tagName(tag),
+      ),
+    );
   /** grid word and status of one row; used on render and on every progress tick */
   const gridCell = (e: TrackEntry) => {
     const s = rowStatus(app, e);
     const info = trackInfo(app, e);
     if (s.kind === "ready" && info.conf) return { text: t(`deck.grid.${info.conf}`), state: info.conf };
     return { text: statusText(s), state: s.kind };
+  };
+  /** the shown name of a tag id, found on any track (the id itself when no track has it any more) */
+  const tagLabel = (id: string) => {
+    for (const e of app.library.value) {
+      const tag = trackInfo(app, e).tags.find((x) => x.id === id);
+      if (tag) return tagName(tag);
+    }
+    return id;
   };
   function renderTable() {
     played = app.history.playedInSet();
@@ -439,6 +510,7 @@ export function mountLibraryRoute(root: HTMLElement, app: App): Dispose {
           h("td", { class: "lb-artist" }, e.artist),
           h("td", { class: "mono", "data-col": "bpm" }, info.bpm ? info.bpm.toFixed(2) : "—"),
           h("td", { class: "lb-key", "data-col": "key" }, ...keyCell(app, e.id, info.key)),
+          h("td", { class: "lb-tags", "data-col": "tags" }, ...(info.tags.length ? tagChips(e) : [h("span", { class: "muted" }, "—")])),
           h("td", { class: "lb-grid", "data-col": "grid", "data-state": g.state }, g.text),
           h("td", { class: "mono lb-artist" }, e.duration ? fmtTime(e.duration, false) : "—"),
           h("td", { class: "muted" }, dayText(e.added)),
@@ -457,11 +529,13 @@ export function mountLibraryRoute(root: HTMLElement, app: App): Dispose {
     empty.textContent =
       total === 0
         ? t("lib.empty")
-        : query.value.trim()
-          ? t("lib.emptySearch", { q: query.value.trim() })
-          : crateSel.value === "history"
-            ? t("lib.history.empty")
-            : t("lib.emptyCrate");
+        : tagSel.value && !query.value.trim()
+          ? t("lib.emptyTag", { tag: tagLabel(tagSel.value) })
+          : query.value.trim()
+            ? t("lib.emptySearch", { q: query.value.trim() })
+            : crateSel.value === "history"
+              ? t("lib.history.empty")
+              : t("lib.emptyCrate");
     const inHistory = crateSel.value === "history";
     copyBtn.hidden = !inHistory;
     // the History crate is always in play order: no sort to offer there
@@ -501,7 +575,18 @@ export function mountLibraryRoute(root: HTMLElement, app: App): Dispose {
           kd.dataset.sig = sig;
         }
       }
+      // so do the tags
+      const td = tr.querySelector<HTMLElement>('[data-col="tags"]');
+      if (td) {
+        const tags = rowTags(e);
+        const sig = tags.map((x) => x.id).join(",");
+        if (td.dataset.sig !== sig) {
+          td.replaceChildren(...(tags.length ? tagChips(e) : [h("span", { class: "muted" }, "—")]));
+          td.dataset.sig = sig;
+        }
+      }
     }
+    renderTags();
     renderDetailStatus();
     updateToolbar();
   }
@@ -540,6 +625,7 @@ export function mountLibraryRoute(root: HTMLElement, app: App): Dispose {
       return;
     }
     const deckId = L.deckOf(e);
+    const detailTags = trackInfo(app, e).tags.slice(0, 6);
     const title = h("input", { class: "lb-input", type: "text", value: e.title, "aria-label": t("lib.field.title"), "data-role": "edit-title" });
     const artist = h("input", { class: "lb-input", type: "text", value: e.artist, "aria-label": t("lib.field.artist"), "data-role": "edit-artist" });
     const commit = () => {
@@ -591,6 +677,18 @@ export function mountLibraryRoute(root: HTMLElement, app: App): Dispose {
       h("label", { class: "lb-field" }, h("span", {}, t("lib.field.title")), title),
       h("label", { class: "lb-field" }, h("span", {}, t("lib.field.artist")), artist),
       h("div", { class: "lb-block" }, h("div", { class: "lb-sub" }, t("lib.analysis")), statusLine, analyseOne),
+      h(
+        "div",
+        { class: "lb-block", "data-role": "tags" },
+        h("div", { class: "lb-sub" }, t("lib.tags")),
+        h(
+          "p",
+          { class: "lb-line" },
+          detailTags.length
+            ? detailTags.map((tag) => `${tagName(tag)} ${Math.round(tag.score * 100)}%`).join(" · ")
+            : t(settings.tagAnalysis.value ? "lib.tags.detailNone" : "lib.tags.off"),
+        ),
+      ),
       h(
         "div",
         { class: "lb-block" },
@@ -680,6 +778,7 @@ export function mountLibraryRoute(root: HTMLElement, app: App): Dispose {
   // ---------- wiring
   const all = () => {
     renderCrates();
+    renderTags();
     renderCredits();
     renderTable();
     renderDetail();
@@ -698,11 +797,21 @@ export function mountLibraryRoute(root: HTMLElement, app: App): Dispose {
         confirm.value = null;
         crateForm.value = null;
         renderCrates();
+        renderTags();
         renderTable();
       }),
     false,
   );
   scope.sub(query, renderTable, false);
+  scope.sub(
+    tagSel,
+    () => {
+      renderTags();
+      renderTable();
+    },
+    false,
+  );
+  scope.sub(settings.tagAnalysis, renderTags, false);
   scope.sub(sortSetting, renderTable, false);
   scope.sub(
     confirm,
@@ -716,6 +825,7 @@ export function mountLibraryRoute(root: HTMLElement, app: App): Dispose {
   );
   scope.sub(crateForm, renderCrates, false);
   scope.sub(L.status, updateStatus, false);
+  scope.sub(settings.tagAnalysis, renderDetail, false);
   scope.sub(app.queue, updateToolbar, false);
   scope.sub(
     app.selected,

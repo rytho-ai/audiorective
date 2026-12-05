@@ -1,6 +1,7 @@
 // core/app.ts: the one app state. One engine (one AudioContext), two decks, mixer, FX, library, settings, commands. A layout is a view
 // over it: switching layout, skin or language mounts a different view and never touches the engine, so the audio keeps playing.
 // Views read cells and `onFrame`; every change goes through `commands`.
+import { defaultAnalyzerId } from "@audiorective/analysis";
 import { cell, type Cell } from "@audiorective/core";
 import { BeatService } from "../engine/analysis";
 import { camelot, matchShift, shiftText } from "../engine/key";
@@ -129,6 +130,7 @@ export class App {
     settings.tempoRange.subscribe(() => this.decks.forEach((d) => d.rescaleFader()));
     settings.analysisModel.subscribe((m) => (this.beats.beatModel = m), { immediate: true });
     settings.keyModel.subscribe((m) => (this.beats.keyModel = m), { immediate: true });
+    settings.tagAnalysis.subscribe((on) => (this.beats.tagModel = on ? defaultAnalyzerId("tags") : null), { immediate: true });
     settings.beatCleanup.subscribe((p) => (this.beats.postprocessing = p), { immediate: true });
     // a deck synced while stopped only had its tempo matched: line its bars up with the master when it starts playing
     for (const ctl of this.decks)
