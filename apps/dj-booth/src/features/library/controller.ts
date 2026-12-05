@@ -18,6 +18,7 @@ import type { DeckCtl } from "../../state/deckctl";
 import { decodeTrack, loadDemoTracks, type TrackEntry } from "../../state/tracks";
 import { loadCredits } from "./credits";
 import { LibraryDb } from "./db";
+import { VariantStore, variantKey, type VariantRecord } from "./variants";
 
 export interface Crate {
   id: string;
@@ -38,8 +39,7 @@ interface TrackRecord {
   /** a demo track keeps only the user's changes here; its audio is served with the app */
   demo?: boolean;
 }
-interface AnalysisRecord {
-  id: string;
+interface AnalysisRecord extends VariantRecord {
   raw: unknown;
   key?: TrackKey;
   /** the best sound tags; absent for a result made without them */
@@ -47,8 +47,6 @@ interface AnalysisRecord {
   /** the chords of the track (LV-Chordia stretches); absent for a result made without them */
   chords?: TrackChord[];
   ms: number;
-  model: string;
-  bytes: number;
 }
 interface MetaRecord {
   key: string;
@@ -88,9 +86,8 @@ export class LibraryController {
   readonly ready: Promise<void>;
 
   private db: LibraryDb | null = null;
-  private analyses = new Map<string, AnalysisRecord>();
-  /** results of other variants (another beat or key model) that a newer analysis replaced in `analyses`: kept this session so switching a model back is a hit, not stored */
-  private replaced = new Map<string, Map<string, AnalysisRecord>>();
+  /** every analysis variant of every track, mirrored in the `variants` store (at most `MAX_VARIANTS_PER_TRACK` per track) */
+  private analyses = new VariantStore<AnalysisRecord>();
   private sigs = new Map<string, string>();
   private dirty = new Set<string>();
   private saveTimer = 0;
@@ -108,14 +105,11 @@ export class LibraryController {
 
   // ---------- the cache the analysis service uses
   readonly cache: AnalysisCache = {
-    get: (key, variant) => {
-      const r = this.analyses.get(key);
-      const hit = r && r.model === variant ? r : this.replaced.get(key)?.get(variant);
-      return hit as unknown as CachedAnalysis | undefined;
-    },
+    get: (key, variant) => this.analyses.get(key, variant) as unknown as CachedAnalysis | undefined,
     set: (key, value, variant) => {
       const raw = JSON.stringify(value.raw);
       const rec: AnalysisRecord = {
+        vid: variantKey(key, variant),
         id: key,
         raw: value.raw,
         key: value.key,
@@ -123,18 +117,16 @@ export class LibraryController {
         chords: value.chords,
         ms: value.ms,
         model: variant,
+        savedAt: Date.now(),
         bytes: raw.length + (value.chords ? JSON.stringify(value.chords).length : 0),
       };
-      const old = this.analyses.get(key);
-      if (old && old.model !== variant) this.replaced.set(key, (this.replaced.get(key) ?? new Map()).set(old.model, old));
-      this.replaced.get(key)?.delete(variant);
-      this.analyses.set(key, rec);
-      void this.write({ put: { analyses: [rec] } });
+      const dropped = this.analyses.put(rec);
+      void this.write({ put: { variants: [rec] }, del: dropped.length ? { variants: dropped.map((r) => r.vid) } : undefined });
       this.touch();
     },
   };
   analysisCount() {
-    return this.analyses.size;
+    return this.analyses.tracks;
   }
 
   // ---------- opening and building the list
@@ -142,7 +134,7 @@ export class LibraryController {
     try {
       this.db = await LibraryDb.open();
       this.persistent = true;
-      for (const r of await this.db.all<AnalysisRecord>("analyses")) this.analyses.set(r.id, r);
+      for (const r of await this.db.all<AnalysisRecord>("variants")) this.analyses.put(r);
       this.crates.value = (await this.db.all<Crate>("crates")).sort((a, b) => a.name.localeCompare(b.name));
       const meta = new Map((await this.db.all<MetaRecord>("meta")).map((m) => [m.key, m.value]));
       this.meta.demoAdded = (meta.get("demoAdded") as number) ?? 0;
@@ -503,10 +495,9 @@ export class LibraryController {
     this.app.library.value = this.app.library.value.filter((x) => x !== e);
     this.sigs.delete(e.id);
     this.dirty.delete(e.id);
-    this.analyses.delete(e.id);
-    this.replaced.delete(e.id);
+    const variants = this.analyses.deleteTrack(e.id).map((r) => r.vid);
     if (this.app.selected.value === e.id) this.app.selected.value = null;
-    const ops: Parameters<LibraryDb["write"]>[0] = { del: { tracks: [e.id], files: [e.id], analyses: [e.id] } };
+    const ops: Parameters<LibraryDb["write"]>[0] = { del: { tracks: [e.id], files: [e.id], variants } };
     if (!e.file) {
       this.meta.deletedDemos = [...new Set([...this.meta.deletedDemos, e.id])];
       ops.put = { meta: [{ key: "deletedDemos", value: this.meta.deletedDemos } satisfies MetaRecord] };
@@ -546,7 +537,6 @@ export class LibraryController {
     window.clearTimeout(this.saveTimer);
     this.dirty.clear();
     this.analyses.clear();
-    this.replaced.clear();
     this.meta = { demoAdded: 0, deletedDemos: [] };
     this.crates.value = [];
     this.app.selected.value = null;
@@ -564,7 +554,7 @@ export class LibraryController {
     let bytes = 0;
     let tracks = 0;
     for (const e of this.app.library.value) if (e.file) ((bytes += e.file.size), tracks++);
-    for (const a of this.analyses.values()) bytes += a.bytes;
+    bytes += this.analyses.bytes;
     let usage: number | null = null;
     let quota: number | null = null;
     try {
