@@ -15,6 +15,7 @@ import {
   type KeyCandidate,
   type KeyMode,
   type KeyTonic,
+  type MadmomOptions,
   type ModelOptions,
   type NativeArray,
 } from "./index";
@@ -22,6 +23,7 @@ import { BUILTIN } from "./catalog";
 import { BRAW, scoreKeys, trackChroma } from "./dsp-key";
 import { createSKey, type OrtLike } from "./vendor/openmirlab/skey/index.js";
 import { lateFetch, modelFailure } from "./model-analyzer";
+import { frames, madmomInstance, runMadmom, vendoredMadmom, type MadmomEntry } from "./madmom";
 
 /** The built-in key analyzers, default first (the same list as `catalog("key")` without your own). */
 export const keyCatalog: readonly AnalyzerInfo[] = BUILTIN.key;
@@ -139,6 +141,88 @@ export function dspKeyAnalyzer(): DescribedAnalyzer<"key", DspKeyNative> {
       if (!best) return { tonic: "C", mode: "major", confidence: 0 };
       const confidence = Math.min(1, Math.max(0, (best.score - 0.4) / 0.5));
       return { tonic: best.tonic, mode: best.mode, confidence, scores: ranked.slice(0, KEY_SCORES) };
+    },
+  });
+}
+
+/** What madmom's key network produced, untouched (`native()`): its label map and the 24 probabilities in that order. */
+export interface MadmomKeyNative {
+  /** madmom's own label for the best key, in its spelling (`"Bb major"`, `"A minor"`). */
+  readonly key: string;
+  /** Index of `key` in `labels` and in `probabilities`. */
+  readonly keyIndex: number;
+  /** The 24 softmax probabilities in madmom's order: the 12 major keys from A, then the 12 minor keys from A (`frames` is 1, `classes` is 24). Not the S-KEY order: index 12 is A minor. */
+  readonly probabilities: NativeArray;
+  /** madmom's 24 labels, one per probability, in its own spellings (flats for `Bb`, `Db`, `Eb` and `Ab`, sharps elsewhere). */
+  readonly labels: readonly string[];
+}
+
+/** A madmom key analyzer: a `DescribedAnalyzer<"key", MadmomKeyNative>`. */
+export type MadmomKeyAnalyzer = DescribedAnalyzer<"key", MadmomKeyNative>;
+
+/** The sharp tonic of madmom's flat spellings. */
+const SHARP_OF: Readonly<Record<string, KeyTonic>> = { Bb: "A#", Db: "C#", Eb: "D#", Ab: "G#" };
+
+/** madmom's label (`"Bb major"`) as a key with a sharp tonic, or `undefined` for a label this package does not know. */
+function parseMadmomKey(label: string): { readonly tonic: KeyTonic; readonly mode: KeyMode } | undefined {
+  const [name, mode, ...rest] = label.split(" ");
+  if (rest.length > 0 || (mode !== "major" && mode !== "minor")) return undefined;
+  const tonic = SHARP_OF[name] ?? name;
+  return isTonic(tonic) ? { tonic, mode } : undefined;
+}
+
+/** madmom's 24 keys by probability, best first, from its own label map. */
+function rankMadmom(labels: readonly string[], probabilities: ArrayLike<number>): KeyCandidate[] {
+  if (labels.length !== 24 || probabilities.length !== 24) throw new RangeError("madmom's key output must have 24 labels and 24 probabilities");
+  return labels
+    .map((label, i) => {
+      const key = parseMadmomKey(label);
+      if (!key) throw new RangeError(`madmom reported the key label "${label}", which this package cannot read`);
+      return { ...key, score: probabilities[i] };
+    })
+    .sort((a, b) => b.score - a.score);
+}
+
+/**
+ * madmom's genre-agnostic key CNN as a key analyzer: the key of the whole piece, an alternative to the default (`skeyAnalyzer`) for comparison. 3.2 MB: the model and a
+ * 0.4 MB front-end table.
+ *
+ * **Non-commercial and opt-in.** The source is BSD and MIT, but the network is madmom's own weights, CC BY-NC-SA 4.0: for non-commercial use only. The entry is never a
+ * default, nothing is downloaded until you call this factory and then analyze, and the factory throws `TypeError` unless `options.acceptNoncommercialLicense` is `true`, the
+ * statement that you have read the licence and your use is non-commercial.
+ *
+ * Each call downmixes to mono, resamples to 44 100 Hz and runs madmom's network once over the whole signal through one reusable OpenMIRLab `createMadmom` instance (`task: "key"`).
+ * The result is built from madmom's own label map (it is not S-KEY's: index 12 is A minor, and the flat spellings `Bb`, `Db`, `Eb` and `Ab` become the sharp tonics `A#`, `C#`,
+ * `D#` and `G#`). `scores` lists all 24 keys by probability, best first; `confidence` is the probability of the best key. The files are downloaded, their SHA-256 checked and
+ * the session created on the first call (and again after `dispose()` or a failed load); later calls reuse them. Calls and `dispose()` run one after the other. The result
+ * passes `normalizeAnalysis`. Audio shorter than 6 seconds rejects with `RangeError` before anything is downloaded (`info.minSeconds`).
+ *
+ * `onProgress(fraction, stage)` reports `"model"` (only while the first call downloads), `"frontend"`, `"inference"` and `"decode"`. Aborting rejects with the signal's reason;
+ * it takes effect between the stages, not inside the synchronous front end or a running network. A file that cannot be fetched, whose checksum does not match or that cannot
+ * be loaded rejects with `AnalysisRequestError`, and no session is created from unverified bytes. `modelUrl` (the network only) needs `modelSha256`; `assets` replaces every file.
+ */
+export function madmomKeyAnalyzer(options: MadmomOptions): MadmomKeyAnalyzer {
+  const loadInstance = madmomInstance("madmom key", "key", options);
+  const info = BUILTIN.key.find((entry) => entry.id === "key/madmom")!;
+  return defineModelAnalyzer<"key", MadmomEntry<"key">, MadmomKeyNative>("key", info, {
+    load: loadInstance,
+    release: (instance) => instance.dispose(),
+    async run(instance, audio, run) {
+      const done = await runMadmom("madmom key", "key", instance, audio, run);
+      const { KEY_LABELS } = await vendoredMadmom();
+      const best = rankMadmom(KEY_LABELS, done.probabilities)[0];
+      // The entry names its best key by its own label; accept it only when it is the key this table puts first.
+      const named = parseMadmomKey(done.key);
+      if (done.key !== KEY_LABELS[done.keyIndex] || named?.tonic !== best.tonic || named.mode !== best.mode)
+        throw new RangeError(
+          `madmom reported ${done.key} (index ${done.keyIndex}), which disagrees with its own probabilities (${best.tonic} ${best.mode})`,
+        );
+      return { key: done.key, keyIndex: done.keyIndex, probabilities: frames(done.probabilities, 24), labels: KEY_LABELS };
+    },
+    toResult({ probabilities, labels }) {
+      const scores = rankMadmom(labels, probabilities.data);
+      const best = scores[0];
+      return { tonic: best.tonic, mode: best.mode, confidence: Math.min(1, Math.max(0, best.score)), scores };
     },
   });
 }

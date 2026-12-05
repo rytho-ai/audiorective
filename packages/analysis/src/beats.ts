@@ -6,11 +6,20 @@
  * and the result checks. It has no DOM dependency, so it runs in a Worker. `fitBeatGrid` fits a steady grid to a beats result.
  */
 
-import { AnalysisRequestError, defineModelAnalyzer, type AnalyzerInfo, type DescribedAnalyzer, type ModelOptions, type NativeArray } from "./index";
+import {
+  AnalysisRequestError,
+  defineModelAnalyzer,
+  type AnalyzerInfo,
+  type DescribedAnalyzer,
+  type MadmomOptions,
+  type ModelOptions,
+  type NativeArray,
+} from "./index";
 import { BUILTIN } from "./catalog";
 import { createBeatThis, type BeatThisOptions as VendorOptions } from "./vendor/openmirlab/beat-this/index.js";
 import { lateFetch, modelFailure } from "./model-analyzer";
 import { tempoCandidates } from "./beat-this/tempo";
+import { frames as nativeFrames, madmomInstance, runMadmom, type MadmomEntry } from "./madmom";
 
 export { fitBeatGrid, type BeatGrid, type BeatGridOptions } from "./grid";
 
@@ -127,4 +136,70 @@ export function beatThisAnalyzer(options: BeatThisOptions): BeatThisAnalyzer {
       return raw;
     },
   });
+}
+
+/**
+ * What madmom's downbeat tracker produced, untouched (`native()`): the network's activations per 10 ms frame and the beats and downbeats its dynamic Bayesian network
+ * decoded, before the socket view clamps them to the duration and adds tempo candidates.
+ */
+export interface MadmomBeatsNative {
+  /** The eight BLSTM networks' mean, two probabilities per frame: `data[2 * t]` is "beat" and `data[2 * t + 1]` is "downbeat" (`frames` is `ceil(samples / 441)`, `classes` is 2). Native exclusive probabilities, not Beat This! logits. */
+  readonly activations: NativeArray;
+  /** Beat times in seconds as the network decoded them on the 10 ms grid; can lie slightly past the end. */
+  readonly beats: readonly number[];
+  /** Downbeat times in seconds (the beats that start a bar). */
+  readonly downbeats: readonly number[];
+  /** Frames per second of `activations`. */
+  readonly frameRate: 100;
+}
+
+/** A madmom downbeat analyzer: a `DescribedAnalyzer<"beats", MadmomBeatsNative>`. */
+export type MadmomBeatsAnalyzer = DescribedAnalyzer<"beats", MadmomBeatsNative>;
+
+/**
+ * madmom's RNN downbeat tracker as a beat analyzer: beats and downbeats of the audio, with a `bpm` and `tempoCandidates` read from the gaps between beats (the same
+ * derivation as Beat This!). An alternative to the default (`beatThisAnalyzer`) for comparison. 3.5 MB.
+ *
+ * **Non-commercial and opt-in.** The source is BSD and MIT, but the eight networks are madmom's own weights, CC BY-NC-SA 4.0: for non-commercial use only. The entry is
+ * never a default, nothing is downloaded until you call this factory and then analyze, and the factory throws `TypeError` unless `options.acceptNoncommercialLicense` is
+ * `true`, the statement that you have read the licence and your use is non-commercial.
+ *
+ * Each call downmixes to mono, resamples to 44 100 Hz and hands the signal to one reusable OpenMIRLab `createMadmom` instance (`task: "downbeats"`): it computes the
+ * 100 fps spectrogram features, runs the networks as one ONNX model and decodes the activations with madmom's own dynamic Bayesian network over bars of 3 or 4 beats. The
+ * DBN stays on madmom's native 100 fps grid with its own tempo range; Beat This!'s logit transform does not apply. The files are downloaded, their SHA-256 checked and the
+ * session created on the first call (and again after `dispose()` or a failed load); later calls reuse them. Calls and `dispose()` run one after the other. The result
+ * passes `normalizeAnalysis`. Audio shorter than 6 seconds rejects with `RangeError` before anything is downloaded (`info.minSeconds`).
+ *
+ * The network pads the end of its input, so a beat can lie past the end of the audio: `{ beats }` drops it (`pastEnd: "clip"`), `native()` keeps it. `onProgress(fraction,
+ * stage)` reports `"model"` (only while the first call downloads), `"frontend"`, `"inference"` and `"decode"`. Aborting rejects with the signal's reason; it takes effect
+ * between the stages, not inside the synchronous front end, a running network or the DBN. A file that cannot be fetched, whose checksum does not match or that cannot be
+ * loaded rejects with `AnalysisRequestError`, and no session is created from unverified bytes. `modelUrl` (the network only) needs `modelSha256`; `assets` replaces every file.
+ */
+export function madmomBeatsAnalyzer(options: MadmomOptions): MadmomBeatsAnalyzer {
+  const loadInstance = madmomInstance("madmom downbeats", "downbeats", options);
+  const info = BUILTIN.beats.find((entry) => entry.id === "beats/madmom")!;
+  return defineModelAnalyzer<"beats", MadmomEntry<"downbeats">, MadmomBeatsNative>(
+    "beats",
+    { ...info, pastEnd: "clip" },
+    {
+      load: loadInstance,
+      release: (instance) => instance.dispose(),
+      async run(instance, audio, run) {
+        const done = await runMadmom("madmom downbeats", "beats", instance, audio, run);
+        return { activations: nativeFrames(done.activations, 2), beats: done.beats, downbeats: done.downbeats, frameRate: done.frameRate };
+      },
+      toResult({ beats, downbeats }) {
+        const candidates = tempoCandidates([...beats]);
+        const raw: { beats: number[]; downbeats: number[]; bpm?: number; tempoCandidates?: typeof candidates } = {
+          beats: [...beats],
+          downbeats: [...downbeats],
+        };
+        if (candidates.length > 0) {
+          raw.bpm = candidates[0].bpm;
+          raw.tempoCandidates = candidates;
+        }
+        return raw;
+      },
+    },
+  );
 }

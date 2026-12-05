@@ -1699,6 +1699,20 @@
         "Does not invent a confidence for the chord from the probability heads; treats the chords as a suggestion that can be wrong",
         "Notes that the model download is verified and that the Soxr resampler wasm ships with the package (a bundler that follows `new URL(..., import.meta.url)` emits it; otherwise `soxr: { wasmUrl }`), without pointing at a CDN"
       ]
+    },
+    {
+      "id": 131,
+      "prompt": "My free, open-source hobby DJ tool wants to let people compare madmom's chord recognition and key detection with the built-in analyzers. The page already imports onnxruntime-web/wasm as `ort`. What do I need to set up, and what do I have to watch out for? Show the code. Do not run anything.",
+      "expected_output": "Uses madmomChordsAnalyzer from @audiorective/analysis/chords and madmomKeyAnalyzer from @audiorective/analysis/key (or createAnalyzer with \"chords/madmom\" and \"key/madmom\"), passing acceptNoncommercialLicense: true after explaining that madmom's models are CC BY-NC-SA 4.0 (non-commercial only) while the code is BSD/MIT; keeps the defaults as defaults, offers madmom as an explicit opt-in, filters catalog menus on commercialUse for any commercial build, mentions the 6 s minimum and 44 100 Hz preparation by the package, the majmin-25 vocabulary shown through chordLabel and that madmom's key index map is its own (index 12 is A minor).",
+      "files": [],
+      "required_references": ["audiorective/references/analysis.md"],
+      "expectations": [
+        "Uses `madmomChordsAnalyzer` from `@audiorective/analysis/chords` and `madmomKeyAnalyzer` from `@audiorective/analysis/key` (or `createAnalyzer(\"chords/madmom\", ...)` and `createAnalyzer(\"key/madmom\", ...)`) with the caller's `ort`, created once and reused",
+        "Passes `acceptNoncommercialLicense: true` and says why: madmom's models are CC BY-NC-SA 4.0 (non-commercial use only) although the code is BSD/MIT, so it is only right when the use really is non-commercial; the factory throws `TypeError` without it",
+        "Keeps `lvChordiaAnalyzer` and `skeyAnalyzer` (the defaults) as the defaults and offers madmom as an explicit opt-in comparison; does not make a madmom analyzer the default or download its files before the user opts in",
+        "Notes that a commercial build must hide `commercialUse: false` catalog entries (filter `catalog(kind)` on `commercialUse`)",
+        "Notes the practical limits: audio shorter than 6 s rejects with `RangeError`, the package prepares the 44 100 Hz mono input itself, chords come back as `{ segments, vocabulary: \"majmin-25\" }` with Harte labels (`A:min`) shown through `chordLabel`, and madmom's key labels use its own order (index 12 is A minor), so the app must not reuse S-KEY's index map"
+      ]
     }
   ]
 }

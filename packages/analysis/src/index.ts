@@ -42,6 +42,7 @@ export {
   type DefaultAnalyzerId,
   type DefaultAnalyzerIds,
   type ModelFreeAnalyzerId,
+  type NoncommercialAnalyzerId,
 } from "./create";
 export { fallbackAnalyzer, withOptions } from "./compose";
 export {
@@ -53,6 +54,8 @@ export {
   type CreateAnalyzerOptions,
   type RegisterInfo,
   type LoadContext,
+  type MadmomAssets,
+  type MadmomOptions,
   type ModelOptions,
   type ModelSpec,
   type NativeArray,

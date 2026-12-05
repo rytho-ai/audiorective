@@ -1,9 +1,9 @@
-import type { BeatThisNative } from "./beats";
-import { findRegistered } from "./catalog";
-import type { CreateAnalyzerOptions } from "./define";
-import type { DspKeyNative, SkeyNative } from "./key";
-import type { DdcOnsetsNative } from "./onsets";
-import type { LvChordiaNative } from "./chords";
+import type { BeatThisNative, MadmomBeatsNative } from "./beats";
+import { BUILTIN, findRegistered } from "./catalog";
+import type { CreateAnalyzerOptions, NoncommercialAcknowledgement } from "./define";
+import type { DspKeyNative, MadmomKeyNative, SkeyNative } from "./key";
+import type { DdcOnsetsNative, MadmomOnsetsNative } from "./onsets";
+import type { LvChordiaNative, MadmomChordsNative } from "./chords";
 import type { EfficientAtNative } from "./tags";
 import type { AnalysisKind, DescribedAnalyzer, LoudnessResult } from "./socket";
 
@@ -17,6 +17,10 @@ interface Creatable {
   "loudness/bs1770": DescribedAnalyzer<"loudness", LoudnessResult>;
   "tags/efficientat": DescribedAnalyzer<"tags", EfficientAtNative>;
   "chords/lv-chordia": DescribedAnalyzer<"chords", LvChordiaNative>;
+  "onsets/madmom": DescribedAnalyzer<"onsets", MadmomOnsetsNative>;
+  "beats/madmom": DescribedAnalyzer<"beats", MadmomBeatsNative>;
+  "key/madmom": DescribedAnalyzer<"key", MadmomKeyNative>;
+  "chords/madmom": DescribedAnalyzer<"chords", MadmomChordsNative>;
 }
 
 /** The catalog id of a built-in analyzer. */
@@ -24,6 +28,9 @@ export type BuiltinAnalyzerId = keyof Creatable;
 
 /** The built-in ids that need no model: `createAnalyzer` takes no options for them. */
 export type ModelFreeAnalyzerId = "key/dsp" | "loudness/bs1770";
+
+/** The built-in ids whose weights forbid commercial use: `createAnalyzer` takes `acceptNoncommercialLicense: true` for them, and none is ever a default. */
+export type NoncommercialAnalyzerId = "onsets/madmom" | "beats/madmom" | "key/madmom" | "chords/madmom";
 
 /** The analyzer `createAnalyzer` makes for the built-in id `Id`. */
 export type CreatedAnalyzer<Id extends BuiltinAnalyzerId> = Creatable[Id];
@@ -49,20 +56,34 @@ export type AnalyzerId<K extends AnalysisKind = AnalysisKind> = `${K}/${string}`
 
 /**
  * Makes the analyzer with catalog id `id`: any id `catalog(kind)` lists, a built-in or one you added with `registerAnalyzer`, with one options type
- * (`CreateAnalyzerOptions`: the `ModelOptions` plus the fields of one analyzer: Beat This!'s `postprocessing`, DDC's `threshold`, EfficientAT's `padToSeconds`, LV-Chordia's `soxr`). An analyzer that needs no model ignores `ort`. Call it once per
+ * (`CreateAnalyzerOptions`: the `ModelOptions` plus the fields of one analyzer: Beat This!'s `postprocessing`, DDC's `threshold`, EfficientAT's `padToSeconds`, LV-Chordia's `soxr`, madmom's `assets`). An analyzer that needs no model ignores `ort`. Call it once per
  * analyzer and keep the result (a model analyzer loads its model on its first call). Ids are `"<kind>/<name>"`, and the type follows the prefix: a built-in id
  * returns its exact type (`createAnalyzer("key/dsp")` is a `DescribedAnalyzer<"key", DspKeyNative>`; the two ids that need no model take no options), any
  * other id typed `AnalyzerId<K>` (`"key/mine"`, or a variable you typed `` `key/${string}` ``) returns a `DescribedAnalyzer<K>`, and a plain `string`
  * returns a `DescribedAnalyzer<AnalysisKind>`. A built-in's category entry is loaded with a dynamic `import()` on the call, so the root imports no model
  * code until you ask for one, and the promise rejects with the entry's load error if it cannot load. Rejects with `TypeError` for an id that is not in the
- * catalog, and when the analyzer built is of another kind than the id's prefix.
+ * catalog, and when the analyzer built is of another kind than the id's prefix. An analyzer whose `commercialUse` is false (the four madmom ids, or one you registered so)
+ * needs `acceptNoncommercialLicense: true` in `options`: without it the promise rejects with `TypeError` before the entry is imported or anything is downloaded.
  */
 export function createAnalyzer<Id extends ModelFreeAnalyzerId>(id: Id, options?: CreateAnalyzerOptions): Promise<CreatedAnalyzer<Id>>;
-export function createAnalyzer<Id extends BuiltinAnalyzerId>(id: Id, options: CreateAnalyzerOptions): Promise<CreatedAnalyzer<Id>>;
+export function createAnalyzer<Id extends NoncommercialAnalyzerId>(
+  id: Id,
+  options: CreateAnalyzerOptions & NoncommercialAcknowledgement,
+): Promise<CreatedAnalyzer<Id>>;
+export function createAnalyzer<Id extends Exclude<BuiltinAnalyzerId, NoncommercialAnalyzerId>>(
+  id: Id,
+  options: CreateAnalyzerOptions,
+): Promise<CreatedAnalyzer<Id>>;
 export function createAnalyzer<K extends AnalysisKind>(id: AnalyzerId<K>, options: CreateAnalyzerOptions): Promise<DescribedAnalyzer<K>>;
 export function createAnalyzer(id: string, options: CreateAnalyzerOptions): Promise<DescribedAnalyzer<AnalysisKind>>;
 export async function createAnalyzer(id: string, options?: CreateAnalyzerOptions): Promise<DescribedAnalyzer<AnalysisKind>> {
-  const made = await build(id, (options ?? {}) as CreateAnalyzerOptions);
+  const o = (options ?? {}) as CreateAnalyzerOptions;
+  const listed = [...Object.values(BUILTIN).flat(), ...(findRegistered(id) ? [findRegistered(id)!.info] : [])].find((info) => info.id === id);
+  if (listed && !listed.commercialUse && o.acceptNoncommercialLicense !== true)
+    throw new TypeError(
+      `Analyzer "${id}" (${listed.license}) is for non-commercial use only; pass acceptNoncommercialLicense: true to confirm you have read the licence and your use is non-commercial.`,
+    );
+  const made = await build(id, o);
   const prefix = id.slice(0, id.indexOf("/"));
   if (made.info.kind !== prefix) {
     await made.dispose();
@@ -89,6 +110,14 @@ async function build(id: string, o: CreateAnalyzerOptions): Promise<DescribedAna
       return (await import("./tags")).efficientAtAnalyzer(o);
     case "chords/lv-chordia":
       return (await import("./chords")).lvChordiaAnalyzer(o);
+    case "onsets/madmom":
+      return (await import("./onsets")).madmomOnsetsAnalyzer(acknowledged(o));
+    case "beats/madmom":
+      return (await import("./beats")).madmomBeatsAnalyzer(acknowledged(o));
+    case "key/madmom":
+      return (await import("./key")).madmomKeyAnalyzer(acknowledged(o));
+    case "chords/madmom":
+      return (await import("./chords")).madmomChordsAnalyzer(acknowledged(o));
     default: {
       const entry = findRegistered(id);
       if (!entry) throw new TypeError(`No analyzer with id "${id}" is in the catalog; catalog(kind) lists the ids.`);
@@ -96,3 +125,6 @@ async function build(id: string, o: CreateAnalyzerOptions): Promise<DescribedAna
     }
   }
 }
+
+/** `createAnalyzer` checked the acknowledgement before it got here; the type says so for the madmom factories. */
+const acknowledged = (o: CreateAnalyzerOptions) => o as CreateAnalyzerOptions & NoncommercialAcknowledgement;

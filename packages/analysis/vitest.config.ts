@@ -9,6 +9,8 @@ const ddc = process.env.DDC_MODEL ?? "";
 const efficientat = process.env.EFFICIENTAT_MODEL ?? "";
 // The end-to-end test of `lvChordiaAnalyzer` needs lv_chordia.onnx from huggingface.co/openmirlab/lv-chordia-onnx (pinned revision and sha256 in docs/analysis.md); LV_MODEL is its absolute path.
 const lv = process.env.LV_MODEL ?? "";
+// The end-to-end test of the madmom analyzers needs the ten files of huggingface.co/openmirlab/madmom-onnx (pinned revision in docs/analysis.md) in one directory: they are madmom's own weights (CC BY-NC-SA 4.0) and are not in this repository. MADMOM_MODELS is that directory's absolute path.
+const madmom = process.env.MADMOM_MODELS ?? "";
 
 export default defineConfig({
   optimizeDeps: { exclude: ["onnxruntime-web"] },
@@ -17,6 +19,7 @@ export default defineConfig({
     __DDC_MODEL__: JSON.stringify(ddc),
     __EFFICIENTAT_MODEL__: JSON.stringify(efficientat),
     __LV_MODEL__: JSON.stringify(lv),
+    __MADMOM_MODELS__: JSON.stringify(madmom),
   },
   server: {
     fs: {
@@ -27,6 +30,7 @@ export default defineConfig({
         ...(ddc ? [dirname(ddc)] : []),
         ...(efficientat ? [dirname(efficientat)] : []),
         ...(lv ? [dirname(lv)] : []),
+        ...(madmom ? [madmom] : []),
       ],
     },
   },
