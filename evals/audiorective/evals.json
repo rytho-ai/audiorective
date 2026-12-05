@@ -1713,6 +1713,35 @@
         "Notes that a commercial build must hide `commercialUse: false` catalog entries (filter `catalog(kind)` on `commercialUse`)",
         "Notes the practical limits: audio shorter than 6 s rejects with `RangeError`, the package prepares the 44 100 Hz mono input itself, chords come back as `{ segments, vocabulary: \"majmin-25\" }` with Harte labels (`A:min`) shown through `chordLabel`, and madmom's key labels use its own order (index 12 is A minor), so the app must not reuse S-KEY's index map"
       ]
+    },
+    {
+      "id": 132,
+      "prompt": "I am building a company website page that analyses an uploaded song and shows its onsets, beats, key, chords, tags and loudness on one timeline. I want a dropdown per category so visitors can choose the analyzer, with the download size shown, and the models must not freeze the page. How should I build it?",
+      "expected_output": "Lists each category from catalog(kind) filtered on commercialUse, labels entries with name and downloadBytes, creates the chosen one with createAnalyzer(id, { ort }) inside a Worker (one per category, onnxruntime-web/wasm with wasmPaths, one thread), forwards onProgress for the download bar, shows chords through chordLabel and tags without isGenericTag ones, and does not offer the madmom entries.",
+      "files": [],
+      "required_references": ["audiorective/references/analysis.md"],
+      "expectations": [
+        "Builds each select from `catalog(kind)` (not a hard-coded list) and filters out `commercialUse: false` entries, so no madmom analyzer is offered on a company site",
+        "Makes the analyzer with `createAnalyzer(id, { ort })` using `onnxruntime-web/wasm`, inside a Worker, and keeps it for the next run of the same id",
+        "Labels the choices with `downloadBytes` from the catalog and shows model download progress from `onProgress` (stage `\"model\"`)",
+        "Displays chords with `chordLabel(segment.label)` and skips generic tags with `isGenericTag`",
+        "Does not resample the audio by hand: each analyzer converts to its own `info.sampleRate`"
+      ]
+    },
+    {
+      "id": 133,
+      "prompt": "My closed-source commercial desktop-in-browser DJ app has a settings menu where users pick the key analyzer for each track. Add Essentia.js's KeyExtractor as another choice. The app already uses @audiorective/analysis with the built-in analyzers and onnxruntime-web. What do I write? Show the code. Do not run anything.",
+      "expected_output": "Wraps Essentia.js through the library path (defineModelAnalyzer with a wasm singleton loaded once per Worker, load creating the instance and release freeing it, vectors deleted) and registers it with registerAnalyzer as \"key/essentia\", marks license \"AGPL-3.0\" and copyleft: true, creates it by id without ort, runs it in a Worker, and does not offer it in the closed-source commercial menu: filters the menu on commercialUse && !copyleft and tells the user that AGPL would oblige the app to release its source (or recommends the built-in S-KEY or DSP key analyzer instead).",
+      "files": [],
+      "required_references": ["audiorective/references/analysis.md"],
+      "expectations": [
+        "Wraps Essentia.js with `defineModelAnalyzer(\"key\", info, { load, run, toResult, release })` and lists it with `registerAnalyzer({ ...info, kind: \"key\" }, factory)` under the id `\"key/essentia\"`; it does not add Essentia to the package, make it a default, or fork a built-in analyzer",
+        "Marks the entry `license: \"AGPL-3.0\"` and `copyleft: true` (leaving `commercialUse` true, since AGPL allows commercial use) and says what copyleft means here: using it obliges the product to release its own source under the AGPL",
+        "Does not put the Essentia key analyzer in the menu of the closed-source commercial app: the menu is built from `catalog(\"key\")` filtered on `info.commercialUse && !info.copyleft`, or the answer tells the user plainly that it cannot be offered there unless the app is released under the AGPL (or a commercial licence is obtained), and points to the built-in S-KEY or `dspKeyAnalyzer` instead",
+        "Loads the wasm module once per Worker in a module-level promise, creates the Essentia instance in `load` and frees it in `release`, and calls `.delete()` on every vector it creates or receives",
+        "Creates it by id with no `ort` (`createAnalyzer(\"key/essentia\")`), runs it inside a Worker, and maps Essentia's key names (flats such as `Eb`) to a `KeyTonic` and its scale to `\"major\"` or `\"minor\"` in `toResult`, without `as any` or an `as CreateAnalyzerOptions` cast",
+        "Does not treat `commercialUse: false` as the way to flag AGPL, and does not ask for `acceptNoncommercialLicense`"
+      ]
     }
   ]
 }

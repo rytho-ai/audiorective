@@ -1,6 +1,6 @@
 import type { BeatThisNative, MadmomBeatsNative } from "./beats";
 import { BUILTIN, findRegistered } from "./catalog";
-import type { CreateAnalyzerOptions, NoncommercialAcknowledgement } from "./define";
+import type { CreateAnalyzerOptions, NoncommercialAcknowledgement, OrtModule } from "./define";
 import type { DspKeyNative, MadmomKeyNative, SkeyNative } from "./key";
 import type { DdcOnsetsNative, MadmomOnsetsNative } from "./onsets";
 import type { LvChordiaNative, MadmomChordsNative } from "./chords";
@@ -56,7 +56,7 @@ export type AnalyzerId<K extends AnalysisKind = AnalysisKind> = `${K}/${string}`
 
 /**
  * Makes the analyzer with catalog id `id`: any id `catalog(kind)` lists, a built-in or one you added with `registerAnalyzer`, with one options type
- * (`CreateAnalyzerOptions`: the `ModelOptions` plus the fields of one analyzer: Beat This!'s `postprocessing`, DDC's `threshold`, EfficientAT's `padToSeconds`, LV-Chordia's `soxr`, madmom's `assets`). An analyzer that needs no model ignores `ort`. Call it once per
+ * (`CreateAnalyzerOptions`: the `ModelOptions` with `ort` optional, plus the fields of one analyzer: Beat This!'s `postprocessing`, DDC's `threshold`, EfficientAT's `padToSeconds`, LV-Chordia's `soxr`, madmom's `assets`). `ort` is required (and typed so) for every built-in that runs an ONNX model: without it the promise rejects with `TypeError` naming the id, before anything is imported or downloaded; an analyzer that needs no model (`key/dsp`, `loudness/bs1770`, a wrapped wasm library you registered) takes none, so `createAnalyzer(id)` and `createAnalyzer(id, {})` work for it. Call it once per
  * analyzer and keep the result (a model analyzer loads its model on its first call). Ids are `"<kind>/<name>"`, and the type follows the prefix: a built-in id
  * returns its exact type (`createAnalyzer("key/dsp")` is a `DescribedAnalyzer<"key", DspKeyNative>`; the two ids that need no model take no options), any
  * other id typed `AnalyzerId<K>` (`"key/mine"`, or a variable you typed `` `key/${string}` ``) returns a `DescribedAnalyzer<K>`, and a plain `string`
@@ -68,20 +68,25 @@ export type AnalyzerId<K extends AnalysisKind = AnalysisKind> = `${K}/${string}`
 export function createAnalyzer<Id extends ModelFreeAnalyzerId>(id: Id, options?: CreateAnalyzerOptions): Promise<CreatedAnalyzer<Id>>;
 export function createAnalyzer<Id extends NoncommercialAnalyzerId>(
   id: Id,
-  options: CreateAnalyzerOptions & NoncommercialAcknowledgement,
+  options: WithOrt<CreateAnalyzerOptions> & NoncommercialAcknowledgement,
 ): Promise<CreatedAnalyzer<Id>>;
-export function createAnalyzer<Id extends Exclude<BuiltinAnalyzerId, NoncommercialAnalyzerId>>(
+export function createAnalyzer<Id extends Exclude<BuiltinAnalyzerId, NoncommercialAnalyzerId | ModelFreeAnalyzerId>>(
   id: Id,
-  options: CreateAnalyzerOptions,
+  options: WithOrt<CreateAnalyzerOptions>,
 ): Promise<CreatedAnalyzer<Id>>;
-export function createAnalyzer<K extends AnalysisKind>(id: AnalyzerId<K>, options: CreateAnalyzerOptions): Promise<DescribedAnalyzer<K>>;
-export function createAnalyzer(id: string, options: CreateAnalyzerOptions): Promise<DescribedAnalyzer<AnalysisKind>>;
+export function createAnalyzer<Id extends AnalyzerId>(id: Id, ...options: RegisteredOptions<Id>): Promise<DescribedAnalyzer<KindOfId<Id>>>;
+export function createAnalyzer<Id extends string>(id: Id, ...options: RegisteredOptions<Id>): Promise<DescribedAnalyzer<AnalysisKind>>;
 export async function createAnalyzer(id: string, options?: CreateAnalyzerOptions): Promise<DescribedAnalyzer<AnalysisKind>> {
   const o = (options ?? {}) as CreateAnalyzerOptions;
-  const listed = [...Object.values(BUILTIN).flat(), ...(findRegistered(id) ? [findRegistered(id)!.info] : [])].find((info) => info.id === id);
+  const registered = findRegistered(id);
+  const listed = [...Object.values(BUILTIN).flat(), ...(registered ? [registered.info] : [])].find((info) => info.id === id);
   if (listed && !listed.commercialUse && o.acceptNoncommercialLicense !== true)
     throw new TypeError(
       `Analyzer "${id}" (${listed.license}) is for non-commercial use only; pass acceptNoncommercialLicense: true to confirm you have read the licence and your use is non-commercial.`,
+    );
+  if (isBuiltinModelId(id) && o.ort === undefined)
+    throw new TypeError(
+      `Analyzer "${id}" runs an ONNX model: pass the onnxruntime-web module as options.ort, as in createAnalyzer("${id}", { ort }).`,
     );
   const made = await build(id, o);
   const prefix = id.slice(0, id.indexOf("/"));
@@ -92,7 +97,22 @@ export async function createAnalyzer(id: string, options?: CreateAnalyzerOptions
   return made;
 }
 
-async function build(id: string, o: CreateAnalyzerOptions): Promise<DescribedAnalyzer<AnalysisKind>> {
+/** The options of a built-in model analyzer: `ort` is required. */
+type WithOrt<O extends CreateAnalyzerOptions> = O & { readonly ort: OrtModule };
+
+/** The category in the prefix of an id: `"key/mine"` gives `"key"`. */
+type KindOfId<Id extends string> = Id extends `${infer K}/${string}` ? (K extends AnalysisKind ? K : AnalysisKind) : AnalysisKind;
+
+/** The options argument of an id that is not a built-in: optional. A built-in id has an overload of its own; it never matches here (its options are `never`), so a built-in's options cannot be left out or relaxed. */
+type RegisteredOptions<Id extends string> = Id extends BuiltinAnalyzerId ? [options: never] : [options?: CreateAnalyzerOptions];
+
+const MODEL_FREE: ReadonlySet<string> = new Set<ModelFreeAnalyzerId>(["key/dsp", "loudness/bs1770"]);
+
+/** Whether `id` is a built-in that runs an ONNX model (so it needs `options.ort`). */
+const isBuiltinModelId = (id: string): boolean => Object.values(BUILTIN).some((list) => list.some((info) => info.id === id)) && !MODEL_FREE.has(id);
+
+async function build(id: string, options: CreateAnalyzerOptions): Promise<DescribedAnalyzer<AnalysisKind>> {
+  const o = options as WithOrt<CreateAnalyzerOptions>; // createAnalyzer checked `ort` for every built-in that needs it
   switch (id as BuiltinAnalyzerId) {
     case "onsets/ddc":
       return (await import("./onsets")).ddcOnsetsAnalyzer(o);
@@ -121,10 +141,10 @@ async function build(id: string, o: CreateAnalyzerOptions): Promise<DescribedAna
     default: {
       const entry = findRegistered(id);
       if (!entry) throw new TypeError(`No analyzer with id "${id}" is in the catalog; catalog(kind) lists the ids.`);
-      return entry.factory(o);
+      return entry.factory(options);
     }
   }
 }
 
 /** `createAnalyzer` checked the acknowledgement before it got here; the type says so for the madmom factories. */
-const acknowledged = (o: CreateAnalyzerOptions) => o as CreateAnalyzerOptions & NoncommercialAcknowledgement;
+const acknowledged = (o: WithOrt<CreateAnalyzerOptions>) => o as WithOrt<CreateAnalyzerOptions> & NoncommercialAcknowledgement;

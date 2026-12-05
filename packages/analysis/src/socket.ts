@@ -168,6 +168,12 @@ export interface AnalyzerInfo<K extends AnalysisKind = AnalysisKind> {
   readonly license: string;
   /** False when the licence forbids commercial use (for example CC BY-NC-SA weights). */
   readonly commercialUse: boolean;
+  /**
+   * True when using it obliges the product to release its own source under the licence (AGPL, GPL). Absent or false otherwise (none of the built-ins is copyleft).
+   * Not the same as `commercialUse`: an AGPL analyzer may be used commercially, in a product that is itself open source. Filter a closed-source commercial product's
+   * menu with `info.commercialUse && !info.copyleft`.
+   */
+  readonly copyleft?: boolean;
   /** The rate the analyzer works at; the audio is resampled to it for you. `"native"` takes the audio's own rate. */
   readonly sampleRate: number | "native";
   /** Bytes downloaded on first use (model and assets); 0 for pure code. */

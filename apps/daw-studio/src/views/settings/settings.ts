@@ -672,7 +672,7 @@ function analysisSection(d: Disposer): HTMLElement {
     onclick: () => (settings.analysisModelUrl.value = DEFAULT_MODEL_URL),
   }) as HTMLButtonElement;
   d.add(effect(() => void (reset.disabled = settings.analysisModelUrl.value === DEFAULT_MODEL_URL)));
-  const offered = catalog("beats").filter((info) => info.commercialUse);
+  const offered = catalog("beats").filter((info) => info.commercialUse && !info.copyleft);
   const plain = new Set(["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "CC0-1.0", "Unlicense"]);
   const choice = select(
     d,

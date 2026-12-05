@@ -45,7 +45,7 @@ const oneOf =
     options.includes(v as T);
 
 /** the analyzers of a category the app offers: the package catalog without what the licence forbids commercially */
-export const offered = (kind: "beats" | "key") => catalog(kind).filter((info) => info.commercialUse);
+export const offered = (kind: "beats" | "key") => catalog(kind).filter((info) => info.commercialUse && !info.copyleft);
 const catalogId = (kind: "beats" | "key") => (v: unknown) => offered(kind).some((info) => info.id === v);
 
 export type LayoutId = string;

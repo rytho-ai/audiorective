@@ -63,4 +63,14 @@ export const demos: Demo[] = [
     source: "https://github.com/audiorective/audiorective/tree/main/apps/web/src/demos/fx-rack",
     packages: ["@audiorective/effects", "@audiorective/core", "@audiorective/react"],
   },
+  {
+    slug: "analysis",
+    title: "Music Analysis",
+    blurb:
+      "Onsets, beats, key, chords, tags and loudness of one piece on a shared timeline. Pick each analyzer from the catalog; models run in Workers.",
+    thumb: "/showroom/analysis.jpg",
+    route: "/showroom/analysis",
+    source: "https://github.com/audiorective/audiorective/tree/main/apps/web/src/demos/analysis",
+    packages: ["@audiorective/analysis", "@audiorective/player", "@audiorective/core"],
+  },
 ];

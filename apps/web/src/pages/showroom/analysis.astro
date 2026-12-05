@@ -1,0 +1,173 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+
+const snippet = `import * as ort from "onnxruntime-web/wasm";
+import { catalog, createAnalyzer, defaultAnalyzerId, isGenericTag } from "@audiorective/analysis";
+import { chordLabel } from "@audiorective/analysis/chords";
+import { pcmFromAudioBuffer } from "@audiorective/core";
+
+// in the page: one select per category, listing the catalog (commercial use only)
+const choices = catalog("chords").filter((info) => info.commercialUse);
+
+// in a Worker: make the analyzer by id, run it, report progress ("model" is the download)
+const chords = await createAnalyzer(defaultAnalyzerId("chords"), { ort });
+const { segments } = await chords(pcmFromAudioBuffer(buffer), {
+  onProgress: (fraction, stage) => postMessage({ stage, fraction }),
+});
+segments.map((s) => [s.start, s.end, chordLabel(s.label)]); // [0, 2, "C"], [2, 4, "Am"], ...`;
+---
+
+<BaseLayout title="Music Analysis" description="Onsets, beats, key, chords, tags and loudness of one piece of music on a shared timeline, analysed in your browser.">
+  <main class="analysis-demo">
+    <header>
+      <p class="eyebrow">@audiorective/analysis</p>
+      <h1>Music analysis</h1>
+      <p>
+        One piece of music, six analyzers, one timeline. Each category picks its analyzer from the catalog and runs in its own Worker; models download from
+        Hugging Face the first time and are cached by your browser. Nothing leaves the page.
+      </p>
+      <a href="/docs/analysis">Analysis API and catalog →</a>
+    </header>
+
+    <section class="bar" aria-label="Audio source">
+      <button id="play" type="button" disabled>Play</button>
+      <button id="rewind" type="button" class="quiet">Rewind</button>
+      <output id="clock" class="clock">0.0 / 0.0 s</output>
+      <span id="source-name" class="source">Rendering the built-in piece…</span>
+      <label class="file">Your own audio <input id="file" type="file" accept="audio/*" /></label>
+      <button id="reset" type="button" class="quiet">Built-in piece</button>
+    </section>
+
+    <section id="lanes-frame" class="timeline" aria-label="Analysis timeline">
+      <div class="scroll">
+        <div class="grid">
+          <div class="gutter">
+            <span class="g-wave">Audio</span>
+            <span class="g-onsets">Onsets</span>
+            <span class="g-beats">Beats</span>
+            <span class="g-key">Key</span>
+            <span class="g-chords">Chords</span>
+          </div>
+          <div id="lanes" class="lanes">
+            <div class="lane l-wave"><canvas id="wave"></canvas></div>
+            <div class="lane l-onsets" data-lane="onsets"></div>
+            <div class="lane l-beats" data-lane="beats"></div>
+            <div class="lane l-key" data-lane="key"></div>
+            <div class="lane l-chords" data-lane="chords"></div>
+            <i id="playhead" class="playhead"></i>
+          </div>
+        </div>
+      </div>
+    </section>
+    <p class="hint">Click a lane to seek. Drop an audio file on the timeline to analyse it (the first 60 s).</p>
+
+    <div class="columns">
+      <section aria-labelledby="h-analyzers">
+        <h2 id="h-analyzers">Analyzers</h2>
+        <div class="actions">
+          <button id="analyze" type="button" disabled>Analyze</button>
+          <span class="hint">Changing a select re-runs only that category.</span>
+        </div>
+        <div id="controls" class="controls"></div>
+      </section>
+      <section aria-labelledby="h-results">
+        <h2 id="h-results">Results</h2>
+        <dl id="summary" class="summary"></dl>
+        <h3>Tags</h3>
+        <ul id="tags" class="chips"></ul>
+        <p id="tags-empty" class="hint">Run the analysis to see what the music sounds like.</p>
+      </section>
+    </div>
+
+    <section class="code" aria-labelledby="h-code">
+      <h2 id="h-code">The code</h2>
+      <pre><code>{snippet}</code></pre>
+      <p class="hint">
+        The page, the Worker and the rendered piece are in{" "}
+        <a href="https://github.com/audiorective/audiorective/tree/main/apps/web/src/demos/analysis" target="_blank" rel="noopener noreferrer">demos/analysis</a>.
+        The piece is rendered offline with <code>renderOffline</code>; the madmom analyzers are non-commercial and are not offered here.
+      </p>
+    </section>
+  </main>
+</BaseLayout>
+
+<script>
+  import { mountAnalysisDemo } from "../../demos/analysis/app";
+
+  let dispose: (() => void) | undefined;
+  const mount = () => (dispose ??= mountAnalysisDemo());
+  const cleanup = () => {
+    dispose?.();
+    dispose = undefined;
+  };
+  mount();
+  window.addEventListener("pagehide", cleanup);
+  window.addEventListener("pageshow", mount);
+  document.addEventListener("astro:before-swap", cleanup);
+</script>
+
+<style is:global>
+  .analysis-demo { max-width: 72rem; margin: 0 auto; padding: 3rem 1.5rem 5rem; }
+  .analysis-demo header { max-width: 45rem; margin-bottom: 2rem; }
+  .analysis-demo .eyebrow { color: var(--accent-2); font-family: var(--mono); font-size: 0.85rem; }
+  .analysis-demo h1 { font: 600 clamp(2.5rem, 7vw, 4rem) / 1.1 var(--display); margin: 0.5rem 0 1rem; }
+  .analysis-demo h2 { font: 600 1.6rem / 1.1 var(--display); margin: 0 0 1rem; }
+  .analysis-demo h3 { font: 600 1.1rem / 1.1 var(--display); margin: 1.5rem 0 0.75rem; color: var(--fg-dim); letter-spacing: 0.04em; }
+  .analysis-demo p { line-height: 1.6; color: var(--fg-dim); }
+  .analysis-demo a { color: var(--accent-2); }
+  .analysis-demo .hint { font-size: 0.85rem; margin: 0.5rem 0; }
+
+  .analysis-demo button { background: var(--accent); color: var(--bg); border: 0; border-radius: 2px; padding: 0.55rem 1.1rem; font-weight: 500; min-height: 2.5rem; }
+  .analysis-demo button.quiet { background: transparent; color: var(--fg); border: 1px solid var(--line); }
+  .analysis-demo button:disabled { opacity: 0.4; cursor: default; }
+  .analysis-demo select { background: var(--bg-raised); color: var(--fg); border: 1px solid var(--line); border-radius: 2px; padding: 0.4rem 0.5rem; min-height: 2.5rem; max-width: 100%; }
+
+  .analysis-demo .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin-bottom: 1rem; }
+  .analysis-demo .clock { font-family: var(--mono); font-size: 0.85rem; min-width: 8rem; }
+  .analysis-demo .source { color: var(--fg-dim); font-size: 0.9rem; flex: 1 1 14rem; }
+  .analysis-demo .file { font-size: 0.85rem; color: var(--fg-dim); max-width: 100%; }
+  .analysis-demo .file input { max-width: 14rem; }
+
+  .analysis-demo .timeline { border: 1px solid var(--line); border-radius: 2px; background: var(--bg-raised); }
+  .analysis-demo .scroll { overflow-x: auto; }
+  .analysis-demo .grid { display: grid; grid-template-columns: 4.5rem minmax(44rem, 1fr); }
+  .analysis-demo .gutter, .analysis-demo .lanes { display: grid; grid-template-rows: 5rem 2.25rem 2.75rem 2rem 2.5rem; }
+  .analysis-demo .gutter { position: sticky; left: 0; z-index: 2; background: var(--bg-raised); font-family: var(--mono); font-size: 0.72rem; color: var(--fg-dim); border-right: 1px solid var(--line); }
+  .analysis-demo .gutter span { display: flex; align-items: center; padding-left: 0.6rem; border-bottom: 1px solid var(--line); }
+  .analysis-demo .lanes { position: relative; cursor: pointer; touch-action: pan-y; }
+  .analysis-demo .lane { position: relative; border-bottom: 1px solid var(--line); overflow: hidden; }
+  .analysis-demo .l-wave canvas { --wave: #8dbda8; display: block; width: 100%; height: 100%; }
+  .analysis-demo .tick { position: absolute; top: 18%; bottom: 18%; width: 1px; background: var(--accent-2); }
+  .analysis-demo .l-beats .tick { top: 30%; bottom: 8%; background: var(--fg-dim); }
+  .analysis-demo .l-beats .tick.down { top: 8%; width: 2px; background: var(--accent); }
+  .analysis-demo .bar-no { position: absolute; top: 2px; margin-left: 4px; font: 400 0.65rem var(--mono); color: var(--accent); }
+  .analysis-demo .span { position: absolute; top: 4px; bottom: 4px; display: flex; align-items: center; padding: 0 0.4rem; background: rgba(141, 189, 168, 0.18); border: 1px solid var(--accent-2); border-radius: 2px; font: 400 0.8rem var(--mono); white-space: nowrap; overflow: hidden; }
+  .analysis-demo .key-span { left: 0; right: 0; background: rgba(244, 175, 83, 0.16); border-color: var(--accent); }
+  .analysis-demo .playhead { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; pointer-events: none; z-index: 1; }
+
+  .analysis-demo .columns { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 3rem; margin-top: 2.5rem; }
+  .analysis-demo .actions { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; margin-bottom: 1rem; }
+  .analysis-demo .controls { display: grid; gap: 0.75rem; }
+  .analysis-demo .control { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr) 5.5rem; gap: 0.4rem 0.75rem; align-items: center; padding-bottom: 0.75rem; border-bottom: 1px solid var(--line); }
+  .analysis-demo .control-name { font-family: var(--mono); font-size: 0.85rem; }
+  .analysis-demo .control-size { font: 400 0.75rem var(--mono); color: var(--fg-dim); text-align: right; }
+  .analysis-demo .control progress { width: 100%; height: 0.4rem; accent-color: var(--accent-2); }
+  .analysis-demo .control-status { grid-column: 1 / -1; font: 400 0.75rem var(--mono); color: var(--fg-dim); }
+  .analysis-demo .control progress { grid-column: 1 / -1; }
+  .analysis-demo .control[data-state="done"] .control-status { color: var(--accent-2); }
+  .analysis-demo .control[data-state="error"] .control-status { color: #ff8a7a; }
+
+  .analysis-demo .summary { display: grid; grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr)); gap: 0.75rem; margin: 0; }
+  .analysis-demo .stat { border: 1px solid var(--line); border-radius: 2px; padding: 0.6rem 0.75rem; }
+  .analysis-demo .stat dt { font: 400 0.7rem var(--mono); color: var(--fg-dim); }
+  .analysis-demo .stat dd { margin: 0.2rem 0 0; font: 600 1.3rem var(--display); }
+  .analysis-demo .chips { display: flex; flex-wrap: wrap; gap: 0.5rem; list-style: none; padding: 0; margin: 0; }
+  .analysis-demo .chip { border: 1px solid var(--accent-2); border-radius: 999px; padding: 0.2rem 0.75rem; font-size: 0.85rem; }
+
+  .analysis-demo .code { margin-top: 3rem; }
+  .analysis-demo pre { background: var(--bg-raised); border: 1px solid var(--line); border-radius: 2px; padding: 1rem; overflow-x: auto; font-size: 0.8rem; line-height: 1.55; }
+
+  @media (max-width: 52rem) {
+    .analysis-demo .columns { grid-template-columns: minmax(0, 1fr); gap: 2rem; }
+  }
+</style>

@@ -4,6 +4,7 @@ import react from "@astrojs/react";
 import starlight from "@astrojs/starlight";
 import { unified } from "@astrojs/markdown-remark";
 import { readdirSync } from "node:fs";
+import { ortWasm } from "./vite-ort.mjs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -36,6 +37,8 @@ function remarkDocLinks() {
 export default defineConfig({
   output: "static",
   site: "https://audiorective-showroom.vercel.app",
+  // The analysis demo runs onnxruntime-web in module workers; ortWasm() serves its wasm and loader as URLs.
+  vite: { plugins: [ortWasm()], worker: { format: "es", plugins: () => [ortWasm()] } },
   markdown: { processor: unified({ remarkPlugins: [remarkDocLinks] }) },
   integrations: [
     starlight({

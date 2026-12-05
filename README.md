@@ -42,6 +42,8 @@ Framework-agnostic core. First-class React bindings. Works headless in Node.js.
 
 [apps/web/src/demos/pixi](./apps/web/src/demos/pixi) — a minimal **PixiJS** spectrum visualizer built with only `@audiorective/core`, `@audiorective/analysis`, `alien-signals`, and `pixi.js`. Shows that a 2D canvas renderer needs no binding package: `LiveAnalyzer` feeds per-frame spectrum bars, an `effect()` drives a signal-reactive glow, and pointer drags write params directly (with the UI-owned `level` kept separate from the ramped `gate` envelope). See [docs/pixijs.md](./docs/pixijs.md). Runs at `/showroom/pixi` on the site.
 
+[apps/web/src/demos/analysis](./apps/web/src/demos/analysis) — a **music analysis** page built with `@audiorective/analysis`, `@audiorective/player` and `@audiorective/core`: onsets, beats, key, chords, tags and loudness of one piece on a shared timeline, each analyzer picked from the catalog and run in a Worker. Runs at `/showroom/analysis` on the site.
+
 [apps/web/src/demos/fx-rack](./apps/web/src/demos/fx-rack) — an **effects processor** and offline export engine built with `@audiorective/effects`, `@audiorective/core`, and `@audiorective/react`. Route drum stems and pads through five inserts (pitch shift, filter, frequency shifter, distortion, phaser) and two sends (delay, reverb) into dynamics (compressor and limiter). Switch pitch-shift engines live while the graph recomputes latencies and applies PDC; watch reduction meters animate; toggle wet/dry without disconnecting; export 4 bars as a WAV through `renderOffline`. The same `FxRack` class runs the live demo and offline renders. Runs at `/showroom/fx-rack` on the site.
 
 ## Agent Skills

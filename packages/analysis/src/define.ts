@@ -45,8 +45,8 @@ export interface OrtModule {
 }
 
 /**
- * The options every model-backed analyzer takes, and the one options type of `createAnalyzer` and of the factories you give `registerAnalyzer`
- * (an analyzer that needs no model ignores `ort`). A factory adds its own fields (Beat This!: `model`, `postprocessing`).
+ * The options every ONNX-model analyzer factory takes (`ort` is required there). `createAnalyzer` and the factories you give `registerAnalyzer` take
+ * `CreateAnalyzerOptions`, the same fields with `ort` optional. A factory adds its own fields (Beat This!: `model`, `postprocessing`).
  */
 export interface ModelOptions {
   /** The `onnxruntime-web` module. Choose its wasm path and thread count on `ort.env.wasm` before the first call. */
@@ -62,7 +62,12 @@ export interface ModelOptions {
 }
 
 /** What `createAnalyzer` passes to a factory: the `ModelOptions`, plus `postprocessing` (only Beat This! reads it), `threshold` (only DDC reads it), `padToSeconds` (only EfficientAT reads it), `soxr` (only LV-Chordia reads it), `assets` (only madmom reads it) and `acceptNoncommercialLicense` (required by the analyzers whose licence forbids commercial use); others ignore them. */
-export interface CreateAnalyzerOptions extends ModelOptions {
+export interface CreateAnalyzerOptions extends Omit<ModelOptions, "ort"> {
+  /**
+   * The `onnxruntime-web` module. Optional here because an analyzer that needs no ONNX model (the DSP key finder, a wrapped wasm library) takes none; every built-in
+   * analyzer that runs a model needs it, and `createAnalyzer` rejects with a `TypeError` naming the id when it is missing. A factory you register that does need it checks it itself.
+   */
+  readonly ort?: OrtModule;
   /** Beat This! only: `"peaks"` (default) or `"dbn"`. */
   readonly postprocessing?: "peaks" | "dbn";
   /** `onsets/ddc` only: the salience a peak needs to count as an onset, 0 to 1; 0.20 by default. */
@@ -153,8 +158,14 @@ export interface AnalyzerInfoInput {
   readonly name: string;
   /** SPDX licence of what runs; for a model, the weights' licence. */
   readonly license: string;
-  /** False when the licence forbids commercial use. Default true. */
+  /** False when the licence forbids commercial use (CC BY-NC weights, say). Default true. */
   readonly commercialUse?: boolean;
+  /**
+   * True when using it obliges the product to release its own source under the licence (AGPL, GPL, a network-copyleft licence). Default false. Independent of
+   * `commercialUse`: AGPL allows commercial use, so an AGPL analyzer has `commercialUse: true` and `copyleft: true`. A closed-source commercial product lists only
+   * `info.commercialUse && !info.copyleft`.
+   */
+  readonly copyleft?: boolean;
   /** Required: the rate your function wants, or `"native"` for the audio's own. */
   readonly sampleRate: number | "native";
   /** Bytes downloaded on first use; default 0. */
@@ -182,6 +193,7 @@ function describe<K extends AnalysisKind>(kind: K, input: AnalyzerInfoInput): An
     commercialUse: input.commercialUse ?? true,
     sampleRate,
     downloadBytes: input.downloadBytes ?? 0,
+    ...(input.copyleft ? { copyleft: true } : {}),
     ...(input.minSeconds === undefined ? {} : { minSeconds: input.minSeconds }),
     ...(input.notes === undefined ? {} : { notes: input.notes }),
   };
@@ -239,7 +251,7 @@ export function defineAnalyzer<K extends AnalysisKind, Native>(
   info: AnalyzerInfoInput,
   spec: {
     run(audio: PreparedAudio, options: RunOptions): Native | Promise<Native>;
-    toResult(native: Native, audio: PreparedAudio): unknown;
+    toResult(native: Native, audio: PreparedAudio): AnalysisResults[K];
   },
 ): DescribedAnalyzer<K, Native>;
 export function defineAnalyzer<K extends AnalysisKind, Native>(
@@ -247,7 +259,10 @@ export function defineAnalyzer<K extends AnalysisKind, Native>(
   info: AnalyzerInfoInput,
   third:
     | ((audio: PreparedAudio, options: RunOptions) => Native | Promise<Native>)
-    | { run(audio: PreparedAudio, options: RunOptions): Native | Promise<Native>; toResult(native: Native, audio: PreparedAudio): unknown },
+    | {
+        run(audio: PreparedAudio, options: RunOptions): Native | Promise<Native>;
+        toResult(native: Native, audio: PreparedAudio): AnalysisResults[K];
+      },
 ): DescribedAnalyzer<K, Native> {
   const { run, toResult } = typeof third === "function" ? { run: third, toResult: undefined } : third;
   return defineModelAnalyzer<K, undefined, Native>(kind, info, {
@@ -292,7 +307,7 @@ export interface LoadContext {
 }
 
 /** The parts of a model-backed analyzer. */
-export interface ModelSpec<Model, Native> {
+export interface ModelSpec<Model, Native, K extends AnalysisKind = AnalysisKind> {
   /**
    * Builds the model: download it with `fetchVerified`, create the session. Runs on the first call, and again after `dispose()` or a failed
    * load; a failure is never kept. A rejection other than an `AnalysisRequestError` or an abort becomes an `AnalysisRequestError`.
@@ -301,10 +316,10 @@ export interface ModelSpec<Model, Native> {
   /** Runs the model once and returns what it produced, untouched: this is what `native()` returns. */
   run(model: Model, audio: PreparedAudio, options: RunOptions): Native | Promise<Native>;
   /**
-   * Turns the native output into the category's raw result, which then passes `normalizeAnalysis` (and `pastEnd`). Omit it when the native
-   * output already has the category's shape.
+   * Turns the native output into the category's result, typed as that kind's result (`KeyResult` for `"key"`), which then passes `normalizeAnalysis`
+   * (and `pastEnd`): the types catch a wrong field, the gate still checks the values. Omit it when the native output already has the category's shape.
    */
-  toResult?(native: Native, audio: PreparedAudio): unknown;
+  toResult?(native: Native, audio: PreparedAudio): AnalysisResults[K];
   /** Frees the model; called by `dispose()`. For an ONNX model: `(session) => session.release()`. */
   release?(model: Model): void | Promise<void>;
 }
@@ -318,7 +333,7 @@ export interface ModelSpec<Model, Native> {
 export function defineModelAnalyzer<K extends AnalysisKind, Model, Native>(
   kindRef: KindRef<K>,
   info: AnalyzerInfoInput,
-  spec: ModelSpec<Model, Native>,
+  spec: ModelSpec<Model, Native, K>,
 ): DescribedAnalyzer<K, Native> {
   const kind = resolveKind(kindRef);
   const described = describe(kind, info);
