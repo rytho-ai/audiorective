@@ -7,7 +7,19 @@ import type { AnalysisKind, AnalyzerInfo } from "./socket";
  * from the root without importing a model, a vendored entry or `onnxruntime-web`.
  */
 export const BUILTIN: { readonly [K in AnalysisKind]: readonly AnalyzerInfo[] } = {
-  onsets: [],
+  onsets: [
+    {
+      id: "onsets/ddc",
+      kind: "onsets",
+      name: "Dance Dance Convolution",
+      license: "MIT",
+      commercialUse: true,
+      sampleRate: 44100,
+      downloadBytes: 1_586_433,
+      notes:
+        "Where sounds start (drum hits, note attacks): a suggestion layer for slicing, not a beat grid. 1.3 MB model and a 0.3 MB front-end table.",
+    },
+  ],
   beats: [
     {
       id: "beats/beat-this-small0",
@@ -100,9 +112,9 @@ export function catalog<K extends AnalysisKind>(kind: K): readonly AnalyzerInfo[
 }
 
 /**
- * The id of the recommended built-in analyzer of a kind: the first entry of its built-in catalog, typed as that literal (`"beats/beat-this-small0"`,
+ * The id of the recommended built-in analyzer of a kind: the first entry of its built-in catalog, typed as that literal (`"onsets/ddc"`, `"beats/beat-this-small0"`,
  * `"key/s-key"`, `"loudness/bs1770"`) so `createAnalyzer(defaultAnalyzerId(kind), options)` needs no cast. Throws `RangeError` when the category has no
- * built-in analyzer yet (`onsets`: its type is `never`), and `TypeError` for an unknown kind.
+ * built-in analyzer (a type of `never`), and `TypeError` for an unknown kind.
  */
 export function defaultAnalyzerId<K extends AnalysisKind>(kind: K): DefaultAnalyzerId<K> {
   if (!Object.hasOwn(BUILTIN, kind)) throw new TypeError(`Unknown analysis kind "${String(kind)}".`);

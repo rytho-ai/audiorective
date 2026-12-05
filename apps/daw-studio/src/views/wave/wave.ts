@@ -12,6 +12,7 @@ import { findClip } from "../arrange/edit";
 import { setEnvelope } from "../arrange/clip-audio";
 import { stretchEngine } from "./stretch-engine";
 import { buildBeats } from "./beats";
+import { buildOnsets } from "./onsets";
 import "./wave.css";
 import { t as t_ } from "../../i18n";
 
@@ -324,7 +325,9 @@ function build(host: HTMLElement, app: App, { clip, trackId }: Open): () => void
   const row = h("div", { class: "wv-row" });
   const beatRow = h("div", { class: "wv-beatrow", "data-role": "beat-row" });
   const ruler = h("div", { class: "wv-ruler", "data-role": "beat-ruler", role: "img", hidden: true });
-  wrap.append(row, beatRow, ruler, mount);
+  const onsetRow = h("div", { class: "wv-onsetrow", "data-role": "onset-row" });
+  const onsetStrip = h("div", { class: "wv-onset-strip", "data-role": "onset-strip", role: "group", tabindex: "0", hidden: true });
+  wrap.append(row, beatRow, onsetRow, ruler, onsetStrip, mount);
   const envHost = h("div", { class: "wv-env" });
   row.append(envHost);
   const env = mountClipEnvelopeEditor(envHost, {
@@ -352,6 +355,8 @@ function build(host: HTMLElement, app: App, { clip, trackId }: Open): () => void
       fail,
     }),
   );
+
+  d.add(buildOnsets({ app, clip, wave, strip: onsetStrip, row: onsetRow, fail }));
 
   d.add(() => gainAttach?.dispose());
   return () => d.run();

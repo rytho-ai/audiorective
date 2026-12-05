@@ -67,7 +67,7 @@ describe("registerAnalyzer and createAnalyzer", () => {
     expect(id).toBe("key/s-key");
     const loud = await createAnalyzer(defaultAnalyzerId("loudness"));
     expect(loud.info.id).toBe("loudness/bs1770");
-    for (const kind of ["beats", "key", "loudness"] as const) expect(catalog(kind)[0]?.id).toBe(defaultAnalyzerId(kind));
+    for (const kind of ["onsets", "beats", "key", "loudness"] as const) expect(catalog(kind)[0]?.id).toBe(defaultAnalyzerId(kind));
   });
 });
 

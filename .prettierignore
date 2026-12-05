@@ -8,3 +8,6 @@ pnpm-lock.yaml
 
 # Vendored upstream source, kept byte-identical
 packages/analysis/src/vendor
+
+# Pinned model asset, byte-identical (its SHA-256 is checked by the vendored entry)
+packages/analysis/tests/fixtures/ddc-frontend.json

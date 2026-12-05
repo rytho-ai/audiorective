@@ -202,16 +202,18 @@ describe("defineModelAnalyzer", () => {
 
 describe("catalogs and parts", () => {
   test("every category exports its catalog and the root lists the same built-ins, default first", () => {
-    expect(onsetsCatalog).toEqual([]);
+    expect(catalog("onsets").slice(0, onsetsCatalog.length)).toEqual(onsetsCatalog);
     expect(catalog("beats").slice(0, beatsCatalog.length)).toEqual(beatsCatalog);
     expect(catalog("key").slice(0, keyCatalog.length)).toEqual(keyCatalog);
     expect(catalog("loudness").slice(0, loudnessCatalog.length)).toEqual(loudnessCatalog);
-    expect([defaultAnalyzerId("beats"), defaultAnalyzerId("key"), defaultAnalyzerId("loudness")]).toEqual([
+    expect([defaultAnalyzerId("onsets"), defaultAnalyzerId("beats"), defaultAnalyzerId("key"), defaultAnalyzerId("loudness")]).toEqual([
+      "onsets/ddc",
       "beats/beat-this-small0",
       "key/s-key",
       "loudness/bs1770",
     ]);
-    expect(() => defaultAnalyzerId("onsets")).toThrow(RangeError);
+    expect(onsetsCatalog.map((info) => info.id)).toEqual(["onsets/ddc"]);
+    expect(() => defaultAnalyzerId("nope" as never)).toThrow(TypeError);
   });
 
   test("preparePCM downmixes, resamples and caches per source and rate", () => {

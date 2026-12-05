@@ -689,6 +689,11 @@ function analysisSection(d: Disposer): HTMLElement {
     row(t("settings.analysis.analyzer"), choice, t("settings.analysis.analyzer.note")),
     row(t("settings.analysis.model"), h("span", { class: "st-numwrap" }, input, reset), t("settings.analysis.model.note")),
     row("", null, t("settings.analysis.model.big")),
+    row(
+      t("settings.analysis.onsets"),
+      slider(d, settings.onsetThreshold, { min: 0.05, max: 0.9, step: 0.05, name: "onset-threshold", format: (v) => v.toFixed(2) }),
+      t("settings.analysis.onsets.note"),
+    ),
   );
 }
 
