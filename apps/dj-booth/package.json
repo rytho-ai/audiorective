@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5391 --strictPort",
     "build": "vite build",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "smoke:variants": "node smoke/variants.mjs"
   },
   "dependencies": {
     "@audiorective/analysis": "workspace:^",
@@ -20,6 +21,7 @@
     "signalsmith-stretch": "^1.3.2"
   },
   "devDependencies": {
+    "playwright": "^1.58.2",
     "typescript": "^5.9.3",
     "vite": "^8.1.3"
   }

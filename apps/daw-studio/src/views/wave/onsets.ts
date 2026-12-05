@@ -12,7 +12,17 @@ import { t } from "../../i18n";
 import { splitAt } from "../arrange/edit";
 import { hashAudio } from "./beat-analysis";
 import { readClipMono } from "./clip-beats";
-import { onsetCacheGet, onsetCachePut, onsetKey, recalledOnsets, rememberOnsets, runOnsets, type OnsetRun } from "./onset-analysis";
+import {
+  onsetCacheGet,
+  onsetCachePut,
+  onsetKey,
+  carryOnsets,
+  recalledOnsets,
+  rememberOnsets,
+  runOnsets,
+  sourceStart,
+  type OnsetRun,
+} from "./onset-analysis";
 
 export interface OnsetsOptions {
   app: App;
@@ -121,7 +131,12 @@ export function buildOnsets(o: OnsetsOptions): () => void {
     const at = selected.value;
     if (at === null) return;
     // the arrangement's own split, at the beat the marker falls on: one undo step, and the tab rebuilds for the pieces
-    splitAt(app, [clip.id], project.tempoMap.secondsToBeat(clip.time + at));
+    const level = threshold();
+    const times = found.value;
+    // the markers go with the audio: each piece keeps the ones inside it, so the tab shows them without a new run
+    splitAt(app, [clip.id], project.tempoMap.secondsToBeat(clip.time + at), (before, pieces) => {
+      if (times && before.kind === "audio") carryOnsets(pieces as readonly AudioClip[], sourceStart(before), level, times);
+    });
   };
 
   // ---------------------------------------------------------------- strip + lines over the waveform

@@ -30,8 +30,14 @@ export function targetIds(app: App, fallback?: string): string[] {
 /**
  * Split clips at a beat. Each clip is cut only when the beat is strictly inside it.
  * Returns the ids of the clips that exist afterwards (left piece keeps the original id).
+ * `onSplit` runs inside the same edit for each cut, with the clip as it was and its two pieces, before any view reads the result.
  */
-export function splitAt(app: App, ids: string[], beat: number): string[] {
+export function splitAt(
+  app: App,
+  ids: string[],
+  beat: number,
+  onSplit?: (before: ProjectClip, pieces: readonly [ProjectClip, ProjectClip]) => void,
+): string[] {
   const project = app.project;
   const out: string[] = [];
   edit(app, t("arrange.edit.split"), () => {
@@ -46,6 +52,7 @@ export function splitAt(app: App, ids: string[], beat: number): string[] {
       const local = found.clip.kind === "midi" ? beat - found.clip.time : project.tempoMap.beatToSeconds(beat) - found.clip.time;
       const [l, r] = project.splitClip(id, local);
       out.push(l.id, r.id);
+      onSplit?.(found.clip, [l, r]);
     }
   });
   return out;

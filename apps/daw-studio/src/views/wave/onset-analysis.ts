@@ -137,3 +137,23 @@ export function recalledOnsets(clip: AudioClip, threshold: number): number[] | u
   if (!found || found.threshold !== threshold || found.from > offset + 1e-6 || found.to < offset + seconds - 1e-6) return undefined;
   return found.times.filter((t) => t >= offset && t <= offset + seconds).map((t) => t - offset);
 }
+
+/** Where the clip's source window starts in its recording, in seconds: the base `carryOnsets` measures the pieces of a split against. */
+export function sourceStart(clip: AudioClip): number {
+  return (clip.stretch?.source ?? clip).sourceOffset;
+}
+
+/**
+ * After a clip is split, give each piece the markers that fall inside it. A piece cut from a saved file shares the recording, so it already recalls them;
+ * a piece of in-memory audio owns new sample arrays and would start empty, so its share is stored here. `from` is `sourceStart` of the clip before the
+ * split, `times` its markers in seconds from the start of its source. A marker exactly at the cut belongs to the piece that starts there.
+ */
+export function carryOnsets(pieces: readonly AudioClip[], from: number, threshold: number, times: readonly number[]): void {
+  for (const piece of pieces) {
+    if (recalledOnsets(piece, threshold)) continue;
+    const start = sourceStart(piece) - from;
+    const { seconds } = sourceOf(piece);
+    const own = times.filter((s) => s >= start - 1e-6 && s < start + seconds - 1e-6).map((s) => Math.max(0, s - start));
+    rememberOnsets(piece, threshold, own);
+  }
+}
