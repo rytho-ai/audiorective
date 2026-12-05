@@ -92,7 +92,10 @@ const SCHEMA = {
   exportTailSeconds: [2, num(0, 30)],
   // 節拍分析
   /** The beats analyzer of Analyze beats: a `catalog("beats")` id. */
-  analysisModel: [defaultAnalyzerId("beats"), (v: unknown) => catalog("beats").find((info) => info.commercialUse && info.id === v)?.id],
+  analysisModel: [
+    defaultAnalyzerId("beats"),
+    (v: unknown) => catalog("beats").find((info) => info.commercialUse && !info.copyleft && info.id === v)?.id,
+  ],
   /** The model file of that analyzer (the default path means: the copy beside the app for the small model, its pinned download otherwise). Beat This! ONNX model of Analyze beats: a URL relative to the page (the model that ships beside the app) or any URL the page can fetch. */
   analysisModelUrl: ["models/beat_this_small0.onnx", str],
   /** The salience a peak needs to count as a transient marker in the Waveform tab (DDC): lower finds more, fainter hits. */

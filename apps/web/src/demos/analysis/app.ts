@@ -43,7 +43,7 @@ export function mountAnalysisDemo() {
   // The select of each category lists the catalog, minus what a company site must not offer (the non-commercial madmom entries).
   const controls = $("controls");
   for (const kind of KINDS) {
-    const choices: readonly AnalyzerInfo[] = catalog(kind).filter((info) => info.commercialUse);
+    const choices: readonly AnalyzerInfo[] = catalog(kind).filter((info) => info.commercialUse && !info.copyleft);
     const row = el("div", "control");
     row.dataset.kind = kind;
     const label = el("label", "control-name", TITLES[kind]);
