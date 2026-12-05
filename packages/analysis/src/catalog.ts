@@ -150,7 +150,7 @@ export const BUILTIN: {
       sampleRate: 22050,
       downloadBytes: 9_786_644,
       notes:
-        "Chords over time with extensions, inversions and no-chord, 301 labels in Harte syntax. 9.8 MB: the 9.6 MB model, two small tables, the Soxr resampler (99 KB) and one 38 to 40 KB tuning plan. The model is MIT; the Soxr resampler it runs is LGPL-2.1-or-later and ships with its notices. Very quiet audio and silence are outside what it was checked on.",
+        "Chords over time with extensions, inversions and no-chord, 301 labels in Harte syntax. 9.8 MB: the 9.6 MB model, two small tables, the Soxr resampler (99 KB) and one 38 to 40 KB tuning plan. The model is MIT; the Soxr resampler it runs is LGPL-2.1-or-later, a separate replaceable wasm that ships with its notices; it is not copyleft for your app in the AGPL or GPL sense, so the entry is not marked `copyleft`. Very quiet audio and silence are outside what it was checked on.",
     },
     {
       id: "chords/madmom",
