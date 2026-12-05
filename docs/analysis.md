@@ -26,7 +26,7 @@ console.log(defaultAnalyzerId("beats"), beatsCatalog.length); // "beats/beat-thi
 
 `catalog(kind)` lists the built-ins (the recommended default first), then the analyzers added with `registerAnalyzer`, in registration order; the built-ins of every category (`onsets`, `beats`, `key`, `loudness`, `tags`) are plain data in the root, so they are listed without importing any category entry; only an analyzer you add with `registerAnalyzer` appears once the module that registers it has run. Each category entry also exports its own `<category>Catalog` (the built-ins only). Sizes are decimal MB everywhere (`downloadBytes / 1e6`: 10 557 237 bytes is 10.6 MB).
 
-`createAnalyzer(id, options)` turns any id `catalog()` lists into the analyzer, with **one options type** for every id: `CreateAnalyzerOptions`, the `ModelOptions` (`{ ort, fetch?, executionProviders?, modelUrl?, modelSha256? }`) plus the field of one analyzer: Beat This!'s `postprocessing`, DDC's `threshold`, EfficientAT's `padToSeconds`, LV-Chordia's `soxr`, madmom's `assets` and `acceptNoncommercialLicense`. An analyzer that needs no model (`"key/dsp"`, `"loudness/bs1770"`, most of your own) ignores `ort`; for those two built-ins the options can be left out. It loads a built-in's category entry with a dynamic `import()` when you call it, so the root still holds no model code, and returns a promise. A built-in id is typed exactly (`createAnalyzer("key/dsp")` is a `DescribedAnalyzer<"key", DspKeyNative>`); any other id is typed by its prefix. **An id is `"<kind>/<name>"`** (`"key/mine"`; `registerAnalyzer` throws `TypeError` for any other shape), so a literal `"key/mine"` or a variable typed `AnalyzerId<"key">` (that is `` `key/${string}` ``) returns a `DescribedAnalyzer<"key">`, and a plain `string` (an id read from a setting) returns a `DescribedAnalyzer<AnalysisKind>`. An id nobody listed rejects with `TypeError`, and so does one whose analyzer turns out to be of another kind than its prefix. `defaultAnalyzerId(kind)` returns the literal id of the recommended built-in (`"onsets/ddc"`, `"beats/beat-this-small0"`, `"key/s-key"`, `"loudness/bs1770"`, `"tags/efficientat"`, `"chords/lv-chordia"`), so it goes into `createAnalyzer` without a cast.
+`createAnalyzer(id, options)` turns any id `catalog()` lists into the analyzer, with **one options type** for every id: `CreateAnalyzerOptions`, the `ModelOptions` (`{ ort?, fetch?, executionProviders?, modelUrl?, modelSha256? }`, `ort` optional here) plus the field of one analyzer: Beat This!'s `postprocessing`, DDC's `threshold`, EfficientAT's `padToSeconds`, LV-Chordia's `soxr`, madmom's `assets` and `acceptNoncommercialLicense`. `ort` is required by the type, and checked at runtime, for every built-in that runs an ONNX model: `createAnalyzer("beats/beat-this-small0")` does not compile, and called without `ort` anyway (through a `string`) it rejects with a `TypeError` naming the id, before anything is imported or downloaded. An analyzer that needs no model (`"key/dsp"`, `"loudness/bs1770"`, and your own registered ids that wrap no ONNX model, such as a [wasm library](#3-wrap-a-third-party-wasm-library)) takes no `ort`: `createAnalyzer("key/dsp")` and `createAnalyzer("key/mine", {})` both work, and a factory you register that does need `ort` checks it itself. It loads a built-in's category entry with a dynamic `import()` when you call it, so the root still holds no model code, and returns a promise. A built-in id is typed exactly (`createAnalyzer("key/dsp")` is a `DescribedAnalyzer<"key", DspKeyNative>`); any other id is typed by its prefix. **An id is `"<kind>/<name>"`** (`"key/mine"`; `registerAnalyzer` throws `TypeError` for any other shape), so a literal `"key/mine"` or a variable typed `AnalyzerId<"key">` (that is `` `key/${string}` ``) returns a `DescribedAnalyzer<"key">`, and a plain `string` (an id read from a setting) returns a `DescribedAnalyzer<AnalysisKind>`. An id nobody listed rejects with `TypeError`, and so does one whose analyzer turns out to be of another kind than its prefix. `defaultAnalyzerId(kind)` returns the literal id of the recommended built-in (`"onsets/ddc"`, `"beats/beat-this-small0"`, `"key/s-key"`, `"loudness/bs1770"`, `"tags/efficientat"`, `"chords/lv-chordia"`), so it goes into `createAnalyzer` without a cast.
 
 ```typescript fragment: needs onnxruntime-web and a model download, which the doc check does not install
 import * as ort from "onnxruntime-web/wasm";
@@ -41,14 +41,16 @@ console.log((await beats(audio)).bpm, (await key(audio)).tonic, beats.info.name)
 
 **Non-commercial analyzers are opt-in.** An entry with `commercialUse: false` (the four [madmom](#madmom-opt-in-non-commercial) analyzers, `onsets/madmom`, `beats/madmom`, `key/madmom` and `chords/madmom`, whose weights are CC BY-NC-SA 4.0) is never the default of its category, is listed after the defaults, downloads nothing until your code calls its factory, and needs `acceptNoncommercialLicense: true` (type `NoncommercialAcknowledgement`) in the options. Without it the factory, and `createAnalyzer` for any such id (including one you registered with `commercialUse: false`), throws `TypeError` before it imports or fetches anything. The flag says you have read the licence and your use is non-commercial; it changes nothing else.
 
-**A settings menu.** List a kind, hide what you may not offer, and make the chosen id. `commercialUse: false` entries must not be offered in a commercial product: filter them out, as below. `downloadBytes` is for the label (`downloadBytes / 1e6` MB; 0 means nothing to download).
+**Copyleft is a separate flag.** `commercialUse` says "the licence forbids commercial use" (madmom's weights). `copyleft: true` (`AnalyzerInfo.copyleft`, absent or false by default) says "using this obliges your product to release its own source under the licence": an AGPL or GPL analyzer, for example a wrapped [Essentia.js](#3-wrap-a-third-party-wasm-library). AGPL allows commercial use, so such an entry has `commercialUse: true` **and** `copyleft: true`; the flag is for you to filter on, there is no acknowledgement gate and `createAnalyzer` builds it without one. None of the built-ins is copyleft. LV-Chordia's LGPL Soxr resampler is a separate, replaceable wasm with its own notices, not copyleft for your app in the AGPL or GPL sense, so its entry is not marked. A closed-source commercial product offers only `info.commercialUse && !info.copyleft`; an open-source product under a compatible licence can offer a copyleft entry, and says so in its menu.
+
+**A settings menu.** List a kind, hide what you may not offer, and make the chosen id. `commercialUse: false` entries must not be offered in a commercial product, nor `copyleft: true` entries in a closed-source one: filter them out, as below. `downloadBytes` is for the label (`downloadBytes / 1e6` MB; 0 means nothing to download).
 
 ```typescript fragment: needs onnxruntime-web and a model download, which the doc check does not install
 import * as ort from "onnxruntime-web/wasm";
 import { catalog, createAnalyzer, type AnalyzerInfo } from "@audiorective/analysis";
 
-const COMMERCIAL_PRODUCT = true;
-const choices = (): readonly AnalyzerInfo[] => catalog("key").filter((info) => info.commercialUse || !COMMERCIAL_PRODUCT);
+const COMMERCIAL_PRODUCT = true; // closed-source and commercial
+const choices = (): readonly AnalyzerInfo[] => catalog("key").filter((info) => !COMMERCIAL_PRODUCT || (info.commercialUse && !info.copyleft));
 const label = (info: AnalyzerInfo) => `${info.name}${info.downloadBytes ? ` (${(info.downloadBytes / 1e6).toFixed(1)} MB)` : ""}`;
 console.log(choices().map(label));
 
@@ -129,7 +131,7 @@ type AnalyzeOptions = { signal?: AbortSignal; onProgress?: (fraction: number, st
 type Analyzer<K extends AnalysisKind> = (audio: PCMData, options?: AnalyzeOptions) => Promise<AnalysisResults[K]>;
 ```
 
-A kind of your own extends `AnalysisResults` by declaration merging and is registered with `defineAnalysisKind` ([A new category](#4-a-new-category)); the socket does not change. Aborting through `signal` rejects with the platform `AbortError`. `onProgress` is called with the fraction done (0 to 1, within a stage never backward) and, for an analyzer with phases, the stage name (`"model"`, `"spectrogram"`, `"inference"`); an analyzer with nothing to report never calls it. `Analyzer<K>` is the minimal socket; what `httpAnalyzer`, `staticAnalyzer`, `defineAnalyzer`, `defineModelAnalyzer` and every built-in return is `DescribedAnalyzer<K, Native>`, which is an `Analyzer<K>` plus `info`, `native()`, `analyzeWithNative()` and `dispose()`. `httpAnalyzer`'s `native()` is the response's raw `result`, `staticAnalyzer`'s is the result you gave it.
+A kind of your own extends `AnalysisResults` by declaration merging and is registered with `defineAnalysisKind` ([A new category](#5-a-new-category)); the socket does not change. Aborting through `signal` rejects with the platform `AbortError`. `onProgress` is called with the fraction done (0 to 1, within a stage never backward) and, for an analyzer with phases, the stage name (`"model"`, `"spectrogram"`, `"inference"`); an analyzer with nothing to report never calls it. `Analyzer<K>` is the minimal socket; what `httpAnalyzer`, `staticAnalyzer`, `defineAnalyzer`, `defineModelAnalyzer` and every built-in return is `DescribedAnalyzer<K, Native>`, which is an `Analyzer<K>` plus `info`, `native()`, `analyzeWithNative()` and `dispose()`. `httpAnalyzer`'s `native()` is the response's raw `result`, `staticAnalyzer`'s is the result you gave it.
 
 ```typescript
 import { pcmFromAudioBuffer } from "@audiorective/core";
@@ -990,11 +992,11 @@ A task's total is the `downloadBytes` of its catalog entry.
 
 ## Write your own analyzer
 
-There are four levels. Use the lowest one that fits.
+There are five levels. Use the lowest one that fits.
 
 ### 1. Your own method for an existing category
 
-`defineAnalyzer(kind, info, run)` wraps a function. Before your function runs, the audio is downmixed to mono and resampled to `info.sampleRate` (each rate once per source, cached); after it, the result passes `normalizeAnalysis` against the source duration, so a broken result fails with `AnalysisResultError` naming the field. Calls run one at a time per analyzer. What you get back is the full `DescribedAnalyzer`: `native()` returns what your function returned, `analyzeWithNative()` both views, `dispose()` resolves once the calls ahead of it have finished (there is no model to release). Pass `{ run, toResult }` instead of a function when `run` produces something richer than the result (a profile, scores): `native()` returns that, `toResult` turns it into the category's raw result for the gate.
+`defineAnalyzer(kind, info, run)` wraps a function. Before your function runs, the audio is downmixed to mono and resampled to `info.sampleRate` (each rate once per source, cached); after it, the result passes `normalizeAnalysis` against the source duration, so a broken result fails with `AnalysisResultError` naming the field. Calls run one at a time per analyzer. What you get back is the full `DescribedAnalyzer`: `native()` returns what your function returned, `analyzeWithNative()` both views, `dispose()` resolves once the calls ahead of it have finished (there is no model to release). Pass `{ run, toResult }` instead of a function when `run` produces something richer than the result (a profile, scores): `native()` returns that, `toResult` turns it into the category's result for the gate (typed as that kind's result).
 
 ```typescript
 import { defineAnalyzer } from "@audiorective/analysis";
@@ -1019,11 +1021,11 @@ export const energyOnsets = defineAnalyzer(
 );
 ```
 
-`info` needs `id`, `name`, `license` and `sampleRate` (a number or `"native"`); `commercialUse` defaults to true, `downloadBytes` to 0. To list it in `catalog("onsets")` and let `createAnalyzer` build it, pass it to `registerAnalyzer(info, () => analyzer)`; `defineAnalyzer` itself registers nothing. The function gets `{ mono, sampleRate, duration, source }`: `mono` is shared and cached, so do not write to it. Times must lie within the audio: by default a time past the end fails with `AnalysisResultError`; `pastEnd: "clip"` drops onset and beat times past the end instead (a model that pads its input often reports a few). `minSeconds` rejects shorter audio with `RangeError`. Aborting rejects with the signal's reason, before the call and after your function returns; check `signal` inside it for a long loop.
+`info` needs `id`, `name`, `license` and `sampleRate` (a number or `"native"`); `commercialUse` defaults to true, `copyleft` to false, `downloadBytes` to 0. To list it in `catalog("onsets")` and let `createAnalyzer` build it, pass it to `registerAnalyzer(info, () => analyzer)`; `defineAnalyzer` itself registers nothing. The function gets `{ mono, sampleRate, duration, source }`: `mono` is shared and cached, so do not write to it. Times must lie within the audio: by default a time past the end fails with `AnalysisResultError`; `pastEnd: "clip"` drops onset and beat times past the end instead (a model that pads its input often reports a few). `minSeconds` rejects shorter audio with `RangeError`. Aborting rejects with the signal's reason, before the call and after your function returns; check `signal` inside it for a long loop.
 
 ### 2. Your own model
 
-`defineModelAnalyzer(kind, info, { load, run, toResult?, release? })` is `defineAnalyzer` for a model. It owns what every model analyzer repeats: the lazy load (run on the first call, retried after a failure, a failure is never kept), the serial queue (calls and `dispose()` share it, so a release never lands in the middle of a run), `release` on `dispose()`, and the two views of one run. The result is the same `DescribedAnalyzer` as `defineAnalyzer` makes, with `native()` returning what `run` produced and `dispose()` calling `release`. Give your analyzer the `ModelOptions` field names (`ort`, `fetch`, `executionProviders`, `modelUrl`, `modelSha256`) when you wrap it in a factory, so it is built the same way as the built-ins. `run` returns what the model produced (this is `native()`); `toResult` turns it into the category's raw result, which then passes the gate (omit it when the native output already has that shape).
+`defineModelAnalyzer(kind, info, { load, run, toResult?, release? })` is `defineAnalyzer` for a model. It owns what every model analyzer repeats: the lazy load (run on the first call, retried after a failure, a failure is never kept), the serial queue (calls and `dispose()` share it, so a release never lands in the middle of a run), `release` on `dispose()`, and the two views of one run. The result is the same `DescribedAnalyzer` as `defineAnalyzer` makes, with `native()` returning what `run` produced and `dispose()` calling `release`. Give your analyzer the `ModelOptions` field names (`ort`, `fetch`, `executionProviders`, `modelUrl`, `modelSha256`) when you wrap it in a factory, so it is built the same way as the built-ins. `run` returns what the model produced (this is `native()`); `toResult` turns it into the category's result (typed as that kind's result, so a wrong field is a compile error), which then passes the gate (omit it when the native output already has that shape). You pass no type arguments: the kind literal, what `load` returns and what `run` returns give `K`, `Model` and `Native`.
 
 ```typescript
 import { createAnalyzer, defineModelAnalyzer, registerAnalyzer, type KeyTonic, type OrtModule } from "@audiorective/analysis";
@@ -1062,7 +1064,10 @@ export const myKeyAnalyzer = (ort: OrtModule) =>
   });
 
 // Make it reachable by its catalog id, like the built-ins: it then shows up in catalog("key") and `createAnalyzer` builds it with the `ort` of the call.
-registerAnalyzer(info, ({ ort }) => myKeyAnalyzer(ort));
+registerAnalyzer(info, ({ ort }) => {
+  if (!ort) throw new TypeError('"key/mine" runs an ONNX model: pass options.ort to createAnalyzer');
+  return myKeyAnalyzer(ort);
+});
 
 export const myKey = await createAnalyzer("key/mine", { ort }); // or call myKeyAnalyzer(ort) yourself
 ```
@@ -1074,7 +1079,223 @@ export const myKey = await createAnalyzer("key/mine", { ort }); // or call myKey
 - **Use it like any analyzer.** Create it once and reuse it for every file (the model above downloads and loads once); call `await myKey.dispose()` when done, and a later call loads it again. A rejection from `load` that is not an `AnalysisRequestError` becomes one; a checksum mismatch, an HTTP error or a network failure from `fetchVerified` is already one.
 - **Parts in `/dsp`.** `preparePCM(audio, { sampleRate })` is the preparation `defineAnalyzer` runs (mean downmix, core `resamplePCM`, cached per source and rate). `fetchVerified(kind, url, sha256, options?)` downloads and checks the SHA-256 before returning bytes; `kind` (`"key"`, `"beats"`, ...) is the category the analyzer belongs to, and only labels the `AnalysisRequestError` a failed download throws (its message and `error.kind`), so that a caller can tell which analysis failed. `lazy(load, release?)` and `serialQueue()` are the holder and the queue the helper uses, for code that does not fit `defineModelAnalyzer`. `createStft`, `melFilterbank`, `windowFunction` and `fft` build a front end (see [Spectrum](#spectrum)).
 
-### 3. Combine analyzers
+### 3. Wrap a third-party wasm library
+
+A library that analyses audio in its own WebAssembly (Essentia.js, a Rust or C++ build) is wrapped with the same two calls as a model: `defineModelAnalyzer` for the analyzer, `registerAnalyzer` to list it. It needs no `ort`, so `createAnalyzer("beats/essentia")` takes no options. Never add such a library to the package or make it a default: your app depends on it, registers it, and decides who sees it.
+
+- **`load` and `release` with a wasm singleton.** A wasm module is process-wide: instantiate it once per Worker, in a module-level promise, and never again. `load` takes that module and creates an _instance_ of the library's class (cheap); `release` frees the instance. The wasm memory itself stays for the life of the Worker, so `dispose()` frees the instance, not the module, and a later call creates a new instance from the same module. A failed initialisation must not be kept: clear the promise when it rejects so the next call retries.
+- **Free what the library allocates.** Embind-style wasm (Emscripten's `vector<float>` and friends) returns vectors that JavaScript's garbage collector does not free: call `.delete()` on every vector you create and every one it returns, in a `finally`, or each run leaks wasm memory.
+- **Sample rate.** Set `info.sampleRate` to what the library needs (`44100` for Essentia); the audio arrives already downmixed and resampled.
+- **Mark the licence.** Put the library's SPDX `license` in `info`, and `copyleft: true` for a copyleft one ([above](#2-your-own-model)). The catalog then tells a closed-source product not to offer it.
+- **Run it in a Worker.** The calls are synchronous wasm. Create the analyzer inside a Worker (the module Worker `new Worker(new URL("./worker.ts", import.meta.url), { type: "module" })`), post the PCM in and the result out, and transfer the channels.
+- **tsconfig.** `@audiorective/core` types use `Symbol.dispose`, so `lib` needs `"ESNext"` (`"lib": ["ESNext", "DOM"]`). A Worker file next to the DOM lib has `self: Window`: do not cast `self` to `Worker`; declare a typed sender instead, `const post = (message: Reply): void => postMessage(message);`, and do not add the `WebWorker` lib beside `DOM` (hundreds of duplicate declarations).
+
+The pattern, with a stand-in for the library's API (this block is type-checked):
+
+```typescript
+import { defineModelAnalyzer, registerAnalyzer } from "@audiorective/analysis";
+
+// What the library gives you: a wasm module you create instances from, and an instance with a method that returns a vector you must free.
+interface Vector {
+  delete(): void;
+}
+interface Engine {
+  toVector(samples: Float32Array): Vector;
+  tempo(signal: Vector): { bpm: number; ticks: Vector };
+  toArray(vector: Vector): number[];
+  delete(): void; // frees the instance
+}
+interface WasmModule {
+  createEngine(): Engine;
+}
+declare function initWasm(): Promise<WasmModule>; // the library's own async start-up
+
+let wasm: Promise<WasmModule> | undefined; // one per Worker
+const loadWasm = (): Promise<WasmModule> => {
+  const pending = (wasm ??= initWasm());
+  pending.catch(() => (wasm = undefined)); // a failure is never kept
+  return pending;
+};
+
+const info = { id: "beats/wasm-lib", name: "A wasm tempo library", license: "AGPL-3.0", copyleft: true, sampleRate: 44100 } as const;
+
+const wasmBeats = () =>
+  defineModelAnalyzer("beats", info, {
+    load: async () => (await loadWasm()).createEngine(), // an instance, not the module
+    release: (engine) => engine.delete(), // the wasm memory stays; the instance goes
+    run: (engine, { mono }) => {
+      const signal = engine.toVector(mono);
+      try {
+        const { bpm, ticks } = engine.tempo(signal);
+        try {
+          return { bpm, ticks: engine.toArray(ticks) }; // native(): what the library produced
+        } finally {
+          ticks.delete();
+        }
+      } finally {
+        signal.delete(); // every vector, also when the run throws
+      }
+    },
+    toResult: ({ bpm, ticks }) => ({ beats: ticks, bpm }), // typed as BeatsResult
+  });
+
+registerAnalyzer({ ...info, kind: "beats" }, () => wasmBeats());
+// later, in the Worker: const beats = await createAnalyzer("beats/wasm-lib"); no options
+```
+
+**Worked example: Essentia.js (AGPL-3.0).** [Essentia.js](https://mtg.github.io/essentia.js/) is the MTG's Essentia compiled to wasm. This wraps two of its algorithms, `RhythmExtractor2013` (beats and tempo) and `KeyExtractor`, as `beats/essentia` and `key/essentia`. It was run in a Chromium module Worker on two music tracks (read as 128.99 BPM with D# minor, and 119.99 BPM with C minor), and `dispose()` followed by a new run gave identical results.
+
+**The AGPL consequence, plainly.** Essentia.js is AGPL-3.0. A product that includes it (a web app that ships it to its users' browsers does) must offer the **complete source of the combined work under the AGPL** to every user, network users included. That is allowed for commercial products, so `commercialUse` stays true, but it is not possible for a closed-source product, so the entries say `copyleft: true`. Offer these two only in an app you are willing to release under the AGPL; a closed-source commercial app keeps them out of its menu (`info.commercialUse && !info.copyleft`). This is not legal advice: read [the licence](https://www.gnu.org/licenses/agpl-3.0.html), and ask the MTG whether a commercial licence is available if you need to stay closed.
+
+Essentia's own quirks, none of them about audiorective: its ES builds ship **no types** (only `dist/core_api.d.ts` for the core class), so you declare the two modules you import; the wasm module **initialises asynchronously**, so `EssentiaJS` appears on it some time after the import resolves and you wait for it; every vector must be **freed** (`arrayToVector` and every vector an algorithm returns); and its algorithms return `any`, so you give the results their real shape with a cast at that one place.
+
+```typescript fragment: imports essentia.js, which the doc check does not install (AGPL-3.0, an app dependency, never a dependency of this repository)
+// essentia-shims.d.ts: the ES builds have no types
+declare module "essentia.js/dist/essentia-wasm.es.js" {
+  /** The Emscripten module object; `EssentiaJS` appears once the inlined wasm has been instantiated. */
+  export const EssentiaWASM: { EssentiaJS?: unknown };
+}
+declare module "essentia.js/dist/essentia.js-core.es.js" {
+  import type Essentia from "essentia.js/dist/core_api";
+  const EssentiaClass: new (wasm: unknown, isDebug?: boolean) => Essentia;
+  export default EssentiaClass;
+}
+
+// essentia.ts
+import { defineModelAnalyzer, registerAnalyzer, type KeyTonic } from "@audiorective/analysis";
+import type Essentia from "essentia.js/dist/core_api";
+
+const NOTES = "Essentia.js (wasm, AGPL-3.0: using it obliges your app to release its source under the AGPL). Needs 44.1 kHz.";
+const base = { license: "AGPL-3.0", copyleft: true, sampleRate: 44100, downloadBytes: 1_900_000, notes: NOTES } as const;
+const beatsInfo = { ...base, id: "beats/essentia", name: "Essentia RhythmExtractor2013" } as const;
+const keyInfo = { ...base, id: "key/essentia", name: "Essentia KeyExtractor" } as const;
+
+// The wasm module: imported and initialised once per Worker. It starts asynchronously, so wait for the runtime to appear.
+let wasmReady: Promise<(typeof import("essentia.js/dist/essentia-wasm.es.js"))["EssentiaWASM"]> | undefined;
+function loadWasm() {
+  wasmReady ??= (async () => {
+    const { EssentiaWASM } = await import("essentia.js/dist/essentia-wasm.es.js");
+    for (let i = 0; i < 1000 && !EssentiaWASM.EssentiaJS; i++) await new Promise((r) => setTimeout(r, 10));
+    if (!EssentiaWASM.EssentiaJS) throw new Error("Essentia wasm did not initialise");
+    return EssentiaWASM;
+  })();
+  wasmReady.catch(() => (wasmReady = undefined)); // a failure is never kept
+  return wasmReady;
+}
+
+// load: an Essentia instance on the shared wasm. release: free the instance (the wasm memory stays for the Worker).
+async function loadEssentia(): Promise<Essentia> {
+  const wasm = await loadWasm();
+  const { default: EssentiaClass } = await import("essentia.js/dist/essentia.js-core.es.js");
+  return new EssentiaClass(wasm);
+}
+function releaseEssentia(essentia: Essentia): void {
+  essentia.shutdown();
+  essentia.delete();
+}
+
+// Embind vectors are not garbage collected: free the one you made, and every one an algorithm hands back.
+type Vector = { delete(): void };
+function withVector<T>(essentia: Essentia, samples: Float32Array, fn: (vector: Vector) => T): T {
+  const vector = essentia.arrayToVector(samples) as Vector;
+  try {
+    return fn(vector);
+  } finally {
+    vector.delete();
+  }
+}
+function toArray(essentia: Essentia, vector: Vector): number[] {
+  const out = Array.from(essentia.vectorToArray(vector));
+  vector.delete();
+  return out;
+}
+
+interface RhythmOutput {
+  bpm: number;
+  confidence: number;
+  ticks: Vector;
+  estimates: Vector;
+  bpmIntervals: Vector;
+}
+interface EssentiaKeyNative {
+  key: string;
+  scale: string;
+  strength: number;
+}
+
+// K ("beats"), Model (Essentia) and Native (what run returns) are inferred; toResult is checked against BeatsResult.
+export const essentiaBeatsAnalyzer = () =>
+  defineModelAnalyzer("beats", beatsInfo, {
+    load: loadEssentia,
+    release: releaseEssentia,
+    run: (essentia, { mono }, { signal, onProgress }) => {
+      signal?.throwIfAborted();
+      onProgress(0, "rhythm");
+      const r = withVector(essentia, mono, (v) => essentia.RhythmExtractor2013(v, 208, "multifeature", 40) as RhythmOutput);
+      const ticks = toArray(essentia, r.ticks);
+      r.estimates.delete();
+      r.bpmIntervals.delete();
+      onProgress(1, "rhythm");
+      return { ticks, bpm: r.bpm, confidence: r.confidence }; // native(): everything Essentia said
+    },
+    toResult: ({ ticks, bpm }) => ({ beats: ticks, bpm }),
+  });
+
+// Essentia names keys with flats ("Eb"); KeyTonic spells sharps. A name we cannot map is an error, and the compiler checks the rest of the shape.
+const FLAT_TO_SHARP: Readonly<Record<string, KeyTonic>> = { Db: "C#", Eb: "D#", Gb: "F#", Ab: "G#", Bb: "A#" };
+const TONICS: readonly KeyTonic[] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+function toTonic(name: string): KeyTonic {
+  const tonic = TONICS.find((t) => t === name) ?? FLAT_TO_SHARP[name];
+  if (!tonic) throw new RangeError(`Essentia returned a key name we cannot map: ${name}`);
+  return tonic;
+}
+
+export const essentiaKeyAnalyzer = () =>
+  defineModelAnalyzer("key", keyInfo, {
+    load: loadEssentia,
+    release: releaseEssentia,
+    run: (essentia, { mono }, { signal }) => {
+      signal?.throwIfAborted();
+      return withVector(essentia, mono, (v) => essentia.KeyExtractor(v) as EssentiaKeyNative);
+    },
+    toResult: ({ key, scale, strength }) => ({
+      tonic: toTonic(key),
+      mode: scale === "minor" ? "minor" : "major",
+      confidence: Math.min(1, Math.max(0, strength)),
+    }),
+  });
+
+export function registerEssentiaAnalyzers(): void {
+  registerAnalyzer({ ...beatsInfo, kind: "beats" }, () => essentiaBeatsAnalyzer());
+  registerAnalyzer({ ...keyInfo, kind: "key" }, () => essentiaKeyAnalyzer());
+}
+
+// worker.ts: create by id with no options, run, dispose.
+import { createAnalyzer } from "@audiorective/analysis";
+import type { PCMData } from "@audiorective/core";
+import { registerEssentiaAnalyzers } from "./essentia";
+
+registerEssentiaAnalyzers();
+type Reply = { type: "done"; bpm: number; tonic: string; mode: string } | { type: "error"; message: string };
+const post = (message: Reply): void => postMessage(message); // typed, no cast of `self`
+
+self.onmessage = async (event: MessageEvent<PCMData>) => {
+  const beats = await createAnalyzer("beats/essentia"); // no `ort`: there is no ONNX model
+  const key = await createAnalyzer("key/essentia");
+  try {
+    const tempo = await beats(event.data);
+    const found = await key(event.data);
+    post({ type: "done", bpm: tempo.bpm ?? 0, tonic: found.tonic, mode: found.mode });
+  } catch (error) {
+    post({ type: "error", message: String(error) });
+  } finally {
+    await beats.dispose(); // frees the Essentia instances; the next call makes new ones from the same wasm
+    await key.dispose();
+  }
+};
+```
+
+### 4. Combine analyzers
 
 Both helpers return the same `DescribedAnalyzer` shape, so the result goes wherever an analyzer goes.
 
@@ -1097,7 +1318,7 @@ const beats = withOptions(
 // beats(audio) asks the server and, if it is down, runs the built-in; dispose() releases both.
 ```
 
-### 4. A new category
+### 5. A new category
 
 A result that fits no built-in kind (song sections, a transcription, a structure map) is a category of your own. Three steps: say what its result is, register its gate, then write analyzers of it exactly as for a built-in.
 
@@ -1150,7 +1371,7 @@ const halves = defineAnalyzer(segmentsKind, { id: "segments/halves", name: "Two 
 registerAnalyzer({ id: "segments/halves", kind: segmentsKind, name: "Two halves", license: "MIT", sampleRate: "native" }, () => halves);
 
 console.log(catalog(segmentsKind).map((info) => info.id)); // ["segments/halves"]
-const same = await createAnalyzer("segments/halves", {} as never); // no model: the options are ignored
+const same = await createAnalyzer("segments/halves"); // no model, so no options
 const server = httpAnalyzer(segmentsKind, { url: "https://analysis.example/segments" }); // the server answers { version: 1, kind: "segments", result }
 console.log(
   normalizeAnalysis(
@@ -1262,7 +1483,7 @@ Registering a kind again **replaces** its gate (a module that runs twice, HMR an
 | `LV-Chordia needs audio with at least 2 samples at 22 050 Hz.`                                                                                            | The audio has fewer than 2 samples after resampling (a `RangeError`)                                                                                                                                                           | Skip empty clips.                                                                                                                                                                |
 | `LV-Chordia needs finite samples (no NaN or Infinity).`                                                                                                   | A sample is `NaN` or infinite (a `TypeError`)                                                                                                                                                                                  | Fix the decoder output.                                                                                                                                                          |
 | `madmom <task> needs the licence acknowledgement: madmom's models are CC BY-NC-SA 4.0 (non-commercial use only); pass acceptNoncommercialLicense: true …` | A madmom factory (`madmomKeyAnalyzer`, `madmomOnsetsAnalyzer`, `madmomChordsAnalyzer`, `madmomBeatsAnalyzer`) was called without `acceptNoncommercialLicense: true` (a `TypeError` at creation; nothing is created or fetched) | Pass `acceptNoncommercialLicense: true` only if you have read the CC BY-NC-SA 4.0 licence and your use is non-commercial; otherwise use the default analyzer of the category.    |
-| `Analyzer "<id>" (<licence>) is for non-commercial use only; pass acceptNoncommercialLicense: true …`                                                     | `createAnalyzer` was given an id whose `commercialUse` is false (the madmom ids, or one you registered so) without `acceptNoncommercialLicense: true` (a `TypeError`, before the entry is imported or anything is fetched)     | Same as above; filter such entries out of a commercial product's menu with `catalog(kind).filter((info) => info.commercialUse)`.                                                 |
+| `Analyzer "<id>" (<licence>) is for non-commercial use only; pass acceptNoncommercialLicense: true …`                                                     | `createAnalyzer` was given an id whose `commercialUse` is false (the madmom ids, or one you registered so) without `acceptNoncommercialLicense: true` (a `TypeError`, before the entry is imported or anything is fetched)     | Same as above; filter such entries out of a commercial product's menu with `catalog(kind).filter((info) => info.commercialUse && !info.copyleft)`.                               |
 | `Pass assets or modelUrl, not both`                                                                                                                       | A madmom factory got `assets` and `modelUrl` together (a `TypeError` at creation)                                                                                                                                              | `assets` replaces every file of the task, `modelUrl` only the network; pass one.                                                                                                 |
 | `madmom model request failed: <reason>`                                                                                                                   | A file of the task could not be fetched (offline, CORS), its SHA-256 did not match, or the session could not be created                                                                                                        | Check the URLs, the server's CORS headers and the checksums (`modelSha256`, `assets`); the next call retries.                                                                    |
 | `madmom model server answered HTTP <status>.`                                                                                                             | A file URL answered a non-2xx status                                                                                                                                                                                           | Fix the path; `error.status` has the code.                                                                                                                                       |
