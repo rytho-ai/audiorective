@@ -69,7 +69,7 @@ export const strings: StringTable = {
     "settings.library.keyModel.desc": "S-KEY is more accurate; the pitch-class profile needs no model. Changing it analyses tracks again.",
     "settings.library.models.label": "Where the models come from",
     "settings.library.models.desc":
-      "The small beat model and S-KEY ship with the app. The final beat model and the sound-tag model download from Hugging Face the first time they are used, then the browser keeps them. Downloads are checked against their published checksums.",
+      "The small beat model and S-KEY ship with the app. The final beat model, the sound-tag model and the chord model download from Hugging Face the first time they are used, then the browser keeps them. Downloads are checked against their published checksums.",
     "settings.library.models.card": "Model card",
     "settings.library.cleanup.label": "Beat clean-up",
     "settings.library.cleanup.desc":
@@ -79,6 +79,9 @@ export const strings: StringTable = {
     "settings.library.tags.label": "Sound tags",
     "settings.library.tags.desc":
       "Names what each track sounds like (vocals, drums, synth, genre) with EfficientAT, shown in the library, where you can filter by a tag. It downloads a 4 MB model from Hugging Face the first time. Turning it on analyses tracks again.",
+    "settings.library.chords.label": "Chords",
+    "settings.library.chords.desc":
+      "Reads the chords of each track with LV-Chordia and shows the chord under the playhead, and the next one, beside the key on each deck. It downloads a 9.8 MB model from Hugging Face the first time and adds roughly a tenth of the track's length to its analysis. Turning it on analyses tracks again.",
     "settings.library.analyze.label": "Analyse on import",
     "settings.library.analyze.desc": "New tracks queue for beat analysis in the background.",
     "settings.library.storage.title": "STORAGE",
@@ -166,7 +169,7 @@ export const strings: StringTable = {
     "settings.library.keyModel.desc": "S-KEY 較準；音高類別分析不需要模型。切換後會重新分析。",
     "settings.library.models.label": "模型從哪裡來",
     "settings.library.models.desc":
-      "small 拍點模型與 S-KEY 隨 app 附帶。final 拍點模型與聲音標籤模型第一次使用時從 Hugging Face 下載，之後由瀏覽器保存。下載會核對公開的校驗碼。",
+      "small 拍點模型與 S-KEY 隨 app 附帶。final 拍點模型、聲音標籤模型與和弦模型第一次使用時從 Hugging Face 下載，之後由瀏覽器保存。下載會核對公開的校驗碼。",
     "settings.library.models.card": "模型說明",
     "settings.library.cleanup.label": "拍點整理",
     "settings.library.cleanup.desc":
@@ -176,6 +179,9 @@ export const strings: StringTable = {
     "settings.library.tags.label": "聲音標籤",
     "settings.library.tags.desc":
       "用 EfficientAT 為每首歌標出聽起來像什麼（人聲、鼓、合成器、曲風），顯示在資料庫，也能依標籤篩選。第一次使用會從 Hugging Face 下載 4 MB 的模型。開啟後會重新分析歌曲。",
+    "settings.library.chords.label": "和弦",
+    "settings.library.chords.desc":
+      "用 LV-Chordia 讀出每首歌的和弦，在每個 deck 的調性旁顯示播放頭所在的和弦與下一個和弦。第一次使用會從 Hugging Face 下載 9.8 MB 的模型，分析時間大約增加歌曲長度的十分之一。開啟後會重新分析歌曲。",
     "settings.library.analyze.label": "匯入時自動分析",
     "settings.library.analyze.desc": "新歌會在背景排隊分析拍點。",
     "settings.library.storage.title": "儲存",

@@ -1685,6 +1685,20 @@
         "Adds the sections category with a `declare module \"@audiorective/analysis\"` augmentation of `AnalysisResults` and `defineAnalysisKind(\"sections\", gate)`, with the gate using `ctx.spans` (or `ctx.fail`) rather than hand-written checks scattered in the app, and passes the returned handle to `httpAnalyzer`",
         "Does not cast to `any` to add a kind and does not use a kind name before its registration module has run"
       ]
+    },
+    {
+      "id": 130,
+      "prompt": "My DJ deck should show the chord that is playing right now (like Am7 or D/F#) and the next one, under the key. The page already imports onnxruntime-web/wasm as `ort`, decodes each file into PCMData and analyses it in a Worker. What should I use and how do I wire it? Show the code. Do not run anything.",
+      "expected_output": "Uses lvChordiaAnalyzer from @audiorective/analysis/chords (or createAnalyzer(defaultAnalyzerId(\"chords\"), { ort })) created once in the Worker, reads { segments, vocabulary } (Harte labels such as \"A:min7\", \"D:maj/3\", \"N\"), stores them, finds the segment under the playhead by time (segments are sorted and do not overlap) for the current chord and the next different one, and shows chordLabel(label) for display while the data keeps Harte; mentions the Soxr wasm the package ships.",
+      "files": [],
+      "required_references": ["audiorective/references/analysis.md"],
+      "expectations": [
+        "Uses `lvChordiaAnalyzer` from `@audiorective/analysis/chords` (or `createAnalyzer` with the chords default id) with the caller's `onnxruntime-web` module as `ort`, created once in a Worker and reused, not on the main thread, and calls `dispose()` when done",
+        "Reads `segments` (each `{ start, end, label }` in seconds, sorted, non-overlapping) from the result and finds the chord at the playhead and the next different one by time; treats `\"N\"` as no chord rather than a missing value",
+        "Shows `chordLabel(label)` from `@audiorective/analysis/chords` (`Am7`, `D/F#`, `N.C.`) and keeps the Harte label in the stored data; does not parse Harte by hand and does not flatten chords to major or minor",
+        "Does not invent a confidence for the chord from the probability heads; treats the chords as a suggestion that can be wrong",
+        "Notes that the model download is verified and that the Soxr resampler wasm ships with the package (a bundler that follows `new URL(..., import.meta.url)` emits it; otherwise `soxr: { wasmUrl }`), without pointing at a CDN"
+      ]
     }
   ]
 }

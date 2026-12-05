@@ -7,12 +7,28 @@ const model = process.env.BEAT_THIS_MODEL ?? "";
 const ddc = process.env.DDC_MODEL ?? "";
 // The end-to-end test of `efficientAtAnalyzer` needs efficientat-mn04.onnx from huggingface.co/openmirlab/efficientat-onnx (pinned revision and sha256 in docs/analysis.md); EFFICIENTAT_MODEL is its absolute path.
 const efficientat = process.env.EFFICIENTAT_MODEL ?? "";
+// The end-to-end test of `lvChordiaAnalyzer` needs lv_chordia.onnx from huggingface.co/openmirlab/lv-chordia-onnx (pinned revision and sha256 in docs/analysis.md); LV_MODEL is its absolute path.
+const lv = process.env.LV_MODEL ?? "";
 
 export default defineConfig({
   optimizeDeps: { exclude: ["onnxruntime-web"] },
-  define: { __BEAT_THIS_MODEL__: JSON.stringify(model), __DDC_MODEL__: JSON.stringify(ddc), __EFFICIENTAT_MODEL__: JSON.stringify(efficientat) },
+  define: {
+    __BEAT_THIS_MODEL__: JSON.stringify(model),
+    __DDC_MODEL__: JSON.stringify(ddc),
+    __EFFICIENTAT_MODEL__: JSON.stringify(efficientat),
+    __LV_MODEL__: JSON.stringify(lv),
+  },
   server: {
-    fs: { allow: [".", "../..", ...(model ? [dirname(model)] : []), ...(ddc ? [dirname(ddc)] : []), ...(efficientat ? [dirname(efficientat)] : [])] },
+    fs: {
+      allow: [
+        ".",
+        "../..",
+        ...(model ? [dirname(model)] : []),
+        ...(ddc ? [dirname(ddc)] : []),
+        ...(efficientat ? [dirname(efficientat)] : []),
+        ...(lv ? [dirname(lv)] : []),
+      ],
+    },
   },
   test: {
     fileParallelism: false,

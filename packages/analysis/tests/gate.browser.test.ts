@@ -75,7 +75,7 @@ test("beats rejects bad beats, downbeats and bpm", () => {
 });
 
 test("an unknown kind is a TypeError and a bad duration a RangeError", () => {
-  expect(() => normalizeAnalysis("chords" as never, {}, 1)).toThrowError(expect.objectContaining({ name: "TypeError" }));
+  expect(() => normalizeAnalysis("no-such-kind" as never, {}, 1)).toThrowError(expect.objectContaining({ name: "TypeError" }));
   expect(() => normalizeAnalysis("onsets", { times: [] }, Number.NaN)).toThrowError(expect.objectContaining({ name: "RangeError" }));
   expect(() => normalizeAnalysis("onsets", { times: [] }, -1)).toThrowError(expect.objectContaining({ name: "RangeError" }));
 });

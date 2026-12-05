@@ -2,6 +2,7 @@ import { AnalysisResultError } from "./errors";
 import { isRecord, timeList, type GateContext } from "./gate-context";
 import type {
   BeatsResult,
+  ChordsResult,
   KeyCandidate,
   KeyMode,
   KeyResult,
@@ -152,10 +153,21 @@ function normalizeTags(raw: unknown, { fail, number, string }: GateContext): Tag
   return { tags, vocabulary };
 }
 
+function normalizeChords(raw: unknown, { fail, spans, string }: GateContext): ChordsResult {
+  if (!isRecord(raw)) return fail("result", "must be an object");
+  const segments = spans("segments", raw.segments);
+  for (let i = 1; i < segments.length; i++)
+    if (segments[i].start < segments[i - 1].end) return fail(`segments[${i}].start`, "must not begin before the segment before it ends");
+  const vocabulary = string("vocabulary", raw.vocabulary);
+  if (vocabulary === "") return fail("vocabulary", "must be a non-empty string");
+  return { segments, vocabulary };
+}
+
 export const BUILTIN_GATES = {
   onsets: (raw: unknown, { duration }: GateContext) => normalizeOnsets(raw, duration),
   beats: (raw: unknown, { duration }: GateContext) => normalizeBeats(raw, duration),
   loudness: (raw: unknown) => normalizeLoudness(raw),
   key: (raw: unknown) => normalizeKey(raw),
   tags: normalizeTags,
+  chords: normalizeChords,
 };

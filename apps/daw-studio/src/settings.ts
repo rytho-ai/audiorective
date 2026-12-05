@@ -99,6 +99,8 @@ const SCHEMA = {
   onsetThreshold: [0.2, num(0.05, 0.9)],
   /** Draw the transient markers over the waveform once they have been found. */
   showOnsets: [true, bool],
+  /** Draw the chord lane over the waveform once the chords have been found. */
+  showChords: [true, bool],
   // 外部 agent（MCP）
   /** Let an external agent (Claude Code, Codex) drive the open song through the local relay. Off until the person turns it on. */
   mcpEnabled: [false, bool],

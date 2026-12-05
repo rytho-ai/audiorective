@@ -1,0 +1,6 @@
+wasm-audio-resampler2.0.0 wrapper: MIT, Guillaume Besson (2020).
+Compiled libsoxr is separately LGPL-2.1-or-later. It is not relicensed MIT.
+Source/build: https://github.com/geekuillaume/wasm-audio-resampler/tree/93a19febc96d03ef98bede78434d3c0989373477
+That source records Soxr submodule59f66fdcc7e4761f837dda8819a6f3793086544a; published binary has no version API.
+Keep required notices and corresponding-source/rebuild/replacement route when redistributing binary dependencies.
+WASM SHA256: 8ba2dbc5fcb132feb603ef0393b9bee4dba8bf7d5ce45ed6da21ec119586b207

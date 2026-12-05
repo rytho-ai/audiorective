@@ -61,7 +61,7 @@ export interface ModelOptions {
   readonly modelSha256?: string;
 }
 
-/** What `createAnalyzer` passes to a factory: the `ModelOptions`, plus `postprocessing` (only Beat This! reads it), `threshold` (only DDC reads it) and `padToSeconds` (only EfficientAT reads it); others ignore them. */
+/** What `createAnalyzer` passes to a factory: the `ModelOptions`, plus `postprocessing` (only Beat This! reads it), `threshold` (only DDC reads it) and `padToSeconds` (only EfficientAT reads it) and `soxr` (only LV-Chordia reads it); others ignore them. */
 export interface CreateAnalyzerOptions extends ModelOptions {
   /** Beat This! only: `"peaks"` (default) or `"dbn"`. */
   readonly postprocessing?: "peaks" | "dbn";
@@ -69,6 +69,22 @@ export interface CreateAnalyzerOptions extends ModelOptions {
   readonly threshold?: number;
   /** `tags/efficientat` only: pad shorter audio with silence to this many seconds before tagging (the model was trained on 10 s clips); never done unless you set it. */
   readonly padToSeconds?: number;
+  /** `chords/lv-chordia` only: where its Soxr resampler comes from instead of the copy the package ships (see `SoxrOptions`). */
+  readonly soxr?: SoxrOptions;
+}
+
+/**
+ * Where LV-Chordia gets its Soxr resampler (the `wasm-audio-resampler@2.0.0` WebAssembly module and its loader). The package ships both and resolves the wasm
+ * next to its own entry, which works wherever the bundler or the server keeps that file beside the entry; set this when it does not (a host that rewrites asset
+ * URLs, a CDN or your own origin, a rebuilt resampler).
+ */
+export interface SoxrOptions {
+  /** Builds the resampler module from the wasm bytes: the `Soxr` factory of `wasm-audio-resampler`'s loader (its `soxr_wasm.js`) as an ES module default export. Default: the loader the package ships. */
+  readonly factory?: (options: { wasmBinary: Uint8Array }) => Promise<unknown>;
+  /** URL of `soxr.wasm`. Default: the copy the package ships, next to its `/chords` entry. */
+  readonly wasmUrl?: string | URL;
+  /** Lowercase hex SHA-256 of the file at `wasmUrl`; the binary is checked before it runs. Default: the pinned `wasm-audio-resampler@2.0.0` binary's, so a copy of it served from another URL needs none, and a different build needs this. */
+  readonly wasmSha256?: string;
 }
 
 /** Makes the analyzer of a registered id; `createAnalyzer(id, options)` calls it with its `options`. May be asynchronous (a dynamic `import()`). */

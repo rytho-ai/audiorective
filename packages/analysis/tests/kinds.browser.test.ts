@@ -241,7 +241,7 @@ describe("defineAnalysisKind", () => {
   });
 
   test("a built-in kind cannot be replaced, and a bad name is refused", () => {
-    for (const kind of ["onsets", "beats", "key", "loudness", "tags"] as const)
+    for (const kind of ["onsets", "beats", "key", "loudness", "tags", "chords"] as const)
       expect(() => defineAnalysisKind(kind, (() => ({})) as never)).toThrow(`"${kind}" is a built-in analysis kind`);
     expect(() => defineAnalysisKind("" as never, (() => ({})) as never)).toThrow(TypeError);
     expect(() => defineAnalysisKind("a/b" as never, (() => ({})) as never)).toThrow(/without "\/"/);

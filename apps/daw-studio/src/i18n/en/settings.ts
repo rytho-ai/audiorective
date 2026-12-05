@@ -210,6 +210,8 @@ export const settings: Messages<typeof zh> = {
   "settings.analysis.onsets": "Transient threshold",
   "settings.analysis.onsets.note":
     "How clear a sound start must be for Find transients to mark it (the DDC salience threshold): lower finds more, fainter hits; higher keeps only the clear ones. Default 0.20. The model is about 1.6 MB; the first analysis downloads and verifies it from Hugging Face, then the browser keeps it.",
+  "settings.analysis.chords.note":
+    "Find chords reads the chords of a clip with LV-Chordia (about 9.8 MB; the first analysis downloads and verifies it from Hugging Face, then the browser keeps it) and takes roughly a tenth of the clip's length. It only draws a lane over the waveform: the song is not changed.",
   "settings.analysis.analyzer": "Beat model",
   "settings.analysis.analyzer.note":
     "The analyzer Analyze beats runs, from the analysis package's catalog. The small model ships beside the app; the final one downloads from Hugging Face after you approve it.",

@@ -93,6 +93,28 @@ export interface TagsResult {
   readonly vocabulary: string;
 }
 
+/** One stretch of the audio with one chord. */
+export interface ChordSegment {
+  /** Start in seconds of the source audio; at least 0 and before `end`. */
+  readonly start: number;
+  /** End in seconds of the source audio; after `start` and at most the audio duration. */
+  readonly end: number;
+  /**
+   * The chord in Harte syntax (`root:quality(degrees)/bass`): `"C:maj"`, `"A:min7"`, `"D:maj/3"` (first inversion), `"N"` for no chord and `"X"` for a stretch
+   * the analyzer could not label. Non-empty. Never flattened to major or minor: extensions and the bass note stay in the label. `chordLabel` from
+   * `@audiorective/analysis/chords` turns it into the form a screen shows (`"C"`, `"Am7"`, `"D/F#"`).
+   */
+  readonly label: string;
+}
+
+/** The chords of a piece of audio over time: a chord for each stretch. */
+export interface ChordsResult {
+  /** The chord stretches in time order. They do not overlap and lie within the audio; gaps between them mean no label was given there. */
+  readonly segments: readonly ChordSegment[];
+  /** Names the label set the chords come from, such as `"lv-301"`; compare it before comparing chords across analyzers. */
+  readonly vocabulary: string;
+}
+
 /**
  * Maps each analysis kind to the result an analyzer of that kind returns. Every time is in seconds of the source audio.
  * New kinds extend this interface; the socket itself does not change.
@@ -103,6 +125,7 @@ export interface AnalysisResults {
   loudness: LoudnessResult;
   key: KeyResult;
   tags: TagsResult;
+  chords: ChordsResult;
 }
 
 /**
@@ -190,7 +213,7 @@ export function describeRun<K extends AnalysisKind, Native>(
  * The gate every analyzer's output passes before an app sees it. Returns a fresh result of kind `kind` with times sorted and
  * de-duplicated (exact equality), and drops fields the kind does not define. Throws `AnalysisResultError` (naming the kind and field) when a
  * time is not a finite number or lies outside `[0, durationSeconds]` (out-of-range values are rejected, never clipped, so a wrong
- * sample-rate or unit mix-up shows up instead of being hidden), when `downbeats` are not a subset of `beats`, when `bpm` is not finite and above 0, when a loudness level is neither `null` nor a finite number, when a key has an unknown `tonic` or `mode`, a `confidence` outside 0 to 1, or `scores` that are malformed, repeat a key, increase, or do not start with the key itself, or when a tag has an empty `label` or `id`, a repeated `id` or a `score` outside 0 to 1 (the tags come back sorted by score, high to low).
+ * sample-rate or unit mix-up shows up instead of being hidden), when `downbeats` are not a subset of `beats`, when `bpm` is not finite and above 0, when a loudness level is neither `null` nor a finite number, when a key has an unknown `tonic` or `mode`, a `confidence` outside 0 to 1, or `scores` that are malformed, repeat a key, increase, or do not start with the key itself, or when a tag has an empty `label` or `id`, a repeated `id` or a `score` outside 0 to 1 (the tags come back sorted by score, high to low), or when a chord stretch has an empty `label`, a time outside the audio, an `end` that is not after its `start`, or overlaps the stretch before it (the segments come back sorted by `start`).
  * `kind` is a built-in kind's name, the name of a kind added with `defineAnalysisKind` or its handle; the gate of a kind of your own is the one you gave it.
  * Throws `TypeError` for an unknown kind and `RangeError` when `durationSeconds` is not a finite number of at least 0.
  */

@@ -12,6 +12,7 @@ import { findClip } from "../arrange/edit";
 import { setEnvelope } from "../arrange/clip-audio";
 import { stretchEngine } from "./stretch-engine";
 import { buildBeats } from "./beats";
+import { buildChords } from "./chords";
 import { buildOnsets } from "./onsets";
 import "./wave.css";
 import { t as t_ } from "../../i18n";
@@ -327,7 +328,10 @@ function build(host: HTMLElement, app: App, { clip, trackId }: Open): () => void
   const ruler = h("div", { class: "wv-ruler", "data-role": "beat-ruler", role: "img", hidden: true });
   const onsetRow = h("div", { class: "wv-onsetrow", "data-role": "onset-row" });
   const onsetStrip = h("div", { class: "wv-onset-strip", "data-role": "onset-strip", role: "group", tabindex: "0", hidden: true });
-  wrap.append(row, beatRow, onsetRow, ruler, onsetStrip, mount);
+  const chordRow = h("div", { class: "wv-chordrow", "data-role": "chord-row" });
+  const chordStrip = h("div", { class: "wv-chord-strip", "data-role": "chord-strip", role: "group", hidden: true });
+  // the two suggestion layers (transients, chords) share one line when it is wide enough, so the waveform keeps its height
+  wrap.append(row, beatRow, h("div", { class: "wv-pairrow" }, onsetRow, chordRow), ruler, onsetStrip, chordStrip, mount);
   const envHost = h("div", { class: "wv-env" });
   row.append(envHost);
   const env = mountClipEnvelopeEditor(envHost, {
@@ -357,6 +361,7 @@ function build(host: HTMLElement, app: App, { clip, trackId }: Open): () => void
   );
 
   d.add(buildOnsets({ app, clip, wave, strip: onsetStrip, row: onsetRow, fail }));
+  d.add(buildChords({ app, clip, wave, strip: chordStrip, row: chordRow, fail }));
 
   d.add(() => gainAttach?.dispose());
   return () => d.run();

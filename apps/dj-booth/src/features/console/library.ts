@@ -8,10 +8,11 @@ import type { TrackEntry } from "../../state/tracks";
 import { fmtTime, h } from "../../ui/dom";
 import { keyCell } from "../../ui/key";
 import { playedMark } from "../../ui/played";
-import { lib, rowStatus, trackInfo } from "../library/api";
+import { lib, rowStatus, tagChip, trackInfo } from "../library/api";
 import { folderOfPick } from "../library/folders";
 import { urlImportControl } from "../library/url-import";
 import { statusText } from "../library/route";
+import { ROW_TAGS } from "../../engine/tags";
 
 interface Crate {
   id: string;
@@ -23,6 +24,11 @@ interface Crate {
 function known(app: App, e: TrackEntry) {
   const i = trackInfo(app, e);
   return i.bpm && i.conf ? { bpm: i.bpm, conf: i.conf } : null;
+}
+/** the TAGS cell: the best few tags of a track the analyser has seen, as the Library screen shows them; "—" before that, or when there are none */
+function tagsCell(app: App, e: TrackEntry): Node[] {
+  const tags = trackInfo(app, e).tags.slice(0, ROW_TAGS);
+  return tags.length ? tags.map(tagChip) : [h("span", { class: "muted" }, "—")];
 }
 /** what the GRID column says: the grid word once analysed, otherwise the queue or analysis state ("analyzing 42%") */
 function gridText(app: App, e: TrackEntry) {
@@ -74,6 +80,7 @@ export function mountLibraryPane(scope: Scope, app: App) {
           t("lib.col.artist"),
           "BPM",
           "KEY",
+          t("lib.col.tags"),
           t("lib.col.grid"),
           t("lib.col.length"),
           t("lib.col.added"),
@@ -182,6 +189,7 @@ export function mountLibraryPane(scope: Scope, app: App) {
           h("td", { class: "artist" }, e.artist),
           h("td", { class: "mono" }, k ? k.bpm.toFixed(2) : "—"),
           h("td", { class: "key-col", "data-col": "key" }, ...keyCell(app, e.id, trackInfo(app, e).key)),
+          h("td", { class: "tags-col", "data-col": "tags" }, ...tagsCell(app, e)),
           h("td", { class: "grid-col", "data-col": "grid", "data-state": gridText(app, e).state }, gridText(app, e).text),
           h("td", { class: "mono artist" }, e.duration ? fmtTime(e.duration, false) : "—"),
           h("td", { class: "muted" }, day(e.added)),
@@ -210,6 +218,16 @@ export function mountLibraryPane(scope: Scope, app: App) {
       const g = gridText(app, e);
       if (td.textContent !== g.text) td.textContent = g.text;
       td.dataset.state = g.state;
+      // so do the tags
+      const tg = tr.querySelector<HTMLElement>('[data-col="tags"]');
+      if (tg) {
+        const nodes = tagsCell(app, e);
+        const sig = nodes.map((n) => (n as HTMLElement).outerHTML).join("");
+        if (tg.dataset.sig !== sig) {
+          tg.replaceChildren(...nodes);
+          tg.dataset.sig = sig;
+        }
+      }
       // the key arrives with the beats (a queue job finishes without a re-render); the marks follow the decks
       const kd = tr.querySelector<HTMLElement>('[data-col="key"]');
       if (kd) {

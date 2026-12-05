@@ -5,6 +5,7 @@ import { t } from "../../core/i18n";
 import type { Scope } from "../../core/scope";
 import type { TrackEntry } from "../../state/tracks";
 import { channelKnob, type ChannelKnob } from "../../ui/channel";
+import { chordReadout } from "../../ui/chord";
 import { setKeyBadge } from "../../ui/key";
 import { fmtBpm, fmtTime, h, setText } from "../../ui/dom";
 import { WaveView, analysisProgress, progressRow } from "../../ui/wave";
@@ -38,13 +39,15 @@ export function mountCentre(scope: Scope, app: App) {
     const meta = h("span", { class: "pl-head-meta" });
     const prog = progressRow("pl-progress");
     const key = h("span", { class: "pl-head-key", "data-role": "deck-key" });
+    const chord = chordReadout("pl-head-chord");
     return {
       c,
       name,
       meta,
       key,
+      chord,
       prog,
-      el: h("div", { class: "pl-head", "data-deck": c.id }, name, h("div", { class: "pl-head-row" }, meta, key), prog.el),
+      el: h("div", { class: "pl-head", "data-deck": c.id }, name, h("div", { class: "pl-head-row" }, meta, key, chord.el), prog.el),
     };
   });
   const waves = app.decks.map((c) => new WaveView(scope, "vertical", c.id));
@@ -205,13 +208,15 @@ export function mountCentre(scope: Scope, app: App) {
     app.onFrame(() => {
       refreshers.forEach((r) => r());
       master.set(app.engine.master.cells.level.value);
-      heads.forEach(({ c, name, meta, key, prog }, i) => {
+      heads.forEach(({ c, name, meta, key, chord, prog }, i) => {
         const tr = c.track.value;
         const busy = analysisProgress(c);
         prog.update(busy);
         meta.hidden = !!busy;
         key.hidden = !!busy || !c.key.value;
         setKeyBadge(key, c.key.value, c.keyShift.value);
+        chord.update(c, app.position(c));
+        chord.el.hidden = chord.el.hidden || !!busy;
         setText(name, tr?.title ?? t("platter.head.empty"));
         setText(meta, tr ? `${fmtBpm(c.effectiveBpm)} · −${fmtTime(c.deck.duration - app.position(c), false)}` : "");
         if (view === "waves") waves[i]!.draw(c, app.position(c));

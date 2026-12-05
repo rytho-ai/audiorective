@@ -33,13 +33,13 @@ const CAPABILITIES = {
   pads: { entry: "PadBank.ts", helpers: {}, private: [] },
   analysis: {
     entry: "index.ts",
-    // The category entries (`@audiorective/analysis/onsets`, `/beats`, `/key`, `/loudness`, `/tags`, `/live`, `/dsp`) are further public entries; each may
+    // The category entries (`@audiorective/analysis/onsets`, `/beats`, `/key`, `/loudness`, `/tags`, `/chords`, `/live`, `/dsp`) are further public entries; each may
     // import the root and its own helpers. The socket lives in private modules the root re-exports, so a helper never imports the root.
-    extraEntries: ["onsets.ts", "beats.ts", "key.ts", "loudness.ts", "tags.ts", "live.ts", "dsp.ts"],
+    extraEntries: ["onsets.ts", "beats.ts", "key.ts", "loudness.ts", "tags.ts", "chords.ts", "live.ts", "dsp.ts"],
     helpers: {
       "index.ts": ["socket.ts", "kinds.ts", "catalog.ts", "define.ts", "create.ts", "compose.ts", "generic-tags.ts"],
       // `createAnalyzer` reaches the category entries only through dynamic `import()` (so the root loads no model code) and type imports.
-      "create.ts": ["socket.ts", "define.ts", "catalog.ts", "onsets.ts", "beats.ts", "key.ts", "loudness.ts", "tags.ts"],
+      "create.ts": ["socket.ts", "define.ts", "catalog.ts", "onsets.ts", "beats.ts", "key.ts", "loudness.ts", "tags.ts", "chords.ts"],
       "compose.ts": ["socket.ts"],
       "generic-tags.ts": ["socket.ts"],
       // The kinds registry: the gates of the built-in kinds and the gate context sit below it, the errors below those; the types they check are imports of `socket.ts` (type imports only).
@@ -58,6 +58,8 @@ const CAPABILITIES = {
       "key.ts": ["index.ts", "catalog.ts", "socket.ts", "dsp-key.ts", "model-analyzer.ts", "vendor/openmirlab/skey/*"],
       "loudness.ts": ["index.ts", "catalog.ts", "socket.ts", "bs1770.ts"],
       "tags.ts": ["index.ts", "catalog.ts", "model-analyzer.ts", "vendor/openmirlab/efficientat/*"],
+      // `vendor/openmirlab/lv-chordia/*` includes its generated Soxr loader (`assets/soxr-factory.mjs`), reached through a dynamic `import()`.
+      "chords.ts": ["index.ts", "catalog.ts", "model-analyzer.ts", "chord-label.ts", "vendor/openmirlab/lv-chordia/*"],
       "live.ts": ["live-analyzer.ts", "live-loudness.ts"],
       "dsp.ts": ["spectral.ts", "prepare.ts", "fetch-verified.ts", "queue.ts"],
       "live-loudness.ts": ["bs1770.ts", "live-loudness.worklet.ts"],
@@ -83,6 +85,7 @@ const CAPABILITIES = {
       "spectral.ts",
       "grid.ts",
       "dsp-key.ts",
+      "chord-label.ts",
       "beat-this/*",
       "model-analyzer.ts",
       // OpenMIRLab inference entries, vendored unmodified (see each folder's PROVENANCE.md); reachable only from their adapter entry.

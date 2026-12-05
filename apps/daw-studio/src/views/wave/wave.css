@@ -16,7 +16,8 @@
 .wv-header,
 .wv-row,
 .wv-beatrow,
-.wv-onsetrow {
+.wv-onsetrow,
+.wv-chordrow {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -30,7 +31,8 @@
 }
 .wv-row,
 .wv-beatrow,
-.wv-onsetrow {
+.wv-onsetrow,
+.wv-chordrow {
   min-height: 40px;
   flex-wrap: wrap;
   padding-top: 4px;
@@ -145,11 +147,13 @@
   font-weight: 600;
 }
 .wv-beatrow .spacer,
-.wv-onsetrow .spacer {
+.wv-onsetrow .spacer,
+.wv-chordrow .spacer {
   flex: 1;
 }
 .wv-beatrow .wv-mode[data-tone="error"],
-.wv-onsetrow .wv-mode[data-tone="error"] {
+.wv-onsetrow .wv-mode[data-tone="error"],
+.wv-chordrow .wv-mode[data-tone="error"] {
   color: var(--danger);
   white-space: normal;
 }
@@ -228,6 +232,18 @@
   border-left-color: color-mix(in srgb, var(--text) 60%, transparent);
 }
 
+/* the transient row and the chord row side by side, each on its own line below ~900 px */
+.wv-pairrow {
+  display: flex;
+  flex-wrap: wrap;
+  flex: none;
+}
+.wv-pairrow > .wv-onsetrow,
+.wv-pairrow > .wv-chordrow {
+  flex: 1 1 440px;
+  min-width: 0;
+}
+
 /* transient markers (DDC): a strip of handles above the waveform and faint lines through it */
 .wv-onset-strip {
   position: relative;
@@ -280,4 +296,52 @@
 }
 .wv-onset-line.sel {
   border-left: 2px solid var(--text);
+}
+
+/* chords (LV-Chordia): a lane of named blocks above the waveform and faint lines through it where the chord changes */
+.wv-chord-strip {
+  position: relative;
+  flex: none;
+  height: 22px;
+  overflow: hidden;
+  user-select: none;
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--border);
+}
+.wv-chord-blocks {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  overflow: hidden;
+}
+.wv-chord {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  box-sizing: border-box;
+  padding: 0 5px;
+  overflow: hidden;
+  white-space: nowrap;
+  font: 600 11px/18px var(--font-mono, ui-monospace, monospace);
+  color: var(--text);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border-left: 1px solid color-mix(in srgb, var(--accent) 60%, transparent);
+  border-radius: 2px;
+}
+.wv-chord.none {
+  color: var(--muted);
+  background: transparent;
+  border-left-color: var(--border);
+}
+.wv-chord-lines {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.wv-chord-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-left: 1px dashed color-mix(in srgb, var(--accent) 35%, transparent);
 }

@@ -131,6 +131,7 @@ export class App {
     settings.analysisModel.subscribe((m) => (this.beats.beatModel = m), { immediate: true });
     settings.keyModel.subscribe((m) => (this.beats.keyModel = m), { immediate: true });
     settings.tagAnalysis.subscribe((on) => (this.beats.tagModel = on ? defaultAnalyzerId("tags") : null), { immediate: true });
+    settings.chordAnalysis.subscribe((on) => (this.beats.chordModel = on ? defaultAnalyzerId("chords") : null), { immediate: true });
     settings.beatCleanup.subscribe((p) => (this.beats.postprocessing = p), { immediate: true });
     // a deck synced while stopped only had its tempo matched: line its bars up with the master when it starts playing
     for (const ctl of this.decks)

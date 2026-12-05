@@ -184,6 +184,12 @@
 .deck-key[data-state="none"] {
   color: var(--muted);
 }
+/* three rows (BPM, key and length, chord) fit the 40 px header only with tight lines */
+.bpm-col .deck-meta,
+.bpm-col .deck-meta > span,
+.bpm-col .deck-chord {
+  line-height: 11px;
+}
 .deck-length {
   font: 500 11px var(--font-mono);
   color: var(--muted);
@@ -712,6 +718,11 @@ input.pitch {
 }
 .mono {
   font-family: var(--font-mono);
+}
+.tags-col {
+  max-width: 190px;
+  overflow: hidden;
+  white-space: nowrap;
 }
 .grid-col {
   color: var(--muted);
