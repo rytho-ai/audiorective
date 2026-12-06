@@ -90,9 +90,12 @@ export class DuckerCore extends AudioProcessor<P, { reduction: ReadonlyCell<numb
   override dispose(): void {
     this.disposed = true;
     if (this.node) {
-      this.node.port.onmessage = null;
       this.node.port.postMessage({ dispose: true });
+      // Clearing the listener and closing the port releases the node; an open port with a listener keeps it alive.
+      this.node.port.onmessage = null;
+      this.node.port.close();
       this.node.disconnect();
+      this.node = null;
     }
     this.sidechain.disconnect();
     this.dryMix.disconnect();
