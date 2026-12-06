@@ -1,5 +1,5 @@
 import { cell, untracked, type Cell } from "./Cell";
-import { defineGraph } from "./graph";
+import { defineGraph, _graphInternals } from "./graph";
 import type { EdgeList, GraphEdge, GraphHandle, GraphSink, GraphSource } from "./graph";
 
 /**
@@ -64,4 +64,10 @@ export function watchConnections(context: BaseAudioContext, listener: (handle: G
   return () => {
     hub.listeners.delete(listener);
   };
+}
+
+/** How many `connect` edges the context's connection graph holds right now. */
+export function connectionCount(context: BaseAudioContext): number {
+  const hub = hubs.get(context);
+  return hub ? (_graphInternals.get(hub.handle)?.wireCount() ?? 0) : 0;
 }

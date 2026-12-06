@@ -20,7 +20,7 @@ function build(mods: Mod[], wires: Wire[]): PatchData {
 const tap = (module: string, jack: string, voice?: number): Tap => ({ module, jack, voice });
 const noteHz = (n: number) => 440 * Math.pow(2, (n - 69) / 12);
 const dB = (x: number) => 20 * Math.log10(x);
-const kb = (e: { modules: Map<string, unknown> }) => e.modules.get("kb") as MidiCvModule;
+const kb = (e: { modules: { get(id: string): unknown } }) => e.modules.get("kb") as MidiCvModule;
 
 /** keyboard -> sine VCO (V/Oct) -> VCA (ENV on the gate) -> MIXER: every cable between them carries the voices */
 const voiceChain = (voices: number, vco: "sin" | "saw" = "sin"): PatchData =>
@@ -278,7 +278,7 @@ export async function cpu(seconds = 20, reps = 3) {
   const one = chain("a", 1);
   const eight = chain("a", 8);
   const many = Array.from({ length: 8 }, (_, k) => chain(`s${k}`, 1));
-  const play = (ids: string[], notes: number[]) => (e: { modules: Map<string, unknown> }) =>
+  const play = (ids: string[], notes: number[]) => (e: { modules: { get(id: string): unknown } }) =>
     ids.forEach((id, k) => (e.modules.get(`${id}kb`) as MidiCvModule).noteOn(notes[k]!, 1, 0.01));
   const notes = [48, 52, 55, 60, 64, 67, 72, 76];
   const tapOf = (id: string) => [tap(`${id}vca`, "out")];

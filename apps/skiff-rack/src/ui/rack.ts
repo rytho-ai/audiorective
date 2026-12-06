@@ -445,13 +445,13 @@ export class RackView {
     if (type === "midicv") this.refreshJackTitles(id);
     for (const l of panel.querySelectorAll<HTMLElement>("[data-led]")) this.leds.set(`${id}/${l.dataset.led}`, l);
     const proc = this.engine.modules.get(id);
-    if (proc instanceof SeqModule) this.cleanups.push(proc.cells.step.subscribe((s) => this.setSeqLed(id, s), { immediate: true }));
-    if (proc instanceof EnvModule) this.cleanups.push(proc.cells.active.subscribe((a) => this.led(`${id}/env:active`, a), { immediate: true }));
-    if (proc instanceof LfoModule) this.cleanups.push(proc.cells.led.subscribe((a) => this.led(`${id}/lfo:led`, a), { immediate: true }));
+    if (proc instanceof SeqModule) this.cleanups.push(proc.step.subscribe((s) => this.setSeqLed(id, s), { immediate: true }));
+    if (proc instanceof EnvModule) this.cleanups.push(proc.active.subscribe((a) => this.led(`${id}/env:active`, a), { immediate: true }));
+    if (proc instanceof LfoModule) this.cleanups.push(proc.led.subscribe((a) => this.led(`${id}/lfo:led`, a), { immediate: true }));
     if (proc instanceof ClockModule) {
       let off = 0;
       this.cleanups.push(
-        proc.cells.beat.subscribe((b) => {
+        proc.beat.subscribe((b) => {
           // the Beat light blinks on every beat of the clock
           this.led(`${id}/clock:beat`, b >= 0);
           clearTimeout(off);
@@ -462,7 +462,7 @@ export class RackView {
     }
     if (proc instanceof MidiCvModule)
       this.cleanups.push(
-        proc.cells.held.subscribe((mask) => [1, 2, 3, 4, 5, 6, 7, 8].forEach((v) => this.led(`${id}/midicv:v${v}`, ((mask >> (v - 1)) & 1) === 1)), {
+        proc.held.subscribe((mask) => [1, 2, 3, 4, 5, 6, 7, 8].forEach((v) => this.led(`${id}/midicv:v${v}`, ((mask >> (v - 1)) & 1) === 1)), {
           immediate: true,
         }),
       );
@@ -474,7 +474,7 @@ export class RackView {
         b: panel.querySelector<SVGPathElement>("[data-trace=b]")!,
       };
       this.scopes.set(id, entry);
-      this.cleanups.push(proc.cells.frame.subscribe((f) => (entry.frame = f), { immediate: true }));
+      this.cleanups.push(proc.frame.subscribe((f) => (entry.frame = f), { immediate: true }));
     }
     if (type === "mixer") this.mixers.push(id);
   }

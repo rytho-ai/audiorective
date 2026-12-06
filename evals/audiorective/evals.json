@@ -1768,6 +1768,23 @@
         "Resets with param.reset() and validates typed input with param.check(value), writing result.value only when result.ok, and notes that a plain .value write does not enforce min and max",
         "Does not invent a normalize(), toLog() or setNormalized() method on Param"
       ]
+    },
+    {
+      "id": 136,
+      "prompt": "I'm building a small modular synth in the browser with @audiorective/core. Users patch cables between modules (an oscillator, a filter with a cutoff CV input, an echo) while it plays. I need: each module declared once with its knobs and its named inputs and outputs (so a UI and a saved patch can read them), no click when a cable is added or removed, and a feedback cable that would be silent refused with a message naming the modules. Show the module definitions, how cables are wired from patch data, and how the app asks before accepting a cable. Don't run anything.",
+      "expected_output": "Declares each module with defineModule (params, jacks, paths with delays: true on the echo), wires cables as defineGraph edges between module jacks with a fade, uses graph.check(edge) before accepting a cable and graph.refused for edges left out, and keeps module instances equal to the patch with engine.keyed",
+      "files": [],
+      "expectations": [
+        "Declares each module with defineModule({ type, title, params, jacks, worklet | build }) using param.number and jack.audioIn / jack.audioOut / jack.controlIn, not a hand-built map of GainNode jacks beside a separate knob table",
+        "Uses jack.controlIn({ moves: \"cutoff\" }) (or equivalent) so the cutoff control input moves the cutoff param, and does not give port and moves to one jack",
+        "Declares the echo's paths with delays: true so a feedback loop through it is legal",
+        "Wires cables as defineGraph edges between jacks (module.jacks.out to module.jacks.in), with a fade (graph or edge option) so adding and removing a cable does not click",
+        "Asks graph.check([fromJack, toJack]) before accepting a cable and reads verdict.message and verdict.loop for a refusal, instead of writing a depth-first loop search",
+        "Keeps module instances equal to the patch's module list with engine.keyed(list, { key, create }) and does not dispose modules by hand when the patch changes",
+        "Loads worklet modules with await Type.load(context) or catalog.load(context) before constructing, then constructs synchronously",
+        "Does not invent an API outside @audiorective/core (no engine.patch, no module.connectTo, no jack.cableTo)"
+      ],
+      "required_references": ["audiorective/references/modules.md"]
     }
   ]
 }

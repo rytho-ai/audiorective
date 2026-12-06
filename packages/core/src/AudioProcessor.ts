@@ -4,7 +4,8 @@ import { Param } from "./Param";
 import { SchedulableParam } from "./SchedulableParam";
 import { Cell, untracked, type CellOptions, type ReadonlyCell } from "./Cell";
 import { defineGraph as defineGraphFn } from "./graph";
-import type { EdgeList, GraphHandle, ValidateEdges } from "./graph";
+import type { EdgeList, GraphHandle, GraphSink, ValidateEdges } from "./graph";
+import { Jack } from "./jack";
 import { addConnection, removeConnections } from "./connections";
 import { _holders } from "./holders";
 
@@ -200,8 +201,8 @@ export abstract class AudioProcessor<P extends ParamRegistry = ParamRegistry, C 
     return handle;
   }
 
-  /** Connects this processor's output to `destination` like AudioNode.connect and returns `destination`; a processor destination receives its `input`. The edge joins the latency graph, so delay compensation sees it. */
-  connect<T extends AudioNode | AudioProcessor | AudioParam | SchedulableParam>(destination: T, output = 0, input = 0): T {
+  /** Connects this processor's output to `destination` like AudioNode.connect and returns `destination`; a processor destination receives its `input` and a module `Jack` its jack. The edge joins the latency graph, so delay compensation sees it. */
+  connect<T extends GraphSink>(destination: T, output = 0, input = 0): T {
     const name = this.constructor.name;
     if (this._disposed) throw new Error(`${name} is disposed.`);
     const from = this.output;
@@ -224,14 +225,14 @@ export abstract class AudioProcessor<P extends ParamRegistry = ParamRegistry, C 
    * Removes the connection made by connect(destination, output, input), or all of this processor's connections when omitted.
    * With `output` and/or `input` given only the edge on those ports goes; an omitted port matches any.
    */
-  disconnect(destination?: AudioNode | AudioProcessor | AudioParam | SchedulableParam, output?: number, input?: number): void {
-    const target =
-      destination instanceof AudioProcessor ? destination.input : destination instanceof SchedulableParam ? destination.audioParam : destination;
-    const matches = (to: AudioNode | AudioProcessor | AudioParam | SchedulableParam, ports: { output: number; input: number }) => {
+  disconnect(destination?: GraphSink, output?: number, input?: number): void {
+    const endpointOf = (v: GraphSink) =>
+      v instanceof Jack ? v.node : v instanceof AudioProcessor ? v.input : v instanceof SchedulableParam ? v.audioParam : v;
+    const target = destination === undefined ? undefined : endpointOf(destination);
+    const matches = (to: GraphSink, ports: { output: number; input: number }) => {
       if ((output !== undefined && ports.output !== output) || (input !== undefined && ports.input !== input)) return false;
       if (destination === undefined || to === destination) return true;
-      const endpoint = to instanceof AudioProcessor ? to.input : to instanceof SchedulableParam ? to.audioParam : to;
-      return target !== undefined && endpoint === target;
+      return target !== undefined && endpointOf(to) === target;
     };
     removeConnections(this.context, (from, to, ports) => from === this && matches(to, ports));
     const out = this.output;

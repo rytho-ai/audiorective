@@ -183,7 +183,7 @@ render quantum (worklet lookahead, an FFT hop) has real latency to declare.
 
 Declare it three ways in the build callback, or omit it to let `defineGraph` derive it:
 
-```typescript
+```typescript prelude=param
 latency: 512; // fixed sample count
 latency: param({ default: 512 }); // changes at runtime (e.g. a limiter's lookahead)
 latency: Math.round(0.01 * ctx.sampleRate); // time-based — survives a sample-rate change
@@ -335,6 +335,10 @@ class Crusher extends AudioProcessor<{}, {}> {
 }
 ```
 
+### A processor with several inputs and outputs: `defineModule`
+
+When the unit has several named inputs and outputs, or its description must drive more than one class (a catalog, a saved patch, an agent's tools), declare it with `defineModule` instead of a subclass. A module is an `AudioProcessor` whose params, jacks and paths are data: every jack is a `GainNode` the module owns, a worklet module has its jacks wired to the worklet's ports and its params bound to the worklet's `AudioParam`s by the library (with the port closed on dispose), and `Type.describe()` returns plain JSON. `paths` says which input reaches which output and whether the route delays, so the graph can refuse a loop that cannot sound. Load the worklet with `await Type.load(context)`, then construct synchronously. The full guide is [Modules](./modules.md).
+
 ## 7. Testing
 
 Both functions in `@audiorective/devtools` render a real `OfflineAudioContext`, so tests need
@@ -375,6 +379,9 @@ around.
   a leaf that never joins another path.
 - **Latency** — `latency: 0` for musical delay; a real processing delay declared in samples or
   derived from `ctx.sampleRate`; a worklet-backed processor declares its latency explicitly.
+- **Several jacks** — a unit with named inputs and outputs is a `defineModule` (jacks are `GainNode`s,
+  `paths` declares what reaches what and what delays); a loop through it is legal only through a
+  path declared `delays: true`.
 - **Lifecycle** — an overridden `dispose()` calls `super.dispose()` and stops/cleans up
   anything the base class doesn't own (started sources, worklet ports).
 - **Testing** — headless vitest browser-mode tests; an `assertLatency` pin test for every

@@ -1,0 +1,110 @@
+import type { Module } from "./module";
+
+/** Which way a jack faces: `"in"` takes a signal into the module, `"out"` sends one out of it. */
+export type JackDirection = "in" | "out";
+
+/** What a jack carries: `"audio"` or `"control"` (a signal that moves a knob). The graph treats both as plain signal; the label tells UIs and agents how to draw and offer the jack. */
+export type JackSignal = "audio" | "control";
+
+/** Options every jack factory takes. */
+export interface JackOptions {
+  /** Display name; defaults to the jack's key. */
+  label?: string;
+  /** One sentence for a UI tooltip or an agent: what the jack does. */
+  description?: string;
+  /**
+   * For a `worklet` module: the worklet's input or output index this jack is wired to. Default: the order of declaration among the module's
+   * inputs (or outputs), not counting `moves` jacks. Not allowed together with `moves`.
+   */
+  port?: number;
+}
+
+/** Options of `jack.controlIn`. */
+export interface ControlInOptions extends JackOptions {
+  /** The key of a number param this jack moves: a signal of +1 adds `depth` to the param's value. Not allowed together with `port`. */
+  moves?: string;
+  /** How far a signal of +1 moves the `moves` param, in the param's own unit. Default: half the param's range (`(max - min) / 2`). */
+  depth?: number;
+}
+
+/** A jack as declared by `jack.audioIn`, `jack.audioOut`, `jack.controlIn` or `jack.controlOut`. */
+export interface JackSpec<D extends JackDirection = JackDirection> extends ControlInOptions {
+  /** Which way the jack faces. */
+  readonly direction: D;
+  /** What the jack carries. */
+  readonly signal: JackSignal;
+}
+
+/** Factories for the jacks of a module definition. */
+export const jack = {
+  /** An audio input. */
+  audioIn: (options: JackOptions = {}): JackSpec<"in"> => ({ ...options, direction: "in", signal: "audio" }),
+  /** An audio output. */
+  audioOut: (options: JackOptions = {}): JackSpec<"out"> => ({ ...options, direction: "out", signal: "audio" }),
+  /** A control input; with `moves` the library feeds the scaled signal into that param, without it the jack is a plain input the DSP reads. */
+  controlIn: (options: ControlInOptions = {}): JackSpec<"in"> => ({ ...options, direction: "in", signal: "control" }),
+  /** A control output. */
+  controlOut: (options: JackOptions = {}): JackSpec<"out"> => ({ ...options, direction: "out", signal: "control" }),
+};
+
+/** One declared route through a module: `from` (an input jack) reaches `to` (an output jack), and `delays` says whether the route holds the signal for at least one render quantum. */
+export interface ModulePath {
+  /** The input jack's key. */
+  from: string;
+  /** The output jack's key. */
+  to: string;
+  /** True when the route delays by at least one render quantum, which makes a feedback loop through it legal. Default false. */
+  delays: boolean;
+}
+
+/** A named input or output of a module instance: the `GainNode` behind it and what the module says about it. Use a jack as an endpoint in `defineGraph` edges. */
+export class Jack {
+  /** The jack's key in the module definition. */
+  readonly name: string;
+  /** Display name. */
+  readonly label: string;
+  /** One sentence on what the jack does, when the definition gave one. */
+  readonly description?: string;
+  /** Which way the jack faces. */
+  readonly direction: JackDirection;
+  /** What the jack carries. */
+  readonly signal: JackSignal;
+  /** The param this control input moves, when it has one. */
+  readonly moves?: string;
+  /** How far a signal of +1 moves the `moves` param, in its unit; undefined without `moves`. */
+  readonly depth?: number;
+  /** The worklet port the jack is wired to, for a worklet module; undefined for a `moves` jack and for a build module. */
+  readonly port?: number;
+  /** The unity `GainNode` that is this jack: cables connect to it, the module's DSP reads from or writes to it. */
+  readonly node: GainNode;
+  /** The module this jack belongs to. */
+  readonly owner: Module;
+
+  /** Built by a module; not for application code. */
+  constructor(init: {
+    name: string;
+    label: string;
+    description?: string;
+    direction: JackDirection;
+    signal: JackSignal;
+    moves?: string;
+    depth?: number;
+    port?: number;
+    node: GainNode;
+    owner: Module;
+  }) {
+    this.name = init.name;
+    this.label = init.label;
+    this.description = init.description;
+    this.direction = init.direction;
+    this.signal = init.signal;
+    this.moves = init.moves;
+    this.depth = init.depth;
+    this.port = init.port;
+    this.node = init.node;
+    this.owner = init.owner;
+  }
+}
+
+/** What the graph needs to know of a module: its jacks and declared paths. Modules carry this brand so `graph.ts` need not import them. */
+export const MODULE_BRAND = Symbol.for("audiorective.module");

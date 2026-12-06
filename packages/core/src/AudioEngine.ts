@@ -1,11 +1,29 @@
 import { effect } from "alien-signals";
 import { AudioProcessor } from "./AudioProcessor";
 import { assertAudioContextAvailable, LatencyUnknownError } from "./errors";
-import { defineGraph as defineGraphFn, _graphRegistry, NodeNotInSolveError } from "./graph";
+import { defineGraph as defineGraphFn, _graphInternals, _graphRegistry, NodeNotInSolveError } from "./graph";
 import type { EdgeList, GraphHandle, GraphOptions } from "./graph";
 import { cell, readonlyCell, untracked, type ReadonlyCell } from "./Cell";
-import { watchConnections } from "./connections";
+import { connectionCount, watchConnections } from "./connections";
 import { _holders } from "./holders";
+
+/** A set of disposable values kept equal to a list of data, by key: the node counterpart of `defineGraph`'s edge diff. Made by `AudioEngine.keyed`. */
+export interface Keyed<V> {
+  /** The value for `key`, or undefined. Tracked: an effect that calls it runs again when the set of keys changes. */
+  get(key: string): V | undefined;
+  /** Every value, in the order of the list. Tracked like `get`. */
+  values(): readonly V[];
+  /** Disposes every value now and stops following the list. Safe to call twice; the engine calls it on its own `dispose()`. */
+  dispose(): void;
+}
+
+/** What `AudioEngine.resources()` counts. */
+export interface EngineResources {
+  /** Processors registered with the engine and not yet disposed or unregistered. */
+  processors: number;
+  /** Edges held by the engine's graphs (`defineGraph`) and by `AudioProcessor.connect` on its context; a refused edge is not held. */
+  edges: number;
+}
 
 export interface AudioEngineOptions {
   /** Aborting the signal calls `dispose()`. */
@@ -101,6 +119,7 @@ export class AudioEngine {
   private readonly _onAbort = () => this.dispose();
   private readonly _stopWatchingConnections: () => void;
   private _graphs: GraphHandle[] = [];
+  private _keyeds = new Set<{ dispose(): void }>();
   // Each engine-owned graph's most recent destination arrival, keyed by an identity
   // token private to that graph — not the graph itself, so a graph whose own last
   // solve didn't touch the destination just keeps its prior entry (or none) instead
@@ -214,7 +233,11 @@ export class AudioEngine {
       snapshot: () => inner.snapshot(),
       idOf: (endpoint) => inner.idOf(endpoint),
       reaches: (from, to) => inner.reaches(from, to),
+      check: (edge) => inner.check(edge),
+      refused: inner.refused,
     };
+    const internals = _graphInternals.get(inner);
+    if (internals) _graphInternals.set(handle, internals);
     this._graphs.push(handle);
     if (this._disposed) handle.dispose();
     return handle;
@@ -226,6 +249,107 @@ export class AudioEngine {
     let max = 0;
     for (const v of this._graphLatency.values()) if (v > max) max = v;
     this._latencyCell.value = max;
+  }
+
+  /** Live counts for leak tests: registered processors and graph edges. Native node counts are not available from Web Audio, so they are not here. */
+  resources(): EngineResources {
+    let edges = connectionCount(this._context);
+    for (const graph of this._graphs) edges += _graphInternals.get(graph)?.wireCount() ?? 0;
+    return { processors: this._processors.length, edges };
+  }
+
+  /**
+   * Keeps one value per item of `list()`, by `key`: an item with a new key calls `create` (untracked, once), a key that disappeared has
+   * its value disposed, an item whose key stays keeps its value. Re-runs whenever a cell or param `list` read changes. A created
+   * `AudioProcessor` is registered with the engine. When an engine graph fades the edges touching a vanished value (`fade`), the value is
+   * disposed once they have faded out. Two items with one key throw.
+   */
+  keyed<D, V extends { dispose(): void }>(list: () => readonly D[], options: { key(item: D): string; create(item: D): V }): Keyed<V> {
+    this._assertLive();
+    const entries = cell<ReadonlyMap<string, V>>(new Map());
+    let held = new Map<string, V>();
+    const pending = new Map<{ dispose(): void }, ReturnType<typeof setTimeout>>();
+    let stopped = false;
+
+    // The latest time at which an engine graph still carries an edge of `value`: fading out, or about to.
+    const busyUntil = (value: object) => {
+      let until = 0;
+      for (const graph of this._graphs) until = Math.max(until, _graphInternals.get(graph)?.busyUntil(value) ?? 0);
+      return until;
+    };
+    const retire = (value: V) => {
+      if (this._context.state === "closed" || busyUntil(value) <= this._context.currentTime) return value.dispose();
+      const check = () => {
+        const until = busyUntil(value);
+        if (this._disposed || this._context.state === "closed" || until <= this._context.currentTime) {
+          pending.delete(value);
+          value.dispose();
+        } else pending.set(value, setTimeout(check, Math.min(50, Math.max(1, (until - this._context.currentTime) * 1000 + 5))));
+      };
+      pending.set(value, setTimeout(check, 1));
+    };
+
+    const reconcile = (items: readonly D[]) => {
+      const next = new Map<string, V>();
+      for (const item of items) {
+        const key = options.key(item);
+        if (next.has(key)) throw new Error(`AudioEngine.keyed: two items have the key "${key}"; keys must be unique`);
+        let value = held.get(key);
+        if (value === undefined) {
+          value = options.create(item);
+          if (value instanceof AudioProcessor) this.register(value);
+        }
+        next.set(key, value);
+      }
+      const gone = [...held].filter(([key]) => !next.has(key)).map(([, value]) => value);
+      const same = next.size === held.size && [...next].every(([key, value], i) => [...held][i]?.[0] === key && held.get(key) === value);
+      held = next;
+      if (!same) entries.value = next;
+      for (const value of gone) retire(value);
+    };
+
+    let failure: unknown;
+    let first = true;
+    const stop = untracked(() =>
+      effect(() => {
+        if (stopped) return;
+        const items = list();
+        untracked(() => {
+          try {
+            reconcile(items);
+          } catch (error) {
+            if (!first) throw error;
+            failure = error;
+          }
+        });
+      }),
+    );
+    first = false;
+    const handle: Keyed<V> & { dispose(): void } = {
+      get: (key) => entries.value.get(key),
+      values: () => [...entries.value.values()],
+      dispose: () => {
+        if (stopped) return;
+        stopped = true;
+        stop();
+        this._keyeds.delete(handle);
+        for (const [value, timer] of pending) {
+          clearTimeout(timer);
+          value.dispose();
+        }
+        pending.clear();
+        const all = [...held.values()];
+        held = new Map();
+        entries.value = new Map();
+        for (const value of all) value.dispose();
+      },
+    };
+    this._keyeds.add(handle);
+    if (failure !== undefined) {
+      handle.dispose();
+      throw failure;
+    }
+    return handle;
   }
 
   /** Samples from `proc`'s output to `ctx.destination`, following its graph ownership chain. */
@@ -334,6 +458,8 @@ export class AudioEngine {
     for (const graph of [...this._graphs]) graph.dispose();
     this._graphs = [];
     this._graphLatency.clear();
+    for (const keyed of [...this._keyeds]) keyed.dispose();
+    this._keyeds.clear();
     // Copy first: each `dispose()` unregisters itself from `_processors`.
     const processors = this._processors;
     this._processors = [];
