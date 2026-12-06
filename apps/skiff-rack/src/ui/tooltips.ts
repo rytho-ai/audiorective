@@ -127,7 +127,7 @@ export class Tooltips {
     const spec = SPECS[this.store.module(module)!.type];
     const v = this.store.value(module, def.id);
     const parts = [`${def.label} <b>${formatValue(def, v)}</b>`];
-    if (def.unit !== "bool") parts.push(`${formatValue(def, def.min)} to ${formatValue(def, def.max)}${def.curve === "log" ? ", log" : ""}`);
+    if (def.unit !== "bool") parts.push(`${formatValue(def, def.min)} to ${formatValue(def, def.max)}${def.scale === "log" ? ", log" : ""}`);
     if (def.cv) {
       const jack = spec.jacks.find((j) => j.id === def.cv!.jack);
       parts.push(this.hooks.cv(module, def, t.el) ?? `CV: ${jack?.label ?? def.cv.jack} jack, no cable`);
