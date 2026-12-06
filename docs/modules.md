@@ -4,7 +4,7 @@ title: Modules
 
 A module is a processor declared as data: its params, its jacks (named inputs and outputs) and the paths between them. Declaring it gives a type that describes itself as plain JSON (for a UI, a saved patch or an agent), builds instances synchronously, and wires into [`defineGraph`](./core.md#graph-helpers-definegraph) by jack, so the graph can solve its latency, refuse a loop that cannot sound, and fade cables in and out.
 
-Use a module when one thing has several named inputs and outputs, or when the same description must drive more than a class (a catalog, a patch file, agent tools). Use an [`AudioProcessor`](./authoring-processors.md) subclass for a single-input, single-output unit written once.
+Use a module when one thing has several named inputs and outputs, or when the same description must drive more than a class (a catalog, a patch file, agent tools). Ready-made oscillators, envelopes and the like are in [Synth modules](./synth.md); a patch of modules and cables saved as JSON, with a live graph kept equal to it and tools for an agent, is [Rack](./rack.md). Use an [`AudioProcessor`](./authoring-processors.md) subclass for a single-input, single-output unit written once.
 
 ## Define a module
 
