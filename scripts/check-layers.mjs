@@ -113,7 +113,7 @@ const CAPABILITIES = {
 };
 
 /** Packages that may import `@audiorective/core*` and nothing else of ours. */
-const CORE_ONLY = ["clock", "midi", "host", "effects", "devtools", "react", "threejs", "playcanvas", ...Object.keys(CAPABILITIES)];
+const CORE_ONLY = ["clock", "midi", "host", "effects", "devtools", "synth", "rack", "react", "threejs", "playcanvas", ...Object.keys(CAPABILITIES)];
 
 const DAW_PROJECT = [
   "project.ts",

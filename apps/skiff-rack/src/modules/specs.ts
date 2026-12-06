@@ -4,7 +4,7 @@
  * patch need: the width and tint of the panel, each knob's display unit, how a cable moves a knob (the ring), and the ids MIDI·CV keeps from before the library's `MidiToCv`.
  * The processor, the panel (ui/panels.ts) and the patch refer to the same ids.
  */
-import type { ModuleDescription, ModulePath, ModuleType as DefinedModule } from "@audiorective/core";
+import { createCatalog, type ModuleDescription, type ModulePath, type ModuleType as DefinedModule } from "@audiorective/core";
 import { MidiToCv } from "@audiorective/midi/web";
 import { Clock, Echo, Env, Lfo, Mixer, Noise, Out, Scope, Seq, Vca, Vcf, Vco } from "../engine/defs";
 import { V } from "../engine/signal";
@@ -114,11 +114,19 @@ const KNOBS: Record<ModuleType, Record<string, KnobExtra>> = {
 /** the outputs the design draws with its double ring: the four per-voice outputs of MIDI·CV */
 const POLY_RING: Partial<Record<ModuleType, readonly string[]>> = { midicv: ["voct", "gate", "vel", "trig"] };
 
-/** the library's `MidiToCv` under the ids the patch files use (a saved patch, the panel and the MCP tools name `voct`, `vel`, `cca` and `ccb`) */
+/** the library's `MidiToCv` under the ids the patch files use (a saved patch and the panel name `voct`, `vel`, `cca` and `ccb`) */
 const MIDICV_IDS: Readonly<Record<string, string>> = { pitch: "voct", velocity: "vel", ccA: "cca", ccB: "ccb" };
 const idOf = (type: ModuleType, id: string) => (type === "midicv" ? (MIDICV_IDS[id] ?? id) : id);
+const LIBRARY_IDS: Readonly<Record<string, string>> = Object.fromEntries(Object.entries(MIDICV_IDS).map(([library, app]) => [app, library]));
+/** the id the library (the rack, its tools and its catalog) uses for one of the app's jack or knob ids: only MIDI·CV's differ */
+export const libraryId = (type: ModuleType, id: string) => (type === "midicv" ? (LIBRARY_IDS[id] ?? id) : id);
+/** the name the library gives a module type (the patch files call MIDI·CV `midicv`, the library's module is `midi-to-cv`) and back */
+export const libraryType = (type: ModuleType): string => (type === "midicv" ? "midi-to-cv" : type);
+export const appType = (type: string): ModuleType => (type === "midi-to-cv" ? "midicv" : (type as ModuleType));
+/** the app's id for a library jack or knob id */
+export const appId = idOf;
 
-const TYPES: Record<ModuleType, DefinedModule> = {
+export const TYPES: Record<ModuleType, DefinedModule> = {
   seq: Seq,
   vco: Vco,
   vcf: Vcf,
@@ -133,6 +141,9 @@ const TYPES: Record<ModuleType, DefinedModule> = {
   mixer: Mixer,
   scope: Scope,
 };
+
+/** every type's description, for the checks that need no engine (a cable's loop rule over a saved patch): the rack's `checkCable` and `checkPatch` read it */
+export const DESCRIBED = createCatalog(Object.values(TYPES));
 
 /** the knobs of a type, as the panel and the patch know them: the definition's range and label with the app's extras */
 function paramsOf(type: ModuleType, d: ModuleDescription): ParamDef[] {

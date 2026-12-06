@@ -1,15 +1,11 @@
-import { cell, Param, readonlyCell, type Jack, type Module, type ReadonlyCell } from "@audiorective/core";
+import { cell, createCatalog, Param, readonlyCell, type Jack, type Module, type ReadonlyCell } from "@audiorective/core";
 import type { Limiter } from "@audiorective/effects";
 import { MidiToCv } from "@audiorective/midi/web";
-import { catalog, Clock, Echo, Env, Lfo, Mixer, Noise, Out, Scope, Seq, Vca, Vcf, Vco } from "./defs";
+import { Clock, Echo, Env, Lfo, Mixer, Noise, Out, Scope, Seq, Vca, Vcf, Vco } from "./defs";
 import { LIMIT_DB, takeHandoff, type Handoff } from "./builds";
 import { GATE_HIGH, MAX_VOICES, V } from "./signal";
-import type { ModuleType } from "../modules/specs";
 
 export { LIMIT_DB };
-
-/** Load every worklet module of the rack into a context. Done once, before the first module is built, so a module's node exists synchronously. */
-export const registerRackWorklets = (ctx: BaseAudioContext): Promise<void> => catalog.load(ctx);
 
 /**
  * How long a worklet's `process()` takes, as the worklet itself can tell. AudioWorkletGlobalScope has no `performance` (checked in the
@@ -177,11 +173,16 @@ function withRack<TBase extends Ctor<Module<any, any>>>(Base: TBase, cfg: RackCo
      * one patch then differ. The offline renderer waits for this.
      */
     settled(): Promise<void> {
-      if (!this.patchNode || this.ackedSeq >= this.sent) return Promise.resolve();
-      return new Promise((res) => {
-        this.waiters.push(res);
-        setTimeout(res, 2000);
-      });
+      // the module's own state (the library's VCO tells its processor which waves are wanted) and this class's jack handshake
+      const own = (Base.prototype as { settled?: () => Promise<void> }).settled?.call(this) ?? Promise.resolve();
+      if (!this.patchNode || this.ackedSeq >= this.sent) return own;
+      return Promise.all([
+        own,
+        new Promise<void>((res) => {
+          this.waiters.push(res);
+          setTimeout(res, 2000);
+        }),
+      ]).then(() => {});
     }
     setPatched(inputs: Record<string, boolean>, outputs: Record<string, boolean>): void {
       this.patchState = { patched: inputs, patchedOut: outputs };
@@ -203,23 +204,28 @@ export class SeqModule extends withRack(Seq, { adopt: true }) {
   private readonly _step = cell(-1);
   /** the step the sequencer is on (-1 before it starts), for the step light */
   readonly step: ReadonlyCell<number> = readonlyCell(this._step);
-  constructor(ctx: BaseAudioContext, id?: string) {
-    super(ctx, { id, voices: MAX_VOICES });
+  constructor(...args: ConstructorParameters<typeof Seq>) {
+    super(...args);
     this.worklet!.port.onmessage = (e: MessageEvent<{ step?: number }>) => {
       if (e.data.step !== undefined) this._step.value = e.data.step;
     };
   }
 }
 
-export class VcoModule extends withRack(Vco, { adopt: true }) {
-  constructor(ctx: BaseAudioContext, id?: string) {
-    super(ctx, { id, voices: MAX_VOICES });
+export class VcoModule extends withRack(Vco) {
+  constructor(...args: ConstructorParameters<typeof Vco>) {
+    super(...args);
+  }
+  /** the oscillator computes only the band-limited waves that have a cable (or a probe): each costs a 191-tap filter per voice and sample */
+  override setPatched(inputs: Record<string, boolean>, outputs: Record<string, boolean>): void {
+    super.setPatched(inputs, outputs);
+    this.setWaves({ saw: !!outputs.saw, sqr: !!outputs.sqr, tri: !!outputs.tri });
   }
 }
 
 export class VcfModule extends withRack(Vcf) {
-  constructor(ctx: BaseAudioContext, id?: string) {
-    super(ctx, { id, voices: MAX_VOICES });
+  constructor(...args: ConstructorParameters<typeof Vcf>) {
+    super(...args);
   }
 }
 
@@ -228,8 +234,8 @@ export class EnvModule extends withRack(Env) {
   /** the envelope is running on some voice (the Active light): read from the level of the Env output, since a kernel has no port to say it */
   readonly active: ReadonlyCell<boolean> = readonlyCell(this._running);
   private readonly timer: ReturnType<typeof setInterval>;
-  constructor(ctx: BaseAudioContext, id?: string) {
-    super(ctx, { id, voices: MAX_VOICES });
+  constructor(...args: ConstructorParameters<typeof Env>) {
+    super(...args);
     this.timer = setInterval(() => (this._running.value = this.level("env") > 1e-3 * GATE_HIGH), 60);
   }
   override dispose(): void {
@@ -239,8 +245,8 @@ export class EnvModule extends withRack(Env) {
 }
 
 export class VcaModule extends withRack(Vca) {
-  constructor(ctx: BaseAudioContext, id?: string) {
-    super(ctx, { id, voices: MAX_VOICES });
+  constructor(...args: ConstructorParameters<typeof Vca>) {
+    super(...args);
   }
 }
 
@@ -248,20 +254,20 @@ export class ClockModule extends withRack(Clock, { adopt: true }) {
   private readonly _beat = cell(-1);
   /** the beat the clock is on (-1 before it starts) */
   readonly beat: ReadonlyCell<number> = readonlyCell(this._beat);
-  constructor(ctx: BaseAudioContext, id?: string) {
-    super(ctx, { id, voices: MAX_VOICES });
+  constructor(...args: ConstructorParameters<typeof Clock>) {
+    super(...args);
     this.worklet!.port.onmessage = (e: MessageEvent<{ beat?: number }>) => {
       if (e.data.beat !== undefined) this._beat.value = e.data.beat;
     };
   }
 }
 
-export class LfoModule extends withRack(Lfo, { adopt: true }) {
+export class LfoModule extends withRack(Lfo) {
   private readonly _led = cell(false);
   /** the rate light */
   readonly led: ReadonlyCell<boolean> = readonlyCell(this._led);
-  constructor(ctx: BaseAudioContext, id?: string) {
-    super(ctx, { id, voices: MAX_VOICES });
+  constructor(...args: ConstructorParameters<typeof Lfo>) {
+    super(...args);
     this.worklet!.port.onmessage = (e: MessageEvent<{ led?: boolean }>) => {
       if (e.data.led !== undefined) this._led.value = e.data.led;
     };
@@ -278,8 +284,8 @@ export class ScopeModule extends withRack(Scope, { adopt: true }) {
   private readonly _frame = cell<ScopeFrame | null>(null);
   /** the last picture the scope worklet sent */
   readonly frame: ReadonlyCell<ScopeFrame | null> = readonlyCell(this._frame);
-  constructor(ctx: BaseAudioContext, id?: string) {
-    super(ctx, { id, voices: MAX_VOICES });
+  constructor(...args: ConstructorParameters<typeof Scope>) {
+    super(...args);
     this.worklet!.port.onmessage = (e: MessageEvent<{ a: Float32Array; b: Float32Array; triggered: boolean; fs: number }>) => {
       if (!e.data.a) return;
       this._frame.value = { a: e.data.a, b: e.data.b, triggered: e.data.triggered, sampleRate: e.data.fs };
@@ -290,8 +296,8 @@ export class ScopeModule extends withRack(Scope, { adopt: true }) {
 /* ---------- built-in-node modules (their nodes are wired in builds.ts) ---------- */
 
 export class EchoModule extends withRack(Echo) {
-  constructor(ctx: BaseAudioContext, id?: string) {
-    super(ctx, { id, voices: MAX_VOICES });
+  constructor(...args: ConstructorParameters<typeof Echo>) {
+    super(...args);
   }
 }
 
@@ -300,8 +306,8 @@ export class OutModule extends withRack(Out) {
   readonly limiter: Limiter;
   private readonly analyser: AnalyserNode;
   private readonly buf: Float32Array<ArrayBuffer>;
-  constructor(ctx: BaseAudioContext, id?: string) {
-    super(ctx, { id, voices: MAX_VOICES });
+  constructor(...args: ConstructorParameters<typeof Out>) {
+    super(...args);
     this.limiter = this.handoff.limiter!;
     this.analyser = this.handoff.analyser!;
     this.buf = new Float32Array(this.analyser.fftSize);
@@ -324,16 +330,16 @@ export class OutModule extends withRack(Out) {
 }
 
 export class NoiseModule extends withRack(Noise) {
-  constructor(ctx: BaseAudioContext, id?: string) {
-    super(ctx, { id, voices: MAX_VOICES });
+  constructor(...args: ConstructorParameters<typeof Noise>) {
+    super(...args);
   }
 }
 
 export class MixerModule extends withRack(Mixer) {
   private readonly meterNodes: AnalyserNode[];
   private readonly buf = new Float32Array(256);
-  constructor(ctx: BaseAudioContext, id?: string) {
-    super(ctx, { id, voices: MAX_VOICES });
+  constructor(...args: ConstructorParameters<typeof Mixer>) {
+    super(...args);
     this.meterNodes = this.handoff.meters!;
   }
   override meters() {
@@ -363,10 +369,9 @@ export class MidiCvModule extends withRack(MidiToCv) {
   /** bit v is set while voice v has its gate high; the voice LEDs and the keyboard strip read it */
   readonly held: ReadonlyCell<number> = readonlyCell(this._held);
   private readonly stopHeld: () => void;
-  constructor(ctx: BaseAudioContext, id?: string) {
+  constructor(ctx: BaseAudioContext, options?: ConstructorParameters<typeof MidiToCv>[1]) {
     super(ctx, {
-      id,
-      voices: MAX_VOICES,
+      ...options,
       scale: { pitch: V, bend: V, gate: GATE_HIGH, velocity: GATE_HIGH, trig: GATE_HIGH, mod: GATE_HIGH, cc: GATE_HIGH },
     });
     this.stopHeld = this.voiceNotes.subscribe((notes) => (this._held.value = notes.reduce((m, n, v) => (n >= 0 ? m | (1 << v) : m), 0)), {
@@ -411,21 +416,19 @@ export type AnyModule =
   | MixerModule
   | MidiCvModule;
 
-const CLASSES: Record<ModuleType, new (ctx: BaseAudioContext, id?: string) => AnyModule> = {
-  seq: SeqModule,
-  vco: VcoModule,
-  vcf: VcfModule,
-  env: EnvModule,
-  vca: VcaModule,
-  echo: EchoModule,
-  out: OutModule,
-  clock: ClockModule,
-  lfo: LfoModule,
-  scope: ScopeModule,
-  noise: NoiseModule,
-  mixer: MixerModule,
-  midicv: MidiCvModule,
-};
-export function createModule(type: ModuleType, ctx: BaseAudioContext, id = ""): AnyModule {
-  return new CLASSES[type](ctx, id);
-}
+/** every module type of the rack as the rack builds it: `catalog.load(context)` registers every worklet before the first module is built, so a module's node exists synchronously */
+export const catalog = createCatalog([
+  SeqModule,
+  VcoModule,
+  VcfModule,
+  EnvModule,
+  VcaModule,
+  EchoModule,
+  OutModule,
+  ClockModule,
+  MidiCvModule,
+  LfoModule,
+  NoiseModule,
+  MixerModule,
+  ScopeModule,
+] as never);

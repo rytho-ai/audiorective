@@ -1,5 +1,6 @@
 /**
- * The thirteen module types, each declared once with `defineModule`: its knobs (range, default, scale, unit), its jacks and the paths
+ * The thirteen module types, each declared once with `defineModule` or by a factory of the library's `@audiorective/synth` (VCO, LFO, ENV, VCA and NOISE, made for this rack's
+ * signal scale, with the panel's knob labels): its knobs (range, default, scale, unit), its jacks and the paths
  * between them. The processors (`modules.ts`) subclass these, the panel and the patch read them through `modules/specs.ts`, and the
  * catalog loads their worklets. A worklet module's jacks are wired to the worklet's ports by the library.
  *
@@ -7,15 +8,13 @@
  * how many are live), a mono cable into it is copied to every voice, and VCF, ENV and VCA are `dsp` kernels (`kernels.ts`) written once as mono code. The
  * inputs that fold voices (ECHO, OUT, MIXER, SCOPE) are `voices: true, copy: false`: a mono cable ends on voice 1 only and a polyphonic cable is summed.
  */
-import { createCatalog, defineModule, jack, param } from "@audiorective/core";
-import { MidiToCv } from "@audiorective/midi/web";
-import { buildEcho, buildMixer, buildNoise, buildOut } from "./builds";
-import { envKernel, vcaKernel, vcfKernel } from "./kernels";
-import { WORKLET_PRELUDE } from "./signal";
-import vcoSrc from "./worklets/vco.worklet.js?raw";
+import { defineModule, jack, param } from "@audiorective/core";
+import { createEnv, createLfo, createNoise, createVca, createVco } from "@audiorective/synth";
+import { buildEcho, buildMixer, buildOut } from "./builds";
+import { vcfKernel } from "./kernels";
+import { GATE_HIGH, V, WORKLET_PRELUDE } from "./signal";
 import seqSrc from "./worklets/seq.worklet.js?raw";
 import clockSrc from "./worklets/clock.worklet.js?raw";
-import lfoSrc from "./worklets/lfo.worklet.js?raw";
 import scopeSrc from "./worklets/scope.worklet.js?raw";
 
 const num = (label: string, min: number, max: number, def: number, unit?: string, extra: { scale?: "log"; step?: number } = {}) =>
@@ -25,6 +24,9 @@ const step = (n: number, def: number) => num(`Step ${n} pitch`, 0, 14, def, unde
 /** worklet node options every rack worklet takes: discrete channels, and the prelude's per-process timing asked for at construction */
 const common = { channelInterpretation: "discrete", processorOptions: { cpu: true } } as const;
 const source = (src: string) => WORKLET_PRELUDE + src;
+
+/** the rack's signal convention for the synth modules (5 V is full scale: 1 V per octave is 0.2, a high gate is 10 V), and the timing wrapper every worklet takes */
+const synth = { scale: { octave: V, high: GATE_HIGH }, prelude: WORKLET_PRELUDE, workletOptions: { processorOptions: { cpu: true } } } as const;
 
 export const Seq = defineModule({
   type: "seq",
@@ -54,28 +56,14 @@ export const Seq = defineModule({
   worklet: { name: "rack-seq", source: source(seqSrc), options: common },
 });
 
-export const Vco = defineModule({
-  type: "vco",
-  title: "VCO",
-  description: "analog oscillator",
-  params: {
-    frequency: num("Frequency", 27.5, 880, 110, "Hz", { scale: "log" }),
-    fine: num("Fine", -100, 100, 0, "cent"),
-    fm: num("FM", 0, 1, 0.15, "normalized"),
-    pw: num("PW", 0.05, 0.95, 0.5, "normalized"),
-  },
-  jacks: {
-    voct: jack.controlIn({ label: "V/Oct", voices: true }),
-    fm: jack.controlIn({ label: "FM", voices: true }),
-    pwm: jack.controlIn({ label: "PWM", voices: true }),
-    sin: jack.audioOut({ label: "Sin", voices: true }),
-    tri: jack.audioOut({ label: "Tri", voices: true }),
-    saw: jack.audioOut({ label: "Saw", voices: true }),
-    sqr: jack.audioOut({ label: "Sqr", voices: true }),
-  },
-  // a hand-written worklet, not a dsp kernel: it skips the outputs that have no cable (the band-limited waves cost a 191-tap filter each), which a kernel cannot be told
-  worklet: { name: "rack-vco", source: source(vcoSrc), options: common },
+export const Vco = createVco({ ...synth, params: { frequency: { default: 110, min: 27.5, max: 880 } } });
+export const Lfo = createLfo(synth);
+export const Env = createEnv({
+  ...synth,
+  params: { attack: { label: "A" }, decay: { label: "D" }, sustain: { label: "S" }, release: { label: "R" } },
 });
+export const Vca = createVca(synth);
+export const Noise = createNoise({ scale: synth.scale });
 
 export const Vcf = defineModule({
   type: "vcf",
@@ -97,42 +85,6 @@ export const Vcf = defineModule({
     hp: jack.audioOut({ label: "HP", voices: true }),
   },
   dsp: vcfKernel,
-});
-
-export const Env = defineModule({
-  type: "env",
-  title: "ENV",
-  description: "adsr envelope",
-  params: {
-    attack: num("A", 0.002, 1, 0.03, "s", { scale: "log" }),
-    decay: num("D", 0.02, 1.5, 0.45, "s", { scale: "log" }),
-    sustain: num("S", 0, 1, 0.75, "normalized"),
-    release: num("R", 0.02, 2, 0.35, "s", { scale: "log" }),
-  },
-  jacks: {
-    gate: jack.controlIn({ label: "Gate", voices: true }),
-    retrig: jack.controlIn({ label: "Retrig", voices: true }),
-    env: jack.controlOut({ label: "Env", voices: true }),
-    inv: jack.controlOut({ label: "Inv", voices: true }),
-  },
-  dsp: envKernel,
-});
-
-export const Vca = defineModule({
-  type: "vca",
-  title: "VCA",
-  description: "linear / exp",
-  params: {
-    level: num("Level", 0, 1, 0, "normalized"),
-    cv: num("CV", 0, 1, 0.9, "normalized"),
-  },
-  jacks: {
-    // read by the kernel: its depth follows the CV knob
-    cv: jack.controlIn({ label: "CV", voices: true }),
-    in: jack.audioIn({ label: "In", voices: true }),
-    out: jack.audioOut({ label: "Out", voices: true }),
-  },
-  dsp: vcaKernel,
 });
 
 export const Echo = defineModule({
@@ -192,43 +144,6 @@ export const Clock = defineModule({
   worklet: { name: "rack-clock", source: source(clockSrc), options: common },
 });
 
-export const Lfo = defineModule({
-  type: "lfo",
-  title: "LFO",
-  description: "low frequency osc",
-  params: {
-    rate: num("Rate", 0.05, 40, 2, "Hz", { scale: "log" }),
-    level: num("Level", 0, 1, 0.8, "normalized"),
-    phase: num("Phase", 0, 360, 0, "°"),
-    sync: num("Free / Sync", 0, 1, 0, undefined, { step: 1 }),
-  },
-  jacks: {
-    rate: jack.controlIn({ label: "Rate" }),
-    reset: jack.controlIn({ label: "Reset" }),
-    clock: jack.controlIn({ label: "Clock" }),
-    sin: jack.controlOut({ label: "Sin" }),
-    tri: jack.controlOut({ label: "Tri" }),
-    saw: jack.controlOut({ label: "Saw" }),
-    sqr: jack.controlOut({ label: "Sqr" }),
-  },
-  worklet: { name: "rack-lfo", source: source(lfoSrc), options: common },
-});
-
-export const Noise = defineModule({
-  type: "noise",
-  title: "NOISE",
-  description: "white / pink",
-  params: {
-    level: num("Level", 0, 1, 0.5, "normalized"),
-    colour: num("Colour", 0, 1, 0.3, "normalized"),
-  },
-  jacks: {
-    white: jack.audioOut({ label: "White" }),
-    pink: jack.audioOut({ label: "Pink" }),
-  },
-  build: buildNoise,
-});
-
 export const Mixer = defineModule({
   type: "mixer",
   title: "MIXER",
@@ -270,6 +185,3 @@ export const Scope = defineModule({
   },
   worklet: { name: "rack-scope", source: source(scopeSrc), options: common },
 });
-
-/** every module type of the rack: `catalog.load(context)` registers all worklets, `catalog.get(type)` is the class of a patch's module */
-export const catalog = createCatalog([Seq, Vco, Vcf, Env, Vca, Echo, Out, Clock, MidiToCv, Lfo, Noise, Mixer, Scope]);

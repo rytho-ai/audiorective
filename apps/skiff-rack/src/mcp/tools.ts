@@ -1,18 +1,18 @@
-import { audioBlockedResult, paramTools, type McpTool, type McpToolResult, type ParamLike } from "@audiorective/mcp/page";
-import { CATEGORIES, SPECS, formatValue, type JackDef, type ModuleType } from "../modules/specs";
-import { emptyPatch, type Command, type JackRef, type PatchStore } from "../patch/patch";
+import { audioBlockedResult, type McpTool, type McpToolResult } from "@audiorective/mcp/page";
+import { rackTools as generatedRackTools } from "@audiorective/rack/mcp";
+import type { Rack } from "@audiorective/rack";
+import { SPECS } from "../modules/specs";
+import { emptyPatch, type PatchStore } from "../patch/patch";
 import type { PatchFiles } from "../patch/files";
 import type { RackEngine } from "../engine/rack-engine";
 import { FACTORY } from "../patch/factory";
 import { Listener } from "./listen";
 
 /**
- * The agent's tools. Every edit goes through `PatchStore.dispatch`, the same named commands the mouse uses, and a
- * refused command reaches the agent as an `isError` result carrying the store's own `why`.
- *
- * Which tools the library made and which are written here is counted in MCP.md: `describe_params` and `set_params`
- * come from `paramTools` (over adapters that route a write through `setValue`); `audiorective_status` is added by the
- * relay; the rest are hand-written because they are commands, not params.
+ * The agent's tools: the library's `rackTools` (list_module_types, read_patch, add_module, remove_module, connect, disconnect, set_param), whose every edit reaches the
+ * store as the same named command the mouse sends (`applyRackEdit`), and what only this app has: where a module sits in the case (`move_module`), the Voices knob
+ * (`set_voices`), the global clock, patch files and undo, and the two tools that ask the sound itself (`engine_state`, `listen`).
+ * A refused command comes back as an error result with the store's reason. Which tools the library made and which are written here is counted in MCP.md.
  */
 
 export interface RackMcpContext {
@@ -33,221 +33,60 @@ const obj = (properties: Record<string, unknown>, required: string[] = []) => ({
 const str = (description: string) => ({ type: "string", description });
 const num = (description: string) => ({ type: "number", description });
 
-/** what a jack carries: the spec does not say, so this is a hand-written table (see MCP.md) */
-function jackKind(type: ModuleType, j: JackDef): string {
-  const id = j.id;
-  if (id === "voct") return "pitch CV, 1 V per octave, 0 V = C4";
-  if (["gate", "retrig", "reset", "clock", "run", "trig", "eoc", "x1", "x2", "d2", "d4"].includes(id) && !(type === "env" && id === "env"))
-    return "gate or trigger, 0 V low and 10 V high";
-  if (type === "lfo" && j.dir === "out") return "CV, -5 to +5 V (the LFO is too slow to hear as a tone)";
-  if (type === "env" && j.dir === "out") return "CV, 0 to 10 V";
-  if (["cv", "cutoff", "reso", "pwm", "rate", "time", "bend", "mod", "vel", "cca", "ccb"].includes(id) || (type === "vco" && id === "fm"))
-    return j.dir === "in" ? "CV input (audio rate also works for FM)" : "CV, 0 to 10 V";
-  return "audio, -5 to +5 V";
-}
-
-const jackInfo = (type: ModuleType, j: JackDef) => ({
-  id: j.id,
-  label: j.label,
-  direction: j.dir,
-  polyphony: j.poly || j.voices ? "poly (one channel per voice; a mono cable feeds every voice)" : "mono",
-  kind: jackKind(type, j),
-});
-
-const ref = (r: JackRef) => `${r.module}.${r.jack}`;
-function parseRef(s: unknown, what: string): JackRef | string {
-  if (typeof s !== "string" || !/^[^.\s]+\.[^.\s]+$/.test(s))
-    return `${what} must be "moduleId.jackId", for example "m3.saw"; got ${JSON.stringify(s)}`;
-  const [module, jack] = s.split(".");
-  return { module: module!, jack: jack! };
-}
+/** what an agent needs to know about the signals and the case, in the first lines of `list_module_types` */
+const NOTES =
+  "Signal convention: audio is -5 to +5 V; pitch is 1 V per octave with 0 V = C4; gates and triggers are 0 V low and 10 V high; any output can go to any input; a knob's CV jack adds to it. A feedback loop must pass through an ECHO. Modules sit in a case of two rows (`move_module`); MIDI·CV's jacks are pitch, gate, velocity, trig, bend, mod, ccA and ccB.";
 
 export function rackTools(cx: RackMcpContext): McpTool[] {
   const { store, engine, files } = cx;
   const listener = new Listener(engine, store);
   const mods = () => store.patch.modules.map((m) => `${m.id} (${SPECS[m.type].title})`).join(", ") || "none";
 
-  /** run one command; a refusal keeps the store's reason word for word */
-  const run = (cmd: Command, ok: (id?: string) => McpToolResult): McpToolResult => {
-    const r = store.dispatch(cmd);
-    return r.ok ? ok(r.id) : refuse(`Refused: ${r.why}`, { ok: false, why: r.why });
-  };
+  // a new sample rate makes a new rack, so the library's tools reach it through the engine each time
+  const live = new Proxy({} as Rack, { get: (_, key) => (engine.rack as unknown as Record<string | symbol, unknown>)[key] });
+  const generated = generatedRackTools(live, {
+    notes: NOTES,
+    ignore: ["scope"],
+    decorate: (view) => {
+      const p = store.patch;
+      const hints: string[] = [];
+      for (const m of p.modules)
+        if (m.type === "vca" && (m.values.level ?? 0) < 0.01 && !p.cables.some((c) => c.to.module === m.id && c.to.jack === "cv"))
+          hints.push(`${m.id} (VCA) has Level 0 and nothing on its CV jack: it passes no sound. Patch an ENV into CV or raise level.`);
+      return {
+        name: p.name,
+        settings: { tempoBpm: p.settings.tempo, clockRunning: p.settings.clockRun >= 0.5 },
+        modules: view.modules.map((m) => ({ ...m, row: store.module(m.id)!.row, slot: store.module(m.id)!.slot, voices: engine.voicesOf(m.id) })),
+        cables: p.cables.map((c) => ({
+          id: c.id,
+          from: `${c.from.module}.${c.from.jack}`,
+          to: `${c.to.module}.${c.to.jack}`,
+          voices: engine.cableVoices(c),
+        })),
+        file: { savedPatchId: files.currentId, changedSinceSaved: files.edited },
+        history: { canUndo: store.history.canUndo, undoLabel: store.history.undoLabel, canRedo: store.history.canRedo },
+        hints,
+      };
+    },
+  });
 
-  const patchView = () => {
-    const p = store.patch;
-    const toOut = new Set<string>();
-    // modules that have a path to an OUT module
-    const into = new Map<string, string[]>();
-    for (const c of p.cables) into.set(c.to.module, [...(into.get(c.to.module) ?? []), c.from.module]);
-    const stack = p.modules.filter((m) => m.type === "out").map((m) => m.id);
-    while (stack.length) {
-      const id = stack.pop()!;
-      if (toOut.has(id)) continue;
-      toOut.add(id);
-      stack.push(...(into.get(id) ?? []));
-    }
-    const hints: string[] = [];
-    if (!p.modules.some((m) => m.type === "out")) hints.push("There is no OUT module: nothing can reach the speakers.");
-    const dead = p.modules.filter((m) => m.type !== "out" && m.type !== "scope" && !toOut.has(m.id)).map((m) => `${m.id} (${SPECS[m.type].title})`);
-    if (dead.length && p.modules.some((m) => m.type === "out"))
-      hints.push(`No cable path from these modules to OUT, so they are not heard: ${dead.join(", ")}.`);
-    for (const m of p.modules)
-      if (m.type === "vca" && (m.values.level ?? 0) < 0.01 && !p.cables.some((c) => c.to.module === m.id && c.to.jack === "cv"))
-        hints.push(`${m.id} (VCA) has Level 0 and nothing on its CV jack: it passes no sound. Patch an ENV into CV or raise level.`);
-    return {
-      name: p.name,
-      settings: { tempoBpm: p.settings.tempo, clockRunning: p.settings.clockRun >= 0.5 },
-      modules: p.modules.map((m) => ({
-        id: m.id,
-        type: m.type,
-        title: SPECS[m.type].title,
-        row: m.row,
-        slot: m.slot,
-        voices: engine.voicesOf(m.id),
-        values: Object.fromEntries(SPECS[m.type].params.filter((d) => !d.global).map((d) => [d.id, +store.value(m.id, d.id).toFixed(4)])),
-      })),
-      cables: p.cables.map((c) => ({ id: c.id, from: ref(c.from), to: ref(c.to), voices: engine.cableVoices(c) })),
-      file: { savedPatchId: files.currentId, changedSinceSaved: files.edited },
-      history: { canUndo: store.history.canUndo, undoLabel: store.history.undoLabel, canRedo: store.history.canRedo },
-      hints,
-    };
-  };
-
-  /** the registry `paramTools` reads: one adapter per knob, keyed "moduleId.knob"; a write is a `setValue` command */
-  const registry = () => {
-    const reg: Record<string, ParamLike<number>> = {};
-    for (const m of store.patch.modules)
-      for (const d of SPECS[m.type].params)
-        reg[`${m.id}.${d.id}`] = {
-          get value() {
-            return store.value(m.id, d.id);
-          },
-          set value(v: number) {
-            const r = store.dispatch({ type: "setValue", module: m.id, param: d.id, value: v });
-            if (!r.ok) throw new Error(r.why);
-          },
-          label: `${SPECS[m.type].title} ${d.label} (now ${formatValue(d, store.value(m.id, d.id))})`,
-          unit: d.unit,
-          scale: d.scale ?? "linear",
-          min: d.min,
-          max: d.max,
-          ...(d.step ? { step: d.step } : {}),
-        };
-    return reg;
-  };
-  // the registry changes with the patch, so the generated tools are rebuilt per call and the call is handed to them
-  const generated = (name: "describe_params" | "set_params"): McpTool => {
-    const seed = paramTools(registry()).find((t) => t.name === name)!;
-    return {
-      name,
-      description:
-        name === "describe_params"
-          ? "Every knob of every module in the rack, keyed by `moduleId.knob` (for example `m3.cutoff`): label with its current text, current value, min, max, step, unit and scale (linear or log). Generated by the library from the rack's knobs. `read_patch` is shorter when you only need values."
-          : 'Set one or several knobs at once: `{ values: { "m3.cutoff": 800, "m4.attack": 0.1 } }`, keys as in `describe_params`. The whole batch is checked first and nothing is written if any value is outside its min..max (nothing is clamped; the error names the range). Generated by the library; each write is an undoable `setValue` command.',
-      inputSchema: seed.inputSchema,
-      call: (args) =>
-        paramTools(registry())
-          .find((t) => t.name === name)!
-          .call(args),
-    };
-  };
+  /** the patch as `read_patch` shows it, for the tools that replace it */
+  const patchData = async () => (await generated.find((t) => t.name === "read_patch")!.call({})).data;
 
   const tools: McpTool[] = [
+    ...generated,
     {
-      name: "read_patch",
-      description:
-        "Read the whole patch: name, tempo and clock, every module (id, type, row and slot, voices, knob values), every cable (id, from, to), whether it is saved, undo state, and `hints` (plain warnings such as a module with no path to OUT). Ids are what the other tools take: modules `m1`, cables `c7`; a jack is written `moduleId.jackId`.",
-      inputSchema: obj({}),
-      call: async () => json("Patch as it is now.", patchView()),
-    },
-    {
-      name: "list_module_types",
-      description:
-        "The 13 module types you can add, each with its jacks (id, label, direction, mono or poly, signal kind) and knobs (id, label, min, max, unit, default, log or linear, which jack modulates it). Call this before add_module and connect.",
-      inputSchema: obj({}),
-      call: async () =>
-        json(
-          "Module types. Signal convention: audio is -5 to +5 V; pitch is 1 V per octave with 0 V = C4; gates and triggers are 0 V low and 10 V high; any output can go to any input; a knob's CV jack adds to it. A feedback loop must pass through an ECHO.",
-          {
-            categories: CATEGORIES,
-            types: Object.values(SPECS).map((s) => ({
-              type: s.type,
-              title: s.title,
-              category: s.cat,
-              about: s.blurb,
-              widthPx: s.width,
-              jacks: s.jacks.map((j) => jackInfo(s.type, j)),
-              knobs: s.params.map((d) => ({
-                id: d.id,
-                label: d.label,
-                min: d.min,
-                max: d.max,
-                unit: d.unit,
-                default: d.default,
-                scale: d.scale === "log" ? "log" : "lin",
-                ...(d.step ? { step: d.step } : {}),
-                ...(d.cv ? { cvJack: d.cv.jack } : {}),
-                ...(d.global ? { note: `this knob is the global ${d.global}; the clock's setting` } : {}),
-              })),
-            })),
-          },
-        ),
-    },
-    {
-      name: "add_module",
-      description:
-        "Add a module. `type` is one of list_module_types (seq vco vcf env vca echo out clock midicv lfo noise mixer scope). Optional `row` (0 or 1), `slot` (place in the row, 0 is left) and `values` (knob ids to values, checked against each knob's range). Without row and slot it goes to the first free space. Returns the new module id.",
-      inputSchema: obj(
-        {
-          type: str("module type"),
-          row: num("0 or 1"),
-          slot: num("position in the row, 0 first"),
-          values: { type: "object", description: "knob id to value", additionalProperties: { type: "number" } },
-        },
-        ["type"],
-      ),
+      name: "set_voices",
+      description: "How many voices a MIDI·CV module plays at once, 1 to 8 (the Voices knob; more voices cost more CPU). `{module, voices}`.",
+      inputSchema: obj({ module: str("a MIDI·CV module id"), voices: num("1 to 8") }, ["module", "voices"]),
       call: async (a) => {
-        const { type, row, slot, values } = (a ?? {}) as { type?: string; row?: number; slot?: number; values?: Record<string, number> };
-        const spec = SPECS[type as ModuleType];
-        if (!type || !spec)
-          return refuse(`Refused: there is no module type ${JSON.stringify(type)}. The types are: ${Object.keys(SPECS).join(", ")}.`);
-        for (const [k, v] of Object.entries(values ?? {})) {
-          const d = spec.params.find((x) => x.id === k && !x.global);
-          if (!d)
-            return refuse(
-              `Refused: ${spec.title} has no knob ${JSON.stringify(k)}. Its knobs are: ${spec.params
-                .filter((x) => !x.global)
-                .map((x) => x.id)
-                .join(", ")}.`,
-            );
-          if (typeof v !== "number" || !Number.isFinite(v) || v < d.min || v > d.max)
-            return refuse(
-              `Refused: ${spec.title} ${k} must be a number from ${d.min} to ${d.max} (${d.unit}); got ${JSON.stringify(v)}. Nothing is clamped.`,
-            );
-        }
-        if (row !== undefined && row !== 0 && row !== 1) return refuse(`Refused: row must be 0 or 1 (the case has two rows); got ${row}.`);
-        return run({ type: "addModule", moduleType: spec.type, row, slot, values }, (id) => {
-          const m = store.module(id!)!;
-          return json(`Added ${spec.title} as ${id} (row ${m.row}, slot ${m.slot}).`, {
-            id,
-            row: m.row,
-            slot: m.slot,
-            jacks: spec.jacks.map((j) => `${id}.${j.id} (${j.dir})`),
-          });
-        });
-      },
-    },
-    {
-      name: "remove_module",
-      description: "Remove a module by id. Its cables go with it. Undoable.",
-      inputSchema: obj({ id: str("module id such as m3") }, ["id"]),
-      call: async (a) => {
-        const id = (a as { id?: string } | null)?.id ?? "";
-        if (!store.module(id)) return refuse(`Refused: there is no module ${JSON.stringify(id)}. The modules are: ${mods()}.`);
-        const gone = store.patch.cables.filter((c) => c.from.module === id || c.to.module === id).map((c) => c.id);
-        return run({ type: "removeModule", id }, () =>
-          text(`Removed ${id}${gone.length ? ` and its cables ${gone.join(", ")}` : ""}.`, { removedCables: gone }),
-        );
+        const { module, voices } = (a ?? {}) as { module?: string; voices?: number };
+        const m = module ? store.module(module) : undefined;
+        if (!m || m.type !== "midicv") return refuse(`Refused: ${JSON.stringify(module)} is not a MIDI·CV module. The modules are: ${mods()}.`);
+        if (typeof voices !== "number" || !Number.isInteger(voices) || voices < 1 || voices > 8)
+          return refuse(`Refused: voices must be a whole number from 1 to 8; got ${JSON.stringify(voices)}.`);
+        const r = store.dispatch({ type: "setValue", module: m.id, param: "voices", value: voices });
+        return r.ok ? text(`${m.id} plays ${voices} voice${voices === 1 ? "" : "s"}.`) : refuse(`Refused: ${r.why}`);
       },
     },
     {
@@ -259,41 +98,12 @@ export function rackTools(cx: RackMcpContext): McpTool[] {
         const { id, row, slot } = (a ?? {}) as { id?: string; row?: number; slot?: number };
         if (!id || !store.module(id)) return refuse(`Refused: there is no module ${JSON.stringify(id)}. The modules are: ${mods()}.`);
         if (typeof row !== "number" || typeof slot !== "number") return refuse("Refused: row and slot must both be numbers.");
-        return run({ type: "moveModule", id, row, slot }, () => {
-          const m = store.module(id)!;
-          return text(`${id} is now at row ${m.row}, slot ${m.slot}.`, { row: m.row, slot: m.slot });
-        });
+        const r = store.dispatch({ type: "moveModule", id, row, slot });
+        if (!r.ok) return refuse(`Refused: ${r.why}`);
+        const at = store.module(id)!;
+        return text(`${id} is now at row ${at.row}, slot ${at.slot}.`, { row: at.row, slot: at.slot });
       },
     },
-    {
-      name: "connect",
-      description:
-        'Patch a cable from an output jack to an input jack, each written "moduleId.jackId" (for example from "m2.saw" to "m3.in"). Several cables may leave one output; several may enter one input (they add). Refused with the reason when a jack is missing, the direction is wrong, the cable already exists, or it would close a feedback loop with no ECHO in it. Returns the cable id.',
-      inputSchema: obj({ from: str('output jack, "m2.saw"'), to: str('input jack, "m3.in"') }, ["from", "to"]),
-      call: async (a) => {
-        const { from, to } = (a ?? {}) as { from?: unknown; to?: unknown };
-        const f = parseRef(from, "from"),
-          t = parseRef(to, "to");
-        if (typeof f === "string") return refuse(`Refused: ${f}.`);
-        if (typeof t === "string") return refuse(`Refused: ${t}.`);
-        return run({ type: "connect", from: f, to: t }, (id) => text(`Connected ${ref(f)} to ${ref(t)} as cable ${id}.`, { id }));
-      },
-    },
-    {
-      name: "disconnect",
-      description: "Remove one cable by its id (from read_patch or connect).",
-      inputSchema: obj({ id: str("cable id such as c7") }, ["id"]),
-      call: async (a) => {
-        const id = (a as { id?: string } | null)?.id ?? "";
-        if (!store.patch.cables.some((c) => c.id === id))
-          return refuse(
-            `Refused: there is no cable ${JSON.stringify(id)}. The cables are: ${store.patch.cables.map((c) => c.id).join(", ") || "none"}.`,
-          );
-        return run({ type: "disconnect", id }, () => text(`Removed cable ${id}.`));
-      },
-    },
-    generated("describe_params"),
-    generated("set_params"),
     {
       name: "set_clock",
       description:
@@ -331,7 +141,7 @@ export function rackTools(cx: RackMcpContext): McpTool[] {
         if (!FACTORY.some((f) => f.id === id))
           return refuse(`Refused: there is no factory patch ${JSON.stringify(id)}. The factory patches are: ${FACTORY.map((f) => f.id).join(", ")}.`);
         files.openFactory(id);
-        return json(`Loaded factory patch "${store.patch.name}".`, patchView());
+        return json(`Loaded factory patch "${store.patch.name}".`, await patchData());
       },
     },
     {
@@ -374,7 +184,7 @@ export function rackTools(cx: RackMcpContext): McpTool[] {
             }.`,
           );
         if (!files.open(id)) return refuse("Refused: the saved patch could not be opened (it is damaged or newer than this app).");
-        return json(`Opened "${store.patch.name}".`, patchView());
+        return json(`Opened "${store.patch.name}".`, await patchData());
       },
     },
     {

@@ -1,0 +1,132 @@
+---
+title: Rack
+---
+
+A patch as plain JSON, and a rack that keeps a live graph of [modules](./modules.md) equal to it, from `@audiorective/rack`. The patch lists modules (`id`, `type`, `params`) and cables (`from`, `to`, `depth`); the rack builds a module for each entry, wires a cable for each cable and keeps every param at the value the patch states. Use it for a modular synth, a user-routed graph, or anything where the saved state is a list of modules and the wires between them. The package depends on `@audiorective/core` only; the ready-made modules are in [`@audiorective/synth`](./synth.md), and the agent tools in `@audiorective/rack/mcp`.
+
+## A patch
+
+```typescript
+import type { Patch } from "@audiorective/rack";
+
+const patch: Patch = {
+  version: 1,
+  modules: [
+    { id: "osc", type: "vco", params: { frequency: 110 } },
+    { id: "amp", type: "vca", params: { level: 0.8 } },
+  ],
+  cables: [{ from: "osc.saw", to: "amp.in" }],
+};
+```
+
+A jack is written `"moduleId.jackName"`, a param `"moduleId.paramName"`; a module id has no dot and no whitespace. A cable's optional `depth` is a gain on the cable (0.5 halves it, a negative number inverts); a cable into a control input moves its param by the jack's own depth times it. A param left out of a module has the type's default.
+
+`validatePatch(raw)` checks the shape of a value read from a file or an agent and returns a clean copy, or every problem with the place it is. `checkPatch(patch, catalog)` checks it against the catalog without an engine: unknown types and params, values outside their range, and each cable that cannot exist (a missing jack, the wrong direction, a duplicate, a `voices` output into a single-signal input, a loop with no delay), judged in order so the cable that closes a loop is the one reported. An empty list means everything can be built. Both return `PatchProblem`s with a `message` that says what to do.
+
+## createRack
+
+```typescript
+import { AudioEngine, cell, createCatalog } from "@audiorective/core";
+import { createRack, emptyPatch, type Patch } from "@audiorective/rack";
+import { Env, Lfo, Vca, Vco } from "@audiorective/synth";
+
+declare const context: AudioContext;
+const catalog = createCatalog([Vco, Vca, Env, Lfo]);
+await catalog.load(context); // every module is built synchronously after this
+const engine = new AudioEngine(context);
+const patch = cell<Patch>(emptyPatch());
+const rack = createRack({ engine, catalog, patch, output: "vca" });
+
+rack.add("vco", { id: "osc", params: { frequency: 110 } });
+rack.add("vca", { id: "amp", params: { level: 0.8 } });
+rack.connect({ from: "osc.saw", to: "amp.in" });
+rack.setParam("amp.level", 0.5);
+const amp = rack.module("amp", Vca); // typed as a Vca, not a bare Module
+```
+
+`createRack({ catalog, patch, engine })` builds on the engine's context. `output` names the module types whose first output feeds the destination (`engine.context.destination`, or `destination`); without it nothing is routed and you wire outputs yourself. `voices` is the channel count of every `voices` jack (which of them are live, `activeModule.activeVoices`, is yours to set). `newId(type, patch)` names a module added without an id (default: the type and the first free number, `vco1`). `fade` is the seconds a cable fades in or out and a removed module waits before it is disposed (default 0.008). `owner` is the processor whose latency should include the rack's internal paths.
+
+- **Modules** follow `patch.modules` by id and type: a change of params keeps the module and its audio state, a new id builds one, a removed one is disposed after its cables have faded. `rack.rebuild()` builds all of them again. `rack.modules` is a tracked map by id; `rack.module(id)` and `rack.module(id, Type)` read one (the second keeps the subclass type and returns `undefined` for another type).
+- **Cables** are the patch's cable list handed to `defineGraph` (so the graph solves latency, refuses a loop that cannot sound and fades cables); a cable with a `depth` runs through a gain.
+- **The patch is the complete saved state.** A knob moved on a module (`rack.module("amp", Vca)!.params.level.value = 0.3`) is written back into `patch`, and a change of `patch` is applied to the modules. Automating a param writes its readings into the patch the same way.
+- **Edits** are `add`, `remove`, `check`, `connect`, `disconnect` and `setParam`. Each returns a verdict: `{ ok: true }` or `{ ok: false, reason, message }`; a loop carries `modules`, the ids on it in order. `add` answers `{ ok: true, id }`. `check(cable)` is a dry run (`without` leaves out the cable being moved). Nothing is clamped: a value outside a param's range is refused with the range.
+- **`problems`** is a tracked list of what in the patch could not be built or wired, each with its `reason` and `message`: a patch loaded from a file can hold a loop or a type the catalog lacks, and the rest of it still plays.
+
+## Under a host
+
+A DAW track, an app's own store or an offline render owns its patch. A rack under a host takes `host: { context, destination }` (any `BaseAudioContext`, an `OfflineAudioContext` renders it; the destination is the track's input node) and `apply` in place of `engine`:
+
+```typescript
+import { cell } from "@audiorective/core";
+import { createRack, emptyPatch, type Patch } from "@audiorective/rack";
+import { Vca, Vco } from "@audiorective/synth";
+import { createCatalog } from "@audiorective/core";
+
+declare const context: OfflineAudioContext;
+const catalog = createCatalog([Vco, Vca]);
+await catalog.load(context);
+const hostPatch = cell<Patch>(emptyPatch());
+const rack = createRack({
+  catalog,
+  host: { context, destination: context.destination },
+  patch: hostPatch,
+  output: "vca",
+  apply: (edit, next) => {
+    // the host's own command and undo go here; return a string to refuse
+    hostPatch.value = next;
+  },
+});
+```
+
+The rack only follows the host's patch: a knob moved on a module is not written back, and an edit (`rack.connect`, an agent's tool call) is handed to `apply` with a description (`edit.op` is `add`, `remove`, `connect`, `disconnect` or `setParam`) and the patch it would make; a returned string is the refusal, which the verb answers as `refused`. `rack.hosted` is true; `rack.dispose()` leaves the host's context and destination alone.
+
+A host that wants the edits themselves, without a rack, takes them as pure functions over patch data: `rackEdits(catalog, { newId? })` has `check`, `add`, `remove`, `connect`, `disconnect` and `setParam`, each taking a patch and returning `{ ok: true, patch, edit }` or the refusal. `createRack` runs the same ones, so a hosted rack and a standalone one refuse alike. `checkCable(patch, catalog, cable)` is the dry run on its own.
+
+## Agent tools
+
+`rackTools(rack, options?)` from `@audiorective/rack/mcp` returns tools generated from the catalog and the rack, ready for `connectMcpBridge`: `list_module_types` (every type from `describe()`: params with range, unit and scale, jacks with direction, signal, voices and depth, and which paths delay), `read_patch` (modules with current params, cables, `problems`, `hints` such as a module with no path to an output), and, unless `readOnly`, `add_module`, `remove_module`, `connect` (with `depth`), `disconnect` and `set_param`. A refusal is an error result with the reason and the way out; edits are the rack's own verbs, so a hosted rack hands them to its host.
+
+```typescript
+import { connectMcpBridge } from "@audiorective/mcp/page";
+import { rackTools } from "@audiorective/rack/mcp";
+import type { Rack } from "@audiorective/rack";
+
+declare const rack: Rack;
+const tools = [
+  ...rackTools(rack, { notes: "Pitch is 1 per octave, 0 = C4. Gates are 0 or 1.", ignore: ["scope"] }),
+  // your own tools: listen, save, undo...
+];
+connectMcpBridge(tools, "ws://127.0.0.1:7793");
+```
+
+`prefix` namespaces the names, `notes` goes first in `list_module_types` (state the signal convention there), `ignore` lists module types `read_patch` does not warn about, and `decorate(view)` adds an app's own fields and `hints` to `read_patch`. The tools live in `rack`, not `mcp`, so `mcp` keeps importing no other package (as `daw/mcp` does); their `McpTool` type is structurally the same as the page's, and a test keeps the two assignable.
+
+## Exports
+
+Every name below is exported by the entry named in its heading, and nothing else is. `pnpm check:exports` fails when a list and the package's built declarations differ; `node scripts/check-exports.mjs --write` regenerates it.
+
+### `@audiorective/rack`
+
+```text
+values: PATCH_VERSION, checkCable, checkPatch, createRack, emptyPatch, isModuleId, rackEdits, splitRef, validatePatch
+types: AddResult, Cable, EditResult, HostedRackOptions, JackRef, ParamRef, ParamValue, Patch, PatchModule, PatchProblem,
+  Rack, RackBaseOptions, RackEdit, RackEdits, RackEditsOptions, RackOptions, RackVerdict, RefusalReason,
+  StandaloneRackOptions
+```
+
+### `@audiorective/rack/mcp`
+
+```text
+values: rackTools
+types: McpTool, McpToolResult, PatchView, RackToolsOptions
+```
+
+## Common errors
+
+| Message                                                                             | Cause                                                                           | Fix                                                                               |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `createRack: give …` (`engine` or `host`, not both)                                 | neither or both of `engine` and `host`                                          | Pass `engine` for a rack that owns its patch, or `host` and `apply` under a host. |
+| `createRack: a rack under a host needs …`                                           | `host` without `apply`                                                          | Pass the function that applies each edit to the host's patch.                     |
+| `Module "…" is not loaded for this context: await …`                                | a patch names a worklet module before `catalog.load(context)` resolved          | `await catalog.load(context)` before `createRack`.                                |
+| `Refused: … would close a loop with no delay in it …` (a `delay-free-loop` verdict) | a cable closes a loop in which no module path is declared `delays: true`        | Put a module with a delaying path in the loop, or leave the cable out.            |
+| `Refused: … must be from … to …; got …` (a `range` verdict)                         | a param value outside its range, or a wrong kind (a choice that is not offered) | Use a value inside the range `list_module_types` gives; nothing is clamped.       |

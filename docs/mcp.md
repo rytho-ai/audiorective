@@ -15,7 +15,7 @@ title: MCP
                 @audiorective/daw/mcp      mcpTools(workspace): the DAW's tools, for an app that has a Workspace
 ```
 
-The socket belongs to every app: `connectMcpBridge` takes a list of `{ name, description, inputSchema, call }` and knows nothing about a DAW. A synth, a drum machine or a visualizer writes its own tools or serves its params with `paramTools` (see [MCP for an app without the DAW](#mcp-for-an-app-without-the-daw)); a DAW app gets a ready list from `mcpTools`. All DAW logic is in `mcpTools`. The MCP server only relays `tools/list` and `tools/call`, so any other transport (a test, an in-page chat box) calls the same tools. `@audiorective/mcp/page` is browser-safe: it imports no `ws`, no MCP SDK and no `node:*` module.
+The socket belongs to every app: `connectMcpBridge` takes a list of `{ name, description, inputSchema, call }` and knows nothing about a DAW. A synth, a drum machine or a visualizer writes its own tools or serves its params with `paramTools` (see [MCP for an app without the DAW](#mcp-for-an-app-without-the-daw)); a user-patched graph gets its tools from `rackTools` in `@audiorective/rack/mcp` (see [Rack](./rack.md#agent-tools)); a DAW app gets a ready list from `mcpTools`. All DAW logic is in `mcpTools`. The MCP server only relays `tools/list` and `tools/call`, so any other transport (a test, an in-page chat box) calls the same tools. `@audiorective/mcp/page` is browser-safe: it imports no `ws`, no MCP SDK and no `node:*` module.
 
 ## Wire it up
 
