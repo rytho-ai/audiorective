@@ -116,6 +116,8 @@ interface ParamOptions<T> {
   min?: number;
   max?: number;
   step?: number;
+  unit?: string; // free text: "Hz", "s", "dB", "%", or a DAW word such as "hertz"
+  scale?: "linear" | "log"; // control travel for `position`; "log" needs min > 0
   display?: (value: T) => string;
   validate?: (value: T) => void; // throws to refuse a value before it is stored
   choices?: readonly T[]; // the only values a non-numeric param accepts; enforced
@@ -129,8 +131,10 @@ One set of types describes a numeric parameter's range, so every package that de
 ```typescript
 type ValueRange = Readonly<{ min: number; max: number }>; // inclusive interval
 type ParamRange = ValueRange & Readonly<{ default: number; step?: number }>; // step is an editing hint, not enforced
-type ParamSpec = ParamRange & Readonly<{ id: string; label?: string }>; // a named numeric parameter
+type ParamSpec = ParamRange & Readonly<{ id: string; label?: string; unit?: string; scale?: "linear" | "log" }>; // a named numeric parameter
 ```
+
+`toNormalized(spec, value)` and `fromNormalized(spec, t)` map a value to its 0..1 position and back through `min`, `max` and `scale`, and `fromNormalized` snaps to `step`. They take any `{ min, max, scale?, step? }`, so plain data (a `ParamSpec`, a DAW `DeviceParameter` row) gets the same mapping as a `Param` without building one; `Param.position` calls them. A value or position outside the range clamps to the end, a non-finite input gives `NaN`, and a range that is not finite and increasing, or `scale: "log"` without `min > 0`, throws `RangeError`. `formatParamValue(value, unit?)` is the text of a number with its unit ("1.2 kHz", "250 ms", "-6 dB"), also for a bare spec.
 
 A `StepSequencer` lane declares per-step numbers as `params: Record<string, ParamRange>` (a `ParamSpec` without the `id`). `ValueRange` alone types ranges with no default or id: the DAW rack's macro mappings, and the CLAP parameter info in `host.parameterInfo`. To declare your own numeric parameter, write a `ParamSpec` (`{ id: "cutoff", label: "Cutoff", min: 0, max: 1, default: 0.5, step: 0.01 }`) and import the type from `@audiorective/core`.
 
@@ -147,8 +151,32 @@ class Param<T> implements Readable<T> {
   subscribe(listener: (value: T) => void, options?: { immediate?: boolean }): () => void;
   dispose(): void; // stops bind effect (no-op if no bind); safe to call twice
   [Symbol.dispose](): void;
+
+  readonly label?: string;
+  readonly min?: number;
+  readonly max?: number;
+  readonly step?: number;
+  readonly unit?: string;
+  readonly scale: "linear" | "log"; // "linear" unless given
+  readonly defaultValue: T; // the `default` option
+  readonly choices?: readonly T[];
+  readonly kind: "number" | "choice" | "toggle" | "other";
+  position: number; // 0..1 through min, max, scale and step; readable, writable, tracked
+  format(value?: T): string; // `display`, else the number with its unit: "1.2 kHz"
+  reset(): void; // writes defaultValue
+  check(value: unknown): { ok: true; value: T } | { ok: false; message: string }; // would this write be accepted? writes nothing
 }
 ```
+
+**Position, format, check and reset.** One param carries what any view of it needs, so a knob, an MCP tool and a canvas all map the value the same way.
+
+- `kind` is `"choice"` when `choices` is given, `"toggle"` for a boolean `default`, `"number"` for a number `default` and `"other"` for strings and structured values without a list.
+- `position` is where the value sits from 0 (`min`) to 1 (`max`), through `scale` (`"log"` spaces equal ratios, for frequencies and times). Reading is tracked, so an `effect` or `useSyncExternalStore` follows it. Writing clamps to 0..1, snaps to `step` and stores through the normal write, so `validate` and `bind` apply. A param without a numeric, finite `min` below `max` (a choice, a toggle, a bare number) has no position: it reads `NaN` and a write throws a `RangeError`.
+- `format(value?)` returns the `display` result when the param has one, `"on"` / `"off"` for a toggle, the text of a choice, and otherwise the number with its `unit` and three significant digits: `"1.2 kHz"`, `"250 ms"`, `"-6 dB"`.
+- `reset()` writes `defaultValue` (the `default` option, not a `bind.get` seed).
+- `check(value)` says whether a write would be accepted and writes nothing. A write enforces only `choices` and `validate`; `check` also reports a wrong type, a number that is not finite and a number outside `min`..`max` (inclusive, nothing clamped). Use it where the writer is not trusted (a text field, an MCP call, a pasted preset) and write `result.value` when `ok`.
+
+**Units.** `unit` is free text, so nothing is renamed. `format` and `formatParamValue` understand the symbols (`"Hz"`, `"s"`, `"ms"`, `"dB"`, `"%"`, `"st"`) and the DAWproject words the DAW uses (`"hertz"`, `"seconds"`, `"decibel"`, `"percent"`, `"semitones"`; `"normalized"` prints as a percentage of 1); any other text follows the number as is. Prefer the symbols on a `Param`, and keep the DAW words where a file format fixes them.
 
 **`choices` versus `min`/`max`.** `min`, `max` and `step` describe a numeric control for a UI and are never enforced: a write outside them is stored (a native `AudioParam` clamps on its own, so refusing here would change what `bind` targets do). `choices` is for a value that has no range, such as a waveform name: it is the whole set of legal values, so it is enforced. A write outside it throws a `RangeError` that lists the choices, before anything is stored, exactly like a `validate` that throws (the value and the `bind` target stay unchanged), and `validate` still runs for listed values. The list must be non-empty and include `default`, checked at construction; the param keeps a frozen copy as `param.choices` so a UI or an agent tool can offer the list. Do not combine it with `min`/`max`.
 
@@ -1568,16 +1596,17 @@ Every name below is exported by the entry named in its heading, and nothing else
 values: AudioBufferCache, AudioEngine, AudioProcessor, BufferPlayer, Cell, DEFAULT_SYNC_INTERVAL_MS,
   EngineEnvironmentError, FilePlayer, LatencyUnknownError, Param, ParamSync, ReadonlyCell, Sampler, SchedulableParam,
   Spatial, WorkletUnavailableError, applyEventTransforms, assertSound, batch, cell, computed, createEngine, defineGraph,
-  effect, encodeWav, encodeWavBytes, encodeWavData, encodeWavHeader, hash01, loadAudioBuffer, noteNumber,
-  pcmFromAudioBuffer, playSound, readonlyCell, registerWorklet, renderOffline, resamplePCM, resolveHitEdit, untracked,
-  withCancel
+  effect, encodeWav, encodeWavBytes, encodeWavData, encodeWavHeader, formatParamValue, fromNormalized, hash01,
+  loadAudioBuffer, noteNumber, pcmFromAudioBuffer, playSound, readonlyCell, registerWorklet, renderOffline, resamplePCM,
+  resolveHitEdit, toNormalized, untracked, withCancel
 types: AudioEngineOptions, BeatEvent, BeatTiming, BufferPlayerOptions, BuildHelpers, BuildResult, CancellableEvent,
   CellOptions, ComputedAccessor, EdgeList, EdgeOptions, EncodeWavOptions, EventTransform, EventTransformContext,
   EventTransformInput, EventTransformUnit, FilePlayerOptions, GraphEdge, GraphHandle, GraphOptions, GraphSink,
-  GraphSnapshot, GraphSource, HitExpression, HitPoint, HitTiming, NoteName, PCMData, ParamBind, ParamOptions,
-  ParamRange, ParamSpec, PcmFromAudioBufferOptions, PlayOptions, PlaySoundOptions, Random, Readable,
-  RenderOfflineOptions, ResamplePCMOptions, ResampleQuality, SamplerOptions, ScheduledEvent, SecondsOf, SignalAccessor,
-  Sound, SoundFactory, SoundHit, SoundVoice, SpatialOptions, TimedBeatEvent, TimedEvent, ValueRange, Voice, WavFormat
+  GraphSnapshot, GraphSource, HitExpression, HitPoint, HitTiming, NormalizedSpec, NoteName, PCMData, ParamBind,
+  ParamCheck, ParamKind, ParamOptions, ParamRange, ParamScale, ParamSpec, PcmFromAudioBufferOptions, PlayOptions,
+  PlaySoundOptions, Random, Readable, RenderOfflineOptions, ResamplePCMOptions, ResampleQuality, SamplerOptions,
+  ScheduledEvent, SecondsOf, SignalAccessor, Sound, SoundFactory, SoundHit, SoundVoice, SpatialOptions, TimedBeatEvent,
+  TimedEvent, ValueRange, Voice, WavFormat
 ```
 
 ### `@audiorective/core/peaks`
@@ -1600,6 +1629,10 @@ types: AutomationClipOptions, AutomationClipTransport, AutomationClipWindow, Aut
 | Message                                                                                                      | Cause                                                                                                                                            | Fix                                                                                                                 |
 | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
 | `"<value>" is not one of the choices: <list>.`                                                               | A write to a param built with `choices` used a value outside the list.                                                                           | Write one of the listed values; read `param.choices`.                                                               |
+| `Param scale "log" needs a positive min; got <min>.`                                                         | `scale: "log"` on a `Param` or a `toNormalized` / `fromNormalized` spec whose `min` is missing, 0 or negative.                                   | Give `min` above 0 (such as 20 Hz), or use `scale: "linear"`.                                                       |
+| `Normalized position needs a finite min below max; got <min> to <max>.`                                      | `toNormalized` or `fromNormalized` got a spec whose range is not finite and increasing.                                                          | Pass finite `min` and `max` with `min < max`.                                                                       |
+| `Param position needs a numeric param with a finite min below max; this one has min <min>, max <max>.`       | `param.position = t` on a choice, a toggle or a number without a finite range.                                                                   | Give `min` and `max`, or write `.value`. Reading `position` gives `NaN` there.                                      |
+| `Param position must be a finite number between 0 and 1; got <t>.`                                           | `param.position = t` with `NaN`, infinity or a non-number.                                                                                       | Pass a number; values outside 0..1 are clamped.                                                                     |
 | `Param choices must not be empty.`                                                                           | `ParamOptions.choices` is `[]`.                                                                                                                  | List at least one value, or omit `choices`.                                                                         |
 | `Param default <value> is not one of its choices: <list>.`                                                   | `default` is not in `choices`.                                                                                                                   | Make `default` one of the choices.                                                                                  |
 | `Sound needs a note name like "C4", an AudioBuffer or a sound factory function.`                             | A `sound` (Sampler, pad, lane, clip) is not a note name, an `AudioBuffer` or a function.                                                         | Pass `"C4"`, a decoded `AudioBuffer` or a `SoundFactory`.                                                           |

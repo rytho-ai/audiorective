@@ -12,6 +12,21 @@ export class ParamToolsError extends Error {
   }
 }
 
+/** The answer of `ParamLike.check`: accepted with the value to write, or refused with the reason shown to the agent. */
+export type ParamLikeCheck =
+  | {
+      /** The value would be accepted. */
+      readonly ok: true;
+      /** The value to write. */
+      readonly value: unknown;
+    }
+  | {
+      /** The value would be refused. */
+      readonly ok: false;
+      /** The reason, shown to the agent. */
+      readonly message: string;
+    };
+
 /**
  * What `paramTools` needs of a param: a core `Param` (or `SchedulableParam`) fits as is, and so does any object with a `value`.
  * Reading and writing go through `value`, so the param's own `validate` and `bind` apply.
@@ -29,6 +44,17 @@ export type ParamLike<T> = {
   readonly step?: number;
   /** The only values a non-numeric param accepts; enforced by `set_params`. Absent means any value of the current type. */
   readonly choices?: readonly T[];
+  /** Free-text unit of the value (`"Hz"`, `"s"`); shown to the agent by `describe_params`. */
+  readonly unit?: string;
+  /** How a control travels from `min` to `max` (`"linear"` or `"log"`); shown to the agent by `describe_params`. */
+  readonly scale?: string;
+  /** What kind of control it is (`"number"`, `"choice"`, `"toggle"`, `"other"`); shown to the agent by `describe_params`. */
+  readonly kind?: string;
+  /**
+   * Asks whether a value would be accepted, without writing it. When present, `set_params` and actions validate through it and use its
+   * `message` as the refusal (core's `Param.check`); when absent they apply the `min`, `max` and `choices` rules above.
+   */
+  check?(value: unknown): ParamLikeCheck;
 };
 
 /** A registry of params keyed by name: core's `AudioProcessor['params']`. */
@@ -78,6 +104,10 @@ const kind = (value: unknown) => (value === null ? "null" : typeof value);
 
 /** What is wrong with `value` for `param`, or undefined when it can be written. */
 function refusal(param: ParamLike<unknown>, value: unknown): string | undefined {
+  if (typeof param.check === "function") {
+    const result = param.check(value);
+    return result.ok ? undefined : result.message;
+  }
   const { choices, min, max } = param;
   if (choices) return choices.includes(value) ? undefined : `${show(value)} is not one of the choices: ${choices.map(show).join(", ")}.`;
   const current = param.value;
@@ -142,8 +172,8 @@ function write(params: Record<string, ParamLike<unknown>>, patch: Record<string,
 const fail = (content: string, data?: unknown): McpToolResult => ({ content, isError: true, data });
 
 /**
- * Tools over a processor's params, for an app that has no DAW: `describe_params` (names, labels, current values, `min`, `max`, `step`
- * and `choices`), `set_params` (`{ values: { name: value } }`) and one zero-argument tool per entry of `actions`. Pass the array to
+ * Tools over a processor's params, for an app that has no DAW: `describe_params` (names, labels, current values, `min`, `max`, `step`,
+ * `unit`, `scale`, `kind` and `choices`), `set_params` (`{ values: { name: value } }`) and one zero-argument tool per entry of `actions`. Pass the array to
  * `connectMcpBridge`, next to your own `McpTool`s if you have any.
  *
  * `set_params` validates the whole patch before writing: an unknown or excluded name, a value of the wrong type, a number that is not
@@ -203,12 +233,12 @@ export function paramTools<P extends ParamLikeRegistry, E extends keyof P & stri
     {
       name: "describe_params",
       description:
-        "List every param you can set: name, label, current value, min and max (inclusive), step and, for a param with a fixed list, its choices.",
+        "List every param you can set: name, label, current value, min and max (inclusive), step, unit, scale (log moves by ratio), kind and, for a param with a fixed list, its choices.",
       inputSchema: { type: "object", properties: {} },
       call: async () => {
         const list = readable.map((name) => {
-          const { label, value, min, max, step, choices } = registry[name]!;
-          return { name, label: label ?? name, value, min, max, step, choices: choices && [...choices] };
+          const { label, value, min, max, step, choices, unit, scale, kind } = registry[name]!;
+          return { name, label: label ?? name, value, min, max, step, choices: choices && [...choices], unit, scale, kind };
         });
         return { content: JSON.stringify({ params: list }), data: { params: list } };
       },

@@ -2,6 +2,7 @@
  * One declaration per module type: its knobs and its jacks. The processor builds its params from it,
  * the panel (ui/panels.ts) draws the design markup against the same ids, and the patch refers to the same ids.
  */
+import type { ParamScale } from "@audiorective/core";
 import { V } from "../engine/signal";
 
 export type Unit = "hz" | "pct" | "sec" | "cent" | "count" | "bpm" | "ratio" | "note" | "ms" | "bool" | "volt" | "deg" | "semi";
@@ -11,7 +12,8 @@ export interface ParamDef {
   min: number;
   max: number;
   default: number;
-  curve?: "lin" | "log";
+  /** how the knob travels (core `ParamScale`): `"log"` for frequencies and times, default `"linear"`; `toNormalized` and `fromNormalized` read it */
+  scale?: ParamScale;
   step?: number;
   unit: Unit;
   /** this knob is one of the settings of the global clock, not a value of its own module */
@@ -99,7 +101,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     width: 200,
     tint: 2,
     params: [
-      p("frequency", "Frequency", 27.5, 880, 110, "hz", { curve: "log", cv: { jack: "voct", apply: (b, cv) => b * Math.pow(2, cv / V) } }),
+      p("frequency", "Frequency", 27.5, 880, 110, "hz", { scale: "log", cv: { jack: "voct", apply: (b, cv) => b * Math.pow(2, cv / V) } }),
       p("fine", "Fine", -100, 100, 0, "cent"),
       p("fm", "FM", 0, 1, 0.15, "pct"),
       p("pw", "PW", 0.05, 0.95, 0.5, "pct", { cv: { jack: "pwm", apply: (b, cv) => b + cv * 0.4 } }),
@@ -124,7 +126,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     tint: 3,
     params: [
       p("cutoff", "Cutoff", 60, 12000, 1100, "hz", {
-        curve: "log",
+        scale: "log",
         cv: { jack: "cutoff", apply: (b, cv, v) => b * Math.pow(2, (cv * (v.cvamt! * 0.4)) / V) },
       }),
       p("reso", "Reso", 0.5, 22, 6, "ratio", { cv: { jack: "reso", apply: (b, cv) => b + cv * 5 } }),
@@ -149,10 +151,10 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     width: 180,
     tint: 4,
     params: [
-      p("attack", "A", 0.002, 1, 0.03, "sec", { curve: "log" }),
-      p("decay", "D", 0.02, 1.5, 0.45, "sec", { curve: "log" }),
+      p("attack", "A", 0.002, 1, 0.03, "sec", { scale: "log" }),
+      p("decay", "D", 0.02, 1.5, 0.45, "sec", { scale: "log" }),
       p("sustain", "S", 0, 1, 0.75, "pct"),
-      p("release", "R", 0.02, 2, 0.35, "sec", { curve: "log" }),
+      p("release", "R", 0.02, 2, 0.35, "sec", { scale: "log" }),
     ],
     jacks: [i("gate", "Gate", true), i("retrig", "Retrig", true), o("env", "Env", false, true), o("inv", "Inv", false, true)],
   },
@@ -176,7 +178,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     width: 200,
     tint: 6,
     params: [
-      p("time", "Time", 0.02, 1, 0.27, "sec", { curve: "log", cv: { jack: "time", apply: (b, cv) => b + cv * 0.25 } }),
+      p("time", "Time", 0.02, 1, 0.27, "sec", { scale: "log", cv: { jack: "time", apply: (b, cv) => b + cv * 0.25 } }),
       p("feedback", "Feedback", 0, 0.92, 0.38, "pct"),
       p("mix", "Mix", 0, 1, 0.32, "pct"),
     ],
@@ -243,7 +245,7 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     width: 180,
     tint: 4,
     params: [
-      p("rate", "Rate", 0.05, 40, 2, "hz", { curve: "log", cv: { jack: "rate", apply: (b, cv) => b * Math.pow(2, cv / V) } }),
+      p("rate", "Rate", 0.05, 40, 2, "hz", { scale: "log", cv: { jack: "rate", apply: (b, cv) => b * Math.pow(2, cv / V) } }),
       p("level", "Level", 0, 1, 0.8, "pct"),
       p("phase", "Phase", 0, 360, 0, "deg"),
       p("sync", "Free / Sync", 0, 1, 0, "bool", { step: 1 }),
@@ -287,9 +289,9 @@ export const SPECS: Record<ModuleType, ModuleSpec> = {
     width: 300,
     tint: 1,
     params: [
-      p("time", "Time", 1, 200, 20, "ms", { curve: "log" }),
-      p("scalea", "Scale A", 0.2, 5, 1, "ratio", { curve: "log" }),
-      p("scaleb", "Scale B", 0.2, 5, 1, "ratio", { curve: "log" }),
+      p("time", "Time", 1, 200, 20, "ms", { scale: "log" }),
+      p("scalea", "Scale A", 0.2, 5, 1, "ratio", { scale: "log" }),
+      p("scaleb", "Scale B", 0.2, 5, 1, "ratio", { scale: "log" }),
       p("trig", "Trig", -1, 1, 0, "volt"),
     ],
     jacks: [i("ina", "In A"), i("inb", "In B"), i("trig", "Trig"), o("thrua", "Thru A"), o("thrub", "Thru B")],
@@ -337,12 +339,14 @@ export function formatValue(def: ParamDef, v: number): string {
   }
 }
 
-/** knob position (0..1) <-> value */
-export function toNorm(def: ParamDef, v: number): number {
-  return def.curve === "log" ? Math.log(v / def.min) / Math.log(def.max / def.min) : (v - def.min) / (def.max - def.min);
-}
-export function fromNorm(def: ParamDef, n: number): number {
-  const c = Math.min(1, Math.max(0, n));
-  const v = def.curve === "log" ? def.min * Math.pow(def.max / def.min, c) : def.min + (def.max - def.min) * c;
-  return def.step ? Math.round(v / def.step) * def.step : v;
-}
+/** The `Param.unit` text of a knob's unit, for the params the engine builds; the app's own readouts (`formatValue`) cover every unit, including the ones with no text here. */
+export const PARAM_UNIT: Partial<Record<Unit, string>> = {
+  hz: "Hz",
+  sec: "s",
+  ms: "ms",
+  pct: "normalized",
+  cent: "cent",
+  bpm: "bpm",
+  deg: "°",
+  semi: "st",
+};

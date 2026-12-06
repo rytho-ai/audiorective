@@ -33,6 +33,20 @@ test("a slider, fader and knob edit one Param and follow writes from elsewhere",
   expect(dial.getAttribute("aria-valuenow")).toBe("1200");
 });
 
+test("scale defaults to the param's own, and an explicit option still wins", () => {
+  const param = new Param({ default: 200, min: 20, max: 20_000, scale: "log" });
+  own(() => param.dispose());
+  const inherited = mountParameter(host(), { param });
+  const forcedLinear = mountParameter(host(), { param, scale: "linear" });
+  for (const control of [inherited, forcedLinear]) own(() => control.dispose());
+  const log = inherited.element.querySelector("input")!;
+  const linear = forcedLinear.element.querySelector("input")!;
+  expect(log.max).toBe("1"); // log sliders travel 0..1
+  expect(log.valueAsNumber).toBeCloseTo(param.position, 6);
+  expect(linear.max).toBe("20000");
+  expect(() => mountParameter(host(), { param: new Param({ default: 1, min: 1, max: 9 }), scale: "log" })).not.toThrow();
+});
+
 test("the mono meter reports float overs and stops reading when detached", async () => {
   let reads = 0;
   const meter = mountLevelMeter(host(), {

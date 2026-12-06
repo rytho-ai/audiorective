@@ -3,7 +3,7 @@
 // the on-screen value back (soft takeover), a jog sends relative steps. Everything goes through `app.commands`; nothing here touches the engine.
 import type { App } from "../../core/app";
 import type { DeckCtl } from "../../state/deckctl";
-import { faderPos } from "./commands";
+import { faderPos } from "../../ui/fader-taper";
 
 export type ControlKind = "button" | "fader" | "knob" | "jog";
 export type ControlGroup = "A" | "M" | "B";

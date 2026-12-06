@@ -5,13 +5,14 @@ import {
   registerWorklet,
   type BuildHelpers,
   type BuildResult,
+  type ParamScale,
   type Param,
   type ReadonlyCell,
   type SchedulableParam,
 } from "@audiorective/core";
 import { Limiter } from "@audiorective/effects";
 import { WORKLET_PRELUDE, V, GATE_HIGH, MAX_VOICES } from "./signal";
-import { SPECS, type ModuleType, type ParamDef } from "../modules/specs";
+import { PARAM_UNIT, SPECS, type ModuleType, type ParamDef } from "../modules/specs";
 import vcaSrc from "./worklets/vca.worklet.js?raw";
 import sumSrc from "./worklets/sum.worklet.js?raw";
 import vcoSrc from "./worklets/vco.worklet.js?raw";
@@ -326,7 +327,15 @@ function workletNode(
   return node;
 }
 
-type ParamHelper = (o: { default: number; min?: number; max?: number; step?: number; bind: AudioParam }) => SchedulableParam;
+type ParamHelper = (o: {
+  default: number;
+  min?: number;
+  max?: number;
+  step?: number;
+  unit?: string;
+  scale?: ParamScale;
+  bind: AudioParam;
+}) => SchedulableParam;
 function bindWorkletParams(type: ModuleType, node: AudioWorkletNode, param: ParamHelper): Record<string, SchedulableParam> {
   const out: Record<string, SchedulableParam> = {};
   for (const d of SPECS[type].params)
@@ -335,11 +344,14 @@ function bindWorkletParams(type: ModuleType, node: AudioWorkletNode, param: Para
       min: d.min,
       max: d.max,
       step: d.step,
+      unit: PARAM_UNIT[d.unit],
+      scale: d.scale,
       bind: (node.parameters as unknown as ReadonlyMap<string, AudioParam>).get(d.id)!,
     });
   return out;
 }
-const bound = (d: ParamDef, bind: AudioParam, param: ParamHelper) => param({ default: d.default, min: d.min, max: d.max, step: d.step, bind });
+const bound = (d: ParamDef, bind: AudioParam, param: ParamHelper) =>
+  param({ default: d.default, min: d.min, max: d.max, step: d.step, unit: PARAM_UNIT[d.unit], scale: d.scale, bind });
 const def = (type: ModuleType, id: string) => SPECS[type].params.find((d) => d.id === id)!;
 
 /* ---------- worklet modules ---------- */

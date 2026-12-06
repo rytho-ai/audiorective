@@ -1,5 +1,6 @@
 import type { PatchStore, CableData, JackRef } from "../patch/patch";
-import { SPECS, formatValue, fromNorm, toNorm, type ParamDef } from "../modules/specs";
+import { fromNormalized, toNormalized } from "@audiorective/core";
+import { SPECS, formatValue, type ParamDef } from "../modules/specs";
 import { openKnobMenu } from "./knob-menu";
 import { panelHtml, refreshControl } from "./panels";
 import type { RackEngine } from "../engine/rack-engine";
@@ -555,7 +556,7 @@ export class RackView {
       const gain = e.ctrlKey || e.metaKey ? 0.1 : e.shiftKey ? 4 : 1;
       n = Math.min(1, Math.max(0, n + ((last - e.clientY) / range) * gain));
       last = e.clientY;
-      set(fromNorm(def, n));
+      set(fromNormalized(def, n));
       this.say(`${def.label}: ${el.getAttribute("aria-valuetext")}`, 1400);
     };
     const up = () => {
@@ -572,7 +573,7 @@ export class RackView {
         /* a synthetic pointer cannot be captured; the document listeners below carry the drag */
       }
       last = e.clientY;
-      n = toNorm(def, cur());
+      n = toNormalized(def, cur());
       e.preventDefault();
       e.stopPropagation();
       el.focus();
@@ -586,7 +587,7 @@ export class RackView {
     el.addEventListener("keydown", (e) => {
       const d = ({ ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 } as Record<string, number>)[e.key];
       if (d) {
-        set(fromNorm(def, toNorm(def, cur()) + d * notch(e)));
+        set(fromNormalized(def, toNormalized(def, cur()) + d * notch(e)));
         e.preventDefault();
       }
     });
@@ -596,7 +597,7 @@ export class RackView {
         e.preventDefault(); // also stops Ctrl+wheel from zooming the page
         // Shift turns a mouse wheel sideways in some browsers: take whichever axis moved
         const dy = e.deltaY || e.deltaX;
-        set(fromNorm(def, toNorm(def, cur()) - Math.sign(dy) * notch(e)));
+        set(fromNormalized(def, toNormalized(def, cur()) - Math.sign(dy) * notch(e)));
         this.say(`${def.label}: ${el.getAttribute("aria-valuetext")}`, 1400);
       },
       { passive: false },
@@ -655,9 +656,9 @@ export class RackView {
         r.path.style.display = "none";
         continue;
       }
-      const base = toNorm(r.def, span.base);
-      const lo = toNorm(r.def, span.lo),
-        hi = toNorm(r.def, span.hi);
+      const base = toNormalized(r.def, span.base);
+      const lo = toNormalized(r.def, span.lo),
+        hi = toNormalized(r.def, span.hi);
       r.lo = Math.min(lo, r.lo + (base - r.lo) * 0.08, base);
       r.hi = Math.max(hi, r.hi - (r.hi - base) * 0.08, base);
       const b = r.el.getBoundingClientRect();
@@ -680,8 +681,8 @@ export class RackView {
     const span = this.engine.cvSpan(moduleId, def);
     if (!span) return null;
     const f = (v: number) => formatValue(def, v);
-    const up = ring.hi > toNorm(def, span.base) + 0.004,
-      down = ring.lo < toNorm(def, span.base) - 0.004;
+    const up = ring.hi > toNormalized(def, span.base) + 0.004,
+      down = ring.lo < toNormalized(def, span.base) - 0.004;
     const hiV = fromNormUnstepped(def, ring.hi),
       loV = fromNormUnstepped(def, ring.lo);
     return up && down
@@ -1000,8 +1001,7 @@ export class RackView {
 
 /** the knob value at a normalised position, without snapping to the step (the ring's ends are ranges, not settings) */
 function fromNormUnstepped(def: ParamDef, n: number): number {
-  const c = Math.min(1, Math.max(0, n));
-  return def.curve === "log" ? def.min * Math.pow(def.max / def.min, c) : def.min + (def.max - def.min) * c;
+  return fromNormalized({ min: def.min, max: def.max, scale: def.scale }, n);
 }
 
 /**

@@ -5,11 +5,8 @@ import type { Scope } from "../../core/scope";
 import type { DeckCtl } from "../../state/deckctl";
 import { channelKnob, type ChannelKnob } from "../../ui/channel";
 import { h } from "../../ui/dom";
+import { faderGain, faderPos } from "../../ui/fader-taper";
 import { levelBar } from "../../ui/widgets";
-
-/** channel fader taper: 0..1 -> linear gain; 1 is unity, 0.5 is -20 dB, 0 is silent */
-export const faderGain = (n: number) => (n <= 0.001 ? 0 : 10 ** ((n - 1) * 2));
-const faderPos = (g: number) => (g <= 0 ? 0 : 1 + Math.log10(g) / 2);
 
 export function mountMixerRow(scope: Scope, app: App) {
   const knobs = (ctl: DeckCtl, order: ChannelKnob[]) => {

@@ -2,7 +2,8 @@ import { MidiKeyboard } from "@audiorective/midi/web";
 import type { RackEngine } from "../engine/rack-engine";
 import { MidiCvModule } from "../engine/modules";
 import type { PatchStore } from "../patch/patch";
-import { SPECS, fromNorm } from "../modules/specs";
+import { fromNormalized } from "@audiorective/core";
+import { SPECS } from "../modules/specs";
 
 /**
  * Everything that plays the rack: the computer keyboard, the on-screen keys and Web MIDI. One `MidiKeyboard` from `@audiorective/midi/web`
@@ -155,7 +156,7 @@ export class Player {
       const m = this.store.module(b.module);
       const def = m && SPECS[m.type].params.find((p) => p.id === b.param);
       if (!m || !def) continue;
-      const v = fromNorm(def, d2 / 127);
+      const v = fromNormalized(def, d2 / 127);
       if (v !== this.store.value(b.module, b.param)) this.store.dispatch({ type: "setValue", module: b.module, param: b.param, value: v });
     }
   }

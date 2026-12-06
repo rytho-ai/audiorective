@@ -1,4 +1,5 @@
-import { SPECS, formatValue, toNorm, type ModuleType, type ParamDef } from "../modules/specs";
+import { toNormalized } from "@audiorective/core";
+import { SPECS, formatValue, type ModuleType, type ParamDef } from "../modules/specs";
 
 /**
  * Panel markup, copied from the design canvas (Main.dc.html / App.dc.html): same classes, same nesting, same sizes.
@@ -152,7 +153,7 @@ export function panelHtml(type: ModuleType, id: string): string {
 
 /** put one control at the position of its value (rotation for knobs and trims, slider top for faders) */
 export function refreshControl(el: HTMLElement, def: ParamDef, value: number) {
-  const n = Math.min(1, Math.max(0, toNorm(def, value)));
+  const n = Math.min(1, Math.max(0, toNormalized(def, value)));
   const text = formatValue(def, value);
   if (el.classList.contains("slot")) {
     (el.querySelector(".knobcap") as HTMLElement).style.top = `${Math.round((1 - n) * 134)}px`;

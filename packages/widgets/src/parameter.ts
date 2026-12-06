@@ -10,6 +10,8 @@ export type ParameterValue = {
   readonly max?: number;
   /** Optional positive native-unit increment; omission permits continuous editing. */
   readonly step?: number;
+  /** Optional pointer-to-value mapping; used unless widget options override it. A core `Param` carries it. */
+  readonly scale?: "linear" | "log";
   /** Optional control caption; used unless widget options override it. */
   readonly label?: string;
   /** Optional native-value formatter; presentation only, without changing stored values. */
@@ -25,7 +27,7 @@ export type ParameterOptions = {
   max?: number;
   /** Positive native-unit increment; defaults to param.step, otherwise continuous. */
   step?: number;
-  /** Pointer-to-value mapping; defaults to "linear", and "log" requires a positive minimum. */
+  /** Pointer-to-value mapping; defaults to param.scale, then "linear", and "log" requires a positive minimum. */
   scale?: "linear" | "log";
   /** Control presentation; defaults to "horizontal". */
   orientation?: "horizontal" | "vertical" | "rotary";
@@ -46,7 +48,8 @@ const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(mi
 
 /** Mount a slider, fader or knob over a borrowed, preferably reactive numeric parameter. */
 export function mountParameter(root: HTMLElement, options: ParameterOptions): ParameterHandle {
-  const { param, orientation = "horizontal", scale = "linear" } = options;
+  const { param, orientation = "horizontal" } = options;
+  const scale = options.scale ?? param.scale ?? "linear";
   const min = options.min ?? param.min;
   const max = options.max ?? param.max;
   const step = options.step ?? param.step;
