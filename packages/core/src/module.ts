@@ -412,6 +412,20 @@ function normalize(def: ModuleDefinition<Record<string, ModuleParamSpec>, Record
   };
 }
 
+/** A mono node with the exact sum of every channel of `jack`: one splitter output per voice, all ended on one node, which Web Audio adds whatever their number. */
+function foldVoices(context: BaseAudioContext, jack: GainNode, owned: AudioNode[]): GainNode {
+  const out = new GainNode(context, { channelCount: 1, channelCountMode: "explicit" });
+  owned.push(out);
+  if (jack.channelCount === 1) jack.connect(out);
+  else {
+    const split = new ChannelSplitterNode(context, { numberOfOutputs: jack.channelCount });
+    jack.connect(split);
+    for (let v = 0; v < jack.channelCount; v++) split.connect(out, v, 0);
+    owned.push(split);
+  }
+  return out;
+}
+
 /** A short text of 32 bits that changes when `text` does: names a generated worklet after its source. */
 function fingerprint(text: string): string {
   let h = 2166136261;
@@ -634,19 +648,7 @@ export class Module<
       }
 
       if (def.build) {
-        const sum = (jack: GainNode): GainNode => {
-          // one splitter output per voice, all ended on one mono node: Web Audio adds them, whatever their number
-          const out = new GainNode(context, { channelCount: 1, channelCountMode: "explicit" });
-          extraNodes.push(out);
-          if (jack.channelCount === 1) jack.connect(out);
-          else {
-            const split = new ChannelSplitterNode(context, { numberOfOutputs: jack.channelCount });
-            jack.connect(split);
-            for (let v = 0; v < jack.channelCount; v++) split.connect(out, v, 0);
-            extraNodes.push(split);
-          }
-          return out;
-        };
+        const sum = (jack: GainNode): GainNode => foldVoices(context, jack, extraNodes);
         const env = {
           context,
           id: options?.id,
@@ -729,6 +731,16 @@ export class Module<
       throw new Error(`Module "${this.type}": activeVoices must be a whole number from 1 to ${this.voices}; got ${n}`);
     this._active = n;
     if (this._activeParam) this._activeParam.value = n;
+  }
+
+  /**
+   * A mono node that carries the exact sum of every voice of one of this module's `voices` jacks (an output to tap its level, say), for any voice count.
+   * The module owns the node and releases it on dispose. The jack must be one of this module's with `voices: true`.
+   */
+  sumVoices(jack: Jack): GainNode {
+    if (jack.owner !== (this as unknown) || !jack.voices)
+      throw new Error(`Module "${this.type}": sumVoices: jack "${jack.name}" does not carry voices`);
+    return foldVoices(this.context, jack.node, this._extraNodes);
   }
 
   /** A jack by name, for data-driven code; undefined when the module has no such jack. */

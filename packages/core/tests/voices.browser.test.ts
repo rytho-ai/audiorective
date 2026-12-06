@@ -205,6 +205,25 @@ describe("folding voices inside a build module", () => {
   });
 });
 
+describe("sumVoices", () => {
+  it("returns a mono node with the exact sum of the voices of any voices jack, owned by the module", async () => {
+    const ch = await render(1, (ctx) => {
+      const src = new Source(ctx, { voices: 5 });
+      const pass = new Pass(ctx, { voices: 5 });
+      pass.sumVoices(pass.jacks.out).connect(ctx.destination);
+      pass.sumVoices(pass.jacks.in); // a second sum of another jack is fine
+      return [[src.jacks.out, pass.jacks.in]];
+    });
+    expect(last(ch[0]!)).toBeCloseTo(0.1 * 15, 5);
+  });
+
+  it("refuses a jack that carries no voices", () => {
+    const ctx = new OfflineAudioContext(1, 128, 48000);
+    const pass = new Pass(ctx, { voices: 2 });
+    expect(() => pass.sumVoices(pass.jacks.monoOut)).toThrow(/sumVoices: jack "monoOut" does not carry voices/);
+  });
+});
+
 describe("the voices edge rule", () => {
   it("refuses a voices output into a mono input, saying to fold the voices down first", () => {
     const ctx = new OfflineAudioContext(1, 128, 48000);
