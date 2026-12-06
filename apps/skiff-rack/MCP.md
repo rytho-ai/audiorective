@@ -12,7 +12,7 @@ An agent drives the rack through `@audiorective/mcp`. It needs no access to the 
    claude mcp add rack -- node <worktree>/packages/mcp/dist/cli.js --port 7792
    ```
 
-   Flags are `--port` and `--wait-ms` (double dash; an unknown flag such as `-port` is ignored and the relay falls back to 7777).
+   Flags are `--port` and `--wait-ms` (double dash, `--name value` or `--name=value`); `--help` lists them all. The relay reads its command line strictly: an unknown flag such as `-port` prints the usage and exits with status 2.
 
 3. Open the page with the port in the URL: **`http://127.0.0.1:5394/?mcp=7792`**. Without `?mcp=` the page opens no socket.
 4. Audio starts only after a person clicks or presses a key on the page (browser rule). An agent cannot do that:
