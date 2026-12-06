@@ -5,6 +5,7 @@ import { defineGraph as defineGraphFn, _graphRegistry, NodeNotInSolveError } fro
 import type { EdgeList, GraphHandle, GraphOptions } from "./graph";
 import { cell, readonlyCell, untracked, type ReadonlyCell } from "./Cell";
 import { watchConnections } from "./connections";
+import { _holders } from "./holders";
 
 export interface AudioEngineOptions {
   /** Aborting the signal calls `dispose()`. */
@@ -90,6 +91,8 @@ export class AudioEngine {
   private readonly _ownsContext: boolean;
   private readonly _onStateChange: () => void;
   private _cachedPromise: Promise<void> | null = null;
+  // Set by an explicit suspend(), cleared by resume(): while set, autoStart gestures leave the context suspended.
+  private _heldSuspended = false;
   // Set only by dispose() — separate from the "closed" state, which an external
   // context closure can also reach, so cleanup still runs if dispose() is called
   // after that (rather than being skipped because the mirror already reads "closed").
@@ -245,17 +248,19 @@ export class AudioEngine {
     if (this._disposed) throw new DOMException("AudioEngine is disposed.", "InvalidStateError");
   }
 
-  /** Suspends the context. Rejects with InvalidStateError after dispose(). */
+  /** Suspends the context and holds it: `autoStart` gestures leave it suspended until `resume()` runs. Rejects with InvalidStateError after dispose(). */
   async suspend(): Promise<void> {
     this._assertLive();
+    this._heldSuspended = true;
     if (this._context.state === "running") await this._context.suspend();
     if (this._disposed || this._peek() === "closed") return;
     this._setState("suspended");
   }
 
-  /** Resumes the context; call it from a user gesture. Resolves at once when already running; rejects with InvalidStateError after dispose(). */
+  /** Resumes the context, and lifts the hold a `suspend()` placed on `autoStart`; call it from a user gesture. Resolves at once when already running; rejects with InvalidStateError after dispose(). */
   async resume(): Promise<void> {
     this._assertLive();
+    this._heldSuspended = false;
     if (this._context.state !== "running") await this._context.resume();
     if (this._disposed || this._peek() === "closed") return;
     this._setState("running");
@@ -264,11 +269,22 @@ export class AudioEngine {
   /** Disposes `processor` with the engine; returns it. A processor registered after disposal is disposed at once. */
   register<T extends AudioProcessor>(processor: T): T {
     if (this._disposed) processor.dispose();
-    else this._processors.push(processor);
+    else if (!this._processors.includes(processor)) {
+      this._processors.push(processor);
+      _holders.add(processor, this);
+    }
     return processor;
   }
 
-  /** Calls `resume()` on the first of `options.events` (default `click`, `keydown`, `touchstart`) fired on `target` while the context is not running, and re-arms if it suspends again. Returns a function that removes it. */
+  /** Releases `processor` without disposing it; the engine stops disposing it with itself. A processor that was never registered is ignored; returns it. */
+  unregister<T extends AudioProcessor>(processor: T): T {
+    const at = this._processors.indexOf(processor);
+    if (at !== -1) this._processors.splice(at, 1);
+    _holders.remove(processor, this);
+    return processor;
+  }
+
+  /** Calls `resume()` on the first of `options.events` (default `click`, `keydown`, `touchstart`) fired on `target` while the context is not running, and re-arms if it suspends again. A `suspend()` call holds it: gestures are ignored until `resume()`. Returns a function that removes it. */
   autoStart(target: EventTarget, options?: { events?: readonly string[] }): () => void {
     const events = options?.events ?? DEFAULT_AUTO_START_EVENTS;
     let gestureCleanup: (() => void) | null = null;
@@ -276,6 +292,7 @@ export class AudioEngine {
     const arm = () => {
       if (gestureCleanup) return;
       const handler = () => {
+        if (this._heldSuspended) return;
         disarm();
         void this.resume().catch(() => {});
       };
@@ -317,8 +334,10 @@ export class AudioEngine {
     for (const graph of [...this._graphs]) graph.dispose();
     this._graphs = [];
     this._graphLatency.clear();
-    for (const p of this._processors) p.dispose();
+    // Copy first: each `dispose()` unregisters itself from `_processors`.
+    const processors = this._processors;
     this._processors = [];
+    for (const p of processors) p.dispose();
     this._context.removeEventListener("statechange", this._onStateChange);
     // Only a context this engine created is closed. It may already be closed (an external
     // close, or the browser tearing it down), and closing it again would reject.

@@ -1,19 +1,9 @@
 #!/usr/bin/env node
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { parseArgs, USAGE } from "./cli-args";
 import { PageBridge, createMcpServer, createToken } from "./index";
 
-/** The values of a flag that may repeat, as `--name value` or `--name=value`. */
-function readValues(argv: string[], name: string): string[] {
-  const values: string[] = [];
-  argv.forEach((arg, at) => {
-    if (arg === name) values.push(argv[at + 1] ?? "");
-    else if (arg.startsWith(`${name}=`)) values.push(arg.slice(name.length + 1));
-  });
-  return values;
-}
-
-function readWaitMs(argv: string[]): number {
-  const raw = readValues(argv, "--wait-ms")[0];
+function readWaitMs(raw: string | undefined): number {
   if (raw === undefined) return 10_000;
   const ms = Number(raw);
   if (!Number.isFinite(ms) || ms < 0) {
@@ -23,8 +13,7 @@ function readWaitMs(argv: string[]): number {
   return ms;
 }
 
-function readPort(argv: string[]): number {
-  const raw = readValues(argv, "--port")[0];
+function readPort(raw: string | undefined): number {
   if (raw === undefined) return 7777;
   const port = Number(raw);
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
@@ -34,29 +23,23 @@ function readPort(argv: string[]): number {
   return port;
 }
 
-const argv = process.argv.slice(2);
-if (argv.includes("--help") || argv.includes("-h")) {
-  console.error(
-    [
-      "Usage: audiorective-mcp [--port 7777] [--wait-ms 10000] [--allow-origin <origin>]... [--allow-missing-origin] [--token <token>|auto]",
-      "MCP stdio server; the audiorective page connects to ws://127.0.0.1:<port>.",
-      "  --allow-origin <origin>   a page origin that may connect (repeat it); `scheme://host:*` allows any port.",
-      "                            Default: http://localhost:*, http://127.0.0.1:*, http://[::1]:*.",
-      "  --allow-missing-origin    also accept a client that sends no Origin header (a script, not a browser).",
-      "  --token <token>|auto      require a pairing token (22+ characters of A-Z a-z 0-9 _ -); `auto` makes one and prints it.",
-      "                            Also read from AUDIORECTIVE_MCP_TOKEN (`auto` works there too). Default: no token.",
-    ].join("\n"),
-  );
+const args = parseArgs(process.argv.slice(2));
+if (args.kind === "help") {
+  console.log(USAGE);
   process.exit(0);
 }
-const origins = readValues(argv, "--allow-origin");
-const rawToken = readValues(argv, "--token")[0] || process.env.AUDIORECTIVE_MCP_TOKEN || undefined;
+if (args.kind === "error") {
+  console.error(`audiorective-mcp: ${args.message}.\n${USAGE}`);
+  process.exit(2);
+}
+const { origins } = args;
+const rawToken = args.token || process.env.AUDIORECTIVE_MCP_TOKEN || undefined;
 const givenToken = rawToken === "auto" ? createToken() : rawToken;
 const bridge = await PageBridge.listen({
-  port: readPort(argv),
-  waitMs: readWaitMs(argv),
+  port: readPort(args.port),
+  waitMs: readWaitMs(args.waitMs),
   ...(origins.length ? { allowedOrigins: origins } : {}),
-  allowMissingOrigin: argv.includes("--allow-missing-origin"),
+  allowMissingOrigin: args.allowMissingOrigin,
   token: givenToken,
 }).catch((error: Error) => {
   console.error(`audiorective-mcp: cannot start (${error.message}). Pick another port with --port, or fix the option named above.`);

@@ -44,12 +44,15 @@ export function addConnection(context: BaseAudioContext, from: GraphSource, to: 
   hub.edges.value = [...current, [from, to, { output, input }] as const];
 }
 
-/** Removes the connection graph's edges that match `match`. */
-export function removeConnections(context: BaseAudioContext, match: (from: GraphSource, to: GraphSink) => boolean): void {
+/** Removes the connection graph's edges that match `match`, which also receives each edge's ports. */
+export function removeConnections(
+  context: BaseAudioContext,
+  match: (from: GraphSource, to: GraphSink, ports: { output: number; input: number }) => boolean,
+): void {
   const hub = hubs.get(context);
   if (!hub) return;
   const current = untracked(() => hub.edges.value);
-  const next = current.filter((e) => !match(e[0], e[1]));
+  const next = current.filter((e) => !match(e[0], e[1], { output: e[2]?.output ?? 0, input: e[2]?.input ?? 0 }));
   if (next.length !== current.length) hub.edges.value = next;
 }
 

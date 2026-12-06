@@ -194,7 +194,7 @@ The complete task-to-reference table, with sections, is in `references/rules-in-
 - **Audio logic lives in audio-layer objects** (`AudioProcessor` subclasses, headless capability classes). UI components call their methods and read state; they never orchestrate audio. State the UI toggles (a step pattern, a preset) lives in a `cell` or a lane step on the audio-layer object, never a module array or React `useState`; the clock reads it in `onTick`. With only `core` + `clock` installed, keep the pattern in a `cell<boolean[][]>` on a class that owns the `Clock`, or add `@audiorective/sequencer` for `StepSequencer`.
 - **Read-only cells change through the owner's methods** (`player.setSelection(range)`), never by assignment.
 - **Views borrow.** The caller disposes what it created; disposing a widget leaves a supplied player alive.
-- **Autoplay:** the context starts suspended; call `engine.core.resume()` from a user gesture or `engine.core.autoStart(document)`.
+- **Autoplay:** the context starts suspended; call `engine.core.resume()` from a user gesture or `engine.core.autoStart(document)`. An explicit `engine.core.suspend()` (a Stop button) holds against `autoStart` until `engine.core.resume()`.
 - **Client-only:** `createEngine` needs a real `AudioContext`. In SSR frameworks mount audio behind a client-only boundary (`'use client'` is not one). On `EngineEnvironmentError` move the import inside the island; no `typeof window` guards. `references/client-boundary.md`.
 - **API surprise** (`X is not a function`, missing export): the installed package may predate the docs. Check `references/changelog.md` and upgrade all `@audiorective/*` together; procedure in `references/rules-in-depth.md`.
 

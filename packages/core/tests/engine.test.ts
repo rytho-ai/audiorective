@@ -311,6 +311,73 @@ describe("AudioEngine", () => {
   });
 });
 
+describe("AudioEngine.unregister", () => {
+  test("a processor's dispose() removes it from the engine, so engine.dispose() does not dispose it again", () => {
+    const engine = new AudioEngine();
+    const processor = engine.register(new TestProcessor(engine.context));
+    const spy = vi.spyOn(processor, "dispose");
+    expect((engine as any)._processors).toHaveLength(1);
+    processor.dispose();
+    expect((engine as any)._processors).toHaveLength(0);
+    engine.dispose();
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  test("disposing twice stays safe", () => {
+    const engine = new AudioEngine();
+    const processor = engine.register(new TestProcessor(engine.context));
+    processor.dispose();
+    expect(() => processor.dispose()).not.toThrow();
+    expect(() => engine.dispose()).not.toThrow();
+  });
+
+  test("unregister() releases a processor without disposing it", () => {
+    const engine = new AudioEngine();
+    const processor = engine.register(new TestProcessor(engine.context));
+    const spy = vi.spyOn(processor, "dispose");
+    expect(engine.unregister(processor)).toBe(processor);
+    expect((engine as any)._processors).toHaveLength(0);
+    engine.dispose();
+    expect(spy).not.toHaveBeenCalled();
+    processor.dispose();
+  });
+
+  test("unregister() of an unknown processor is a no-op", () => {
+    const engine = new AudioEngine();
+    const stranger = new TestProcessor(engine.context);
+    expect(() => engine.unregister(stranger)).not.toThrow();
+    engine.dispose();
+    stranger.dispose();
+  });
+
+  test("a processor registered with two engines leaves both when disposed", () => {
+    const a = new AudioEngine();
+    const b = new AudioEngine();
+    const processor = new TestProcessor(a.context);
+    a.register(processor);
+    b.register(processor);
+    processor.dispose();
+    expect((a as any)._processors).toHaveLength(0);
+    expect((b as any)._processors).toHaveLength(0);
+    a.dispose();
+    b.dispose();
+  });
+
+  test("an unregistered processor no longer leaves an engine when disposed", () => {
+    const a = new AudioEngine();
+    const b = new AudioEngine();
+    const processor = new TestProcessor(a.context);
+    a.register(processor);
+    b.register(processor);
+    a.unregister(processor);
+    expect((b as any)._processors).toHaveLength(1);
+    processor.dispose();
+    expect((b as any)._processors).toHaveLength(0);
+    a.dispose();
+    b.dispose();
+  });
+});
+
 describe("AudioEngine.autoStart", () => {
   test("starts engine on first gesture", async () => {
     const engine = new TestEngine();
@@ -345,12 +412,54 @@ describe("AudioEngine.autoStart", () => {
     await engine.untilReady();
     expect(engine.state.value).toBe("running");
 
-    await engine.suspend();
-    expect(engine.state.value).toBe("suspended");
+    // Suspended by the browser, not by the app: still re-arms.
+    await engine.context.suspend();
+    await vi.waitFor(() => expect(engine.state.value).toBe("suspended"));
 
     target.dispatchEvent(new Event("click"));
     await engine.untilReady();
     expect(engine.state.value).toBe("running");
+    engine.dispose();
+  });
+
+  test("an explicit engine.suspend() is sticky: a gesture does not resume until engine.resume()", async () => {
+    const engine = new TestEngine();
+    const target = new EventTarget();
+    engine.autoStart(target);
+    target.dispatchEvent(new Event("click"));
+    await engine.untilReady();
+
+    await engine.suspend();
+    expect(engine.state.value).toBe("suspended");
+    const resumeSpy = vi.spyOn(engine, "resume");
+    target.dispatchEvent(new Event("click"));
+    target.dispatchEvent(new Event("keydown"));
+    await Promise.resolve();
+    expect(resumeSpy).not.toHaveBeenCalled();
+    expect(engine.state.value).toBe("suspended");
+    expect(engine.context.state).toBe("suspended");
+    resumeSpy.mockRestore();
+
+    await engine.resume();
+    expect(engine.state.value).toBe("running");
+
+    // resume() cleared the stickiness: a later browser-side suspension re-arms.
+    await engine.context.suspend();
+    await vi.waitFor(() => expect(engine.state.value).toBe("suspended"));
+    target.dispatchEvent(new Event("click"));
+    await engine.untilReady();
+    expect(engine.state.value).toBe("running");
+    engine.dispose();
+  });
+
+  test("engine.suspend() before the first gesture also blocks autoStart", async () => {
+    const engine = new TestEngine(await suspendedContext());
+    const target = new EventTarget();
+    engine.autoStart(target);
+    await engine.suspend();
+    target.dispatchEvent(new Event("click"));
+    await Promise.resolve();
+    expect(engine.state.value).toBe("suspended");
     engine.dispose();
   });
 

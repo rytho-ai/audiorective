@@ -6,6 +6,7 @@ import { Cell, untracked, type CellOptions, type ReadonlyCell } from "./Cell";
 import { defineGraph as defineGraphFn } from "./graph";
 import type { EdgeList, GraphHandle, ValidateEdges } from "./graph";
 import { addConnection, removeConnections } from "./connections";
+import { _holders } from "./holders";
 
 // Registry constraints use `any` rather than `unknown` because Param<T>/Cell<T> have
 // T in both reader and writer position, making them invariant in T. Subclasses still
@@ -45,6 +46,8 @@ export interface BuildHelpers {
   ): SchedulableParam;
   /** Creates tracked state initialized to the supplied value; no audio scheduling. `options.validate` refuses values before they are stored. */
   cell<T>(initial: T, options?: CellOptions<T>): Cell<T>;
+  /** Creates an `AudioWorkletNode` the processor owns: `dispose()` clears its `port.onmessage`, closes the port and disconnects it. The worklet must already be registered (`await registerWorklet(...)`) before the processor is constructed. */
+  worklet(name: string, options?: AudioWorkletNodeOptions): AudioWorkletNode;
 }
 
 type Undeclared<Msg extends string> = { [K in Msg]: never };
@@ -96,6 +99,8 @@ export abstract class AudioProcessor<P extends ParamRegistry = ParamRegistry, C 
   private _constantSources = new Set<ConstantSourceNode>();
   private _effects: (() => void)[] = [];
   private _graphs: GraphHandle[] = [];
+  // Worklet nodes made by the `worklet` build helper; dispose closes their ports.
+  private _worklets = new Set<AudioWorkletNode>();
   // Direct wires to a bare AudioWorkletNode: it has unknowable latency, so it cannot join the latency graph.
   private _nativeWires: { to: AudioNode; output: number; input: number }[] = [];
   private _disposed = false;
@@ -149,6 +154,12 @@ export abstract class AudioProcessor<P extends ParamRegistry = ParamRegistry, C 
       },
 
       cell: <T>(initial: T, options?: CellOptions<T>) => new Cell<T>(initial, options),
+
+      worklet: (name, options) => {
+        const node = new AudioWorkletNode(context, name, options);
+        this._worklets.add(node);
+        return node;
+      },
     };
 
     const result = build(helpers);
@@ -209,20 +220,24 @@ export abstract class AudioProcessor<P extends ParamRegistry = ParamRegistry, C 
     return destination;
   }
 
-  /** Removes the connection made by connect(destination), or all of this processor's connections when omitted. */
-  disconnect(destination?: AudioNode | AudioProcessor | AudioParam | SchedulableParam): void {
+  /**
+   * Removes the connection made by connect(destination, output, input), or all of this processor's connections when omitted.
+   * With `output` and/or `input` given only the edge on those ports goes; an omitted port matches any.
+   */
+  disconnect(destination?: AudioNode | AudioProcessor | AudioParam | SchedulableParam, output?: number, input?: number): void {
     const target =
       destination instanceof AudioProcessor ? destination.input : destination instanceof SchedulableParam ? destination.audioParam : destination;
-    const matches = (to: AudioNode | AudioProcessor | AudioParam | SchedulableParam) => {
+    const matches = (to: AudioNode | AudioProcessor | AudioParam | SchedulableParam, ports: { output: number; input: number }) => {
+      if ((output !== undefined && ports.output !== output) || (input !== undefined && ports.input !== input)) return false;
       if (destination === undefined || to === destination) return true;
       const endpoint = to instanceof AudioProcessor ? to.input : to instanceof SchedulableParam ? to.audioParam : to;
       return target !== undefined && endpoint === target;
     };
-    removeConnections(this.context, (from, to) => from === this && matches(to));
+    removeConnections(this.context, (from, to, ports) => from === this && matches(to, ports));
     const out = this.output;
     const kept: typeof this._nativeWires = [];
     for (const wire of this._nativeWires) {
-      if (matches(wire.to)) {
+      if (matches(wire.to, wire)) {
         try {
           out?.disconnect(wire.to, wire.output, wire.input);
         } catch {
@@ -237,6 +252,7 @@ export abstract class AudioProcessor<P extends ParamRegistry = ParamRegistry, C 
   dispose(): void {
     if (this._disposed) return;
     this._disposed = true;
+    _holders.releaseAll(this);
     this.disconnect();
     removeConnections(this.context, (_from, to) => to === this);
 
@@ -269,6 +285,13 @@ export abstract class AudioProcessor<P extends ParamRegistry = ParamRegistry, C 
       source.disconnect();
     }
     this._constantSources = new Set();
+
+    for (const node of this._worklets) {
+      node.port.onmessage = null;
+      node.port.close();
+      node.disconnect();
+    }
+    this._worklets = new Set();
     this._silencer.disconnect();
   }
 

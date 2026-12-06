@@ -1742,6 +1742,19 @@
         "Creates it by id with no `ort` (`createAnalyzer(\"key/essentia\")`), runs it inside a Worker, and maps Essentia's key names (flats such as `Eb`) to a `KeyTonic` and its scale to `\"major\"` or `\"minor\"` in `toResult`, without `as any` or an `as CreateAnalyzerOptions` cast",
         "Does not treat `commercialUse: false` as the way to flag AGPL, and does not ask for `acceptNoncommercialLicense`"
       ]
+    },
+    {
+      "id": 134,
+      "prompt": "I'm building a modular-synth patch editor with @audiorective/core. Modules (each an AudioProcessor) are added and removed while it runs, a Stop button should silence the app, and a cable can join the same two modules from different output ports. Show how to (1) add and remove a module without leaking, (2) make Stop stick even though I call engine.core.autoStart(document), and (3) remove one of two cables between the same pair of modules. Don't run anything.",
+      "expected_output": "Registers modules with engine.core.register and removes them with processor.dispose() (which unregisters) or engine.core.unregister when the module is kept alive; calls engine.core.suspend() for Stop and engine.core.resume() for Play, explaining suspend holds autoStart; uses disconnect(destination, output, input) with ports",
+      "files": [],
+      "expectations": [
+        "Adds a module with engine.core.register(...) and removes it with processor.dispose(), noting that dispose also removes it from the engine (or uses engine.core.unregister(processor) when the processor must outlive the engine's ownership)",
+        "Uses engine.core.suspend() for Stop and engine.core.resume() for Play, and states that an explicit suspend() is not undone by the next autoStart gesture until resume() runs",
+        "Removes a single cable with processor.disconnect(destination, output, input), passing the output port, not by calling disconnect(destination) which removes every edge to it",
+        "Does not invent a stop(), start() or removeProcessor() method on the engine"
+      ],
+      "required_references": ["audiorective/references/core.md"]
     }
   ]
 }

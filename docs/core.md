@@ -381,8 +381,8 @@ abstract class AudioProcessor<
 
   /** Connects this processor's output to `destination` like AudioNode.connect and returns `destination`; a processor destination receives its `input`. The edge joins the latency graph, so delay compensation sees it. */
   connect<T extends AudioNode | AudioProcessor | AudioParam | SchedulableParam>(destination: T, output?: number, input?: number): T;
-  /** Removes the connection made by connect(destination), or all of this processor's connections when omitted. */
-  disconnect(destination?: AudioNode | AudioProcessor | AudioParam | SchedulableParam): void;
+  /** Removes the connection made by connect(destination, output, input), or all of this processor's connections when omitted. With ports given only the edge on those ports goes; an omitted port matches any. */
+  disconnect(destination?: AudioNode | AudioProcessor | AudioParam | SchedulableParam, output?: number, input?: number): void;
 
   protected computed<T>(fn: () => T): ComputedAccessor<T>;
   protected effect(fn: () => void): () => void;
@@ -400,14 +400,24 @@ interface BuildHelpers {
   param<T>(opts: ParamOptions<T>): Param<T>;
   schedulableParam(opts: Omit<ParamOptions<number>, "bind"> & { bind?: AudioParam }): SchedulableParam;
   cell<T>(initial: T): Cell<T>;
+  /** An AudioWorkletNode the processor owns; dispose() clears its port.onmessage, closes the port and disconnects it. */
+  worklet(name: string, options?: AudioWorkletNodeOptions): AudioWorkletNode;
 }
 ```
 
-**`connect(destination, output?, input?)`** mirrors `AudioNode.connect`: it wires the processor's `output` to an `AudioNode`, an `AudioParam`, a `SchedulableParam` (its backing `AudioParam`) or another `AudioProcessor` (its `input`), and returns `destination`, so calls chain: `osc.connect(filter).connect(ctx.destination)`. `output` and `input` pick channel indices. Connecting the same edge twice is one connection. `disconnect(destination)` removes that destination's edges and `disconnect()` removes every connection the processor made through `connect`. Edges that nodes make among themselves (`node.connect(processor.input)`) are plain Web Audio and untouched. See [Latency (PDC)](#latency-pdc) for how a `connect` edge takes part in compensation.
+**`connect(destination, output?, input?)`** mirrors `AudioNode.connect`: it wires the processor's `output` to an `AudioNode`, an `AudioParam`, a `SchedulableParam` (its backing `AudioParam`) or another `AudioProcessor` (its `input`), and returns `destination`, so calls chain: `osc.connect(filter).connect(ctx.destination)`. `output` and `input` pick channel indices. Connecting the same edge twice is one connection. `disconnect(destination)` removes that destination's edges and `disconnect()` removes every connection the processor made through `connect`. `disconnect(destination, output, input)` mirrors `connect` and removes only the edge on those ports, so one of two edges that reach the same destination from different output ports can go while the other keeps carrying signal; an omitted port matches any edge. It covers the latency-graph edges and the wires to a bare `AudioWorkletNode` alike. Edges that nodes make among themselves (`node.connect(processor.input)`) are plain Web Audio and untouched. See [Latency (PDC)](#latency-pdc) for how a `connect` edge takes part in compensation.
 
 `disconnect(processor)` and `disconnect(processor.input)` remove the same destination route, regardless of which form was passed to `connect`. A schedulable parameter and its underlying AudioParam likewise identify the same destination.
 
-**`dispose()`** disconnects everything the processor connected with `connect()` and every edge that fed it, stops all effects, calls `dispose()` on every param in the registry (cleaning up bind effects and `ParamSync` registrations), and stops and disconnects any internally-created `ConstantSourceNode`s and the internal silencer gain that keeps them alive. Cells are not disposed automatically — they're plain reactive containers with no audio-graph resources. A second call does nothing, and `[Symbol.dispose]()` calls `dispose()` (including a subclass override), so a `using` declaration disposes at scope exit.
+**`dispose()`** disconnects everything the processor connected with `connect()` and every edge that fed it, stops all effects, calls `dispose()` on every param in the registry (cleaning up bind effects and `ParamSync` registrations), and stops and disconnects any internally-created `ConstantSourceNode`s and the internal silencer gain that keeps them alive. Cells are not disposed automatically — they're plain reactive containers with no audio-graph resources. It also leaves every engine the processor was registered with (see "Add and remove processors at run time" below), so a disposed processor is not held by the engine and is not disposed a second time with it, and it clears, closes and disconnects every node made with the `worklet` build helper. A second call does nothing, and `[Symbol.dispose]()` calls `dispose()` (including a subclass override), so a `using` declaration disposes at scope exit.
+
+**`worklet(name, options?)`** in the build callback returns `new AudioWorkletNode(context, name, options)` and makes the processor its owner: pass `processorOptions` through `options`, and `dispose()` sets `port.onmessage` to `null`, closes the port and disconnects the node, so a worklet that holds a port listener is not kept alive. Read the node's `port` and `parameters` after `super()` (assign the returned node to a local, as for any node). The worklet module must be registered on the context before the processor is constructed, because the constructor is synchronous: `await registerWorklet(ctx, name, source)` first, then build the processor, or for an engine, register on the context and pass it in with `createEngine(setup, { context })`. An unregistered name makes the browser throw its own `InvalidStateError` ("Failed to construct 'AudioWorkletNode'"). A worklet node never joins the latency graph; declare its latency on the processor. See [Worklet-backed processors](authoring-processors.md#6-worklet-backed-processors).
+
+```typescript fragment: application sketch; app-specific classes or callbacks omitted
+const ctx = new AudioContext();
+await registerWorklet(ctx, "bitcrusher", bitcrusherSource); // resolves before any processor is built
+const engine = createEngine((context) => ({ crusher: new Bitcrusher(context) }), { context: ctx });
+```
 
 **`Symbol.dispose` in TypeScript.** The `[Symbol.dispose]` member needs the `esnext.disposable` lib (included in `"lib": ["esnext"]`) or `@types/node` 20+ in the consuming project; add `"esnext.disposable"` to `compilerOptions.lib` when the editor reports `Property 'dispose' does not exist on type 'SymbolConstructor'`. At runtime it needs a JavaScript engine that defines `Symbol.dispose` (Node 20+, current Chromium and Firefox); `dispose()` itself works everywhere.
 
@@ -1234,13 +1244,15 @@ Because the context is created eagerly, construction requires a browser. In an e
 ```
 createEngine() / new Engine()  →  context created                           →  state mirrors context ("suspended" until the browser allows audio)
 .core.resume()                 →  context.resume() (needs user gesture)      →  'running'
-.core.suspend()                →  context.suspend()                          →  'suspended'
+.core.suspend()                →  context.suspend(), and autoStart stays off →  'suspended'
 .core.dispose()                →  processors disposed, context closed*      →  'closed' (terminal)
 ```
 
 \* **Context ownership.** An engine that creates its own `AudioContext` closes it on `dispose()`. A context passed in (`new AudioEngine(ctx)`, `createEngine(setup, { context })`) is borrowed and is never closed by the engine; the caller closes it, though `engine.state` still reads `"closed"` after `dispose()`. The engine listens with `addEventListener("statechange")` rather than assigning `onstatechange`, so a borrowed context keeps its own handler, and `dispose()` removes the engine's listener.
 
 `engine.state` mirrors `AudioContext.state` as a `ReadonlyCell<AudioContextState>` (`"suspended" | "running" | "closed"`): read `engine.state.value`, track it in an effect, or `subscribe` to it. `engine.latency` is a `ReadonlyCell<number>`. Only the engine writes them. `suspend()`, `resume()` and `untilReady()` read the state untracked, so calling them inside an effect does not subscribe it. `dispose()` and an external close of the context (state `"closed"`) reject any pending `untilReady()` with an error. `resume()` resolves at once when the context is already running.
+
+**`suspend()` is a hold.** An explicit `engine.suspend()` (a Stop button) means "stay quiet": gestures on an `autoStart` target leave the context suspended until `engine.resume()` runs, which clears the hold. A context that is suspended for another reason, because the browser has not allowed audio yet or because it is interrupted (a phone call, a raw `context.suspend()`), still resumes on the first gesture.
 
 After `dispose()`, `resume()` and `suspend()` reject with `new DOMException("AudioEngine is disposed.", "InvalidStateError")`. A `resume()` or `suspend()` still awaiting the context when it closes leaves the state `"closed"`.
 
@@ -1262,15 +1274,16 @@ class AudioEngine {
   get perceivedTime(): number;
   untilReady(): Promise<void>; // resolves when state becomes 'running'; rejects if the engine is disposed first
 
-  /** Suspends the context. Rejects with InvalidStateError after dispose(). */
+  /** Suspends the context and holds it: `autoStart` gestures leave it suspended until `resume()` runs. Rejects with InvalidStateError after dispose(). */
   suspend(): Promise<void>;
-  /** Resumes the context; call it from a user gesture. Resolves at once when already running; rejects with InvalidStateError after dispose(). */
+  /** Resumes the context, and lifts the hold a `suspend()` placed on `autoStart`; call it from a user gesture. Resolves at once when already running; rejects with InvalidStateError after dispose(). */
   resume(): Promise<void>;
   /** Disposes registered processors and graphs, and closes a context the engine created. Safe to call twice. */
   dispose(): void;
   [Symbol.dispose](): void;
 
-  register<T extends AudioProcessor>(processor: T): T;
+  register<T extends AudioProcessor>(processor: T): T; // the engine disposes it with itself
+  unregister<T extends AudioProcessor>(processor: T): T; // releases it without disposing it; a never-registered processor is ignored
   defineGraph(fn: () => EdgeList, opts?: Omit<GraphOptions, "context">): GraphHandle; // root graph, sink = ctx.destination
   getPathLatency(proc: AudioProcessor): number; // throws LatencyUnknownError
 
@@ -1283,7 +1296,7 @@ class AudioEngine {
 
 ### `autoStart(target, options?)`
 
-Arms one-shot gesture listeners on `target` that call `resume()` on the first user interaction. Re-arms automatically if the engine state later drops from `running` (e.g. mobile background suspend). Disarms permanently when the engine is disposed. Returns a detach function that stops the effect and removes any armed listeners.
+Arms one-shot gesture listeners on `target` that call `resume()` on the first user interaction. Re-arms automatically if the engine state later drops from `running` (e.g. mobile background suspend), but not after the app's own `engine.suspend()`: that hold lasts until `engine.resume()`, so a Stop button is not undone by the next click. Disarms permanently when the engine is disposed. Returns a detach function that stops the effect and removes any armed listeners.
 
 This is the engine-side primitive used by `@audiorective/react`'s `EngineProvider` and `@audiorective/threejs`'s `attach()`. Use it directly in frameworks without a wrapper.
 
@@ -1323,6 +1336,43 @@ function App() {
   }, []);
 
   return engine ? <Session engine={engine} /> : <Loading />;
+}
+```
+
+### Add and remove processors at run time
+
+`register(processor)` hands a processor to the engine, which disposes it with itself. A processor that is disposed on its own (a module removed from a patch) leaves the engine by itself: `processor.dispose()` unregisters it from every engine that holds it, so repeated add and remove cycles do not accumulate processors. `engine.unregister(processor)` is the other direction: it releases a processor without disposing it, for one that moves to another owner or outlives the engine. It is safe for a processor the engine never held.
+
+```typescript fragment: application sketch; app-specific classes or callbacks omitted
+const voice = engine.core.register(new Voice(engine.core.context));
+// ...later, remove it for good: dispose() also unregisters it
+voice.dispose();
+
+// or keep it alive but stop the engine from owning it
+engine.core.unregister(keeper);
+```
+
+### Rebuild the context to change the sample rate or output device
+
+A live `AudioContext` has one sample rate for its life, so a new rate needs a new context. A new output device does too wherever `context.setSinkId()` is missing; where it exists, call it and keep everything. To rebuild, tear the engine down and build it again on the new context:
+
+1. Dispose the old engine (`engine.core.dispose()`): it disposes every registered processor and graph, and closes a context it created. A context you passed in is yours to close: `await oldContext.close()`.
+2. Create the new context (`new AudioContext({ sampleRate, sinkId })`).
+3. `await registerWorklet(newContext, name, source)` for every worklet. Registrations belong to one context, so the old ones do not carry over.
+4. `createEngine(setup, { context: newContext })`, then call `autoStart` again and detach the old one.
+5. Re-apply the state you want back (param values, selected presets) to the new processors.
+
+Reusable: decoded `AudioBuffer`s and `PCMData` (an `AudioBuffer` is not tied to a context and plays resampled), your `setup` function, worklet source strings, project data, UI state and anything held in cells that no processor owns. Rebuilt: the context, the engine, every processor and node, every graph handle, the worklet registrations and the `autoStart` listener. Nothing made on the old context can connect to a node on the new one.
+
+```typescript fragment: application sketch; app-specific classes or callbacks omitted
+async function rebuild(old: Session, opts: { sampleRate?: number; sinkId?: string }): Promise<Session> {
+  old.detachAutoStart();
+  old.engine.core.dispose();
+  await old.context.close();
+  const context = new AudioContext(opts);
+  await registerWorklet(context, "bitcrusher", bitcrusherSource);
+  const engine = createEngine(setup, { context });
+  return { context, engine, detachAutoStart: engine.core.autoStart(document), ...restore(engine, old.snapshot) };
 }
 ```
 

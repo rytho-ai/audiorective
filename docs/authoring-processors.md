@@ -235,7 +235,16 @@ audio-graph resources.
 
 A subclass overriding `dispose()` must call `super.dispose()` and add cleanup for anything the
 base class doesn't know about: stopping a source node it started (`OscillatorNode.stop()`,
-`ConstantSourceNode.stop()`), and closing a worklet's `MessagePort`.
+`ConstantSourceNode.stop()`). A worklet node made with the `worklet` build helper (section 6) is
+already cleaned up: `dispose()` clears its `port.onmessage`, closes the port and disconnects it.
+`dispose()` also removes the processor from every `AudioEngine` it was registered with
+(`engine.register(processor)`), so adding and removing processors at run time does not leak;
+`engine.unregister(processor)` releases one without disposing it.
+
+Connections: `connect(destination, output, input)` is undone by `disconnect(destination)` (every
+edge to that destination) or `disconnect(destination, output, input)` (only the edge on those
+ports; an omitted port matches any), so one of two edges from different output ports into the same
+destination can be removed alone.
 
 ### Wrong — override dispose() without cleaning up owned sources
 
@@ -297,6 +306,34 @@ promise that resolves once the module has loaded and the `AudioWorkletNode` is b
 happens before that promise resolves. The worklet's own `process()` must return `false` after it has
 been told to dispose, so the node can be garbage collected instead of running forever. `DynamicsCore`
 (`packages/effects/src/dynamics/DynamicsCore.ts`) is the reference implementation.
+
+For a processor that builds its node synchronously, use the `worklet(name, options)` helper from the
+build callback instead of `new AudioWorkletNode`. The processor then owns the node: `dispose()`
+clears `port.onmessage`, closes the port and disconnects it, so a listener on the port does not keep
+the node alive. Pass constructor data as `processorOptions`. The module must already be registered
+when the processor is constructed, so register first and build second; with `createEngine` that
+means creating the context, awaiting `registerWorklet(ctx, name, source)`, then
+`createEngine(setup, { context: ctx })`.
+
+```typescript fragment: application sketch; app-specific classes or callbacks omitted
+class Crusher extends AudioProcessor<{}, {}> {
+  private readonly node: AudioWorkletNode;
+  constructor(ctx: BaseAudioContext) {
+    let node!: AudioWorkletNode;
+    super(ctx, ({ worklet }) => {
+      node = worklet("bitcrusher", { processorOptions: { bits: 8 } });
+      return { latency: 128 };
+    });
+    this.node = node;
+  }
+  override get input() {
+    return this.node;
+  }
+  get output() {
+    return this.node;
+  }
+}
+```
 
 ## 7. Testing
 

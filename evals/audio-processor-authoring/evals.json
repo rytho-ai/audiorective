@@ -39,7 +39,7 @@
         "Declares latency explicitly (128 samples) in the build result rather than leaving it to derive",
         "Exposes input and output getters",
         "Binds the bits param to the worklet node's AudioParam via bind (parameters.get('bits')) or an equivalent explicit sync",
-        "Handles worklet module loading (audioWorklet.addModule) and readiness, and cleans up the node/port in dispose()"
+        "Handles worklet module loading (registerWorklet resolved before the processor is constructed) and readiness, and creates the node with the worklet(name, { processorOptions }) build helper (or closes the port and disconnects the node in dispose())"
       ]
     }
   ]
