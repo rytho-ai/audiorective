@@ -20,7 +20,7 @@ An agent drives the rack through `@audiorective/mcp`. It needs no access to the 
 
 A newer page replaces an older one at the relay, so keep one tab on `?mcp=7792`.
 
-## Tools (18)
+## Tools (20)
 
 Signal convention: audio is -5..+5 V, pitch is 1 V per octave with 0 V = C4, gates are 0 V / 10 V. Jacks are written `moduleId.jackId`
 (`m3.saw`); params are `moduleId.param` (`m4.cutoff`). Any output can go to any input; a feedback loop needs an ECHO in it. MIDI·CV's jacks are named
@@ -48,7 +48,7 @@ as the library names them (`pitch`, `gate`, `velocity`, `trig`, `bend`, `mod`, `
 | `engine_state`        | app (+ `audioBlockedResult`) | audio state in words, rate, clock, peak, underruns, CPU                                                           |
 | `listen`              | app (package recorder)       | `{ms}`: peak and RMS dBFS, partials with note names, centroid, bands, and per cable the peak volts at its source  |
 
-Counts: 1 relay, 7 `rackTools`, 11 app tools (`move_module` and `set_voices` because the case and the Voices knob are the app's; the clock, patch files and undo
+Counts: 1 relay, 7 `rackTools`, 12 app tools (`move_module` and `set_voices` because the case and the Voices knob are the app's; the clock, patch files and undo
 because the store owns them; `engine_state` and `listen` because they ask the sound itself). Every edit reaches `PatchStore.dispatch` as the same command the mouse sends
 (`applyRackEdit` in `src/patch/rack-patch.ts`). Request/response transcripts: `measure/p7-mcp-client.mjs`
 (`node measure/p7-mcp-client.mjs exercise|build 7792` starts a relay and runs the scenario through a real MCP client).

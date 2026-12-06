@@ -71,7 +71,9 @@ const Pluck = createEnv({ params: { attack: { label: "A" }, release: { label: "R
 await Promise.all([Bass.load(context), Pluck.load(context)]);
 ```
 
-The worklets are registered under a name that carries the scale, so two scales in one context do not clash.
+The worklets are registered under a name that carries the scale and the prelude, so two types made differently in one context do not clash.
+
+A host that instruments its worklets passes `prelude` (JavaScript that runs first in every worklet of the module, after the scale's constants; it must not declare `SYNTH_OCT`, `SYNTH_HIGH`, `SYNTH_GATE_ON`, `SYNTH_GATE_OFF` or `SYNTH_NAME`) and `workletOptions` (extra `AudioWorkletNode` options, such as the `processorOptions` the prelude reads). `vco.setWaves({ saw: false })` and `vco.settled()` are on every `Vco` instance: `settled()` resolves when the processor has taken the latest `setWaves` and `activeVoices`, so an offline render that awaits it is the same every time.
 
 ## As a voice for `sequencer` or `pads`
 
