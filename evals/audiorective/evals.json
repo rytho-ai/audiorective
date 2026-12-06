@@ -561,13 +561,13 @@
     {
       "id": 39,
       "prompt": "In an Audiorective browser DAW, put an adjustable lowpass and ping-pong delay after a hosted synth. Show a logarithmic cutoff knob, a wet fader, and a mono output meter. Explain how to reorder the inserts without recreating the synth and save and reopen the settings. Use current APIs.",
-      "expected_output": "Sets ordered built-in rack slots through Workspace and binds reusable parameter controls to authored settings without creating another audio owner.",
+      "expected_output": "Sets ordered built-in slots through Workspace and binds reusable parameter controls to authored settings without creating another audio owner.",
       "files": [],
       "expectations": [
         "Uses project.setTrackEffects with ordered Filter and Delay slot settings, stable IDs and the supported enablement/bypass state (enabled in current Project slots).",
         "Uses mountParameter with rotary and log for cutoff, and a vertical control for mix",
         "Meters genuine post-insert audio with an analyser and mountLevelMeter using a documented tap: workspace.trackEffectOutput (pre-mixer), workspace.trackMixerOutput (post-fader), or the final workspace.output for the output meter; then cleans up views and only its own analyser connection without interrupting playback.",
-        "Saves and reopens the rack through Workspace's DAWproject API and identifies the built-in inserts as Audiorective-specific"
+        "Saves and reopens the effects through Workspace's DAWproject API and identifies the built-in inserts as Audiorective-specific"
       ]
     },
     {
@@ -694,7 +694,7 @@
       "files": [],
       "expectations": [
         "Uses Equalizer with frequency, gain and q for each peaking band and passes linear magnitudes to mountEqEditor",
-        "Uses one eq RackEffect with a stable ID and project.setTrackEffects for saved edits",
+        "Uses one eq EffectSlot with a stable ID and project.setTrackEffects for saved edits",
         "Reads the actual slot response using Workspace.trackFilterResponse and retains all band values when bypassed",
         "Explains Audiorective BuiltinDevice persistence without claiming that third-party DAWs support the same editable slot"
       ]
@@ -793,13 +793,13 @@
     },
     {
       "id": 59,
-      "prompt": "Make a Tone knob automate Filter frequency and Delay feedback on a Workspace track's effect rack, and add a second independent macro. Show how to keep both knobs when saving the track.",
-      "expected_output": "Uses a track rack with macro Params, native automation fanout, whole-rack preset recall and Project-owned track settings.",
+      "prompt": "Make a Tone knob automate Filter frequency and Delay feedback on a Workspace track's effects, and add a second independent macro. Show how to keep both knobs when saving the track.",
+      "expected_output": "Uses a track's effects with macro Params, native automation fanout, whole-chain preset recall and Project-owned track settings.",
       "files": [],
       "expectations": [
         "Declares two distinct macro IDs with nonoverlapping slot parameter targets and reads workspace.trackMacroValue(trackId, id) or writes project.setTrackMacroValue",
         "Targets AutomationBinding at workspace.trackMacroAutomation(trackId, id) and uses positive endpoints for exponential mappings",
-        "Uses Project.setTrackRackPreset with the entire rack (effects and macros) and explains that a recalled position and mapping are distinct from the authored automation curve",
+        "Uses Project.setTrackEffectPreset with the entire preset (effects and macros) and explains that a recalled position and mapping are distinct from the authored automation curve",
         "Uses project.setTrackMacroValue to retain track macro positions in saved projects"
       ]
     },
@@ -1254,23 +1254,23 @@
     {
       "id": 97,
       "prompt": "My DAW page has a Project and a Workspace. I wrote my own bitcrusher as an Effect subclass and want it on the \"Lead\" track as an insert with a Bits slider, heard in the exported render and saved with the song. Do not run anything.",
-      "expected_output": "Defines the effect with defineRackEffect, passes it in WorkspaceOptions.effects, adds definition.slot() with setTrackEffects, and moves the slider with project.setDeviceParameter.",
+      "expected_output": "Defines the effect with defineEffect, passes it in WorkspaceOptions.effects, adds definition.slot() with setTrackEffects, and moves the slider with project.setDeviceParameter.",
       "files": [],
       "expectations": [
-        "Wraps the Effect in defineRackEffect({ id, name, parameters, create }) from the daw project entry and gives it to the Workspace as WorkspaceOptions.effects, not a parallel mixer or a second render graph",
+        "Wraps the Effect in defineEffect({ id, name, parameters, create }) from the daw project entry and gives it to the Workspace as WorkspaceOptions.effects, not a parallel mixer or a second render graph",
         "Adds the insert with project.setTrackEffects(track.id, [definition.slot({ id })]) (or the slot written as type custom with effect and parameters), keeping any built-in slots",
-        "Moves the Bits slider with project.setDeviceParameter(rackDeviceId(trackId, slotId), parameterId, value) inside project.edit, without rebuilding the effect",
+        "Moves the Bits slider with project.setDeviceParameter(effectDeviceId(trackId, slotId), parameterId, value) inside project.edit, without rebuilding the effect",
         "Does not add its own save or render code: the slot is saved in the file and the offline renders build the same effect from WorkspaceOptions.effects",
         "Passes the same effects option again when the file is reopened"
       ]
     },
     {
       "id": 98,
-      "prompt": "My DAW page already has the bitcrusher from before as a custom rack effect on the \"Lead\" track. I want its Bits parameter to sweep from 16 down to 4 over the first 8 seconds of the song, and still be there when the song is saved and rendered. Do not run anything.",
-      "expected_output": "Writes the sweep as a parameter automation lane with project.setParameterAutomation on the slot's rackDeviceId, inside project.edit, and notes the parameter must be a SchedulableParam.",
+      "prompt": "My DAW page already has the bitcrusher from before as a custom effect on the \"Lead\" track. I want its Bits parameter to sweep from 16 down to 4 over the first 8 seconds of the song, and still be there when the song is saved and rendered. Do not run anything.",
+      "expected_output": "Writes the sweep as a parameter automation lane with project.setParameterAutomation on the slot's effectDeviceId, inside project.edit, and notes the parameter must be a SchedulableParam.",
       "files": [],
       "expectations": [
-        "Uses project.setParameterAutomation(rackDeviceId(trackId, slotId), \"bits\", points) with points in project seconds (time, value, shape), not a timer, requestAnimationFrame loop or repeated setDeviceParameter calls",
+        "Uses project.setParameterAutomation(effectDeviceId(trackId, slotId), \"bits\", points) with points in project seconds (time, value, shape), not a timer, requestAnimationFrame loop or repeated setDeviceParameter calls",
         "Keeps every point value inside the Bits parameter's min and max from the slot's table",
         "Says the effect's Bits param must be a SchedulableParam (bound to an AudioParam) for the lane to play, otherwise the Workspace warns and does not play it",
         "Does not add its own save or render code: the lane is saved in the file and the offline renders play it",
@@ -1293,11 +1293,11 @@
     {
       "id": 100,
       "prompt": "In my DAW page, the person drags a pan slider and a filter-cutoff slider on a track while the song plays. I want each drag recorded as automation so the song plays that movement back, as one Undo step per drag, plus a send level that fades in over the first 8 seconds. Show the code with the audiorective packages. Do not run anything.",
-      "expected_output": "Records each drag by calling workspace.suspendAutomation({ deviceId, parameterId }) on pointerdown, the direct setter (project.setTrackPan, setDeviceParameter, setTrackSendGain) on input while pushing { time: workspace.position, value }, and merging the points into the lane with project.edit(…, project.setParameterAutomation(…)) before calling the returned resume on pointerup, uses mixerDeviceId(trackId) with pan and rackDeviceId(trackId, slotId) with frequency, and writes the send fade with project.setParameterAutomation on mixerDeviceId with send:<busId>.",
+      "expected_output": "Records each drag by calling workspace.suspendAutomation({ deviceId, parameterId }) on pointerdown, the direct setter (project.setTrackPan, setDeviceParameter, setTrackSendGain) on input while pushing { time: workspace.position, value }, and merging the points into the lane with project.edit(…, project.setParameterAutomation(…)) before calling the returned resume on pointerup, uses mixerDeviceId(trackId) with pan and effectDeviceId(trackId, slotId) with frequency, and writes the send fade with project.setParameterAutomation on mixerDeviceId with send:<busId>.",
       "files": [],
       "expectations": [
         "Suspends the lane with workspace.suspendAutomation({ deviceId, parameterId }) on pointerdown, writes with the direct setter and records { time: workspace.position, value } on input, and on pointerup merges the points into the lane, writes it with project.edit(label, () => project.setParameterAutomation(...), { author }) and calls the returned resume (also when the drag is cancelled), instead of a timer or requestAnimationFrame loop that collects slider values",
-        "Names the pan lane with mixerDeviceId(trackId) and parameterId \"pan\", and the filter with rackDeviceId(trackId, slotId) and parameterId \"frequency\", not by passing an AudioParam or writing ramps by hand",
+        "Names the pan lane with mixerDeviceId(trackId) and parameterId \"pan\", and the filter with effectDeviceId(trackId, slotId) and parameterId \"frequency\", not by passing an AudioParam or writing ramps by hand",
         "Does not write each slider input into the Project inside project.edit (that would make an Undo step per input event); relies on keep() making one Undo step",
         "Writes the send fade as project.setParameterAutomation(mixerDeviceId(trackId), `send:${busId}`, points) with points in project seconds ({ time, value, shape }), inside project.edit or applyEdits",
         "Does not use setVolumeAutomation for the pan, the filter or the send"

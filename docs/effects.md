@@ -69,7 +69,7 @@ wobble.params.bypass.value = true; // fades to the dry input; settings stay
 const lookahead = new Lookahead(audioContext);
 ```
 
-The same class can be a track insert in a DAW `Project`: see [custom rack effects](./daw.md#custom-rack-effects).
+The same class can be a track insert in a DAW `Project`: see [custom effects](./daw.md#custom-effects).
 
 `AnyEffect` is the exported common type for heterogeneous insert lists and shared controls over `params.wet`, `params.bypass`, `cells.status` and `ready`. Effect-specific params remain typed on each concrete effect.
 
@@ -195,7 +195,7 @@ export class Crusher extends Effect<CrusherParams> {
 
 `packages/effects/tests/worklet-effect-example.browser.test.ts` runs this code in an `OfflineAudioContext`: it checks the effect becomes `ready`, `bits: 3` quantises a sine, two renders are sample-identical, `latency` is 0 and bypass passes the input.
 
-To use it on a DAW track, wrap it in a rack effect definition. `Workspace` waits for `ready` before it plays or renders, and bounces include the effect ([custom rack effects](./daw.md#custom-rack-effects)):
+To use it on a DAW track, wrap it in an effect definition. `Workspace` waits for `ready` before it plays or renders, and bounces include the effect ([custom effects](./daw.md#custom-effects)):
 
 ```typescript
 import { Project, defineEffect } from "@audiorective/daw/project";
@@ -274,7 +274,7 @@ With `rolloff` `-24` or `-48` the filter is two or four biquads in series and th
 
 ### Filter frequency response
 
-`filter.getFrequencyResponse(frequencies, magnitudes, phases)` fills equal-length `Float32Array` results. Use Hz for frequency, linear amplitude for magnitude and radians for phase. The snapshot includes all stages selected by `rolloff` and the phase-sensitive wet/dry sum. It reads the same current parameter values exposed to other observers. Use it with a standalone [EQ editor](./widgets.md#spectrum-and-eq-editor) or through an effect rack.
+`filter.getFrequencyResponse(frequencies, magnitudes, phases)` fills equal-length `Float32Array` results. Use Hz for frequency, linear amplitude for magnitude and radians for phase. The snapshot includes all stages selected by `rolloff` and the phase-sensitive wet/dry sum. It reads the same current parameter values exposed to other observers. Use it with a standalone [EQ editor](./widgets.md#spectrum-and-eq-editor) or through an effect chain.
 
 ### Three-band isolator with kill
 
@@ -834,7 +834,7 @@ Only the latest pending restore may commit. A newer request, the job's `signal`,
 
 For a separate chain—for example, a preview or caller-composed two-chain morph—use `EffectChain.fromJSON(context, json, { types, signal? })`. This tolerant factory returns `{ chain, issues }`, keeps valid entries and settings, and reports unknown types, malformed entries or rejected params by `path`. It does not replace a running chain or await effect readiness. Its signal owns the newly constructed chain, as with the constructor. `EffectChainFromJSONOptions` describes factory ownership; `EffectChainRestoreOptions` describes one live load job.
 
-The DAW's built-in track inserts are a [separate, data-driven rack](./daw.md#effect-rack) built on `EffectChain`.
+The DAW's built-in track inserts are a [separate, data-driven effect list](./daw.md#effects) built on `EffectChain`.
 
 ## Offline export
 

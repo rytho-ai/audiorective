@@ -118,7 +118,7 @@ const CORE_ONLY = ["clock", "midi", "host", "effects", "devtools", "synth", "rac
 const DAW_PROJECT = [
   "project.ts",
   "model.ts",
-  "rack-preset.ts",
+  "effect-preset.ts",
   "device-parameters.ts",
   "generator.ts",
   "media.ts",
@@ -168,12 +168,12 @@ const DAW_RUNTIME = [
   "clip-stretch.ts",
   "take-placement.ts",
   "track-reconcile.ts",
-  "track-rack.ts",
+  "track-effects.ts",
   "device-parameter-link.ts",
   "lane-targets.ts",
   "gesture.ts",
   "generator-playback.ts",
-  "rack-macro.ts",
+  "effect-macro.ts",
   "project-lookup.ts",
   "session-notes.ts",
   "song-parser.ts",
@@ -187,7 +187,7 @@ const DAW_ROOT = ["index.ts", "compose.ts"];
  */
 const DAW_RUNTIME_CAPABILITIES = {
   clock: "transport and tempo",
-  effects: "racks, channel strips and offline stretch",
+  effects: "effect chains, channel strips and offline stretch",
   host: "WebCLAP plug-ins",
   launcher: "session clip launching",
   midi: "note data and take recording",

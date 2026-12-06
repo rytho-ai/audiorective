@@ -47,6 +47,13 @@ A parameter or property named `time`, `offset`, `duration`, `position` or `lengt
 | Cleanup of a registration | the `() => void` that `subscribe`, `attach` and `on…` return | Call it to stop listening; there is no separate remove method                                     | `unsubscribe()`, `off()`                                     |
 | Observable state          | `cells` (`ReadonlyCell`), `params` (`Param`)                 | The only store; read `.value`, subscribe with `subscribe`; write only through the owner's methods | mirrored private fields, `getState()` as the source of truth |
 
+## Effects and racks
+
+| Concept                              | Canonical name                                                               | Meaning                                                                         | Not allowed                                         |
+| ------------------------------------ | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | --------------------------------------------------- |
+| A track's ordered effects            | `effects`, `EffectSlot`, `effectDeviceId`, `setTrackEffects`, `defineEffect` | The DAW's per-track list of built-in and app-defined effects, saved in the song | `rack`, `inserts` as a name in the API              |
+| A modular synth or user-routed graph | `@audiorective/rack`, `Patch`, `createRack`                                  | Modules and cables the user or an agent edits; its saved data is a `Patch`      | `effects` for a patch, `rack` for a track's effects |
+
 ## Where the vocabulary bends
 
 - `Decibels` in `AnalyserOptions.minDecibels` and `maxDecibels` mirrors the native `AnalyserNode`; `StretchOptions.blockMs` mirrors the Signalsmith Stretch configuration. Both are listed in `scripts/check-vocabulary.exceptions.json` with that reason.
