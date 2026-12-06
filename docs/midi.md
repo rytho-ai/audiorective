@@ -301,7 +301,7 @@ button.onclick = async () => {
 | `mod`        | mono                  | the mod wheel (controller 1), 0 to 1                                                     |
 | `ccA`, `ccB` | mono                  | the controllers numbered by the `ccA` and `ccB` params (default 74 and 71), 0 to 1       |
 
-The gate is 0 or 1 because that is the plainest signal a `Schmitt` reader needs; a rack with another convention passes `scale: { pitch, gate, velocity, trig, bend, mod, cc }`, the sample value of one unit on each output (a ±5 V rack at 0.2 per volt passes `pitch: 0.2` and `gate: 2` for a 10 V gate).
+The gate is 0 or 1, the plainest signal a trigger reader can threshold; a rack with another convention passes `scale: { pitch, gate, velocity, trig, bend, mod, cc }`, the sample value of one unit on each output (a ±5 V rack at 0.2 per volt passes `pitch: 0.2` and `gate: 2` for a 10 V gate).
 
 **Allocation.** A note goes to the **lowest free voice** (a voice whose gate is low, even in its release tail). When every voice is held the voice of the **oldest** note is stolen, and its gate drops for about 4 ms before the new note, so an envelope on that voice sees a new edge. A note that is already sounding is struck again on its own voice. `module.activeVoices` limits allocation to the first voices (a Voices knob). With one active voice the notes stack, last note priority: releasing the top note returns to the note below it with the gate held, and the `glide` param (seconds) slides the pitch. `noteOff(note, when, since)` ends only a voice whose note-on began at or before `since`, as an `Instrument` must.
 
