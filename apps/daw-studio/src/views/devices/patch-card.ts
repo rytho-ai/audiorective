@@ -73,7 +73,7 @@ function exposedKnobs(app: App, target: PatchTarget, d: ReturnType<typeof dispos
 
 /** The open control and the "N of M exposed" chip every patch card has. */
 function openRow(app: App, target: PatchTarget, d: ReturnType<typeof disposer>): HTMLElement {
-  const open = h("button", { class: "pill sm primary", type: "button", "data-role": "patch-open", "aria-controls": "dv-patch-view" });
+  const open = h("button", { class: "pill sm dv-patch-open", type: "button", "data-role": "patch-open", "aria-controls": "dv-patch-view" });
   const state = patchStateOf(app, target);
   const total = (state?.patch.modules ?? []).reduce(
     (n, m) =>

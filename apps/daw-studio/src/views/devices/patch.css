@@ -20,8 +20,9 @@
   gap: 8px;
   flex-wrap: wrap;
 }
-.dv-patch-row .pill.primary {
-  border-color: var(--accent);
+.dv-patch-row .dv-patch-open {
+  background: transparent;
+  border: 1px solid var(--accent);
   color: var(--accent-text);
 }
 .dv-patch-chip {
