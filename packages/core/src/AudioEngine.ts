@@ -248,7 +248,7 @@ export class AudioEngine {
     if (this._disposed) throw new DOMException("AudioEngine is disposed.", "InvalidStateError");
   }
 
-  /** Suspends the context and holds it: `autoStart` gestures no longer resume it until `resume()` runs. Rejects with InvalidStateError after dispose(). */
+  /** Suspends the context and holds it: `autoStart` gestures leave it suspended until `resume()` runs. Rejects with InvalidStateError after dispose(). */
   async suspend(): Promise<void> {
     this._assertLive();
     this._heldSuspended = true;
@@ -276,7 +276,7 @@ export class AudioEngine {
     return processor;
   }
 
-  /** Releases `processor` without disposing it; the engine no longer disposes it with itself. A processor that was never registered is ignored; returns it. */
+  /** Releases `processor` without disposing it; the engine stops disposing it with itself. A processor that was never registered is ignored; returns it. */
   unregister<T extends AudioProcessor>(processor: T): T {
     const at = this._processors.indexOf(processor);
     if (at !== -1) this._processors.splice(at, 1);

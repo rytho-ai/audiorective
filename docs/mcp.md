@@ -55,6 +55,8 @@ claude mcp add audiorective -- npx -y @audiorective/mcp --port 7777
 # args = ["-y", "@audiorective/mcp", "--port", "7777"]
 ```
 
+Command line: `audiorective-mcp [--port 7777] [--wait-ms 10000] [--allow-origin <origin>]... [--allow-missing-origin] [--token <token>|auto]`. Every option takes `--name value` or `--name=value`. The server reads its command line strictly: an unknown flag (`-port`, a misspelt `--prot`), a stray argument or an option without its value prints `audiorective-mcp: unknown option "-port".` and the usage to stderr and exits with status 2, instead of falling back to a default. `--help` or `-h` prints the usage to stdout and exits 0 without starting a server.
+
 Pass the page's `AudioContext` so the agent can tell whether the page can sound: `connectMcpBridge(tools, url, { audio: ctx })` (or `audio: () => engine.ctx` when it is created later). See [Page status](#page-status).
 
 `mcpTools(workspace, options?)` returns `readonly McpTool[]`; its type is structurally the same as the `McpTool` of `@audiorective/mcp/page`, so the list passes straight to `connectMcpBridge` and `@audiorective/daw` takes no dependency on the MCP package. Each tool is `{ name, description, inputSchema, call(args) }` and a `mcpTools` tool's `call` never rejects: bad input, a conflict or a failure comes back as `{ content, isError: true }` so the agent can read it. `McpToolResult` is `{ content: string, isError?: boolean, data?: unknown }`; `content` is what the agent reads and `data` is the same facts as a value.
