@@ -3,10 +3,7 @@
 import type { App } from "../../core/app";
 import type { CommandDef } from "../../core/commands";
 import type { DeckCtl } from "../../state/deckctl";
-
-/** the channel fader taper of the Console mixer (n 0..1 -> gain), written here so Input does not depend on a layout */
-export const faderGain = (n: number) => (n <= 0.001 ? 0 : 10 ** ((n - 1) * 2));
-export const faderPos = (g: number) => (g <= 0 ? 0 : Math.max(0, 1 + Math.log10(g) / 2));
+import { faderGain, faderPos } from "../../ui/fader-taper";
 
 /** one jog step as a share of the playback rate while playing, and as seconds of travel while paused */
 const JOG_RATE = 0.01;

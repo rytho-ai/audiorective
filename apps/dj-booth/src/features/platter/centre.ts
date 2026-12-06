@@ -11,11 +11,10 @@ import { fmtBpm, fmtTime, h, setText } from "../../ui/dom";
 import { WaveView, analysisProgress, progressRow } from "../../ui/wave";
 import { cmdBtn, lit, levelBar, svgKnob } from "../../ui/widgets";
 import { trackDraggable } from "../../core/dnd";
-import { faderGain } from "../console/mixer";
+import { faderGain, faderPos } from "../../ui/fader-taper";
 import type { FxTarget } from "../../engine/fx";
 import { fader } from "./slider";
 
-const faderPos = (g: number) => (g <= 0 ? 0 : 1 + Math.log10(g) / 2);
 const CHANNEL: ChannelKnob[] = ["trim", "high", "mid", "low", "filter"];
 
 export function mountCentre(scope: Scope, app: App) {
