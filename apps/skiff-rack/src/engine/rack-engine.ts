@@ -1,29 +1,23 @@
-import { cell, createEngine, untracked, type AudioEngine, type Cell, type GraphEdge, type GraphHandle, type Keyed } from "@audiorective/core";
-import { createModule, MidiCvModule, OutModule, registerRackWorklets, type AnyModule } from "./modules";
-import { loopMessage, type CableData, type Command, type CommandResult, type JackRef, type PatchData, type PatchStore } from "../patch/patch";
-import { SPECS, type ModuleType, type ParamDef } from "../modules/specs";
+import { batch, cell, createEngine, effect, untracked, type AudioEngine, type Cell } from "@audiorective/core";
+import { createRack, type Patch, type Rack } from "@audiorective/rack";
+import { catalog, MidiCvModule, OutModule, type AnyModule } from "./modules";
+import type { CableData, Command, CommandResult, PatchStore } from "../patch/patch";
+import { applyRackEdit, toRackPatch } from "../patch/rack-patch";
+import { libraryId, SPECS, type ParamDef } from "../modules/specs";
 import { cableVoices, computeVoices } from "./voices";
+import { MAX_VOICES } from "./signal";
 
 /** seconds a cable takes to fade in when it is patched and to fade out when it is pulled, so patching while a sound plays does not click (an offline render has none: it starts at time zero) */
 export const CABLE_FADE = 0.008;
 
-/** one module of the patch as the engine keeps it: the same id and type, and the same generation, keep the running module */
-interface ModuleKey {
-  key: string;
-  id: string;
-  type: ModuleType;
-}
-
 /** the live modules by id (reads are tracked by whatever effect or graph runs them) */
 class ModuleView {
-  constructor(private readonly live: () => Keyed<AnyModule>) {}
+  constructor(private readonly rack: () => Rack) {}
   get(id: string): AnyModule | undefined {
-    return this.live()
-      .values()
-      .find((m) => m.id === id);
+    return this.rack().module(id) as AnyModule | undefined;
   }
   values(): readonly AnyModule[] {
-    return this.live().values();
+    return [...this.rack().modules.value.values()] as AnyModule[];
   }
   entries(): [string, AnyModule][] {
     return this.values().map((m) => [m.id!, m]);
@@ -31,8 +25,9 @@ class ModuleView {
 }
 
 /**
- * Builds the audio graph from the patch and follows its commands. The patch is the only source of what exists;
- * this class never decides anything, it makes the graph match.
+ * Builds the audio graph from the patch and follows its commands. The store's patch is the only source of what exists; the rack package
+ * (`createRack`, hosted: this app's store owns the patch) makes the graph match, and this class adds what is the app's: the context and its settings, the
+ * voice counts, what each worklet is told about its cables, and the numbers the panel and the tools read.
  */
 /** the sample rates the engine setting offers (Hz) */
 export const SAMPLE_RATES = [44100, 48000, 96000] as const;
@@ -67,24 +62,22 @@ export class RackEngine {
   private _ctx: AudioContext;
   /** true when built on an OfflineAudioContext (the measurements): nothing here touches the speakers */
   readonly offline: boolean;
+  /** the app's engine on the context: resume, suspend and the gesture that starts audio (the rack has its own, for the modules and cables) */
   get core(): AudioEngine {
     return this._core;
   }
   private _core: AudioEngine;
-  /** the live modules, by patch id: kept equal to the patch's module list by `core.keyed` */
-  readonly modules = new ModuleView(() => this.live);
-  private live!: Keyed<AnyModule>;
-  /** the modules of the patch (what `live` follows) */
-  private readonly list: Cell<ModuleKey[]>;
-  /** bumped by a load that must rebuild every module, so a new key makes `live` build them again */
-  private generation = 0;
-  private readonly cables: Cell<CableData[]>;
+  /** the live modules, by patch id: kept equal to the patch by the rack */
+  readonly modules = new ModuleView(() => this.rack);
+  /** the rack that keeps the modules and cables equal to the store's patch (hosted: the store owns the patch) */
+  rack!: Rack;
+  /** the rack's view of the store's patch (`toRackPatch`), rewritten after every command */
+  private readonly rackPatch: Cell<Patch>;
+  private stopWatching: () => void = () => {};
   /** voices per module (see `voices.ts`): the `activeVoices` each module is given */
   private readonly voices: Cell<ReadonlyMap<string, number>>;
   private readonly voiceListeners = new Set<() => void>();
   private unsubscribe: () => void = () => {};
-  /** the root graph of all cables; its snapshot says how the library solved them */
-  graph: GraphHandle;
   /** what the user chose for the engine (sample rate, output device) */
   settings: EngineSettings = { sampleRate: null, sinkId: "" };
   private readonly reopenListeners = new Set<() => void>();
@@ -93,7 +86,7 @@ export class RackEngine {
   static async create(store: PatchStore, context?: BaseAudioContext, opts: { speakers?: boolean } = {}): Promise<RackEngine> {
     const settings = context ? { sampleRate: null, sinkId: "" } : savedEngineSettings();
     const ctx = (context ?? RackEngine.makeContext(settings)) as AudioContext;
-    await registerRackWorklets(ctx);
+    await catalog.load(ctx);
     const engine = new RackEngine(ctx, store, opts.speakers ?? true);
     engine.settings = settings;
     if (!context && settings.sinkId) void engine.applySink();
@@ -120,80 +113,35 @@ export class RackEngine {
   ) {
     this._ctx = ctx;
     this.offline = typeof OfflineAudioContext !== "undefined" && (ctx as BaseAudioContext) instanceof OfflineAudioContext;
-    const engine = createEngine(() => ({}), { context: ctx });
-    this._core = engine.core;
-    this.cables = cell<CableData[]>([]);
-    this.list = cell<ModuleKey[]>([]);
+    this._core = createEngine(() => ({}), { context: ctx }).core;
+    this.rackPatch = cell(toRackPatch(store.patch));
     this.voices = cell<ReadonlyMap<string, number>>(new Map());
-    this.live = this.followList();
-    this.graph = this.defineCables(ctx);
-    this.build(store.patch);
+    this.build(ctx);
     this.unsubscribe = store.subscribe((cmd, res) => this.onCommand(cmd, res));
-    store.loopCheck = (from, to, ignore) => this.checkCable(from, to, ignore);
-  }
-
-  /** the modules follow the patch's module list: a new key builds a module, a key that goes has its module disposed once its cables have faded out */
-  private followList(): Keyed<AnyModule> {
-    return this.core.keyed(() => this.list.value, {
-      key: (m) => m.key,
-      create: (m) => {
-        const mod = createModule(m.type, this.ctx, m.id);
-        for (const [k, v] of Object.entries(this.store.module(m.id)?.values ?? {})) mod.knob(k).value = v;
-        this.applyGlobals(mod, m.type);
-        return mod;
-      },
-    });
-  }
-
-  private describe(m: { id: string; type: ModuleType }): ModuleKey {
-    return { key: `${this.generation}:${m.id}:${m.type}`, id: m.id, type: m.type };
-  }
-
-  /** cables: the patch's cable list is the edge list; the library diffs it into connect/disconnect calls, fades a cable in and out, and leaves a loop with no delay out */
-  private defineCables(ctx: AudioContext): GraphHandle {
-    const fade = this.offline ? 0 : CABLE_FADE;
-    return this.core.defineGraph(
-      () => {
-        const edges: GraphEdge[] = [];
-        for (const c of this.cables.value) {
-          const from = this.modules.get(c.from.module)?.jack(c.from.jack);
-          const to = this.modules.get(c.to.module)?.jack(c.to.jack);
-          // a cable carries a control or audio signal at the same time it leaves: no compensating delay (no module has a latency)
-          if (from && to) edges.push([from, to, { label: `${c.from.module}.${c.from.jack} -> ${c.to.module}.${c.to.jack}`, compensate: false }]);
-        }
-        // every OUT module's master gain reaches the speakers
-        if (this.speakers) for (const m of this.modules.values()) if (m instanceof OutModule) edges.push([m, ctx.destination]);
-        return edges;
-      },
-      { fade },
-    );
   }
 
   /**
-   * The feedback rule, asked of the graph: would a cable from `from` to `to` close a loop with no delay in it? Web Audio mutes such a loop
-   * (the spec silences it, and Chrome gives it one 3 ms step so it rings or runs away), so it is refused with the modules named. A loop that
-   * passes an ECHO is fine: its paths hold a delay. `ignore` is the cable being moved. Null when the cable is allowed.
+   * The rack over the store's patch. A cable fades in when it is patched and out when it is pulled, so patching while a sound plays does not click (an offline render has no fade: it
+   * starts at time zero); every OUT module's first output reaches the speakers. An edit a tool makes goes to the store as the same command the mouse sends.
    */
-  checkCable(from: JackRef, to: JackRef, ignore?: string): string | null {
-    const src = this.modules.get(from.module)?.jack(from.jack);
-    const dst = this.modules.get(to.module)?.jack(to.jack);
-    if (!src || !dst) return null;
-    const moved = this.store.patch.cables.find((c) => c.id === ignore);
-    const edgeOf = (c: CableData): GraphEdge | null => {
-      const f = this.modules.get(c.from.module)?.jack(c.from.jack);
-      const t = this.modules.get(c.to.module)?.jack(c.to.jack);
-      return f && t ? [f, t, { compensate: false }] : null;
-    };
-    const without = moved ? [edgeOf(moved)].filter((e): e is GraphEdge => !!e) : [];
-    const verdict = this.graph.check([src, dst], { without });
-    // a voices output into a mono input: the library's reason is the text, as it says to fold the voices first
-    if (!verdict.ok && verdict.reason === "voices") return verdict.message.replace(/^defineGraph: /, "");
-    if (verdict.ok || verdict.reason !== "delay-free-loop") return null;
-    // the loop as the person reads it: starting at the module the cable leaves
-    const ring = [...verdict.loop];
-    const first = ring.findIndex((m) => m.id === from.module);
-    const rotated = first > 0 ? [...ring.slice(first), ...ring.slice(0, first)] : ring;
-    return loopMessage(rotated.map((m) => m.title));
+  private build(ctx: AudioContext) {
+    this.rack = createRack({
+      catalog,
+      voices: MAX_VOICES,
+      fade: this.offline ? 0 : CABLE_FADE,
+      host: { context: ctx, destination: ctx.destination },
+      patch: this.rackPatch,
+      output: this.speakers ? "out" : [],
+      apply: (edit) => applyRackEdit(this.store, edit),
+    });
+    // a module the rack just made gets the app's part: the Voices knob and its voice count, and the jack state its worklet follows
+    this.stopWatching = effect(() => {
+      void this.rack.modules.value;
+      untracked(() => {
+        this.applyVoicesKnobs();
+        this.syncCables();
+      });
+    });
   }
 
   /** the engine is about to rebuild on a new context (listeners must let go of the old modules) and has done so */
@@ -213,18 +161,17 @@ export class RackEngine {
     this.settings = { ...this.settings, sampleRate };
     saveEngineSettings(this.settings);
     const old = this._ctx;
-    this._core.dispose(); // disposes every module it kept, and the graph
-    this.generation++;
-    this.list.value = [];
+    this.stopWatching();
+    this.rack.dispose();
+    this._core.dispose();
     this.voices.value = new Map();
     await old.close();
     const ctx = RackEngine.makeContext(this.settings);
-    await registerRackWorklets(ctx);
+    await catalog.load(ctx);
     this._ctx = ctx;
     this._core = createEngine(() => ({}), { context: ctx }).core;
-    this.live = this.followList();
-    this.graph = this.defineCables(ctx);
-    this.build(this.store.patch);
+    this.rackPatch.value = toRackPatch(this.store.patch);
+    this.build(ctx);
     await this.limitersReady();
     await this.applySink();
     if (wasRunning) await this.resume();
@@ -258,16 +205,6 @@ export class RackEngine {
     return note;
   }
 
-  private build(patch: Readonly<PatchData>) {
-    this.list.value = patch.modules.map((m) => this.describe(m));
-    this.syncCables();
-  }
-
-  /** the knobs of the global clock take their value from the patch settings */
-  private applyGlobals(mod: AnyModule, type: ModuleType) {
-    for (const d of SPECS[type].params) if (d.global) mod.knob(d.id).value = this.store.patch.settings[d.global] ?? d.default;
-  }
-
   /**
    * How far the cables on this knob's CV jack move it right now: the lowest and highest value it took over the last
    * ~21 ms, using the same arithmetic as the DSP (`ParamDef.cv.apply`), including the knob value. Null when no cable is on that jack.
@@ -294,11 +231,10 @@ export class RackEngine {
     return this.modules.get(moduleId)!.jack(jack)!.node;
   }
 
+  /** tell every module which of its jacks carry a cable (a worklet cannot see that itself), and how many voices each one computes */
   private syncCables() {
-    const cables = structuredClone(this.store.patch.cables);
     this.refreshVoices();
-    this.cables.value = cables;
-    // tell every module which of its input jacks carry a cable (a worklet cannot see that itself)
+    const cables = this.store.patch.cables;
     for (const [id, mod] of this.modules.entries()) {
       const patched: Record<string, boolean> = {},
         outs: Record<string, boolean> = {};
@@ -326,80 +262,61 @@ export class RackEngine {
     this.voiceListeners.add(fn);
     return () => this.voiceListeners.delete(fn);
   }
-  /** recompute the voices, tell the modules, and re-aim the cables when any count changed */
+  /** recompute the voices, tell the modules, and say so when any count changed */
   private refreshVoices() {
     const next = computeVoices(this.store.patch);
     const prev = untracked(() => this.voices.value);
     let changed = next.size !== prev.size;
     for (const [id, n] of next) if (prev.get(id) !== n) changed = true;
-    // the graph reads the voices, so a change re-aims the cables that end on a polyphonic twin
     if (changed) this.voices.value = next;
     for (const mod of this.modules.values()) mod.activeVoices = Math.max(1, Math.min(mod.voices, next.get(mod.id!) ?? 1));
     if (changed) for (const l of this.voiceListeners) l();
     return changed;
   }
 
-  private onCommand(cmd: Command, res: CommandResult) {
-    switch (cmd.type) {
-      case "addModule": {
-        const m = this.store.module(res.id!)!;
-        this.list.value = [...this.list.value, this.describe(m)];
-        this.refreshVoices();
-        break;
-      }
-      case "removeModule":
-        // the store has taken the module's cables out: they fade, then the module is disposed
-        this.syncCables();
-        this.list.value = this.list.value.filter((m) => m.id !== cmd.id);
-        break;
-      case "connect":
-      case "disconnect":
-      case "moveCable":
-      case "clearCables":
-        this.syncCables();
-        break;
-      case "setValue":
-        this.applyKnob(cmd.module, cmd.param);
-        break;
-      case "setSetting":
-        for (const [id, mod] of this.modules.entries()) this.applyGlobals(mod, this.store.module(id)!.type);
-        break;
-      case "loadPatch":
-        if (cmd.keep) {
-          this.reconcile();
-          break;
-        }
-        // a plain load starts every module over: a new generation is a new key for each
-        this.generation++;
-        this.build(this.store.patch);
-        break;
-      default:
-        break;
+  /** the Voices knob is the app's own (the library's MIDI·CV has the voices it was built with): each MIDI·CV module takes its value from the store */
+  private applyVoicesKnobs() {
+    for (const mod of this.modules.values()) {
+      if (!(mod instanceof MidiCvModule)) continue;
+      const v = this.store.value(mod.id!, "voices");
+      if (mod.knob("voices").value !== v) mod.knob("voices").value = v;
     }
   }
 
-  /** write one knob of the patch into its module (and the extra work a MIDI·CV knob needs) */
-  private applyKnob(moduleId: string, param: string) {
-    const mod = this.modules.get(moduleId)!;
-    mod.knob(param).value = this.store.value(moduleId, param);
-    if (mod instanceof MidiCvModule && param === "voices") this.refreshVoices();
-  }
-
-  /**
-   * Make the running graph match a patch that replaced the old one (undo, redo): modules that are in both keep running and only
-   * the knobs that differ are written; modules that are gone are disposed once their cables have faded, new ones built; cables are re-solved by the library.
-   * A module that stays keeps its inner state (sequencer position, LFO phase, echo buffer); one that comes back after a delete
-   * starts from zero, because the patch holds knobs and cables, not the DSP state.
-   */
-  private reconcile() {
-    const patch = this.store.patch;
-    this.list.value = patch.modules.map((m) => this.describe(m));
-    for (const m of patch.modules) {
-      const mod = this.modules.get(m.id)!;
-      for (const d of SPECS[m.type].params) if (!d.global && mod.knob(d.id).value !== (m.values[d.id] ?? d.default)) this.applyKnob(m.id, d.id);
-      this.applyGlobals(mod, m.type);
+  private onCommand(cmd: Command, _res: CommandResult) {
+    if (cmd.type === "setName" || cmd.type === "setMidiBinding" || cmd.type === "setCableColor") return;
+    if (cmd.type === "setValue") {
+      this.setValue(cmd.module, cmd.param);
+      return;
     }
+    // a plain load starts every module over (a new generation is a new key for each); undo and redo (`keep`) keep the modules whose id and type stay, with their audio state
+    batch(() => {
+      if (cmd.type === "loadPatch" && !cmd.keep) this.rack.rebuild();
+      this.rackPatch.value = toRackPatch(this.store.patch);
+    });
+    this.applyVoicesKnobs();
     this.syncCables();
+  }
+
+  /** one knob: the rack's patch changes in that param only (the cables keep their identity, so the graph is not solved again), and the app's own Voices knob is written */
+  private setValue(moduleId: string, param: string) {
+    const m = this.store.module(moduleId);
+    if (!m) return;
+    if (param === "voices") {
+      this.applyVoicesKnobs();
+      this.refreshVoices();
+      return;
+    }
+    const d = SPECS[m.type].params.find((x) => x.id === param);
+    // the knobs of the global clock are settings: every module that has one follows
+    if (d?.global) {
+      this.rackPatch.value = toRackPatch(this.store.patch);
+      return;
+    }
+    const key = libraryId(m.type, param);
+    const value = this.store.value(moduleId, param);
+    const old = this.rackPatch.value;
+    this.rackPatch.value = { ...old, modules: old.modules.map((x) => (x.id === moduleId ? { ...x, params: { ...x.params, [key]: value } } : x)) };
   }
 
   /** every module has taken its latest jack state (see `RackModule.settled`) */
@@ -459,7 +376,8 @@ export class RackEngine {
   }
   dispose() {
     this.unsubscribe();
-    this.store.loopCheck = null;
-    this.core.dispose(); // disposes the modules it kept and the graph
+    this.stopWatching();
+    this.rack.dispose(); // disposes the modules it kept and the cables
+    this.core.dispose();
   }
 }

@@ -1,5 +1,7 @@
-import { defaultValues, SPECS, ROWS, ROW_CAPACITY, type ModuleType } from "../modules/specs";
+import { checkCable } from "@audiorective/rack";
+import { defaultValues, DESCRIBED, SPECS, ROWS, ROW_CAPACITY, type ModuleType } from "../modules/specs";
 import { PatchHistory } from "./history";
+import { toRackCable, toRackPatch } from "./rack-patch";
 
 /**
  * The patch is data: one plain object. The rack view and the audio engine both read it, and every edit is a
@@ -23,6 +25,8 @@ export interface CableData {
   from: JackRef;
   to: JackRef;
   color: string;
+  /** a gain on the cable (the rack's `Cable.depth`): 1 when absent; there is no knob for it, an agent sets it */
+  depth?: number;
 }
 /** a knob that follows a MIDI controller: `cc` 0..127 on `channel` 0..15 (-1: any channel) sets the knob across its whole travel */
 export interface MidiBinding {
@@ -49,7 +53,7 @@ export type Command =
   | { type: "addModule"; moduleType: ModuleType; id?: string; row?: number; slot?: number; values?: Record<string, number> }
   | { type: "removeModule"; id: string }
   | { type: "moveModule"; id: string; row: number; slot: number }
-  | { type: "connect"; from: JackRef; to: JackRef; id?: string; color?: string }
+  | { type: "connect"; from: JackRef; to: JackRef; id?: string; color?: string; depth?: number }
   | { type: "disconnect"; id: string }
   | { type: "moveCable"; id: string; from?: JackRef; to?: JackRef }
   | { type: "clearCables" }
@@ -87,47 +91,11 @@ export function loopMessage(titles: string[]): string {
   return `That would make a loop (${[...titles, titles[0]!].join(" > ")}) with no delay in it. Web Audio cannot run such a loop: the spec silences it, and Chrome gives it one 3 ms step so it rings or runs away. Put an ECHO in the loop: a feedback loop needs a delay.`;
 }
 
-/**
- * The feedback rule over the patch data, for a patch no engine holds yet (file validation; with an engine the graph's `check` decides):
- * a cable from `from` to `to` closes a loop when every hop of the way back is delay-free, a hop being a cable or a module path that
- * does not hold a delay (`ModulePath.delays`, declared in `engine/defs.ts`). Returns the sentence, or null.
- */
-function loopByPaths(patch: Readonly<PatchData>, cables: readonly CableData[], from: JackRef, to: JackRef): string | null {
-  const next = new Map<string, string[]>();
-  const hop = (a: string, b: string) => next.set(a, [...(next.get(a) ?? []), b]);
-  for (const c of cables) hop(`${c.from.module}.${c.from.jack}`, `${c.to.module}.${c.to.jack}`);
-  for (const m of patch.modules) for (const p of SPECS[m.type].paths) if (!p.delays) hop(`${m.id}.${p.from}`, `${m.id}.${p.to}`);
-  const goal = `${from.module}.${from.jack}`;
-  const seen = new Set<string>();
-  const walk = (at: string, path: string[]): string[] | null => {
-    if (at === goal) return path;
-    if (seen.has(at)) return null;
-    seen.add(at);
-    for (const n of next.get(at) ?? []) {
-      const r = walk(n, [...path, n]);
-      if (r) return r;
-    }
-    return null;
-  };
-  const found = walk(`${to.module}.${to.jack}`, [`${to.module}.${to.jack}`]);
-  if (!found) return null;
-  // the modules on the way back, then rotated to start at the module the cable leaves
-  const ids = found.map((n) => n.slice(0, n.lastIndexOf("."))).filter((id, i, a) => id !== a[i - 1]);
-  const at = Math.max(0, ids.indexOf(from.module));
-  const ring = [...ids.slice(at), ...ids.slice(0, at)];
-  return loopMessage(ring.map((id) => SPECS[patch.modules.find((m) => m.id === id)!.type].title));
-}
-
 const rowWidth = (patch: Readonly<PatchData>, row: number) => patch.modules.filter((m) => m.row === row).reduce((w, m) => w + SPECS[m.type].width, 0);
 
 type Listener = (cmd: Command, result: CommandResult) => void;
 
 export class PatchStore {
-  /**
-   * The feedback rule, asked of the engine's graph (`RackEngine` sets it): a plain-language reason when a cable from `from` to `to` would
-   * close a loop with no delay in it, else null. `ignore` is a cable being moved. Without an engine every cable is allowed.
-   */
-  loopCheck: ((from: JackRef, to: JackRef, ignore?: string) => string | null) | null = null;
   private _patch: PatchData;
   private listeners = new Set<Listener>();
   private seq = 0;
@@ -210,10 +178,14 @@ export class PatchStore {
     const cables = p.cables.filter((c) => c.id !== ignore);
     if (cables.some((c) => c.from.module === from.module && c.from.jack === from.jack && c.to.module === to.module && c.to.jack === to.jack))
       return { ok: false, why: "these two jacks are already connected" };
-    // the feedback rule: with an engine, its graph says (the library's `check`); a patch with no engine yet (a file being validated) is checked by the same rule over the modules' paths
-    const loop = this.loopCheck ? this.loopCheck(from, to, ignore) : loopByPaths(p, cables, from, to);
-    if (loop) return { ok: false, why: loop };
-    return { ok: true };
+    // the feedback rule and the voices rule, from the rack package over the patch data: the same answer for a cable made by hand, an agent's and a saved file's
+    const moved = ignore ? p.cables.find((c) => c.id === ignore) : undefined;
+    const verdict = checkCable(toRackPatch(p), DESCRIBED, toRackCable(p, from, to), moved && toRackCable(p, moved.from, moved.to));
+    if (verdict.ok) return { ok: true };
+    return {
+      ok: false,
+      why: verdict.reason === "delay-free-loop" ? loopMessage(verdict.modules.map((id) => SPECS[this.module(id)!.type].title)) : verdict.message,
+    };
   }
 
   /** where a new module of this type goes: the first row with room, in rack order (null when the rack is full) */
@@ -313,6 +285,7 @@ export class PatchStore {
           from: { ...cmd.from },
           to: { ...cmd.to },
           color: cmd.color ?? CABLE_COLORS[(p.cables.length + this.seq) % CABLE_COLORS.length]!,
+          ...(cmd.depth !== undefined && cmd.depth !== 1 ? { depth: cmd.depth } : {}),
         });
         return { ok: true, id };
       }

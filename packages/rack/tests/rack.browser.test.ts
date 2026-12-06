@@ -139,6 +139,28 @@ describe("cable depth", () => {
   });
 });
 
+describe("a param change in the host's patch", () => {
+  it("reaches the same module, which keeps running", async () => {
+    const context = new OfflineAudioContext(1, RATE, RATE);
+    await catalog.load(context);
+    const first: Patch = {
+      version: 1,
+      modules: [
+        { id: "s1", type: "src" },
+        { id: "a1", type: "amp" },
+      ],
+      cables: [{ from: "s1.out", to: "a1.in" }],
+    };
+    const host = cell(first);
+    const rack = createRack({ host: { context, destination: context.destination }, catalog, patch: host, apply: () => {} });
+    open.push(() => rack.dispose());
+    const gain = rack.module("a1", Amp)!;
+    host.value = { ...first, modules: first.modules.map((m) => (m.id === "a1" ? { ...m, params: { gain: 2 } } : m)) };
+    expect(gain.params.gain.value).toBe(2);
+    expect(rack.module("a1", Amp)).toBe(gain);
+  });
+});
+
 describe("createRack options", () => {
   it("needs exactly one of an engine and a host, and a host needs apply", async () => {
     const context = new OfflineAudioContext(1, 128, RATE);

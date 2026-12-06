@@ -233,12 +233,14 @@ export function createRack(options: RackOptions): Rack {
     } else if (g.gain.value !== depth) g.gain.setTargetAtTime(depth, context.currentTime, 0.004);
     return g;
   };
+  // the graph follows the cable list alone: a host that changes a param and keeps the same `cables` array does not make it solve again
+  const cableList = computed(() => patch.value.cables);
   const graph: GraphHandle = engine.defineGraph(
     () => {
       const mods = byId();
       const edges: GraphEdge[] = [];
       const used = new Set<string>();
-      for (const c of patch.value.cables) {
+      for (const c of cableList()) {
         const a = splitRef(c.from);
         const b = splitRef(c.to);
         const from = a && mods.get(a.module)?.jack(a.name);

@@ -89,9 +89,10 @@ export function checkPatch(raw: unknown): Loaded {
       to = ref(c.to);
     if (!from || !to) return fail(`Cable ${c.id} needs "from" and "to" with a module and a jack.`);
     if (typeof c.color !== "string") return fail(`Cable ${c.id} has no colour.`);
-    const r = scratch.dispatch({ type: "connect", from, to, id: c.id, color: c.color });
+    if (c.depth !== undefined && !num(c.depth)) return fail(`Cable ${c.id}: "depth" is not a number.`);
+    const r = scratch.dispatch({ type: "connect", from, to, id: c.id, color: c.color, depth: c.depth });
     if (!r.ok) return fail(`Cable ${c.id} (${from.module}.${from.jack} to ${to.module}.${to.jack}) is refused: ${r.why}`);
-    cables.push({ id: c.id, from, to, color: c.color });
+    cables.push({ id: c.id, from, to, color: c.color, ...(c.depth !== undefined && c.depth !== 1 ? { depth: c.depth } : {}) });
   }
 
   const midiMap: MidiBinding[] = [];

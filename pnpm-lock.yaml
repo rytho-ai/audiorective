@@ -142,9 +142,15 @@ importers:
       '@audiorective/midi':
         specifier: workspace:3.0.0-beta.0
         version: link:../../packages/midi
+      '@audiorective/rack':
+        specifier: workspace:^
+        version: link:../../packages/rack
       '@audiorective/recorder':
         specifier: workspace:^
         version: link:../../packages/recorder
+      '@audiorective/synth':
+        specifier: workspace:^
+        version: link:../../packages/synth
     devDependencies:
       typescript:
         specifier: ^5.9.3
