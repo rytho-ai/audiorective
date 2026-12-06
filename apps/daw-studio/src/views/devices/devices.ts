@@ -1,5 +1,5 @@
 // Device panel (dock tab 裝置): the selected track's instrument (saved sampler zones) and its effect chain.
-import { cell, effect, formatParamValue, untracked } from "@audiorective/core";
+import { cell, effect, untracked } from "@audiorective/core";
 import { rackDeviceId, type ProjectTrack } from "@audiorective/daw/project";
 import type { App } from "../../app";
 import { h, disposer } from "../../dom";
@@ -22,7 +22,9 @@ function paramLabel(id: string, name: string): string {
 }
 
 function formatValue(id: string, unit: string | undefined, v: number): string {
-  if (unit === "hertz" || unit === "seconds" || unit === "decibel") return formatParamValue(v, unit);
+  if (unit === "hertz") return v >= 1000 ? `${(v / 1000).toFixed(v >= 10000 ? 1 : 2)} kHz` : `${Math.round(v)} Hz`;
+  if (unit === "seconds") return v < 1 ? `${Math.round(v * 1000)} ms` : `${v.toFixed(2)} s`;
+  if (unit === "decibel") return `${v.toFixed(1)} dB`;
   if (id === "wet") return `${Math.round(v * 100)}%`;
   if (id === "ratio") return `${v.toFixed(1)}:1`;
   return Number.isInteger(v) ? String(v) : v.toFixed(2);
@@ -526,7 +528,7 @@ function zoneRow(app: App, list: HTMLElement, trackId: string, zoneId: string, c
       scale: "log",
       get: () => zone()?.release ?? 0.005,
       set: (v) => write({ release: v }),
-      format: (v) => formatParamValue(v, "seconds"),
+      format: (v) => (v < 1 ? `${Math.round(v * 1000)} ms` : `${v.toFixed(2)} s`),
       undoLabel: t("devices.zone.releaseUndo", { zone: z0.name ?? zoneId }),
     }),
   );
