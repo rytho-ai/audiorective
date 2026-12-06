@@ -28,6 +28,8 @@ export interface RackBaseOptions {
   fade?: number;
   /** The processor whose latency should include the rack's internal paths, when the rack sits inside another processor. */
   owner?: AudioProcessor;
+  /** Names a module added without an id (default: the type and the first free number, such as `vco1`). */
+  newId?: (type: string, patch: Patch) => string;
   /** The module types whose first output feeds the destination (the speakers, or the host's track): a type name or a list. Default: none, and the caller wires outputs itself. */
   output?: string | readonly string[];
 }
@@ -127,7 +129,7 @@ export function createRack(options: RackOptions): Rack {
   const fade = options.fade ?? 0.008;
   const outputs = new Set(typeof options.output === "string" ? [options.output] : (options.output ?? []));
   const descriptions = descriptionsOf(catalog);
-  const edits = rackEdits(catalog);
+  const edits = rackEdits(catalog, { newId: options.newId });
   const patch = options.patch;
   const writable = options.patch as Cell<Patch>; // written only when standalone, where `StandaloneRackOptions` makes it a Cell
   const generation = cell(0);

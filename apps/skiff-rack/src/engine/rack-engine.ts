@@ -132,6 +132,7 @@ export class RackEngine {
       host: { context: ctx, destination: ctx.destination },
       patch: this.rackPatch,
       output: this.speakers ? "out" : [],
+      newId: () => this.store.nextModuleId(),
       apply: (edit) => applyRackEdit(this.store, edit),
     });
     // a module the rack just made gets the app's part: the Voices knob and its voice count, and the jack state its worklet follows

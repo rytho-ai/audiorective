@@ -120,6 +120,10 @@ export class PatchStore {
   module(id: string) {
     return this._patch.modules.find((m) => m.id === id);
   }
+  /** the id the next module made without one gets (`m` and the next number of the counter every module and cable shares) */
+  nextModuleId(): string {
+    return `m${this.seq + 1}`;
+  }
   /** the modules of one row in slot order */
   row(n: number): ModuleData[] {
     return this._patch.modules.filter((m) => m.row === n).sort((a, b) => a.slot - b.slot);
@@ -232,6 +236,7 @@ export class PatchStore {
       case "addModule": {
         const id = cmd.id ?? `m${++this.seq}`;
         if (this.module(id)) return { ok: false, why: `module ${id} already exists` };
+        this.seq = Math.max(this.seq, +id.slice(1) || 0); // an id the caller chose (an agent's) must not be handed out again
         const where = cmd.row === undefined ? this.firstFreeSpace(cmd.moduleType) : { row: cmd.row, slot: cmd.slot ?? this.row(cmd.row).length };
         if (!where) return { ok: false, why: "The rack is full: there is no room for another module in either row. Remove one first." };
         const added: ModuleData = {

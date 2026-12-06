@@ -44,7 +44,7 @@ rack.setParam("amp.level", 0.5);
 const amp = rack.module("amp", Vca); // typed as a Vca, not a bare Module
 ```
 
-`createRack({ catalog, patch, engine })` builds on the engine's context. `output` names the module types whose first output feeds the destination (`engine.context.destination`, or `destination`); without it nothing is routed and you wire outputs yourself. `voices` is the channel count of every `voices` jack (which of them are live, `activeModule.activeVoices`, is yours to set). `fade` is the seconds a cable fades in or out and a removed module waits before it is disposed (default 0.008). `owner` is the processor whose latency should include the rack's internal paths.
+`createRack({ catalog, patch, engine })` builds on the engine's context. `output` names the module types whose first output feeds the destination (`engine.context.destination`, or `destination`); without it nothing is routed and you wire outputs yourself. `voices` is the channel count of every `voices` jack (which of them are live, `activeModule.activeVoices`, is yours to set). `newId(type, patch)` names a module added without an id (default: the type and the first free number, `vco1`). `fade` is the seconds a cable fades in or out and a removed module waits before it is disposed (default 0.008). `owner` is the processor whose latency should include the rack's internal paths.
 
 - **Modules** follow `patch.modules` by id and type: a change of params keeps the module and its audio state, a new id builds one, a removed one is disposed after its cables have faded. `rack.rebuild()` builds all of them again. `rack.modules` is a tracked map by id; `rack.module(id)` and `rack.module(id, Type)` read one (the second keeps the subclass type and returns `undefined` for another type).
 - **Cables** are the patch's cable list handed to `defineGraph` (so the graph solves latency, refuses a loop that cannot sound and fades cables); a cable with a `depth` runs through a gain.
@@ -80,7 +80,7 @@ const rack = createRack({
 
 The rack only follows the host's patch: a knob moved on a module is not written back, and an edit (`rack.connect`, an agent's tool call) is handed to `apply` with a description (`edit.op` is `add`, `remove`, `connect`, `disconnect` or `setParam`) and the patch it would make; a returned string is the refusal, which the verb answers as `refused`. `rack.hosted` is true; `rack.dispose()` leaves the host's context and destination alone.
 
-A host that wants the edits themselves, without a rack, takes them as pure functions over patch data: `rackEdits(catalog)` has `check`, `add`, `remove`, `connect`, `disconnect` and `setParam`, each taking a patch and returning `{ ok: true, patch, edit }` or the refusal. `createRack` runs the same ones, so a hosted rack and a standalone one refuse alike. `checkCable(patch, catalog, cable)` is the dry run on its own.
+A host that wants the edits themselves, without a rack, takes them as pure functions over patch data: `rackEdits(catalog, { newId? })` has `check`, `add`, `remove`, `connect`, `disconnect` and `setParam`, each taking a patch and returning `{ ok: true, patch, edit }` or the refusal. `createRack` runs the same ones, so a hosted rack and a standalone one refuse alike. `checkCable(patch, catalog, cable)` is the dry run on its own.
 
 ## Agent tools
 
@@ -110,7 +110,8 @@ Every name below is exported by the entry named in its heading, and nothing else
 ```text
 values: PATCH_VERSION, checkCable, checkPatch, createRack, emptyPatch, isModuleId, rackEdits, splitRef, validatePatch
 types: AddResult, Cable, EditResult, HostedRackOptions, JackRef, ParamRef, ParamValue, Patch, PatchModule, PatchProblem,
-  Rack, RackBaseOptions, RackEdit, RackEdits, RackOptions, RackVerdict, RefusalReason, StandaloneRackOptions
+  Rack, RackBaseOptions, RackEdit, RackEdits, RackEditsOptions, RackOptions, RackVerdict, RefusalReason,
+  StandaloneRackOptions
 ```
 
 ### `@audiorective/rack/mcp`

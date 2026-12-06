@@ -148,6 +148,13 @@ describe("rackEdits", () => {
     expect(edits.add(p, "amp", { params: { nope: 1 } })).toMatchObject({ ok: false, reason: "unknown-param" });
   });
 
+  it("names a module added without an id by the caller's own scheme", () => {
+    const named = rackEdits(catalog, { newId: (_, patch) => `m${patch.modules.length + 1}` });
+    const r = named.add(base(), "amp");
+    expect(r).toMatchObject({ ok: true, id: "m5" });
+    expect(named.add(base(), "amp", { id: "mine" })).toMatchObject({ ok: true, id: "mine" });
+  });
+
   it("removes a module with its cables, and says which", () => {
     const p: Patch = {
       ...base(),

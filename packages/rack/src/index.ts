@@ -4,4 +4,4 @@ export { checkCable, checkPatch } from "./check";
 export { rackEdits } from "./edits";
 export { createRack } from "./rack";
 export type { AddResult, HostedRackOptions, Rack, RackBaseOptions, RackOptions, StandaloneRackOptions } from "./rack";
-export type { EditResult, RackEdit, RackEdits } from "./edits";
+export type { EditResult, RackEdit, RackEdits, RackEditsOptions } from "./edits";

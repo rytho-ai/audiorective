@@ -13,6 +13,12 @@ export type RackEdit =
 /** The result of a pure edit: the patch after it and what happened, or the reason for the refusal. */
 export type EditResult<T = unknown> = ({ ok: true; patch: Patch; edit: RackEdit } & T) | Exclude<RackVerdict, { ok: true }>;
 
+/** Options of `rackEdits`. */
+export interface RackEditsOptions {
+  /** Names a module added without an id (default: the type and the first free number, such as `vco1`). The name it returns must be free. */
+  newId?: (type: string, patch: Patch) => string;
+}
+
 /** The edits of a catalog, as functions of patch data: each takes a patch and returns the next one (or the refusal) and changes nothing. */
 export interface RackEdits {
   /** Dry run of a cable, as `Rack.check` answers it. */
@@ -36,7 +42,7 @@ const refusal = (reason: Exclude<RackVerdict, { ok: true }>["reason"], message: 
  * The edits of a rack as pure functions over patch data, for a host that owns the patch (a DAW track, an app's own store): apply the returned `patch` and the rack that follows it
  * does the rest. `createRack` uses these same functions, so a hosted rack and a standalone one refuse alike.
  */
-export function rackEdits(catalog: Catalog): RackEdits {
+export function rackEdits(catalog: Catalog, settings: RackEditsOptions = {}): RackEdits {
   const d = descriptionsOf(catalog);
   const withModule = (patch: Patch, id: string, change: (params: Record<string, ParamValue>) => Record<string, ParamValue>): Patch => ({
     ...patch,
@@ -47,7 +53,7 @@ export function rackEdits(catalog: Catalog): RackEdits {
     add(patch, type, options = {}) {
       const desc = d.get(type);
       if (!desc) return refusal("unknown-type", `There is no module type "${type}"; the types are: ${catalog.types.map((t) => t.type).join(", ")}.`);
-      let id = options.id;
+      let id = options.id ?? settings.newId?.(type, patch);
       if (id === undefined) {
         let n = 1;
         while (patch.modules.some((m) => m.id === `${type}${n}`)) n++;
