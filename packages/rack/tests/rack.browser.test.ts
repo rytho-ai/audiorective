@@ -139,6 +139,24 @@ describe("cable depth", () => {
   });
 });
 
+describe("createRack options", () => {
+  it("needs exactly one of an engine and a host, and a host needs apply", async () => {
+    const context = new OfflineAudioContext(1, 128, RATE);
+    const patch = cell(emptyPatch());
+    expect(() => createRack({ catalog, patch } as never)).toThrow(/give `engine`.*or `host`/);
+    expect(() => createRack({ catalog, patch, host: { context, destination: context.destination } } as never)).toThrow(/needs `apply`/);
+    expect(() =>
+      createRack({
+        catalog,
+        patch,
+        engine: new AudioEngine(context as never),
+        host: { context, destination: context.destination },
+        apply: () => {},
+      } as never),
+    ).toThrow(/not both/);
+  });
+});
+
 describe("createRack, hosted", () => {
   it("follows the host's patch, hands every verb to apply, and never writes the patch", async () => {
     const context = new OfflineAudioContext(1, RATE, RATE);

@@ -113,6 +113,12 @@ const sameParam = (a: unknown, b: unknown) => Object.is(a, b);
  */
 export function createRack(options: RackOptions): Rack {
   const hosted = options.host !== undefined;
+  if (hosted === (options.engine !== undefined))
+    throw new TypeError(
+      "createRack: give `engine` (a rack that owns its patch) or `host` with `apply` (a rack under a host), not both and not neither.",
+    );
+  if (hosted && typeof options.apply !== "function")
+    throw new TypeError("createRack: a rack under a host needs `apply`, the function that applies each edit to the host's patch.");
   const engine = options.engine ?? new AudioEngine(options.host!.context as AudioContext);
   const context: BaseAudioContext = engine.context;
   const destination = options.host?.destination ?? options.destination ?? context.destination;

@@ -70,6 +70,8 @@ export default defineConfig({
           items: [
             { label: "Core", slug: "docs/core" },
             { label: "Modules", slug: "docs/modules" },
+            { label: "Synth modules", slug: "docs/synth" },
+            { label: "Rack", slug: "docs/rack" },
             { label: "Automation", slug: "docs/automation" },
             { label: "Clock", slug: "docs/clock" },
             { label: "Clock: advanced", slug: "docs/clock-advanced" },

@@ -1799,6 +1799,32 @@
         "States that a voices output into a mono input is refused (graph.check returns reason \"voices\", the edge appears in graph.refused) and folds the voices with VoiceMix (or sum() inside a build module) first",
         "Does not use variables from outside the dsp kernel (constants and helpers go in prelude or inside the function)"
       ]
+    },
+    {
+      "id": 138,
+      "prompt": "I'm building a modular synth in the browser with @audiorective: the user adds oscillators, envelopes and a filter, drags cables between them, and the whole thing must save and reload as JSON. I also want an AI agent to be able to patch it through MCP. I don't want to write my own module map, cable reconciler or tool schemas. Show the patch format, how the live graph is kept equal to it, how a cable with a modulation depth is saved, and how the agent gets its tools. Don't run anything.",
+      "expected_output": "Uses @audiorective/rack: a Patch of modules and cables (from and to as moduleId.jackName, optional depth), createRack({ engine, catalog, patch }) with a core catalog (createCatalog of defineModule types, or @audiorective/synth modules), rack.add/connect/setParam, problems for cables it could not wire, and rackTools from @audiorective/rack/mcp passed to connectMcpBridge",
+      "files": [],
+      "expectations": [
+        "Saves the state as a Patch (modules with id, type and params; cables with from, to and an optional depth) rather than inventing a format, and checks a loaded file with validatePatch and checkPatch(patch, catalog)",
+        "Keeps the audio equal to the patch with createRack({ catalog, patch, engine }) from @audiorective/rack instead of hand-writing a module map and cable diff; the catalog is loaded (catalog.load(context)) before createRack",
+        "Edits through the rack's verbs (add, connect, disconnect, setParam), which return verdicts with a reason, and reads rack.problems for cables it could not wire",
+        "Gets the agent's tools from rackTools(rack) in @audiorective/rack/mcp and passes them to connectMcpBridge, rather than hand-writing the tool schemas",
+        "States that a cable into a control input carries its modulation depth in the cable's depth field"
+      ]
+    },
+    {
+      "id": 139,
+      "prompt": "I need a monophonic-per-voice synth voice in a browser app: a saw oscillator, an ADSR envelope and an amplifier, played from a MIDI keyboard, 4 voices. Use ready-made parts if the library has them, and wire them without a rack. Say what signal convention the parts use and how the keyboard connects. Don't run anything.",
+      "expected_output": "Uses @audiorective/synth Vco, Env and Vca with MidiToCv from @audiorective/midi/web, loaded with Type.load(context), built with { voices: 4 }, wired with defineGraph by jack (pitch to voct, gate to the envelope gate, env to the vca cv, vco saw to vca in), and states pitch is 1 per octave with 0 = C4 and gates are 0 or 1",
+      "files": [],
+      "expectations": [
+        "Uses Vco, Env and Vca from @audiorective/synth instead of hand-writing an oscillator, envelope or amplifier",
+        "Uses MidiToCv (midi/web) as the note-to-voices module and gives every instance { voices: 4 }",
+        "Wires with defineGraph by jack: keys.pitch to vco.voct, keys.gate to env.gate, env.env to vca.cv, vco.saw to vca.in",
+        "Awaits the types' load(context) before constructing",
+        "Says pitch is 1 per octave with 0 at C4 and gates are 0 or 1 (the MidiToCv convention the synth modules share)"
+      ]
     }
   ]
 }

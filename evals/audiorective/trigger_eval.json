@@ -158,5 +158,13 @@
   {
     "query": "explain what 'sample rate' and 'bit depth' mean for a podcast intro; no code, no web app",
     "should_trigger": false
+  },
+  {
+    "query": "my users patch oscillators, filters and envelopes together with cables in a web page and the patch has to save as JSON and be editable by an AI agent",
+    "should_trigger": true
+  },
+  {
+    "query": "I want a ready-made oscillator, ADSR and VCA I can wire to a MIDI keyboard in a Web Audio app, with no Tone.js",
+    "should_trigger": true
   }
 ]
