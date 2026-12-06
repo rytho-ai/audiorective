@@ -22,7 +22,6 @@ export function mountToolbar(
   engine: RackEngine,
   view: RackView,
   onSkin: ((id: SkinId) => void) | undefined,
-  detachAutoStart: (() => void) | undefined,
   play: { player: Player; strip: { show(on: boolean): void } } | undefined,
   files: PatchFiles,
   rec: WavRecording,
@@ -60,11 +59,9 @@ export function mountToolbar(
       : `<svg viewBox="0 0 14 14"><path d="M3 2l9 5-9 5z"/></svg><span>Start</span>`;
   };
   const toggle = async () => {
-    // autoStart re-arms whenever the context suspends, so a user-made Stop would be undone by the next click anywhere
-    if (engine.running) {
-      detachAutoStart?.();
-      await engine.suspend();
-    } else await engine.resume();
+    // engine.suspend() holds against autoStart until engine.resume()
+    if (engine.running) await engine.suspend();
+    else await engine.resume();
     paint();
   };
   run.addEventListener("click", toggle);

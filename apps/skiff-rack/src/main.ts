@@ -33,14 +33,13 @@ async function main() {
   const files = new PatchFiles(store, (t, ms) => view?.say(t, ms));
   const restored = files.restoreAutosave(); // before the engine exists, so the graph is built once, from the right patch
   const engine = await RackEngine.create(store);
-  let detach = () => {};
   view = new RackView(document.getElementById("area")!, store, engine);
   const player = new Player(engine, store);
   view.setPlayer(player);
   await player.open(null); // computer and on-screen keys need no permission; the MIDI light asks for Web MIDI (or reconnects if it was granted before)
   const strip = mountKeyboardStrip(document.getElementById("strip")!, player, engine);
   const recording = new WavRecording(engine);
-  mountToolbar(document.getElementById("bar")!, store, engine, view, undefined, () => detach(), { player, strip }, files, recording);
+  mountToolbar(document.getElementById("bar")!, store, engine, view, undefined, { player, strip }, files, recording);
   void autoConnectMidi(player);
   if (restored)
     view.say(
@@ -48,7 +47,7 @@ async function main() {
       10000,
     );
   // the first click anywhere starts the sound (browsers keep an AudioContext suspended until a gesture)
-  detach = engine.core.autoStart(document);
+  let detach = engine.core.autoStart(document);
   // a new sample rate is a new AudioContext: everything that held the old one lets go and takes the new one
   engine.onReopen(async () => {
     detach();
