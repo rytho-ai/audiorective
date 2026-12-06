@@ -1,6 +1,5 @@
 (async () => {
-  const r = rack,
-    ctx = r.engine.ctx;
+  const r = rack;
   const take = await r.capture.stop();
   const edits = window.__ev.filter((e) => e.type !== "setValue");
   const sr = take.sampleRate,

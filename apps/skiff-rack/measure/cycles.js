@@ -12,7 +12,7 @@ window.__cyc = null;
       res.push("add failed " + t + " " + a.why);
       continue;
     }
-    const c = r.store.dispatch({ type: "connect", from: { module: "m1", jack: "cv" }, to: { module: a.id, jack: inJack[t] } });
+    r.store.dispatch({ type: "connect", from: { module: "m1", jack: "cv" }, to: { module: a.id, jack: inJack[t] } });
     await sleep(150);
     r.store.dispatch({ type: "removeModule", id: a.id });
     await sleep(60);
