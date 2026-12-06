@@ -82,7 +82,9 @@ export function fromNormalized(spec: NormalizedSpec, t: number): number {
   if (!Number.isFinite(t)) return NaN;
   const { min, max, step } = spec;
   const bounded = Math.min(1, Math.max(0, t));
-  const value = spec.scale === "log" ? min * Math.exp(bounded * Math.log(max / min)) : min + bounded * (max - min);
+  // The ends are exact: exp(log(x)) is not always x.
+  const value =
+    bounded === 0 ? min : bounded === 1 ? max : spec.scale === "log" ? min * Math.exp(bounded * Math.log(max / min)) : min + bounded * (max - min);
   if (step === undefined || !(step > 0)) return value;
   let n = Math.round((value - min) / step);
   if (min + n * step > max) n -= 1;

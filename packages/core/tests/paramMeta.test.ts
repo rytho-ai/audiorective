@@ -22,6 +22,18 @@ describe("toNormalized / fromNormalized", () => {
     for (const t of [0, 0.1, 0.37, 0.9, 1]) expect(toNormalized(spec, fromNormalized(spec, t))).toBeCloseTo(t, 10);
   });
 
+  test("the ends are exact, and a dB-style fader taper is a log scale from 0.01 to 1", () => {
+    const taper = { min: 0.01, max: 1, scale: "log" as const };
+    expect(fromNormalized(taper, 1)).toBe(1);
+    expect(fromNormalized(taper, 0)).toBe(0.01);
+    for (let n = 0.01; n <= 1; n += 0.01) {
+      const gain = 10 ** ((n - 1) * 2); // dj-booth's channel fader curve: 1 is unity, 0.5 is -20 dB
+      expect(fromNormalized(taper, n) / gain).toBeCloseTo(1, 12);
+      expect(toNormalized(taper, gain)).toBeCloseTo(1 + Math.log10(gain) / 2, 12);
+    }
+    expect(toNormalized(taper, 0)).toBe(0); // silence reads as the bottom of the fader
+  });
+
   test("step snaps the value, counted from min, and never leaves the range", () => {
     const spec = { min: 0, max: 1, step: 0.1 };
     expect(fromNormalized(spec, 0.33)).toBe(0.3);
