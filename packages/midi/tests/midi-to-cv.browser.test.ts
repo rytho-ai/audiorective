@@ -148,6 +148,17 @@ describe("MidiToCv outputs", () => {
     expect(at(gate[0]!, 0.3) + at(gate[1]!, 0.3)).toBe(2);
   });
 
+  it("lets voices above a lowered activeVoices go: their gates fall and they leave voiceNotes", async () => {
+    const gate = await read("gate", 3, (m) => {
+      m.noteOn(60);
+      m.noteOn(62);
+      m.noteOn(64);
+      m.activeVoices = 2; // takes effect at the context's current time
+      expect([...m.voiceNotes.value]).toEqual([60, 62, -1]);
+    });
+    expect([at(gate[0]!, 0.3), at(gate[1]!, 0.3), at(gate[2]!, 0.3)]).toEqual([1, 1, 0]);
+  });
+
   it("with one voice, keeps a stack: releasing the top note returns to the one below it, gate held", async () => {
     const script = (m: ModuleOf<typeof MidiToCv>) => {
       m.noteOn(60, { when: 0.05 });

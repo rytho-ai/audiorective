@@ -258,6 +258,25 @@ export class MidiToCv extends Base implements Instrument {
     }
   }
 
+  /** How many voices are live (see `Module.activeVoices`); lowering it releases the voices above the new limit now. */
+  override get activeVoices(): number {
+    return super.activeVoices;
+  }
+  override set activeVoices(n: number) {
+    super.activeVoices = n;
+    const t = this.now();
+    let changed = false;
+    this.alloc.forEach((st, v) => {
+      if (v >= n && st.gated) {
+        this.per.gate[v]!.offset.setValueAtTime(0, t);
+        st.gated = false;
+        changed = true;
+      }
+    });
+    if (n > 1) this.stack.length = 0;
+    if (changed) this.publish();
+  }
+
   /** Stops the sources, releases the jacks and leaves the engine. Safe to call twice. */
   override dispose(): void {
     if (this.gone) return;
