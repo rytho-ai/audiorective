@@ -233,7 +233,7 @@ export class AudioEngine {
       snapshot: () => inner.snapshot(),
       idOf: (endpoint) => inner.idOf(endpoint),
       reaches: (from, to) => inner.reaches(from, to),
-      check: (edge) => inner.check(edge),
+      check: (edge, checkOptions) => inner.check(edge, checkOptions),
       refused: inner.refused,
     };
     const internals = _graphInternals.get(inner);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AudioProcessor, cell, defineGraph, defineModule, effect, jack, type EdgeList, type GraphEdge } from "../src";
+import { AudioEngine, AudioProcessor, cell, defineGraph, defineModule, effect, jack, type EdgeList, type GraphEdge } from "../src";
 
 const SR = 48000;
 
@@ -118,6 +118,18 @@ describe("GraphHandle.check", () => {
     expect(verdict.loop.map((m) => m.id)).toEqual(["a1", "b1", "c1"]);
     expect(verdict.message).toMatch(/a1 -> b1 -> c1 -> a1/);
     expect(verdict.message).toMatch(/delay-free loop/);
+  });
+
+  it("answers `without` on a graph made by an engine too (a cable being moved)", () => {
+    const ctx = offline();
+    const engine = new AudioEngine(ctx as unknown as AudioContext);
+    const a = new Pass(ctx, { id: "a1" });
+    const b = new Pass(ctx, { id: "b1" });
+    const edge: GraphEdge = [a.jacks.out, b.jacks.in];
+    const g = engine.defineGraph(() => [edge]);
+    expect(g.check([b.jacks.out, a.jacks.in]).ok).toBe(false);
+    expect(g.check([b.jacks.out, a.jacks.in], { without: [edge] })).toEqual({ ok: true });
+    engine.dispose();
   });
 
   it("changes nothing: no edge is added, none refused, no node made", () => {
