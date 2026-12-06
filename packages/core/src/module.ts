@@ -164,6 +164,11 @@ export interface ModuleBuildEnv<P, J> {
   jacks: { readonly [K in keyof J]: GainNode };
   /** Each number param as a signal: a `ConstantSourceNode` whose output is the knob value plus what the param's control inputs add. Connect it to a native `AudioParam` whose own value is 0. */
   signals: { readonly [K in keyof P as P[K] extends NumberParamSpec ? K : never]: ConstantSourceNode };
+  /**
+   * A mono node that carries the sum of every voice of a `voices` input jack, exact for any voice count (a native down-mix only sums 2, 4 and 6 channels).
+   * The module owns it and releases it on dispose.
+   */
+  sum(jack: GainNode): GainNode;
   /** Creates an `AudioWorkletNode` the module owns and closes on dispose. The worklet must have been registered by `load`. */
   worklet(name: string, options?: AudioWorkletNodeOptions): AudioWorkletNode;
 }
@@ -519,10 +524,29 @@ export class Module<
       }
 
       if (def.build) {
-        const env = { context, id: options?.id, voices, params: made, jacks: gains, signals, worklet: helpers.worklet } as unknown as ModuleBuildEnv<
-          Record<string, ModuleParamSpec>,
-          Record<string, JackSpec>
-        >;
+        const sum = (jack: GainNode): GainNode => {
+          // one splitter output per voice, all ended on one mono node: Web Audio adds them, whatever their number
+          const out = new GainNode(context, { channelCount: 1, channelCountMode: "explicit" });
+          extraNodes.push(out);
+          if (jack.channelCount === 1) jack.connect(out);
+          else {
+            const split = new ChannelSplitterNode(context, { numberOfOutputs: jack.channelCount });
+            jack.connect(split);
+            for (let v = 0; v < jack.channelCount; v++) split.connect(out, v, 0);
+            extraNodes.push(split);
+          }
+          return out;
+        };
+        const env = {
+          context,
+          id: options?.id,
+          voices,
+          params: made,
+          jacks: gains,
+          signals,
+          sum,
+          worklet: helpers.worklet,
+        } as unknown as ModuleBuildEnv<Record<string, ModuleParamSpec>, Record<string, JackSpec>>;
         built = def.build(env) || undefined;
         latency = built?.latency;
       } else latency = def.worklet!.latency;

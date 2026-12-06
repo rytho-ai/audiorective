@@ -167,6 +167,44 @@ describe("voices on jacks", () => {
   });
 });
 
+// A module that folds its voices input into one mono output with the library's own sum.
+const Fold = defineModule({
+  type: "vfold",
+  title: "Fold",
+  params: {},
+  jacks: { in: jack.audioIn({ voices: true }), out: jack.audioOut() },
+  build: ({ jacks, sum }) => {
+    sum(jacks.in).connect(jacks.out);
+  },
+});
+
+describe("folding voices inside a build module", () => {
+  it("sums every voice of a voices input exactly, for every voice count from 1 to 16", async () => {
+    for (let n = 1; n <= 16; n++) {
+      const ch = await render(1, (ctx) => {
+        const src = new Source(ctx, { voices: n });
+        const fold = new Fold(ctx, { voices: n });
+        fold.jacks.out.node.connect(ctx.destination);
+        return [[src.jacks.out, fold.jacks.in]];
+      });
+      expect(last(ch[0]!)).toBeCloseTo((0.1 * n * (n + 1)) / 2, 5);
+    }
+  });
+
+  it("adds a mono cable to every voice before the sum", async () => {
+    const ch = await render(1, (ctx) => {
+      const src = new Source(ctx, { voices: 3 });
+      const fold = new Fold(ctx, { voices: 3 });
+      fold.jacks.out.node.connect(ctx.destination);
+      return [
+        [src.jacks.out, fold.jacks.in],
+        [constant(ctx, 1), fold.jacks.in],
+      ];
+    });
+    expect(last(ch[0]!)).toBeCloseTo(0.1 + 0.2 + 0.3 + 3, 5);
+  });
+});
+
 describe("the voices edge rule", () => {
   it("refuses a voices output into a mono input, saying to fold the voices down first", () => {
     const ctx = new OfflineAudioContext(1, 128, 48000);
