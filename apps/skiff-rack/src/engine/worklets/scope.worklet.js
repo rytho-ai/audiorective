@@ -1,4 +1,4 @@
-// mono-only inputs: a polyphonic cable that reaches them is summed (monoSum in the prelude)
+// voices inputs with copy: false (a mono cable ends on voice 1 only): the voices of a polyphonic cable are summed here (monoSum in the prelude)
 const SC = [0, 1, 2].map(() => new Float32Array(128));
 // SCOPE: copies two input signals through untouched and captures raw samples for the screen.
 // A frame starts at a rising crossing of the trigger level on A (or a rising edge on the Trig input when it is patched);

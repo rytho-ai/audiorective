@@ -1785,6 +1785,20 @@
         "Does not invent an API outside @audiorective/core (no engine.patch, no module.connectTo, no jack.cableTo)"
       ],
       "required_references": ["audiorective/references/modules.md"]
+    },
+    {
+      "id": 137,
+      "prompt": "I'm adding polyphony to a modular synth built with @audiorective/core modules: a keyboard module that allocates 8 voices (lowest free voice, steal the oldest), an oscillator, a filter whose cutoff is moved by a per-voice envelope and by a mono LFO (octaves), and a VCA. I don't want twin jacks, a voice-count pass over the patch, or my own sum worklet. Show how the voices are declared, how the filter is written once as mono code, and what happens when someone patches the oscillator's voices output straight into a mono mixer input. Don't run anything.",
+      "expected_output": "Uses voices: true on the jacks and { voices: 8 } on the instances, MidiToCv for allocation, defineModule({ dsp: dsp({ state, sample }) }) for the filter with jack.controlIn({ moves, depth: { octaves }, voices: true }), VoiceMix (or sum in a build module) to fold the voices, and explains that a voices output into a mono input is refused with reason voices",
+      "files": [],
+      "expectations": [
+        "Declares per-voice jacks with jack.audioOut({ voices: true }) / jack.audioIn({ voices: true }) and gives instances { voices: 8 }, instead of twin mono and polyphonic jacks or a hand-written voice-count analysis",
+        "Uses MidiToCv from @audiorective/midi/web as the voice allocator (an Instrument, played by MidiKeyboard) rather than writing an allocator",
+        "Writes the filter once as mono code with dsp({ state, sample }) in defineModule({ dsp }), with state per voice and inputs, outputs and params keyed by name, not a hand-written worklet with per-voice arrays",
+        "Moves the cutoff with jack.controlIn({ moves: \"cutoff\", depth: { octaves: n }, voices: true }) so the envelope applies per voice, and a mono LFO cable reaches every voice, without a separate sum or copy",
+        "States that a voices output into a mono input is refused (graph.check returns reason \"voices\", the edge appears in graph.refused) and folds the voices with VoiceMix (or sum() inside a build module) first",
+        "Does not use variables from outside the dsp kernel (constants and helpers go in prelude or inside the function)"
+      ]
     }
   ]
 }

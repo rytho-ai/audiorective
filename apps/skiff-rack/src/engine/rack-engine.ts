@@ -79,7 +79,7 @@ export class RackEngine {
   /** bumped by a load that must rebuild every module, so a new key makes `live` build them again */
   private generation = 0;
   private readonly cables: Cell<CableData[]>;
-  /** voices per module (see `voices.ts`); a cable from a source with several voices ends on the polyphonic twin of its input jack */
+  /** voices per module (see `voices.ts`): the `activeVoices` each module is given */
   private readonly voices: Cell<ReadonlyMap<string, number>>;
   private readonly voiceListeners = new Set<() => void>();
   private unsubscribe: () => void = () => {};
@@ -154,11 +154,10 @@ export class RackEngine {
     const fade = this.offline ? 0 : CABLE_FADE;
     return this.core.defineGraph(
       () => {
-        const voices = this.voices.value;
         const edges: GraphEdge[] = [];
         for (const c of this.cables.value) {
           const from = this.modules.get(c.from.module)?.jack(c.from.jack);
-          const to = this.modules.get(c.to.module)?.inputFor(c.to.jack, cableVoices(c, this.store.patch, voices));
+          const to = this.modules.get(c.to.module)?.jack(c.to.jack);
           // a cable carries a control or audio signal at the same time it leaves: no compensating delay (no module has a latency)
           if (from && to) edges.push([from, to, { label: `${c.from.module}.${c.from.jack} -> ${c.to.module}.${c.to.jack}`, compensate: false }]);
         }
@@ -177,16 +176,18 @@ export class RackEngine {
    */
   checkCable(from: JackRef, to: JackRef, ignore?: string): string | null {
     const src = this.modules.get(from.module)?.jack(from.jack);
-    const dst = this.modules.get(to.module)?.inputFor(to.jack, 1);
+    const dst = this.modules.get(to.module)?.jack(to.jack);
     if (!src || !dst) return null;
     const moved = this.store.patch.cables.find((c) => c.id === ignore);
     const edgeOf = (c: CableData): GraphEdge | null => {
       const f = this.modules.get(c.from.module)?.jack(c.from.jack);
-      const t = this.modules.get(c.to.module)?.inputFor(c.to.jack, cableVoices(c, this.store.patch, this.voices.value));
+      const t = this.modules.get(c.to.module)?.jack(c.to.jack);
       return f && t ? [f, t, { compensate: false }] : null;
     };
     const without = moved ? [edgeOf(moved)].filter((e): e is GraphEdge => !!e) : [];
     const verdict = this.graph.check([src, dst], { without });
+    // a voices output into a mono input: the library's reason is the text, as it says to fold the voices first
+    if (!verdict.ok && verdict.reason === "voices") return verdict.message.replace(/^defineGraph: /, "");
     if (verdict.ok || verdict.reason !== "delay-free-loop") return null;
     // the loop as the person reads it: starting at the module the cable leaves
     const ring = [...verdict.loop];
@@ -333,7 +334,7 @@ export class RackEngine {
     for (const [id, n] of next) if (prev.get(id) !== n) changed = true;
     // the graph reads the voices, so a change re-aims the cables that end on a polyphonic twin
     if (changed) this.voices.value = next;
-    for (const mod of this.modules.values()) mod.setVoices(next.get(mod.id!) ?? 1);
+    for (const mod of this.modules.values()) mod.activeVoices = Math.max(1, Math.min(mod.voices, next.get(mod.id!) ?? 1));
     if (changed) for (const l of this.voiceListeners) l();
     return changed;
   }
@@ -381,12 +382,7 @@ export class RackEngine {
   private applyKnob(moduleId: string, param: string) {
     const mod = this.modules.get(moduleId)!;
     mod.knob(param).value = this.store.value(moduleId, param);
-    if (mod instanceof MidiCvModule) {
-      if (param === "voices") {
-        mod.applyVoices();
-        this.refreshVoices();
-      } else if (param === "bend") mod.applyBend();
-    }
+    if (mod instanceof MidiCvModule && param === "voices") this.refreshVoices();
   }
 
   /**

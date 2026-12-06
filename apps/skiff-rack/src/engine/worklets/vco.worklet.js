@@ -1,5 +1,5 @@
 // VCO: saw, pulse and triangle computed with polyBLEP at 4x the sample rate and decimated by a 191-tap Kaiser FIR (stopband from 24 kHz),
-// sine as is (delayed by the filter's delay so all four outputs line up); pitch 1 V/oct, exponential FM, PWM, hard sync.
+// sine as is (delayed by the filter's delay so all four outputs line up); pitch 1 V/oct, exponential FM, PWM.
 // polyBLEP alone leaves harmonics just above Nyquist folded back at only -35 dB at C6 (measured); the oversampling brings that below -70 dB.
 const OS = 4,
   TAPS = 191,
@@ -59,12 +59,11 @@ class Decimator {
     return y;
   }
 }
-/** the state of one voice: its phase, its integrator, the sync Schmitt trigger, three decimators and the delay line of the sine */
+/** the state of one voice: its phase, its integrator, three decimators and the delay line of the sine */
 class VcoVoice {
   constructor() {
     this.phase = 0;
     this.tri = 0;
-    this.syncHigh = false;
     this.dSaw = new Decimator();
     this.dSqr = new Decimator();
     this.dTri = new Decimator();
@@ -72,8 +71,8 @@ class VcoVoice {
     this.sinW = 0;
   }
 }
-// Ports: 0..3 are the polyphonic V/Oct, FM, PWM and Sync (channel v is voice v); 4..7 are the same jacks' mono ports, added to every voice.
-// Outputs: sin, tri, saw, sqr, eight channels each; only the first `nv` voices are computed (the most channels any polyphonic port carries).
+// Ports: 0..2 are the V/Oct, FM and PWM jacks: voices jacks, so channel v is voice v (a mono cable is copied to every voice by the library).
+// Outputs: sin, tri, saw, sqr, one channel per voice; only the first `active` voices are computed (the module's `activeVoices`, sent as a message).
 class RackVco extends AudioWorkletProcessor {
   static get parameterDescriptors() {
     const k = "k-rate";
@@ -88,6 +87,7 @@ class RackVco extends AudioWorkletProcessor {
     super();
     this.voices = Array.from({ length: MAXV }, () => new VcoVoice());
     this.want = { saw: true, sqr: true, tri: true }; // outputs with a cable; the others are not computed
+    this.active = MAXV;
     this.alive = true;
     this.port.postMessage({ ready: true });
     this.port.onmessage = (e) => {
@@ -95,18 +95,14 @@ class RackVco extends AudioWorkletProcessor {
       if (m.dispose) this.alive = false;
       if (m.seq) this.port.postMessage({ ack: m.seq }); // the engine waits for this before an offline render starts (P5)
       if (m.patchedOut) this.want = { saw: !!m.patchedOut.saw, sqr: !!m.patchedOut.sqr, tri: !!m.patchedOut.tri };
+      if (m.active) this.active = m.active;
     };
   }
   process(inputs, outputs, parameters) {
     const pVo = inputs[0],
       pFm = inputs[1],
-      pPw = inputs[2],
-      pSy = inputs[3];
-    const mVo = inputs[4][0],
-      mFm = inputs[5][0],
-      mPw = inputs[6][0],
-      mSy = inputs[7][0];
-    const nv = voicesOf(pVo, pFm, pPw, pSy);
+      pPw = inputs[2];
+    const nv = Math.min(this.active, outputs[0].length);
     const n = outputs[0][0].length,
       fs = sampleRate;
     const base = parameters.frequency[0] * Math.pow(2, parameters.fine[0] / 1200);
@@ -120,9 +116,7 @@ class RackVco extends AudioWorkletProcessor {
       const st = this.voices[v];
       const vo = pVo[v],
         fmIn = pFm[v],
-        pwmIn = pPw[v],
-        sync = pSy[v];
-      const hasSync = !!(sync || mSy);
+        pwmIn = pPw[v];
       const sin = outputs[0][v],
         tri = outputs[1][v],
         saw = outputs[2][v],
@@ -133,21 +127,13 @@ class RackVco extends AudioWorkletProcessor {
         sinBuf = st.sinBuf;
       let ph = st.phase,
         tr = st.tri,
-        sh = st.syncHigh,
         sw = st.sinW;
       for (let i = 0; i < n; i++) {
-        const oct = two(vo, mVo, i) / V + two(fmIn, mFm, i) * fmAmt;
+        const oct = (vo ? vo[i] : 0) / V + (fmIn ? fmIn[i] : 0) * fmAmt;
         let f = base * Math.pow(2, oct);
         if (f > fs * 0.45) f = fs * 0.45;
         const dt = f / fs;
-        if (hasSync) {
-          const s = two(sync, mSy, i);
-          if (!sh && s > GATE_ON) {
-            sh = true;
-            ph = 0;
-          } else if (sh && s < GATE_OFF) sh = false;
-        }
-        let pw = pwK + two(pwmIn, mPw, i) * 0.4;
+        let pw = pwK + (pwmIn ? pwmIn[i] : 0) * 0.4;
         pw = pw < 0.05 ? 0.05 : pw > 0.95 ? 0.95 : pw;
         // the sine, delayed so that it lines up with the filtered waves
         sinBuf[sw] = Math.sin(6.283185307179586 * ph);
@@ -189,7 +175,6 @@ class RackVco extends AudioWorkletProcessor {
       }
       st.phase = ph;
       st.tri = tr;
-      st.syncHigh = sh;
       st.sinW = sw;
     }
     return this.alive;

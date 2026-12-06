@@ -85,7 +85,7 @@ export class Player {
 
   private readonly instrument = {
     noteOn: (note: number, o?: { velocity?: number; when?: number }) => {
-      this.target()?.noteOn(note, o?.velocity ?? 1, o?.when);
+      this.target()?.noteOn(note, o);
     },
     noteOff: (note: number, when?: number) => {
       this.target()?.noteOff(note, when);
@@ -132,7 +132,7 @@ export class Player {
       channel = status & 0x0f;
     const mc = this.target();
     if (kind === 0xe0) {
-      mc?.setBend(((d1 | (d2 << 7)) - 8192) / 8192);
+      mc?.scheduleMidi(data, this.engine.ctx.currentTime);
       return;
     }
     if (kind !== 0xb0) return;
@@ -149,8 +149,8 @@ export class Player {
       this.changed();
       return;
     }
-    if (d1 === 1) mc?.setMod(d2 / 127);
-    mc?.controller(d1, d2 / 127);
+    // the mod wheel and the two chosen controllers (the sustain pedal is the keyboard's own and never goes on)
+    if (d1 !== 64) mc?.scheduleMidi(data, this.engine.ctx.currentTime);
     for (const b of this.store.patch.midiMap ?? []) {
       if (b.cc !== d1 || (b.channel >= 0 && b.channel !== channel)) continue;
       const m = this.store.module(b.module);

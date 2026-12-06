@@ -1601,24 +1601,24 @@ Every name below is exported by the entry named in its heading, and nothing else
 
 ```text
 values: AudioBufferCache, AudioEngine, AudioProcessor, BufferPlayer, Cell, DEFAULT_SYNC_INTERVAL_MS,
-  EngineEnvironmentError, FilePlayer, Jack, LatencyUnknownError, Module, Param, ParamSync, ReadonlyCell, Sampler,
-  SchedulableParam, Spatial, WorkletUnavailableError, applyEventTransforms, assertSound, batch, cell, computed,
-  createCatalog, createEngine, defineGraph, defineModule, effect, encodeWav, encodeWavBytes, encodeWavData,
-  encodeWavHeader, formatParamValue, fromNormalized, hash01, jack, loadAudioBuffer, noteNumber, param,
+  EngineEnvironmentError, FilePlayer, Jack, LatencyUnknownError, MAX_VOICES, Module, Param, ParamSync, ReadonlyCell,
+  Sampler, SchedulableParam, Spatial, VoiceMix, WorkletUnavailableError, applyEventTransforms, assertSound, batch, cell,
+  computed, createCatalog, createEngine, defineGraph, defineModule, dsp, effect, encodeWav, encodeWavBytes,
+  encodeWavData, encodeWavHeader, formatParamValue, fromNormalized, hash01, jack, loadAudioBuffer, noteNumber, param,
   pcmFromAudioBuffer, playSound, readonlyCell, registerWorklet, renderOffline, resamplePCM, resolveHitEdit,
   toNormalized, untracked, withCancel
 types: AudioEngineOptions, BeatEvent, BeatTiming, BufferPlayerOptions, BuildHelpers, BuildResult, CancellableEvent,
-  Catalog, CellOptions, ChoiceParamSpec, ComputedAccessor, ControlInOptions, EdgeList, EdgeOptions, EdgeVerdict,
-  EncodeWavOptions, EngineResources, EventTransform, EventTransformContext, EventTransformInput, EventTransformUnit,
-  FilePlayerOptions, GraphEdge, GraphHandle, GraphOptions, GraphSink, GraphSnapshot, GraphSource, HitExpression,
-  HitPoint, HitTiming, JackDescription, JackDirection, JackOptions, JackSignal, JackSpec, Keyed, ModuleBuildEnv,
-  ModuleBuilt, ModuleDefinition, ModuleDescription, ModuleInstanceDescription, ModuleOf, ModuleOptions, ModuleParamSpec,
-  ModulePath, ModulePathSpec, ModuleType, ModuleWorklet, NormalizedSpec, NoteName, NumberParamSpec, PCMData, ParamBind,
-  ParamCheck, ParamDescription, ParamKind, ParamOptions, ParamRange, ParamScale, ParamSpec, ParamValueDescription,
-  ParamsOf, PcmFromAudioBufferOptions, PlayOptions, PlaySoundOptions, Random, Readable, RefusedEdge,
-  RenderOfflineOptions, ResamplePCMOptions, ResampleQuality, SamplerOptions, ScheduledEvent, SecondsOf, SignalAccessor,
-  Sound, SoundFactory, SoundHit, SoundVoice, SpatialOptions, TimedBeatEvent, TimedEvent, ToggleParamSpec, ValueRange,
-  ValuesOf, Voice, WavFormat
+  Catalog, CellOptions, ChoiceParamSpec, ComputedAccessor, ControlInOptions, DspIo, DspKernel, EdgeList, EdgeOptions,
+  EdgeVerdict, EncodeWavOptions, EngineResources, EventTransform, EventTransformContext, EventTransformInput,
+  EventTransformUnit, FilePlayerOptions, GraphEdge, GraphHandle, GraphOptions, GraphSink, GraphSnapshot, GraphSource,
+  HitExpression, HitPoint, HitTiming, JackDescription, JackDirection, JackOptions, JackSignal, JackSpec, Keyed,
+  ModDepth, ModuleBuildEnv, ModuleBuilt, ModuleDefinition, ModuleDescription, ModuleInstanceDescription, ModuleOf,
+  ModuleOptions, ModuleParamSpec, ModulePath, ModulePathSpec, ModuleType, ModuleWorklet, NormalizedSpec, NoteName,
+  NumberParamSpec, OctaveDepth, PCMData, ParamBind, ParamCheck, ParamDescription, ParamKind, ParamOptions, ParamRange,
+  ParamScale, ParamSpec, ParamValueDescription, ParamsOf, PcmFromAudioBufferOptions, PlayOptions, PlaySoundOptions,
+  Random, Readable, RefusedEdge, RenderOfflineOptions, ResamplePCMOptions, ResampleQuality, SamplerOptions,
+  ScheduledEvent, SecondsOf, SignalAccessor, Sound, SoundFactory, SoundHit, SoundVoice, SpatialOptions, TimedBeatEvent,
+  TimedEvent, ToggleParamSpec, ValueRange, ValuesOf, Voice, WavFormat
 ```
 
 ### `@audiorective/core/peaks`

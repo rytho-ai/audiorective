@@ -1,5 +1,3 @@
-// mono-only inputs: a polyphonic cable that reaches them is summed (monoSum in the prelude)
-const SC = [0, 1, 2].map(() => new Float32Array(128));
 // CLOCK: the master clock. One beat phase (in quarter notes) runs at `tempo`; the outputs are 50 % square pulses
 // at x1 (every beat), x2 (every eighth), /2 and /4. Rising edges land on exact samples, so SEQ and LFO that follow
 // these cables stay in step for as long as it runs. Run and Reset are signals too (Schmitt trigger on any cable).
@@ -29,8 +27,8 @@ class RackClock extends AudioWorkletProcessor {
     };
   }
   process(inputs, outputs, parameters) {
-    const runIn = monoSum(inputs[0], SC[0]),
-      rstIn = monoSum(inputs[1], SC[1]);
+    const runIn = inputs[0][0],
+      rstIn = inputs[1][0];
     const o1 = outputs[0][0],
       o2 = outputs[1][0],
       o3 = outputs[2][0],

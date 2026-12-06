@@ -1,5 +1,3 @@
-// mono-only inputs: a polyphonic cable that reaches them is summed (monoSum in the prelude)
-const SC = [0, 1, 2].map(() => new Float32Array(128));
 // SEQ.8: eight steps. Follows a clock on its Clock input (Schmitt trigger) when one is patched, otherwise runs on its own tempo.
 const SCALE = [0, 2, 3, 5, 7, 8, 10, 12, 14, 15, 17, 19, 20, 22, 24];
 class RackSeq extends AudioWorkletProcessor {
@@ -37,8 +35,8 @@ class RackSeq extends AudioWorkletProcessor {
     };
   }
   process(inputs, outputs, parameters) {
-    const clk = monoSum(inputs[0], SC[0]),
-      rst = monoSum(inputs[1], SC[1]);
+    const clk = inputs[0][0],
+      rst = inputs[1][0];
     const cvO = outputs[0][0],
       gateO = outputs[1][0],
       trigO = outputs[2][0],

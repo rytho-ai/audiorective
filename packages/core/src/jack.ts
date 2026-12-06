@@ -17,14 +17,37 @@ export interface JackOptions {
    * inputs (or outputs), not counting `moves` jacks. Not allowed together with `moves`.
    */
   port?: number;
+  /**
+   * The jack carries one channel per voice: as many channels as the module instance's `voices`. A mono output into a `voices` input is copied to every voice; a `voices`
+   * output into a mono input is refused (fold the voices down first, for example with `VoiceMix`). Default false: one channel.
+   */
+  voices?: boolean;
+  /**
+   * For a `voices` input: whether a mono cable is copied to every voice (default true). `false` ends a mono cable on voice 1 only, for a module that folds its
+   * voices into one signal (`sum`) and must not count the copies: a mono cable is then summed once and a `voices` cable once per voice.
+   */
+  copy?: boolean;
+}
+
+/** How far a control signal of +1 moves the param it feeds: a number in the param's own unit, or `{ octaves }` for an exact exponential law around the knob value. */
+export type ModDepth = number | OctaveDepth;
+
+/** An exponential control depth: a signal of +1 multiplies the param by `2 ** octaves`. */
+export interface OctaveDepth {
+  /** Octaves a signal of +1 moves the param; negative values move it down. */
+  octaves: number;
 }
 
 /** Options of `jack.controlIn`. */
 export interface ControlInOptions extends JackOptions {
   /** The key of a number param this jack moves: a signal of +1 adds `depth` to the param's value. Not allowed together with `port`. */
   moves?: string;
-  /** How far a signal of +1 moves the `moves` param, in the param's own unit. Default: half the param's range (`(max - min) / 2`). */
-  depth?: number;
+  /**
+   * How far a signal of +1 moves the `moves` param: a number adds that much in the param's own unit (default: half the param's range, `(max - min) / 2`);
+   * `{ octaves }` multiplies the param by `2 ** (signal * octaves)`, exactly. An octave depth needs a `dsp` or `build` module. With both kinds on one param the
+   * value is `(knob + added) * 2 ** octaves`.
+   */
+  depth?: ModDepth;
 }
 
 /** A jack as declared by `jack.audioIn`, `jack.audioOut`, `jack.controlIn` or `jack.controlOut`. */
@@ -71,10 +94,19 @@ export class Jack {
   readonly signal: JackSignal;
   /** The param this control input moves, when it has one. */
   readonly moves?: string;
-  /** How far a signal of +1 moves the `moves` param, in its unit; undefined without `moves`. */
-  readonly depth?: number;
+  /** How far a signal of +1 moves the `moves` param (see `ModDepth`); undefined without `moves`. */
+  readonly depth?: ModDepth;
   /** The worklet port the jack is wired to, for a worklet module; undefined for a `moves` jack and for a build module. */
   readonly port?: number;
+  /** True when the jack carries one channel per voice of its module (`module.voices`). */
+  readonly voices: boolean;
+  /** False for a `voices` input declared with `copy: false`: a mono cable ends on voice 1 only. */
+  readonly copy: boolean;
+  /**
+   * For a `voices` input of a module with more than one voice: the mono entry that copies a mono cable to every voice. The graph ends a cable that is not a
+   * `voices` output here. Undefined otherwise.
+   */
+  readonly spread?: GainNode;
   /** The unity `GainNode` that is this jack: cables connect to it, the module's DSP reads from or writes to it. */
   readonly node: GainNode;
   /** The module this jack belongs to. */
@@ -88,8 +120,11 @@ export class Jack {
     direction: JackDirection;
     signal: JackSignal;
     moves?: string;
-    depth?: number;
+    depth?: ModDepth;
     port?: number;
+    voices?: boolean;
+    copy?: boolean;
+    spread?: GainNode;
     node: GainNode;
     owner: Module;
   }) {
@@ -101,6 +136,9 @@ export class Jack {
     this.moves = init.moves;
     this.depth = init.depth;
     this.port = init.port;
+    this.voices = init.voices === true;
+    this.copy = init.copy !== false;
+    this.spread = init.spread;
     this.node = init.node;
     this.owner = init.owner;
   }

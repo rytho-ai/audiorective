@@ -97,6 +97,14 @@ export type EdgeVerdict =
   | {
       /** False: the edge cannot be added. */
       ok: false;
+      /** A `voices` output feeds an input that is not a `voices` jack (a mono jack, a plain node or an `AudioParam`): fold the voices down first. */
+      reason: "voices";
+      /** What is wrong and how to fix it, in words an agent or a user can act on. */
+      message: string;
+    }
+  | {
+      /** False: the edge cannot be added. */
+      ok: false;
       /** An identical edge is already in the graph. */
       reason: "duplicate";
       /** What is wrong, in words an agent or a user can act on. */
@@ -107,8 +115,8 @@ export type EdgeVerdict =
 export interface RefusedEdge {
   /** The edge as the edge list gave it. */
   edge: GraphEdge;
-  /** Why it was left out: it closes a delay-free loop, or it starts at an input jack or ends at an output jack. */
-  reason: "delay-free-loop" | "direction";
+  /** Why it was left out: it closes a delay-free loop, it starts at an input jack or ends at an output jack, or it feeds a `voices` output into an input that is not a `voices` jack. */
+  reason: "delay-free-loop" | "direction" | "voices";
   /** What is wrong and how to fix it, in words an agent or a user can act on. */
   message: string;
   /** For a loop: the modules it runs through, in order. */
@@ -177,6 +185,8 @@ interface Wire {
   toOwner?: AudioProcessor;
   /** Seconds the wire fades in and out; 0 connects at once. */
   fade?: number;
+  /** Where the cable physically ends when that is not `to`: a mono cable into a `voices` jack ends on the jack's `spread` entry, which copies it to every voice. */
+  via?: AudioNode;
   /** Left out of the join-point arrival math (the edge or the graph turned compensation off). */
   noComp?: boolean;
   /** A virtual wire: the declared route through a processor or module, which the solver follows but no node carries. */
@@ -301,6 +311,32 @@ function directionProblem(from: GraphSource, to: GraphSink, label?: string): str
   return undefined;
 }
 
+/** The jack an endpoint stands for: itself, or a module's first jack facing `direction`. */
+function endpointJack(v: object, direction: "in" | "out"): Jack | undefined {
+  if (v instanceof Jack) return v;
+  return isModule(v) ? Object.values(v.jacks).find((j) => j.direction === direction) : undefined;
+}
+
+/** The reason an edge cannot join the graph because a `voices` output feeds something that is not a `voices` input, or undefined. */
+function voicesProblem(from: GraphSource, to: GraphSink, label?: string): string | undefined {
+  const src = endpointJack(from, "out");
+  if (!src || src.direction !== "out" || !src.voices) return undefined;
+  const dst = endpointJack(to, "in");
+  if (dst?.voices) return undefined;
+  const a = describeEndpoint(from, label);
+  const b = describeEndpoint(to, label);
+  const what = dst ? `${describeEndpoint(dst)} takes a single signal` : `${b} takes a single signal`;
+  return `defineGraph: ${a} -> ${b}: ${describeEndpoint(src)} carries one signal per voice and ${what}; fold the voices down first (a VoiceMix module sums them), or give the receiving jack voices: true`;
+}
+
+/** The node a cable from `from` to the `to` endpoint ends on: a mono cable into a `voices` jack ends on its `spread` entry, anything else on the endpoint itself. */
+function spreadFor(from: GraphSource, to: GraphSink): AudioNode | undefined {
+  const dst = endpointJack(to, "in");
+  if (!dst?.spread) return undefined;
+  const src = endpointJack(from, "out");
+  return src?.voices && src.owner.voices > 1 ? undefined : dst.spread;
+}
+
 /** The nodes where a processor takes signal in: a module's input jacks, a plain processor's `input`. */
 function inputNodesOf(proc: AudioProcessor): AudioNode[] {
   if (isModule(proc))
@@ -368,13 +404,13 @@ const isHop = (w: Wire): w is Wire & { to: AudioNode } => !(w.to instanceof Audi
 
 function connectWire(w: Wire): void {
   if (w.to instanceof AudioParam) w.fromNode.connect(w.to, w.output);
-  else w.fromNode.connect(w.to, w.output, w.input);
+  else w.fromNode.connect(w.via ?? w.to, w.output, w.via ? 0 : w.input);
 }
 
 function disconnectWire(w: Wire): void {
   try {
     if (w.to instanceof AudioParam) w.fromNode.disconnect(w.to, w.output);
-    else w.fromNode.disconnect(w.to, w.output, w.input);
+    else w.fromNode.disconnect(w.via ?? w.to, w.output, w.via ? 0 : w.input);
   } catch {
     // Already gone (node disposed elsewhere); the goal is the absence of the connection.
   }
@@ -645,7 +681,7 @@ export function defineGraph(fn: () => EdgeList, options: GraphOptions): GraphHan
     route.wire.fromNode.connect(delay ?? gate, route.wire.output);
     if (delay) delay.connect(gate);
     if (route.wire.to instanceof AudioParam) gate.connect(route.wire.to);
-    else gate.connect(route.wire.to, 0, route.wire.input);
+    else gate.connect(route.wire.via ?? route.wire.to, 0, route.wire.via ? 0 : route.wire.input);
     route.branches.add(branch);
     return branch;
   }
@@ -760,6 +796,7 @@ export function defineGraph(fn: () => EdgeList, options: GraphOptions): GraphHan
       label: opts?.label,
       fromOwner: f.owner,
       toOwner: t.owner,
+      via: spreadFor(from, to),
       fade,
       noComp: options.compensate === false || opts?.compensate === false,
       breaks: isDelayNode(f.node) || (!(t.node instanceof AudioParam) && isDelayNode(t.node)) || plain(f.owner) || plain(t.owner),
@@ -830,9 +867,13 @@ export function defineGraph(fn: () => EdgeList, options: GraphOptions): GraphHan
     check(edge: GraphEdge, checkOptions?: GraphCheckOptions): EdgeVerdict {
       const direction = directionProblem(edge[0], edge[1], edge[2]?.label);
       if (direction) return { ok: false, reason: "direction", message: direction };
+      const voicesMessage = voicesProblem(edge[0], edge[1], edge[2]?.label);
+      if (voicesMessage) return { ok: false, reason: "voices", message: voicesMessage };
       const wire = makeWire(edge);
       const skipped = new Set(
-        (checkOptions?.without ?? []).filter((e) => !directionProblem(e[0], e[1], e[2]?.label)).map((e) => wireKey(makeWire(e), idOf)),
+        (checkOptions?.without ?? [])
+          .filter((e) => !directionProblem(e[0], e[1], e[2]?.label) && !voicesProblem(e[0], e[1], e[2]?.label))
+          .map((e) => wireKey(makeWire(e), idOf)),
       );
       if (current.has(wireKey(wire, idOf)) && !skipped.has(wireKey(wire, idOf))) {
         const name = `${describeEndpoint(edge[0], edge[2]?.label)} -> ${describeEndpoint(edge[1], edge[2]?.label)}`;
@@ -954,6 +995,11 @@ export function defineGraph(fn: () => EdgeList, options: GraphOptions): GraphHan
       const direction = directionProblem(e[0], e[1], e[2]?.label);
       if (direction) {
         refusedNow.push({ edge: e, reason: "direction", message: direction });
+        continue;
+      }
+      const voicesMessage = voicesProblem(e[0], e[1], e[2]?.label);
+      if (voicesMessage) {
+        refusedNow.push({ edge: e, reason: "voices", message: voicesMessage });
         continue;
       }
       const wire = makeWire(e);

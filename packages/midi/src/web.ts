@@ -3,5 +3,7 @@ export { MidiRecorder } from "./MidiRecorder";
 export type { MidiRecorderState, MidiRecordOptions, Quantize, NoteLength, RecorderTransport, RecorderResetReason } from "./MidiRecorder";
 export { MidiKeyboard } from "./MidiKeyboard";
 export type { MidiKeyboardOptions, MidiSource } from "./MidiKeyboard";
+export { MidiToCv } from "./MidiToCv";
+export type { MidiToCvOptions, MidiToCvScale } from "./MidiToCv";
 export { MidiInputs } from "./MidiInputs";
 export type { MidiInputsOptions, MidiInputMessageEvent } from "./MidiInputs";

@@ -71,7 +71,7 @@ export async function polyphony() {
   const released = 3; // index of the note released
   const r = await renderPatch(voiceChain(8), 6.0, [tap("mix", "mix")], {
     before: (e) => {
-      notes.forEach((n, k) => kb(e).noteOn(n, 1, 0.05 + k * 0.01));
+      notes.forEach((n, k) => kb(e).noteOn(n, { when: 0.05 + k * 0.01 }));
       kb(e).noteOff(notes[released]!, 3.0);
     },
   });
@@ -108,7 +108,7 @@ export async function steal() {
   for (let v = 0; v < 8; v++) taps.push(tap("kb", "voct", v), tap("kb", "gate", v));
   const r = await renderPatch(voiceChain(8), 1.2, taps, {
     before: (e) => {
-      order = notes.map((n, k) => kb(e).noteOn(n, 1, 0.1 + k * 0.05));
+      order = notes.map((n, k) => kb(e).noteOn(n, { when: 0.1 + k * 0.05 }));
     },
   });
   const fs = r.sampleRate;
@@ -129,7 +129,7 @@ export async function steal() {
 export async function stealSpectrum() {
   const notes = [48, 55, 60, 64];
   const r = await renderPatch(voiceChain(3), 3.4, [tap("mix", "mix")], {
-    before: (e) => notes.forEach((n, k) => kb(e).noteOn(n, 1, k < 3 ? 0.05 + k * 0.1 : 1.5)),
+    before: (e) => notes.forEach((n, k) => kb(e).noteOn(n, { when: k < 3 ? 0.05 + k * 0.1 : 1.5 })),
   });
   const fs = r.sampleRate,
     n = 1 << 15;
@@ -155,7 +155,9 @@ export async function mixerSum() {
     // a second path: the same VCA output into OUT L, read from the OUT module's Phones jack
     p.modules.push({ id: "out", type: "out", row: 0, slot: 9, values: defaultValues("out") });
     p.cables.push({ id: "c9", from: { module: "vca", jack: "out" }, to: { module: "out", jack: "l" }, color: "#000" });
-    const r = await renderPatch(p, 1.6, [tap("mix", "mix"), tap("out", "phones")], { before: (e) => notes.forEach((m) => kb(e).noteOn(m, 1, 0.05)) });
+    const r = await renderPatch(p, 1.6, [tap("mix", "mix"), tap("out", "phones")], {
+      before: (e) => notes.forEach((m) => kb(e).noteOn(m, { when: 0.05 })),
+    });
     const fs = r.sampleRate,
       nn = 1 << 15,
       win = bh(nn);
@@ -204,7 +206,7 @@ export async function coupling() {
       ],
     );
     const r = await renderPatch(p, 1.2, [tap("mix", "mix"), tap("echo", "outl")], {
-      before: (e) => [48, 52, 55, 60].slice(0, held).forEach((n) => kb(e).noteOn(n, 1, 0.05)),
+      before: (e) => [48, 52, 55, 60].slice(0, held).forEach((n) => kb(e).noteOn(n, { when: 0.05 })),
     });
     const fs = r.sampleRate;
     out[`mixer_${held}`] = +rms(r.channels[0]!, Math.round(0.6 * fs), Math.round(1.1 * fs)).toFixed(4);
@@ -228,8 +230,8 @@ export async function bendStack() {
   p.cables.push({ id: "cb", from: { module: "kb", jack: "bend" }, to: { module: "vco", jack: "voct" }, color: "#000" });
   const r = await renderPatch(p, 3.2, [tap("mix", "mix")], {
     before: (e) => {
-      notes.forEach((n, k) => kb(e).noteOn(n, 1, 0.05 + k * 0.01));
-      kb(e).setBend(1, 1.5);
+      notes.forEach((n, k) => kb(e).noteOn(n, { when: 0.05 + k * 0.01 }));
+      kb(e).scheduleMidi(new Uint8Array([0xe0, 0x7f, 0x7f]), 1.5); // full bend up
     },
   });
   const fs = r.sampleRate,
@@ -279,7 +281,7 @@ export async function cpu(seconds = 20, reps = 3) {
   const eight = chain("a", 8);
   const many = Array.from({ length: 8 }, (_, k) => chain(`s${k}`, 1));
   const play = (ids: string[], notes: number[]) => (e: { modules: { get(id: string): unknown } }) =>
-    ids.forEach((id, k) => (e.modules.get(`${id}kb`) as MidiCvModule).noteOn(notes[k]!, 1, 0.01));
+    ids.forEach((id, k) => (e.modules.get(`${id}kb`) as MidiCvModule).noteOn(notes[k]!, { when: 0.01 }));
   const notes = [48, 52, 55, 60, 64, 67, 72, 76];
   const tapOf = (id: string) => [tap(`${id}vca`, "out")];
   const t1 = await time(build(one.mods, one.wires), seconds, tapOf("a"), play(["a"], [60]), reps);
@@ -287,7 +289,7 @@ export async function cpu(seconds = 20, reps = 3) {
     build(eight.mods, eight.wires),
     seconds,
     tapOf("a"),
-    (e) => notes.forEach((n, k) => (e.modules.get("akb") as MidiCvModule).noteOn(n, 1, 0.01 + k * 0.001)),
+    (e) => notes.forEach((n, k) => (e.modules.get("akb") as MidiCvModule).noteOn(n, { when: 0.01 + k * 0.001 })),
     reps,
   );
   const tn = await time(

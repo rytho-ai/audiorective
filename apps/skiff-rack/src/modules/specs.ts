@@ -1,11 +1,12 @@
 /**
  * What the app knows of each module type. The knobs (range, default, scale, step, label) and the jacks (label, direction) are declared
  * once, with `defineModule` in `engine/defs.ts`; this file reads them from the types' `describe()` and adds what only the panel and the
- * patch need: the width and tint of the panel, each knob's display unit, how a cable moves a knob (the ring), and which jacks carry voices.
+ * patch need: the width and tint of the panel, each knob's display unit, how a cable moves a knob (the ring), and the ids MIDI·CV keeps from before the library's `MidiToCv`.
  * The processor, the panel (ui/panels.ts) and the patch refer to the same ids.
  */
 import type { ModuleDescription, ModulePath, ModuleType as DefinedModule } from "@audiorective/core";
-import { Clock, Echo, Env, Lfo, MidiCv, Mixer, Noise, Out, POLY, Scope, Seq, Vca, Vcf, Vco } from "../engine/defs";
+import { MidiToCv } from "@audiorective/midi/web";
+import { Clock, Echo, Env, Lfo, Mixer, Noise, Out, Scope, Seq, Vca, Vcf, Vco } from "../engine/defs";
 import { V } from "../engine/signal";
 
 export type Unit = "hz" | "pct" | "sec" | "cent" | "count" | "bpm" | "ratio" | "note" | "ms" | "bool" | "volt" | "deg" | "semi";
@@ -35,7 +36,7 @@ export interface JackDef {
   dir: "in" | "out";
   /** a polyphonic jack drawn with the design's double ring (only the four MIDI·CV outputs have it) */
   poly?: boolean;
-  /** the jack carries one signal per voice: an input reads channel v for voice v, an output has as many channels as the module has voices */
+  /** the jack carries one signal per voice (`voices: true` in the definition; an input that folds its voices is not one): an input reads channel v for voice v, an output has as many channels as the module has voices */
   voices?: boolean;
 }
 /** the case: two rows, each as wide as the design's case (px) */
@@ -110,14 +111,12 @@ const KNOBS: Record<ModuleType, Record<string, KnobExtra>> = {
   scope: { time: k("ms"), scalea: k("ratio"), scaleb: k("ratio"), trig: k("volt") },
 };
 
-/** the jacks that carry one signal per voice, and the outputs the design draws with its double ring (polyphony is the app's own: see `engine/defs.ts`) */
-const VOICES: Partial<Record<ModuleType, { ins?: string[]; outs?: string[]; poly?: string[] }>> = {
-  vco: { ins: ["voct", "fm", "pwm"], outs: ["sin", "tri", "saw", "sqr"] },
-  vcf: { ins: ["in", "cutoff", "reso"], outs: ["lp", "bp", "hp"] },
-  env: { ins: ["gate", "retrig"], outs: ["env", "inv"] },
-  vca: { ins: ["cv", "in"], outs: ["out"] },
-  midicv: { outs: ["voct", "gate", "vel", "trig"], poly: ["voct", "gate", "vel", "trig"] },
-};
+/** the outputs the design draws with its double ring: the four per-voice outputs of MIDI·CV */
+const POLY_RING: Partial<Record<ModuleType, readonly string[]>> = { midicv: ["voct", "gate", "vel", "trig"] };
+
+/** the library's `MidiToCv` under the ids the patch files use (a saved patch, the panel and the MCP tools name `voct`, `vel`, `cca` and `ccb`) */
+const MIDICV_IDS: Readonly<Record<string, string>> = { pitch: "voct", velocity: "vel", ccA: "cca", ccB: "ccb" };
+const idOf = (type: ModuleType, id: string) => (type === "midicv" ? (MIDICV_IDS[id] ?? id) : id);
 
 const TYPES: Record<ModuleType, DefinedModule> = {
   seq: Seq,
@@ -128,7 +127,7 @@ const TYPES: Record<ModuleType, DefinedModule> = {
   echo: Echo,
   out: Out,
   clock: Clock,
-  midicv: MidiCv,
+  midicv: MidiToCv,
   lfo: Lfo,
   noise: Noise,
   mixer: Mixer,
@@ -137,26 +136,30 @@ const TYPES: Record<ModuleType, DefinedModule> = {
 
 /** the knobs of a type, as the panel and the patch know them: the definition's range and label with the app's extras */
 function paramsOf(type: ModuleType, d: ModuleDescription): ParamDef[] {
-  return Object.entries(d.params).map(([id, p]) => ({
-    id,
-    label: p.label,
-    min: p.min!,
-    max: p.max!,
-    default: p.default as number,
-    ...(p.scale === "log" ? { scale: "log" as const } : {}),
-    ...(p.step !== undefined ? { step: p.step } : {}),
-    ...KNOBS[type][id]!,
-  }));
+  const list = Object.entries(d.params).map(([key, p]) => {
+    const id = idOf(type, key);
+    return {
+      id,
+      label: p.label,
+      min: p.min!,
+      max: p.max!,
+      default: p.default as number,
+      ...(p.scale === "log" ? { scale: "log" as const } : {}),
+      ...(p.step !== undefined ? { step: p.step } : {}),
+      ...KNOBS[type][id]!,
+    };
+  });
+  // the Voices knob is the rack's own: it sets how many voices are live (`MidiToCv` has the voices it was built with)
+  if (type === "midicv") list.unshift({ id: "voices", label: "Voices", min: 1, max: 8, default: 1, step: 1, ...KNOBS.midicv.voices! });
+  return list;
 }
-/** the jacks of a type in definition order, without the polyphonic twins (`<id>_poly`, ports the engine aims a polyphonic cable at) */
+/** the jacks of a type in definition order, with the ids of the patch; a voices input that folds its voices (`copy: false`) is a plain input to the patch */
 function jacksOf(type: ModuleType, d: ModuleDescription): JackDef[] {
-  const v = VOICES[type];
-  return Object.entries(d.jacks)
-    .filter(([id]) => !id.endsWith(POLY))
-    .map(([id, j]) => {
-      const voices = j.direction === "in" ? v?.ins?.includes(id) : v?.outs?.includes(id);
-      return { id, label: j.label, dir: j.direction, ...(v?.poly?.includes(id) ? { poly: true } : {}), ...(voices ? { voices: true } : {}) };
-    });
+  return Object.entries(d.jacks).map(([key, j]) => {
+    const id = idOf(type, key);
+    const voices = j.voices === true && j.copy !== false;
+    return { id, label: j.label, dir: j.direction, ...(POLY_RING[type]?.includes(id) ? { poly: true } : {}), ...(voices ? { voices: true } : {}) };
+  });
 }
 
 const PANELS: Record<ModuleType, PanelSpec> = {
@@ -180,17 +183,15 @@ export const SPECS = Object.fromEntries(
     const d = TYPES[type].describe();
     const spec: ModuleSpec = {
       ...PANELS[type],
-      title: d.title,
+      // The panel shows the design's title; the library names its module "MIDI to CV".
+      title: type === "midicv" ? "MIDI·CV" : d.title,
       params: paramsOf(type, d),
       jacks: jacksOf(type, d),
-      paths: d.paths.filter((p) => !p.from.endsWith(POLY)),
+      paths: d.paths,
     };
     return [type, spec];
   }),
 ) as Record<ModuleType, ModuleSpec>;
-
-/** the output jacks of a type that carry one signal per voice */
-export const voiceOutIds = (type: ModuleType): string[] => SPECS[type].jacks.filter((j) => j.dir === "out" && j.voices).map((j) => j.id);
 
 export const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 
