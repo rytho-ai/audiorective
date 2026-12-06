@@ -115,6 +115,12 @@ export interface RefusedEdge {
   loop?: readonly Module[];
 }
 
+/** Options of `GraphHandle.check`. */
+export interface GraphCheckOptions {
+  /** Edges to treat as removed for this question, such as the cable being moved. */
+  without?: readonly GraphEdge[];
+}
+
 export interface GraphHandle {
   /** Disconnects owned graph routes and compensation nodes; safe to call twice. */
   dispose(): void;
@@ -124,7 +130,7 @@ export interface GraphHandle {
    * with `delays: true`. A loop through a `DelayNode`, a delaying module path or a plain `AudioProcessor` (whose inside is unknown) is allowed.
    * `without` lists edges to treat as removed for this question, such as the cable being moved.
    */
-  check(edge: GraphEdge, options?: { without?: readonly GraphEdge[] }): EdgeVerdict;
+  check(edge: GraphEdge, options?: GraphCheckOptions): EdgeVerdict;
   /** The edges the graph left out of its last solve (an edge that would close a delay-free loop, or that ends or starts at the wrong jack), with the reason. Tracked. */
   readonly refused: ReadonlyCell<readonly RefusedEdge[]>;
   /** Target arrival in samples at `node`'s output in the last solve; live compensation may still be crossfading. */
@@ -821,7 +827,7 @@ export function defineGraph(fn: () => EdgeList, options: GraphOptions): GraphHan
       registeredProcessors = new Set();
     },
     refused: readonlyCell(refusedCell),
-    check(edge: GraphEdge, checkOptions?: { without?: readonly GraphEdge[] }): EdgeVerdict {
+    check(edge: GraphEdge, checkOptions?: GraphCheckOptions): EdgeVerdict {
       const direction = directionProblem(edge[0], edge[1], edge[2]?.label);
       if (direction) return { ok: false, reason: "direction", message: direction };
       const wire = makeWire(edge);
