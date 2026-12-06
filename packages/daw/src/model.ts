@@ -1107,7 +1107,7 @@ const parameterLaneOf = (track: ProjectTrack, key: string) => {
 const effectKey = (slotId: string, parameterId: string): TrackShellKey => `effect:${slotId}:${parameterId}`;
 const splitEffectKey = (key: string) => {
   const at = key.lastIndexOf(":");
-  return { slotId: key.slice(5, at), parameterId: key.slice(at + 1) };
+  return { slotId: key.slice("effect:".length, at), parameterId: key.slice(at + 1) };
 };
 const effectValue = (track: ProjectTrack | undefined, key: string): number | undefined => {
   const { slotId, parameterId } = splitEffectKey(key);
