@@ -129,6 +129,7 @@ export class LiveLoudness extends AudioProcessor<{}, { levels: ReadonlyCell<Live
       // The worklet returns `false` from `process()` after this message, which is what lets the node be collected.
       this.node.port.postMessage({ type: "dispose" });
       this.node.port.onmessage = null;
+      this.node.port.close();
       this.node.disconnect();
       this.node = null;
     }

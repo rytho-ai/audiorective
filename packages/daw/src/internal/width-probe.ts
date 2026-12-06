@@ -40,6 +40,9 @@ export async function probeWidth(context: BaseAudioContext, node: AudioNode): Pr
     });
     return channels === 1 ? 1 : channels >= 2 ? 2 : undefined;
   } finally {
+    // The probe has said its one thing: drop the listener and close the port so the node can be collected.
+    probe.port.onmessage = null;
+    probe.port.close();
     try {
       node.disconnect(probe);
     } catch {
