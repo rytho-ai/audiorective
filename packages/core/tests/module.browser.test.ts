@@ -348,10 +348,10 @@ describe("defineModule validation", () => {
 
   it("needs exactly one of worklet and build", () => {
     expect(() => defineModule({ ...base, jacks: { out: jack.audioOut() } } as never)).toThrow(
-      /defineModule "bad": give exactly one of worklet or build/,
+      /defineModule "bad": give exactly one of worklet, build and dsp/,
     );
     expect(() => defineModule({ ...base, ...ok, worklet: { name: "x", source: "" } } as never)).toThrow(
-      /defineModule "bad": give exactly one of worklet or build/,
+      /defineModule "bad": give exactly one of worklet, build and dsp/,
     );
   });
 
@@ -376,14 +376,16 @@ describe("defineModule validation", () => {
     ).toThrow(/jack "cv" moves "m", which is not a number param/);
   });
 
-  it("refuses an octaves depth", () => {
-    expect(() =>
-      defineModule({
-        ...base,
-        jacks: { cv: jack.controlIn({ moves: "a", depth: { octaves: 1 } as never }), out: jack.audioOut() },
-        build: () => {},
-      }),
-    ).toThrow(/defineModule "bad": jack "cv" depth must be a finite number in the param's unit; \{ octaves \} is not supported/);
+  it("refuses a depth that is not a finite number or an { octaves } with a finite number", () => {
+    for (const depth of [Number.NaN, { octaves: Number.NaN }, { octaves: "1" }, "2"]) {
+      expect(() =>
+        defineModule({
+          ...base,
+          jacks: { cv: jack.controlIn({ moves: "a", depth: depth as never }), out: jack.audioOut() },
+          build: () => {},
+        }),
+      ).toThrow(/defineModule "bad": jack "cv" depth must be a finite number in the param's unit, or \{ octaves: number \}/);
+    }
   });
 
   it("refuses paths that name unknown jacks or run the wrong way", () => {

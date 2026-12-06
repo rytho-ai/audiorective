@@ -24,12 +24,19 @@ export interface JackOptions {
   voices?: boolean;
 }
 
+/** How far a control signal of +1 moves the param it feeds: a number in the param's own unit, or `{ octaves }` for an exact exponential law around the knob value. */
+export type ModDepth = number | { octaves: number };
+
 /** Options of `jack.controlIn`. */
 export interface ControlInOptions extends JackOptions {
   /** The key of a number param this jack moves: a signal of +1 adds `depth` to the param's value. Not allowed together with `port`. */
   moves?: string;
-  /** How far a signal of +1 moves the `moves` param, in the param's own unit. Default: half the param's range (`(max - min) / 2`). */
-  depth?: number;
+  /**
+   * How far a signal of +1 moves the `moves` param: a number adds that much in the param's own unit (default: half the param's range, `(max - min) / 2`);
+   * `{ octaves }` multiplies the param by `2 ** (signal * octaves)`, exactly. An octave depth needs a `dsp` or `build` module. With both kinds on one param the
+   * value is `(knob + added) * 2 ** octaves`.
+   */
+  depth?: ModDepth;
 }
 
 /** A jack as declared by `jack.audioIn`, `jack.audioOut`, `jack.controlIn` or `jack.controlOut`. */
@@ -76,8 +83,8 @@ export class Jack {
   readonly signal: JackSignal;
   /** The param this control input moves, when it has one. */
   readonly moves?: string;
-  /** How far a signal of +1 moves the `moves` param, in its unit; undefined without `moves`. */
-  readonly depth?: number;
+  /** How far a signal of +1 moves the `moves` param (see `ModDepth`); undefined without `moves`. */
+  readonly depth?: ModDepth;
   /** The worklet port the jack is wired to, for a worklet module; undefined for a `moves` jack and for a build module. */
   readonly port?: number;
   /** True when the jack carries one channel per voice of its module (`module.voices`). */
@@ -100,7 +107,7 @@ export class Jack {
     direction: JackDirection;
     signal: JackSignal;
     moves?: string;
-    depth?: number;
+    depth?: ModDepth;
     port?: number;
     voices?: boolean;
     spread?: GainNode;

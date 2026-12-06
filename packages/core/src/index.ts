@@ -86,5 +86,7 @@ export type {
   ToggleParamSpec,
   ValuesOf,
 } from "./module";
+export { dsp } from "./dsp";
+export type { DspIo, DspKernel } from "./dsp";
 export { jack, Jack } from "./jack";
-export type { ControlInOptions, JackDirection, JackOptions, JackSignal, JackSpec, ModulePath } from "./jack";
+export type { ControlInOptions, JackDirection, ModDepth, JackOptions, JackSignal, JackSpec, ModulePath } from "./jack";

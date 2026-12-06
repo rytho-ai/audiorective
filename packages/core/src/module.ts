@@ -1,8 +1,10 @@
 import { AudioProcessor } from "./AudioProcessor";
 import type { BuildHelpers } from "./AudioProcessor";
 import { removeConnections } from "./connections";
+import { ACTIVE_VOICES_PARAM, OCTAVES_SOURCE, OCTAVES_WORKLET, dspWorkletSource, probeDspWorklet } from "./dsp";
+import type { DspKernel, DspMod, DspParam, DspPort, DspSpec } from "./dsp";
 import { Jack, MODULE_BRAND } from "./jack";
-import type { JackSpec, ModulePath } from "./jack";
+import type { JackSpec, ModDepth, ModulePath } from "./jack";
 import { Param } from "./Param";
 import type { ParamScale } from "./range";
 import { registerWorklet } from "./registerWorklet";
@@ -118,8 +120,8 @@ export interface JackDescription {
   signal: "audio" | "control";
   /** The param a control input moves. */
   moves?: string;
-  /** How far a signal of +1 moves the `moves` param, in its unit (the default is resolved). */
-  depth?: number;
+  /** How far a signal of +1 moves the `moves` param (the default is resolved): a number in the param's unit, or `{ octaves }`. */
+  depth?: ModDepth;
   /** The worklet port, when the definition fixed one. */
   port?: number;
   /** True when the jack carries one channel per voice of the module instance. Absent for a mono jack. */
@@ -162,8 +164,11 @@ export interface ModuleBuildEnv<P, J> {
   params: ParamsOf<P>;
   /** The unity `GainNode` behind every jack: connect an input jack into your nodes and your nodes into an output jack. A `voices` jack has `voices` channels (explicit, discrete). */
   jacks: { readonly [K in keyof J]: GainNode };
-  /** Each number param as a signal: a `ConstantSourceNode` whose output is the knob value plus what the param's control inputs add. Connect it to a native `AudioParam` whose own value is 0. */
-  signals: { readonly [K in keyof P as P[K] extends NumberParamSpec ? K : never]: ConstantSourceNode };
+  /**
+   * Each number param as a signal: a node whose output is the knob value plus what the param's control inputs add, times `2 ** (octaves * signal)` for a control input with
+   * an octave depth. Connect it to a native `AudioParam` whose own value is 0.
+   */
+  signals: { readonly [K in keyof P as P[K] extends NumberParamSpec ? K : never]: AudioNode };
   /**
    * A mono node that carries the sum of every voice of a `voices` input jack, exact for any voice count (a native down-mix only sums 2, 4 and 6 channels).
    * The module owns it and releases it on dispose.
@@ -218,9 +223,14 @@ export interface ModuleDefinition<P extends Record<string, ModuleParamSpec>, J e
   jacks: J;
   /** Which input reaches which output and whether the route delays. Default: every input reaches every output, delay-free. */
   paths?: readonly ModulePathSpec<J>[];
-  /** One `AudioWorkletNode`. Number params bind to its AudioParams of the same name; jacks map to its inputs and outputs by `port`. Exactly one of `worklet` and `build`. */
+  /** One `AudioWorkletNode`. Number params bind to its AudioParams of the same name; jacks map to its inputs and outputs by `port`. Exactly one of `worklet`, `build` and `dsp`. */
   worklet?: ModuleWorklet;
-  /** Native nodes: wire the jacks and params inside. Exactly one of `worklet` and `build`. */
+  /**
+   * Mono DSP written once (see `dsp`): the library generates the worklet, runs it for every voice and applies each control input to the param it moves, per voice.
+   * Exactly one of `worklet`, `build` and `dsp`. Jacks are wired by order (no `port`); a choice or toggle reaches the kernel as a number.
+   */
+  dsp?: DspKernel<any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+  /** Native nodes: wire the jacks and params inside. Exactly one of `worklet`, `build` and `dsp`. */
   build?: (env: ModuleBuildEnv<P, J>) => ModuleBuilt | void;
   /** Extra asynchronous preparation (for example registering a worklet the `build` function creates); `load` runs it once per context. */
   load?: (context: BaseAudioContext) => Promise<void>;
@@ -262,6 +272,12 @@ export interface ModuleInternals {
   readonly paths: readonly ModulePath[];
   readonly needsLoad: boolean;
   readonly loaded: WeakSet<BaseAudioContext>;
+  /** The worklet the module is built around: the definition's own, or the one generated from a `dsp` kernel. */
+  readonly worklet?: ModuleWorklet;
+  /** Set for a `dsp` module: what the generated worklet was made from. */
+  readonly dspSpec?: DspSpec;
+  /** A control input has an octave depth, so a `build` module needs the octave converter loaded. */
+  readonly needsOctaves: boolean;
 }
 
 const names = (record: object) => Object.keys(record).join(", ");
@@ -277,7 +293,12 @@ function normalize(def: ModuleDefinition<Record<string, ModuleParamSpec>, Record
   const type = def.type;
   if (typeof type !== "string" || type === "") throw new Error('defineModule: needs a type, a non-empty string such as "vcf"');
   if (typeof def.title !== "string" || def.title === "") fail(type, "needs a title");
-  if ((def.worklet === undefined) === (def.build === undefined)) fail(type, "give exactly one of worklet or build");
+  if ([def.worklet, def.build, def.dsp].filter((x) => x !== undefined).length !== 1) fail(type, "give exactly one of worklet, build and dsp");
+  if (def.dsp) {
+    if (typeof def.dsp !== "object" || typeof def.dsp.sample !== "function") fail(type, "dsp needs a kernel with a sample function (see dsp())");
+    for (const key of Object.keys(def.params))
+      if (key.startsWith("__")) fail(type, `param "${key}" starts with "__", which dsp modules reserve for the library`);
+  }
   const numberParams = Object.entries(def.params).filter(([, s]) => s.kind === "number");
   const jackEntries = Object.entries(def.jacks);
   const description: ModuleDescription = { type, title: def.title, params: {}, jacks: {}, paths: [] };
@@ -295,6 +316,7 @@ function normalize(def: ModuleDefinition<Record<string, ModuleParamSpec>, Record
     description.params[key] = entry;
   }
 
+  let needsOctaves = false;
   const usedPorts = { in: new Map<number, string>(), out: new Map<number, string>() };
   const counters = { in: 0, out: 0 };
   for (const [key, spec] of jackEntries) {
@@ -310,18 +332,25 @@ function normalize(def: ModuleDefinition<Record<string, ModuleParamSpec>, Record
           type,
           `jack "${key}" moves "${spec.moves}", which is not a number param; number params: ${numberParams.map(([k]) => k).join(", ") || "(none)"}`,
         );
-      if (spec.voices === true)
+      if (spec.voices === true && !def.dsp)
         fail(
           type,
           `jack "${key}" moves "${spec.moves}" and carries voices; a voices control input that moves a param needs a dsp module (per-voice params)`,
         );
       const raw = spec.depth as unknown;
-      if (raw !== undefined && (typeof raw !== "number" || !Number.isFinite(raw)))
-        fail(type, `jack "${key}" depth must be a finite number in the param's unit; { octaves } is not supported`);
+      const finite = (x: unknown) => typeof x === "number" && Number.isFinite(x);
+      if (raw !== undefined && !finite(raw) && !(typeof raw === "object" && raw !== null && finite((raw as { octaves?: unknown }).octaves)))
+        fail(type, `jack "${key}" depth must be a finite number in the param's unit, or { octaves: number }`);
+      if (typeof raw === "object" && raw !== null) {
+        if (def.worklet)
+          fail(type, `jack "${key}" has an octave depth { octaves }, which a custom worklet module cannot apply; use a dsp or build module`);
+        needsOctaves = true;
+      }
       entry.moves = spec.moves;
-      entry.depth = (raw as number | undefined) ?? defaultDepth(target);
+      entry.depth = (raw as ModDepth | undefined) ?? defaultDepth(target);
     } else if (spec.depth !== undefined) fail(type, `jack "${key}" has a depth but moves no param`);
-    if (def.worklet && spec.moves === undefined) {
+    if (def.dsp && spec.port !== undefined) fail(type, `a dsp module wires its jacks by order, so jack "${key}" cannot have a port`);
+    if (def.dsp || (def.worklet && spec.moves === undefined)) {
       const dir = spec.direction;
       const port = spec.port ?? counters[dir];
       if (!Number.isInteger(port) || port < 0) fail(type, `jack "${key}" needs a port that is a whole number from 0; got ${port}`);
@@ -330,7 +359,7 @@ function normalize(def: ModuleDefinition<Record<string, ModuleParamSpec>, Record
       usedPorts[dir].set(port, key);
       if (spec.port !== undefined) entry.port = spec.port;
       counters[dir]++;
-    } else if (spec.port !== undefined && !def.worklet) entry.port = spec.port;
+    } else if (spec.port !== undefined && !def.worklet && !def.dsp) entry.port = spec.port;
     description.jacks[key] = entry;
   }
 
@@ -348,7 +377,46 @@ function normalize(def: ModuleDefinition<Record<string, ModuleParamSpec>, Record
     for (const from of inputs) for (const to of outputs) paths.push({ from, to, delays: false });
   }
   description.paths = paths.map((p) => ({ ...p }));
-  return { definition: def, description, paths, needsLoad: def.worklet !== undefined || def.load !== undefined, loaded: new WeakSet() };
+
+  let worklet = def.worklet;
+  let dspSpec: DspSpec | undefined;
+  if (def.dsp) {
+    const kernel = def.dsp;
+    const ports = (dir: "in" | "out"): DspPort[] =>
+      jackEntries.filter(([, s]) => s.direction === dir).map(([key, s]) => ({ key, voices: s.voices === true }));
+    const params: DspParam[] = Object.entries(def.params).map(([key, spec]) =>
+      spec.kind === "number"
+        ? { key, kind: "number", default: spec.default, min: spec.min, max: spec.max }
+        : spec.kind === "choice"
+          ? { key, kind: "choice", default: spec.choices.indexOf(spec.default), min: 0, max: Math.max(0, spec.choices.length - 1) }
+          : { key, kind: "toggle", default: spec.default ? 1 : 0, min: 0, max: 1 },
+    );
+    const inputKeys = ports("in").map((p) => p.key);
+    const mods: DspMod[] = [];
+    for (const [key, spec] of jackEntries)
+      if (spec.moves !== undefined) mods.push({ port: inputKeys.indexOf(key), param: spec.moves, depth: description.jacks[key]!.depth! });
+    dspSpec = { type, kernel, inputs: ports("in"), outputs: ports("out"), params, mods };
+    const name = `ar-dsp-${type}-${fingerprint(dspWorkletSource("x", dspSpec))}`;
+    probeDspWorklet(name, dspSpec);
+    worklet = { name, source: dspWorkletSource(name, dspSpec), latency: kernel.latency, options: kernel.options };
+  }
+  return {
+    definition: def,
+    description,
+    paths,
+    needsLoad: worklet !== undefined || def.load !== undefined || needsOctaves,
+    loaded: new WeakSet(),
+    worklet,
+    dspSpec,
+    needsOctaves,
+  };
+}
+
+/** A short text of 32 bits that changes when `text` does: names a generated worklet after its source. */
+function fingerprint(text: string): string {
+  let h = 2166136261;
+  for (let k = 0; k < text.length; k++) h = Math.imul(h ^ text.charCodeAt(k), 16777619);
+  return (h >>> 0).toString(36);
 }
 
 /**
@@ -389,6 +457,9 @@ export class Module<
   private readonly _jackList: readonly Jack[];
   private readonly _extraNodes: AudioNode[];
   private readonly _signals: ConstantSourceNode[];
+  private readonly _cleanups: Array<() => void>;
+  private readonly _activeParam: AudioParam | undefined;
+  private _active: number;
   private readonly _built: ModuleBuilt | undefined;
   private _moduleDisposed = false;
 
@@ -424,7 +495,10 @@ export class Module<
         extraNodes.push(entry, merger);
       }
     }
-    const signals: Record<string, ConstantSourceNode> = {};
+    const signals: Record<string, AudioNode> = {};
+    const statePorts = new Map<string, AudioParam>();
+    const cleanups: Array<() => void> = [];
+    let activeParam: AudioParam | undefined;
     const signalList: ConstantSourceNode[] = [];
     let workletNode: AudioWorkletNode | undefined;
     let make!: (name: string, options?: AudioWorkletNodeOptions) => AudioWorkletNode;
@@ -434,9 +508,11 @@ export class Module<
     super(context, (helpers: BuildHelpers) => {
       make = helpers.worklet;
       const bound = new Map<string, AudioParam>();
-      if (def.worklet) {
-        const w = def.worklet;
-        const inPorts = jackEntries.filter(([, s]) => s.direction === "in" && s.moves === undefined);
+      if (internals.worklet) {
+        const w = internals.worklet;
+        const isDsp = internals.dspSpec !== undefined;
+        // a dsp worklet reads every input jack, a `moves` jack included (it applies the move itself, per voice)
+        const inPorts = jackEntries.filter(([, s]) => s.direction === "in" && (isDsp || s.moves === undefined));
         const outPorts = jackEntries.filter(([, s]) => s.direction === "out");
         const portOf = (list: typeof inPorts, key: string) => {
           const i = list.findIndex(([k]) => k === key);
@@ -446,8 +522,10 @@ export class Module<
         const nodeOptions: AudioWorkletNodeOptions = {
           numberOfInputs: maxPort(inPorts),
           numberOfOutputs: outPorts.length === 0 ? 0 : maxPort(outPorts),
+          ...(isDsp ? { channelInterpretation: "discrete" as const } : {}),
           ...w.options,
         };
+        if (isDsp) nodeOptions.processorOptions = { ...(w.options?.processorOptions as object | undefined), voices };
         if (nodeOptions.outputChannelCount === undefined && nodeOptions.numberOfOutputs! > 0) {
           // a worklet's output width is fixed when it is made: a voices output has one channel per voice of this instance
           const widths: number[] = Array(nodeOptions.numberOfOutputs).fill(1);
@@ -458,14 +536,20 @@ export class Module<
         workletNode = node;
         for (const [key] of inPorts) gains[key]!.connect(node, 0, portOf(inPorts, key));
         for (const [key] of outPorts) node.connect(gains[key]!, portOf(outPorts, key), 0);
+        const apOf = (key: string) => (node.parameters as unknown as ReadonlyMap<string, AudioParam>).get(key);
         for (const key of Object.keys(def.params)) {
-          if (def.params[key]!.kind !== "number") continue;
-          const ap = (node.parameters as unknown as ReadonlyMap<string, AudioParam>).get(key);
+          if (!isDsp && def.params[key]!.kind !== "number") continue;
+          const ap = apOf(key);
           if (!ap)
             throw new Error(
               `Module "${type}": worklet "${w.name}" has no AudioParam "${key}"; its AudioParams: ${[...(node.parameters as unknown as ReadonlyMap<string, AudioParam>).keys()].join(", ") || "(none)"}`,
             );
-          bound.set(key, ap);
+          if (def.params[key]!.kind === "number") bound.set(key, ap);
+          else statePorts.set(key, ap);
+        }
+        if (isDsp) {
+          activeParam = apOf(ACTIVE_VOICES_PARAM);
+          if (activeParam) activeParam.value = voices;
         }
       } else {
         for (const [key, spec] of Object.entries(def.params)) {
@@ -475,6 +559,24 @@ export class Module<
           signals[key] = cs;
           signalList.push(cs);
           bound.set(key, cs.offset);
+        }
+        // a control input with an octave depth multiplies the param's signal by 2^(octaves * signal): a native param can only add, so a worklet does it
+        for (const key of Object.keys(signals)) {
+          for (const [jackKey, spec] of jackEntries) {
+            if (spec.moves !== key || typeof spec.depth !== "object") continue;
+            const conv = helpers.worklet(OCTAVES_WORKLET, {
+              numberOfInputs: 2,
+              numberOfOutputs: 1,
+              outputChannelCount: [1],
+              channelCount: 1,
+              channelCountMode: "explicit",
+              processorOptions: { octaves: spec.depth.octaves },
+            });
+            signals[key]!.connect(conv, 0, 0);
+            gains[jackKey]!.connect(conv, 0, 1);
+            signals[key] = conv;
+            extraNodes.push(conv);
+          }
         }
       }
 
@@ -499,10 +601,18 @@ export class Module<
         }
       }
 
+      // A dsp worklet reads a choice as its index and a toggle as 0 or 1, through an AudioParam of the same name.
+      for (const [key, ap] of statePorts) {
+        const spec = def.params[key]!;
+        const toNumber = spec.kind === "choice" ? (v: unknown) => spec.choices.indexOf(v as string) : (v: unknown) => (v ? 1 : 0);
+        cleanups.push(made[key]!.subscribe((v) => void (ap.value = toNumber(v)), { immediate: true }));
+      }
+
       // A control input that moves a param feeds its scaled signal into that param's AudioParam, where it adds to the knob value.
       for (const [key, spec] of jackEntries) {
-        if (spec.moves === undefined) continue;
+        if (spec.moves === undefined || internals.dspSpec) continue;
         const depth = internals.description.jacks[key]!.depth!;
+        if (typeof depth !== "number") continue; // an octave depth went through the converter above
         let from: AudioNode = gains[key]!;
         if (depth !== 1) {
           const scale = new GainNode(context, { gain: depth });
@@ -549,7 +659,7 @@ export class Module<
         } as unknown as ModuleBuildEnv<Record<string, ModuleParamSpec>, Record<string, JackSpec>>;
         built = def.build(env) || undefined;
         latency = built?.latency;
-      } else latency = def.worklet!.latency;
+      } else latency = internals.worklet!.latency;
       return { params: made, latency } as never;
     });
 
@@ -564,6 +674,9 @@ export class Module<
     this._extraNodes = extraNodes;
     this._signals = signalList;
     this._built = built;
+    this._cleanups = cleanups;
+    this._activeParam = activeParam;
+    this._active = voices;
     const jacks: Record<string, Jack> = {};
     for (const [key, spec] of jackEntries) {
       const d = internals.description.jacks[key]!;
@@ -604,6 +717,20 @@ export class Module<
     return this._make(name, options);
   }
 
+  /**
+   * How many of the module's voices are live: 1 to `voices`, `voices` at first. A `dsp` module computes only the first `activeVoices` voices (the rest are silent and
+   * start clean when switched on), which is the cheap way to follow a Voices knob; other module types keep the number for their own use (`MidiToCv` allocates within it).
+   */
+  get activeVoices(): number {
+    return this._active;
+  }
+  set activeVoices(n: number) {
+    if (!Number.isInteger(n) || n < 1 || n > this.voices)
+      throw new Error(`Module "${this.type}": activeVoices must be a whole number from 1 to ${this.voices}; got ${n}`);
+    this._active = n;
+    if (this._activeParam) this._activeParam.value = n;
+  }
+
   /** A jack by name, for data-driven code; undefined when the module has no such jack. */
   jack(name: string): Jack | undefined {
     return Object.prototype.hasOwnProperty.call(this.jacks, name) ? (this.jacks as Record<string, Jack>)[name] : undefined;
@@ -637,6 +764,7 @@ export class Module<
     const mine = new Set<unknown>(this._jackList);
     removeConnections(this.context, (from, to) => mine.has(from) || mine.has(to));
     this._built?.dispose?.();
+    for (const stop of this._cleanups) stop();
     for (const j of this._jackList) j.node.disconnect();
     for (const n of this._extraNodes) n.disconnect();
     for (const cs of this._signals) {
@@ -676,7 +804,8 @@ export function defineModule<const P extends Record<string, ModuleParamSpec>, co
     }
     static async load(context: BaseAudioContext): Promise<void> {
       if (internals.loaded.has(context)) return;
-      if (def.worklet) await registerWorklet(context, def.worklet.name, def.worklet.source);
+      if (internals.worklet) await registerWorklet(context, internals.worklet.name, internals.worklet.source);
+      if (internals.needsOctaves && def.build) await registerWorklet(context, OCTAVES_WORKLET, OCTAVES_SOURCE);
       if (def.load) await def.load(context);
       internals.loaded.add(context);
     }
