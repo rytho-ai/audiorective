@@ -99,8 +99,9 @@ export abstract class AudioProcessor<P extends ParamRegistry = ParamRegistry, C 
   private _constantSources = new Set<ConstantSourceNode>();
   private _effects: (() => void)[] = [];
   private _graphs: GraphHandle[] = [];
-  // Direct wires to a bare AudioWorkletNode: it has unknowable latency, so it cannot join the latency graph.
+  // Worklet nodes made by the `worklet` build helper; dispose closes their ports.
   private _worklets = new Set<AudioWorkletNode>();
+  // Direct wires to a bare AudioWorkletNode: it has unknowable latency, so it cannot join the latency graph.
   private _nativeWires: { to: AudioNode; output: number; input: number }[] = [];
   private _disposed = false;
 
