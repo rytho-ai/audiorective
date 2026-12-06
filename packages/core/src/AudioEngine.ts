@@ -1,7 +1,7 @@
 import { effect } from "alien-signals";
 import { AudioProcessor } from "./AudioProcessor";
 import { assertAudioContextAvailable, LatencyUnknownError } from "./errors";
-import { defineGraph as defineGraphFn, _graphRegistry, NodeNotInSolveError } from "./graph";
+import { defineGraph as defineGraphFn, _graphInternals, _graphRegistry, NodeNotInSolveError } from "./graph";
 import type { EdgeList, GraphHandle, GraphOptions } from "./graph";
 import { cell, readonlyCell, untracked, type ReadonlyCell } from "./Cell";
 import { watchConnections } from "./connections";
@@ -214,7 +214,11 @@ export class AudioEngine {
       snapshot: () => inner.snapshot(),
       idOf: (endpoint) => inner.idOf(endpoint),
       reaches: (from, to) => inner.reaches(from, to),
+      check: (edge) => inner.check(edge),
+      refused: inner.refused,
     };
+    const internals = _graphInternals.get(inner);
+    if (internals) _graphInternals.set(handle, internals);
     this._graphs.push(handle);
     if (this._disposed) handle.dispose();
     return handle;

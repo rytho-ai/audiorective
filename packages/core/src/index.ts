@@ -52,3 +52,26 @@ export type { EncodeWavOptions, WavFormat } from "./wav";
 export { resamplePCM } from "./resample";
 export type { ResamplePCMOptions, ResampleQuality } from "./resample";
 export { registerWorklet, WorkletUnavailableError } from "./registerWorklet";
+export { defineModule, createCatalog, param, Module } from "./module";
+export type {
+  Catalog,
+  ChoiceParamSpec,
+  JackDescription,
+  ModuleBuildEnv,
+  ModuleBuilt,
+  ModuleDefinition,
+  ModuleDescription,
+  ModuleInstanceDescription,
+  ModuleOf,
+  ModuleOptions,
+  ModuleParamSpec,
+  ModuleType,
+  ModuleWorklet,
+  NumberParamSpec,
+  ParamDescription,
+  ParamsOf,
+  ToggleParamSpec,
+  ValuesOf,
+} from "./module";
+export { jack, Jack } from "./jack";
+export type { ControlInOptions, JackDirection, JackOptions, JackSignal, JackSpec, ModulePath } from "./jack";
