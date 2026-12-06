@@ -217,7 +217,7 @@ describe("createEngineContext", () => {
 
       // Simulate mobile background suspend
       await act(async () => {
-        await engine.core.suspend();
+        await engine.core.context.suspend();
       });
       expect(engine.core.state.value).toBe("suspended");
 
