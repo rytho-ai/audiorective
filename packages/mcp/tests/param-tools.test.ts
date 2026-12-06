@@ -44,11 +44,38 @@ describe("paramTools describe_params", () => {
     expect(params[2]).toEqual({ name: "waveform", label: "waveform", value: "saw", choices: ["sine", "saw", "square"] });
   });
 
+  test("also lists unit, scale and kind when the param has them", async () => {
+    const params = {
+      cutoff: fake(1200, { label: "Cutoff", min: 20, max: 20000, unit: "Hz", scale: "log", kind: "number" }),
+      waveform: fake("saw", { choices: ["sine", "saw"], kind: "choice" }),
+    };
+    const { params: list } = JSON.parse((await get(paramTools(params), "describe_params").call({})).content) as { params: Record<string, unknown>[] };
+    expect(list[0]).toEqual({ name: "cutoff", label: "Cutoff", value: 1200, min: 20, max: 20000, unit: "Hz", scale: "log", kind: "number" });
+    expect(list[1]).toEqual({ name: "waveform", label: "waveform", value: "saw", choices: ["sine", "saw"], kind: "choice" });
+  });
+
   test("set_params' input schema carries the ranges and choices", () => {
     const schema = get(paramTools(registry()), "set_params").inputSchema as { properties: { values: { properties: Record<string, unknown> } } };
     expect(schema.properties.values.properties.cutoff).toEqual({ type: "number", minimum: 20, maximum: 20000 });
     expect(schema.properties.values.properties.waveform).toEqual({ enum: ["sine", "saw", "square"] });
     expect(schema.properties.values.properties.bypass).toEqual({ type: "boolean" });
+  });
+});
+
+describe("paramTools set_params with a param that has check()", () => {
+  test("the param's own check decides, so a rule beyond min and max is reported and nothing is written", async () => {
+    const even = fake(2, {
+      min: 0,
+      max: 10,
+      check: (v) => (typeof v === "number" && v % 2 === 0 ? { ok: true, value: v } : { ok: false, message: `${String(v)} is odd.` }),
+    });
+    const tools = paramTools({ even });
+    const refused = await set(tools, { even: 3 });
+    expect(refused.isError).toBe(true);
+    expect(refused.content).toContain("even: 3 is odd.");
+    expect(even.writes).toEqual([]);
+    expect((await set(tools, { even: 4 })).isError).toBeUndefined();
+    expect(even.value).toBe(4);
   });
 });
 

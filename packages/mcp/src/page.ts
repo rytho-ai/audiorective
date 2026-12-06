@@ -7,7 +7,7 @@ import { REPLACED_CODE, STATUS_VERSION, bridgeProtocols, type BridgeAudioState, 
 export type { BridgeAudioState, BridgePageInfo, BridgePageStatus } from "./protocol";
 
 export { ParamToolsError, paramTools } from "./param-tools";
-export type { ParamAction, ParamChange, ParamLike, ParamLikeRegistry, ParamToolsOptions, ParamValues } from "./param-tools";
+export type { ParamAction, ParamChange, ParamLike, ParamLikeCheck, ParamLikeRegistry, ParamToolsOptions, ParamValues } from "./param-tools";
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 

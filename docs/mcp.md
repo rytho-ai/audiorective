@@ -98,11 +98,11 @@ const bridge = connectMcpBridge([...tools, play], "ws://127.0.0.1:7777", { audio
 
 The agent calls `audiorective_status` first (see [Page status](#page-status)). It gets:
 
-| Tool                  | Input                              | What it does                                                                                                                   |
-| --------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `describe_params`     | none                               | Every readable param: `name`, `label`, current `value`, `min`, `max`, `step` and, for a param with a fixed list, its `choices` |
-| `set_params`          | `{ values: { name: value, ... } }` | Writes several params in one call, after checking the whole batch                                                              |
-| one per `actions` key | none                               | Runs the action's `update` and writes its patch                                                                                |
+| Tool                  | Input                              | What it does                                                                                                                                            |
+| --------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `describe_params`     | none                               | Every readable param: `name`, `label`, current `value`, `min`, `max`, `step`, `unit`, `scale`, `kind` and, for a param with a fixed list, its `choices` |
+| `set_params`          | `{ values: { name: value, ... } }` | Writes several params in one call, after checking the whole batch                                                                                       |
+| one per `actions` key | none                               | Runs the action's `update` and writes its patch                                                                                                         |
 
 **Validation.** `set_params` checks every value before it writes any. It refuses (an `isError` result, nothing written) an unknown or excluded name, a value of the wrong type, a number that is not finite or lies outside `min`..`max` (inclusive; a missing bound is unbounded) and a value outside `choices`; the message names the allowed range or choices so the agent can retry. It never clamps: an agent that asks for cutoff 50000 is told the range, not given 20000. Writes go through `param.value`, so a param's `validate` and `bind` apply; if one throws part-way through a batch, the earlier writes are restored and the failure is reported.
 
@@ -483,8 +483,8 @@ types: AudiorectiveMcpOptions, BridgeStatus, BridgeToolInfo, BridgeToolResult, P
 ```text
 values: ParamToolsError, audioBlockedResult, connectMcpBridge, paramTools
 types: BridgeAudioState, BridgePageInfo, BridgePageStatus, McpAudioContext, McpBridgeOptions, McpBridgeSocket,
-  McpPageInfo, McpTool, McpToolResult, ParamAction, ParamChange, ParamLike, ParamLikeRegistry, ParamToolsOptions,
-  ParamValues
+  McpPageInfo, McpTool, McpToolResult, ParamAction, ParamChange, ParamLike, ParamLikeCheck, ParamLikeRegistry,
+  ParamToolsOptions, ParamValues
 ```
 
 ## Common errors
