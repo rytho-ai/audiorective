@@ -1614,11 +1614,11 @@ types: AudioEngineOptions, BeatEvent, BeatTiming, BufferPlayerOptions, BuildHelp
   HitExpression, HitPoint, HitTiming, JackDescription, JackDirection, JackOptions, JackSignal, JackSpec, Keyed,
   ModDepth, ModuleBuildEnv, ModuleBuilt, ModuleDefinition, ModuleDescription, ModuleInstanceDescription, ModuleOf,
   ModuleOptions, ModuleParamSpec, ModulePath, ModulePathSpec, ModuleType, ModuleWorklet, NormalizedSpec, NoteName,
-  NumberParamSpec, PCMData, ParamBind, ParamCheck, ParamDescription, ParamKind, ParamOptions, ParamRange, ParamScale,
-  ParamSpec, ParamValueDescription, ParamsOf, PcmFromAudioBufferOptions, PlayOptions, PlaySoundOptions, Random,
-  Readable, RefusedEdge, RenderOfflineOptions, ResamplePCMOptions, ResampleQuality, SamplerOptions, ScheduledEvent,
-  SecondsOf, SignalAccessor, Sound, SoundFactory, SoundHit, SoundVoice, SpatialOptions, TimedBeatEvent, TimedEvent,
-  ToggleParamSpec, ValueRange, ValuesOf, Voice, WavFormat
+  NumberParamSpec, OctaveDepth, PCMData, ParamBind, ParamCheck, ParamDescription, ParamKind, ParamOptions, ParamRange,
+  ParamScale, ParamSpec, ParamValueDescription, ParamsOf, PcmFromAudioBufferOptions, PlayOptions, PlaySoundOptions,
+  Random, Readable, RefusedEdge, RenderOfflineOptions, ResamplePCMOptions, ResampleQuality, SamplerOptions,
+  ScheduledEvent, SecondsOf, SignalAccessor, Sound, SoundFactory, SoundHit, SoundVoice, SpatialOptions, TimedBeatEvent,
+  TimedEvent, ToggleParamSpec, ValueRange, ValuesOf, Voice, WavFormat
 ```
 
 ### `@audiorective/core/peaks`
