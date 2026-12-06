@@ -1,5 +1,3 @@
-// mono-only inputs: a polyphonic cable that reaches them is summed (monoSum in the prelude)
-const SC = [0, 1, 2].map(() => new Float32Array(128));
 // LFO: sine, triangle, saw (rising) and square at +-5 V times Level. Free: its own rate (1 V/oct CV on Rate).
 // Sync with a cable on Clock: the phase is read off the clock's edges, never accumulated, so it cannot drift:
 // the Rate knob picks a power-of-two ratio to the clock (one cycle per 1, 2, 4 ... pulses, or 2, 4 ... cycles per pulse).
@@ -34,9 +32,9 @@ class RackLfo extends AudioWorkletProcessor {
     };
   }
   process(inputs, outputs, parameters) {
-    const rateIn = monoSum(inputs[0], SC[0]),
-      rstIn = monoSum(inputs[1], SC[1]),
-      clkIn = monoSum(inputs[2], SC[2]);
+    const rateIn = inputs[0][0],
+      rstIn = inputs[1][0],
+      clkIn = inputs[2][0];
     const sinO = outputs[0][0],
       triO = outputs[1][0],
       sawO = outputs[2][0],

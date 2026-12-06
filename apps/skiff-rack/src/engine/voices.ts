@@ -3,12 +3,11 @@ import type { CableData, PatchData } from "../patch/patch";
 import { MAX_VOICES } from "./signal";
 
 /**
- * How many voices each module computes, from the patch alone.
+ * How many voices each module computes (its `activeVoices`), from the patch alone. Every module is built with `MAX_VOICES` channels on its voices jacks; this says
+ * how many of them are live, so a purely mono chain stays one voice (its voices jacks would otherwise copy a mono cable to all eight).
  *  - MIDI·CV has as many as its Voices knob says.
- *  - A module with polyphonic inputs (VCO, VCF, ENV, VCA) has as many as the widest cable on any of them: the voices of the module the cable leaves.
- *  - Every other module is mono (it sums the voices that reach it).
- * A cable carries the voices of the output it leaves, so a cable is polyphonic exactly when this number is above 1 for its source module and
- * its source jack carries voices at all (`JackDef.voices`).
+ *  - A module whose voices jacks are cabled to a voices output has as many as the widest of those cables: the voices of the module the cable leaves.
+ *  - Every other module is mono.
  * The rule is a fixed point (a loop through an ECHO can feed voices back); voices only ever grow, so it settles within a few passes.
  */
 export function computeVoices(patch: Readonly<Pick<PatchData, "modules" | "cables">>): Map<string, number> {
@@ -35,7 +34,7 @@ export function computeVoices(patch: Readonly<Pick<PatchData, "modules" | "cable
   return voices;
 }
 
-/** the number of voices a cable carries (1 for a cable between mono jacks) */
+/** the number of voices a cable carries (1 for a cable that leaves a mono jack) */
 export function cableVoices(c: CableData, patch: Readonly<Pick<PatchData, "modules">>, voices: ReadonlyMap<string, number>): number {
   const t = patch.modules.find((m) => m.id === c.from.module)?.type;
   if (!t || !SPECS[t].jacks.find((j) => j.id === c.from.jack && j.dir === "out")?.voices) return 1;

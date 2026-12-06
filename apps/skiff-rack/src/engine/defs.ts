@@ -3,28 +3,20 @@
  * between them. The processors (`modules.ts`) subclass these, the panel and the patch read them through `modules/specs.ts`, and the
  * catalog loads their worklets. A worklet module's jacks are wired to the worklet's ports by the library.
  *
- * Polyphony is still the app's own: a jack that carries voices has a twin jack `<id>_poly` on its own worklet port (the library has no
- * voice jacks yet), and the engine aims a polyphonic cable at the twin (`RackModule.inputFor`).
+ * Polyphony is the library's: a jack with `voices: true` carries one channel per voice (every module is built with `MAX_VOICES` of them, and the engine says
+ * how many are live), a mono cable into it is copied to every voice, and VCF, ENV and VCA are `dsp` kernels (`kernels.ts`) written once as mono code. The
+ * inputs that fold voices (ECHO, OUT, MIXER, SCOPE) are `voices: true, copy: false`: a mono cable ends on voice 1 only and a polyphonic cable is summed.
  */
-import { createCatalog, defineModule, jack, param, registerWorklet } from "@audiorective/core";
-import { buildEcho, buildMidiCv, buildMixer, buildNoise, buildOut } from "./builds";
-import { MAX_VOICES, WORKLET_PRELUDE } from "./signal";
-import vcaSrc from "./worklets/vca.worklet.js?raw";
-import sumSrc from "./worklets/sum.worklet.js?raw";
+import { createCatalog, defineModule, jack, param } from "@audiorective/core";
+import { MidiToCv } from "@audiorective/midi/web";
+import { buildEcho, buildMixer, buildNoise, buildOut } from "./builds";
+import { envKernel, vcaKernel, vcfKernel } from "./kernels";
+import { WORKLET_PRELUDE } from "./signal";
 import vcoSrc from "./worklets/vco.worklet.js?raw";
-import vcfSrc from "./worklets/vcf.worklet.js?raw";
-import envSrc from "./worklets/env.worklet.js?raw";
 import seqSrc from "./worklets/seq.worklet.js?raw";
 import clockSrc from "./worklets/clock.worklet.js?raw";
 import lfoSrc from "./worklets/lfo.worklet.js?raw";
 import scopeSrc from "./worklets/scope.worklet.js?raw";
-
-/** the suffix of the jack that takes the voices of a polyphonic cable (see the note above) */
-export const POLY = "_poly";
-
-/** K mono sums (one `rack-sum` worklet): output k is every channel of input k added together; used for level taps and for mono inputs that may get voices */
-export const loadSum = (ctx: BaseAudioContext) => registerWorklet(ctx, "rack-sum", WORKLET_PRELUDE + sumSrc);
-const sum = { load: loadSum };
 
 const num = (label: string, min: number, max: number, def: number, unit?: string, extra: { scale?: "log"; step?: number } = {}) =>
   param.number({ label, min, max, default: def, unit, ...extra });
@@ -32,12 +24,6 @@ const step = (n: number, def: number) => num(`Step ${n} pitch`, 0, 14, def, unde
 
 /** worklet node options every rack worklet takes: discrete channels, and the prelude's per-process timing asked for at construction */
 const common = { channelInterpretation: "discrete", processorOptions: { cpu: true } } as const;
-/** a polyphonic worklet reads `n` polyphonic ports then its `n` mono ports, and writes `outs` outputs of MAX_VOICES channels */
-const poly = (n: number, outs: number): AudioWorkletNodeOptions => ({
-  ...common,
-  numberOfInputs: 2 * n,
-  outputChannelCount: Array(outs).fill(MAX_VOICES),
-});
 const source = (src: string) => WORKLET_PRELUDE + src;
 
 export const Seq = defineModule({
@@ -66,7 +52,6 @@ export const Seq = defineModule({
     eoc: jack.controlOut({ label: "EOC" }),
   },
   worklet: { name: "rack-seq", source: source(seqSrc), options: common },
-  ...sum,
 });
 
 export const Vco = defineModule({
@@ -80,19 +65,16 @@ export const Vco = defineModule({
     pw: num("PW", 0.05, 0.95, 0.5, "normalized"),
   },
   jacks: {
-    voct: jack.controlIn({ label: "V/Oct", port: 4 }),
-    fm: jack.controlIn({ label: "FM", port: 5 }),
-    pwm: jack.controlIn({ label: "PWM", port: 6 }),
-    voct_poly: jack.controlIn({ label: "V/Oct (voices)", port: 0 }),
-    fm_poly: jack.controlIn({ label: "FM (voices)", port: 1 }),
-    pwm_poly: jack.controlIn({ label: "PWM (voices)", port: 2 }),
-    sin: jack.audioOut({ label: "Sin" }),
-    tri: jack.audioOut({ label: "Tri" }),
-    saw: jack.audioOut({ label: "Saw" }),
-    sqr: jack.audioOut({ label: "Sqr" }),
+    voct: jack.controlIn({ label: "V/Oct", voices: true }),
+    fm: jack.controlIn({ label: "FM", voices: true }),
+    pwm: jack.controlIn({ label: "PWM", voices: true }),
+    sin: jack.audioOut({ label: "Sin", voices: true }),
+    tri: jack.audioOut({ label: "Tri", voices: true }),
+    saw: jack.audioOut({ label: "Saw", voices: true }),
+    sqr: jack.audioOut({ label: "Sqr", voices: true }),
   },
-  worklet: { name: "rack-vco", source: source(vcoSrc), options: poly(4, 4) },
-  ...sum,
+  // a hand-written worklet, not a dsp kernel: it skips the outputs that have no cable (the band-limited waves cost a 191-tap filter each), which a kernel cannot be told
+  worklet: { name: "rack-vco", source: source(vcoSrc), options: common },
 });
 
 export const Vcf = defineModule({
@@ -106,18 +88,15 @@ export const Vcf = defineModule({
     cvamt: num("CV Amt", 0, 1, 0.5, "normalized"),
   },
   jacks: {
-    in: jack.audioIn({ label: "In", port: 3 }),
-    cutoff: jack.controlIn({ label: "Cutoff", port: 4 }),
-    reso: jack.controlIn({ label: "Reso", port: 5 }),
-    in_poly: jack.audioIn({ label: "In (voices)", port: 0 }),
-    cutoff_poly: jack.controlIn({ label: "Cutoff (voices)", port: 1 }),
-    reso_poly: jack.controlIn({ label: "Reso (voices)", port: 2 }),
-    lp: jack.audioOut({ label: "LP" }),
-    bp: jack.audioOut({ label: "BP" }),
-    hp: jack.audioOut({ label: "HP" }),
+    in: jack.audioIn({ label: "In", voices: true }),
+    // read by the kernel: its depth follows the CV Amt knob
+    cutoff: jack.controlIn({ label: "Cutoff", voices: true }),
+    reso: jack.controlIn({ label: "Reso", moves: "reso", depth: 5, voices: true }),
+    lp: jack.audioOut({ label: "LP", voices: true }),
+    bp: jack.audioOut({ label: "BP", voices: true }),
+    hp: jack.audioOut({ label: "HP", voices: true }),
   },
-  worklet: { name: "rack-vcf", source: source(vcfSrc), options: poly(3, 3) },
-  ...sum,
+  dsp: vcfKernel,
 });
 
 export const Env = defineModule({
@@ -131,21 +110,14 @@ export const Env = defineModule({
     release: num("R", 0.02, 2, 0.35, "s", { scale: "log" }),
   },
   jacks: {
-    gate: jack.controlIn({ label: "Gate", port: 2 }),
-    retrig: jack.controlIn({ label: "Retrig", port: 3 }),
-    gate_poly: jack.controlIn({ label: "Gate (voices)", port: 0 }),
-    retrig_poly: jack.controlIn({ label: "Retrig (voices)", port: 1 }),
-    env: jack.controlOut({ label: "Env" }),
-    inv: jack.controlOut({ label: "Inv" }),
+    gate: jack.controlIn({ label: "Gate", voices: true }),
+    retrig: jack.controlIn({ label: "Retrig", voices: true }),
+    env: jack.controlOut({ label: "Env", voices: true }),
+    inv: jack.controlOut({ label: "Inv", voices: true }),
   },
-  worklet: { name: "rack-env", source: source(envSrc), options: poly(2, 2) },
-  ...sum,
+  dsp: envKernel,
 });
 
-/**
- * VCA as a worklet: a GainNode's gain is an AudioParam, and an AudioParam's input is mixed down to one channel, so a built-in VCA cannot
- * give each voice its own envelope. The worklet multiplies voice v of In by voice v of CV.
- */
 export const Vca = defineModule({
   type: "vca",
   title: "VCA",
@@ -155,14 +127,12 @@ export const Vca = defineModule({
     cv: num("CV", 0, 1, 0.9, "normalized"),
   },
   jacks: {
-    cv: jack.controlIn({ label: "CV", port: 3 }),
-    in: jack.audioIn({ label: "In", port: 2 }),
-    cv_poly: jack.controlIn({ label: "CV (voices)", port: 1 }),
-    in_poly: jack.audioIn({ label: "In (voices)", port: 0 }),
-    out: jack.audioOut({ label: "Out" }),
+    // read by the kernel: its depth follows the CV knob
+    cv: jack.controlIn({ label: "CV", voices: true }),
+    in: jack.audioIn({ label: "In", voices: true }),
+    out: jack.audioOut({ label: "Out", voices: true }),
   },
-  worklet: { name: "rack-vca", source: source(vcaSrc), options: poly(2, 1) },
-  ...sum,
+  dsp: vcaKernel,
 });
 
 export const Echo = defineModule({
@@ -175,8 +145,8 @@ export const Echo = defineModule({
     mix: num("Mix", 0, 1, 0.32, "normalized"),
   },
   jacks: {
-    in: jack.audioIn({ label: "In" }),
-    time: jack.controlIn({ label: "Time" }),
+    in: jack.audioIn({ label: "In", voices: true, copy: false }),
+    time: jack.controlIn({ label: "Time", voices: true, copy: false }),
     outl: jack.audioOut({ label: "Out L" }),
     outr: jack.audioOut({ label: "Out R" }),
   },
@@ -188,7 +158,6 @@ export const Echo = defineModule({
     { from: "time", to: "outr", delays: true },
   ],
   build: buildEcho,
-  ...sum,
 });
 
 export const Out = defineModule({
@@ -197,12 +166,11 @@ export const Out = defineModule({
   description: "stereo output",
   params: { volume: num("Volume", 0, 1, 0.6, "normalized") },
   jacks: {
-    l: jack.audioIn({ label: "L" }),
-    r: jack.audioIn({ label: "R" }),
+    l: jack.audioIn({ label: "L", voices: true, copy: false }),
+    r: jack.audioIn({ label: "R", voices: true, copy: false }),
     phones: jack.audioOut({ label: "Phones" }),
   },
   build: buildOut,
-  ...sum,
 });
 
 export const Clock = defineModule({
@@ -222,34 +190,6 @@ export const Clock = defineModule({
     d4: jack.controlOut({ label: "÷4" }),
   },
   worklet: { name: "rack-clock", source: source(clockSrc), options: common },
-  ...sum,
-});
-
-export const MidiCv = defineModule({
-  type: "midicv",
-  title: "MIDI·CV",
-  description: "keyboard to voltage",
-  params: {
-    voices: num("Voices", 1, 8, 1, undefined, { step: 1 }),
-    glide: num("Glide", 0, 1, 0, "s"),
-    bend: num("Bend", 0, 12, 2, "st", { step: 1 }),
-    // the two controller numbers behind the CC A and CC B jacks: not on a knob, chosen from the jack's menu
-    cca: num("CC A number", 0, 127, 74, undefined, { step: 1 }),
-    ccb: num("CC B number", 0, 127, 71, undefined, { step: 1 }),
-  },
-  jacks: {
-    voct: jack.controlOut({ label: "V/Oct" }),
-    gate: jack.controlOut({ label: "Gate" }),
-    vel: jack.controlOut({ label: "Vel" }),
-    trig: jack.controlOut({ label: "Trig" }),
-    bend: jack.controlOut({ label: "Bend" }),
-    mod: jack.controlOut({ label: "Mod" }),
-    cca: jack.controlOut({ label: "CC A" }),
-    ccb: jack.controlOut({ label: "CC B" }),
-  },
-  // the outputs are constant sources the class drives from the notes (see MidiCvModule)
-  build: buildMidiCv,
-  ...sum,
 });
 
 export const Lfo = defineModule({
@@ -272,7 +212,6 @@ export const Lfo = defineModule({
     sqr: jack.controlOut({ label: "Sqr" }),
   },
   worklet: { name: "rack-lfo", source: source(lfoSrc), options: common },
-  ...sum,
 });
 
 export const Noise = defineModule({
@@ -288,7 +227,6 @@ export const Noise = defineModule({
     pink: jack.audioOut({ label: "Pink" }),
   },
   build: buildNoise,
-  ...sum,
 });
 
 export const Mixer = defineModule({
@@ -303,15 +241,14 @@ export const Mixer = defineModule({
     master: num("Master", 0, 1, 0.8, "normalized"),
   },
   jacks: {
-    in1: jack.audioIn({ label: "In 1" }),
-    in2: jack.audioIn({ label: "In 2" }),
-    in3: jack.audioIn({ label: "In 3" }),
-    in4: jack.audioIn({ label: "In 4" }),
+    in1: jack.audioIn({ label: "In 1", voices: true, copy: false }),
+    in2: jack.audioIn({ label: "In 2", voices: true, copy: false }),
+    in3: jack.audioIn({ label: "In 3", voices: true, copy: false }),
+    in4: jack.audioIn({ label: "In 4", voices: true, copy: false }),
     mix: jack.audioOut({ label: "Mix" }),
     inv: jack.audioOut({ label: "Inv" }),
   },
   build: buildMixer,
-  ...sum,
 });
 
 export const Scope = defineModule({
@@ -325,15 +262,14 @@ export const Scope = defineModule({
     trig: num("Trig", -1, 1, 0),
   },
   jacks: {
-    ina: jack.audioIn({ label: "In A" }),
-    inb: jack.audioIn({ label: "In B" }),
-    trig: jack.controlIn({ label: "Trig" }),
+    ina: jack.audioIn({ label: "In A", voices: true, copy: false }),
+    inb: jack.audioIn({ label: "In B", voices: true, copy: false }),
+    trig: jack.controlIn({ label: "Trig", voices: true, copy: false }),
     thrua: jack.audioOut({ label: "Thru A" }),
     thrub: jack.audioOut({ label: "Thru B" }),
   },
   worklet: { name: "rack-scope", source: source(scopeSrc), options: common },
-  ...sum,
 });
 
 /** every module type of the rack: `catalog.load(context)` registers all worklets, `catalog.get(type)` is the class of a patch's module */
-export const catalog = createCatalog([Seq, Vco, Vcf, Env, Vca, Echo, Out, Clock, MidiCv, Lfo, Noise, Mixer, Scope]);
+export const catalog = createCatalog([Seq, Vco, Vcf, Env, Vca, Echo, Out, Clock, MidiToCv, Lfo, Noise, Mixer, Scope]);
