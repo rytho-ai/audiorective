@@ -23,8 +23,8 @@ export const AudioIn = defineModule({
 });
 
 /**
- * The way a patch leaves for its host: a stereo pass-through with a `level` param whose `out` feeds the host's destination (a rack made with `output: AudioOut.type`). A patch with
- * no sound to send leaves it out.
+ * The way a patch leaves for its host: a stereo pass-through with a `level` param whose `out` feeds the host's destination (a rack made with `output: AudioOut.type`). `in` takes a stereo signal (an insert's audio);
+ * `voices` takes a polyphonic one (an instrument's voices) and sums them, so one module serves both. A patch with no sound to send leaves it out.
  */
 export const AudioOut = defineModule({
   type: "audio-out",
@@ -32,12 +32,15 @@ export const AudioOut = defineModule({
   description: "The signal that leaves the patch for its host, such as the next insert of a DAW track.",
   params: { level: level() },
   jacks: {
-    in: jack.audioIn({ label: "In" }),
+    in: jack.audioIn({ label: "In", description: "A stereo signal, such as an insert's audio." }),
+    voices: jack.audioIn({ label: "Voices", description: "A polyphonic signal: the voices are summed.", voices: true, copy: false }),
     out: jack.audioOut({ label: "Out", description: "Feeds the host's destination; patch it on if you also want the signal elsewhere." }),
   },
-  build: ({ context, signals, jacks }) => {
+  build: ({ context, signals, jacks, sum }) => {
     const gain = new GainNode(context, { gain: 0 });
     signals.level.connect(gain.gain);
-    jacks.in.connect(gain).connect(jacks.out);
+    jacks.in.connect(gain);
+    sum(jacks.voices).connect(gain);
+    gain.connect(jacks.out);
   },
 });

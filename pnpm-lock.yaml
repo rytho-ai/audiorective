@@ -56,12 +56,18 @@ importers:
       '@audiorective/midi':
         specifier: workspace:^
         version: link:../../packages/midi
+      '@audiorective/rack':
+        specifier: workspace:^
+        version: link:../../packages/rack
       '@audiorective/recorder':
         specifier: workspace:^
         version: link:../../packages/recorder
       '@audiorective/samples':
         specifier: workspace:^
         version: link:../../packages/samples
+      '@audiorective/synth':
+        specifier: workspace:^
+        version: link:../../packages/synth
       '@audiorective/widgets':
         specifier: workspace:^
         version: link:../../packages/widgets
@@ -387,6 +393,9 @@ importers:
       '@audiorective/player':
         specifier: workspace:^
         version: link:../player
+      '@audiorective/rack':
+        specifier: workspace:^
+        version: link:../rack
       '@audiorective/recorder':
         specifier: workspace:^
         version: link:../recorder
@@ -406,6 +415,9 @@ importers:
       '@audiorective/sequencer':
         specifier: workspace:^
         version: link:../sequencer
+      '@audiorective/synth':
+        specifier: workspace:^
+        version: link:../synth
       '@types/node':
         specifier: ^24.9.1
         version: 24.10.0

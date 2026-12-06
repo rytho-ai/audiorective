@@ -121,6 +121,7 @@ const DAW_PROJECT = [
   "effect-preset.ts",
   "device-parameters.ts",
   "generator.ts",
+  "rack-patch.ts",
   "media.ts",
   "clip-time-map.ts",
   "clip-loop.ts",
@@ -169,6 +170,8 @@ const DAW_RUNTIME = [
   "take-placement.ts",
   "track-reconcile.ts",
   "track-effects.ts",
+  "rack-runtime.ts",
+  "module-effect.ts",
   "device-parameter-link.ts",
   "lane-targets.ts",
   "gesture.ts",
@@ -194,6 +197,7 @@ const DAW_RUNTIME_CAPABILITIES = {
   player: "range playback",
   recorder: "take capture",
   analysis: "render results carry the loudness measurement (`measureLoudness`) of the analysis package",
+  rack: "a track's patch: a rack insert and a patch instrument are hosted `createRack` racks",
 };
 
 /** The mcp entry: tools over a live Workspace. It sits beside the runtime and may also use the root's `saveWorkspace`. */
@@ -207,7 +211,7 @@ const MCP_PAGE = ["page.ts", "param-tools.ts", "protocol.ts"];
 
 const MCP_EXTERNAL = ["@audiorective/core", "@toon-format/toon"];
 
-const PROJECT_EXTERNAL = ["@audiorective/core", "@audiorective/midi", "@audiorective/effects/equalizer-bands"];
+const PROJECT_EXTERNAL = ["@audiorective/core", "@audiorective/midi", "@audiorective/effects/equalizer-bands", "@audiorective/rack"];
 const CODEC_EXTERNAL = [...PROJECT_EXTERNAL, "fflate", "@xmldom/xmldom"];
 
 // ---------------------------------------------------------------- parsing

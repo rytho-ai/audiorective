@@ -136,6 +136,7 @@ export type {
   ReverbSlot,
   EqSlot,
   CustomSlot,
+  RackSlot,
   EffectDefinition,
   EffectInstance,
   EffectParameter,
@@ -145,7 +146,7 @@ export type {
   EffectMacroSettings,
   EffectPreset,
 } from "./effect-preset";
-export { effectMacroRange, defineEffect } from "./effect-preset";
+export { effectMacroRange, defineEffect, rackSlot } from "./effect-preset";
 export {
   effectDeviceId,
   splitEffectDeviceId,
@@ -154,6 +155,8 @@ export {
   generatorDeviceId,
   splitGeneratorDeviceId,
 } from "./device-parameters";
+export { patchDeviceId, splitPatchDeviceId, DEFAULT_PATCH_VOICES, MAX_PATCH_VOICES } from "./rack-patch";
+export type { PatchState, TrackPatch, TrackPatchInput } from "./rack-patch";
 export { defineGenerator, GENERATOR_WINDOW_BEATS, GENERATOR_MAX_NOTE_BEATS } from "./generator";
 export type {
   GeneratorDefinition,

@@ -1825,6 +1825,19 @@
         "Awaits the types' load(context) before constructing",
         "Says pitch is 1 per octave with 0 at C4 and gates are 0 or 1 (the MidiToCv convention the synth modules share)"
       ]
+    },
+    {
+      "id": 140,
+      "prompt": "In a DAW project app, I want a patch (modules wired together) as an insert on an audio track: the track's audio comes into the patch, goes through a filter module I made with defineModule, and out to the next effect. The filter's cutoff should be a knob on the track's device card that I can also automate over the song, and every cable I change in the patch editor must be undoable with the song's Undo. Show the project and workspace setup. Don't run anything.",
+      "expected_output": "Uses a rack slot (rackSlot with a patch of audio-in, the filter and audio-out and parameters exposing filter.cutoff) in project.setTrackEffects, gives the Workspace the module with WorkspaceOptions.modules, drives the knob with project.setDeviceParameter(effectDeviceId(trackId, slotId), 'filter.cutoff', v), automates it with project.setParameterAutomation on that device ID, and edits the patch through workspace.patchRack(target) so each verb is one Undo step",
+      "files": [],
+      "expectations": [
+        "Uses a rack slot (`rackSlot`) in `project.setTrackEffects` rather than a hand-built second audio graph beside the Workspace",
+        "The patch has `audio-in` and `audio-out` modules around the filter and passes the module type in `WorkspaceOptions.modules`",
+        "Exposes the cutoff as a row of the slot's `parameters` with id \"filter.cutoff\" (moduleId.paramName)",
+        "Sets the knob with `project.setDeviceParameter` and automates it with `project.setParameterAutomation` on `effectDeviceId(trackId, slotId)`",
+        "Edits cables through `workspace.patchRack({ trackId, slotId })` (or `project.editPatch` inside `project.edit`) so each edit is an Undo step of the song"
+      ]
     }
   ]
 }

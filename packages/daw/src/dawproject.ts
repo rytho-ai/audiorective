@@ -25,6 +25,7 @@ import { validateNote, type NoteExpression, type NoteInit } from "@audiorective/
 import type { EffectSlot, EffectMacroSettings } from "./effect-preset";
 import { splitGeneratorDeviceId, splitMixerDeviceId, splitEffectDeviceId, type DeviceParameterRecord } from "./device-parameters";
 import type { TrackGenerator } from "./generator";
+import type { TrackPatch } from "./rack-patch";
 import type { Tuning } from "./tuning";
 import {
   MidiClip,
@@ -106,10 +107,10 @@ type StoredClip = {
   render?: StoredRender;
   gainAutomation?: AudioClipGainAutomation;
 };
-/** The `audiorective/state.json` version a save writes. 5 renamed `rackMacros` to `effectMacros`; 4 is where a point's `interpolation` began to mean how the value arrives. */
-const STATE_VERSION = 5;
+/** The `audiorective/state.json` version a save writes. 6 added `patches` (a MIDI track's patch instrument); 5 renamed `rackMacros` to `effectMacros`; 4 is where a point's `interpolation` began to mean how the value arrives. */
+const STATE_VERSION = 6;
 type PrivateState = {
-  version: 1 | 2 | 3 | 4 | 5;
+  version: 1 | 2 | 3 | 4 | 5 | 6;
   nextId?: number;
   clips: StoredClip[];
   /** Each track's effect macros by track ID (version 5 and later). */
@@ -120,6 +121,8 @@ type PrivateState = {
   parameterAutomation?: Record<string, readonly ParameterLane[]>;
   /** The generator of each MIDI track that has one, by track ID; a file without it has no generated track. */
   generators?: Record<string, TrackGenerator>;
+  /** The patch instrument of each MIDI track that has one, by track ID (version 6 and later): the patch, its exposed parameters and its voices. */
+  patches?: Record<string, TrackPatch>;
   /** The song's tuning table, when it has one: no standard element holds it. */
   tuning?: Tuning;
   /** The tuning table of each track that has its own, by track ID. */
@@ -212,6 +215,7 @@ const effectDeviceNames: Record<EffectSlot["type"], string> = {
   limiter: "Limiter",
   reverb: "Reverb",
   custom: "Custom Effect",
+  rack: "Rack",
 };
 const sourcePrefix = "audiorective/source/";
 const samplerPrefix = "audiorective/sampler/";
@@ -869,6 +873,8 @@ function prepareDawProject(
   if (macroTracks.length) state.effectMacros = Object.fromEntries(macroTracks.map((track) => [track.id, track.effectMacros]));
   const generated = project.tracks.filter((track) => track.generator);
   if (generated.length) state.generators = Object.fromEntries(generated.map((track) => [track.id, track.generator!]));
+  const patched = project.tracks.filter((track) => track.patch);
+  if (patched.length) state.patches = Object.fromEntries(patched.map((track) => [track.id, track.patch!]));
   if (project.tuning) state.tuning = project.tuning;
   const tuned = project.tracks.filter((track) => track.tuning);
   if (tuned.length) state.trackTunings = Object.fromEntries(tuned.map((track) => [track.id, track.tuning!]));
@@ -1312,7 +1318,7 @@ function readPrivate(bytes: Uint8Array | undefined, warnings: string[]): Private
     if (
       !value ||
       typeof value !== "object" ||
-      ![1, 2, 3, 4, 5].includes((value as PrivateState).version) ||
+      ![1, 2, 3, 4, 5, 6].includes((value as PrivateState).version) ||
       !Array.isArray((value as PrivateState).clips)
     )
       throw new Error();
@@ -2288,6 +2294,13 @@ function parseProjectEntries(entries: ArchiveEntries, kept: string[], browserAud
           warnings.push(`Invalid Audiorective generator on ${track.name} was skipped.`);
         }
       }
+      if (stored?.patches && Object.hasOwn(stored.patches, track.id) && track.kind === "midi") {
+        try {
+          project.setTrackPatch(track.id, stored.patches[track.id]);
+        } catch {
+          warnings.push(`Invalid Audiorective patch instrument on ${track.name} was skipped.`);
+        }
+      }
       if (stored?.trackTunings && Object.hasOwn(stored.trackTunings, track.id)) {
         try {
           project.setTrackTuning(track.id, stored.trackTunings[track.id]!);
@@ -3261,6 +3274,11 @@ export function portabilityReport(project: Project, warnings: readonly string[] 
       ...(tracks.some((track) => track.generator)
         ? [
             "A generated track's notes are made by the app that defines its generator and are not stored in the file; freeze the generator to write them as a clip first.",
+          ]
+        : []),
+      ...(tracks.some((track) => track.patch)
+        ? [
+            "A MIDI track's patch instrument (its modules, cables and params are stored in the file's Audiorective package) is played only by Audiorective apps; another DAW shows the track's notes with no sound unless it has its own instrument for them. Use the rendered audio fallback to hear it elsewhere.",
           ]
         : []),
       ...(tracks.some((track) => track.sampler)

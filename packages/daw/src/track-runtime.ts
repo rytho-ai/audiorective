@@ -7,6 +7,7 @@ import type { MidiSink } from "./midi-sink";
 import type { Channel, Send } from "@audiorective/effects";
 import type { EffectSlot, EffectMacroSettings } from "./effect-preset";
 import type { TrackEffects } from "./track-effects";
+import type { PatchInstrument } from "./rack-runtime";
 import type { AudioTrackSession } from "./audio-track-session";
 import type { AudioClipGainAutomation, ProjectTrack } from "./model";
 import type { ControllerLane } from "./controller-lane";
@@ -134,6 +135,10 @@ export type TrackRuntime = {
   midi?: MidiSink;
   /** The sampler the track plays when it has no device: built from `WorkspaceOptions.instruments`, else from the track's saved sampler (a `StoredSampler`). */
   sampler?: Sampler | StoredSampler;
+  /** The patch instrument the track plays when it has no device and no `instruments` entry: its rack and MIDI sink. Rebuilt when the track's patch gains or loses voices. */
+  patch?: PatchInstrument;
+  /** The voices of the track's patch instrument (`ProjectTrack.patch`) as last applied, 0 for none, to notice a change. */
+  patchVoices: number;
   /** The track's saved sampler (`ProjectTrack.sampler`) as last applied, to notice a change. */
   savedSampler: TrackSampler | null;
 };

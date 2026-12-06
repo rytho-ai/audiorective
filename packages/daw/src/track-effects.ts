@@ -15,6 +15,8 @@ import {
   type EffectPreset,
 } from "./effect-preset";
 import { effectSlotParameters } from "./device-parameters";
+import { RackEffect, type PatchHost } from "./rack-runtime";
+import type { Rack, RackEdit } from "@audiorective/rack";
 import { LiveEffectMacro, type MacroTarget, type EffectMacro } from "./effect-macro";
 export type { EffectMacro };
 
@@ -37,6 +39,7 @@ type EffectNode =
   | { type: "compressor"; processor: Compressor }
   | { type: "limiter"; processor: Limiter }
   | { type: "reverb"; processor: Reverb }
+  | { type: "rack"; processor: RackEffect }
   | CustomNode;
 type CustomOutcome = { effect: AnyEffect } | { problem: string };
 
@@ -46,16 +49,28 @@ export type CustomSlotHost = Readonly<{
   definition(effectId: string): EffectDefinition | undefined;
   /** Reports a custom slot that passes dry or ignores a parameter; `problem` completes the sentence "effect X ...". */
   warn(slotId: string, effectId: string, problem: string): void;
+  /** What a rack insert builds from and where its edits go; absent, a rack slot passes dry with a warning. */
+  rack?: PatchHost;
 }>;
 
 const describe = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-function bindMacroTarget(mapping: EffectMacroSettings["targets"][number], node: EffectNode, slot: EffectSlot): MacroTarget {
+/** The macro target of `mapping` on `node`, or `undefined` for a custom insert that passes dry or has no schedulable parameter of that ID (the macro then drives nothing there). */
+function bindMacroTarget(mapping: EffectMacroSettings["targets"][number], node: EffectNode, slot: EffectSlot): MacroTarget | undefined {
   const { parameter } = mapping;
-  if (node.type === "custom") throw new Error("TrackEffects macro target is unavailable.");
-  const param = builtinParam(node, parameter);
-  if (!param) throw new Error("TrackEffects macro target is unavailable.");
+  const param = node.type === "custom" ? customParam(node, parameter) : builtinParam(node, parameter);
+  if (!param) {
+    if (node.type === "custom" || node.type === "rack") return undefined;
+    throw new Error("TrackEffects macro target is unavailable.");
+  }
   return { mapping, param, muted: parameter === "wet" && !slot.enabled };
+}
+
+/** The schedulable parameter `parameterId` of a custom insert's effect (`wet` included), or `undefined`. */
+function customParam(node: CustomNode, parameterId: string): SchedulableParam | undefined {
+  const params = node.processor?.params as Readonly<Record<string, unknown>> | undefined;
+  const param = params && Object.hasOwn(params, parameterId) ? params[parameterId] : undefined;
+  return param instanceof SchedulableParam ? param : undefined;
 }
 
 const compressorParameters = ["threshold", "ratio", "knee", "attack", "release"] as const;
@@ -77,6 +92,7 @@ export const effectsNeedPrepare = (effects: readonly EffectSlot[]): boolean => e
  */
 function builtinParam(node: Exclude<EffectNode, CustomNode>, parameterId: string): SchedulableParam | undefined {
   if (parameterId === "wet") return node.processor.params.wet;
+  if (node.type === "rack") return node.processor.paramOf(parameterId);
   if (node.type === "filter")
     return parameterId === "frequency" ? node.processor.params.frequency : parameterId === "q" ? node.processor.params.Q : undefined;
   if (node.type === "delay") return parameterId === "delayTime" || parameterId === "feedback" ? node.processor.params[parameterId] : undefined;
@@ -137,6 +153,13 @@ export class TrackEffects {
   /** Processing latency of the effects in samples: the sum of its effects' declared latencies, bypassed or not. Tracked: an effect that reads it re-runs when a slot is added, removed or changes its latency. */
   get latency(): number {
     return this.chain.latency.value;
+  }
+
+  /** The live rack of a rack insert by slot ID, or `undefined` for another kind of slot or a slot that passes dry. */
+  rackOf(slotId: string): Rack | undefined {
+    void this.cells.effects.value;
+    const node = this.nodes.get(slotId);
+    return node?.type === "rack" ? node.processor.rack : undefined;
   }
 
   macro(id: string): EffectMacro | undefined {
@@ -304,6 +327,32 @@ export class TrackEffects {
           next.set(slot.id, node);
           continue;
         }
+        if (slot.type === "rack") {
+          if (existing?.type === "rack") {
+            next.set(slot.id, existing);
+            continue;
+          }
+          const rack = this.host?.rack;
+          if (!rack) {
+            const dry: CustomNode = { type: "custom", effectId: "rack", applied: new Map(), missing: new Set(), laneWarned: new Set() };
+            warnings.push([slot.id, "rack", "has no module catalog in this Workspace"]);
+            created.push(dry);
+            next.set(slot.id, dry);
+            continue;
+          }
+          const node: EffectNode = {
+            type: "rack",
+            processor: new RackEffect(this.context, {
+              catalog: rack.catalog,
+              patch: slot.patch,
+              wet: slot.enabled ? slot.wet : 0,
+              apply: (edit: RackEdit, patch) => rack.edit(slot.id, edit, patch),
+            }),
+          };
+          created.push(node);
+          next.set(slot.id, node);
+          continue;
+        }
         if (
           existing?.type === slot.type &&
           (slot.type !== "eq" || (existing.type === "eq" && existing.processor.bands.length === slot.bands.length))
@@ -371,12 +420,13 @@ export class TrackEffects {
       for (const slot of settings) {
         const node = next.get(slot.id)!;
         const mapped = owned.get(slot.id);
+        const free = (parameter: string) => !mapped?.has(parameter as EffectMacroParameter) && !this.automated.has(automatedKey(slot.id, parameter));
         if (node.type === "custom") {
-          if (slot.type === "custom" && node.processor) this.writeCustom(slot, node, warnings);
+          if (slot.type === "custom" && node.processor) this.writeCustom(slot, node, warnings, mapped);
           continue;
         }
-        const free = (parameter: string) => !mapped?.has(parameter as EffectMacroParameter) && !this.automated.has(automatedKey(slot.id, parameter));
         if (free("wet")) node.processor.params.wet.value = slot.enabled ? slot.wet : 0;
+        if (node.type === "rack" && slot.type === "rack") node.processor.drive(slot.patch, (ref) => !free(ref));
         if (node.type === "filter" && slot.type === "filter") {
           if (free("frequency")) node.processor.params.frequency.value = slot.frequency;
           if (free("q")) node.processor.params.Q.value = slot.q;
@@ -406,7 +456,12 @@ export class TrackEffects {
       for (const macro of macros) {
         const node = macroNodes.get(macro.id)!;
         if (recall) node.write(macro.value);
-        node.bind(macro.targets.map((mapping) => bindMacroTarget(mapping, next.get(mapping.slotId)!, effectById.get(mapping.slotId)!)));
+        node.bind(
+          macro.targets.flatMap((mapping) => {
+            const target = bindMacroTarget(mapping, next.get(mapping.slotId)!, effectById.get(mapping.slotId)!);
+            return target ? [target] : [];
+          }),
+        );
       }
       this.nodes = next;
       this.macros = macroNodes;
@@ -447,6 +502,7 @@ export class TrackEffects {
         const param = builtinParam(node, parameterId);
         const value = effectSlotParameters(slot).find((item) => item.id === parameterId)?.value;
         if (param && value !== undefined) param.value = parameterId === "wet" ? (slot.enabled ? slot.wet : 0) : value;
+        if (node.type === "rack" && slot.type === "rack") node.processor.drive(slot.patch, (ref) => this.automated.has(automatedKey(slot.id, ref)));
         continue;
       }
       const row = slot.type === "custom" ? slot.parameters.find((item) => item.id === parameterId) : undefined;
@@ -499,9 +555,9 @@ export class TrackEffects {
   }
 
   /** Gives a custom effect its slot's `enabled`, `wet` and parameter values; only values that changed since the last call are written, and an effect lacking a table parameter is warned about once. */
-  private writeCustom(slot: CustomSlot, node: CustomNode, warnings: [string, string, string][]): void {
+  private writeCustom(slot: CustomSlot, node: CustomNode, warnings: [string, string, string][], mapped?: ReadonlySet<EffectMacroParameter>): void {
     const effect = node.processor!;
-    if (!this.automated.has(automatedKey(slot.id, "wet"))) effect.params.wet.value = slot.enabled ? slot.wet : 0;
+    if (!this.automated.has(automatedKey(slot.id, "wet")) && !mapped?.has("wet")) effect.params.wet.value = slot.enabled ? slot.wet : 0;
     const params = effect.params as Readonly<Record<string, { value: unknown } | undefined>>;
     for (const row of slot.parameters) {
       const param = Object.hasOwn(params, row.id) ? params[row.id] : undefined;
@@ -512,7 +568,7 @@ export class TrackEffects {
         }
         continue;
       }
-      if (node.applied.get(row.id) === row.value) continue;
+      if (node.applied.get(row.id) === row.value || mapped?.has(row.id)) continue;
       // A lane owns a schedulable parameter: the table value is written again when the lane goes.
       if (param instanceof SchedulableParam && this.automated.has(automatedKey(slot.id, row.id))) continue;
       param.value = row.value;

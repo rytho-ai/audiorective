@@ -12,7 +12,9 @@ import { openMenu } from "./menu";
 import { macroCard, macroOwner, outputMonitor, responsePlot, eqFields } from "./fx-panels";
 import { pickerOpen, pluginCard, pluginPicker } from "./webclap-card";
 import { EFFECT_TYPES, addEffect, effectLabel, moveEffect, paramName, removeEffect, selectedInsert, toggleBypass } from "./effects";
+import { addPatchInstrument, addRackInsert, openPatch, patchEditor, patchInstrumentCard, rackInsertCard } from "./patch-card";
 import "./devices.css";
+import "./patch.css";
 
 const NOTE = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 export const noteLabel = (n: number) => `${NOTE[n % 12]}${Math.floor(n / 12) - 1}`;
@@ -93,7 +95,10 @@ export function mountDevices(root: HTMLElement, app: App): () => void {
             track.id,
             track.name,
             track.kind,
-            track.effects.map((e) => `${e.id}:${e.type}`).join(","),
+            track.effects.map((e) => `${e.id}:${e.type}${e.type === "rack" ? `[${e.parameters.map((row) => row.id).join(",")}]` : ""}`).join(","),
+            track.patch
+              ? `patch:${track.patch.voices}:${track.patch.patch.modules.length}:${track.patch.parameters.map((row) => row.id).join(",")}`
+              : "-",
             track.sampler?.zones.map((z) => z.id).join(",") ?? "-",
             track.devices.map((x) => x.id).join(","),
             JSON.stringify(track.effectMacros.map((m) => [m.id, m.label, m.targets.map((t) => `${t.slotId}.${t.parameter}`)])),
@@ -136,10 +141,10 @@ function buildPanel(host: HTMLElement, app: App, trackId: string, notReady: () =
     class: "pill sm",
     text: t("devices.panel.addEffect"),
     onclick: (e: Event) =>
-      openMenu(
-        e.currentTarget as HTMLElement,
-        EFFECT_TYPES.map((x) => ({ label: x.label, hint: x.en, run: () => addEffect(app, trackId, x.type) })),
-      ),
+      openMenu(e.currentTarget as HTMLElement, [
+        ...EFFECT_TYPES.map((x) => ({ label: x.label, hint: x.en, run: () => addEffect(app, trackId, x.type) })),
+        { label: t("devices.fx.rack"), hint: "Rack", run: () => addRackInsert(app, trackId) },
+      ]),
   });
   const pluginBtn = h("button", {
     class: "pill sm",
@@ -166,6 +171,35 @@ function buildPanel(host: HTMLElement, app: App, trackId: string, notReady: () =
 
   const body = h("div", { class: "dv-body", "data-role": "dv-body" });
   host.append(body);
+  // the wiring view of an open patch unfolds under the devices row; the cards and the output card stay above it
+  const unfold = h("div", { class: "dv-unfold" });
+  host.append(unfold);
+  let editor: { el: HTMLElement; dispose: () => void } | null = null;
+  d.add(() => editor?.dispose());
+  d.add(
+    effect(() => {
+      const open = openPatch.value;
+      const live = project.tracks.find((x) => x.id === trackId);
+      const valid =
+        !!open &&
+        open.trackId === trackId &&
+        (open.slotId === undefined ? !!live?.patch : live?.effects.some((slot) => slot.id === open.slotId && slot.type === "rack"));
+      host.classList.toggle("has-patch", valid);
+      untracked(() => {
+        const shown = editor?.el.dataset.target;
+        const want = valid ? `${open!.trackId}/${open!.slotId ?? ""}` : "";
+        if (shown === want) return;
+        editor?.dispose();
+        editor?.el.remove();
+        editor = null;
+        if (valid) {
+          editor = patchEditor(app, open!);
+          editor.el.dataset.target = want;
+          unfold.append(editor.el);
+        }
+      });
+    }),
+  );
   // a mouse wheel scrolls the cards sideways when the row is wider than the panel (a vertical wheel over a scrollable list still scrolls the list)
   const onWheel = (e: WheelEvent) => {
     if (e.ctrlKey || body.scrollWidth <= body.clientWidth || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
@@ -196,7 +230,18 @@ function buildPanel(host: HTMLElement, app: App, trackId: string, notReady: () =
   );
   const hasPlugins = track.devices.length > 0;
   if (!(hasPlugins && track.kind === "midi" && !track.sampler)) body.append(inst);
-  if (track.kind === "midi" && track.sampler) {
+  if (track.kind === "midi" && track.patch) {
+    // the track plays its patch (a WebCLAP device in front of it takes the notes instead, as for a sampler)
+    inst.remove();
+    const card = patchInstrumentCard(app, track, color, d);
+    body.prepend(card);
+    if (hasPlugins) {
+      card.classList.add("replaced");
+      card.append(
+        h("div", { class: "dv-replaced", "data-role": "patch-replaced", text: t("devices.inst.replaced", { name: track.devices[0]!.name }) }),
+      );
+    }
+  } else if (track.kind === "midi" && track.sampler) {
     inst.append(
       h(
         "header",
@@ -231,7 +276,18 @@ function buildPanel(host: HTMLElement, app: App, trackId: string, notReady: () =
     for (const z of track.sampler.zones) d.add(zoneRow(app, list, trackId, z.id, color));
     if (track.sampler.zones.length === 0) list.append(h("div", { class: "dv-empty", text: t("devices.inst.noZones") }));
   } else if (track.kind === "midi") {
-    inst.append(h("header", {}, h("strong", { text: t("devices.inst.title") })), h("div", { class: "dv-empty", text: t("devices.inst.noSampler") }));
+    inst.append(
+      h("header", {}, h("strong", { text: t("devices.inst.title") })),
+      h("div", { class: "dv-empty", text: t("devices.inst.noSampler") }),
+      h("button", {
+        class: "pill sm",
+        type: "button",
+        "data-role": "patch-add-instrument",
+        text: t("devices.patch.addInstrument"),
+        title: t("devices.patch.addInstrumentTitle"),
+        onclick: () => addPatchInstrument(app, trackId),
+      }),
+    );
   } else if (track.kind === "audio") {
     inst.append(
       h("header", {}, h("strong", { text: t("devices.audio.title") }), h("span", { class: "dv-sub", text: t("devices.audio.noInstrument") })),
@@ -263,13 +319,33 @@ function buildPanel(host: HTMLElement, app: App, trackId: string, notReady: () =
           "data-role": "dv-add-first",
           text: t("devices.chain.addFirst"),
           onclick: (e: Event) =>
-            openMenu(
-              e.currentTarget as HTMLElement,
-              EFFECT_TYPES.map((x) => ({ label: x.label, hint: x.en, run: () => addEffect(app, trackId, x.type) })),
-            ),
+            openMenu(e.currentTarget as HTMLElement, [
+              ...EFFECT_TYPES.map((x) => ({ label: x.label, hint: x.en, run: () => addEffect(app, trackId, x.type) })),
+              { label: t("devices.fx.rack"), hint: "Rack", run: () => addRackInsert(app, trackId) },
+            ]),
         }),
       ),
     );
+  /** Keeps a chain card's bypass look and its selection in step with the song. */
+  const observe = (card: HTMLElement, byp: HTMLElement, slotId: string) => {
+    d.add(
+      effect(() => {
+        const tk = project.tracks.find((x) => x.id === trackId);
+        const s = tk?.effects.find((e) => e.id === slotId);
+        card.classList.toggle("off", s ? !s.enabled : false);
+        byp.classList.toggle("on", s ? s.enabled : false);
+        byp.title = s?.enabled ? t("devices.fx.bypassOn") : t("devices.fx.bypassOff");
+      }),
+    );
+    d.add(
+      effect(() => {
+        const s = selectedInsert.value;
+        const on = s?.trackId === trackId && s.slotId === slotId;
+        card.classList.toggle("sel", on);
+        if (on) card.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }),
+    );
+  };
   track.effects.forEach((slot, i) => {
     const card = h("section", { class: "dv-card dv-fx", "data-slot": slot.id, "data-type": slot.type, style: `--tc:${color}` });
     const byp = h("button", {
@@ -302,6 +378,14 @@ function buildPanel(host: HTMLElement, app: App, trackId: string, notReady: () =
         h("button", { class: "mx-mini del", text: "×", title: t("devices.fx.remove"), onclick: () => removeEffect(app, trackId, slot.id) }),
       ),
     );
+    if (slot.type === "rack") {
+      // a rack patch: the exposed parameters and the open control (the wiring view unfolds under the row)
+      const parts = Array.from(card.querySelectorAll<HTMLElement>("header > button"));
+      const rackCard = rackInsertCard(app, track, slot, color, parts, d);
+      chain.append(rackCard);
+      observe(rackCard, byp, slot.id);
+      return;
+    }
     const grid = h("div", { class: "dv-params" });
     card.append(grid);
     const devId = effectDeviceId(trackId, slot.id);
@@ -385,23 +469,7 @@ function buildPanel(host: HTMLElement, app: App, trackId: string, notReady: () =
       );
     }
     chain.append(card);
-    d.add(
-      effect(() => {
-        const tk = project.tracks.find((x) => x.id === trackId);
-        const s = tk?.effects.find((e) => e.id === slot.id);
-        card.classList.toggle("off", s ? !s.enabled : false);
-        byp.classList.toggle("on", s ? s.enabled : false);
-        byp.title = s?.enabled ? t("devices.fx.bypassOn") : t("devices.fx.bypassOff");
-      }),
-    );
-    d.add(
-      effect(() => {
-        const s = selectedInsert.value;
-        const on = s?.trackId === trackId && s.slotId === slot.id;
-        card.classList.toggle("sel", on);
-        if (on) card.scrollIntoView({ block: "nearest", inline: "nearest" });
-      }),
-    );
+    observe(card, byp, slot.id);
   });
   const monitor = outputMonitor(app, trackId, color);
   if (monitor) {

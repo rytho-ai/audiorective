@@ -4,11 +4,46 @@ import { isModuleId, splitRef, type Cable, type ParamRef, type ParamValue, type 
 
 /** One edit of a patch, described: what a host receives when a rack's verb is called. */
 export type RackEdit =
-  | { op: "add"; id: string; type: string; params: Record<string, ParamValue> }
-  | { op: "remove"; id: string; cables: Cable[] }
-  | { op: "connect"; cable: Cable }
-  | { op: "disconnect"; cable: Cable }
-  | { op: "setParam"; module: string; param: string; value: ParamValue };
+  | {
+      /** A module was added. */
+      op: "add";
+      /** The new module's id. */
+      id: string;
+      /** The module's type. */
+      type: string;
+      /** Its params, in full. */
+      params: Record<string, ParamValue>;
+    }
+  | {
+      /** A module was removed. */
+      op: "remove";
+      /** The removed module's id. */
+      id: string;
+      /** The cables that went with it. */
+      cables: Cable[];
+    }
+  | {
+      /** A cable was patched. */
+      op: "connect";
+      /** The new cable. */
+      cable: Cable;
+    }
+  | {
+      /** A cable was pulled. */
+      op: "disconnect";
+      /** The removed cable. */
+      cable: Cable;
+    }
+  | {
+      /** A param was set. */
+      op: "setParam";
+      /** The module's id. */
+      module: string;
+      /** The param's name. */
+      param: string;
+      /** The new value. */
+      value: ParamValue;
+    };
 
 /** The result of a pure edit: the patch after it and what happened, or the reason for the refusal. */
 export type EditResult<T = unknown> = ({ ok: true; patch: Patch; edit: RackEdit } & T) | Exclude<RackVerdict, { ok: true }>;

@@ -1,0 +1,283 @@
+/* Patch cards and the wiring view that unfolds under the devices row (option B, expand in place). Tokens only; the one accent marks what is armed, exposed or connected. */
+.dv {
+  overflow-y: auto;
+}
+.dv.has-patch .dv-body {
+  flex: none;
+}
+.dv-unfold {
+  flex: none;
+}
+.dv-patch-card {
+  min-width: 270px;
+}
+.dv-inst.dv-patch-card {
+  width: 300px;
+}
+.dv-patch-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dv-patch-row .pill.primary {
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+.dv-patch-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+.dv-patch-chip:hover {
+  color: var(--text);
+  border-color: var(--border-2);
+}
+.dv-patch {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--panel-2);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dv-patch {
+    animation: dv-patch-grow 0.18s ease-out;
+  }
+}
+@keyframes dv-patch-grow {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.dv-patch-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.dv-patch-bar .spacer {
+  flex: 1;
+}
+.dv-patch-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+}
+
+/* ---- the wiring view ---- */
+.rv {
+  position: relative;
+  overflow: auto;
+  min-height: 220px;
+  max-height: 420px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--well);
+}
+.rv:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.rv-stage {
+  position: relative;
+  width: max-content;
+  min-width: 100%;
+}
+.rv-lanes {
+  display: flex;
+  align-items: flex-start;
+  gap: 72px;
+}
+.rv-col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.rv-cables {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  overflow: visible;
+}
+.rv-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 170px;
+  padding: 8px 10px 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--raise);
+}
+.rv-panel.missing {
+  border-style: dashed;
+}
+.rv-panel > header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.rv-panel .spacer {
+  flex: 1;
+}
+.rv-io {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+}
+.rv-ins,
+.rv-outs {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.rv-outs {
+  align-items: flex-end;
+}
+.rv-jack {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+.rv-outs .rv-jack {
+  flex-direction: row-reverse;
+}
+.rv-jack:hover {
+  color: var(--text);
+}
+.rv-jack:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.rv-plug {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid var(--muted);
+  background: var(--panel);
+}
+.rv-jack[data-signal="control"] .rv-plug {
+  border-radius: 3px;
+}
+.rv-jack:hover .rv-plug {
+  border-color: var(--text);
+}
+.rv-jack.armed .rv-plug,
+.rv-jack.ok .rv-plug {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.rv-jack.no .rv-plug {
+  border-color: var(--danger);
+}
+.rv-params {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 56px);
+  gap: 8px 10px;
+}
+.rv-param {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.rv-pl {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.rv-exp {
+  width: 9px;
+  height: 9px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--muted);
+  background: transparent;
+  cursor: pointer;
+}
+.rv-exp:hover {
+  border-color: var(--text);
+}
+.rv-exp.on {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.rv-exp:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.rv-choice {
+  max-width: 78px;
+}
+.rv-cable .wire {
+  fill: none;
+  stroke: var(--accent);
+  stroke-linecap: round;
+  opacity: 0.9;
+}
+.rv-cable.control .wire {
+  stroke: var(--muted);
+}
+.rv-cable .hit {
+  fill: none;
+  stroke: transparent;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+.rv-cable.sel .wire {
+  stroke: var(--text);
+  stroke-width: 4;
+}
+.rv-cable.bad .wire {
+  stroke: var(--danger);
+  stroke-dasharray: 4 4;
+}
+.rv-pending {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 3;
+  stroke-dasharray: 4 4;
+  pointer-events: none;
+}
+.rv-cut {
+  pointer-events: auto;
+  cursor: pointer;
+}
+.rv-cut circle {
+  fill: var(--panel);
+  stroke: var(--text);
+}
+.rv-cut text {
+  fill: var(--text);
+  font-size: 13px;
+}
+.rv-status {
+  min-height: 16px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.rv-status.bad {
+  color: var(--danger);
+}

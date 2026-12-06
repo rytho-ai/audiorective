@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { cell, createCatalog } from "@audiorective/core";
 import { AudioIn, AudioOut, createRack, type Patch } from "../src";
+import { Amp, Src } from "./fixtures";
 
 const RATE = 48000;
-const catalog = createCatalog([AudioIn, AudioOut]);
+const catalog = createCatalog([AudioIn, AudioOut, Amp, Src]);
 const patch: Patch = {
   version: 1,
   modules: [
@@ -45,5 +46,38 @@ describe("host input", () => {
   it("is silent when the rack names no input type", async () => {
     const buffer = await render({});
     expect(Math.max(...buffer.getChannelData(0).map(Math.abs))).toBe(0);
+  });
+});
+
+describe("Audio Out voices", () => {
+  it("sums the voices of a polyphonic cable", async () => {
+    const context = new OfflineAudioContext(2, 4096, RATE);
+    await catalog.load(context);
+    const voiced: Patch = {
+      version: 1,
+      modules: [
+        { id: "src", type: "src", params: { level: 0.5 } },
+        { id: "amp", type: "amp" },
+        { id: "out", type: "audio-out" },
+      ],
+      cables: [
+        { from: "src.out", to: "amp.vin" },
+        { from: "amp.vout", to: "out.voices" },
+      ],
+    };
+    const rack = createRack({
+      host: { context, destination: context.destination },
+      catalog,
+      patch: cell(voiced),
+      apply: () => {},
+      output: "audio-out",
+      voices: 2,
+      fade: 0,
+    });
+    expect(rack.problems.value).toEqual([]);
+    const buffer = await context.startRendering();
+    rack.dispose();
+    // two voices of 0.5 each, summed
+    for (const channel of [0, 1]) expect(buffer.getChannelData(channel)[4000]).toBeCloseTo(1, 5);
   });
 });
