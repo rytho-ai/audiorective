@@ -3,7 +3,7 @@
   "plugins": ["import"],
   "overrides": [
     {
-      "files": ["apps/daw-studio/**"],
+      "files": ["apps/daw-studio/**", "apps/skiff-rack/**"],
       "rules": { "no-unused-expressions": "off" }
     }
   ]

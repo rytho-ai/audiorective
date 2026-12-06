@@ -1,0 +1,101 @@
+html,
+body {
+  margin: 0;
+  height: 100%;
+}
+body {
+  background: var(--desk);
+}
+.app {
+  width: 100vw;
+  height: 100vh;
+  position: relative;
+  overflow: hidden;
+  background: var(--desk);
+  display: flex;
+  flex-direction: column;
+}
+#area {
+  position: relative;
+  flex: 1;
+  overflow: auto;
+}
+.cable .hit {
+  fill: none;
+}
+.cable.temp {
+  opacity: 0.9;
+}
+.knob,
+.trim,
+.slot,
+.btn {
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+  outline: none;
+}
+.btn {
+  cursor: pointer;
+}
+.knob:focus-visible,
+.trim:focus-visible,
+.slot:focus-visible,
+.btn:focus-visible {
+  box-shadow: 0 0 0 3px var(--ui-acc);
+}
+.jack {
+  cursor: crosshair;
+}
+.tb[role="button"],
+.mi {
+  cursor: pointer;
+}
+/* popups and tips live on <body>, outside .ui, so they carry the chrome font themselves */
+.pop,
+.tip {
+  font-family: "Barlow", system-ui, sans-serif;
+  color: var(--ui-ink);
+}
+.tip {
+  color: #f4f4f2;
+}
+.sw6[data-color] {
+  cursor: pointer;
+}
+.panel {
+  user-select: none;
+}
+.sw {
+  cursor: pointer;
+  touch-action: none;
+  outline: none;
+}
+.sw:focus-visible {
+  box-shadow: 0 0 0 3px var(--ui-acc);
+}
+#tb-tempo:focus-visible,
+#tb-clockrun:focus-visible {
+  outline: 2px solid var(--ui-acc);
+  outline-offset: 2px;
+}
+/* a knob that follows a MIDI controller (MIDI learn) carries a small accent dot at its top right; the design has no mark for it */
+.knob.midi-bound,
+.trim.midi-bound,
+.slot.midi-bound {
+  position: relative;
+}
+.knob.midi-bound::after,
+.trim.midi-bound::after,
+.slot.midi-bound::after {
+  content: "";
+  position: absolute;
+  right: -3px;
+  top: -3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ui-acc);
+  box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
