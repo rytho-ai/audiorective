@@ -126,6 +126,8 @@ export interface JackDescription {
   port?: number;
   /** True when the jack carries one channel per voice of the module instance. Absent for a mono jack. */
   voices?: boolean;
+  /** False for a `voices` input whose mono cable ends on voice 1 only (`copy: false`). Absent otherwise. */
+  copy?: false;
 }
 /** What a module type says of itself, as plain JSON: no instance and no `AudioContext` needed. */
 export interface ModuleDescription {
@@ -323,6 +325,8 @@ function normalize(def: ModuleDefinition<Record<string, ModuleParamSpec>, Record
     const entry: JackDescription = { label: spec.label ?? key, direction: spec.direction, signal: spec.signal };
     if (spec.description !== undefined) entry.description = spec.description;
     if (spec.voices === true) entry.voices = true;
+    if (spec.copy !== undefined && !(spec.voices === true && spec.direction === "in")) fail(type, `jack "${key}" has copy but is not a voices input`);
+    if (spec.copy === false) entry.copy = false;
     if (spec.moves !== undefined) {
       if (spec.direction !== "in") fail(type, `jack "${key}" is an output and cannot move a param`);
       if (spec.port !== undefined) fail(type, `jack "${key}" has both port and moves; a moves jack feeds a param, not a worklet port`);
@@ -499,7 +503,7 @@ export class Module<
         spec.voices === true ? { channelCount: voices, channelCountMode: "explicit", channelInterpretation: "discrete" } : undefined,
       );
       gains[key] = node;
-      if (spec.voices === true && spec.direction === "in" && voices > 1) {
+      if (spec.voices === true && spec.direction === "in" && spec.copy !== false && voices > 1) {
         // a mono cable ends on `spread`, whose one channel a merger puts on every voice; a voices cable ends on the jack itself
         const entry = new GainNode(context, { channelCount: 1, channelCountMode: "explicit", channelInterpretation: "discrete" });
         const merger = new ChannelMergerNode(context, { numberOfInputs: voices });
@@ -692,6 +696,7 @@ export class Module<
         depth: d.depth,
         port: d.port,
         voices: spec.voices === true,
+        copy: spec.copy,
         spread: spreads[key],
         node: gains[key]!,
         owner: this as unknown as Module,

@@ -205,6 +205,49 @@ describe("folding voices inside a build module", () => {
   });
 });
 
+// A folding input: a mono cable lands on voice 1 only, so the module can sum its voices without counting the copies.
+const Folder = defineModule({
+  type: "vfolder",
+  title: "Folder",
+  params: {},
+  jacks: { in: jack.audioIn({ voices: true, copy: false }), out: jack.audioOut() },
+  build: ({ jacks, sum }) => {
+    sum(jacks.in).connect(jacks.out);
+  },
+});
+
+describe("a voices input with copy: false", () => {
+  it("takes a mono cable on voice 1 only and a voices cable on every voice, so the sum is each cable once", async () => {
+    const mono = await render(1, (ctx) => {
+      const f = new Folder(ctx, { voices: 8 });
+      f.jacks.out.node.connect(ctx.destination);
+      return [[constant(ctx, 0.5), f.jacks.in]];
+    });
+    expect(last(mono[0]!)).toBeCloseTo(0.5, 6);
+    const both = await render(1, (ctx) => {
+      const f = new Folder(ctx, { voices: 4 });
+      f.jacks.out.node.connect(ctx.destination);
+      return [
+        [new Source(ctx, { voices: 4 }).jacks.out, f.jacks.in],
+        [constant(ctx, 0.5), f.jacks.in],
+      ];
+    });
+    expect(last(both[0]!)).toBeCloseTo(0.1 + 0.2 + 0.3 + 0.4 + 0.5, 6);
+  });
+
+  it("is described, and has no spread entry", () => {
+    expect(Folder.describe().jacks.in).toMatchObject({ voices: true, copy: false });
+    const ctx = new OfflineAudioContext(1, 128, 48000);
+    expect(new Folder(ctx, { voices: 4 }).jacks.in.spread).toBeUndefined();
+  });
+
+  it("rejects copy on a jack that is not a voices input", () => {
+    expect(() => defineModule({ type: "badcopy", title: "x", params: {}, jacks: { a: jack.audioIn({ copy: false }) }, build: () => {} })).toThrow(
+      /jack "a" has copy but is not a voices input/,
+    );
+  });
+});
+
 describe("sumVoices", () => {
   it("returns a mono node with the exact sum of the voices of any voices jack, owned by the module", async () => {
     const ch = await render(1, (ctx) => {

@@ -22,6 +22,11 @@ export interface JackOptions {
    * output into a mono input is refused (fold the voices down first, for example with `VoiceMix`). Default false: one channel.
    */
   voices?: boolean;
+  /**
+   * For a `voices` input: whether a mono cable is copied to every voice (default true). `false` ends a mono cable on voice 1 only, for a module that folds its
+   * voices into one signal (`sum`) and must not count the copies: a mono cable is then summed once and a `voices` cable once per voice.
+   */
+  copy?: boolean;
 }
 
 /** How far a control signal of +1 moves the param it feeds: a number in the param's own unit, or `{ octaves }` for an exact exponential law around the knob value. */
@@ -95,6 +100,8 @@ export class Jack {
   readonly port?: number;
   /** True when the jack carries one channel per voice of its module (`module.voices`). */
   readonly voices: boolean;
+  /** False for a `voices` input declared with `copy: false`: a mono cable ends on voice 1 only. */
+  readonly copy: boolean;
   /**
    * For a `voices` input of a module with more than one voice: the mono entry that copies a mono cable to every voice. The graph ends a cable that is not a
    * `voices` output here. Undefined otherwise.
@@ -116,6 +123,7 @@ export class Jack {
     depth?: ModDepth;
     port?: number;
     voices?: boolean;
+    copy?: boolean;
     spread?: GainNode;
     node: GainNode;
     owner: Module;
@@ -129,6 +137,7 @@ export class Jack {
     this.depth = init.depth;
     this.port = init.port;
     this.voices = init.voices === true;
+    this.copy = init.copy !== false;
     this.spread = init.spread;
     this.node = init.node;
     this.owner = init.owner;
