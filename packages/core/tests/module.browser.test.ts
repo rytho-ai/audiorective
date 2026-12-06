@@ -262,6 +262,8 @@ describe("defineModule", () => {
       }
     }
     const m = new WithTap(ctx);
+    const subclass: ModuleOf<typeof WithTap> = m; // a subclass keeps its own type
+    expect(subclass.tap).toBe(m.tap);
     expect(m.tap.port.onmessage).not.toBeNull();
     m.dispose();
     expect(m.tap.port.onmessage).toBeNull();
