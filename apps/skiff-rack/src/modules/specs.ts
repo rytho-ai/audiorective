@@ -183,7 +183,8 @@ export const SPECS = Object.fromEntries(
     const d = TYPES[type].describe();
     const spec: ModuleSpec = {
       ...PANELS[type],
-      title: d.title,
+      // The panel shows the design's title; the library names its module "MIDI to CV".
+      title: type === "midicv" ? "MIDI·CV" : d.title,
       params: paramsOf(type, d),
       jacks: jacksOf(type, d),
       paths: d.paths,
