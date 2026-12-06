@@ -10,6 +10,8 @@ Audio state is the single source of truth. UI frameworks observe and mutate dire
 
 For data-only waveform summaries use the [`@audiorective/core/peaks`](#pcm-peak-summaries) entry (`summarizePeaks`, `peakFrameRange`, `PeakSummary`). WAV encoding and resampling of PCM (`encodeWav`, `encodeWavBytes`, `encodeWavHeader`, `encodeWavData`, `resamplePCM`, the `PCMData` type) come from the root, with `pcmFromAudioBuffer(buffer, { copy? })` to turn a decoded `AudioBuffer` into `PCMData` (shared memory by default, `copy: true` for independent arrays). None of them requires Web Audio or a DOM, and the root loads in plain Node.js.
 
+To declare a processor as data (params, named input and output jacks, the paths between them) and have its description, loop check and edge fades come with it, use [`defineModule`](./modules.md).
+
 For reactive curves, transport beat loops, native parameter scheduling and domain adapters, use the optional
 [`@audiorective/core/automation`](./automation.md) entry.
 
@@ -492,12 +494,13 @@ class Layered extends AudioProcessor<{ useShifter: Param<boolean> }> {
 }
 ```
 
-- **Edge forms:** `[from, to]`, `[from, to, { output?, input?, label? }]` for multi-channel connections and a debug `label` used in error messages, or a falsy value (`false`/`null`/`undefined`) to skip the edge — so branches can be written inline with `condition && [from, to]`.
-- **Endpoints:** `from` is an `AudioNode` or an `AudioProcessor` (connects from its `output`); `to` additionally accepts an `AudioParam` or `SchedulableParam` (resolves to its backing `AudioParam`), like `[lfo, filter.frequency]`. `AudioParam` sinks carry no latency and don't participate in compensation.
+- **Edge forms:** `[from, to]`, `[from, to, { output?, input?, label?, fade?, compensate? }]` for multi-channel connections, a debug `label` used in error messages, a `fade` in seconds and a per-edge `compensate: false` (see [Modules](./modules.md#fade-and-compensation-per-edge)), or a falsy value (`false`/`null`/`undefined`) to skip the edge — so branches can be written inline with `condition && [from, to]`.
+- **Endpoints:** `from` is an `AudioNode`, an `AudioProcessor` (connects from its `output`) or an output [`Jack`](./modules.md#jacks) of a module; `to` additionally accepts an `AudioParam` or `SchedulableParam` (resolves to its backing `AudioParam`), like `[lfo, filter.frequency]`, and an input `Jack`. `AudioParam` sinks carry no latency and don't participate in compensation or loop detection.
+- **Loops.** An edge that would close a loop with no delay in it (every hop a wire between native nodes other than a `DelayNode`, or a module path not declared `delays: true`) is left out of the graph and listed in `handle.refused`, a tracked `ReadonlyCell`; a loop through a `DelayNode`, a delaying module path or a plain `AudioProcessor` is allowed. `handle.check(edge)` is a dry run that returns `{ ok: true }` or `{ ok: false, reason, message }` and changes nothing; see [Modules: loops](./modules.md#loops).
 - **Worklet rejection.** A bare `AudioWorkletNode` is rejected both at the type level (structurally: any value with `port`/`parameters` narrows to `never` at that edge position, in both `this.defineGraph` and the standalone `defineGraph`) and at runtime (`instanceof AudioWorkletNode` throws) — its latency can't be known from outside. Wrap it in an `AudioProcessor` that declares `latency` instead.
 - **`this.defineGraph(fn, opts?)`** is the protected instance method, used after `super()` (like `effect()`/`computed()`) so the edge callback can read `this.params`. **`defineGraph(fn, { context, compensate? })`** is the standalone export for a graph owned by no processor — the engine's root graph uses this form (see [`AudioEngine`](#audioengine) below).
 - The edge function runs inside an `effect()`; every re-run diffs the new edge list against the current one (keyed by endpoint identity) and applies only the minimal `connect`/`disconnect` calls, then re-solves compensation.
-- `defineGraph(fn, { compensate: false })` keeps the diffing but turns off compensating delays for that graph.
+- `defineGraph(fn, { compensate: false })` keeps the diffing but turns off compensating delays for that graph; `{ fade }` sets the default edge fade in seconds.
 - Returns a `GraphHandle` with `dispose()`. `AudioProcessor.dispose()` disposes every graph the processor created.
 - `GraphOptions.onSolve?: (handle: GraphHandle) => void` runs after every solve — the engine uses it to keep `AudioEngine.latency` current, and any caller can use it the same way to react to a fresh solve. `handle.snapshot()` returns a `GraphSnapshot` (`{ solveId, nodes, edges }`) reflecting the graph's last solve: each node carries its `kind` (`"native"` or `"processor"`), `label`, declared/derived `latency`, and solved `arrival`; each edge carries its `kind` (`"audio"`, `"param"` for an `AudioParam` sink, `"virtual"` for a processor's own internal input→output path, or `"back"` for an excluded feedback edge) and `compensationSamples` (always `0` for anything but an `"audio"` edge, and `0` everywhere when `compensate: false`). `handle.idOf(endpoint)` returns the same id `snapshot()` assigned that endpoint (for an `AudioProcessor`, its output node's id — the input side, when different, is reachable via a `"virtual"` edge), so ids stay stable across solves and a consumer can filter by `kind` to render only what it cares about. `handle.reaches(from, to)` reports whether `from` forward-connects to `to` in the last solve, `false` for either endpoint outside that solve — `AudioEngine.getPathLatency` uses it to reject a processor sitting in a disconnected component of the same graph.
 
@@ -1314,6 +1317,8 @@ class AudioEngine {
   unregister<T extends AudioProcessor>(processor: T): T; // releases it without disposing it; a never-registered processor is ignored
   defineGraph(fn: () => EdgeList, opts?: Omit<GraphOptions, "context">): GraphHandle; // root graph, sink = ctx.destination
   getPathLatency(proc: AudioProcessor): number; // throws LatencyUnknownError
+  keyed<D, V extends { dispose(): void }>(list: () => readonly D[], options: { key(item: D): string; create(item: D): V }): Keyed<V>; // one value per item, by key; see Modules
+  resources(): { processors: number; edges: number }; // live counts, for leak tests
 
   autoStart(
     target: EventTarget,
@@ -1379,6 +1384,8 @@ voice.dispose();
 // or keep it alive but stop the engine from owning it
 engine.core.unregister(keeper);
 ```
+
+To keep a set of processors equal to a list of data (the modules of a patch, the tracks of a project), use `engine.keyed(list, { key, create })`: it creates the value of a new key, keeps the value of a key that stays and disposes the value of a key that vanished, after the edges that touch it have faded out when the graph has a `fade`. `engine.resources()` returns `{ processors, edges }` for a leak test of add and remove cycles. See [Modules](./modules.md#keep-nodes-equal-to-a-list).
 
 ### Rebuild the context to change the sample rate or output device
 
@@ -1594,19 +1601,24 @@ Every name below is exported by the entry named in its heading, and nothing else
 
 ```text
 values: AudioBufferCache, AudioEngine, AudioProcessor, BufferPlayer, Cell, DEFAULT_SYNC_INTERVAL_MS,
-  EngineEnvironmentError, FilePlayer, LatencyUnknownError, Param, ParamSync, ReadonlyCell, Sampler, SchedulableParam,
-  Spatial, WorkletUnavailableError, applyEventTransforms, assertSound, batch, cell, computed, createEngine, defineGraph,
-  effect, encodeWav, encodeWavBytes, encodeWavData, encodeWavHeader, formatParamValue, fromNormalized, hash01,
-  loadAudioBuffer, noteNumber, pcmFromAudioBuffer, playSound, readonlyCell, registerWorklet, renderOffline, resamplePCM,
-  resolveHitEdit, toNormalized, untracked, withCancel
+  EngineEnvironmentError, FilePlayer, Jack, LatencyUnknownError, Module, Param, ParamSync, ReadonlyCell, Sampler,
+  SchedulableParam, Spatial, WorkletUnavailableError, applyEventTransforms, assertSound, batch, cell, computed,
+  createCatalog, createEngine, defineGraph, defineModule, effect, encodeWav, encodeWavBytes, encodeWavData,
+  encodeWavHeader, formatParamValue, fromNormalized, hash01, jack, loadAudioBuffer, noteNumber, param,
+  pcmFromAudioBuffer, playSound, readonlyCell, registerWorklet, renderOffline, resamplePCM, resolveHitEdit,
+  toNormalized, untracked, withCancel
 types: AudioEngineOptions, BeatEvent, BeatTiming, BufferPlayerOptions, BuildHelpers, BuildResult, CancellableEvent,
-  CellOptions, ComputedAccessor, EdgeList, EdgeOptions, EncodeWavOptions, EventTransform, EventTransformContext,
-  EventTransformInput, EventTransformUnit, FilePlayerOptions, GraphEdge, GraphHandle, GraphOptions, GraphSink,
-  GraphSnapshot, GraphSource, HitExpression, HitPoint, HitTiming, NormalizedSpec, NoteName, PCMData, ParamBind,
-  ParamCheck, ParamKind, ParamOptions, ParamRange, ParamScale, ParamSpec, PcmFromAudioBufferOptions, PlayOptions,
-  PlaySoundOptions, Random, Readable, RenderOfflineOptions, ResamplePCMOptions, ResampleQuality, SamplerOptions,
-  ScheduledEvent, SecondsOf, SignalAccessor, Sound, SoundFactory, SoundHit, SoundVoice, SpatialOptions, TimedBeatEvent,
-  TimedEvent, ValueRange, Voice, WavFormat
+  Catalog, CellOptions, ChoiceParamSpec, ComputedAccessor, ControlInOptions, EdgeList, EdgeOptions, EdgeVerdict,
+  EncodeWavOptions, EngineResources, EventTransform, EventTransformContext, EventTransformInput, EventTransformUnit,
+  FilePlayerOptions, GraphEdge, GraphHandle, GraphOptions, GraphSink, GraphSnapshot, GraphSource, HitExpression,
+  HitPoint, HitTiming, JackDescription, JackDirection, JackOptions, JackSignal, JackSpec, Keyed, ModuleBuildEnv,
+  ModuleBuilt, ModuleDefinition, ModuleDescription, ModuleInstanceDescription, ModuleOf, ModuleOptions, ModuleParamSpec,
+  ModulePath, ModulePathSpec, ModuleType, ModuleWorklet, NormalizedSpec, NoteName, NumberParamSpec, PCMData, ParamBind,
+  ParamCheck, ParamDescription, ParamKind, ParamOptions, ParamRange, ParamScale, ParamSpec, ParamValueDescription,
+  ParamsOf, PcmFromAudioBufferOptions, PlayOptions, PlaySoundOptions, Random, Readable, RefusedEdge,
+  RenderOfflineOptions, ResamplePCMOptions, ResampleQuality, SamplerOptions, ScheduledEvent, SecondsOf, SignalAccessor,
+  Sound, SoundFactory, SoundHit, SoundVoice, SpatialOptions, TimedBeatEvent, TimedEvent, ToggleParamSpec, ValueRange,
+  ValuesOf, Voice, WavFormat
 ```
 
 ### `@audiorective/core/peaks`

@@ -73,12 +73,13 @@ export interface GraphOptions {
 /** What `GraphHandle.check` says about an edge that is not in the graph yet. */
 export type EdgeVerdict =
   | {
-      /** The edge can be added. */
+      /** True: the edge can be added. */
       ok: true;
     }
   | {
-      /** The edge closes a loop in which no hop is known to delay. */
+      /** False: the edge cannot be added. */
       ok: false;
+      /** The edge closes a loop in which no hop is known to delay. */
       reason: "delay-free-loop";
       /** What is wrong and how to fix it, in words an agent or a user can act on. */
       message: string;
@@ -86,23 +87,33 @@ export type EdgeVerdict =
       loop: readonly Module[];
     }
   | {
-      /** The edge starts at an input jack or ends at an output jack. */
+      /** False: the edge cannot be added. */
       ok: false;
+      /** The edge starts at an input jack or ends at an output jack. */
       reason: "direction";
+      /** What is wrong, in words an agent or a user can act on. */
       message: string;
     }
   | {
-      /** An identical edge is already in the graph. */
+      /** False: the edge cannot be added. */
       ok: false;
+      /** An identical edge is already in the graph. */
       reason: "duplicate";
+      /** What is wrong, in words an agent or a user can act on. */
       message: string;
     };
 
 /** An edge `defineGraph` left out of the graph, with why. */
-export type RefusedEdge = Exclude<EdgeVerdict, { ok: true }> & {
+export interface RefusedEdge {
   /** The edge as the edge list gave it. */
   edge: GraphEdge;
-};
+  /** Why it was left out: it closes a delay-free loop, or it starts at an input jack or ends at an output jack. */
+  reason: "delay-free-loop" | "direction";
+  /** What is wrong and how to fix it, in words an agent or a user can act on. */
+  message: string;
+  /** For a loop: the modules it runs through, in order. */
+  loop?: readonly Module[];
+}
 
 export interface GraphHandle {
   /** Disconnects owned graph routes and compensation nodes; safe to call twice. */
@@ -931,7 +942,7 @@ export function defineGraph(fn: () => EdgeList, options: GraphOptions): GraphHan
       if (!e) continue;
       const direction = directionProblem(e[0], e[1], e[2]?.label);
       if (direction) {
-        refusedNow.push({ edge: e, ok: false, reason: "direction", message: direction });
+        refusedNow.push({ edge: e, reason: "direction", message: direction });
         continue;
       }
       const wire = makeWire(e);
@@ -950,8 +961,8 @@ export function defineGraph(fn: () => EdgeList, options: GraphOptions): GraphHan
     for (const c of candidates) {
       const path = loopThrough(c.wire, adj);
       if (path) {
-        const verdict = loopVerdict(c.edge, path, jackOf);
-        refusedNow.push({ ...verdict, edge: c.edge });
+        const { reason, message, loop } = loopVerdict(c.edge, path, jackOf);
+        refusedNow.push({ edge: c.edge, reason, message, loop });
         continue;
       }
       if (isHop(c.wire)) addHop(adj, c.wire.fromNode, c.wire.to);

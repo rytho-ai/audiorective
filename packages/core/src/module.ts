@@ -10,28 +10,43 @@ import type { SchedulableParam } from "./SchedulableParam";
 
 /** A number param of a module: a `SchedulableParam` on the instance. */
 export interface NumberParamSpec {
+  /** Marks a number param. */
   readonly kind: "number";
+  /** Starting value, and what `reset()` writes back. */
   readonly default: number;
+  /** Lower bound for a control, in the param's unit. */
   readonly min: number;
+  /** Upper bound for a control, in the param's unit. */
   readonly max: number;
+  /** Increment for a control; absent means continuous. */
   readonly step?: number;
+  /** Display name; defaults to the param's key. */
   readonly label?: string;
+  /** Free-text unit, such as `"Hz"` or `"s"`. */
   readonly unit?: string;
+  /** How a control travels from `min` to `max`: `"linear"` (default) or `"log"`. */
   readonly scale?: ParamScale;
   /** Seconds a `.value` write takes to settle; default 0. */
   readonly smoothing?: number;
 }
 /** A param that is one of a fixed list of strings: a `Param<T>` on the instance. */
 export interface ChoiceParamSpec<T extends string = string> {
+  /** Marks a choice param. */
   readonly kind: "choice";
+  /** Starting value; one of `choices`. */
   readonly default: T;
+  /** The only values the param accepts. */
   readonly choices: readonly T[];
+  /** Display name; defaults to the param's key. */
   readonly label?: string;
 }
 /** An on/off param: a `Param<boolean>` on the instance. */
 export interface ToggleParamSpec {
+  /** Marks a toggle param. */
   readonly kind: "toggle";
+  /** Starting value. */
   readonly default: boolean;
+  /** Display name; defaults to the param's key. */
   readonly label?: string;
 }
 /** Any param of a module definition. */
@@ -60,25 +75,43 @@ export type ParamsOf<P> = { readonly [K in keyof P]: ParamOf<P[K]> };
 /** The plain values of the params `P`, keyed like the specs. */
 export type ValuesOf<P> = { [K in keyof P]: ValueOf<P[K]> };
 
-type JackKeys<J, D extends "in" | "out"> = { [K in keyof J]: J[K] extends { readonly direction: D } ? K : never }[keyof J] & string;
+type JackKeys<J, D extends "in" | "out"> = { [K in keyof J]: J[K] extends JackSpec<D> ? K : never }[keyof J] & string;
 
 /** What `describe()` says of one param. */
 export interface ParamDescription {
+  /** What kind of control the param wants. */
   kind: "number" | "choice" | "toggle";
+  /** Display name. */
   label: string;
+  /** Starting value. */
   default: number | string | boolean;
+  /** Lower bound of a number param. */
   min?: number;
+  /** Upper bound of a number param. */
   max?: number;
+  /** Increment of a number param. */
   step?: number;
+  /** Unit of a number param. */
   unit?: string;
+  /** Control travel of a number param. */
   scale?: ParamScale;
+  /** The values a choice param accepts. */
   choices?: readonly string[];
+}
+/** What `describe()` says of one param on an instance: the description plus its current value. */
+export interface ParamValueDescription extends ParamDescription {
+  /** The param's value now. */
+  value: number | string | boolean;
 }
 /** What `describe()` says of one jack. */
 export interface JackDescription {
+  /** Display name. */
   label: string;
+  /** One sentence on what the jack does. */
   description?: string;
+  /** Which way the jack faces. */
   direction: "in" | "out";
+  /** What the jack carries. */
   signal: "audio" | "control";
   /** The param a control input moves. */
   moves?: string;
@@ -89,10 +122,15 @@ export interface JackDescription {
 }
 /** What a module type says of itself, as plain JSON: no instance and no `AudioContext` needed. */
 export interface ModuleDescription {
+  /** The definition's `type`. */
   type: string;
+  /** Display name. */
   title: string;
+  /** One sentence on what the module does. */
   description?: string;
+  /** Every param by key. */
   params: Record<string, ParamDescription>;
+  /** Every jack by key. */
   jacks: Record<string, JackDescription>;
   /** Which input reaches which output, and which of those routes delay. */
   paths: ModulePath[];
@@ -101,7 +139,8 @@ export interface ModuleDescription {
 export interface ModuleInstanceDescription extends Omit<ModuleDescription, "params"> {
   /** The id given to the constructor, when there is one. */
   id?: string;
-  params: Record<string, ParamDescription & { value: number | string | boolean }>;
+  /** Every param by key, with its current value. */
+  params: Record<string, ParamValueDescription>;
 }
 
 /** What `build` gets to wire a native module. */
@@ -139,6 +178,16 @@ export interface ModuleWorklet {
   options?: AudioWorkletNodeOptions;
 }
 
+/** One route in a definition's `paths`. */
+export interface ModulePathSpec<J> {
+  /** The input jack's key. */
+  from: JackKeys<J, "in">;
+  /** The output jack's key. */
+  to: JackKeys<J, "out">;
+  /** True when the route delays by at least one render quantum; default false. */
+  delays?: boolean;
+}
+
 /** The definition `defineModule` takes. */
 export interface ModuleDefinition<P extends Record<string, ModuleParamSpec>, J extends Record<string, JackSpec>> {
   /** Stable id used in saved data, for example `"vcf"`. */
@@ -152,7 +201,7 @@ export interface ModuleDefinition<P extends Record<string, ModuleParamSpec>, J e
   /** The module's jacks. */
   jacks: J;
   /** Which input reaches which output and whether the route delays. Default: every input reaches every output, delay-free. */
-  paths?: readonly { from: JackKeys<J, "in">; to: JackKeys<J, "out">; delays?: boolean }[];
+  paths?: readonly ModulePathSpec<J>[];
   /** One `AudioWorkletNode`. Number params bind to its AudioParams of the same name; jacks map to its inputs and outputs by `port`. Exactly one of `worklet` and `build`. */
   worklet?: ModuleWorklet;
   /** Native nodes: wire the jacks and params inside. Exactly one of `worklet` and `build`. */
@@ -188,7 +237,7 @@ export interface ModuleType<
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type ModuleOf<T extends abstract new (...args: any[]) => Module<any, any>> = InstanceType<T>;
 
-/** @internal What `defineModule` hands the base class. */
+/** What `defineModule` hands the base class: the normalized definition. Not for application code. */
 export interface ModuleInternals {
   readonly definition: ModuleDefinition<Record<string, ModuleParamSpec>, Record<string, JackSpec>>;
   readonly description: ModuleDescription;
@@ -306,7 +355,7 @@ export class Module<
   readonly paths: readonly ModulePath[];
   /** The module's `AudioWorkletNode`, for a worklet module (to listen to its port); undefined for a `build` module. */
   readonly worklet: AudioWorkletNode | undefined;
-  /** @internal Marks a module for the graph without importing this class. */
+  /** Marks a module for the graph without importing this class. Not for application code. */
   readonly [MODULE_BRAND] = true;
 
   private readonly _internals: ModuleInternals;

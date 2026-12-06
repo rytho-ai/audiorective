@@ -69,6 +69,7 @@ export default defineConfig({
           label: "Packages",
           items: [
             { label: "Core", slug: "docs/core" },
+            { label: "Modules", slug: "docs/modules" },
             { label: "Automation", slug: "docs/automation" },
             { label: "Clock", slug: "docs/clock" },
             { label: "Clock: advanced", slug: "docs/clock-advanced" },
