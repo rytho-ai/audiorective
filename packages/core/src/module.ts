@@ -358,6 +358,7 @@ export class Module<
   /** Marks a module for the graph without importing this class. Not for application code. */
   readonly [MODULE_BRAND] = true;
 
+  private readonly _make: (name: string, options?: AudioWorkletNodeOptions) => AudioWorkletNode;
   private readonly _internals: ModuleInternals;
   private readonly _jackList: readonly Jack[];
   private readonly _extraNodes: AudioNode[];
@@ -380,10 +381,12 @@ export class Module<
     const signals: Record<string, ConstantSourceNode> = {};
     const signalList: ConstantSourceNode[] = [];
     let workletNode: AudioWorkletNode | undefined;
+    let make!: (name: string, options?: AudioWorkletNodeOptions) => AudioWorkletNode;
     let built: ModuleBuilt | undefined;
     let latency: number | undefined;
 
     super(context, (helpers: BuildHelpers) => {
+      make = helpers.worklet;
       const bound = new Map<string, AudioParam>();
       if (def.worklet) {
         const w = def.worklet;
@@ -487,6 +490,7 @@ export class Module<
     this.paths = internals.paths;
     this.worklet = workletNode;
     this._internals = internals;
+    this._make = make;
     this._extraNodes = extraNodes;
     this._signals = signalList;
     this._built = built;
@@ -518,6 +522,14 @@ export class Module<
   /** The gain behind the first output jack; undefined when it has no output. */
   get output(): AudioNode | undefined {
     return this._jackList.find((j) => j.direction === "out")?.node;
+  }
+
+  /**
+   * For a subclass that adds nodes after construction: creates an `AudioWorkletNode` the module owns, like `env.worklet` in `build`.
+   * `dispose()` clears its `port.onmessage`, closes the port and disconnects it. The worklet must have been registered by `load`.
+   */
+  protected createWorklet(name: string, options?: AudioWorkletNodeOptions): AudioWorkletNode {
+    return this._make(name, options);
   }
 
   /** A jack by name, for data-driven code; undefined when the module has no such jack. */

@@ -174,6 +174,18 @@ describe("GraphHandle.check", () => {
     expect(g.check([all.jacks.out1, all.jacks.in2]).ok).toBe(false);
   });
 
+  it("leaves out the edges named in `without`, for a cable being moved", () => {
+    const ctx = offline();
+    const a = new Pass(ctx, { id: "a1" });
+    const b = new Pass(ctx, { id: "b1" });
+    const old: GraphEdge = [a.jacks.out, b.jacks.in];
+    const g = defineGraph(() => [old], { context: ctx });
+    // b -> a closes a loop with the cable a -> b in place, and not once that cable is the one being moved
+    expect(g.check([b.jacks.out, a.jacks.in]).ok).toBe(false);
+    expect(g.check([b.jacks.out, a.jacks.in], { without: [old] })).toEqual({ ok: true });
+    expect(g.check([a.jacks.out, b.jacks.in], { without: [old] })).toEqual({ ok: true });
+  });
+
   it("reports the wrong jack direction and a duplicate", () => {
     const ctx = offline();
     const a = new Pass(ctx, { id: "a1" });

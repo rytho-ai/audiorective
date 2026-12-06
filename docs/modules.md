@@ -124,6 +124,8 @@ const graph = defineGraph(
 
 An instance is an `AudioProcessor` with `type`, `title`, optional `id`, `params`, `jacks` (typed by key), `jack(name)` (`undefined` for a name the module lacks, for data-driven code), `paths`, `describe()` (the type's description plus `id` and each param's current `value`), `reset()`, and for a worklet module `worklet` (the `AudioWorkletNode`, to listen to its port). `reset()` clears audio state: a worklet module's processor receives `{ reset: true }` on its port, and a `build` module runs the `reset` its `build` returned; params keep their values. `build` may also return `latency` (samples) and `dispose`. `ModuleOf<typeof Amp>` is the instance type, and a subclass keeps its own. A `Module` typed without its definition (`Module`) iterates `params` and `jacks` without casts.
 
+A subclass of a module class (an app's own methods and observable state on top of the definition) can create further owned worklets with `this.createWorklet(name, options?)`, which `dispose()` closes like the module's own, and reads `module.jacks.<name>.node` to configure or tap a jack.
+
 `module.dispose()` disconnects the jacks, closes the worklet's port, removes the module's `connect` edges and leaves every engine it was registered with. An instance as a plain endpoint (`[amp, echo]` or `amp.connect(echo)`) uses its first input jack and its first output jack.
 
 ## Loops
@@ -148,7 +150,7 @@ if (!verdict.ok && verdict.reason === "delay-free-loop") {
 }
 ```
 
-- **`graph.check(edge)`** is a dry run: `{ ok: true }`, or `{ ok: false, reason, message }` with `reason` one of `"delay-free-loop"` (with `loop`, the modules on the loop in order, by `id`), `"direction"` (an edge from an input jack or into an output jack) and `"duplicate"`. The loop above is allowed because it passes Echo's delaying path.
+- **`graph.check(edge, { without })`** is a dry run (`without` lists edges to treat as removed, such as the cable being moved): `{ ok: true }`, or `{ ok: false, reason, message }` with `reason` one of `"delay-free-loop"` (with `loop`, the modules on the loop in order, by `id`), `"direction"` (an edge from an input jack or into an output jack) and `"duplicate"`. The loop above is allowed because it passes Echo's delaying path.
 - **`graph.refused`** is a tracked `ReadonlyCell` of the edges the graph left out of its last solve, each `{ edge, reason, message, loop? }`. `defineGraph` accepts edges in list order and leaves out the one that would close a delay-free loop, so a wrong cable never silences a patch; show `refused` to the user or the agent.
 
 ## Fade and compensation, per edge

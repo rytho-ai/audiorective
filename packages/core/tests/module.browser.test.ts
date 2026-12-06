@@ -250,6 +250,23 @@ describe("defineModule", () => {
     m.dispose();
   });
 
+  it("lets a subclass create a worklet the module owns and closes", async () => {
+    const ctx = new OfflineAudioContext(1, 128, 48000);
+    await Mixer.load(ctx);
+    class WithTap extends Mixer {
+      readonly tap: AudioWorkletNode;
+      constructor(context: BaseAudioContext) {
+        super(context);
+        this.tap = this.createWorklet("test-mixer");
+        this.tap.port.onmessage = () => {};
+      }
+    }
+    const m = new WithTap(ctx);
+    expect(m.tap.port.onmessage).not.toBeNull();
+    m.dispose();
+    expect(m.tap.port.onmessage).toBeNull();
+  });
+
   it("runs the build module's reset hook and disposer", () => {
     const calls: string[] = [];
     const T = defineModule({

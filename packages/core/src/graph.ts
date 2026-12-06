@@ -122,8 +122,9 @@ export interface GraphHandle {
    * Dry run: what would happen if `edge` were added to the graph as it is now. Changes nothing and makes no sound. A loop is delay-free only
    * when every hop of it is known to pass signal at once: wires between native nodes other than a `DelayNode`, and module paths not declared
    * with `delays: true`. A loop through a `DelayNode`, a delaying module path or a plain `AudioProcessor` (whose inside is unknown) is allowed.
+   * `without` lists edges to treat as removed for this question, such as the cable being moved.
    */
-  check(edge: GraphEdge): EdgeVerdict;
+  check(edge: GraphEdge, options?: { without?: readonly GraphEdge[] }): EdgeVerdict;
   /** The edges the graph left out of its last solve (an edge that would close a delay-free loop, or that ends or starts at the wrong jack), with the reason. Tracked. */
   readonly refused: ReadonlyCell<readonly RefusedEdge[]>;
   /** Target arrival in samples at `node`'s output in the last solve; live compensation may still be crossfading. */
@@ -820,18 +821,22 @@ export function defineGraph(fn: () => EdgeList, options: GraphOptions): GraphHan
       registeredProcessors = new Set();
     },
     refused: readonlyCell(refusedCell),
-    check(edge: GraphEdge): EdgeVerdict {
+    check(edge: GraphEdge, checkOptions?: { without?: readonly GraphEdge[] }): EdgeVerdict {
       const direction = directionProblem(edge[0], edge[1], edge[2]?.label);
       if (direction) return { ok: false, reason: "direction", message: direction };
       const wire = makeWire(edge);
-      if (current.has(wireKey(wire, idOf))) {
+      const skipped = new Set(
+        (checkOptions?.without ?? []).filter((e) => !directionProblem(e[0], e[1], e[2]?.label)).map((e) => wireKey(makeWire(e), idOf)),
+      );
+      if (current.has(wireKey(wire, idOf)) && !skipped.has(wireKey(wire, idOf))) {
         const name = `${describeEndpoint(edge[0], edge[2]?.label)} -> ${describeEndpoint(edge[1], edge[2]?.label)}`;
         return { ok: false, reason: "duplicate", message: `defineGraph: ${name} is already in the graph` };
       }
       const seen = new Set(lastSeen);
       if (wire.fromOwner) seen.add(wire.fromOwner);
       if (wire.toOwner) seen.add(wire.toOwner);
-      const path = loopThrough(wire, hopGraph(current.values(), virtualWiresFor(seen)));
+      const kept = [...current].filter(([key]) => !skipped.has(key)).map(([, w]) => w);
+      const path = loopThrough(wire, hopGraph(kept, virtualWiresFor(seen)));
       return path ? loopVerdict(edge, path, jackNodes(seen)) : { ok: true };
     },
     arrivalOf(node: GraphSource): number {
