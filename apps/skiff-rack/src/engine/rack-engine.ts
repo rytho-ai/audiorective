@@ -133,10 +133,9 @@ export class RackEngine {
     this.settings = { ...this.settings, sampleRate };
     saveEngineSettings(this.settings);
     const old = this._ctx;
-    for (const m of this.modules.values()) m.dispose();
     this.modules.clear();
     this.voiceMap = new Map();
-    this._core.dispose();
+    this._core.dispose(); // disposes every module still registered
     await old.close();
     const ctx = RackEngine.makeContext(this.settings);
     await registerRackWorklets(ctx);
@@ -186,9 +185,8 @@ export class RackEngine {
     const mod = createModule(type, this.ctx, id);
     for (const [k, v] of Object.entries(values)) mod.knob(k).value = v;
     this.applyGlobals(mod, type);
-    // Not `core.register(mod)`: the engine keeps every registered processor until it is disposed itself, so a module
-    // removed live would stay in memory with all its nodes (measured: +177 nodes per 20 add/remove cycles).
-    // The rack owns its modules instead and disposes them in `dispose()`.
+    // the engine disposes what is still registered when it goes; a module disposed live leaves it by itself
+    this.core.register(mod);
     this.modules.set(id, mod);
     this.types.set(id, type);
   }
