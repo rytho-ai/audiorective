@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { encodeWav } from "../../src/demos/fx-rack/audio/wavEncode";
+import { encodeWav } from "../../src/demos/fx-chain/audio/wavEncode";
 
 describe("encodeWav", () => {
   it("writes a 44-byte header plus 16-bit interleaved samples", async () => {

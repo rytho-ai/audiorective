@@ -37,6 +37,8 @@ function remarkDocLinks() {
 export default defineConfig({
   output: "static",
   site: "https://audiorective-showroom.vercel.app",
+  // The FX Chain demo was published as /showroom/fx-rack.
+  redirects: { "/showroom/fx-rack": "/showroom/fx-chain" },
   // The analysis demo runs onnxruntime-web in module workers; ortWasm() serves its wasm and loader as URLs.
   vite: { plugins: [ortWasm()], worker: { format: "es", plugins: () => [ortWasm()] } },
   markdown: { processor: unified({ remarkPlugins: [remarkDocLinks] }) },

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useValue } from "@audiorective/react";
 import type { Param, SchedulableParam } from "@audiorective/core";
 import type { PitchShiftEngine } from "@audiorective/effects";
-import type { FxRack } from "../audio/FxRack";
+import type { FxChain } from "../audio/FxChain";
 import { useEngine } from "../audio/engine";
 import { Knob } from "./Knob";
 
@@ -56,9 +56,9 @@ function EngineToggle({ engine }: { engine: PitchShiftEngine }) {
 
 function LatencyReadout({ latency }: { latency: Param<number> }) {
   const samples = useValue(latency);
-  const { rack: rackCell } = useEngine();
-  const rack = useValue(rackCell);
-  const ms = (samples / rack.context.sampleRate) * 1000;
+  const { chain: chainCell } = useEngine();
+  const chain = useValue(chainCell);
+  const ms = (samples / chain.context.sampleRate) * 1000;
   return (
     <div className="module__latency">
       <span className="module__latency-value">{samples}</span> smp / <span className="module__latency-value">{ms.toFixed(1)}</span> ms
@@ -66,11 +66,11 @@ function LatencyReadout({ latency }: { latency: Param<number> }) {
   );
 }
 
-/** One rack strip: title, wet/send fader, an optional main control knob, and a latency readout. */
-export function Module({ title, pick }: { title: string; pick: (rack: FxRack) => ModuleSpec }) {
-  const { rack: rackCell } = useEngine();
-  const rack = useValue(rackCell);
-  const spec = pick(rack);
+/** One chain strip: title, wet/send fader, an optional main control knob, and a latency readout. */
+export function Module({ title, pick }: { title: string; pick: (chain: FxChain) => ModuleSpec }) {
+  const { chain: chainCell } = useEngine();
+  const chain = useValue(chainCell);
+  const spec = pick(chain);
 
   return (
     <section className="module">

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { renderOffline } from "@audiorective/core";
-import { FxRack, makeImpulseResponse } from "../../src/demos/fx-rack/audio/FxRack";
+import { FxChain, makeImpulseResponse } from "../../src/demos/fx-chain/audio/FxChain";
 import { createDrumKit } from "../../src/demos/sequencer/audio/drumKit";
 
 const peak = (b: AudioBuffer) => {
@@ -10,39 +10,39 @@ const peak = (b: AudioBuffer) => {
 };
 const db = (x: number) => 20 * Math.log10(x);
 
-async function renderRack(configure: (rack: FxRack) => void) {
+async function renderChain(configure: (chain: FxChain) => void) {
   return renderOffline({ seconds: 2 }, async (ctx) => {
-    const rack = new FxRack(ctx, { kit: createDrumKit(ctx), loop: null });
-    rack.output.connect(ctx.destination);
-    await rack.ready;
-    configure(rack);
-    rack.scheduleBars(1, 120, 0);
+    const chain = new FxChain(ctx, { kit: createDrumKit(ctx), loop: null });
+    chain.output.connect(ctx.destination);
+    await chain.ready;
+    configure(chain);
+    chain.scheduleBars(1, 120, 0);
   });
 }
 
-describe("FxRack", () => {
+describe("FxChain", () => {
   it("renders one bar of pads, non-silent and under the limiter ceiling", async () => {
-    const buf = await renderRack((rack) => {
-      rack.limiter.params.threshold.value = -3;
+    const buf = await renderChain((chain) => {
+      chain.limiter.params.threshold.value = -3;
     });
     expect(peak(buf)).toBeGreaterThan(0.05);
     expect(db(peak(buf))).toBeLessThanOrEqual(-3 + 0.1);
   });
   it("wet = 0 on every insert reproduces the plain pad sum (aligned by PDC)", async () => {
-    const dry = await renderRack((rack) => {
-      for (const fx of Object.values(rack.inserts)) fx.params.wet.value = 0;
-      rack.compressor.params.wet.value = 0;
-      rack.limiter.params.wet.value = 0;
+    const dry = await renderChain((chain) => {
+      for (const fx of Object.values(chain.inserts)) fx.params.wet.value = 0;
+      chain.compressor.params.wet.value = 0;
+      chain.limiter.params.wet.value = 0;
     });
     const ref = await renderOffline({ seconds: 2 }, (ctx) => {
       const kit = createDrumKit(ctx);
-      const rack = new FxRack(ctx, { kit, loop: null }); // only for its schedule; route pads straight out
-      for (const pad of Object.values(rack.pads)) pad.output.connect(ctx.destination);
-      rack.scheduleBars(1, 120, 0);
+      const chain = new FxChain(ctx, { kit, loop: null }); // only for its schedule; route pads straight out
+      for (const pad of Object.values(chain.pads)) pad.output.connect(ctx.destination);
+      chain.scheduleBars(1, 120, 0);
     });
     const a = dry.getChannelData(0),
       b = ref.getChannelData(0);
-    // the rack's graph has latency L (pitch window + lookahead); compare after shifting by it
+    // the chain's graph has latency L (pitch window + lookahead); compare after shifting by it
     let best = Infinity,
       bestShift = 0;
     for (let shift = 0; shift < 12000; shift += 1) {

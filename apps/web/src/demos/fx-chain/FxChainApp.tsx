@@ -1,5 +1,5 @@
 import { App } from "./ui/App";
 
-export default function FxRackApp() {
+export default function FxChainApp() {
   return <App />;
 }

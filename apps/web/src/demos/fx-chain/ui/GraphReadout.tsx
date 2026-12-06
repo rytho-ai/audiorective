@@ -2,55 +2,55 @@ import { useEffect, useMemo, useState } from "react";
 import { effect as alienEffect } from "alien-signals";
 import { useValue } from "@audiorective/react";
 import type { GraphSnapshot } from "@audiorective/core";
-import type { FxRack } from "../audio/FxRack";
+import type { FxChain } from "../audio/FxChain";
 import { useEngine } from "../audio/engine";
 
-/** Human names for every processor the rack owns, keyed by the graph id `idOf` gives it — the production build minifies `constructor.name`, so the snapshot's own node label isn't reliable there. */
-function humanNamesFor(rack: FxRack): Map<number, string> {
+/** Human names for every processor the chain owns, keyed by the graph id `idOf` gives it — the production build minifies `constructor.name`, so the snapshot's own node label isn't reliable there. */
+function humanNamesFor(chain: FxChain): Map<number, string> {
   const names = new Map<number, string>();
-  const add = (proc: Parameters<typeof rack.graph.idOf>[0], name: string) => {
+  const add = (proc: Parameters<typeof chain.graph.idOf>[0], name: string) => {
     try {
-      names.set(rack.graph.idOf(proc), name);
+      names.set(chain.graph.idOf(proc), name);
     } catch {
       // proc hasn't appeared in a solve yet — leave it to the snapshot's own label.
     }
   };
-  add(rack.inserts.pitchShift, "Pitch shift");
-  add(rack.inserts.filter, "Filter");
-  add(rack.inserts.frequencyShifter, "Frequency shift");
-  add(rack.inserts.distortion, "Distortion");
-  add(rack.inserts.phaser, "Phaser");
-  add(rack.sends.delay.effect, "Delay");
-  add(rack.sends.reverb.effect, "Reverb");
-  add(rack.compressor, "Compressor");
-  add(rack.limiter, "Limiter");
-  add(rack.channel, "Channel");
-  add(rack.deck, "Deck");
-  add(rack.pads.kick, "Kick pad");
-  add(rack.pads.snare, "Snare pad");
-  add(rack.pads.hat, "Hat pad");
-  add(rack.pads.clap, "Clap pad");
+  add(chain.inserts.pitchShift, "Pitch shift");
+  add(chain.inserts.filter, "Filter");
+  add(chain.inserts.frequencyShifter, "Frequency shift");
+  add(chain.inserts.distortion, "Distortion");
+  add(chain.inserts.phaser, "Phaser");
+  add(chain.sends.delay.effect, "Delay");
+  add(chain.sends.reverb.effect, "Reverb");
+  add(chain.compressor, "Compressor");
+  add(chain.limiter, "Limiter");
+  add(chain.channel, "Channel");
+  add(chain.deck, "Deck");
+  add(chain.pads.kick, "Kick pad");
+  add(chain.pads.snare, "Snare pad");
+  add(chain.pads.hat, "Hat pad");
+  add(chain.pads.clap, "Clap pad");
   return names;
 }
 
-/** Live table of the rack's last graph solve: every node's latency/arrival, and the edges that needed compensation to stay in time. */
+/** Live table of the chain's last graph solve: every node's latency/arrival, and the edges that needed compensation to stay in time. */
 export function GraphReadout() {
-  const { core, rack: rackCell } = useEngine();
-  const rack = useValue(rackCell);
-  const [snapshot, setSnapshot] = useState<GraphSnapshot>(() => rack.graph.snapshot());
+  const { core, chain: chainCell } = useEngine();
+  const chain = useValue(chainCell);
+  const [snapshot, setSnapshot] = useState<GraphSnapshot>(() => chain.graph.snapshot());
   const [totalLatency, setTotalLatency] = useState<number | null>(null);
-  const humanNames = useMemo(() => humanNamesFor(rack), [rack]);
+  const humanNames = useMemo(() => humanNamesFor(chain), [chain]);
 
   useEffect(() => {
     const refresh = () => {
-      setSnapshot(rack.graph.snapshot());
-      // The rack is never registered into an engine-owned graph (its output reaches
+      setSnapshot(chain.graph.snapshot());
+      // The chain is never registered into an engine-owned graph (its output reaches
       // `ctx.destination` through a plain `.connect()`, outside any `defineGraph`), so
-      // `engine.core.getPathLatency` can never resolve a path for it. The rack's own
+      // `engine.core.getPathLatency` can never resolve a path for it. The chain's own
       // graph handle knows its last solve directly, so read the total chain length —
       // arrival at the limiter's output — from there instead.
       try {
-        setTotalLatency(rack.graph.arrivalOf(rack.limiter));
+        setTotalLatency(chain.graph.arrivalOf(chain.limiter));
       } catch {
         setTotalLatency(null);
       }
@@ -67,11 +67,11 @@ export function GraphReadout() {
       stopWatch();
       clearInterval(interval);
     };
-  }, [rack, core]);
+  }, [chain, core]);
 
   const compensatedEdges = snapshot.edges.filter((e) => e.compensationSamples > 0);
   const labelOf = (id: number) => humanNames.get(id) ?? snapshot.nodes.find((n) => n.id === id)?.label ?? `#${id}`;
-  const totalMs = totalLatency !== null ? (totalLatency / rack.context.sampleRate) * 1000 : null;
+  const totalMs = totalLatency !== null ? (totalLatency / chain.context.sampleRate) * 1000 : null;
 
   return (
     <section className="graph">

@@ -198,7 +198,7 @@ export class Crusher extends Effect<CrusherParams> {
 To use it on a DAW track, wrap it in a rack effect definition. `Workspace` waits for `ready` before it plays or renders, and bounces include the effect ([custom rack effects](./daw.md#custom-rack-effects)):
 
 ```typescript
-import { Project, defineRackEffect } from "@audiorective/daw/project";
+import { Project, defineEffect } from "@audiorective/daw/project";
 import { Workspace } from "@audiorective/daw/runtime";
 import type { SchedulableParam } from "@audiorective/core";
 import type { Effect, EffectOptions } from "@audiorective/effects";
@@ -208,7 +208,7 @@ declare class Crusher extends Effect<{ bits: SchedulableParam; rate: Schedulable
   constructor(ctx: BaseAudioContext, opts?: EffectOptions);
 }
 
-const crusher = defineRackEffect({
+const crusher = defineEffect({
   id: "myapp.crusher",
   name: "Bit crusher",
   parameters: [
@@ -554,7 +554,7 @@ gainToDb(0.5); // -6.02
 
 Use processor `connect()` throughout a mixer that uses `Channel.send()`, including the upstream inserts and return routes. These edges share one context-wide latency solve. A separate `defineGraph()` solves only its own edges and cannot see a send's upstream arrival, so mixing the two across a send boundary can misalign tracks. Keep `defineGraph()` for a self-contained processor's internal graph.
 
-An FX rack — five inserts in series, two sends to shared buses, a master limiter — composes with processor connections:
+An FX chain — five inserts in series, two sends to shared buses, a master limiter — composes with processor connections:
 
 ```typescript
 import { AudioProcessor } from "@audiorective/core";
@@ -562,7 +562,7 @@ import { Channel, SendBus, Filter, Compressor, Distortion, Phaser, PingPongDelay
 
 const dbToGain = (db: number): number => 10 ** (db / 20);
 
-class FxRack extends AudioProcessor<{}, {}> {
+class FxChain extends AudioProcessor<{}, {}> {
   private readonly _output: GainNode;
   readonly channel: Channel;
   readonly bus: SendBus;

@@ -1,10 +1,10 @@
-# FX Rack
+# FX Chain
 
-A live effects processor and offline export engine — five inserts, two sends, compression, and a limiter. Built with [`@audiorective/effects`](../../../../../packages/effects). Lives at `/showroom/fx-rack` on the site.
+A live effects processor and offline export engine — five inserts, two sends, compression, and a limiter. Built with [`@audiorective/effects`](../../../../../packages/effects). Lives at `/showroom/fx-chain` on the site.
 
 ```bash
 pnpm --filter @audiorective/web dev
-# then open /showroom/fx-rack
+# then open /showroom/fx-chain
 ```
 
 Press **Play** to loop the drum stems, or hit the pads to trigger drum sounds. The engine will start on the first gesture (powered by `EngineProvider`'s `autoStart`). Use the faders and knobs to shape the sound through the effects chain, then hit **Export** to render and download the result as a WAV file.
@@ -17,24 +17,24 @@ Press **Play** to loop the drum stems, or hit the pads to trigger drum sounds. T
    {
      key: "filter",
      title: "Filter",
-     pick: (rack) => ({
-       fader: { label: "Wet", param: rack.inserts.filter.params.wet, min: 0, max: 1, step: 0.01 },
-       knob: { label: "Frequency", param: rack.inserts.filter.params.frequency, … },
+     pick: (chain) => ({
+       fader: { label: "Wet", param: chain.inserts.filter.params.wet, min: 0, max: 1, step: 0.01 },
+       knob: { label: "Frequency", param: chain.inserts.filter.params.frequency, … },
      }),
    }
    ```
 
-2. **Engine toggle and latency tracking** — the pitch shifter has two engines (granular and stretch), toggled live. The module shows the pitch shifter's own `latency` and a total path latency computed from the graph's `arrivalOf` call. Switching engines rebuilds the entire rack while preserving every other setting, and Plugin Delay Compensation (`compensate: true` in `defineGraph`) keeps the send returns aligned:
+2. **Engine toggle and latency tracking** — the pitch shifter has two engines (granular and stretch), toggled live. The module shows the pitch shifter's own `latency` and a total path latency computed from the graph's `arrivalOf` call. Switching engines rebuilds the entire chain while preserving every other setting, and Plugin Delay Compensation (`compensate: true` in `defineGraph`) keeps the send returns aligned:
 
    ```ts
    const switchTo = async (pitchEngine: PitchShiftEngine) => {
-     const old = rack.value;
+     const old = chain.value;
      const settings = readSettings(old);
      const next = build(pitchEngine, old.deck.buffer);
      await next.ready;
      applySettings(next, settings);
      old.dispose();
-     rack.value = next;
+     chain.value = next;
    };
    ```
 
@@ -43,22 +43,22 @@ Press **Play** to loop the drum stems, or hit the pads to trigger drum sounds. T
    ```ts
    <Meter
      title="Compressor"
-     pick={(rack) => ({
-       reduction: rack.compressor.cells.reduction,
-       threshold: { param: rack.compressor.params.threshold, … },
+     pick={(chain) => ({
+       reduction: chain.compressor.cells.reduction,
+       threshold: { param: chain.compressor.params.threshold, … },
      })}
    />
    ```
 
-4. **Offline export with the same class** — "Export 4 bars" calls `renderOffline` with an `OfflineAudioContext`, feeds it the same `FxRack` class running the live demo, renders the pad pattern through all settings, and encodes the result to WAV in the browser with no server round-trip:
+4. **Offline export with the same class** — "Export 4 bars" calls `renderOffline` with an `OfflineAudioContext`, feeds it the same `FxChain` class running the live demo, renders the pad pattern through all settings, and encodes the result to WAV in the browser with no server round-trip:
 
    ```ts
-   export async function exportBars(bars: number, bpm: number, settings: RackSettings, loop: AudioBuffer | null): Promise<Blob> {
+   export async function exportBars(bars: number, bpm: number, settings: ChainSettings, loop: AudioBuffer | null): Promise<Blob> {
      const buffer = await renderOffline({ seconds: (bars * 4 * 60) / bpm + 1 }, async (ctx) => {
-       const rack = new FxRack(ctx, { kit: createDrumKit(ctx), loop, pitchEngine: settings.engine });
-       await rack.ready;
-       applySettings(rack, settings);
-       rack.scheduleBars(bars, bpm, 0);
+       const chain = new FxChain(ctx, { kit: createDrumKit(ctx), loop, pitchEngine: settings.engine });
+       await chain.ready;
+       applySettings(chain, settings);
+       chain.scheduleBars(bars, bpm, 0);
      });
      return encodeWav(buffer);
    }
@@ -68,8 +68,8 @@ Press **Play** to loop the drum stems, or hit the pads to trigger drum sounds. T
 
    ```ts
    const refresh = () => {
-     setSnapshot(rack.graph.snapshot());
-     setTotalLatency(rack.graph.arrivalOf(rack.limiter));
+     setSnapshot(chain.graph.snapshot());
+     setTotalLatency(chain.graph.arrivalOf(chain.limiter));
    };
    ```
 
@@ -77,21 +77,21 @@ Press **Play** to loop the drum stems, or hit the pads to trigger drum sounds. T
 
 | Path                       | Role                                                                                    |
 | -------------------------- | --------------------------------------------------------------------------------------- |
-| `audio/FxRack.ts`          | Headless FX processor — inserts, sends, compressor, limiter, and the whole signal graph |
+| `audio/FxChain.ts`         | Headless FX processor — inserts, sends, compressor, limiter, and the whole signal graph |
 | `audio/engine.ts`          | `createEngine` + `createEngineContext` — owns the AudioContext and engine-toggle logic  |
 | `audio/exportBars.ts`      | `exportBars` function and settings serialization; calls `renderOffline`                 |
 | `audio/impulseResponse.ts` | Procedurally generated reverb IR (exponential noise decay, no asset)                    |
 | `audio/wavEncode.ts`       | Browser WAV encoder for the export output                                               |
-| `FxRackApp.tsx`            | Astro island entry — mounts the app on `/showroom/fx-rack`                              |
-| `ui/`                      | React observer layer, reading the rack via `useEngine()`                                |
+| `FxChainApp.tsx`           | Astro island entry — mounts the app on `/showroom/fx-chain`                             |
+| `ui/`                      | React observer layer, reading the chain via `useEngine()`                               |
 
 ## Tests
 
 ```bash
-pnpm --filter @audiorective/web test -- --run tests/fx-rack
+pnpm --filter @audiorective/web test -- --run tests/fx-chain
 ```
 
-The headless `FxRack` constructs against an `OfflineAudioContext`, renders one bar of the pad pattern, and asserts that the output is non-silent, stays under the limiter threshold, and that setting every insert's `wet` to 0 reproduces the dry sum within `< 1e-3` mean absolute difference over a subsampled window.
+The headless `FxChain` constructs against an `OfflineAudioContext`, renders one bar of the pad pattern, and asserts that the output is non-silent, stays under the limiter threshold, and that setting every insert's `wet` to 0 reproduces the dry sum within `< 1e-3` mean absolute difference over a subsampled window.
 
 ## Deliberately out of scope
 

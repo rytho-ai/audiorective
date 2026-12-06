@@ -20,19 +20,19 @@ export { makeImpulseResponse };
 
 export type InsertKey = "pitchShift" | "filter" | "frequencyShifter" | "distortion" | "phaser";
 export type SendKey = "delay" | "reverb";
-export interface FxRackOptions {
+export interface FxChainOptions {
   loop?: AudioBuffer | null;
   kit: DrumKit;
   pitchEngine?: PitchShiftEngine;
 }
 
 /**
- * Headless FX-rack processor: every pad and the loop deck feed one insert
+ * Headless FX-chain processor: every pad and the loop deck feed one insert
  * chain (pitch shift, filter, frequency shifter, distortion, phaser) into a
  * compressor and limiter, plus two sends (delay, reverb) that rejoin before
  * the compressor. Shared by the live demo and the offline export — no DOM.
  */
-export class FxRack extends AudioProcessor<{}, { isReady: Cell<boolean> }> {
+export class FxChain extends AudioProcessor<{}, { isReady: Cell<boolean> }> {
   readonly channel: Channel;
   readonly bus: SendBus;
   readonly inserts: { pitchShift: PitchShift; filter: Filter; frequencyShifter: FrequencyShifter; distortion: Distortion; phaser: Phaser };
@@ -45,7 +45,7 @@ export class FxRack extends AudioProcessor<{}, { isReady: Cell<boolean> }> {
   readonly ready: Promise<void>;
   private readonly out: GainNode;
 
-  constructor(ctx: BaseAudioContext, opts: FxRackOptions) {
+  constructor(ctx: BaseAudioContext, opts: FxChainOptions) {
     const out = new GainNode(ctx);
     super(ctx, ({ cell }) => ({ params: {}, cells: { isReady: cell(false) } }));
     this.out = out;

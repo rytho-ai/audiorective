@@ -1,6 +1,6 @@
 import { useValue } from "@audiorective/react";
 import type { ReadonlyCell, Param, SchedulableParam } from "@audiorective/core";
-import type { FxRack } from "../audio/FxRack";
+import type { FxChain } from "../audio/FxChain";
 import { useEngine } from "../audio/engine";
 import { Knob } from "./Knob";
 
@@ -10,10 +10,10 @@ export interface MeterSpec {
 }
 
 /** Gain-reduction strip: a vertical bar reading `reduction` (0 dB at top down to `min` dB) plus the threshold knob. */
-export function Meter({ title, pick, min = -30 }: { title: string; pick: (rack: FxRack) => MeterSpec; min?: number }) {
-  const { rack: rackCell } = useEngine();
-  const rack = useValue(rackCell);
-  const spec = pick(rack);
+export function Meter({ title, pick, min = -30 }: { title: string; pick: (chain: FxChain) => MeterSpec; min?: number }) {
+  const { chain: chainCell } = useEngine();
+  const chain = useValue(chainCell);
+  const spec = pick(chain);
   const db = useValue(spec.reduction);
   const pct = Math.min(100, Math.max(0, (db / min) * 100));
 
