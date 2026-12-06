@@ -535,7 +535,7 @@
   box-shadow: inset 0 0 0 2px var(--accent);
 }
 
-/* ---- pads (dock tab): pad rack + pattern ---- */
+/* ---- pads (dock tab): pad bank + pattern ---- */
 .pads {
   overflow: hidden;
 }
@@ -558,7 +558,7 @@
   padding: 0 6px;
   font-size: 12px;
 }
-.pads-rack {
+.pads-bank {
   flex: none;
   display: flex;
   flex-direction: column;

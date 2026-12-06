@@ -5,8 +5,8 @@ import type { StoredSampler } from "./stored-sampler";
 import type { TrackSampler } from "./track-sampler";
 import type { MidiSink } from "./midi-sink";
 import type { Channel, Send } from "@audiorective/effects";
-import type { RackEffect, RackMacroSettings } from "./rack-preset";
-import type { TrackRack } from "./track-rack";
+import type { EffectSlot, EffectMacroSettings } from "./effect-preset";
+import type { TrackEffects } from "./track-effects";
 import type { AudioTrackSession } from "./audio-track-session";
 import type { AudioClipGainAutomation, ProjectTrack } from "./model";
 import type { ControllerLane } from "./controller-lane";
@@ -45,7 +45,7 @@ export type AudioClipWindow = {
   keyPrefix: string;
 };
 
-/** One playing automation lane of a parameter (rack effect, WebCLAP device or mixer): its curve, the binding that schedules it on the parameter, and the points it was built from. */
+/** One playing automation lane of a parameter (effect, WebCLAP device or mixer): its curve, the binding that schedules it on the parameter, and the points it was built from. */
 export type LaneRuntime = {
   /** The lane's points as last applied, to tell an edited lane from an unchanged one. */
   points: readonly AutomationPoint[];
@@ -80,11 +80,11 @@ export type TrackRuntime = {
   /** Native gain stage carrying track volume automation as a linear factor. */
   automationGain: GainNode;
   /** Owned built-in insert chain and its live macro controls. */
-  rack: TrackRack;
+  effects: TrackEffects;
   /** Last applied ordered built-in insert settings. */
-  effectSettings: readonly RackEffect[];
+  effectSettings: readonly EffectSlot[];
   /** Last applied normalized macro values and target mappings. */
-  macroSettings: readonly RackMacroSettings[];
+  macroSettings: readonly EffectMacroSettings[];
   /** Last bound track gain points in project seconds; omitted before binding. */
   automationPoints?: readonly AutomationPoint[];
   /** Track gain curve in project seconds; omitted when no automation is bound. */
@@ -93,7 +93,7 @@ export type TrackRuntime = {
   automationBinding?: AutomationBinding;
   /** Playing parameter automation lanes, by `laneId(deviceId, parameterId)`; a lane that cannot play (dry slot, plain Param, a send that is not wired yet) has no entry. */
   lanes: Map<string, LaneRuntime>;
-  /** The lanes (`laneId`) whose parameters keep what the lane gives them instead of the stored value: the rack, the mixer and the plug-in links skip them. Updated with the lanes, and not holding a lane `workspace.suspendAutomation` has taken over. */
+  /** The lanes (`laneId`) whose parameters keep what the lane gives them instead of the stored value: the effects, the mixer and the plug-in links skip them. Updated with the lanes, and not holding a lane `workspace.suspendAutomation` has taken over. */
   automated: ReadonlySet<string>;
   /** Currently connected output bus input or master input; omitted before routing is connected. */
   outputDestination?: AudioNode;
@@ -115,13 +115,13 @@ export type TrackRuntime = {
   session?: AudioTrackSession;
   /** Loaded WebCLAP host instances keyed by opaque device ID. */
   hosts: Map<string, WebClapHost>;
-  /** Stops the subscription that re-solves latency compensation when this track's hosts or rack change their latency. */
+  /** Stops the subscription that re-solves latency compensation when this track's hosts or effects change their latency. */
   stopLatencyWatch?: () => void;
   /** Keeps each running device's parameter table and its plug-in equal, by device ID. */
   links: Map<string, DeviceParameterLink>;
-  /** The wired device chain: its edges and the gate that feeds the rack, so a changed chain can fade in over the one it replaces. */
+  /** The wired device chain: its edges and the gate that feeds the effects, so a changed chain can fade in over the one it replaces. */
   chain?: {
-    /** Gain stage used to fade a replacement device chain into the rack. */
+    /** Gain stage used to fade a replacement device chain into the effects. */
     gate: GainNode;
     /** Ordered source/destination connections owned by this device chain. */
     edges: ReadonlyArray<readonly [AudioNode, AudioNode]>;

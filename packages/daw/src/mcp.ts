@@ -14,7 +14,7 @@ import type { WorkspaceWarning } from "./workspace-warning";
 import { selectionFor, selectionsOf } from "./selection";
 import { sessionFor } from "./session";
 import type { Project, ProjectClip } from "./model";
-import { generatorDeviceId, rackDeviceId, rackSlotParameters } from "./device-parameters";
+import { generatorDeviceId, effectDeviceId, effectSlotParameters } from "./device-parameters";
 import { callableOperations, operationRefusal, resolveAllow, restrictTools, type McpToolCategory } from "./mcp-policy";
 
 export { MCP_TOOL_CATEGORIES, type McpToolCategory } from "./mcp-policy";
@@ -387,10 +387,10 @@ export const EDIT_OP_SPECS: Readonly<Record<ProjectEditOperation["type"], OpSpec
   },
   setParameterAutomation: {
     summary:
-      "Replace the automation lane of one parameter (empty list removes it). Four kinds of target: a rack effect, built-in or custom (deviceId \"trackId:slotId\" from read_project effectDevices; parameterId a read_device_params row id, wet included, but not the switches enabled and a filter's mode, not a reverb's decay (not audio-rate), and not a parameter a rack macro drives), a WebCLAP plug-in (deviceId its id from read_project devices; parameterId a row of its table), a track's mixer (deviceId \"trackId::mixer\"; parameterId pan, -1 to 1, or send:<busId> for the level of one of its sends, 0 or more), and a track's generator (deviceId \"trackId::generator\" from read_project generators; parameterId a row of its parameters; the lane is sampled at the start of each generated beat). A track's volume is not here: use setVolumeAutomation. Each point is at a unique project position, atBeat or atSeconds, with a value in the parameter's units within its min and max; shape hold keeps the value to the next point. The lane plays instead of the stored value while it exists, and follows its target: removing the slot, the device or the send removes the lane.",
+      "Replace the automation lane of one parameter (empty list removes it). Four kinds of target: an effect, built-in or custom (deviceId \"trackId:slotId\" from read_project effectDevices; parameterId a read_device_params row id, wet included, but not the switches enabled and a filter's mode, not a reverb's decay (not audio-rate), and not a parameter a macro drives), a WebCLAP plug-in (deviceId its id from read_project devices; parameterId a row of its table), a track's mixer (deviceId \"trackId::mixer\"; parameterId pan, -1 to 1, or send:<busId> for the level of one of its sends, 0 or more), and a track's generator (deviceId \"trackId::generator\" from read_project generators; parameterId a row of its parameters; the lane is sampled at the start of each generated beat). A track's volume is not here: use setVolumeAutomation. Each point is at a unique project position, atBeat or atSeconds, with a value in the parameter's units within its min and max; shape hold keeps the value to the next point. The lane plays instead of the stored value while it exists, and follows its target: removing the slot, the device or the send removes the lane.",
     properties: {
       deviceId: STR(
-        '"trackId:slotId" of a rack effect (read_project effectDevices), a WebCLAP device ID (devices), "trackId::mixer", or "trackId::generator".',
+        '"trackId:slotId" of an effect (read_project effectDevices), a WebCLAP device ID (devices), "trackId::mixer", or "trackId::generator".',
       ),
       parameterId: STR('The `id` of a read_device_params row of that device; "pan" or "send:<busId>" on a mixer.'),
       points: {
@@ -549,13 +549,13 @@ export const EDIT_OP_SPECS: Readonly<Record<ProjectEditOperation["type"], OpSpec
     properties: { trackId: TRACK, sampler: { type: ["object", "null"], description: "{ zones } as described, or null." } },
     required: ["trackId", "sampler"],
   },
-  setTrackRackPreset: {
+  setTrackEffectPreset: {
     summary: "Replace a track's inserts and macros together.",
     properties: { trackId: TRACK, preset: { type: "object", description: "{ effects, macros? } as read_project shows them under trackEffects." } },
     required: ["trackId", "preset"],
   },
   setTrackMacroValue: {
-    summary: "Set one rack macro of a track.",
+    summary: "Set one effect macro of a track.",
     properties: { trackId: TRACK, macroId: { type: "string" }, value: NUM("0 to 1.", { minimum: 0, maximum: 1 }) },
     required: ["trackId", "macroId", "value"],
   },
@@ -806,12 +806,12 @@ function projectView(workspace: Workspace, author?: string) {
     );
     const effectDevices = project.tracks.flatMap((track) =>
       track.effects.map((slot) => ({
-        id: rackDeviceId(track.id, slot.id),
+        id: effectDeviceId(track.id, slot.id),
         trackId: track.id,
         slotId: slot.id,
         type: slot.type,
         ...(slot.type === "custom" ? { effect: slot.effect } : {}),
-        parameters: rackSlotParameters(slot).length,
+        parameters: effectSlotParameters(slot).length,
       })),
     );
     const trackEffects = project.tracks
@@ -1188,7 +1188,7 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
       name: "read_automation",
       category: "read",
       description:
-        'List the points of one automation curve in the shape the replace ops take: `{ trackId }` returns a track\'s volume curve as rows `atBeat, atSeconds, value, shape` (send them to setVolumeAutomation); `{ trackId, expression, channel, controller? }` returns that MIDI controller lane of the track in the same rows (send them to setControllerLane); `{ clipId }` returns an audio clip\'s gain curve as rows `atSourceSeconds, value, shape` (send them to setAudioClipGainAutomation); `{ deviceId, parameterId }` returns the automation lane of one parameter (deviceId "trackId:slotId" of a rack effect, a WebCLAP device\'s ID, or "trackId::mixer" with parameterId pan or send:<busId>) as rows `atBeat, atSeconds, value, shape` (send them to setParameterAutomation). read_project shows only a count with the first and last position for a curve of more than 32 points. Optional `range` keeps the points inside it: for a track or a parameter lane { startBeat, endBeat } or { startSeconds, endSeconds } in project time, for a clip { startSeconds, endSeconds } in seconds of the recording (half-open). A range gives only part of the curve: replace a curve only with its full list.',
+        'List the points of one automation curve in the shape the replace ops take: `{ trackId }` returns a track\'s volume curve as rows `atBeat, atSeconds, value, shape` (send them to setVolumeAutomation); `{ trackId, expression, channel, controller? }` returns that MIDI controller lane of the track in the same rows (send them to setControllerLane); `{ clipId }` returns an audio clip\'s gain curve as rows `atSourceSeconds, value, shape` (send them to setAudioClipGainAutomation); `{ deviceId, parameterId }` returns the automation lane of one parameter (deviceId "trackId:slotId" of an effect, a WebCLAP device\'s ID, or "trackId::mixer" with parameterId pan or send:<busId>) as rows `atBeat, atSeconds, value, shape` (send them to setParameterAutomation). read_project shows only a count with the first and last position for a curve of more than 32 points. Optional `range` keeps the points inside it: for a track or a parameter lane { startBeat, endBeat } or { startSeconds, endSeconds } in project time, for a clip { startSeconds, endSeconds } in seconds of the recording (half-open). A range gives only part of the curve: replace a curve only with its full list.',
       inputSchema: {
         type: "object",
         properties: {
@@ -1197,7 +1197,7 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
           deviceId: {
             type: "string",
             description:
-              'With parameterId: "trackId:slotId" of a rack effect, a WebCLAP device ID, or "trackId::mixer"; reads that parameter\'s automation lane.',
+              'With parameterId: "trackId:slotId" of an effect, a WebCLAP device ID, or "trackId::mixer"; reads that parameter\'s automation lane.',
           },
           parameterId: { type: "string", description: "With deviceId: the id of a parameter of that device (pan or send:<busId> on a mixer)." },
           expression: {
@@ -1335,7 +1335,7 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
       name: "read_device_params",
       category: "read",
       description:
-        "List the parameters of one device in one shape for a WebCLAP plug-in and a built-in effect: `deviceId` is an ID from read_project `devices`, `trackId:slotId` from `effectDevices`, or `trackId::generator` from `generators`. Each row has `id`, `name`, `kind` (webclap, rack or generator), `min`, `max`, `default`, `value` (what plays now, in the row's units), and where known `unit`, `step` (1: whole numbers; a set value snaps to the nearest one), `text` (the plug-in's display string of the value) and, on a choice row, `choices` (a built-in effect's `enabled`: off, on; a filter's `mode`: lowpass, highpass): `value` is then the index into `choices`, `min` is 0, `max` the last index and `text` the current label. To change one, send apply_edits `{ type: \"setDeviceParameter\", deviceId, parameterId: row.id, value, expectedValue: row.value }`; `expectedValue` makes a value the person moved meanwhile come back as a conflict instead of being overwritten. A plug-in that has not loaded yet has no rows (ask the person to open the project in the page). The returned `version` is the project version the rows were read at.",
+        "List the parameters of one device in one shape for a WebCLAP plug-in and a built-in effect: `deviceId` is an ID from read_project `devices`, `trackId:slotId` from `effectDevices`, or `trackId::generator` from `generators`. Each row has `id`, `name`, `kind` (webclap, effect or generator), `min`, `max`, `default`, `value` (what plays now, in the row's units), and where known `unit`, `step` (1: whole numbers; a set value snaps to the nearest one), `text` (the plug-in's display string of the value) and, on a choice row, `choices` (a built-in effect's `enabled`: off, on; a filter's `mode`: lowpass, highpass): `value` is then the index into `choices`, `min` is 0, `max` the last index and `text` the current label. To change one, send apply_edits `{ type: \"setDeviceParameter\", deviceId, parameterId: row.id, value, expectedValue: row.value }`; `expectedValue` makes a value the person moved meanwhile come back as a conflict instead of being overwritten. A plug-in that has not loaded yet has no rows (ask the person to open the project in the page). The returned `version` is the project version the rows were read at.",
       inputSchema: { type: "object", properties: { deviceId: { type: "string" } }, required: ["deviceId"], additionalProperties: false },
       call: guard((args) => {
         const unknown = Object.keys(args).find((key) => key !== "deviceId");

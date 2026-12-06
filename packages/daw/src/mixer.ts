@@ -18,9 +18,9 @@ const MAX_COMPENSATION_SECONDS = 1;
 /** What the mixer reports to its Workspace: a warning message, and the master output's total lag in samples. */
 export type MixerReport = Readonly<{ warn: WarnFn; latency(samples: number): void }>;
 
-/** A track's own processing latency in samples: its WebCLAP hosts plus its rack. Tracked. */
-export function ownLatency(runtime: Pick<TrackRuntime, "hosts" | "rack">): number {
-  let total = runtime.rack.latency;
+/** A track's own processing latency in samples: its WebCLAP hosts plus its effects. Tracked. */
+export function ownLatency(runtime: Pick<TrackRuntime, "hosts" | "effects">): number {
+  let total = runtime.effects.latency;
   for (const host of runtime.hosts.values()) total += host.latency.value;
   return total;
 }

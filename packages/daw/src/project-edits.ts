@@ -4,8 +4,8 @@ import { validateNote, sliceExpression } from "@audiorective/midi";
 import type { BusRole, Project, ProjectClip, ProjectMarker, ProjectTrack, TrackKind } from "./model";
 import { unityClipEnvelope } from "./clip-envelope";
 import { controllerExpressions, controllerMax, controllerPointsAfterInsert, type ControllerExpression } from "./controller-lane";
-import type { RackEffect, RackPreset } from "./rack-preset";
-import { rackDeviceId, rackSlotParameters, splitGeneratorDeviceId, splitMixerDeviceId, splitRackDeviceId } from "./device-parameters";
+import type { EffectSlot, EffectPreset } from "./effect-preset";
+import { effectDeviceId, effectSlotParameters, splitGeneratorDeviceId, splitMixerDeviceId, splitEffectDeviceId } from "./device-parameters";
 import type { TrackGenerator } from "./generator";
 import type { Tuning } from "./tuning";
 import { summarizeTrackSampler, type TrackSamplerSummary } from "./track-sampler";
@@ -396,7 +396,7 @@ export type SetVolumeAutomationEdit = Readonly<{
   /** Replacement track gain curve at project positions; empty to clear it and duplicate positions are rejected. */
   points: readonly VolumePointEdit[];
 }>;
-/** A point of a custom rack effect parameter lane: a project position (`atBeat` or `atSeconds`), `value` in the parameter's own units within its `min`..`max`, `shape` "linear" (default) or "hold". */
+/** A point of a custom effect parameter lane: a project position (`atBeat` or `atSeconds`), `value` in the parameter's own units within its `min`..`max`, `shape` "linear" (default) or "hold". */
 export type ParameterPointEdit = Readonly<{
   /** Finite value in the parameter's own units, from the table row's `min` to `max`. */
   value: number;
@@ -405,12 +405,12 @@ export type ParameterPointEdit = Readonly<{
 }> &
   EditPosition;
 /**
- * Replace the automation lane of one parameter (positions unique); an empty list removes the lane. The device is a built-in or custom rack effect (`"trackId:slotId"`; any parameter but the switches `enabled` and a filter's `mode` and a reverb's `decay`, `wet` included, and none a rack macro drives),
+ * Replace the automation lane of one parameter (positions unique); an empty list removes the lane. The device is a built-in or custom effect (`"trackId:slotId"`; any parameter but the switches `enabled` and a filter's `mode` and a reverb's `decay`, `wet` included, and none a macro drives),
  * a WebCLAP device (its ID, a parameter of its table) or a track's mixer (`"trackId::mixer"`; `pan` or `send:<busId>`). A track's volume keeps `setVolumeAutomation`.
  */
 export type SetParameterAutomationEdit = Readonly<{
   type: "setParameterAutomation";
-  /** `rackDeviceId(trackId, slotId)` of a rack effect as `effectDevices` in read_project lists it, a WebCLAP device ID from `devices`, or `mixerDeviceId(trackId)` (`"trackId::mixer"`). */
+  /** `effectDeviceId(trackId, slotId)` of an effect as `effectDevices` in read_project lists it, a WebCLAP device ID from `devices`, or `mixerDeviceId(trackId)` (`"trackId::mixer"`). */
   deviceId: string;
   /** ID of a parameter row as read_device_params lists it (not `enabled`, or a filter's `mode`); `pan` or `send:<busId>` on a mixer device. */
   parameterId: string;
@@ -583,7 +583,7 @@ export type SetTrackEffectsEdit = Readonly<{
   /** Opaque track ID or an earlier addTrack alias; the referenced track must exist. */
   trackId: EditTrackRef;
   /** Replacement ordered inserts; empty removes all inserts. */
-  effects: readonly RackEffect[];
+  effects: readonly EffectSlot[];
 }>;
 /**
  * Give a MIDI track a generator, replace its settings or remove it (`null`). The notes are made while the Arrangement plays, by the app's generator definition named by `generator.generator`
@@ -626,14 +626,14 @@ export type SetTuningEdit = Readonly<{
   tuning: Tuning | null;
 }>;
 /** Replace a track's inserts and macros together: `{ effects, macros? }`. */
-export type SetTrackRackPresetEdit = Readonly<{
-  type: "setTrackRackPreset";
+export type SetTrackEffectPresetEdit = Readonly<{
+  type: "setTrackEffectPreset";
   /** Opaque track ID or an earlier addTrack alias; the referenced track must exist. */
   trackId: EditTrackRef;
   /** Replacement insert settings and macro mappings; omitted macros clear the current macros. */
-  preset: RackPreset;
+  preset: EffectPreset;
 }>;
-/** Set one rack macro of a track, 0 to 1. */
+/** Set one effect macro of a track, 0 to 1. */
 export type SetTrackMacroValueEdit = Readonly<{
   type: "setTrackMacroValue";
   /** Opaque track ID or an earlier addTrack alias; the referenced track must exist. */
@@ -698,9 +698,9 @@ export type MoveDeviceEdit = Readonly<{
  */
 export type SetDeviceParameterEdit = Readonly<{
   type: "setDeviceParameter";
-  /** WebCLAP device ID or rackDeviceId(trackId, slotId) for a built-in insert. */
+  /** WebCLAP device ID or effectDeviceId(trackId, slotId) for a built-in insert. */
   deviceId: string;
-  /** Parameter-table key: decimal CLAP parameter ID or a built-in rack parameter key. */
+  /** Parameter-table key: decimal CLAP parameter ID or a built-in parameter key. */
   parameterId: string;
   /** Finite value in the parameter own units and inclusive min..max range; stepped rows require integers. On a choice row (its read_device_params row has `choices`) it may be one of those labels (`"highpass"`) instead of the index; any other string is rejected with the choices listed. */
   value: number | string;
@@ -839,7 +839,7 @@ export type ProjectEditOperation =
   | SetTrackGeneratorEdit
   | SetTrackTuningEdit
   | SetTrackSamplerEdit
-  | SetTrackRackPresetEdit
+  | SetTrackEffectPresetEdit
   | SetTrackMacroValueEdit
   | SetMasterVolumeEdit
   | SetTuningEdit
@@ -1267,7 +1267,7 @@ function copyRange(ctx: Ctx, op: CopyRangeEdit): void {
         insertedAutomation(track.volumeAutomation, { start: startSeconds, end: endSeconds, at: atSeconds, atAfter }, copiedSeconds, laterSeconds),
       );
 
-  // Every parameter lane (rack effect, WebCLAP device, mixer) moves exactly like the volume curve.
+  // Every parameter lane (effect, WebCLAP device, mixer) moves exactly like the volume curve.
   for (const track of project.tracks)
     for (const lane of track.parameterAutomation)
       project.setParameterAutomation(
@@ -1553,7 +1553,7 @@ export const PROJECT_EDIT_FIELDS: Readonly<Record<ProjectEditOperation["type"], 
   setTrackGenerator: ["trackId", "generator"],
   setTrackTuning: ["trackId", "tuning"],
   setTrackSampler: ["trackId", "sampler"],
-  setTrackRackPreset: ["trackId", "preset"],
+  setTrackEffectPreset: ["trackId", "preset"],
   setTrackMacroValue: ["trackId", "macroId", "value"],
   setMasterVolume: ["volume"],
   setTuning: ["tuning"],
@@ -1609,7 +1609,7 @@ export const EDIT_OPERATION_FOR_METHOD: Readonly<Record<string, ProjectEditOpera
   "Project.setTrackGenerator": "setTrackGenerator",
   "Project.setTrackTuning": "setTrackTuning",
   "Project.setTrackSampler": "setTrackSampler",
-  "Project.setTrackRackPreset": "setTrackRackPreset",
+  "Project.setTrackEffectPreset": "setTrackEffectPreset",
   "Project.setTrackMacroValue": "setTrackMacroValue",
   "Project.setMasterVolume": "setMasterVolume",
   "Project.setTuning": "setTuning",
@@ -1999,7 +1999,7 @@ function parameterAutomationOp(ctx: Ctx, op: SetParameterAutomationEdit): void {
   const rec = op as unknown as Rec;
   const deviceId = requiredString(rec, "deviceId");
   const parameterId = requiredString(rec, "parameterId");
-  const at = splitRackDeviceId(deviceId);
+  const at = splitEffectDeviceId(deviceId);
   const mixer = splitMixerDeviceId(deviceId);
   const generated = splitGeneratorDeviceId(deviceId);
   const known = ctx.project.tracks.some(
@@ -2012,7 +2012,7 @@ function parameterAutomationOp(ctx: Ctx, op: SetParameterAutomationEdit): void {
   if (!known)
     fail(
       "device-not-found",
-      `Device "${deviceId}" does not exist; a rack effect is addressed as "trackId:slotId" (effectDevices in read_project), a plug-in by its device ID (devices), a track's mixer as "trackId::mixer" and its generator as "trackId::generator" (generators in read_project).`,
+      `Device "${deviceId}" does not exist; an effect is addressed as "trackId:slotId" (effectDevices in read_project), a plug-in by its device ID (devices), a track's mixer as "trackId::mixer" and its generator as "trackId::generator" (generators in read_project).`,
     );
   const points = listFor(rec, "points").map((point, index) => {
     const where = `setParameterAutomation points[${index}]`;
@@ -2116,7 +2116,7 @@ function deviceRef(project: Project, op: Rec): string {
   return id;
 }
 
-/** The row a device-parameter operation names, or the reason it cannot: a WebCLAP device's table row, or a rack effect slot's row. */
+/** The row a device-parameter operation names, or the reason it cannot: a WebCLAP device's table row, or an effect slot's row. */
 function deviceParameterOp(project: Project, op: SetDeviceParameterEdit, applied: ProjectEditDeviceParameters): void {
   const deviceId = requiredString(op as unknown as Rec, "deviceId");
   const parameterId = requiredString(op as unknown as Rec, "parameterId");
@@ -2127,14 +2127,16 @@ function deviceParameterOp(project: Project, op: SetDeviceParameterEdit, applied
   const device = project.tracks.flatMap((track) => track.devices).find((item) => item.id === deviceId);
   const generated = splitGeneratorDeviceId(deviceId);
   const generator = generated && project.tracks.find((item) => item.id === generated.trackId)?.generator;
-  const at = generated ? undefined : splitRackDeviceId(deviceId);
+  const at = generated ? undefined : splitEffectDeviceId(deviceId);
   const track = at && project.tracks.find((item) => item.id === at.trackId);
   const slot = track?.effects.find((item) => item.id === at!.slotId);
   if (!device && !slot && !generator) {
-    const hint = project.tracks.flatMap((item) => item.effects.filter(({ id }) => id === deviceId).map(({ id }) => `"${rackDeviceId(item.id, id)}"`));
+    const hint = project.tracks.flatMap((item) =>
+      item.effects.filter(({ id }) => id === deviceId).map(({ id }) => `"${effectDeviceId(item.id, id)}"`),
+    );
     fail("device-not-found", `Device "${deviceId}" does not exist${hint.length ? `; a built-in effect is addressed as ${hint.join(" or ")}` : ""}.`);
   }
-  const rows = device ? device.parameters : generator ? generator.parameters : rackSlotParameters(slot!);
+  const rows = device ? device.parameters : generator ? generator.parameters : effectSlotParameters(slot!);
   const row = rows.find((item) => item.id === parameterId);
   if (!row)
     fail(
@@ -2270,10 +2272,10 @@ const RUNNERS: Runners = {
     });
     ctx.project.setTrackSampler(trackId, { zones });
   },
-  setTrackRackPreset: (ctx, op) => {
-    const trackId = trackRef(ctx, op.trackId, "setTrackRackPreset trackId");
-    if (!isRec(op.preset)) fail("invalid-operation", "setTrackRackPreset needs preset as { effects, macros? }.");
-    ctx.project.setTrackRackPreset(trackId, op.preset);
+  setTrackEffectPreset: (ctx, op) => {
+    const trackId = trackRef(ctx, op.trackId, "setTrackEffectPreset trackId");
+    if (!isRec(op.preset)) fail("invalid-operation", "setTrackEffectPreset needs preset as { effects, macros? }.");
+    ctx.project.setTrackEffectPreset(trackId, op.preset);
   },
   setTrackMacroValue: (ctx, op) =>
     ctx.project.setTrackMacroValue(

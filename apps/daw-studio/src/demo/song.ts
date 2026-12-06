@@ -347,7 +347,7 @@ export function buildDemoSong(sampleRate: number): Project {
   setTrackColor(project, delay.id, PALETTE.cyan);
   project.setTrackEffects(delay.id, [{ id: "dly", type: "delay", enabled: true, wet: 1, delayTime: 0.375, feedback: 0.35 }]);
 
-  // The master has no rack, so a 主控 bus carries the master limiter and every strip routes into it.
+  // The master has no effects, so a 主控 bus carries the master limiter and every strip routes into it.
   const main = project.addTrack("主控", "bus", { id: "bus-main", volume: 1 });
   setTrackColor(project, main.id, PALETTE.grey);
   project.setTrackEffects(main.id, [{ id: "lim", type: "limiter", enabled: true, wet: 1, threshold: -1, release: 0.05 }]);

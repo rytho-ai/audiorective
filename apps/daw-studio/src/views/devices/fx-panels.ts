@@ -1,22 +1,22 @@
-// Effect-panel upgrades: rack macros, the filter cutoff dot, the EQ response plot with precise fields, and the post-rack spectrum + meter.
+// Effect-panel upgrades: effect macros, the filter cutoff dot, the EQ response plot with precise fields, and the post-effects spectrum + meter.
 import { effect } from "@audiorective/core";
 import { mountEqEditor, mountLevelMeter, mountSpectrum, type EqBand } from "@audiorective/widgets";
 import {
-  rackDeviceId,
-  rackMacroRange,
-  type RackEffect,
-  type RackMacroMapping,
-  type RackMacroParameter,
-  type RackMacroSettings,
+  effectDeviceId,
+  effectMacroRange,
+  type EffectSlot,
+  type EffectMacroMapping,
+  type EffectMacroParameter,
+  type EffectMacroSettings,
 } from "@audiorective/daw/project";
 import type { App } from "../../app";
 import { h, disposer } from "../../dom";
 import { toast } from "../../io/toast";
 import { mountControl } from "./controls";
-import { effectLabel, paramName } from "./rack";
+import { effectLabel, paramName } from "./effects";
 import { t } from "../../i18n";
 
-const MACRO_PARAMS: RackMacroParameter[] = [
+const MACRO_PARAMS: EffectMacroParameter[] = [
   "wet",
   "frequency",
   "q",
@@ -29,17 +29,17 @@ const MACRO_PARAMS: RackMacroParameter[] = [
   "release",
   "preDelay",
 ];
-const macroParam = (parameter: RackMacroParameter) => paramName(parameter) ?? parameter;
+const macroParam = (parameter: EffectMacroParameter) => paramName(parameter) ?? parameter;
 
 const trackOf = (app: App, trackId: string) => app.project.tracks.find((t) => t.id === trackId);
-export const macrosOf = (app: App, trackId: string): readonly RackMacroSettings[] => trackOf(app, trackId)?.effectMacros ?? [];
+export const macrosOf = (app: App, trackId: string): readonly EffectMacroSettings[] => trackOf(app, trackId)?.effectMacros ?? [];
 /** The macro that drives one slot parameter, if any (such a parameter is not edited directly). */
 export const macroOwner = (app: App, trackId: string, slotId: string, parameter: string) =>
   macrosOf(app, trackId).find((m) => m.targets.some((t) => t.slotId === slotId && t.parameter === parameter));
 
-/** A numeric port over one built-in rack parameter: reads the live row (tracked), writes directly (the caller groups a gesture). */
-function rackPort(app: App, trackId: string, slotId: string, parameter: string, fallback: () => number) {
-  const devId = rackDeviceId(trackId, slotId);
+/** A numeric port over one built-in parameter: reads the live row (tracked), writes directly (the caller groups a gesture). */
+function effectPort(app: App, trackId: string, slotId: string, parameter: string, fallback: () => number) {
+  const devId = effectDeviceId(trackId, slotId);
   return {
     get value(): number {
       try {
@@ -52,7 +52,7 @@ function rackPort(app: App, trackId: string, slotId: string, parameter: string, 
       try {
         app.project.setDeviceParameter(devId, parameter, v);
       } catch (err) {
-        console.warn("rack parameter rejected", err);
+        console.warn("effect parameter rejected", err);
       }
     },
   };
@@ -103,14 +103,14 @@ function groupGesture(el: HTMLElement, app: App, ports: readonly Port[], label: 
 }
 
 /** Frequency-response plot of a Filter or EQ slot, with draggable dots (drag = frequency / gain; Page Up/Down or wheel = Q). */
-export function responsePlot(app: App, trackId: string, slot: RackEffect, d: ReturnType<typeof disposer>): HTMLElement {
+export function responsePlot(app: App, trackId: string, slot: EffectSlot, d: ReturnType<typeof disposer>): HTMLElement {
   const wrap = h("div", { class: "dv-plot", "data-role": slot.type === "eq" ? "eq-plot" : "filter-plot" });
   const ports: Port[] = [];
   let bands: EqBand[] = [];
   if (slot.type === "filter") {
     if (!macroOwner(app, trackId, slot.id, "frequency")) {
-      const frequency = rackPort(app, trackId, slot.id, "frequency", () => slot.frequency);
-      const q = macroOwner(app, trackId, slot.id, "q") ? undefined : rackPort(app, trackId, slot.id, "q", () => slot.q);
+      const frequency = effectPort(app, trackId, slot.id, "frequency", () => slot.frequency);
+      const q = macroOwner(app, trackId, slot.id, "q") ? undefined : effectPort(app, trackId, slot.id, "q", () => slot.q);
       ports.push(frequency, ...(q ? [q] : []));
       bands = [{ id: slot.id, label: t("devices.eq.cutoff"), frequency, q }];
     }
@@ -118,7 +118,7 @@ export function responsePlot(app: App, trackId: string, slot: RackEffect, d: Ret
     bands = slot.bands.flatMap((band, i) => {
       const name =
         slot.bands.length === 3 ? [t("devices.eq.low"), t("devices.eq.mid"), t("devices.eq.high")][i]! : t("devices.eq.band", { n: i + 1 });
-      const port = (key: "frequency" | "gain" | "q"): Port => rackPort(app, trackId, slot.id, `band${i}.${key}`, () => band[key]);
+      const port = (key: "frequency" | "gain" | "q"): Port => effectPort(app, trackId, slot.id, `band${i}.${key}`, () => band[key]);
       const frequency = port("frequency");
       const gain = port("gain");
       const q = port("q");
@@ -145,7 +145,7 @@ export function responsePlot(app: App, trackId: string, slot: RackEffect, d: Ret
 }
 
 /** Precise number fields for every EQ band (Hz, dB, Q): typing a value is one Undo step. */
-export function eqFields(app: App, trackId: string, slot: Extract<RackEffect, { type: "eq" }>, d: ReturnType<typeof disposer>): HTMLElement {
+export function eqFields(app: App, trackId: string, slot: Extract<EffectSlot, { type: "eq" }>, d: ReturnType<typeof disposer>): HTMLElement {
   const grid = h("div", { class: "dv-eqfields", "data-role": "eq-fields" });
   slot.bands.forEach((band, i) => {
     const name = slot.bands.length === 3 ? [t("devices.eq.lowShort"), t("devices.eq.midShort"), t("devices.eq.highShort")][i]! : String(i + 1);
@@ -155,7 +155,7 @@ export function eqFields(app: App, trackId: string, slot: Extract<RackEffect, { 
       ["gain", "dB", -24, 24, 0.1],
       ["q", "Q", 0.1, 20, 0.1],
     ] as const) {
-      const port = rackPort(app, trackId, slot.id, `band${i}.${key}`, () => band[key]);
+      const port = effectPort(app, trackId, slot.id, `band${i}.${key}`, () => band[key]);
       const input = h("input", {
         class: "dv-num dv-eqnum",
         type: "number",
@@ -194,13 +194,13 @@ export function eqFields(app: App, trackId: string, slot: Extract<RackEffect, { 
   return grid;
 }
 
-/** One macro knob per row with its targets as removable chips; the whole set is edited as a rack preset (one Undo step per change). */
+/** One macro knob per row with its targets as removable chips; the whole set is edited as a effect preset (one Undo step per change). */
 export function macroCard(app: App, trackId: string, color: string, d: ReturnType<typeof disposer>): HTMLElement {
   const card = h("section", { class: "dv-card dv-macros", style: `--tc:${color}`, "data-role": "macros" });
   const effects = () => trackOf(app, trackId)?.effects ?? [];
-  const commit = async (label: string, next: readonly RackMacroSettings[]) => {
+  const commit = async (label: string, next: readonly EffectMacroSettings[]) => {
     try {
-      app.project.edit(label, () => app.project.setTrackRackPreset(trackId, { effects: effects(), macros: next }), { author: app.author });
+      app.project.edit(label, () => app.project.setTrackEffectPreset(trackId, { effects: effects(), macros: next }), { author: app.author });
       await app.ws.flush();
     } catch (err) {
       toast(t("devices.macro.failed", { error: err instanceof Error ? err.message : String(err) }), "error", 5000);
@@ -228,7 +228,7 @@ export function macroCard(app: App, trackId: string, color: string, d: ReturnTyp
     ),
   );
   const chain = effects();
-  const targetLabel = ({ slotId, parameter }: Pick<RackMacroMapping, "slotId" | "parameter">) => {
+  const targetLabel = ({ slotId, parameter }: Pick<EffectMacroMapping, "slotId" | "parameter">) => {
     const i = chain.findIndex((s) => s.id === slotId);
     return i < 0 ? macroParam(parameter) : `${i + 1}. ${effectLabel(chain[i]!.type)} ${macroParam(parameter)}`;
   };
@@ -259,7 +259,7 @@ export function macroCard(app: App, trackId: string, color: string, d: ReturnTyp
         midi: { key: `macro:${trackId}:${macro.id}`, label: t("devices.macro.midi", { name: label }) },
       }),
     );
-    const retarget = (targets: readonly RackMacroMapping[]) =>
+    const retarget = (targets: readonly EffectMacroMapping[]) =>
       commit(
         t("devices.macro.undoTargets"),
         macrosOf(app, trackId).map((m) => (m.id === macro.id ? { ...m, targets } : m)),
@@ -280,7 +280,7 @@ export function macroCard(app: App, trackId: string, color: string, d: ReturnTyp
       );
     const candidates = chain.flatMap((slot) =>
       MACRO_PARAMS.flatMap((parameter) => {
-        const range = rackMacroRange(slot, parameter);
+        const range = effectMacroRange(slot, parameter);
         if (!range || macroOwner(app, trackId, slot.id, parameter)) return [];
         return [
           {
@@ -322,7 +322,7 @@ export function macroCard(app: App, trackId: string, color: string, d: ReturnTyp
   return card;
 }
 
-/** Spectrum and peak / RMS meter of what leaves the rack (after the last insert). Returns null when the track has no tap. */
+/** Spectrum and peak / RMS meter of what leaves the effects (after the last insert). Returns null when the track has no tap. */
 export function outputMonitor(app: App, trackId: string, color: string): { el: HTMLElement; dispose: () => void } | null {
   const tap = app.ws.trackEffectOutput(trackId);
   if (!tap) return null;
@@ -333,7 +333,7 @@ export function outputMonitor(app: App, trackId: string, color: string): { el: H
   const meterBox = h("div", { class: "dv-meter" });
   const el = h(
     "section",
-    { class: "dv-card dv-monitor", style: `--tc:${color}`, "data-role": "rack-output" },
+    { class: "dv-card dv-monitor", style: `--tc:${color}`, "data-role": "effects-output" },
     h("header", {}, h("strong", { text: t("devices.monitor.title") }), h("span", { class: "dv-sub", text: t("devices.monitor.sub") })),
     box,
     meterBox,

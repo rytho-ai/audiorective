@@ -26,10 +26,10 @@ import { AutomationBinding, AutomationCurve, audioParamTarget, type AutomationPo
 import { WebClapHost } from "@audiorective/host/webclap";
 import { ClipLauncher, type Clip as SessionClip, type ClipSpec } from "@audiorective/launcher";
 import type { WaveStretchAnchor, WaveStretchProcessor } from "@audiorective/player";
-import { rackInsertWarning } from "./internal/rack-warning";
+import { effectInsertWarning } from "./internal/effect-warning";
 import { makeWarning, type WarnFn, type WorkspaceWarning, type WorkspaceWarningCode } from "./workspace-warning";
-import { automatedKey, rackNeedsPrepare, TrackRack, type RackCustomHost } from "./track-rack";
-import type { RackEffectDefinition } from "./rack-preset";
+import { automatedKey, effectsNeedPrepare, TrackEffects, type CustomSlotHost } from "./track-effects";
+import type { EffectDefinition } from "./effect-preset";
 import { GeneratorPlayback, type GeneratorHost } from "./generator-playback";
 import type { GeneratedNote, GeneratorDefinition } from "./generator";
 import { AudioTrackSession } from "./audio-track-session";
@@ -44,10 +44,10 @@ import { DeviceParameterLink } from "./device-parameter-link";
 import {
   generatorParameters,
   mixerDeviceId,
-  rackSlotParameters,
+  effectSlotParameters,
   splitGeneratorDeviceId,
   splitMixerDeviceId,
-  splitRackDeviceId,
+  splitEffectDeviceId,
   tableParameters,
   type DeviceParameter,
   type DeviceParameterRecord,
@@ -67,7 +67,7 @@ export type { PreparedClipStretch } from "./clip-stretch";
 
 export type { RangeAuditionState } from "./audition";
 export type { WorkspaceLevels } from "./level-meters";
-import { collectGainAutomationEdits, deviceKeys, updateRack } from "./track-reconcile";
+import { collectGainAutomationEdits, deviceKeys, updateEffects } from "./track-reconcile";
 import { assertTakeAudioTime, placeTake, type TakeAnchor } from "./take-placement";
 import type { LaneRuntime, TrackRuntime } from "./track-runtime";
 
@@ -123,10 +123,10 @@ export type WorkspaceOptions = {
    */
   stretch?: WaveStretchProcessor;
   /**
-   * App-defined rack effects, from `defineRackEffect`: a track's `custom` insert names one by `effect` ID and this Workspace builds it with the definition's `create`. Passed on to every offline render
+   * App-defined effects, from `defineEffect`: a track's `custom` insert names one by `effect` ID and this Workspace builds it with the definition's `create`. Passed on to every offline render
    * (`deviceOptions`), and not saved in the file: pass it again when opening. A slot whose ID is not listed passes dry audio and adds a warning to `cells.warnings`. IDs must be unique.
    */
-  effects?: readonly RackEffectDefinition[];
+  effects?: readonly EffectDefinition[];
   /**
    * App-defined note generators, from `defineGenerator`: a MIDI track whose `generator` names one has its notes made while the Arrangement plays, asked for in windows of arrangement beats
    * and played on the track's instrument beside its clips. Passed on to every offline render (`deviceOptions`: `renderMixRange`, `renderStems`, `renderSession`, `exportAudioFallbackTo`), so what is heard live is what is rendered,
@@ -147,7 +147,7 @@ export type WorkspaceOptions = {
   /** @internal Drives the transport from an offline render loop instead of a timer; used by `exportAudioFallbackTo`. */
   tickSource?: TickSource;
 };
-function assertUniqueEffects(effects: readonly RackEffectDefinition[] | undefined): void {
+function assertUniqueEffects(effects: readonly EffectDefinition[] | undefined): void {
   if (effects && new Set(effects.map(({ id }) => id)).size !== effects.length) throw new RangeError("Workspace effects need unique IDs.");
 }
 function assertUniqueGenerators(generators: readonly GeneratorDefinition[] | undefined): void {
@@ -216,7 +216,7 @@ export class Workspace {
      */
     warningEntries: ReadonlyCell<readonly WorkspaceWarning[]>;
     /**
-     * How many samples the audible output lags the transport position: tracks are aligned to the slowest one (plug-in and rack latency, through buses and sends), so
+     * How many samples the audible output lags the transport position: tracks are aligned to the slowest one (plug-in and effect latency, through buses and sends), so
      * everything plays that late together. 0 when nothing is latent. `position` and the transport are not shifted: an app that draws a playhead against the sound subtracts this.
      */
     latency: ReadonlyCell<number>;
@@ -644,7 +644,7 @@ export class Workspace {
     void refilled;
   }
 
-  /** Volume automation and parameter lanes (rack effects, plug-ins, the mixer) restart from the region's start at a wrap. */
+  /** Volume automation and parameter lanes (effects, plug-ins, the mixer) restart from the region's start at a wrap. */
   private programLoopAutomation(when: number): void {
     const { region } = this.fold;
     if (!region) return;
@@ -1096,9 +1096,9 @@ export class Workspace {
     }
   }
 
-  /** Connect the track's input through its hosts, in order, to its rack. Reconnects a chain that is already wired. */
+  /** Connect the track's input through its hosts, in order, to its effects. Reconnects a chain that is already wired. */
   /**
-   * Connect the track input through its devices into the rack, behind a gate of its own. With `fade` (a live change) the previous chain stays connected
+   * Connect the track input through its devices into the effects, behind a gate of its own. With `fade` (a live change) the previous chain stays connected
    * while the new gate fades in and the old one out over `chainFadeSeconds`; the old edges are removed afterwards, and `later` tells the caller when.
    */
   private wireDevices(runtime: TrackRuntime, fade = false, widths?: { before: 1 | 2 | undefined; after: 1 | 2 | undefined }): void {
@@ -1126,7 +1126,7 @@ export class Workspace {
     const handled = path && !path.busy;
     // From mono to stereo the strip's own input is held mono while the stereo chain connects (its signal is mono, so nothing changes).
     if (handled && widths?.after === 2 && path.mode === "natural") path.pinInput(true);
-    gate.connect(runtime.rack.input);
+    gate.connect(runtime.effects.input);
     if (!old) return;
     const keep = (edge: readonly [AudioNode, AudioNode]) => edges.some(([from, to]) => from === edge[0] && to === edge[1]);
     const release = () => {
@@ -1189,11 +1189,11 @@ export class Workspace {
   }
 
   /**
-   * How many channels reach the track's strip: 2 when a plug-in or a rack effect is on the track, otherwise the width of its sources. An audio track's
+   * How many channels reach the track's strip: 2 when a plug-in or an effect is on the track, otherwise the width of its sources. An audio track's
    * is read from its clips; any other track's (an instrument sound, a bus) was measured in the graph (`runtime.sourceWidth`, undefined until it has been).
    */
   private channelWidth(runtime: TrackRuntime, track: ProjectTrack): 1 | 2 | undefined {
-    if (runtime.hosts.size > 0 || runtime.rack.effects.length > 0) return 2;
+    if (runtime.hosts.size > 0 || runtime.effects.effects.length > 0) return 2;
     // Not measured (nothing was sounding): taken as mono, which is inaudible to get wrong while nothing sounds and is what the plain strip does today.
     if (track.kind !== "audio") return runtime.sourceWidth ?? 1;
     return track.clips.some((clip) => clip.kind === "audio" && audioChannelCount(clip) > 1) ? 2 : 1;
@@ -1281,30 +1281,30 @@ export class Workspace {
   private async createTrack(track: ProjectTrack, stage: TrackStage = this.liveStage()): Promise<TrackRuntime> {
     const automationGain = this.context.createGain();
     let strip: MixerStrip | undefined;
-    let rack: TrackRack | undefined;
-    // Until the runtime joins `this.tracks` the rack answers to the stage it is built for; afterwards to the Workspace.
-    const live = () => this.tracks.get(track.id)?.rack === rack;
-    const host: RackCustomHost = {
+    let chain: TrackEffects | undefined;
+    // Until the runtime joins `this.tracks` the effects answers to the stage it is built for; afterwards to the Workspace.
+    const live = () => this.tracks.get(track.id)?.effects === chain;
+    const host: CustomSlotHost = {
       definition: (id) => (live() ? this.options : stage.options).effects?.find((definition) => definition.id === id),
       warn: (slotId, effectId, problem) => {
         const name = (live() ? this.project : stage.project).tracks.find((item) => item.id === track.id)?.name ?? track.name;
         (live() ? (message: string, code: WorkspaceWarningCode) => this.warn(message, code) : stage.warn)(
-          rackInsertWarning(name, slotId, effectId, problem),
-          "rack.insert-dry",
+          effectInsertWarning(name, slotId, effectId, problem),
+          "effect.insert-dry",
         );
       },
     };
     try {
       strip = this.mixer.createStrip(track.id, automationGain, track);
-      if (rackNeedsPrepare(track.effects)) {
+      if (effectsNeedPrepare(track.effects)) {
         // A custom insert may build asynchronously, and a compressor or limiter waits for its worklet: build them first so the settings go in as one synchronous step.
-        rack = new TrackRack(this.context, [], [], host);
-        await rack.prepare(track.effects);
-        rack.setPreset({ effects: track.effects, macros: track.effectMacros });
-      } else rack = new TrackRack(this.context, track.effects, track.effectMacros, host);
+        chain = new TrackEffects(this.context, [], [], host);
+        await chain.prepare(track.effects);
+        chain.setPreset({ effects: track.effects, macros: track.effectMacros });
+      } else chain = new TrackEffects(this.context, track.effects, track.effectMacros, host);
     } catch (error) {
       // Nothing is registered yet, so release whatever was built before the failure.
-      rack?.dispose();
+      chain?.dispose();
       automationGain.disconnect();
       if (strip) this.mixer.releaseStrip(strip);
       throw error;
@@ -1323,7 +1323,7 @@ export class Workspace {
       links: new Map(),
       channel: strip.channel,
       automationGain,
-      rack: rack!,
+      effects: chain!,
       effectSettings: track.effects,
       macroSettings: track.effectMacros,
       sendName: strip.sendName,
@@ -1339,7 +1339,7 @@ export class Workspace {
       runtime.generator.check(stage.warn, track, stage.options.generators);
     }
     try {
-      runtime.rack.output.connect(automationGain);
+      runtime.effects.output.connect(automationGain);
       for (const device of track.devices) {
         const host = await this.loadDeviceHost(device, stage);
         if (host) {
@@ -1450,7 +1450,7 @@ export class Workspace {
     const tracks = project.tracks;
     for (const track of tracks) {
       const runtime = this.tracks.get(track.id);
-      if (runtime && rackNeedsPrepare(track.effects)) await runtime.rack.prepare(track.effects);
+      if (runtime && effectsNeedPrepare(track.effects)) await runtime.effects.prepare(track.effects);
       if (this.disposed) return;
     }
     const ids = new Set(tracks.map(({ id }) => id));
@@ -1463,11 +1463,11 @@ export class Workspace {
         return runtime.kind === track.kind;
       });
     if (!compatible) {
-      // A track-list change waits for sync(), but the mixer and rack of the tracks that are live keep following the Project, as a fader should.
+      // A track-list change waits for sync(), but the mixer and effects of the tracks that are live keep following the Project, as a fader should.
       this.mixer.applyMixer();
       for (const track of tracks) {
         const runtime = this.tracks.get(track.id);
-        if (runtime?.kind === track.kind) updateRack(runtime, track);
+        if (runtime?.kind === track.kind) updateEffects(runtime, track);
       }
       this.applyDeviceParameters(tracks);
       this.topologyPending.value = true;
@@ -1579,9 +1579,9 @@ export class Workspace {
           refreshClips = true;
         }
       }
-      // A lane that goes lets its parameter take the table value again before the rack writes the new table.
+      // A lane that goes lets its parameter take the table value again before the effects writes the new table.
       this.releaseLanes(runtime, track);
-      updateRack(runtime, track);
+      updateEffects(runtime, track);
       this.updateAutomation(runtime, track);
       this.updateLanes(runtime, track);
     }
@@ -1658,14 +1658,14 @@ export class Workspace {
     if (splitGeneratorDeviceId(lane.deviceId)?.trackId === track.id) return undefined;
     const host = runtime.hosts.get(lane.deviceId);
     if (host) return webClapLane(host, lane.parameterId, this.context);
-    const slotId = splitRackDeviceId(lane.deviceId)?.slotId;
-    const param = slotId === undefined ? undefined : runtime.rack.automationTarget(slotId, lane.parameterId);
+    const slotId = splitEffectDeviceId(lane.deviceId)?.slotId;
+    const param = slotId === undefined ? undefined : runtime.effects.automationTarget(slotId, lane.parameterId);
     return param && audioParamLane(param, this.context);
   }
 
   /**
-   * Stops the lanes of `runtime` that `track` no longer holds (or that `suspendAutomation` has taken over) and tells the rack, the mixer and the plug-in links which parameters its lanes drive, so a removed lane's
-   * parameter takes the stored value again: a rack or mixer parameter when the Workspace next writes it, a plug-in parameter here.
+   * Stops the lanes of `runtime` that `track` no longer holds (or that `suspendAutomation` has taken over) and tells the effects, the mixer and the plug-in links which parameters its lanes drive, so a removed lane's
+   * parameter takes the stored value again: an effect or mixer parameter when the Workspace next writes it, a plug-in parameter here.
    */
   private releaseLanes(runtime: TrackRuntime, track: ProjectTrack): void {
     const wanted = new Set(track.parameterAutomation.map((lane) => laneId(lane.deviceId, lane.parameterId)).filter((key) => !this.touched.has(key)));
@@ -1677,16 +1677,16 @@ export class Workspace {
       }
     if (wanted.size === runtime.automated.size && [...wanted].every((key) => runtime.automated.has(key))) return;
     runtime.automated = wanted;
-    const rack = new Set<string>();
+    const automated = new Set<string>();
     for (const lane of track.parameterAutomation) {
       const key = laneId(lane.deviceId, lane.parameterId);
       const slotId =
         wanted.has(key) && lane.deviceId.includes(":") && !splitMixerDeviceId(lane.deviceId) && !splitGeneratorDeviceId(lane.deviceId)
-          ? splitRackDeviceId(lane.deviceId)?.slotId
+          ? splitEffectDeviceId(lane.deviceId)?.slotId
           : undefined;
-      if (slotId !== undefined) rack.add(automatedKey(slotId, lane.parameterId));
+      if (slotId !== undefined) automated.add(automatedKey(slotId, lane.parameterId));
     }
-    runtime.rack.setAutomated(rack);
+    runtime.effects.setAutomated(automated);
   }
 
   /** A plug-in parameter whose lane went takes the song's value again: the plug-in holds the lane's last value until it is told. */
@@ -2186,17 +2186,17 @@ export class Workspace {
 
   /** The current position (0 to 1) of a track's macro as a readable value, or `undefined` for an unknown track or macro. Write it with `project.setTrackMacroValue`. */
   trackMacroValue(trackId: string, macroId: string): Readable<number> | undefined {
-    return this.tracks.get(trackId)?.rack.macro(macroId)?.param;
+    return this.tracks.get(trackId)?.effects.macro(macroId)?.param;
   }
 
   /** The macro's native automation target for an `AutomationBinding`: the normalized curve fans out to every mapped parameter on the audio thread. */
   trackMacroAutomation(trackId: string, macroId: string): AutomationTarget | undefined {
-    return this.tracks.get(trackId)?.rack.macro(macroId)?.automation;
+    return this.tracks.get(trackId)?.effects.macro(macroId)?.automation;
   }
 
   /** Borrow the post-insert, pre-mixer output for an analyser or display. */
   trackEffectOutput(trackId: string): AudioNode | undefined {
-    return this.tracks.get(trackId)?.rack.output;
+    return this.tracks.get(trackId)?.effects.output;
   }
 
   /**
@@ -2210,7 +2210,7 @@ export class Workspace {
     magnitudes: Float32Array<ArrayBuffer>,
     phases: Float32Array<ArrayBuffer>,
   ): boolean {
-    return this.tracks.get(trackId)?.rack.readFilterResponse(slotId, frequencies, magnitudes, phases) ?? false;
+    return this.tracks.get(trackId)?.effects.readFilterResponse(slotId, frequencies, magnitudes, phases) ?? false;
   }
 
   /** Borrow a post-fader track output for the mixer's meter, or use output for the master meter. */
@@ -2252,7 +2252,7 @@ export class Workspace {
   }
 
   /**
-   * The parameters of a device, one row shape for a WebCLAP plug-in (its device ID) and a built-in rack effect (`rackDeviceId(trackId, slotId)`): `id`, `name`, `min`, `max`,
+   * The parameters of a device, one row shape for a WebCLAP plug-in (its device ID) and a built-in effect (`effectDeviceId(trackId, slotId)`): `id`, `name`, `min`, `max`,
    * `default`, `value` and, where known, `unit`, `step` and the display `text`. The values are the song's (the Project's), which a running plug-in keeps equal to what it reports;
    * `text` is the plug-in's own display string and appears while it matches `value`. Tracked: an effect that reads it re-runs when a value changes. Change one with
    * `project.setDeviceParameter(deviceId, row.id, value)`. Throws for an unknown device. A WebCLAP device that no Workspace has loaded yet has no rows.
@@ -2274,13 +2274,13 @@ export class Workspace {
       if (!generator) throw new Error(`Workspace device "${deviceId}" does not exist; the track has no generator.`);
       return generatorParameters(generator.parameters);
     }
-    const at = splitRackDeviceId(deviceId);
+    const at = splitEffectDeviceId(deviceId);
     const slot = at && tracks.find((track) => track.id === at.trackId)?.effects.find((item) => item.id === at.slotId);
     if (!slot)
       throw new Error(
         `Workspace device "${deviceId}" does not exist; a built-in effect is addressed as "trackId:slotId" and a track's generator as "trackId::generator".`,
       );
-    return rackSlotParameters(slot);
+    return effectSlotParameters(slot);
   }
 
   /**
@@ -2426,7 +2426,7 @@ export class Workspace {
     this.scheduler.cancelAudio(undefined, crossfade);
   }
 
-  /** Re-solves the mixer's compensation whenever a host's or the rack's latency changes. Replaces the track's earlier watch, so call it again when its hosts change. */
+  /** Re-solves the mixer's compensation whenever a host's or the effects's latency changes. Replaces the track's earlier watch, so call it again when its hosts change. */
   private watchLatency(trackId: string, runtime: TrackRuntime): void {
     runtime.stopLatencyWatch?.();
     let first = true;
@@ -2441,7 +2441,7 @@ export class Workspace {
   private disposeTrack(runtime: TrackRuntime): void {
     runtime.stopLatencyWatch?.();
     runtime.session?.dispose();
-    runtime.rack.dispose();
+    runtime.effects.dispose();
     for (const link of runtime.links.values()) link.dispose();
     for (const host of runtime.hosts.values()) host.dispose();
     runtime.sampler?.dispose();

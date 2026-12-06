@@ -1,13 +1,13 @@
 import { ManualTickSource } from "@audiorective/clock";
 import { decode } from "@toon-format/toon";
 import { afterEach, describe, expect, test } from "vitest";
-import { Project, Workspace, mixerDeviceId, openWorkspace, rackDeviceId, renderMixRange, saveWorkspace, type ProjectTrack } from "../src";
+import { Project, Workspace, mixerDeviceId, openWorkspace, effectDeviceId, renderMixRange, saveWorkspace, type ProjectTrack } from "../src";
 import { mcpTools, type McpToolResult } from "../src/mcp";
 import { recordGesture } from "./helpers/gesture-recipe";
 import { LiveCapture, sleep } from "./helpers/live-capture";
 
 /**
- * Lanes of every automatable value, heard: built-in rack effects, the track mixer (pan, sends) and a WebCLAP plug-in, in live play and in offline renders, plus the
+ * Lanes of every automatable value, heard: built-in effects, the track mixer (pan, sends) and a WebCLAP plug-in, in live play and in offline renders, plus the
  * recipe that keeps a knob movement as automation (`workspace.suspendAutomation` plus direct writes, see helpers/gesture-recipe.ts).
  */
 const RATE = 48_000;
@@ -145,7 +145,7 @@ describe("a built-in effect lane", () => {
       p.setTrackEffects(t.id, [{ id: "lp", type: "filter", enabled: true, wet: 1, mode: "lowpass", frequency: 18_000, q: 0.7 }]),
     );
     project.setParameterAutomation(
-      rackDeviceId(track.id, "lp"),
+      effectDeviceId(track.id, "lp"),
       "frequency",
       lane([
         [0, 18_000],
@@ -157,7 +157,7 @@ describe("a built-in effect lane", () => {
     const out = await render(workspace);
     // White noise through a lowpass loses level as the cutoff falls; a fixed 18 kHz filter would not.
     expect(level(out[0], 0.2, 2.6) / level(out[0], 0.2, 0.4)).toBeLessThan(0.55);
-    project.setParameterAutomation(rackDeviceId(track.id, "lp"), "frequency", []);
+    project.setParameterAutomation(effectDeviceId(track.id, "lp"), "frequency", []);
     await workspace.flush();
     const fixed = await render(workspace);
     expect(level(fixed[0], 0.2, 2.6) / level(fixed[0], 0.2, 0.4)).toBeGreaterThan(0.8);
@@ -170,8 +170,8 @@ describe("a built-in effect lane", () => {
         { id: "lp", type: "filter", enabled: true, wet: 1, mode: "lowpass", frequency: 200, q: 0.7 },
       ]),
     );
-    const eq = rackDeviceId(track.id, "eq");
-    const lp = rackDeviceId(track.id, "lp");
+    const eq = effectDeviceId(track.id, "eq");
+    const lp = effectDeviceId(track.id, "lp");
     const plain = await render(workspace);
     project.setParameterAutomation(eq, "band0.gain", lane([[0, -24, "hold"]]));
     await workspace.flush();
@@ -469,7 +469,7 @@ describe("keeping a knob movement (suspendAutomation and direct writes)", () => 
     expect(project.tracks.find((item) => item.id === track.id)!.pan).toBe(0.7);
   });
 
-  test("it records on a rack effect, a send, a plug-in parameter and the volume, each as one Undo step", async () => {
+  test("it records on an effect, a send, a plug-in parameter and the volume, each as one Undo step", async () => {
     const { project, workspace, mixer, bus, track } = await start((p, t, b) => {
       p.setTrackEffects(t.id, [{ id: "lp", type: "filter", enabled: true, wet: 1, mode: "lowpass", frequency: 1000, q: 1 }]);
       p.setTrackRouting(t.id, { outputBusId: null, sends: [{ busId: b.id, gain: 0.5 }] });
@@ -486,7 +486,7 @@ describe("keeping a knob movement (suspendAutomation and direct writes)", () => 
     });
     const device = project.tracks[0].devices[0];
     for (const [deviceId, parameterId, value] of [
-      [rackDeviceId(track.id, "lp"), "frequency", 4000],
+      [effectDeviceId(track.id, "lp"), "frequency", 4000],
       [mixer, `send:${bus.id}`, 1.5],
       [device.id, "3", 100],
     ] as const) {
@@ -511,7 +511,7 @@ describe("keeping a knob movement (suspendAutomation and direct writes)", () => 
     const { project, workspace, mixer, track } = await start((p, t) =>
       p.setTrackEffects(t.id, [{ id: "lp", type: "filter", enabled: true, wet: 1, mode: "lowpass", frequency: 1000, q: 1 }]),
     );
-    expect(() => workspace.suspendAutomation({ deviceId: rackDeviceId(track.id, "lp"), parameterId: "enabled" })).toThrow("is a switch");
+    expect(() => workspace.suspendAutomation({ deviceId: effectDeviceId(track.id, "lp"), parameterId: "enabled" })).toThrow("is a switch");
     expect(() => workspace.suspendAutomation({ deviceId: "ghost::mixer", parameterId: "volume" })).toThrow(
       'needs an existing device; "ghost::mixer" does not exist',
     );
@@ -581,7 +581,7 @@ describe("agents and every lane target", () => {
       p.setTrackEffects(t.id, [{ id: "lp", type: "filter", enabled: true, wet: 1, mode: "lowpass", frequency: 1000, q: 1 }]);
       p.setTrackRouting(t.id, { outputBusId: null, sends: [{ busId: b.id, gain: 0.5 }] });
     });
-    const filter = rackDeviceId(track.id, "lp");
+    const filter = effectDeviceId(track.id, "lp");
     project.setParameterAutomation(
       filter,
       "frequency",
@@ -634,7 +634,7 @@ describe("agents and every lane target", () => {
       p.setTrackEffects(t.id, [{ id: "lp", type: "filter", enabled: true, wet: 1, mode: "lowpass", frequency: 18_000, q: 0.7 }]),
     );
     project.setParameterAutomation(
-      rackDeviceId(track.id, "lp"),
+      effectDeviceId(track.id, "lp"),
       "frequency",
       lane([
         [0, 18_000],

@@ -85,7 +85,7 @@ describe("renderStems warnings", () => {
     const body = JSON.parse((await tool.call({ range: { startSeconds: 0, endSeconds: 0.5 } })).content);
     expect(body.status).toBe("rendered");
     expect(body.warnings).toEqual(['Track "Drums" insert "c": effect "test.missing" has no definition in this Workspace.']);
-    expect(body.warningEntries).toEqual([{ code: "rack.insert-dry", severity: "warning", message: body.warnings[0] }]);
+    expect(body.warningEntries).toEqual([{ code: "effect.insert-dry", severity: "warning", message: body.warnings[0] }]);
   });
 
   test("export_stems repeats the warnings in its result", async () => {

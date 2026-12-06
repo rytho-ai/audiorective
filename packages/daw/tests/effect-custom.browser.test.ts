@@ -4,17 +4,17 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   Project,
   Workspace,
-  defineRackEffect,
+  defineEffect,
   openWorkspace,
-  rackDeviceId,
+  effectDeviceId,
   renderMixRange,
   renderStems,
   saveWorkspace,
-  type RackCustom,
-  type RackEffect,
+  type CustomSlot,
+  type EffectSlot,
   type WorkspaceOptions,
 } from "../src";
-import { TrackRack, type RackCustomHost } from "../src/track-rack";
+import { TrackEffects, type CustomSlotHost } from "../src/track-effects";
 import { LiveCapture, sleep } from "./helpers/live-capture";
 
 const RATE = 48_000;
@@ -48,7 +48,7 @@ const made: Scaler[] = [];
 const liveCreates: Scaler[] = [];
 /** `create` calls on the page's live context are counted apart from the offline renders', which build their own copy. */
 const scaler = (id = "test.scaler", lateBy = 0) =>
-  defineRackEffect({
+  defineEffect({
     id,
     name: "Scaler",
     parameters: [{ id: "amount", name: "Amount", min: 0, max: 4, default: 0.5 }],
@@ -60,7 +60,7 @@ const scaler = (id = "test.scaler", lateBy = 0) =>
       return effect;
     },
   });
-const late = defineRackEffect({ id: "test.late", name: "Late", parameters: [], create: (context) => new Late(context) });
+const late = defineEffect({ id: "test.late", name: "Late", parameters: [], create: (context) => new Late(context) });
 
 const noise = (seconds: number, seed = 7) => {
   let state = seed;
@@ -105,13 +105,13 @@ async function render(workspace: Workspace, seconds = 1) {
   return result.audio.channels;
 }
 const level = async (workspace: Workspace) => rms((await render(workspace))[0]);
-const scaled = (id: string, values: Record<string, number> = {}, over: Partial<RackCustom> = {}): RackCustom => ({
+const scaled = (id: string, values: Record<string, number> = {}, over: Partial<CustomSlot> = {}): CustomSlot => ({
   ...scaler().slot({ id, values }),
   effect: "test.scaler",
   ...over,
 });
 
-describe("custom rack effect in a Workspace", () => {
+describe("custom effect in a Workspace", () => {
   test("changes the render, follows setDeviceParameter without rebuilding, and offline equals live", async () => {
     const effect = scaler();
     const { project, track, workspace, context } = await start(() => undefined, { effects: [effect] });
@@ -123,13 +123,13 @@ describe("custom rack effect in a Workspace", () => {
     expect(half / dry).toBeCloseTo(0.5, 3);
     expect(liveCreates).toHaveLength(1);
 
-    const id = rackDeviceId(track.id, "c");
+    const id = effectDeviceId(track.id, "c");
     project.setDeviceParameter(id, "amount", 0.25);
     await workspace.flush();
     expect(liveCreates).toHaveLength(1);
     expect(liveCreates[0].params.amount.value).toBe(0.25);
     expect((await level(workspace)) / dry).toBeCloseTo(0.25, 3);
-    expect(workspace.deviceParameters(id).find((row) => row.id === "amount")).toMatchObject({ kind: "rack", value: 0.25, min: 0, max: 4 });
+    expect(workspace.deviceParameters(id).find((row) => row.id === "amount")).toMatchObject({ kind: "effect", value: 0.25, min: 0, max: 4 });
 
     // The same range live: capture the master from the frame of beat 0 and compare with the offline render.
     await context.resume();
@@ -152,7 +152,7 @@ describe("custom rack effect in a Workspace", () => {
     const effect = scaler();
     const { project, track, workspace } = await start((p, t) => p.setTrackEffects(t.id, [scaler().slot({ id: "c" })]), { effects: [effect] });
     const full = await level(workspace);
-    const id = rackDeviceId(track.id, "c");
+    const id = effectDeviceId(track.id, "c");
     project.setDeviceParameter(id, "wet", 0);
     await workspace.flush();
     const dry = await level(workspace);
@@ -168,7 +168,7 @@ describe("custom rack effect in a Workspace", () => {
   });
 
   test("reorders with a built-in filter, keeps both, and removing the slot disposes the effect", async () => {
-    const filter: RackEffect = { id: "lp", type: "filter", enabled: true, wet: 1, mode: "lowpass", frequency: 300, q: 1 };
+    const filter: EffectSlot = { id: "lp", type: "filter", enabled: true, wet: 1, mode: "lowpass", frequency: 300, q: 1 };
     const effect = scaler();
     const slot = effect.slot({ id: "c" });
     const { project, track, workspace } = await start((p, t) => p.setTrackEffects(t.id, [filter, slot]), { effects: [effect] });
@@ -217,15 +217,15 @@ describe("custom rack effect in a Workspace", () => {
   test("a missing definition passes dry with one warning that names the track, slot and effect", async () => {
     const { workspace, project, track } = await start((p, t) => p.setTrackEffects(t.id, [scaler().slot({ id: "c" })]));
     expect(workspace.cells.warnings.value).toEqual(['Track "A" insert "c": effect "test.scaler" has no definition in this Workspace.']);
-    expect(workspace.cells.warningEntries.value.map((entry) => [entry.code, entry.severity])).toEqual([["rack.insert-dry", "warning"]]);
-    project.setDeviceParameter(rackDeviceId(track.id, "c"), "amount", 2);
+    expect(workspace.cells.warningEntries.value.map((entry) => [entry.code, entry.severity])).toEqual([["effect.insert-dry", "warning"]]);
+    project.setDeviceParameter(effectDeviceId(track.id, "c"), "amount", 2);
     await workspace.flush();
     expect(workspace.cells.warnings.value).toHaveLength(1);
   });
 
   test("a create that rejects, throws or returns a non-effect passes dry and warns", async () => {
-    const rejecting = defineRackEffect({ id: "bad.reject", name: "R", parameters: [], create: () => Promise.reject(new Error("no wasm")) });
-    const throwing = defineRackEffect({
+    const rejecting = defineEffect({ id: "bad.reject", name: "R", parameters: [], create: () => Promise.reject(new Error("no wasm")) });
+    const throwing = defineEffect({
       id: "bad.throw",
       name: "T",
       parameters: [],
@@ -233,7 +233,7 @@ describe("custom rack effect in a Workspace", () => {
         throw new Error("boom");
       },
     });
-    const wrong = defineRackEffect({ id: "bad.type", name: "W", parameters: [], create: () => ({}) as never });
+    const wrong = defineEffect({ id: "bad.type", name: "W", parameters: [], create: () => ({}) as never });
     const { workspace } = await start(
       (p, t) => p.setTrackEffects(t.id, [rejecting.slot({ id: "a" }), throwing.slot({ id: "b" }), wrong.slot({ id: "c" })]),
       { effects: [rejecting, throwing, wrong] },
@@ -262,7 +262,7 @@ describe("custom rack effect in a Workspace", () => {
       gain.gain.setValueAtTime(0, hit.when + 0.2);
       return { output: gain, sources: [osc], duration: 0.2 };
     };
-    const play = async (definition: ReturnType<typeof defineRackEffect>) => {
+    const play = async (definition: ReturnType<typeof defineEffect>) => {
       const project = new Project({ bpm: 120 });
       const track = project.addTrack("Drums", "midi");
       project.addMidiClip(track.id, { duration: 4, notes: [0, 1, 2, 3].map((beat) => ({ pitch: 60, velocity: 1, start: beat, duration: 0.25 })) }, 0);
@@ -288,7 +288,7 @@ describe("custom rack effect in a Workspace", () => {
     };
 
     test("the first note is neither late nor faded: the Workspace waits for the effect's ready", async () => {
-      const slow = defineRackEffect({ id: "test.slow", name: "Slow", parameters: [], create: (context) => new Loader(context, 30, false) });
+      const slow = defineEffect({ id: "test.slow", name: "Slow", parameters: [], create: (context) => new Loader(context, 30, false) });
       const { workspace } = await play(slow);
       const { peak, onset } = await renderFirstBeats(workspace);
       expect(workspace.cells.warnings.value).toEqual([]);
@@ -300,7 +300,7 @@ describe("custom rack effect in a Workspace", () => {
     });
 
     test("a load that fails passes dry at full level and warns", async () => {
-      const broken = defineRackEffect({ id: "test.broken", name: "Broken", parameters: [], create: (context) => new Loader(context, 10, true) });
+      const broken = defineEffect({ id: "test.broken", name: "Broken", parameters: [], create: (context) => new Loader(context, 10, true) });
       const { workspace, context } = await play(broken);
       expect(workspace.cells.warnings.value).toEqual(['Track "Drums" insert "c": effect "test.broken" could not load: no worklet.']);
       // Listen live: the first note passes dry at full level.
@@ -320,7 +320,7 @@ describe("custom rack effect in a Workspace", () => {
   });
 
   test("a table parameter the effect does not expose warns once and is ignored", async () => {
-    const odd = defineRackEffect({
+    const odd = defineEffect({
       id: "odd",
       name: "Odd",
       parameters: [
@@ -333,7 +333,7 @@ describe("custom rack effect in a Workspace", () => {
     expect(workspace.cells.warnings.value).toEqual([
       'Track "A" insert "c": effect "odd" has no numeric parameter "ghost"; the song\'s value is ignored.',
     ]);
-    project.setDeviceParameter(rackDeviceId(track.id, "c"), "ghost", 0.5);
+    project.setDeviceParameter(effectDeviceId(track.id, "c"), "ghost", 0.5);
     await workspace.flush();
     expect(workspace.cells.warnings.value).toHaveLength(1);
   });
@@ -352,7 +352,7 @@ describe("custom rack effect in a Workspace", () => {
       const out = (await render(workspace, 1.2))[0];
       return [...out].flatMap((value, index) => (Math.abs(value) > 0.01 ? [index] : []));
     };
-    const id = rackDeviceId(track.id, "l");
+    const id = effectDeviceId(track.id, "l");
     const wet = await peaks();
     project.setDeviceParameter(id, "enabled", 0);
     await workspace.flush();
@@ -367,7 +367,7 @@ describe("custom rack effect in a Workspace", () => {
   });
 });
 
-describe("custom rack effect and the file", () => {
+describe("custom effect and the file", () => {
   test("save and open keep the slot and table, and the reopened song renders the same", async () => {
     const effect = scaler();
     const { project, track, workspace, context } = await start(
@@ -403,48 +403,48 @@ describe("custom rack effect and the file", () => {
   });
 });
 
-describe("TrackRack with custom slots", () => {
-  const offlineRack = async (slots: readonly RackEffect[], host: RackCustomHost, prepare = true) => {
+describe("TrackEffects with custom slots", () => {
+  const offlineEffects = async (slots: readonly EffectSlot[], host: CustomSlotHost, prepare = true) => {
     const context = new OfflineAudioContext(1, RATE / 2, RATE);
-    const rack = new TrackRack(context, [], [], host);
-    if (prepare) await rack.prepare(slots);
-    rack.setEffects(slots);
+    const chain = new TrackEffects(context, [], [], host);
+    if (prepare) await chain.prepare(slots);
+    chain.setEffects(slots);
     const source = new AudioBufferSourceNode(context, { buffer: Object.assign(context.createBuffer(1, RATE / 2, RATE), {}) });
     source.buffer!.copyToChannel(noise(0.5), 0);
-    source.connect(rack.input);
-    rack.output.connect(context.destination);
+    source.connect(chain.input);
+    chain.output.connect(context.destination);
     source.start();
     const out = (await context.startRendering()).getChannelData(0);
-    return { out, rack, input: noise(0.5) };
+    return { out, chain, input: noise(0.5) };
   };
-  const hostOf = (definitions: ReturnType<typeof scaler>[], warnings: string[]): RackCustomHost => ({
+  const hostOf = (definitions: ReturnType<typeof scaler>[], warnings: string[]): CustomSlotHost => ({
     definition: (id) => definitions.find((definition) => definition.id === id),
     warn: (slot, effect, problem) => warnings.push(`${slot}|${effect}|${problem}`),
   });
 
   test("a missing definition leaves the audio untouched", async () => {
     const warnings: string[] = [];
-    const { out, input, rack } = await offlineRack([scaled("c")], hostOf([], warnings));
+    const { out, input, chain } = await offlineEffects([scaled("c")], hostOf([], warnings));
     expect(warnings).toEqual(["c|test.scaler|has no definition in this Workspace"]);
     for (let i = 0; i < input.length; i += 997) expect(out[i]).toBeCloseTo(input[i], 6);
-    rack.dispose();
+    chain.dispose();
   });
 
   test("a failing create leaves the audio untouched, and a create that answers at once needs no prepare", async () => {
     const warnings: string[] = [];
-    const failing = defineRackEffect({ id: "test.scaler", name: "F", parameters: [], create: () => Promise.reject(new Error("x")) });
-    const a = await offlineRack([scaled("c")], hostOf([failing as never], warnings));
+    const failing = defineEffect({ id: "test.scaler", name: "F", parameters: [], create: () => Promise.reject(new Error("x")) });
+    const a = await offlineEffects([scaled("c")], hostOf([failing as never], warnings));
     expect(warnings).toEqual(["c|test.scaler|could not be created: x"]);
     for (let i = 0; i < a.input.length; i += 997) expect(a.out[i]).toBeCloseTo(a.input[i], 6);
-    const sync = defineRackEffect({
+    const sync = defineEffect({
       id: "test.scaler",
       name: "S",
       parameters: [{ id: "amount", name: "A", min: 0, max: 4, default: 0.5 }],
       create: (c) => new Scaler(c),
     });
-    const b = await offlineRack([scaled("c", { amount: 0.5 })], hostOf([sync as never], []), false);
+    const b = await offlineEffects([scaled("c", { amount: 0.5 })], hostOf([sync as never], []), false);
     for (let i = 5000; i < b.input.length; i += 997) expect(b.out[i]).toBeCloseTo(b.input[i] * 0.5, 5);
-    a.rack.dispose();
-    b.rack.dispose();
+    a.chain.dispose();
+    b.chain.dispose();
   });
 });

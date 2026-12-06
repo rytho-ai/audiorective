@@ -1,6 +1,6 @@
 import { orderedLaneTracks } from "../arrange/arrange-ctx";
 import { effect, untracked } from "@audiorective/core";
-import type { ProjectTrack, RackEffect } from "@audiorective/daw/project";
+import type { ProjectTrack, EffectSlot } from "@audiorective/daw/project";
 import { selectionFor } from "@audiorective/daw/selection";
 import type { App } from "../../app";
 import { h, disposer } from "../../dom";
@@ -19,16 +19,16 @@ import {
   removeEffect,
   selectedInsert,
   toggleBypass,
-} from "../devices/rack";
+} from "../devices/effects";
 import { feeders, mainOutput, panText, sendGain, setOutput, trackById, writeSend } from "./routing";
 import "../devices/devices.css";
 import "./mixer.css";
 
-/** Lookahead the docs declare for a limiter slot, in seconds (Effect rack: "5 ms look-ahead"). */
+/** Lookahead the docs declare for a limiter slot, in seconds (Effects: "5 ms look-ahead"). */
 const LIMITER_LOOKAHEAD = 0.005;
 
-/** Estimated latency (samples) a rack adds, from the documented limiter look-ahead. The API has no per-track reader. */
-const rackLatencySamples = (track: ProjectTrack, sampleRate: number) =>
+/** Estimated latency (samples) the effects add, from the documented limiter look-ahead. The API has no per-track reader. */
+const effectsLatencySamples = (track: ProjectTrack, sampleRate: number) =>
   track.effects.filter((e) => e.type === "limiter").length * Math.round(LIMITER_LOOKAHEAD * sampleRate);
 
 /** Re-render key: structure only, so a fader drag never rebuilds the strips. */
@@ -215,7 +215,7 @@ function strip(app: App, trackId: string, index: number | null, returns: Project
         feedLine.textContent = names.length ? `← ${names.join(t("mixer.feed.join"))}` : t("mixer.feed.none");
         feedLine.title = names.join(t("mixer.feed.titleJoin"));
       } else {
-        const rl = rackLatencySamples(trackById(project, trackId)!, app.ctx.sampleRate);
+        const rl = effectsLatencySamples(trackById(project, trackId)!, app.ctx.sampleRate);
         feedLine.textContent = rl ? t("mixer.feed.chainLatency", { n: rl }) : t0.kind === "midi" ? "MIDI" : t("mixer.feed.audio");
         feedLine.title = rl ? t("mixer.feed.limiterNote") : "";
       }
@@ -356,7 +356,7 @@ function strip(app: App, trackId: string, index: number | null, returns: Project
 }
 
 /** One insert row: bypass dot, name (opens the device panel), reorder arrows, remove. */
-function insertRow(app: App, trackId: string, slot: RackEffect, index: number, count: number, selected: boolean): HTMLElement {
+function insertRow(app: App, trackId: string, slot: EffectSlot, index: number, count: number, selected: boolean): HTMLElement {
   return h(
     "div",
     { class: `mx-insert${slot.enabled ? "" : " off"}${selected ? " sel" : ""}`, "data-slot": slot.id },
@@ -407,7 +407,7 @@ function toggleSolo(app: App, id: string) {
     app.project.edit(tr.solo ? t("mixer.unsolo.undo") : t("mixer.solo.undo"), () => app.project.setTrackSolo(id, !tr.solo), { author: app.author });
 }
 
-/** Master strip: the main bus's limiter rack, the master volume, the master meter and the latency read-outs. */
+/** Master strip: the main bus's limiter, the master volume, the master meter and the latency read-outs. */
 function masterStrip(app: App, mainBusId: string | null): Built {
   const d = disposer();
   const project = app.project;

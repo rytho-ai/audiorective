@@ -55,12 +55,12 @@ export const demos: Demo[] = [
     packages: ["@audiorective/core", "pixi.js"],
   },
   {
-    slug: "fx-rack",
-    title: "FX Rack",
+    slug: "fx-chain",
+    title: "FX Chain",
     blurb: "Process a drum loop with inserts, sends, and dynamics. Render the result offline and export a WAV.",
-    thumb: "/showroom/fx-rack.jpg",
-    route: "/showroom/fx-rack",
-    source: "https://github.com/audiorective/audiorective/tree/main/apps/web/src/demos/fx-rack",
+    thumb: "/showroom/fx-chain.jpg",
+    route: "/showroom/fx-chain",
+    source: "https://github.com/audiorective/audiorective/tree/main/apps/web/src/demos/fx-chain",
     packages: ["@audiorective/effects", "@audiorective/core", "@audiorective/react"],
   },
   {

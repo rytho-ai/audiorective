@@ -138,7 +138,7 @@ type ParamSpec = ParamRange & Readonly<{ id: string; label?: string; unit?: stri
 
 `toNormalized(spec, value)` and `fromNormalized(spec, t)` map a value to its 0..1 position and back through `min`, `max` and `scale`, and `fromNormalized` snaps to `step`. They take any `{ min, max, scale?, step? }`, so plain data (a `ParamSpec`, a DAW `DeviceParameter` row) gets the same mapping as a `Param` without building one; `Param.position` calls them. A value or position outside the range clamps to the end, a non-finite input gives `NaN`, and a range that is not finite and increasing, or `scale: "log"` without `min > 0`, throws `RangeError`. `formatParamValue(value, unit?)` is the text of a number with its unit ("1.2 kHz", "250 ms", "-6 dB"), also for a bare spec.
 
-A `StepSequencer` lane declares per-step numbers as `params: Record<string, ParamRange>` (a `ParamSpec` without the `id`). `ValueRange` alone types ranges with no default or id: the DAW rack's macro mappings, and the CLAP parameter info in `host.parameterInfo`. To declare your own numeric parameter, write a `ParamSpec` (`{ id: "cutoff", label: "Cutoff", min: 0, max: 1, default: 0.5, step: 0.01 }`) and import the type from `@audiorective/core`.
+A `StepSequencer` lane declares per-step numbers as `params: Record<string, ParamRange>` (a `ParamSpec` without the `id`). `ValueRange` alone types ranges with no default or id: the DAW's effect macro mappings, and the CLAP parameter info in `host.parameterInfo`. To declare your own numeric parameter, write a `ParamSpec` (`{ id: "cutoff", label: "Cutoff", min: 0, max: 1, default: 0.5, step: 0.01 }`) and import the type from `@audiorective/core`.
 
 ### Param\<T\>
 

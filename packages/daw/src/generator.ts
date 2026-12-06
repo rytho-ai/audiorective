@@ -1,7 +1,7 @@
 /** Pure data and helpers of generated tracks: `defineGenerator`, a track's generator settings and the rules a generated note follows. Loads in Node without Web Audio. */
 import { hash01 } from "@audiorective/core";
 import type { DeviceParameterRecord } from "./device-parameters";
-import { normalizeParameterTable } from "./rack-preset";
+import { normalizeParameterTable } from "./effect-preset";
 import type { TempoMap } from "./tempo-map";
 
 /** Beats in one generator window: the generator is asked for `[k, k + 1)` for whole `k`, in arrangement beats, whatever the tick or loop. */
@@ -9,7 +9,7 @@ export const GENERATOR_WINDOW_BEATS = 1;
 /** The longest a generated note may last, in beats; a longer one is refused (the generator is asked again for earlier windows to find where a note ends, so the span is bounded). */
 export const GENERATOR_MAX_NOTE_BEATS = 16;
 
-/** One parameter of a generator as its definition declares it; `step: 1` marks a whole-number parameter. Same fields as `RackEffectParameter`. */
+/** One parameter of a generator as its definition declares it; `step: 1` marks a whole-number parameter. Same fields as `EffectParameter`. */
 export type GeneratorParameter = Readonly<{
   /** Key of the value in `request.values`; not containing `:`. */
   id: string;

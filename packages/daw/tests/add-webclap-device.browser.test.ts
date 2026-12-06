@@ -199,7 +199,7 @@ test("a track's sampler comes back when its last device goes, and devices can be
   expect(project.tracks[0].devices.map((device) => device.id)).toEqual([first.id, second.id]);
   expect([workspace.host(first.id), workspace.host(second.id)]).toEqual(hosts);
 
-  // Taking the tail device away leaves the synth playing into the rack again.
+  // Taking the tail device away leaves the synth playing into the effects again.
   project.undo();
   await workspace.flush();
   expect(workspace.host(second.id)).toBeUndefined();

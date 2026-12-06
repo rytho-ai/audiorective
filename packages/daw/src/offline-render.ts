@@ -1,5 +1,5 @@
 import { ManualTickSource } from "@audiorective/clock";
-import { isRackInsertWarning } from "./internal/rack-warning";
+import { isEffectInsertWarning } from "./internal/effect-warning";
 import type { Project } from "./model";
 import { Workspace } from "./runtime";
 import type { WorkspaceWarning } from "./workspace-warning";
@@ -54,7 +54,7 @@ export const mergeWarningEntries = (...lists: readonly (readonly WorkspaceWarnin
  * even when tracks carry latency: the context runs `workspace.cells.latency` extra frames and the render workspace's own lag is dropped from the front. A render workspace that reports more
  * latency than the live one throws, because the context could not be sized for it. `onProgress` receives the share of this render done so far, after each tick step.
  *
- * A custom rack insert that cannot be built (no definition, a failing `create` or load, a lane it cannot follow) passes dry in the render exactly as it does live, and its warning is returned in `warnings`.
+ * A custom insert that cannot be built (no definition, a failing `create` or load, a lane it cannot follow) passes dry in the render exactly as it does live, and its warning is returned in `warnings`.
  * Every other warning (a WebCLAP plug-in with no bundle, one that fails to load, a missing generator, a clamped compensation) still refuses the render, because the result would silently lack that part of the song.
  */
 export async function renderSnapshotFrames(
@@ -85,7 +85,7 @@ export async function renderSnapshotFrames(
     });
     creating.then((created) => (signal?.aborted ? created.dispose() : undefined)).catch(() => undefined);
     render = await hold(creating);
-    const unresolved = render.cells.warnings.value.filter((message) => !isRackInsertWarning(message));
+    const unresolved = render.cells.warnings.value.filter((message) => !isEffectInsertWarning(message));
     if (unresolved.length) throw new Error(`${name} has unresolved devices: ${unresolved.join(" ")}`);
     lag = Math.ceil(render.cells.latency.value);
     if (lag > allowed)
@@ -124,8 +124,8 @@ export async function renderSnapshotFrames(
     const channels = [buffer.getChannelData(0), buffer.getChannelData(1)];
     return {
       channels: lag === 0 && allowed === 0 ? channels : channels.map((channel) => channel.slice(lag, lag + frameCount)),
-      warnings: render.cells.warnings.value.filter(isRackInsertWarning),
-      warningEntries: render.cells.warningEntries.value.filter((entry) => isRackInsertWarning(entry.message)),
+      warnings: render.cells.warnings.value.filter(isEffectInsertWarning),
+      warningEntries: render.cells.warningEntries.value.filter((entry) => isEffectInsertWarning(entry.message)),
     };
   } finally {
     render?.dispose();

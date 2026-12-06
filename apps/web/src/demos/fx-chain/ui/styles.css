@@ -1,5 +1,5 @@
 /*
- * Rack strips styled after outboard studio gear: screws at the panel corners,
+ * Chain strips styled after outboard studio gear: screws at the panel corners,
  * silkscreened uppercase labels on knobs, and monospace numeric readouts for
  * anything measured (latency, gain reduction, the graph table). Variables and
  * the base dark theme are ported from the sequencer demo so the two showroom
@@ -146,9 +146,9 @@
   font-size: 13px;
 }
 
-/* rack grid ----------------------------------------------------------------- */
+/* chain grid ----------------------------------------------------------------- */
 
-.rack {
+.chain {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
   gap: 14px;
@@ -163,7 +163,7 @@
   border-radius: 8px;
 }
 
-/* two panel screws, top corners — a nod to a real rack strip's mounting holes */
+/* two panel screws, top corners — a nod to a real chain strip's mounting holes */
 .module::before,
 .module::after {
   content: "";

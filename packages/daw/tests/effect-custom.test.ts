@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { strFromU8, unzipSync, zipSync } from "fflate";
-import { Project, defineRackEffect, openDawProject, rackDeviceId, saveDawProject, type RackCustom, type RackEffect } from "../src";
-import { normalizeRackEffects, normalizeRackPreset, rackMacroRange } from "../src/rack-preset";
-import { rackSlotParameters } from "../src/device-parameters";
+import { Project, defineEffect, openDawProject, effectDeviceId, saveDawProject, type CustomSlot, type EffectSlot } from "../src";
+import { normalizeEffects, normalizeEffectPreset, effectMacroRange } from "../src/effect-preset";
+import { effectSlotParameters } from "../src/device-parameters";
 
-const fx = defineRackEffect({
+const fx = defineEffect({
   id: "demo.shaper",
   name: "Shaper",
   parameters: [
@@ -16,8 +16,8 @@ const fx = defineRackEffect({
     throw new Error("not built in a pure test");
   },
 });
-const custom = (over: Partial<RackCustom> = {}): RackCustom => ({ ...fx.slot({ id: "shape", values: { drive: 4 } }), ...over });
-const bad = (slot: unknown) => () => normalizeRackEffects([slot as RackEffect]);
+const custom = (over: Partial<CustomSlot> = {}): CustomSlot => ({ ...fx.slot({ id: "shape", values: { drive: 4 } }), ...over });
+const bad = (slot: unknown) => () => normalizeEffects([slot as EffectSlot]);
 
 function song() {
   const project = new Project({ bpm: 120 });
@@ -25,10 +25,10 @@ function song() {
   project.setTrackEffects(track.id, [{ id: "lp", type: "filter", enabled: true, wet: 1, mode: "lowpass", frequency: 1000, q: 1 }, custom()]);
   return { project, track };
 }
-const slot = (project: Project) => project.tracks[0].effects.find((item) => item.id === "shape") as RackCustom;
+const slot = (project: Project) => project.tracks[0].effects.find((item) => item.id === "shape") as CustomSlot;
 const driveOf = (project: Project) => slot(project).parameters.find((row) => row.id === "drive")!.value;
 
-describe("defineRackEffect", () => {
+describe("defineEffect", () => {
   test("freezes the definition and builds a slot from its defaults", () => {
     expect(Object.isFrozen(fx)).toBe(true);
     expect(fx.slot({ id: "a" })).toEqual({
@@ -45,21 +45,19 @@ describe("defineRackEffect", () => {
     expect(fx.slot({ id: "b", enabled: false, wet: 0.5, values: { mode: 3 } })).toMatchObject({ enabled: false, wet: 0.5 });
   });
 
-  test("slot output passes normalizeRackEffects unchanged", () => {
+  test("slot output passes normalizeEffects unchanged", () => {
     const made = fx.slot({ id: "a", values: { drive: 9 } });
-    expect(normalizeRackEffects([made])[0]).toEqual(made);
+    expect(normalizeEffects([made])[0]).toEqual(made);
   });
 
   test("refuses an unknown value name, a value out of range and bad definitions", () => {
-    expect(() => fx.slot({ id: "a", values: { nope: 1 } })).toThrow('Rack effect "demo.shaper" has no parameter "nope".');
-    expect(() => fx.slot({ id: "a", values: { drive: 11 } })).toThrow('TrackRack custom effect slot "a"');
+    expect(() => fx.slot({ id: "a", values: { nope: 1 } })).toThrow('Effect "demo.shaper" has no parameter "nope".');
+    expect(() => fx.slot({ id: "a", values: { drive: 11 } })).toThrow('TrackEffects custom effect slot "a"');
     const create = () => {
       throw new Error("x");
     };
-    expect(() => defineRackEffect({ id: " ", name: "n", parameters: [], create })).toThrow("Rack effect needs a non-empty id and name.");
-    expect(() => defineRackEffect({ id: "x", name: "n", parameters: [], create: undefined as never })).toThrow(
-      'Rack effect "x" needs a create function.',
-    );
+    expect(() => defineEffect({ id: " ", name: "n", parameters: [], create })).toThrow("Effect needs a non-empty id and name.");
+    expect(() => defineEffect({ id: "x", name: "n", parameters: [], create: undefined as never })).toThrow('Effect "x" needs a create function.');
     for (const parameters of [
       [{ id: "wet", name: "W", min: 0, max: 1, default: 0 }],
       [{ id: "enabled", name: "E", min: 0, max: 1, default: 0 }],
@@ -72,16 +70,16 @@ describe("defineRackEffect", () => {
       [{ id: "a", name: "A", min: 0, max: 1, default: 2 }],
       [{ id: "a", name: "A", min: 0, max: Infinity, default: 0 }],
     ])
-      expect(() => defineRackEffect({ id: "x", name: "n", parameters, create })).toThrow(/needs parameters with unique IDs/);
+      expect(() => defineEffect({ id: "x", name: "n", parameters, create })).toThrow(/needs parameters with unique IDs/);
   });
 });
 
-describe("normalizeRackEffects with a custom slot", () => {
+describe("normalizeEffects with a custom slot", () => {
   test("accepts a valid custom slot next to the built-in kinds and freezes a copy", () => {
-    const out = normalizeRackEffects([custom(), { id: "d", type: "delay", enabled: true, wet: 1, delayTime: 0.2, feedback: 0.1 }]);
+    const out = normalizeEffects([custom(), { id: "d", type: "delay", enabled: true, wet: 1, delayTime: 0.2, feedback: 0.1 }]);
     expect(out).toHaveLength(2);
     expect(Object.isFrozen(out[0])).toBe(true);
-    expect(Object.isFrozen((out[0] as RackCustom).parameters)).toBe(true);
+    expect(Object.isFrozen((out[0] as CustomSlot).parameters)).toBe(true);
   });
 
   test("rejects an empty effect, a missing table and every invalid row", () => {
@@ -107,13 +105,13 @@ describe("normalizeRackEffects with a custom slot", () => {
       [null],
     ])
       expect(bad({ ...custom(), parameters }), JSON.stringify(parameters)).toThrow(/custom effect slot "shape" needs a non-empty effect ID/);
-    expect(bad({ ...custom(), wet: 2 })).toThrow("TrackRack needs unique slot IDs");
-    expect(() => normalizeRackEffects([custom(), custom()])).toThrow("TrackRack needs unique slot IDs");
+    expect(bad({ ...custom(), wet: 2 })).toThrow("TrackEffects needs unique slot IDs");
+    expect(() => normalizeEffects([custom(), custom()])).toThrow("TrackEffects needs unique slot IDs");
   });
 
   test("a table may be empty", () => {
-    const none = defineRackEffect({ id: "none", name: "None", parameters: [], create: () => undefined as never });
-    expect(normalizeRackEffects([none.slot({ id: "n" })])).toHaveLength(1);
+    const none = defineEffect({ id: "none", name: "None", parameters: [], create: () => undefined as never });
+    expect(normalizeEffects([none.slot({ id: "n" })])).toHaveLength(1);
   });
 });
 
@@ -135,17 +133,17 @@ describe("custom slot as Project data", () => {
 
   test("lists enabled, wet and the table, in that order, in the one row shape", () => {
     const { project, track } = song();
-    const rows = rackSlotParameters(slot(project));
+    const rows = effectSlotParameters(slot(project));
     expect(rows.map((row) => row.id)).toEqual(["enabled", "wet", "drive", "mode"]);
-    expect(rows[2]).toMatchObject({ kind: "rack", name: "Drive", min: 0, max: 10, default: 2, value: 4, unit: "decibel" });
+    expect(rows[2]).toMatchObject({ kind: "effect", name: "Drive", min: 0, max: 10, default: 2, value: 4, unit: "decibel" });
     expect(rows[3]).toMatchObject({ step: 1, value: 1 });
-    expect(rackDeviceId(track.id, "shape")).toBe(`${track.id}:shape`);
+    expect(effectDeviceId(track.id, "shape")).toBe(`${track.id}:shape`);
     project.dispose();
   });
 
   test("setDeviceParameter checks the range, snaps a stepped value and is one Undo step", () => {
     const { project, track } = song();
-    const id = rackDeviceId(track.id, "shape");
+    const id = effectDeviceId(track.id, "shape");
     project.edit("Drive", () => project.setDeviceParameter(id, "drive", 7.5));
     expect(driveOf(project)).toBe(7.5);
     expect(() => project.setDeviceParameter(id, "drive", 11)).toThrow('Project device parameter "drive" needs a number from 0 to 10.');
@@ -167,7 +165,7 @@ describe("custom slot as Project data", () => {
 
   test("applyEdits sets a custom parameter, reports the applied value and conflicts on a changed expectedValue", () => {
     const { project, track } = song();
-    const id = rackDeviceId(track.id, "shape");
+    const id = effectDeviceId(track.id, "shape");
     const apply = (ops: unknown[]) => project.applyEdits({ expectedVersion: project.cells.version.value, label: "Tweak", ops: ops as never });
     const receipt = apply([
       { type: "setDeviceParameter", deviceId: id, parameterId: "drive", value: 6, expectedValue: 4 },
@@ -205,13 +203,13 @@ describe("custom slot as Project data", () => {
 
   test("a macro cannot target a custom slot", () => {
     const { project, track } = song();
-    expect(rackMacroRange(custom(), "wet")).toBeUndefined();
+    expect(effectMacroRange(custom(), "wet")).toBeUndefined();
     const macro = (slotId: string) => ({ id: "m", value: 0.5, targets: [{ slotId, parameter: "wet" as const, min: 0, max: 1 }] });
-    expect(() => project.setTrackRackPreset(track.id, { effects: project.tracks[0].effects, macros: [macro("shape")] })).toThrow(
-      "TrackRack macros cannot target a custom effect slot.",
+    expect(() => project.setTrackEffectPreset(track.id, { effects: project.tracks[0].effects, macros: [macro("shape")] })).toThrow(
+      "TrackEffects macros cannot target a custom effect slot.",
     );
-    expect(() => normalizeRackPreset({ effects: [custom()], macros: [macro("shape")] })).toThrow(RangeError);
-    project.setTrackRackPreset(track.id, { effects: project.tracks[0].effects, macros: [macro("lp")] });
+    expect(() => normalizeEffectPreset({ effects: [custom()], macros: [macro("shape")] })).toThrow(RangeError);
+    project.setTrackEffectPreset(track.id, { effects: project.tracks[0].effects, macros: [macro("lp")] });
     // Replacing the mapped slot by a custom one drops the mapping, as for any replaced slot.
     project.setTrackEffects(track.id, [custom({ id: "lp" })]);
     expect(project.tracks[0].effectMacros[0].targets).toEqual([]);
@@ -227,7 +225,7 @@ describe("custom slot in a .dawproject file", () => {
       { id: "echo", type: "delay", enabled: true, wet: 0.5, delayTime: 0.25, feedback: 0.3 },
       fx.slot({ id: "second", values: { mode: 3 } }),
     ]);
-    project.setDeviceParameter(rackDeviceId(track.id, "shape"), "drive", 9.25);
+    project.setDeviceParameter(effectDeviceId(track.id, "shape"), "drive", 9.25);
     const bytes = saveDawProject(project);
     const files = unzipSync(bytes);
     const xml = strFromU8(files["project.xml"]);
@@ -243,7 +241,7 @@ describe("custom slot in a .dawproject file", () => {
   });
 
   test("a file written before custom slots opens with the same built-in inserts", () => {
-    const bytes = new Uint8Array(readFileSync(new URL("./fixtures/dawproject/rack-before-custom.dawproject", import.meta.url)));
+    const bytes = new Uint8Array(readFileSync(new URL("./fixtures/dawproject/effects-before-custom.dawproject", import.meta.url)));
     const opened = openDawProject(bytes);
     expect(opened.warnings).toEqual([]);
     expect(opened.project.tracks[0].effects).toEqual([

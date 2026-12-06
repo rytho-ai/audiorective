@@ -22,7 +22,7 @@ describe("Undo and Redo compare the values an edit changed, not the whole track"
       effects: [{ id: "f2", type: "filter", enabled: true, wet: 0.5, mode: "highpass", frequency: 200, q: 0.7 } as const],
       macros: [{ id: "tone", value: 0.4, targets: [{ slotId: "f2", parameter: "frequency", min: 200, max: 8000, scale: "exponential" as const }] }],
     };
-    w.project.setTrackRackPreset(w.keys.id, preset);
+    w.project.setTrackEffectPreset(w.keys.id, preset);
     expect(edit(w.project, [{ type: "setTrackPan", trackId: w.keys.id, pan: 0.5 }]).status).toBe("applied");
     w.project.setTrackMacroValue(w.keys.id, "tone", 0.9);
     w.project.setTrackEffects(w.keys.id, []);

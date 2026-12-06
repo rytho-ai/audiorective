@@ -1,6 +1,6 @@
 import type { Project, ProjectTrack } from "@audiorective/daw/project";
 import type { App } from "../../app";
-import { MAIN_BUS_ID } from "../devices/rack";
+import { MAIN_BUS_ID } from "../devices/effects";
 
 /**
  * Tracked lookup. Direct mixer writes (fader, pan, send) do not republish `project.tracks`;

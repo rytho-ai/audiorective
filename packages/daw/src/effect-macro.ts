@@ -1,8 +1,8 @@
 import { Param, SchedulableParam, batch, type SignalAccessor } from "@audiorective/core";
-import { isMacroValue, type RackMacroMapping, type RackMacroSettings } from "./rack-preset";
+import { isMacroValue, type EffectMacroMapping, type EffectMacroSettings } from "./effect-preset";
 import { AutomationCurve, type AutomationPoint, type AutomationTarget } from "@audiorective/core/automation";
 
-export interface RackMacro {
+export interface EffectMacro {
   readonly id: string;
   /** Normalized macro control 0..1 that fans out to its mapped insert parameters. */
   readonly param: Param<number>;
@@ -12,14 +12,14 @@ export interface RackMacro {
 
 export type MacroTarget = {
   /** Insert parameter and output range driven by the macro. */
-  mapping: RackMacroMapping;
+  mapping: EffectMacroMapping;
   /** Native-backed parameter receiving mapped values in its own units. */
   param: SchedulableParam;
   /** Forces scheduled target values to zero while this insert target is bypassed. */
   muted: boolean;
 };
 
-function project(mapping: RackMacroMapping, value: number): number {
+function project(mapping: EffectMacroMapping, value: number): number {
   if (value === 0) return mapping.min;
   if (value === 1) return mapping.max;
   return mapping.scale === "exponential"
@@ -54,9 +54,9 @@ class MacroControl extends Param<number> {
   }
 }
 
-/** Owned by the rack. The single normalized timeline fans out to native parameter timelines. */
-export class LiveRackMacro {
-  readonly control: RackMacro;
+/** Owned by the effects. The single normalized timeline fans out to native parameter timelines. */
+export class LiveEffectMacro {
+  readonly control: EffectMacro;
   readonly label: string | undefined;
   private readonly source: ConstantSourceNode;
   private readonly native: SchedulableParam;
@@ -67,7 +67,7 @@ export class LiveRackMacro {
   constructor(
     private readonly context: BaseAudioContext,
     silentSink: AudioNode,
-    settings: RackMacroSettings,
+    settings: EffectMacroSettings,
   ) {
     this.label = settings.label;
     this.source = context.createConstantSource();
@@ -100,7 +100,7 @@ export class LiveRackMacro {
     });
   }
 
-  snapshot(): RackMacroSettings {
+  snapshot(): EffectMacroSettings {
     void this.control.param.value;
     return Object.freeze({
       id: this.control.id,
@@ -138,7 +138,7 @@ export class LiveRackMacro {
 
   write(value: number): void {
     this.assertAlive();
-    if (!isMacroValue(value)) throw new RangeError("TrackRack macro value needs a number from 0 to 1.");
+    if (!isMacroValue(value)) throw new RangeError("TrackEffects macro value needs a number from 0 to 1.");
     this.run = undefined;
     const now = this.context.currentTime;
     batch(() => {
@@ -165,7 +165,7 @@ export class LiveRackMacro {
       points[0]?.time !== 0 ||
       points.some((point) => !point || !isMacroValue(point.value) || !Number.isFinite(when + point.time))
     ) {
-      throw new RangeError("TrackRack macro automation needs a time and a normalized curve starting at zero.");
+      throw new RangeError("TrackEffects macro automation needs a time and a normalized curve starting at zero.");
     }
     const curve = new AutomationCurve(points);
     const start = Math.max(this.context.currentTime, when);
@@ -182,7 +182,7 @@ export class LiveRackMacro {
   }
 
   private assertAlive(): void {
-    if (this.disposed) throw new Error("TrackRack macro is disposed.");
+    if (this.disposed) throw new Error("TrackEffects macro is disposed.");
   }
 
   dispose(): void {

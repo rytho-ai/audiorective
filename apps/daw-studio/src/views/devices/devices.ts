@@ -1,6 +1,6 @@
 // Device panel (dock tab 裝置): the selected track's instrument (saved sampler zones) and its effect chain.
 import { cell, effect, untracked } from "@audiorective/core";
-import { rackDeviceId, type ProjectTrack } from "@audiorective/daw/project";
+import { effectDeviceId, type ProjectTrack } from "@audiorective/daw/project";
 import type { App } from "../../app";
 import { h, disposer } from "../../dom";
 import { trackColor } from "../../colors";
@@ -11,7 +11,7 @@ import { mountControl } from "./controls";
 import { openMenu } from "./menu";
 import { macroCard, macroOwner, outputMonitor, responsePlot, eqFields } from "./fx-panels";
 import { pickerOpen, pluginCard, pluginPicker } from "./webclap-card";
-import { EFFECT_TYPES, addEffect, effectLabel, moveEffect, paramName, removeEffect, selectedInsert, toggleBypass } from "./rack";
+import { EFFECT_TYPES, addEffect, effectLabel, moveEffect, paramName, removeEffect, selectedInsert, toggleBypass } from "./effects";
 import "./devices.css";
 
 const NOTE = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
@@ -80,7 +80,7 @@ export function mountDevices(root: HTMLElement, app: App): () => void {
 
   let bodyDispose: (() => void) | null = null;
   let lastKey = "";
-  /** Bumped when a slot's parameters were not ready yet (the Workspace applies a rack edit a moment later). */
+  /** Bumped when a slot's parameters were not ready yet (the Workspace applies an effects edit a moment later). */
   const retry = cell(0);
   d.add(
     effect(() => {
@@ -304,12 +304,12 @@ function buildPanel(host: HTMLElement, app: App, trackId: string, notReady: () =
     );
     const grid = h("div", { class: "dv-params" });
     card.append(grid);
-    const devId = rackDeviceId(trackId, slot.id);
+    const devId = effectDeviceId(trackId, slot.id);
     let rows: ReturnType<App["ws"]["deviceParameters"]> = [];
     try {
       rows = app.ws.deviceParameters(devId);
     } catch {
-      notReady(); // the Workspace has not applied this rack edit yet; rebuild after it has
+      notReady(); // the Workspace has not applied this effects edit yet; rebuild after it has
     }
     const shown = rows.filter((r) => r.id !== "enabled");
     grid.style.gridTemplateColumns = `repeat(${shown.length <= 6 ? 3 : 5}, 56px)`;
@@ -356,8 +356,8 @@ function buildPanel(host: HTMLElement, app: App, trackId: string, notReady: () =
         if (app.ws.transport.state.value !== "playing") return saved();
         try {
           // Workspace.mixer is private (friction row): reached by a cast, read-only
-          const mixer = (app.ws as unknown as { mixer: { tracks: Map<string, { rack: { nodes: Map<string, unknown> } }> } }).mixer;
-          const node = mixer.tracks.get(trackId)?.rack.nodes.get(slot.id) as
+          const mixer = (app.ws as unknown as { mixer: { tracks: Map<string, { effects: { nodes: Map<string, unknown> } }> } }).mixer;
+          const node = mixer.tracks.get(trackId)?.effects.nodes.get(slot.id) as
             | { processor?: { params?: Record<string, { value: number }> } }
             | undefined;
           const live = node?.processor?.params?.[row.id]?.value;

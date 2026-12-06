@@ -1,7 +1,7 @@
 import { decode } from "@toon-format/toon";
 import { effect } from "@audiorective/core";
 import { afterEach, describe, expect, test } from "vitest";
-import { Project, Workspace, openWorkspace, rackDeviceId, renderMixRange, saveWorkspace, type DeviceParameter } from "../src";
+import { Project, Workspace, openWorkspace, effectDeviceId, renderMixRange, saveWorkspace, type DeviceParameter } from "../src";
 import { mcpTools } from "../src/mcp";
 import { LiveCapture, sleep } from "./helpers/live-capture";
 
@@ -81,10 +81,10 @@ describe("device parameters with a WebCLAP plug-in", () => {
     expect(workspace.deviceParameters(deviceId)).toHaveLength(100);
 
     project.setTrackEffects(track.id, [{ id: "lp", type: "filter", enabled: true, wet: 1, mode: "lowpass", frequency: 800, q: 1 }]);
-    const rack = workspace.deviceParameters(rackDeviceId(track.id, "lp"));
-    for (const item of [...rows, ...rack])
+    const effects = workspace.deviceParameters(effectDeviceId(track.id, "lp"));
+    for (const item of [...rows, ...effects])
       expect(Object.keys(item)).toEqual(expect.arrayContaining(["id", "name", "kind", "min", "max", "default", "value"]));
-    expect(row(rack, "frequency")).toMatchObject({ kind: "rack", min: 20, max: 20000, value: 800, unit: "hertz" });
+    expect(row(effects, "frequency")).toMatchObject({ kind: "effect", min: 20, max: 20000, value: 800, unit: "hertz" });
     expect(() => workspace.deviceParameters("nope")).toThrow('Workspace device "nope" does not exist');
   });
 
@@ -274,7 +274,7 @@ describe("device parameters through the MCP tools", () => {
       effectDevices: { id: string; parameters: number }[];
     };
     expect(overview.devices[0]).toMatchObject({ id: deviceId, parameters: 100 });
-    expect(overview.effectDevices[0]).toMatchObject({ id: rackDeviceId(track.id, "lp"), parameters: 5 });
+    expect(overview.effectDevices[0]).toMatchObject({ id: effectDeviceId(track.id, "lp"), parameters: 5 });
 
     const read = async (id: string) =>
       decode((await call("read_device_params", { deviceId: id })).content) as {
@@ -304,9 +304,9 @@ describe("device parameters through the MCP tools", () => {
     expect(stale.status).toBe("conflict");
     expect(stale.reason).toContain("is 100 now, not the 32 you read");
 
-    const effectId = rackDeviceId(track.id, "lp");
+    const effectId = effectDeviceId(track.id, "lp");
     const frequency = row((await read(effectId)).parameters, "frequency");
-    expect(frequency).toMatchObject({ kind: "rack", value: 800 });
+    expect(frequency).toMatchObject({ kind: "effect", value: 800 });
     expect(
       (await apply([{ type: "setDeviceParameter", deviceId: effectId, parameterId: "frequency", value: 3000, expectedValue: 800 }])).status,
     ).toBe("applied");

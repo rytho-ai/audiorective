@@ -73,7 +73,7 @@ export type MixRangeResult = Readonly<
       seams: readonly MixSeam[];
       /** MIDI started before the rendered audio, so held notes and controllers in this range may be missing. */
       historyTruncated: boolean;
-      /** One sentence per custom rack insert that passed dry in the render (no definition in the Workspace, a failing `create` or load, a lane it cannot follow); empty when every insert played. */
+      /** One sentence per custom insert that passed dry in the render (no definition in the Workspace, a failing `create` or load, a lane it cannot follow); empty when every insert played. */
       warnings: readonly string[];
       /** The same warnings as `warnings`, in the same order and count (`warningEntries[i].message === warnings[i]`), each with a stable `code` and a `severity` (see `WORKSPACE_WARNING_CODES`); branch on `code`, not the sentence. */
       warningEntries: readonly WorkspaceWarning[];

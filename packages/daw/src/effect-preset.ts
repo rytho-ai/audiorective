@@ -1,9 +1,9 @@
-/** Pure rack settings and validation; loads in Node without Web Audio or any effect runtime. */
+/** Pure effect settings and validation; loads in Node without Web Audio or any effect runtime. */
 import type { AudioProcessor, Param, SchedulableParam, ValueRange } from "@audiorective/core";
 import { normalizeEqualizerBands, type EqualizerBand } from "@audiorective/effects/equalizer-bands";
 import type { DeviceParameterRecord } from "./device-parameters";
 
-export type RackMacroParameter =
+export type EffectMacroParameter =
   | "wet"
   | "frequency"
   | "q"
@@ -15,35 +15,35 @@ export type RackMacroParameter =
   | "attack"
   | "release"
   | "preDelay";
-export type RackMacroMapping = ValueRange &
+export type EffectMacroMapping = ValueRange &
   Readonly<{
-    /** Opaque ID of the target insert slot within this track rack. */
+    /** Opaque ID of the target insert slot within this track's effects. */
     slotId: string;
     /** Insert parameter key; the selected effect must expose it. */
-    parameter: RackMacroParameter;
+    parameter: EffectMacroParameter;
     /** Interpolation from min to max; default linear, with positive endpoints required for exponential. */
     scale?: "linear" | "exponential";
   }>;
-export type RackMacroSettings = Readonly<{
+export type EffectMacroSettings = Readonly<{
   id: string;
   /** Optional display label; omitted to use the macro ID as its control label. */
   label?: string;
   /** Normalized macro position 0..1, mapped to each target range. */
   value: number;
   /** Distinct insert-parameter mappings owned by this macro; empty for an unassigned control. */
-  targets: readonly RackMacroMapping[];
+  targets: readonly EffectMacroMapping[];
 }>;
 
 export const isMacroValue = (value: number): boolean => Number.isFinite(value) && value >= 0 && value <= 1;
 
-export type EffectSlot = Readonly<{
+export type EffectSlotBase = Readonly<{
   id: string;
   /** Whether the insert processes audio; false bypasses its wet contribution. */
   enabled: boolean;
   /** Wet/dry blend 0..1, from fully dry to fully processed. */
   wet: number;
 }>;
-export type RackFilter = EffectSlot &
+export type FilterSlot = EffectSlotBase &
   Readonly<{
     type: "filter";
     /** Filter response, lowpass or highpass. */
@@ -53,7 +53,7 @@ export type RackFilter = EffectSlot &
     /** Dimensionless resonance Q, 0.1..20. */
     q: number;
   }>;
-export type RackDelay = EffectSlot &
+export type DelaySlot = EffectSlotBase &
   Readonly<{
     type: "delay";
     /** Delay duration in seconds, 0.01..1. */
@@ -61,13 +61,13 @@ export type RackDelay = EffectSlot &
     /** Dimensionless repeat gain, 0..0.95. */
     feedback: number;
   }>;
-export type RackEq = EffectSlot &
+export type EqSlot = EffectSlotBase &
   Readonly<{
     type: "eq";
     /** Ordered equalizer bands, each validated in its own frequency, gain-in-dB and Q ranges. */
     bands: readonly EqualizerBand[];
   }>;
-export type RackCompressor = EffectSlot &
+export type CompressorSlot = EffectSlotBase &
   Readonly<{
     type: "compressor";
     /** Level in dBFS above which gain reduction starts, -100..0. */
@@ -81,7 +81,7 @@ export type RackCompressor = EffectSlot &
     /** Seconds to let go of the reduction, 0.001..5. */
     release: number;
   }>;
-export type RackLimiter = EffectSlot &
+export type LimiterSlot = EffectSlotBase &
   Readonly<{
     type: "limiter";
     /** Ceiling in dBFS, -100..0. */
@@ -89,7 +89,7 @@ export type RackLimiter = EffectSlot &
     /** Seconds to let go of the reduction, 0.001..5. */
     release: number;
   }>;
-export type RackReverb = EffectSlot &
+export type ReverbSlot = EffectSlotBase &
   Readonly<{
     type: "reverb";
     /** Seconds for the tail to fall 60 dB, 0.1..10. The tail is generated from this number, so no audio is saved. */
@@ -98,33 +98,33 @@ export type RackReverb = EffectSlot &
     preDelay: number;
   }>;
 /**
- * An app-defined insert: `effect` names a `RackEffectDefinition` the app gives the Workspace (`WorkspaceOptions.effects`), and `parameters` is the table of its numeric
+ * An app-defined insert: `effect` names a `EffectDefinition` the app gives the Workspace (`WorkspaceOptions.effects`), and `parameters` is the table of its numeric
  * parameters with the song's current values. Build one with `definition.slot(...)`. Macros cannot target its parameters (automation lanes can); `enabled` and `wet` work as on the built-in kinds.
  */
-export type RackCustom = EffectSlot &
+export type CustomSlot = EffectSlotBase &
   Readonly<{
     type: "custom";
-    /** ID of the `RackEffectDefinition` that builds this insert; non-empty. */
+    /** ID of the `EffectDefinition` that builds this insert; non-empty. */
     effect: string;
     /** The effect's parameters in definition order; IDs are unique and never `wet` or `enabled`, and each value lies within its row's `min` to `max`. */
     parameters: readonly DeviceParameterRecord[];
   }>;
 /** The built-in kinds (filter, delay, EQ, compressor, limiter, reverb) and the app-defined custom kind. */
-export type RackEffect = RackFilter | RackDelay | RackEq | RackCompressor | RackLimiter | RackReverb | RackCustom;
+export type EffectSlot = FilterSlot | DelaySlot | EqSlot | CompressorSlot | LimiterSlot | ReverbSlot | CustomSlot;
 
-/** What a custom rack effect's `create` returns: an `Effect` from `@audiorective/effects` (or a subclass of it), whose `params` hold one numeric param per table parameter ID. */
-export type RackEffectInstance = AudioProcessor &
+/** What a custom effect's `create` returns: an `Effect` from `@audiorective/effects` (or a subclass of it), whose `params` hold one numeric param per table parameter ID. */
+export type EffectInstance = AudioProcessor &
   Readonly<{
     /** The effect's params: `wet` and `bypass` from `Effect`, plus one numeric param per table parameter ID. */
     params: Readonly<{
       /** Wet/dry mix 0..1, driven from the slot's `wet` and `enabled`. */
       wet: SchedulableParam;
-      /** Fades the effect to dry; the rack leaves it alone. */
+      /** Fades the effect to dry; the effects leaves it alone. */
       bypass: Param<boolean>;
     }>;
   }>;
-/** One parameter of a custom rack effect as its definition declares it; `step: 1` marks a whole-number parameter. */
-export type RackEffectParameter = Readonly<{
+/** One parameter of a custom effect as its definition declares it; `step: 1` marks a whole-number parameter. */
+export type EffectParameter = Readonly<{
   /** Key of the matching `params` entry on the created effect; not `wet`, `enabled`, or containing `:`. */
   id: string;
   name: string;
@@ -139,16 +139,16 @@ export type RackEffectParameter = Readonly<{
   /** Unit of the values such as `"hertz"`, `"seconds"` or `"decibel"`; omitted for a plain number. */
   unit?: string;
 }>;
-/** An app-defined rack effect: what `defineRackEffect` returns. Give it to `WorkspaceOptions.effects`; put it on a track with `definition.slot(...)` and `project.setTrackEffects`. */
-export type RackEffectDefinition = Readonly<{
+/** An app-defined effect: what `defineEffect` returns. Give it to `WorkspaceOptions.effects`; put it on a track with `definition.slot(...)` and `project.setTrackEffects`. */
+export type EffectDefinition = Readonly<{
   /** Unique name saved in the song as the slot's `effect`. */
   id: string;
   /** Display name. */
   name: string;
   /** The parameters a slot of this effect carries. */
-  parameters: readonly RackEffectParameter[];
+  parameters: readonly EffectParameter[];
   /** Builds the live effect for one slot, once per slot; later edits change `params` on it without calling this again. May be asynchronous. */
-  create(context: BaseAudioContext, slot: RackCustom): RackEffectInstance | Promise<RackEffectInstance>;
+  create(context: BaseAudioContext, slot: CustomSlot): EffectInstance | Promise<EffectInstance>;
   /** A valid custom slot of this effect: every parameter at its default unless `values` names it; `enabled` defaults to true and `wet` to 1. */
   slot(
     options: Readonly<{
@@ -161,15 +161,15 @@ export type RackEffectDefinition = Readonly<{
       /** Parameter values by ID, each within its range; omitted parameters take their defaults. */
       values?: Readonly<Record<string, number>>;
     }>,
-  ): RackCustom;
+  ): CustomSlot;
 }>;
-export type RackPreset = Readonly<{
+export type EffectPreset = Readonly<{
   /** Preset format marker; omitted is treated as version 1. */
   version?: 1;
-  /** Ordered built-in insert settings; empty for a dry rack. */
-  effects: readonly RackEffect[];
+  /** Ordered built-in insert settings; empty for a dry chain. */
+  effects: readonly EffectSlot[];
   /** Normalized controls and their insert mappings; omitted for no macros. */
-  macros?: readonly RackMacroSettings[];
+  macros?: readonly EffectMacroSettings[];
 }>;
 
 const between = (value: number, min: number, max: number) => Number.isFinite(value) && value >= min && value <= max;
@@ -218,25 +218,25 @@ export function normalizeParameterTable(
 }
 
 /**
- * Describe an app-defined rack effect. `parameters` lists the numeric parameters a slot carries (IDs unique, not `wet` or `enabled`, no `:`; `min <= default <= max`); `create` builds the
+ * Describe an app-defined effect. `parameters` lists the numeric parameters a slot carries (IDs unique, not `wet` or `enabled`, no `:`; `min <= default <= max`); `create` builds the
  * `Effect` for one slot. Pass the result in `WorkspaceOptions.effects`, and build the slot with `definition.slot({ id })`.
  */
-export function defineRackEffect(definition: {
+export function defineEffect(definition: {
   id: string;
   name: string;
-  parameters: readonly RackEffectParameter[];
-  create: (context: BaseAudioContext, slot: RackCustom) => RackEffectInstance | Promise<RackEffectInstance>;
-}): RackEffectDefinition {
+  parameters: readonly EffectParameter[];
+  create: (context: BaseAudioContext, slot: CustomSlot) => EffectInstance | Promise<EffectInstance>;
+}): EffectDefinition {
   if (typeof definition?.id !== "string" || !definition.id.trim() || typeof definition.name !== "string" || !definition.name.trim())
-    throw new RangeError("Rack effect needs a non-empty id and name.");
+    throw new RangeError("Effect needs a non-empty id and name.");
   const { id } = definition;
-  if (typeof definition.create !== "function") throw new TypeError(`Rack effect "${id}" needs a create function.`);
+  if (typeof definition.create !== "function") throw new TypeError(`Effect "${id}" needs a create function.`);
   const table = normalizeParameterTable(
     Array.isArray(definition.parameters) ? definition.parameters.map((parameter) => ({ ...parameter, value: parameter?.default })) : undefined,
   );
   if (!table)
     throw new RangeError(
-      `Rack effect "${id}" needs parameters with unique IDs (not "wet", "enabled" or containing ":"), a name, and finite min <= default <= max.`,
+      `Effect "${id}" needs parameters with unique IDs (not "wet", "enabled" or containing ":"), a name, and finite min <= default <= max.`,
     );
   const parameters = Object.freeze(table.map(({ value: _value, ...row }) => Object.freeze(row)));
   const create = definition.create;
@@ -248,8 +248,8 @@ export function defineRackEffect(definition: {
     slot: (options) => {
       const values = options.values ?? {};
       for (const key of Object.keys(values))
-        if (!parameters.some((parameter) => parameter.id === key)) throw new RangeError(`Rack effect "${id}" has no parameter "${key}".`);
-      const [slot] = normalizeRackEffects([
+        if (!parameters.some((parameter) => parameter.id === key)) throw new RangeError(`Effect "${id}" has no parameter "${key}".`);
+      const [slot] = normalizeEffects([
         {
           id: options.id,
           enabled: options.enabled ?? true,
@@ -262,18 +262,18 @@ export function defineRackEffect(definition: {
           })),
         },
       ]);
-      return slot as RackCustom;
+      return slot as CustomSlot;
     },
   });
 }
 
 /** Validate a complete ordered settings snapshot before changing effects or routing. */
-export function normalizeRackEffects(effects: readonly RackEffect[]): readonly RackEffect[] {
-  const invalid = () => new RangeError("TrackRack needs unique slot IDs and valid Filter, Delay, EQ, Compressor, Limiter or Reverb settings.");
+export function normalizeEffects(effects: readonly EffectSlot[]): readonly EffectSlot[] {
+  const invalid = () => new RangeError("TrackEffects needs unique slot IDs and valid Filter, Delay, EQ, Compressor, Limiter or Reverb settings.");
   if (!Array.isArray(effects)) throw invalid();
   const ids = new Set<string>();
   return Object.freeze(
-    Array.from(effects, (slot: RackEffect) => {
+    Array.from(effects, (slot: EffectSlot) => {
       if (
         !slot ||
         typeof slot.id !== "string" ||
@@ -325,7 +325,7 @@ export function normalizeRackEffects(effects: readonly RackEffect[]): readonly R
         const parameters = typeof slot.effect === "string" && slot.effect.trim() ? normalizeParameterTable(slot.parameters) : undefined;
         if (!parameters)
           throw new RangeError(
-            `TrackRack custom effect slot "${slot.id}" needs a non-empty effect ID and a parameter table with unique IDs (not "wet", "enabled" or containing ":") and finite min <= default <= max, value within min..max.`,
+            `TrackEffects custom effect slot "${slot.id}" needs a non-empty effect ID and a parameter table with unique IDs (not "wet", "enabled" or containing ":") and finite min <= default <= max, value within min..max.`,
           );
         return Object.freeze({ ...base, type: slot.type, effect: slot.effect, parameters });
       }
@@ -334,7 +334,7 @@ export function normalizeRackEffects(effects: readonly RackEffect[]): readonly R
   );
 }
 
-export const noMacros: readonly RackMacroSettings[] = Object.freeze([]);
+export const noMacros: readonly EffectMacroSettings[] = Object.freeze([]);
 const ranges = {
   filter: { frequency: [20, 20_000], q: [0.1, 20] },
   delay: { delayTime: [0.01, 1], feedback: [0, 0.95] },
@@ -343,21 +343,21 @@ const ranges = {
   limiter: { threshold: [-100, 0], release: [0.001, 5] },
   reverb: { preDelay: [0, 1] },
   custom: {},
-} satisfies Record<RackEffect["type"], Partial<Record<RackMacroParameter, readonly [number, number]>>>;
+} satisfies Record<EffectSlot["type"], Partial<Record<EffectMacroParameter, readonly [number, number]>>>;
 
-/** The `[min, max]` a macro can drive for one rack slot's parameter (`wet` is 0 to 1; a custom slot has no macro range; Filter `frequency` 20 to 20000 Hz and `q` 0.1 to 20; Delay `delayTime` 0.01 to 1 s and `feedback` 0 to 0.95; Compressor `threshold` -100 to 0 dB, `ratio` 1 to 20, `knee` 0 to 40 dB, `attack` 0 to 1 s and `release` 0.001 to 5 s; Limiter `threshold` -100 to 0 dB and `release` 0.001 to 5 s; Reverb `preDelay` 0 to 1 s, since its `decay` is not audio-rate and has no macro range), or `undefined` when the slot's type has no such parameter. */
-export function rackMacroRange(slot: RackEffect, parameter: RackMacroParameter): readonly [number, number] | undefined {
+/** The `[min, max]` a macro can drive for one effect slot's parameter (`wet` is 0 to 1; a custom slot has no macro range; Filter `frequency` 20 to 20000 Hz and `q` 0.1 to 20; Delay `delayTime` 0.01 to 1 s and `feedback` 0 to 0.95; Compressor `threshold` -100 to 0 dB, `ratio` 1 to 20, `knee` 0 to 40 dB, `attack` 0 to 1 s and `release` 0.001 to 5 s; Limiter `threshold` -100 to 0 dB and `release` 0.001 to 5 s; Reverb `preDelay` 0 to 1 s, since its `decay` is not audio-rate and has no macro range), or `undefined` when the slot's type has no such parameter. */
+export function effectMacroRange(slot: EffectSlot, parameter: EffectMacroParameter): readonly [number, number] | undefined {
   if (slot.type === "custom") return undefined;
   if (parameter === "wet") return [0, 1];
-  const parameters: Partial<Record<RackMacroParameter, readonly [number, number]>> = ranges[slot.type];
+  const parameters: Partial<Record<EffectMacroParameter, readonly [number, number]>> = ranges[slot.type];
   const range = Object.hasOwn(parameters, parameter) ? parameters[parameter] : undefined;
   return range && [range[0], range[1]];
 }
 
-function validMapping(effects: readonly RackEffect[], mapping: RackMacroSettings["targets"][number]): boolean {
+function validMapping(effects: readonly EffectSlot[], mapping: EffectMacroSettings["targets"][number]): boolean {
   if (!mapping || typeof mapping.slotId !== "string" || typeof mapping.parameter !== "string") return false;
   const slot = effects.find(({ id }) => id === mapping.slotId);
-  const range = slot && rackMacroRange(slot, mapping.parameter);
+  const range = slot && effectMacroRange(slot, mapping.parameter);
   return (
     !!range &&
     between(mapping.min, ...range) &&
@@ -369,7 +369,7 @@ function validMapping(effects: readonly RackEffect[], mapping: RackMacroSettings
 }
 
 /** Drop mappings to removed or replaced slots while retaining unrelated settings. */
-export function retainRackMacroTargets(effects: readonly RackEffect[], macros: readonly RackMacroSettings[]): readonly RackMacroSettings[] {
+export function retainEffectMacroTargets(effects: readonly EffectSlot[], macros: readonly EffectMacroSettings[]): readonly EffectMacroSettings[] {
   if (macros.every(({ targets }) => targets.every((mapping) => validMapping(effects, mapping)))) return macros;
   return Object.freeze(
     macros.map((macro) => {
@@ -380,14 +380,14 @@ export function retainRackMacroTargets(effects: readonly RackEffect[], macros: r
 }
 
 /** Validate unique control ownership and copy data before allocating any effect nodes. */
-function normalizeRackMacros(effects: readonly RackEffect[], macros: readonly RackMacroSettings[] = noMacros): readonly RackMacroSettings[] {
+function normalizeEffectMacros(effects: readonly EffectSlot[], macros: readonly EffectMacroSettings[] = noMacros): readonly EffectMacroSettings[] {
   if (macros === noMacros) return noMacros;
-  const invalid = () => new RangeError("TrackRack macros need unique IDs, normalized values, and distinct valid targets.");
+  const invalid = () => new RangeError("TrackEffects macros need unique IDs, normalized values, and distinct valid targets.");
   if (!Array.isArray(macros)) throw invalid();
   const ids = new Set<string>();
-  const claimed = new Map<string, Set<RackMacroParameter>>();
+  const claimed = new Map<string, Set<EffectMacroParameter>>();
   return Object.freeze(
-    Array.from(macros, (macro: RackMacroSettings) => {
+    Array.from(macros, (macro: EffectMacroSettings) => {
       if (
         !macro ||
         typeof macro.id !== "string" ||
@@ -400,9 +400,9 @@ function normalizeRackMacros(effects: readonly RackEffect[], macros: readonly Ra
         throw invalid();
       ids.add(macro.id);
       const targets = Object.freeze(
-        Array.from(macro.targets, (mapping: RackMacroSettings["targets"][number]) => {
+        Array.from(macro.targets, (mapping: EffectMacroSettings["targets"][number]) => {
           if (mapping && effects.find(({ id }) => id === mapping.slotId)?.type === "custom")
-            throw new RangeError("TrackRack macros cannot target a custom effect slot.");
+            throw new RangeError("TrackEffects macros cannot target a custom effect slot.");
           if (!validMapping(effects, mapping)) throw invalid();
           let parameters = claimed.get(mapping.slotId);
           if (!parameters) claimed.set(mapping.slotId, (parameters = new Set()));
@@ -422,8 +422,8 @@ function normalizeRackMacros(effects: readonly RackEffect[], macros: readonly Ra
   );
 }
 
-export function normalizeRackPreset(preset: RackPreset): Required<RackPreset> {
-  if (!preset || (preset.version !== undefined && preset.version !== 1)) throw new RangeError("TrackRack preset version must be 1.");
-  const effects = normalizeRackEffects(preset.effects);
-  return Object.freeze({ version: 1, effects, macros: normalizeRackMacros(effects, preset.macros) });
+export function normalizeEffectPreset(preset: EffectPreset): Required<EffectPreset> {
+  if (!preset || (preset.version !== undefined && preset.version !== 1)) throw new RangeError("TrackEffects preset version must be 1.");
+  const effects = normalizeEffects(preset.effects);
+  return Object.freeze({ version: 1, effects, macros: normalizeEffectMacros(effects, preset.macros) });
 }

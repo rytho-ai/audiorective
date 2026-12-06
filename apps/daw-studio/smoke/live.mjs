@@ -67,7 +67,7 @@ await run("live", async ({ newStudio }) => {
   // ---- a lowpass insert on the track changes the live note
   const dry = await hit(page, hat);
   await page.evaluate(async () => {
-    const { addEffect } = await import("/src/views/devices/rack.ts");
+    const { addEffect } = await import("/src/views/devices/effects.ts");
     const p = window.app.project;
     const id = p.tracks[0].id;
     addEffect(window.app, id, "filter");

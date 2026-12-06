@@ -1,8 +1,8 @@
 import { Effect, type EffectOptions } from "@audiorective/effects";
 import { afterEach, describe, expect, test } from "vitest";
-import { defineRackEffect } from "../src/rack-preset";
+import { defineEffect } from "../src/effect-preset";
 import { effect } from "@audiorective/core";
-import { TrackRack, type RackEffect } from "../src/track-rack";
+import { TrackEffects, type EffectSlot } from "../src/track-effects";
 
 const disposers: Array<() => void | Promise<unknown>> = [];
 afterEach(async () => {
@@ -26,23 +26,23 @@ async function expectTracked(read: () => unknown, mutate: () => void | Promise<u
   expect(Object.is(seen[seen.length - 1], first)).toBe(false);
 }
 
-const filter = (wet: number): RackEffect => ({ id: "f", type: "filter", enabled: true, wet, mode: "lowpass", frequency: 800, q: 1 });
+const filter = (wet: number): EffectSlot => ({ id: "f", type: "filter", enabled: true, wet, mode: "lowpass", frequency: 800, q: 1 });
 
-describe("TrackRack readers are tracked", () => {
-  const rack = () => {
+describe("TrackEffects readers are tracked", () => {
+  const chain = () => {
     const context = new AudioContext();
-    const rack = new TrackRack(context, [filter(1)]);
+    const chain = new TrackEffects(context, [filter(1)]);
     disposers.push(
       () => context.close(),
-      () => rack.dispose(),
+      () => chain.dispose(),
     );
-    return rack;
+    return chain;
   };
   test.each([
-    ["effects getter", (r: TrackRack) => r.effects],
-    ["cells.effects", (r: TrackRack) => r.cells.effects.value],
+    ["effects getter", (r: TrackEffects) => r.effects],
+    ["cells.effects", (r: TrackEffects) => r.cells.effects.value],
   ] as const)("%s follows setEffects", async (_name, read) => {
-    const r = rack();
+    const r = chain();
     await expectTracked(
       () => read(r),
       () => r.setEffects([filter(0.5)]),
@@ -55,9 +55,9 @@ describe("TrackRack readers are tracked", () => {
         super(ctx, { input: delay, output: delay }, () => ({ params: {}, cells: {}, latency: 100 }), opts);
       }
     }
-    const late = defineRackEffect({ id: "test.late", name: "Late", parameters: [], create: (context) => new Late(context) });
+    const late = defineEffect({ id: "test.late", name: "Late", parameters: [], create: (context) => new Late(context) });
     const context = new AudioContext();
-    const r = new TrackRack(context, [], [], { definition: () => late, warn: () => undefined });
+    const r = new TrackEffects(context, [], [], { definition: () => late, warn: () => undefined });
     disposers.push(
       () => context.close(),
       () => r.dispose(),
@@ -71,7 +71,7 @@ describe("TrackRack readers are tracked", () => {
     expect(r.latency).toBe(100);
   });
   test("setEffects inside an effect does not subscribe it", () => {
-    const r = rack();
+    const r = chain();
     let runs = 0;
     const stop = effect(() => {
       runs++;
@@ -82,7 +82,7 @@ describe("TrackRack readers are tracked", () => {
     expect(runs).toBe(1);
   });
   test("a response reader follows slot replacement", () => {
-    const r = rack();
+    const r = chain();
     const frequencies = new Float32Array([800]);
     const magnitude = new Float32Array(1);
     const phase = new Float32Array(1);

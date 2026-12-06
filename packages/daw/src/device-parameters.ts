@@ -1,5 +1,5 @@
-/** Pure device-parameter data: the one row shape for WebCLAP devices and built-in rack effects. Loads in Node without Web Audio. */
-import type { RackEffect } from "./rack-preset";
+/** Pure device-parameter data: the one row shape for WebCLAP devices and built-in effects. Loads in Node without Web Audio. */
+import type { EffectSlot } from "./effect-preset";
 
 /**
  * What a `Project` stores for one parameter of a WebCLAP device (the device's `parameters` table). `id` is the CLAP parameter id as a decimal string; `min`, `max`,
@@ -7,12 +7,12 @@ import type { RackEffect } from "./rack-preset";
  * (its values are whole numbers): setting a value on such a parameter snaps it to the nearest whole step from `min` (ties up) and reports the value applied. Absent for a continuous one.
  */
 export type DeviceParameterRecord = Readonly<{
-  /** CLAP parameter ID as a decimal string, or a built-in rack parameter key. */
+  /** CLAP parameter ID as a decimal string, or a built-in parameter key. */
   id: string;
   name: string;
-  /** Inclusive lower bound in the plug-in or rack parameter units. */
+  /** Inclusive lower bound in the plug-in or effect parameter units. */
   min: number;
-  /** Inclusive upper bound in the plug-in or rack parameter units. */
+  /** Inclusive upper bound in the plug-in or effect parameter units. */
   max: number;
   /** Initial parameter value in the same units as min and max. */
   default: number;
@@ -20,7 +20,7 @@ export type DeviceParameterRecord = Readonly<{
   value: number;
   /** 1 for integer-valued parameters, which snap a set value to the nearest whole step from `min`; omitted for continuous values. */
   step?: 1;
-  /** Unit of the values for a custom rack effect parameter, such as `"hertz"` or `"seconds"`; omitted for a plain number and for a WebCLAP parameter. */
+  /** Unit of the values for a custom effect parameter, such as `"hertz"` or `"seconds"`; omitted for a plain number and for a WebCLAP parameter. */
   unit?: string;
   /**
    * Set on a row read from a file another application wrote with `unit="normalized"`: `value` is then a fraction (0..1, `min` 0 and `max` 1) of the plug-in's real range, which is
@@ -30,17 +30,17 @@ export type DeviceParameterRecord = Readonly<{
 }>;
 
 /**
- * One parameter of a device, the same shape for a WebCLAP plug-in (`kind: "webclap"`, `deviceId` is the device's ID) and a built-in rack effect (`kind: "rack"`, `deviceId`
- * is `rackDeviceId(trackId, slotId)`). `value` is what is heard now; `id` is what `project.setDeviceParameter` and the `setDeviceParameter` edit take. `unit` names the
+ * One parameter of a device, the same shape for a WebCLAP plug-in (`kind: "webclap"`, `deviceId` is the device's ID) and a built-in effect (`kind: "effect"`, `deviceId`
+ * is `effectDeviceId(trackId, slotId)`). `value` is what is heard now; `id` is what `project.setDeviceParameter` and the `setDeviceParameter` edit take. `unit` names the
  * unit of `min`, `max`, `default` and `value` where one is known (`"hertz"`, `"seconds"`, `"decibel"`, `"normalized"`), absent for a plug-in's own scales, which `text` shows instead.
- * `text` is the display string of `value` (`"+15 ct"`, `"lowpass"`), present while the plug-in is running or for a rack effect.
+ * `text` is the display string of `value` (`"+15 ct"`, `"lowpass"`), present while the plug-in is running or for an effect.
  */
 export type DeviceParameter = DeviceParameterRecord &
   Readonly<{
-    kind: "webclap" | "rack" | "generator";
+    kind: "webclap" | "effect" | "generator";
     /** Known value unit such as hertz, seconds, decibel or normalized; omitted for plug-in-specific scales. */
     unit?: string;
-    /** Formatted current value from the live plug-in or rack; omitted when no formatter is available. */
+    /** Formatted current value from the live plug-in or effect; omitted when no formatter is available. */
     text?: string;
     /**
      * Set on a choice row (a built-in effect's `enabled`: `off`, `on`; a filter's `mode`: `lowpass`, `highpass`): the labels the parameter can take, where `value` is the index
@@ -49,13 +49,13 @@ export type DeviceParameter = DeviceParameterRecord &
     choices?: readonly string[];
   }>;
 
-/** The device ID of a built-in rack effect: slot IDs are unique only within one track, so the ID joins the track and the slot with `:`. */
-export function rackDeviceId(trackId: string, slotId: string): string {
+/** The device ID of a built-in effect: slot IDs are unique only within one track, so the ID joins the track and the slot with `:`. */
+export function effectDeviceId(trackId: string, slotId: string): string {
   return `${trackId}:${slotId}`;
 }
 
-/** The track and slot a `rackDeviceId` names, or `undefined` when `deviceId` has no `:` (a Project track ID never contains one, so the first `:` splits it). */
-export function splitRackDeviceId(deviceId: string): Readonly<{ trackId: string; slotId: string }> | undefined {
+/** The track and slot a `effectDeviceId` names, or `undefined` when `deviceId` has no `:` (a Project track ID never contains one, so the first `:` splits it). */
+export function splitEffectDeviceId(deviceId: string): Readonly<{ trackId: string; slotId: string }> | undefined {
   const at = deviceId.indexOf(":");
   return at > 0 ? { trackId: deviceId.slice(0, at), slotId: deviceId.slice(at + 1) } : undefined;
 }
@@ -80,14 +80,14 @@ export function generatorDeviceId(trackId: string): string {
   return `${trackId}${GENERATOR_SUFFIX}`;
 }
 
-/** The track a `generatorDeviceId` names, or `undefined` when `deviceId` is not one (a Project track ID never contains `:`, so it cannot be the rack slot of another track's ID). */
+/** The track a `generatorDeviceId` names, or `undefined` when `deviceId` is not one (a Project track ID never contains `:`, so it cannot be the effect slot of another track's ID). */
 export function splitGeneratorDeviceId(deviceId: string): Readonly<{ trackId: string }> | undefined {
   if (typeof deviceId !== "string" || !deviceId.endsWith(GENERATOR_SUFFIX)) return undefined;
   const trackId = deviceId.slice(0, -GENERATOR_SUFFIX.length);
   return trackId && !trackId.includes(":") ? { trackId } : undefined;
 }
 
-/** The track a `mixerDeviceId` names, or `undefined` when `deviceId` is not one (a Project track ID never contains `:`, so `::mixer` cannot be a rack slot of another track's ID). */
+/** The track a `mixerDeviceId` names, or `undefined` when `deviceId` is not one (a Project track ID never contains `:`, so `::mixer` cannot be a slot of another track's ID). */
 export function splitMixerDeviceId(deviceId: string): Readonly<{ trackId: string }> | undefined {
   if (typeof deviceId !== "string" || !deviceId.endsWith(MIXER_SUFFIX)) return undefined;
   const trackId = deviceId.slice(0, -MIXER_SUFFIX.length);
@@ -108,7 +108,7 @@ type Spec = Readonly<{
   unit?: string;
   /** Labels of a choice row, in value order (`min` 0, `max` the last index). */
   choices?: readonly string[];
-  read(slot: RackEffect): number;
+  read(slot: EffectSlot): number;
   text?(value: number): string;
 }>;
 
@@ -116,10 +116,10 @@ const onOff = (value: number) => (value ? "on" : "off");
 const ON_OFF = Object.freeze(["off", "on"]);
 const FILTER_MODES = Object.freeze(["lowpass", "highpass"]);
 /** The reader of a numeric setting a built-in slot stores under `key`. */
-const own = (key: string) => (slot: RackEffect) => ((slot as unknown as Record<string, number>)[key] as number | undefined) ?? 0;
-const band = (slot: RackEffect, index: number) => (slot.type === "eq" ? slot.bands[index] : undefined);
+const own = (key: string) => (slot: EffectSlot) => ((slot as unknown as Record<string, number>)[key] as number | undefined) ?? 0;
+const band = (slot: EffectSlot, index: number) => (slot.type === "eq" ? slot.bands[index] : undefined);
 
-function specs(slot: RackEffect): ReadonlyMap<string, Spec> {
+function specs(slot: EffectSlot): ReadonlyMap<string, Spec> {
   const list: [string, Spec][] = [
     ["enabled", { name: "enabled", min: 0, max: 1, default: 1, step: 1, choices: ON_OFF, read: (s) => (s.enabled ? 1 : 0), text: onOff }],
     ["wet", { name: "wet", min: 0, max: 1, default: 1, unit: "normalized", read: (s) => s.wet }],
@@ -196,17 +196,17 @@ function specs(slot: RackEffect): ReadonlyMap<string, Spec> {
 }
 
 /**
- * The parameters of a built-in rack effect slot as device-parameter rows: `enabled` (0 or 1) and `wet` (0 to 1) on every effect; `mode` (0 lowpass, 1 highpass), `frequency` (20 to 20000 Hz) and `q`
+ * The parameters of a built-in effect slot as device-parameter rows: `enabled` (0 or 1) and `wet` (0 to 1) on every effect; `mode` (0 lowpass, 1 highpass), `frequency` (20 to 20000 Hz) and `q`
  * (0.1 to 20) on a filter; `delayTime` (0.01 to 1 s) and `feedback` (0 to 0.95) on a delay; `threshold` (-100 to 0 dB), `ratio` (1 to 20), `knee` (0 to 40 dB), `attack` (0 to 1 s) and `release` (0.001 to 5 s) on a compressor; `threshold` (-100 to 0 dB) and `release` on a limiter; `decay` (0.1 to 10 s) and `preDelay` (0 to 1 s) on a reverb; `band<i>.frequency`, `band<i>.gain` (dB, -24 to 24) and `band<i>.q` on an equalizer; a custom effect lists the rows of its parameter table after `enabled` and `wet`.
  * `default` is the value a new effect of that type starts with.
  */
-export function rackSlotParameters(slot: RackEffect): readonly DeviceParameter[] {
+export function effectSlotParameters(slot: EffectSlot): readonly DeviceParameter[] {
   return [...specs(slot)].map(([id, spec]) => {
     const value = spec.read(slot);
     return Object.freeze({
       id,
       name: spec.name,
-      kind: "rack" as const,
+      kind: "effect" as const,
       min: spec.min,
       max: spec.max,
       default: spec.default,
@@ -220,10 +220,10 @@ export function rackSlotParameters(slot: RackEffect): readonly DeviceParameter[]
 }
 
 /**
- * Whether an automation lane can drive the rack slot's parameter `parameterId`: every row of `rackSlotParameters` except the switches `enabled` and a filter's `mode`, and a reverb's `decay`,
+ * Whether an automation lane can drive the effect slot's parameter `parameterId`: every row of `effectSlotParameters` except the switches `enabled` and a filter's `mode`, and a reverb's `decay`,
  * which regenerates the impulse response when it changes and so is not audio-rate.
  */
-export function isRackLaneParameter(slot: RackEffect, parameterId: string): boolean {
+export function isEffectLaneParameter(slot: EffectSlot, parameterId: string): boolean {
   return parameterId !== "enabled" && !(slot.type === "filter" && parameterId === "mode") && !(slot.type === "reverb" && parameterId === "decay");
 }
 
@@ -255,7 +255,7 @@ export function choiceIndex(parameterId: string, choices: readonly string[], lab
  * `value` may be one of its `choices` labels instead of an index. Throws for a parameter the slot's type does not have (the message lists the ones it has), a value outside its range
  * or a label that is not one of the choices (the message lists them).
  */
-export function withRackParameter(slot: RackEffect, parameterId: string, value: number | string): RackEffect {
+export function withEffectParameter(slot: EffectSlot, parameterId: string, value: number | string): EffectSlot {
   const spec = specs(slot).get(parameterId);
   if (!spec)
     throw new Error(

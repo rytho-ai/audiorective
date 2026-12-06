@@ -106,7 +106,7 @@ export type {
   SetTrackMutedEdit,
   SetTrackNameEdit,
   SetTrackPanEdit,
-  SetTrackRackPresetEdit,
+  SetTrackEffectPresetEdit,
   SetTrackRoutingEdit,
   SetTrackSoloEdit,
   SetTrackTuningEdit,
@@ -128,25 +128,32 @@ export type { ClipTimeMap, ClipStretchAnchor } from "./clip-time-map";
 export { clipGainAt, normalizeClipEnvelope, unityClipEnvelope } from "./clip-envelope";
 export type { ClipEnvelope } from "./clip-envelope";
 export type {
-  RackEffect,
-  RackFilter,
-  RackCompressor,
-  RackDelay,
-  RackLimiter,
-  RackReverb,
-  RackEq,
-  RackCustom,
-  RackEffectDefinition,
-  RackEffectInstance,
-  RackEffectParameter,
   EffectSlot,
-  RackMacroMapping,
-  RackMacroParameter,
-  RackMacroSettings,
-  RackPreset,
-} from "./rack-preset";
-export { rackMacroRange, defineRackEffect } from "./rack-preset";
-export { rackDeviceId, splitRackDeviceId, mixerDeviceId, splitMixerDeviceId, generatorDeviceId, splitGeneratorDeviceId } from "./device-parameters";
+  FilterSlot,
+  CompressorSlot,
+  DelaySlot,
+  LimiterSlot,
+  ReverbSlot,
+  EqSlot,
+  CustomSlot,
+  EffectDefinition,
+  EffectInstance,
+  EffectParameter,
+  EffectSlotBase,
+  EffectMacroMapping,
+  EffectMacroParameter,
+  EffectMacroSettings,
+  EffectPreset,
+} from "./effect-preset";
+export { effectMacroRange, defineEffect } from "./effect-preset";
+export {
+  effectDeviceId,
+  splitEffectDeviceId,
+  mixerDeviceId,
+  splitMixerDeviceId,
+  generatorDeviceId,
+  splitGeneratorDeviceId,
+} from "./device-parameters";
 export { defineGenerator, GENERATOR_WINDOW_BEATS, GENERATOR_MAX_NOTE_BEATS } from "./generator";
 export type {
   GeneratorDefinition,

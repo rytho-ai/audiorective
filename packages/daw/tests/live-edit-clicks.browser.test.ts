@@ -315,7 +315,7 @@ function register(specs: Spec[]) {
 // Songs. 120 BPM: a beat is 0.5 s. Audio clips are in seconds, MIDI clips in beats.
 
 /** Track A holds a 250 Hz tone; B a 400 Hz tone; FX is an empty effect bus. The song plays from 2.0 s. */
-function audioSong(options: { rack?: "eq" | "filter"; sendTo?: boolean } = {}): Setup {
+function audioSong(options: { effects?: "eq" | "filter"; sendTo?: boolean } = {}): Setup {
   const project = new Project({ bpm: 120 });
   const a = project.addTrack("A", "audio");
   const b = project.addTrack("B", "audio");
@@ -323,9 +323,9 @@ function audioSong(options: { rack?: "eq" | "filter"; sendTo?: boolean } = {}): 
   const clipA = project.addAudioClip(a.id, sine(14), 0.5);
   const clipB = project.addAudioClip(b.id, sine(14, 0.2, 400), 0.5);
   project.setTrackRouting(a.id, { outputBusId: null, sends: options.sendTo ? [{ busId: fx.id, gain: 0.2 }] : [] });
-  if (options.rack === "eq")
+  if (options.effects === "eq")
     project.setTrackEffects(a.id, [{ id: "eq", type: "eq", enabled: true, wet: 1, bands: [{ frequency: 250, gain: 0, q: 1 }] }]);
-  if (options.rack === "filter")
+  if (options.effects === "filter")
     project.setTrackEffects(a.id, [{ id: "lp", type: "filter", enabled: true, wet: 1, mode: "lowpass", frequency: 8000, q: 0.7 }]);
   return { project, ids: { a: a.id, b: b.id, fx: fx.id }, clips: { a: clipA, b: clipB }, seek: 2 };
 }
@@ -493,13 +493,13 @@ describe("effects", () => {
     {
       name: "EQ band gain step",
       expect: "clean",
-      setup: () => audioSong({ rack: "eq" }),
+      setup: () => audioSong({ effects: "eq" }),
       act: (rig, rep) => rig.workspace.project.setTrackEffects(rig.ids.a, eq(alternate(rep, 9, -9))),
     },
     {
       name: "EQ band gain drag (20 steps, 10 ms)",
       expect: "clean",
-      setup: () => audioSong({ rack: "eq" }),
+      setup: () => audioSong({ effects: "eq" }),
       steps: 20,
       interval: 10,
       act: (rig, rep, step) => rig.workspace.project.setTrackEffects(rig.ids.a, eq(alternate(rep, step * 0.6, 12 - step * 0.6))),
@@ -507,13 +507,13 @@ describe("effects", () => {
     {
       name: "filter cutoff step",
       expect: "clean",
-      setup: () => audioSong({ rack: "filter" }),
+      setup: () => audioSong({ effects: "filter" }),
       act: (rig, rep) => rig.workspace.project.setTrackEffects(rig.ids.a, lp(alternate(rep, 1200, 8000))),
     },
     {
       name: "filter cutoff drag (20 steps, 10 ms)",
       expect: "clean",
-      setup: () => audioSong({ rack: "filter" }),
+      setup: () => audioSong({ effects: "filter" }),
       steps: 20,
       interval: 10,
       act: (rig, rep, step) => rig.workspace.project.setTrackEffects(rig.ids.a, lp(alternate(rep, 8000 - step * 300, 2000 + step * 300))),

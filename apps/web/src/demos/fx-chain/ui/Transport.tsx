@@ -19,27 +19,27 @@ function Hint() {
 }
 
 export function Transport() {
-  const { core, rack: rackCell } = useEngine();
-  const rack = useValue(rackCell);
-  const playing = useValue(rack.deck.cells.isPlaying);
+  const { core, chain: chainCell } = useEngine();
+  const chain = useValue(chainCell);
+  const playing = useValue(chain.deck.cells.isPlaying);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
 
   async function togglePlay() {
     await core.resume();
-    if (playing) rack.stop();
-    else rack.play();
+    if (playing) chain.stop();
+    else chain.play();
   }
 
   async function handleExport() {
     setExporting(true);
     setExportError(null);
     try {
-      const blob = await exportBars(4, 120, readSettings(rack), rack.deck.buffer);
+      const blob = await exportBars(4, 120, readSettings(chain), chain.deck.buffer);
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = "fx-rack.wav";
+      a.download = "fx-chain.wav";
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -62,7 +62,7 @@ export function Transport() {
 
         <div className="transport__pads">
           {PADS.map((pad) => (
-            <button key={pad.id} className="transport__pad" onClick={() => rack.hit(pad.id)} aria-label={`Hit ${pad.label}`}>
+            <button key={pad.id} className="transport__pad" onClick={() => chain.hit(pad.id)} aria-label={`Hit ${pad.label}`}>
               {pad.label}
             </button>
           ))}

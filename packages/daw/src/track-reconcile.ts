@@ -1,4 +1,4 @@
-import { retainRackMacroTargets } from "./rack-preset";
+import { retainEffectMacroTargets } from "./effect-preset";
 import type { AudioClipGainAutomation, ProjectTrack } from "./model";
 import type { TrackRuntime } from "./track-runtime";
 
@@ -35,11 +35,11 @@ export function collectGainAutomationEdits(
 export const deviceKeys = (track: ProjectTrack): readonly string[] =>
   track.devices.map((device) => `${device.id}\u0000${device.pluginId}\u0000${device.bundleUrl}`);
 
-/** Bring a live track's effect rack in line with its Project track without rebuilding it. */
-export function updateRack(runtime: TrackRuntime, track: ProjectTrack): void {
+/** Bring a live track's effects in line with its Project track without rebuilding it. */
+export function updateEffects(runtime: TrackRuntime, track: ProjectTrack): void {
   const effectsChanged = runtime.effectSettings !== track.effects;
   if (runtime.macroSettings !== track.effectMacros) {
-    const retained = effectsChanged ? retainRackMacroTargets(track.effects, runtime.macroSettings) : runtime.macroSettings;
+    const retained = effectsChanged ? retainEffectMacroTargets(track.effects, runtime.macroSettings) : runtime.macroSettings;
     const valuesOnly =
       retained.length === track.effectMacros.length &&
       retained.every((old, i) => {
@@ -52,14 +52,14 @@ export function updateRack(runtime: TrackRuntime, track: ProjectTrack): void {
         );
       });
     if (!valuesOnly) {
-      runtime.rack.setPreset({ effects: track.effects, macros: track.effectMacros });
+      runtime.effects.setPreset({ effects: track.effects, macros: track.effectMacros });
     } else {
-      if (effectsChanged) runtime.rack.setEffects(track.effects);
+      if (effectsChanged) runtime.effects.setEffects(track.effects);
       for (const [i, macro] of track.effectMacros.entries()) {
-        if (macro.value !== retained[i].value) runtime.rack.macro(macro.id)!.param.value = macro.value;
+        if (macro.value !== retained[i].value) runtime.effects.macro(macro.id)!.param.value = macro.value;
       }
     }
-  } else if (effectsChanged) runtime.rack.setEffects(track.effects);
+  } else if (effectsChanged) runtime.effects.setEffects(track.effects);
   runtime.effectSettings = track.effects;
   runtime.macroSettings = track.effectMacros;
 }
