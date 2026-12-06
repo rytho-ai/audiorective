@@ -32,6 +32,8 @@ export interface RackBaseOptions {
   newId?: (type: string, patch: Patch) => string;
   /** The module types whose first output feeds the destination (the speakers, or the host's track): a type name or a list. Default: none, and the caller wires outputs itself. */
   output?: string | readonly string[];
+  /** The module types whose first input is fed by the host's `input` (a rack under a host that has an `input` to give): a type name or a list. Default: none. */
+  input?: string | readonly string[];
 }
 
 /** A rack that owns its patch: edits write the patch cell, and a knob moved on a module is written back into it. */
@@ -48,8 +50,11 @@ export interface StandaloneRackOptions extends RackBaseOptions {
 
 /** A rack under a host (a DAW track, an app's own store) that owns the patch: there is no write-back, and edits are handed to the host. */
 export interface HostedRackOptions extends RackBaseOptions {
-  /** Where the rack runs: any context (an `OfflineAudioContext` renders it) and the node its `output` modules feed. */
-  host: { context: BaseAudioContext; destination: AudioNode };
+  /**
+   * Where the rack runs: any context (an `OfflineAudioContext` renders it), the node its `output` modules feed, and optionally the node whose signal feeds the first input of each `input`
+   * module (the audio of a DAW track an insert patch processes).
+   */
+  host: { context: BaseAudioContext; destination: AudioNode; input?: AudioNode };
   /** The host's patch, read only: the rack follows it. The host updates it. */
   patch: ReadonlyCell<Patch> | Cell<Patch>;
   /**
@@ -79,6 +84,8 @@ export interface Rack {
   readonly hosted: boolean;
   /** The module types whose output feeds the destination (the `output` option), as a list. */
   readonly output: readonly string[];
+  /** The module types whose input the host's signal feeds (the `input` option), as a list. */
+  readonly input: readonly string[];
   /** The live modules by patch id. Tracked: it changes when a module is added or removed. */
   readonly modules: ReadonlyCell<ReadonlyMap<string, Module>>;
   /** What in the patch could not be built or wired (an unknown type, a value out of range, a cable that cannot exist), with the reason. Tracked. */
@@ -128,6 +135,8 @@ export function createRack(options: RackOptions): Rack {
   const voices = options.voices ?? 1;
   const fade = options.fade ?? 0.008;
   const outputs = new Set(typeof options.output === "string" ? [options.output] : (options.output ?? []));
+  const inputs = new Set(typeof options.input === "string" ? [options.input] : (options.input ?? []));
+  const hostInput = options.host?.input;
   const descriptions = descriptionsOf(catalog);
   const edits = rackEdits(catalog, { newId: options.newId });
   const patch = options.patch;
@@ -264,6 +273,7 @@ export function createRack(options: RackOptions): Rack {
           setTimeout(() => g.disconnect(), (fade + 0.1) * 1000);
         }
       for (const m of mods.values()) if (outputs.has(m.type) && m.output) edges.push([m, destination]);
+      if (hostInput) for (const m of mods.values()) if (inputs.has(m.type) && m.input) edges.push([hostInput, m]);
       return edges;
     },
     { fade, owner: options.owner },
@@ -301,6 +311,7 @@ export function createRack(options: RackOptions): Rack {
     patch,
     hosted,
     output: [...outputs],
+    input: [...inputs],
     modules,
     problems,
     module: ((id: string, type?: AnyModuleClass) => {
