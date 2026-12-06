@@ -17,6 +17,11 @@ export interface JackOptions {
    * inputs (or outputs), not counting `moves` jacks. Not allowed together with `moves`.
    */
   port?: number;
+  /**
+   * The jack carries one channel per voice: as many channels as the module instance's `voices`. A mono output into a `voices` input is copied to every voice; a `voices`
+   * output into a mono input is refused (fold the voices down first, for example with `VoiceMix`). Default false: one channel.
+   */
+  voices?: boolean;
 }
 
 /** Options of `jack.controlIn`. */
@@ -75,6 +80,13 @@ export class Jack {
   readonly depth?: number;
   /** The worklet port the jack is wired to, for a worklet module; undefined for a `moves` jack and for a build module. */
   readonly port?: number;
+  /** True when the jack carries one channel per voice of its module (`module.voices`). */
+  readonly voices: boolean;
+  /**
+   * For a `voices` input of a module with more than one voice: the mono entry that copies a mono cable to every voice. The graph ends a cable that is not a
+   * `voices` output here. Undefined otherwise.
+   */
+  readonly spread?: GainNode;
   /** The unity `GainNode` that is this jack: cables connect to it, the module's DSP reads from or writes to it. */
   readonly node: GainNode;
   /** The module this jack belongs to. */
@@ -90,6 +102,8 @@ export class Jack {
     moves?: string;
     depth?: number;
     port?: number;
+    voices?: boolean;
+    spread?: GainNode;
     node: GainNode;
     owner: Module;
   }) {
@@ -101,6 +115,8 @@ export class Jack {
     this.moves = init.moves;
     this.depth = init.depth;
     this.port = init.port;
+    this.voices = init.voices === true;
+    this.spread = init.spread;
     this.node = init.node;
     this.owner = init.owner;
   }

@@ -8,6 +8,9 @@ import type { ParamScale } from "./range";
 import { registerWorklet } from "./registerWorklet";
 import type { SchedulableParam } from "./SchedulableParam";
 
+/** The most voices a module instance can carry (channels of a `voices` jack). */
+export const MAX_VOICES = 16;
+
 /** A number param of a module: a `SchedulableParam` on the instance. */
 export interface NumberParamSpec {
   /** Marks a number param. */
@@ -119,6 +122,8 @@ export interface JackDescription {
   depth?: number;
   /** The worklet port, when the definition fixed one. */
   port?: number;
+  /** True when the jack carries one channel per voice of the module instance. Absent for a mono jack. */
+  voices?: boolean;
 }
 /** What a module type says of itself, as plain JSON: no instance and no `AudioContext` needed. */
 export interface ModuleDescription {
@@ -139,6 +144,8 @@ export interface ModuleDescription {
 export interface ModuleInstanceDescription extends Omit<ModuleDescription, "params"> {
   /** The id given to the constructor, when there is one. */
   id?: string;
+  /** The instance's voices count. */
+  voices: number;
   /** Every param by key, with its current value. */
   params: Record<string, ParamValueDescription>;
 }
@@ -149,9 +156,11 @@ export interface ModuleBuildEnv<P, J> {
   context: BaseAudioContext;
   /** The `id` given to the constructor, or undefined (a noise source can seed itself from it, for example). */
   id: string | undefined;
+  /** The instance's voices count: the channels of every `voices` jack, 1 by default. */
+  voices: number;
   /** The module's params. */
   params: ParamsOf<P>;
-  /** The unity `GainNode` behind every jack: connect an input jack into your nodes and your nodes into an output jack. */
+  /** The unity `GainNode` behind every jack: connect an input jack into your nodes and your nodes into an output jack. A `voices` jack has `voices` channels (explicit, discrete). */
   jacks: { readonly [K in keyof J]: GainNode };
   /** Each number param as a signal: a `ConstantSourceNode` whose output is the knob value plus what the param's control inputs add. Connect it to a native `AudioParam` whose own value is 0. */
   signals: { readonly [K in keyof P as P[K] extends NumberParamSpec ? K : never]: ConstantSourceNode };
@@ -218,6 +227,8 @@ export interface ModuleOptions<P> {
   id?: string;
   /** Starting values; each is checked like a write and a bad one throws. */
   params?: Partial<ValuesOf<P>>;
+  /** How many voices the instance carries: the channels of each of its `voices` jacks, a whole number from 1 to 16. Fixed for the life of the instance. Default 1. */
+  voices?: number;
 }
 
 /** What `defineModule` returns: a class with a static description. */
@@ -284,6 +295,7 @@ function normalize(def: ModuleDefinition<Record<string, ModuleParamSpec>, Record
   for (const [key, spec] of jackEntries) {
     const entry: JackDescription = { label: spec.label ?? key, direction: spec.direction, signal: spec.signal };
     if (spec.description !== undefined) entry.description = spec.description;
+    if (spec.voices === true) entry.voices = true;
     if (spec.moves !== undefined) {
       if (spec.direction !== "in") fail(type, `jack "${key}" is an output and cannot move a param`);
       if (spec.port !== undefined) fail(type, `jack "${key}" has both port and moves; a moves jack feeds a param, not a worklet port`);
@@ -292,6 +304,11 @@ function normalize(def: ModuleDefinition<Record<string, ModuleParamSpec>, Record
         fail(
           type,
           `jack "${key}" moves "${spec.moves}", which is not a number param; number params: ${numberParams.map(([k]) => k).join(", ") || "(none)"}`,
+        );
+      if (spec.voices === true)
+        fail(
+          type,
+          `jack "${key}" moves "${spec.moves}" and carries voices; a voices control input that moves a param needs a dsp module (per-voice params)`,
         );
       const raw = spec.depth as unknown;
       if (raw !== undefined && (typeof raw !== "number" || !Number.isFinite(raw)))
@@ -349,6 +366,8 @@ export class Module<
   readonly title: string;
   /** The id given to the constructor, or undefined. */
   readonly id?: string;
+  /** The voices count given to the constructor (1 by default): the channels of every `voices` jack. */
+  readonly voices: number;
   /** The module's params, typed from the definition. */
   declare readonly params: ParamsOf<P>;
   /** The module's jacks by key. */
@@ -376,10 +395,30 @@ export class Module<
       throw new Error(
         `Module "${type}" is not loaded for this context: await the module class's load(context) once before constructing it (a catalog's load(context) loads every type).`,
       );
+    const voices = options?.voices ?? 1;
+    if (!Number.isInteger(voices) || voices < 1 || voices > MAX_VOICES)
+      throw new Error(`Module "${type}": voices must be a whole number from 1 to ${MAX_VOICES}; got ${voices}`);
     const gains: Record<string, GainNode> = {};
+    const spreads: Record<string, GainNode> = {};
     const jackEntries = Object.entries(def.jacks);
-    for (const [key] of jackEntries) gains[key] = new GainNode(context);
     const extraNodes: AudioNode[] = [];
+    for (const [key, spec] of jackEntries) {
+      // a voices jack has exactly one channel per voice and never mixes them by a speaker layout (only 2, 4 and 6 channels have one)
+      const node = new GainNode(
+        context,
+        spec.voices === true ? { channelCount: voices, channelCountMode: "explicit", channelInterpretation: "discrete" } : undefined,
+      );
+      gains[key] = node;
+      if (spec.voices === true && spec.direction === "in" && voices > 1) {
+        // a mono cable ends on `spread`, whose one channel a merger puts on every voice; a voices cable ends on the jack itself
+        const entry = new GainNode(context, { channelCount: 1, channelCountMode: "explicit", channelInterpretation: "discrete" });
+        const merger = new ChannelMergerNode(context, { numberOfInputs: voices });
+        for (let v = 0; v < voices; v++) entry.connect(merger, 0, v);
+        merger.connect(node);
+        spreads[key] = entry;
+        extraNodes.push(entry, merger);
+      }
+    }
     const signals: Record<string, ConstantSourceNode> = {};
     const signalList: ConstantSourceNode[] = [];
     let workletNode: AudioWorkletNode | undefined;
@@ -404,8 +443,12 @@ export class Module<
           numberOfOutputs: outPorts.length === 0 ? 0 : maxPort(outPorts),
           ...w.options,
         };
-        if (nodeOptions.outputChannelCount === undefined && nodeOptions.numberOfOutputs! > 0)
-          nodeOptions.outputChannelCount = Array(nodeOptions.numberOfOutputs).fill(1);
+        if (nodeOptions.outputChannelCount === undefined && nodeOptions.numberOfOutputs! > 0) {
+          // a worklet's output width is fixed when it is made: a voices output has one channel per voice of this instance
+          const widths: number[] = Array(nodeOptions.numberOfOutputs).fill(1);
+          for (const [key, spec] of outPorts) if (spec.voices === true) widths[portOf(outPorts, key)] = voices;
+          nodeOptions.outputChannelCount = widths;
+        }
         const node = helpers.worklet(w.name, nodeOptions);
         workletNode = node;
         for (const [key] of inPorts) gains[key]!.connect(node, 0, portOf(inPorts, key));
@@ -476,7 +519,7 @@ export class Module<
       }
 
       if (def.build) {
-        const env = { context, id: options?.id, params: made, jacks: gains, signals, worklet: helpers.worklet } as unknown as ModuleBuildEnv<
+        const env = { context, id: options?.id, voices, params: made, jacks: gains, signals, worklet: helpers.worklet } as unknown as ModuleBuildEnv<
           Record<string, ModuleParamSpec>,
           Record<string, JackSpec>
         >;
@@ -487,6 +530,7 @@ export class Module<
     });
 
     this.type = type;
+    this.voices = voices;
     this.title = def.title;
     this.id = options?.id;
     this.paths = internals.paths;
@@ -508,6 +552,8 @@ export class Module<
         moves: d.moves,
         depth: d.depth,
         port: d.port,
+        voices: spec.voices === true,
+        spread: spreads[key],
         node: gains[key]!,
         owner: this as unknown as Module,
       });
@@ -548,6 +594,7 @@ export class Module<
     const out: ModuleInstanceDescription = {
       ...structuredClone({ ...base, params: {} }),
       params,
+      voices: this.voices,
     };
     if (this.id !== undefined) out.id = this.id;
     return out;
