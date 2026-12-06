@@ -1755,6 +1755,19 @@
         "Does not invent a stop(), start() or removeProcessor() method on the engine"
       ],
       "required_references": ["audiorective/references/core.md"]
+    },
+    {
+      "id": 135,
+      "prompt": "I'm building a filter module UI with @audiorective/core. The cutoff Param goes 20 to 20000 Hz and should feel even per octave on a knob; I also want the knob's text to read like '1.2 kHz', a reset-to-default, and a text field whose input must be refused (without writing) when it is out of range. Show the param definition and how the knob, label and text field use it. Don't run anything.",
+      "expected_output": "Declares the param with unit and scale: log; uses param.position for the knob travel, param.format() for the label, param.reset(), and param.check(value) before writing in the text field",
+      "files": [],
+      "expectations": [
+        "Declares the cutoff with min 20, max 20000, unit \"Hz\" and scale \"log\" on the param itself (param({ ... }) options), not in a separate map kept by the UI",
+        "Reads and writes the knob through param.position (0..1) instead of hand-written log/exp maths",
+        "Shows the readout with param.format() (for example \"1.2 kHz\") instead of building the text by hand",
+        "Resets with param.reset() and validates typed input with param.check(value), writing result.value only when result.ok, and notes that a plain .value write does not enforce min and max",
+        "Does not invent a normalize(), toLog() or setNormalized() method on Param"
+      ]
     }
   ]
 }

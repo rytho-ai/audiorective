@@ -7,7 +7,7 @@ export interface ParamBind<T> {
   set?: (value: T) => void;
 }
 
-export interface ParamOptions<T> extends Partial<Pick<ParamSpec, "label" | "min" | "max" | "step">> {
+export interface ParamOptions<T> extends Partial<Pick<ParamSpec, "label" | "min" | "max" | "step" | "unit" | "scale">> {
   /** Initial unformatted value; numeric values use the parameter's native units. */
   default: T;
   /** Optional property binding; omission keeps the parameter as pure reactive state. */

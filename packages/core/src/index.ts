@@ -1,4 +1,5 @@
 export { Param } from "./Param";
+export type { ParamKind, ParamCheck } from "./Param";
 export { SchedulableParam } from "./SchedulableParam";
 export { ParamSync, DEFAULT_SYNC_INTERVAL_MS } from "./ParamSync";
 export { AudioProcessor } from "./AudioProcessor";
@@ -10,7 +11,8 @@ export type { CellOptions } from "./Cell";
 export { effect, computed } from "alien-signals";
 export { Spatial } from "./Spatial";
 export type { SpatialOptions } from "./Spatial";
-export type { ValueRange, ParamRange, ParamSpec } from "./range";
+export type { ValueRange, ParamRange, ParamSpec, ParamScale, NormalizedSpec } from "./range";
+export { toNormalized, fromNormalized, formatParamValue } from "./range";
 export type { ParamBind, ParamOptions, SignalAccessor, ComputedAccessor, Readable } from "./types";
 export type { BuildHelpers, BuildResult } from "./AudioProcessor";
 export { loadAudioBuffer, AudioBufferCache } from "./loadAudioBuffer";
