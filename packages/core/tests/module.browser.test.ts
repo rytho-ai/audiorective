@@ -267,6 +267,15 @@ describe("defineModule", () => {
     expect(m.tap.port.onmessage).toBeNull();
   });
 
+  it("tells the build function the instance's id", () => {
+    const seen: (string | undefined)[] = [];
+    const T = defineModule({ type: "ids", title: "Ids", params: {}, jacks: { out: jack.audioOut() }, build: ({ id }) => void seen.push(id) });
+    const ctx = new OfflineAudioContext(1, 128, 48000);
+    new T(ctx, { id: "x1" }).dispose();
+    new T(ctx).dispose();
+    expect(seen).toEqual(["x1", undefined]);
+  });
+
   it("runs the build module's reset hook and disposer", () => {
     const calls: string[] = [];
     const T = defineModule({

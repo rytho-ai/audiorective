@@ -77,7 +77,7 @@ export const catalog = createCatalog([Amp, Echo]);
 | `param.choice({ default, choices, label? })`                                    | `Param<"a" \| "b">` | Plain state: a worklet does not see it unless the module forwards it                         |
 | `param.toggle({ default, label? })`                                             | `Param<boolean>`    | Plain state, like a choice                                                                   |
 
-In a **worklet** module a number param is bound to the worklet's `AudioParam` of the same name (the worklet must declare it in `parameterDescriptors`). In a **`build`** module a number param is backed by a constant signal, handed to `build` as `signals.<name>`: connect it to a native `AudioParam` whose own value is 0 (a `DelayNode`'s `delayTime` or a `GainNode`'s `gain` are 0 until you set them). `new Type(context, { id, params })` takes starting values; each is checked like `param.check` and a bad one throws.
+In a **worklet** module a number param is bound to the worklet's `AudioParam` of the same name (the worklet must declare it in `parameterDescriptors`). In a **`build`** module a number param is backed by a constant signal, handed to `build` as `signals.<name>`: connect it to a native `AudioParam` whose own value is 0 (a `DelayNode`'s `delayTime` or a `GainNode`'s `gain` are 0 until you set them). `build` also gets `context`, `jacks`, the instance's `id` (a noise source can seed itself from it) and `worklet(name, options?)`. `new Type(context, { id, params })` takes starting values; each is checked like `param.check` and a bad one throws.
 
 ## Jacks
 

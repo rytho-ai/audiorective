@@ -147,6 +147,8 @@ export interface ModuleInstanceDescription extends Omit<ModuleDescription, "para
 export interface ModuleBuildEnv<P, J> {
   /** The context the module is built on. */
   context: BaseAudioContext;
+  /** The `id` given to the constructor, or undefined (a noise source can seed itself from it, for example). */
+  id: string | undefined;
   /** The module's params. */
   params: ParamsOf<P>;
   /** The unity `GainNode` behind every jack: connect an input jack into your nodes and your nodes into an output jack. */
@@ -474,7 +476,7 @@ export class Module<
       }
 
       if (def.build) {
-        const env = { context, params: made, jacks: gains, signals, worklet: helpers.worklet } as unknown as ModuleBuildEnv<
+        const env = { context, id: options?.id, params: made, jacks: gains, signals, worklet: helpers.worklet } as unknown as ModuleBuildEnv<
           Record<string, ModuleParamSpec>,
           Record<string, JackSpec>
         >;
