@@ -4,7 +4,7 @@ export { SchedulableParam } from "./SchedulableParam";
 export { ParamSync, DEFAULT_SYNC_INTERVAL_MS } from "./ParamSync";
 export { AudioProcessor } from "./AudioProcessor";
 export { AudioEngine, createEngine } from "./AudioEngine";
-export type { AudioEngineOptions } from "./AudioEngine";
+export type { AudioEngineOptions, EngineResources, Keyed } from "./AudioEngine";
 export { EngineEnvironmentError, LatencyUnknownError } from "./errors";
 export { Cell, cell, ReadonlyCell, readonlyCell, batch, untracked } from "./Cell";
 export type { CellOptions } from "./Cell";
@@ -44,7 +44,18 @@ export { hash01 } from "./hash";
 export { renderOffline } from "./renderOffline";
 export type { RenderOfflineOptions } from "./renderOffline";
 export { defineGraph } from "./graph";
-export type { GraphEdge, EdgeList, EdgeOptions, GraphHandle, GraphOptions, GraphSource, GraphSink, GraphSnapshot } from "./graph";
+export type {
+  EdgeVerdict,
+  GraphEdge,
+  EdgeList,
+  EdgeOptions,
+  GraphHandle,
+  GraphOptions,
+  GraphSource,
+  GraphSink,
+  GraphSnapshot,
+  RefusedEdge,
+} from "./graph";
 export type { PCMData, PcmFromAudioBufferOptions } from "./pcm";
 export { pcmFromAudioBuffer } from "./pcm";
 export { encodeWav, encodeWavBytes, encodeWavData, encodeWavHeader } from "./wav";

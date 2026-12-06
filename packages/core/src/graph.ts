@@ -370,6 +370,8 @@ function pushWire(map: Map<AudioNode, Wire[]>, key: AudioNode, wire: Wire): void
 
 /** Time constant for compensation-route handovers; settle exactly after ten constants. */
 const COMPENSATION_GATE = 0.003;
+/** A fade-out is a decay of this many time constants over the fade: 8 constants leave 0.03% of the level. */
+const FADE_OUT_CONSTANTS = 8;
 
 interface SolveResult {
   arrival: Map<AudioNode, number>;
@@ -677,8 +679,11 @@ export function defineGraph(fn: () => EdgeList, options: GraphOptions): GraphHan
       route.until = end + 2 * quantum;
       fading.add(route);
       for (const branch of route.branches) {
+        // A target curve starts from wherever the gain is now (a ramp would start from the end of the previous event); it is within 0.03%
+        // of silence at `end`, where the gate is set to 0.
         branch.gate.gain.cancelAndHoldAtTime(now);
-        branch.gate.gain.linearRampToValueAtTime(0, end);
+        branch.gate.gain.setTargetAtTime(0, now, route.fade / FADE_OUT_CONSTANTS);
+        branch.gate.gain.setValueAtTime(0, end);
         retireAfter(route, branch, route.until, true);
       }
       return;
