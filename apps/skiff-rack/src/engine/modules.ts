@@ -1,46 +1,14 @@
-import {
-  AudioProcessor,
-  cell,
-  readonlyCell,
-  registerWorklet,
-  type BuildHelpers,
-  type BuildResult,
-  type ParamScale,
-  type Param,
-  type ReadonlyCell,
-  type SchedulableParam,
-} from "@audiorective/core";
-import { Limiter } from "@audiorective/effects";
-import { WORKLET_PRELUDE, V, GATE_HIGH, MAX_VOICES } from "./signal";
-import { PARAM_UNIT, SPECS, type ModuleType, type ParamDef } from "../modules/specs";
-import vcaSrc from "./worklets/vca.worklet.js?raw";
-import sumSrc from "./worklets/sum.worklet.js?raw";
-import vcoSrc from "./worklets/vco.worklet.js?raw";
-import vcfSrc from "./worklets/vcf.worklet.js?raw";
-import envSrc from "./worklets/env.worklet.js?raw";
-import seqSrc from "./worklets/seq.worklet.js?raw";
-import clockSrc from "./worklets/clock.worklet.js?raw";
-import lfoSrc from "./worklets/lfo.worklet.js?raw";
-import scopeSrc from "./worklets/scope.worklet.js?raw";
+import { cell, readonlyCell, type Jack, type Module, type Param, type ReadonlyCell } from "@audiorective/core";
+import type { Limiter } from "@audiorective/effects";
+import { catalog, Clock, Echo, Env, Lfo, MidiCv, Mixer, Noise, Out, POLY, Scope, Seq, Vca, Vcf, Vco } from "./defs";
+import { LIMIT_DB, sumNode, takeHandoff, type Handoff } from "./builds";
+import { GATE_HIGH, MAX_VOICES, V } from "./signal";
+import { voiceOutIds, type ModuleType } from "../modules/specs";
+
+export { LIMIT_DB };
 
 /** Load every worklet module of the rack into a context. Done once, before the first module is built, so a module's node exists synchronously. */
-export async function registerRackWorklets(ctx: BaseAudioContext): Promise<void> {
-  await Promise.all(
-    (
-      [
-        ["rack-vco", vcoSrc],
-        ["rack-vcf", vcfSrc],
-        ["rack-vca", vcaSrc],
-        ["rack-sum", sumSrc],
-        ["rack-env", envSrc],
-        ["rack-seq", seqSrc],
-        ["rack-clock", clockSrc],
-        ["rack-lfo", lfoSrc],
-        ["rack-scope", scopeSrc],
-      ] as const
-    ).map(([name, src]) => registerWorklet(ctx, name, WORKLET_PRELUDE + src)),
-  );
-}
+export const registerRackWorklets = (ctx: BaseAudioContext): Promise<void> => catalog.load(ctx);
 
 /**
  * How long a worklet's `process()` takes, as the worklet itself can tell. AudioWorkletGlobalScope has no `performance` (checked in the
@@ -69,489 +37,294 @@ export class CpuStat {
   }
 }
 
-export type JackMap = Record<string, GainNode>;
-type Params = Record<string, SchedulableParam | Param<number>>;
-// AudioProcessor refuses a string-indexed registry ("params not declared"), so each module names its knobs
-type Knobs<K extends string> = Record<K, SchedulableParam>;
-type SeqKnobs = Knobs<"s1" | "s2" | "s3" | "s4" | "s5" | "s6" | "s7" | "s8" | "tempo" | "length" | "run">;
-type VcoKnobs = Knobs<"frequency" | "fine" | "fm" | "pw">;
-type VcfKnobs = Knobs<"cutoff" | "reso" | "drive" | "cvamt">;
-type EnvKnobs = Knobs<"attack" | "decay" | "sustain" | "release">;
-type VcaKnobs = Knobs<"level" | "cv">;
-type EchoKnobs = Knobs<"time" | "feedback" | "mix">;
-type OutKnobs = Knobs<"volume">;
-type ClockKnobs = Knobs<"tempo" | "run">;
-type LfoKnobs = Knobs<"rate" | "level" | "phase" | "sync">;
-type ScopeKnobs = Knobs<"time" | "scalea" | "scaleb" | "trig">;
-type NoiseKnobs = Knobs<"level" | "colour">;
-type MixerKnobs = Knobs<"ch1" | "ch2" | "ch3" | "ch4" | "master">;
-// MIDI·CV has no AudioParam to bind (its outputs are constant sources the voice logic writes), so its knobs are plain params
-type MidiKnobs = Record<"voices" | "glide" | "bend" | "cca" | "ccb", Param<number>>;
+/** What the rack adds to each module type: the jacks that carry voices (polyphony is still the app's own) and whether the worklet follows the patched jacks. */
+export interface RackConfig {
+  /** output jacks that carry one channel per voice */
+  voiceOuts?: readonly string[];
+  /** the worklet is told which of its jacks have a cable (`setPatched`) and acknowledges it (`settled`) */
+  adopt?: boolean;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Ctor<T> = new (...args: any[]) => T;
 
 /**
- * Every module is one AudioProcessor. A jack is a unity GainNode, so a cable is always `outJack -> inJack`
- * between two plain nodes: unique to connect and disconnect, summing when several cables meet, and the same
- * thing whether the jack ends in a worklet input port or an AudioParam.
+ * What every rack module has on top of its definition: a level tap on every output jack, the input range a knob's ring reads, the
+ * voices of the module and which twin of an input jack a cable ends on, the worklet's timing, and the patched-jack handshake.
+ * The jacks themselves, the knobs (`params`) and the ports come from `defineModule` (`defs.ts`).
  */
-export abstract class RackModule<P extends Params = Params, C extends Record<string, any> = {}> extends AudioProcessor<P, C> {
-  readonly inJacks: JackMap;
-  readonly outJacks: JackMap;
-  /**
-   * The polyphonic input jacks have a second node. Cables from a source with one voice end on `inJacks` (the module's mono port: added to every voice),
-   * cables from a source with several voices end on `inPoly` (channel v is voice v). Both feed the worklet, which adds them.
-   */
-  readonly inPoly: JackMap;
-  private readonly voiceOuts: string[];
-  private readonly cpuStats: CpuStat[] = [];
-  /** every worklet of the module: told to let go of its processor on dispose (the port and the node are released by the library) */
-  private readonly workletNodes: AudioWorkletNode[] = [];
-  private _voices = 1;
-  private readonly _primary: AudioNode;
-  protected readonly teardown: Array<() => void> = [];
-  /** one analyser per output jack: the cable view reads the level of the signal that leaves the jack */
-  private readonly taps: Record<string, AnalyserNode> = {};
-  private readonly tapBuf = new Float32Array(256);
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function withRack<TBase extends Ctor<Module<any, any>>>(Base: TBase, cfg: RackConfig = {}) {
+  return class RackModule extends Base {
+    /** what the module's `build` left for this class (see `builds.ts`) */
+    readonly handoff: Handoff;
+    private readonly cpuStats: CpuStat[] = [];
+    /** every worklet of the module: told to let go of its processor on dispose (the port and the node are released by the library) */
+    private readonly workletNodes: AudioWorkletNode[] = [];
+    private _voices = 1;
+    private readonly voiceOuts: readonly string[];
+    private readonly taps: Record<string, AnalyserNode> = {};
+    private readonly tapBuf = new Float32Array(256);
+    private readonly inTaps: Record<string, AnalyserNode> = {};
+    private readonly inBuf = new Float32Array(1024);
+    private patchNode?: AudioWorkletNode;
+    private patchState?: { patched: Record<string, boolean>; patchedOut: Record<string, boolean> };
+    private sent = 0;
+    private ackedSeq = 0;
+    private waiters: Array<() => void> = [];
+    private gone = false;
 
-  protected constructor(
-    ctx: BaseAudioContext,
-    inJacks: JackMap,
-    outJacks: JackMap,
-    primary: AudioNode,
-    build: (helpers: BuildHelpers) => BuildResult<P, C>,
-    inPoly: JackMap = {},
-    voiceOuts: string[] = [],
-  ) {
-    let make!: BuildHelpers["worklet"];
-    super(ctx, (h) => {
-      make = h.worklet;
-      return build(h);
-    });
-    this.inJacks = inJacks;
-    this.outJacks = outJacks;
-    this.inPoly = inPoly;
-    this.voiceOuts = voiceOuts;
-    this._primary = primary;
-    // a cable of a polyphonic output carries as many channels as the module has voices: the jack keeps exactly that many (explicit, discrete)
-    for (const id of voiceOuts) {
-      const j = outJacks[id]!;
-      j.channelCountMode = "explicit";
-      j.channelInterpretation = "discrete";
-      j.channelCount = 1;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    constructor(...args: any[]) {
+      super(...args);
+      this.handoff = takeHandoff();
+      this.voiceOuts = cfg.voiceOuts ?? [];
+      const jacks = this.jacks as Record<string, Jack>;
+      // discrete: a mono cable meeting an eight-voice cable on one jack must not be spread by a speaker-layout up-mix (only 2, 4 and 6 channels have one)
+      for (const j of Object.values(jacks)) j.node.channelInterpretation = "discrete";
+      // a cable of a polyphonic output carries as many channels as the module has voices: the jack keeps exactly that many (explicit, discrete)
+      for (const id of this.voiceOuts) {
+        const j = jacks[id]!.node;
+        j.channelCountMode = "explicit";
+        j.channelCount = 1;
+      }
+      for (const n of [...(this.worklet ? [this.worklet] : []), ...this.handoff.workletNodes]) this.track(n);
+      // the level light of a cable reads one analyser per output jack; a polyphonic jack goes through a summing worklet first (an analyser reads channel 0 only)
+      const outs = Object.values(jacks).filter((j) => j.direction === "out");
+      const sumJacks = outs.filter((j) => this.voiceOuts.includes(j.name));
+      const tapSum = sumJacks.length ? sumNode((name, options) => this.createWorklet(name, options), sumJacks.length) : null;
+      for (const j of outs) {
+        this.taps[j.name] = new AnalyserNode(this.context, { fftSize: 256 });
+        const k = sumJacks.indexOf(j);
+        if (tapSum && k >= 0) {
+          j.node.connect(tapSum, 0, k);
+          tapSum.connect(this.taps[j.name]!, k, 0);
+        } else j.node.connect(this.taps[j.name]!);
+      }
+      if (tapSum) this.track(tapSum);
+      if (cfg.adopt && this.worklet) this.adopt(this.worklet);
     }
-    // the level light of a cable reads one analyser per output jack; a polyphonic jack goes through a summing worklet first (an analyser reads channel 0 only)
-    const sumJacks = Object.keys(outJacks).filter((id) => voiceOuts.includes(id));
-    const tapSum = sumJacks.length ? sumNode(make, sumJacks.length) : null;
-    for (const [id, jack] of Object.entries(outJacks)) {
-      this.taps[id] = new AnalyserNode(ctx, { fftSize: 256 });
-      const k = sumJacks.indexOf(id);
-      if (tapSum && k >= 0) {
-        jack.connect(tapSum, 0, k);
-        tapSum.connect(this.taps[id]!, k, 0);
-      } else jack.connect(this.taps[id]!);
+
+    /** time this worklet's process() (the module's measurable share of the render thread; native nodes cannot be timed) */
+    protected track(node: AudioWorkletNode): void {
+      this.cpuStats.push(new CpuStat(node));
+      this.workletNodes.push(node);
     }
-    if (tapSum) this.track(tapSum);
-  }
-  /** time this worklet's process() (the module's measurable share of the render thread; native nodes cannot be timed) */
-  protected track(node: AudioWorkletNode): void {
-    this.cpuStats.push(new CpuStat(node));
-    this.workletNodes.push(node);
-  }
-  /**
-   * Mean time of all this module's worklets per render quantum, in ms, and as a share of the quantum's duration
-   * (128 samples: 2.67 ms at 48 kHz). The share is the module's load on the audio render thread, 1.0 meaning the whole budget.
-   */
-  cpu(): { ms: number; load: number } {
-    const ms = this.cpuStats.reduce((a, s) => a + s.meanMs, 0);
-    return { ms, load: ms / ((128 / this.context.sampleRate) * 1000) };
-  }
-  /** how many voices this module computes now (set by the engine from the patch, see `engine/voices.ts`); a mono module is 1 */
-  get voices() {
-    return this._voices;
-  }
-  setVoices(n: number) {
-    n = Math.max(1, Math.min(MAX_VOICES, Math.round(n)));
-    if (n === this._voices) return;
-    this._voices = n;
-    for (const id of this.voiceOuts) this.outJacks[id]!.channelCount = n;
-  }
-  /** the input node a cable from a source with `srcVoices` voices ends on */
-  inputFor(jack: string, srcVoices: number): GainNode | undefined {
-    return srcVoices > 1 && this.inPoly[jack] ? this.inPoly[jack] : this.inJacks[jack];
-  }
-  /** peak of the last 256 samples at an output jack, in sample units (audio 1.0 = 5 V, gate 2.0 = 10 V) */
-  level(jack: string): number {
-    const tap = this.taps[jack];
-    if (!tap) return 0;
-    tap.getFloatTimeDomainData(this.tapBuf);
-    let peak = 0;
-    for (let i = 0; i < this.tapBuf.length; i++) peak = Math.max(peak, Math.abs(this.tapBuf[i]!));
-    return peak;
-  }
-  get output(): AudioNode {
-    return this._primary;
-  }
-  /** a knob by its spec id (the typed `params` is for code that knows the module type) */
-  knob(id: string): Param<number> {
-    return (this.params as unknown as Record<string, Param<number>>)[id]!;
-  }
-  private readonly inTaps: Record<string, AnalyserNode> = {};
-  private readonly inBuf = new Float32Array(1024);
-  /**
-   * lowest and highest sample the cables on an input jack carried over the last 1024 samples (about 21 ms), or null when nothing is
-   * measured yet. The analyser is made the first time a knob's ring asks, so a jack nobody watches costs nothing.
-   */
-  inputRange(jack: string): { min: number; max: number } | null {
-    const j = this.inJacks[jack];
-    if (!j) return null;
-    let tap = this.inTaps[jack];
-    if (!tap) {
-      tap = new AnalyserNode(this.context, { fftSize: 1024 });
-      j.connect(tap);
-      this.inPoly[jack]?.connect(tap); // a polyphonic cable shows as its first voice (an analyser reads channel 0)
-      this.inTaps[jack] = tap;
+    /**
+     * Mean time of all this module's worklets per render quantum, in ms, and as a share of the quantum's duration
+     * (128 samples: 2.67 ms at 48 kHz). The share is the module's load on the audio render thread, 1.0 meaning the whole budget.
+     */
+    cpu(): { ms: number; load: number } {
+      const ms = this.cpuStats.reduce((a, s) => a + s.meanMs, 0);
+      return { ms, load: ms / ((128 / this.context.sampleRate) * 1000) };
+    }
+    /** how many voices this module computes now (set by the engine from the patch, see `engine/voices.ts`); a mono module is 1 */
+    get voices() {
+      return this._voices;
+    }
+    setVoices(n: number) {
+      n = Math.max(1, Math.min(MAX_VOICES, Math.round(n)));
+      if (n === this._voices) return;
+      this._voices = n;
+      for (const id of this.voiceOuts) (this.jacks as Record<string, Jack>)[id]!.node.channelCount = n;
+    }
+    /** the input jack a cable from a source with `srcVoices` voices ends on: the polyphonic twin when the source has several, else the mono jack */
+    inputFor(jack: string, srcVoices: number): Jack | undefined {
+      return (srcVoices > 1 ? this.jack(jack + POLY) : undefined) ?? this.jack(jack);
+    }
+    /** peak of the last 256 samples at an output jack, in sample units (audio 1.0 = 5 V, gate 2.0 = 10 V) */
+    level(jack: string): number {
+      const tap = this.taps[jack];
+      if (!tap) return 0;
+      tap.getFloatTimeDomainData(this.tapBuf);
+      let peak = 0;
+      for (let i = 0; i < this.tapBuf.length; i++) peak = Math.max(peak, Math.abs(this.tapBuf[i]!));
+      return peak;
+    }
+    /** a knob by its spec id (the typed `params` is for code that knows the module type) */
+    knob(id: string): Param<number> {
+      return (this.params as unknown as Record<string, Param<number>>)[id]!;
+    }
+    /**
+     * lowest and highest sample the cables on an input jack carried over the last 1024 samples (about 21 ms), or null when nothing is
+     * measured yet. The analyser is made the first time a knob's ring asks, so a jack nobody watches costs nothing.
+     */
+    inputRange(jack: string): { min: number; max: number } | null {
+      const j = this.jack(jack);
+      if (!j) return null;
+      let tap = this.inTaps[jack];
+      if (!tap) {
+        tap = new AnalyserNode(this.context, { fftSize: 1024 });
+        j.node.connect(tap);
+        this.jack(jack + POLY)?.node.connect(tap); // a polyphonic cable shows as its first voice (an analyser reads channel 0)
+        this.inTaps[jack] = tap;
+        return null;
+      }
+      tap.getFloatTimeDomainData(this.inBuf);
+      let min = Infinity,
+        max = -Infinity;
+      for (let i = 0; i < this.inBuf.length; i++) {
+        const x = this.inBuf[i]!;
+        if (x < min) min = x;
+        if (x > max) max = x;
+      }
+      return { min, max };
+    }
+    /** peaks of the module's own level lights, by name (only modules with such lights override it) */
+    meters(): Record<string, number> | null {
       return null;
     }
-    tap.getFloatTimeDomainData(this.inBuf);
-    let min = Infinity,
-      max = -Infinity;
-    for (let i = 0; i < this.inBuf.length; i++) {
-      const x = this.inBuf[i]!;
-      if (x < min) min = x;
-      if (x > max) max = x;
+    /**
+     * A worklet cannot see which of its jacks have a cable (every jack is a gain node that always feeds its port), so the engine tells it.
+     * The state is sent whenever it changes and again when the processor says it is ready: a message posted right after
+     * `new AudioWorkletNode` can reach a processor that does not exist yet (see the friction log).
+     */
+    protected adopt(node: AudioWorkletNode): void {
+      this.patchNode = node;
+      node.port.addEventListener("message", (e: MessageEvent) => {
+        if (e.data && e.data.ready) this.resendPatched();
+        if (e.data && e.data.ack) this.acked(e.data.ack);
+      });
+      node.port.start();
     }
-    return { min, max };
-  }
-  /** peaks of the module's own level lights, by name (only modules with such lights override it) */
-  meters(): Record<string, number> | null {
-    return null;
-  }
-  private patchNode?: AudioWorkletNode;
-  private patchState?: { patched: Record<string, boolean>; patchedOut: Record<string, boolean> };
-  /**
-   * A worklet cannot see which of its jacks have a cable (every jack is a gain node that always feeds its port), so the engine tells it.
-   * The state is sent whenever it changes and again when the processor says it is ready: a message posted right after
-   * `new AudioWorkletNode` can reach a processor that does not exist yet (see the friction log).
-   */
-  protected adopt(node: AudioWorkletNode): void {
-    this.patchNode = node;
-    node.port.addEventListener("message", (e: MessageEvent) => {
-      if (e.data && e.data.ready) this.resendPatched();
-      if (e.data && e.data.ack) this.acked(e.data.ack);
-    });
-    node.port.start();
-  }
-  private sent = 0;
-  private ackedSeq = 0;
-  private waiters: Array<() => void> = [];
-  private resendPatched() {
-    if (this.patchNode && this.patchState) this.patchNode.port.postMessage({ ...this.patchState, seq: ++this.sent });
-  }
-  private acked(seq: number) {
-    this.ackedSeq = Math.max(this.ackedSeq, seq);
-    if (this.ackedSeq >= this.sent) for (const w of this.waiters.splice(0)) w();
-  }
-  /**
-   * Resolves when the processor has taken the latest jack state. A port message reaches a worklet at an unspecified time, so a render that
-   * starts before it could run a quantum or more with the old state (a SEQ on its own tempo before it follows the clock); two renders of
-   * one patch then differ. The offline renderer waits for this.
-   */
-  settled(): Promise<void> {
-    if (!this.patchNode || this.ackedSeq >= this.sent) return Promise.resolve();
-    return new Promise((res) => {
-      this.waiters.push(res);
-      setTimeout(res, 2000);
-    });
-  }
-  setPatched(inputs: Record<string, boolean>, outputs: Record<string, boolean>): void {
-    this.patchState = { patched: inputs, patchedOut: outputs };
-    this.resendPatched();
-  }
-  /** peak level 0..1 for the module's lights, 0 where it has none */
-  override dispose(): void {
-    for (const n of this.workletNodes) n.port.postMessage({ dispose: true });
-    for (const t of this.teardown) t();
-    for (const c of this.cpuStats) c.stop();
-    for (const j of [...Object.values(this.inJacks), ...Object.values(this.inPoly), ...Object.values(this.outJacks)]) j.disconnect();
-    super.dispose();
-  }
+    private resendPatched() {
+      if (this.patchNode && this.patchState) this.patchNode.port.postMessage({ ...this.patchState, seq: ++this.sent });
+    }
+    private acked(seq: number) {
+      this.ackedSeq = Math.max(this.ackedSeq, seq);
+      if (this.ackedSeq >= this.sent) for (const w of this.waiters.splice(0)) w();
+    }
+    /**
+     * Resolves when the processor has taken the latest jack state. A port message reaches a worklet at an unspecified time, so a render that
+     * starts before it could run a quantum or more with the old state (a SEQ on its own tempo before it follows the clock); two renders of
+     * one patch then differ. The offline renderer waits for this.
+     */
+    settled(): Promise<void> {
+      if (!this.patchNode || this.ackedSeq >= this.sent) return Promise.resolve();
+      return new Promise((res) => {
+        this.waiters.push(res);
+        setTimeout(res, 2000);
+      });
+    }
+    setPatched(inputs: Record<string, boolean>, outputs: Record<string, boolean>): void {
+      this.patchState = { patched: inputs, patchedOut: outputs };
+      this.resendPatched();
+    }
+    override dispose(): void {
+      if (this.gone) return;
+      this.gone = true;
+      for (const n of this.workletNodes) n.port.postMessage({ dispose: true });
+      for (const c of this.cpuStats) c.stop();
+      super.dispose();
+    }
+  };
 }
-
-// discrete: a mono cable meeting an eight-voice cable on one jack must not be spread by a speaker-layout up-mix (only 2, 4 and 6 channels have one)
-const jackNodes = (ctx: BaseAudioContext, ids: string[]): JackMap =>
-  Object.fromEntries(ids.map((id) => [id, new GainNode(ctx, { channelInterpretation: "discrete" })]));
-/** the polyphonic twins of the input jacks that carry voices */
-const polyInNodes = (ctx: BaseAudioContext, type: ModuleType): JackMap =>
-  Object.fromEntries(
-    SPECS[type].jacks.filter((j) => j.dir === "in" && j.voices).map((j) => [j.id, new GainNode(ctx, { channelInterpretation: "discrete" })]),
-  );
-const voiceOutIds = (type: ModuleType) => SPECS[type].jacks.filter((j) => j.dir === "out" && j.voices).map((j) => j.id);
-/** K mono sums: output k is every channel of input k added together (see worklets/sum.worklet.js) */
-function sumNode(make: BuildHelpers["worklet"], k: number): AudioWorkletNode {
-  return make("rack-sum", {
-    numberOfInputs: k,
-    numberOfOutputs: k,
-    outputChannelCount: Array(k).fill(1),
-    channelInterpretation: "discrete",
-    processorOptions: { cpu: true },
-  });
-}
-const jackIds = (type: ModuleType, dir: "in" | "out") => SPECS[type].jacks.filter((j) => j.dir === dir).map((j) => j.id);
-
-/**
- * One AudioWorkletNode for a module. With `poly` the module is polyphonic: its input ports are the polyphonic twins `poly[id]` (ports 0..n-1)
- * followed by the mono jacks (ports n..2n-1), and every output port has 8 channels (the worklet fills as many as it has voices).
- */
-function workletNode(
-  make: BuildHelpers["worklet"],
-  name: string,
-  inJ: JackMap,
-  outJ: JackMap,
-  ins: string[],
-  outs: string[],
-  poly?: JackMap,
-): AudioWorkletNode {
-  const n = ins.length;
-  const node = make(name, {
-    numberOfInputs: poly ? 2 * n : n,
-    numberOfOutputs: outs.length,
-    outputChannelCount: outs.map(() => (poly ? MAX_VOICES : 1)),
-    channelInterpretation: "discrete",
-    processorOptions: { cpu: true }, // the prelude's wrapper times process() only when asked at construction (a message could arrive after the first quanta)
-  });
-  ins.forEach((id, k) => {
-    // an input port without a jack (the VCO sync port) stays silent
-    if (poly) poly[id]?.connect(node, 0, k);
-    inJ[id]?.connect(node, 0, poly ? n + k : k);
-  });
-  outs.forEach((id, k) => node.connect(outJ[id]!, k, 0));
-  return node;
-}
-
-type ParamHelper = (o: {
-  default: number;
-  min?: number;
-  max?: number;
-  step?: number;
-  unit?: string;
-  scale?: ParamScale;
-  bind: AudioParam;
-}) => SchedulableParam;
-function bindWorkletParams(type: ModuleType, node: AudioWorkletNode, param: ParamHelper): Record<string, SchedulableParam> {
-  const out: Record<string, SchedulableParam> = {};
-  for (const d of SPECS[type].params)
-    out[d.id] = param({
-      default: d.default,
-      min: d.min,
-      max: d.max,
-      step: d.step,
-      unit: PARAM_UNIT[d.unit],
-      scale: d.scale,
-      bind: (node.parameters as unknown as ReadonlyMap<string, AudioParam>).get(d.id)!,
-    });
-  return out;
-}
-const bound = (d: ParamDef, bind: AudioParam, param: ParamHelper) =>
-  param({ default: d.default, min: d.min, max: d.max, step: d.step, unit: PARAM_UNIT[d.unit], scale: d.scale, bind });
-const def = (type: ModuleType, id: string) => SPECS[type].params.find((d) => d.id === id)!;
 
 /* ---------- worklet modules ---------- */
 
-export class SeqModule extends RackModule<SeqKnobs, { step: ReadonlyCell<number> }> {
-  constructor(ctx: BaseAudioContext) {
-    const inJ = jackNodes(ctx, jackIds("seq", "in")),
-      outJ = jackNodes(ctx, jackIds("seq", "out"));
-    let node!: AudioWorkletNode;
-    const step = cell(-1);
-    super(ctx, inJ, outJ, outJ.cv!, ({ param, worklet }) => {
-      node = workletNode(worklet, "rack-seq", inJ, outJ, ["clock", "reset"], ["cv", "gate", "trig", "eoc"]);
-      return { params: bindWorkletParams("seq", node, param as ParamHelper) as SeqKnobs, cells: { step: readonlyCell(step) } };
-    });
-    this.track(node);
-    this.adopt(node);
-    node.port.onmessage = (e: MessageEvent<{ step?: number }>) => {
-      if (e.data.step !== undefined) step.value = e.data.step;
+export class SeqModule extends withRack(Seq, { adopt: true }) {
+  private readonly _step = cell(-1);
+  /** the step the sequencer is on (-1 before it starts), for the step light */
+  readonly step: ReadonlyCell<number> = readonlyCell(this._step);
+  constructor(ctx: BaseAudioContext, id?: string) {
+    super(ctx, { id });
+    this.worklet!.port.onmessage = (e: MessageEvent<{ step?: number }>) => {
+      if (e.data.step !== undefined) this._step.value = e.data.step;
     };
   }
 }
 
-export class VcoModule extends RackModule<VcoKnobs> {
-  /** the oversampled waves are only computed for outputs that have a cable (or a probe): `adopt` passes that on */
-  constructor(ctx: BaseAudioContext) {
-    const inJ = jackNodes(ctx, jackIds("vco", "in")),
-      outJ = jackNodes(ctx, jackIds("vco", "out"));
-    const poly = polyInNodes(ctx, "vco");
-    let node!: AudioWorkletNode;
-    super(
-      ctx,
-      inJ,
-      outJ,
-      outJ.saw!,
-      ({ param, worklet }) => {
-        node = workletNode(worklet, "rack-vco", inJ, outJ, ["voct", "fm", "pwm", "sync"], ["sin", "tri", "saw", "sqr"], poly);
-        return { params: bindWorkletParams("vco", node, param as ParamHelper) as VcoKnobs };
-      },
-      poly,
-      voiceOutIds("vco"),
-    );
-    this.track(node);
-    this.adopt(node);
+export class VcoModule extends withRack(Vco, { adopt: true, voiceOuts: voiceOutIds("vco") }) {
+  constructor(ctx: BaseAudioContext, id?: string) {
+    super(ctx, { id });
   }
 }
 
-export class VcfModule extends RackModule<VcfKnobs> {
-  constructor(ctx: BaseAudioContext) {
-    const inJ = jackNodes(ctx, jackIds("vcf", "in")),
-      outJ = jackNodes(ctx, jackIds("vcf", "out"));
-    const poly = polyInNodes(ctx, "vcf");
-    let node!: AudioWorkletNode;
-    super(
-      ctx,
-      inJ,
-      outJ,
-      outJ.lp!,
-      ({ param, worklet }) => {
-        node = workletNode(worklet, "rack-vcf", inJ, outJ, ["in", "cutoff", "reso"], ["lp", "bp", "hp"], poly);
-        return { params: bindWorkletParams("vcf", node, param as ParamHelper) as VcfKnobs };
-      },
-      poly,
-      voiceOutIds("vcf"),
-    );
-    this.track(node);
+export class VcfModule extends withRack(Vcf, { voiceOuts: voiceOutIds("vcf") }) {
+  constructor(ctx: BaseAudioContext, id?: string) {
+    super(ctx, { id });
   }
 }
 
-export class EnvModule extends RackModule<EnvKnobs, { active: ReadonlyCell<boolean> }> {
-  constructor(ctx: BaseAudioContext) {
-    const inJ = jackNodes(ctx, jackIds("env", "in")),
-      outJ = jackNodes(ctx, jackIds("env", "out"));
-    const poly = polyInNodes(ctx, "env");
-    let node!: AudioWorkletNode;
-    const active = cell(false);
-    super(
-      ctx,
-      inJ,
-      outJ,
-      outJ.env!,
-      ({ param, worklet }) => {
-        node = workletNode(worklet, "rack-env", inJ, outJ, ["gate", "retrig"], ["env", "inv"], poly);
-        return { params: bindWorkletParams("env", node, param as ParamHelper) as EnvKnobs, cells: { active: readonlyCell(active) } };
-      },
-      poly,
-      voiceOutIds("env"),
-    );
-    this.track(node);
-    node.port.onmessage = (e: MessageEvent<{ active: boolean }>) => {
-      active.value = e.data.active;
+export class EnvModule extends withRack(Env, { voiceOuts: voiceOutIds("env") }) {
+  private readonly _active = cell(false);
+  /** the envelope is running (the Active light) */
+  readonly active: ReadonlyCell<boolean> = readonlyCell(this._active);
+  constructor(ctx: BaseAudioContext, id?: string) {
+    super(ctx, { id });
+    this.worklet!.port.onmessage = (e: MessageEvent<{ active: boolean }>) => {
+      this._active.value = e.data.active;
     };
   }
 }
 
-/* ---------- built-in-node modules ---------- */
-
-/**
- * VCA as a worklet: a GainNode's gain is an AudioParam, and an AudioParam's input is mixed down to one channel, so a built-in VCA cannot
- * give each voice its own envelope. The worklet multiplies voice v of In by voice v of CV.
- */
-export class VcaModule extends RackModule<VcaKnobs> {
-  constructor(ctx: BaseAudioContext) {
-    const inJ = jackNodes(ctx, jackIds("vca", "in")),
-      outJ = jackNodes(ctx, jackIds("vca", "out"));
-    const poly = polyInNodes(ctx, "vca");
-    let node!: AudioWorkletNode;
-    super(
-      ctx,
-      inJ,
-      outJ,
-      outJ.out!,
-      ({ param, worklet }) => {
-        node = workletNode(worklet, "rack-vca", inJ, outJ, ["in", "cv"], ["out"], poly);
-        return { params: bindWorkletParams("vca", node, param as ParamHelper) as VcaKnobs };
-      },
-      poly,
-      voiceOutIds("vca"),
-    );
-    this.track(node);
+export class VcaModule extends withRack(Vca, { voiceOuts: voiceOutIds("vca") }) {
+  constructor(ctx: BaseAudioContext, id?: string) {
+    super(ctx, { id });
   }
 }
 
-export class EchoModule extends RackModule<EchoKnobs> {
-  constructor(ctx: BaseAudioContext) {
-    const inJ = jackNodes(ctx, jackIds("echo", "in")),
-      outJ = jackNodes(ctx, jackIds("echo", "out"));
-    const delay = new DelayNode(ctx, { maxDelayTime: 1.5 });
-    const fb = new GainNode(ctx),
-      wet = new GainNode(ctx),
-      dry = new GainNode(ctx),
-      sum = new GainNode(ctx);
-    const timeCv = new GainNode(ctx, { gain: 0.25 }); // +-1 in samples (+-5 V) moves the delay by 0.25 s
-    let mono!: AudioWorkletNode;
-    super(ctx, inJ, outJ, outJ.outl!, ({ param, worklet }) => {
-      mono = sumNode(worklet, 2);
-      return {
-        params: {
-          time: bound(def("echo", "time"), delay.delayTime, param as ParamHelper),
-          feedback: bound(def("echo", "feedback"), fb.gain, param as ParamHelper),
-          mix: bound(def("echo", "mix"), wet.gain, param as ParamHelper),
-        },
-      };
-    });
-    // the dry path goes through one render quantum of delay as well, so every path In -> Out holds a DelayNode:
-    // that is what makes an ECHO a legal place for a feedback loop (the rack's feedback rule, patch.ts `loopThrough`)
-    const dryDelay = new DelayNode(ctx, { delayTime: 128 / ctx.sampleRate, maxDelayTime: 0.1 });
-    // ECHO is mono: a polyphonic cable on In or Time is summed first (a built-in node's mono down-mix only sums 2, 4 and 6 channels)
-    this.track(mono);
-    inJ.in!.connect(mono, 0, 0);
-    inJ.time!.connect(mono, 0, 1);
-    const inMono = new GainNode(ctx),
-      timeMono = new GainNode(ctx);
-    mono.connect(inMono, 0, 0);
-    mono.connect(timeMono, 1, 0);
-    inMono.connect(dry).connect(dryDelay).connect(sum);
-    inMono.connect(delay);
-    delay.connect(wet).connect(sum);
-    delay.connect(fb).connect(delay);
-    timeMono.connect(timeCv).connect(delay.delayTime);
-    sum.connect(outJ.outl!);
-    sum.connect(outJ.outr!);
+export class ClockModule extends withRack(Clock, { adopt: true }) {
+  private readonly _beat = cell(-1);
+  /** the beat the clock is on (-1 before it starts) */
+  readonly beat: ReadonlyCell<number> = readonlyCell(this._beat);
+  constructor(ctx: BaseAudioContext, id?: string) {
+    super(ctx, { id });
+    this.worklet!.port.onmessage = (e: MessageEvent<{ beat?: number }>) => {
+      if (e.data.beat !== undefined) this._beat.value = e.data.beat;
+    };
   }
 }
 
-/** the ceiling of OUT's limiter in dBFS (see the P6 section of the README for why it sits at -1 and what it measures) */
-export const LIMIT_DB = -2;
+export class LfoModule extends withRack(Lfo, { adopt: true }) {
+  private readonly _led = cell(false);
+  /** the rate light */
+  readonly led: ReadonlyCell<boolean> = readonlyCell(this._led);
+  constructor(ctx: BaseAudioContext, id?: string) {
+    super(ctx, { id });
+    this.worklet!.port.onmessage = (e: MessageEvent<{ led?: boolean }>) => {
+      if (e.data.led !== undefined) this._led.value = e.data.led;
+    };
+  }
+}
 
-export class OutModule extends RackModule<OutKnobs> {
-  private readonly analyser: AnalyserNode;
-  private readonly buf: Float32Array<ArrayBuffer>;
+export interface ScopeFrame {
+  a: Float32Array;
+  b: Float32Array;
+  triggered: boolean;
+  sampleRate: number;
+}
+export class ScopeModule extends withRack(Scope, { adopt: true }) {
+  private readonly _frame = cell<ScopeFrame | null>(null);
+  /** the last picture the scope worklet sent */
+  readonly frame: ReadonlyCell<ScopeFrame | null> = readonlyCell(this._frame);
+  constructor(ctx: BaseAudioContext, id?: string) {
+    super(ctx, { id });
+    this.worklet!.port.onmessage = (e: MessageEvent<{ a: Float32Array; b: Float32Array; triggered: boolean; fs: number }>) => {
+      if (!e.data.a) return;
+      this._frame.value = { a: e.data.a, b: e.data.b, triggered: e.data.triggered, sampleRate: e.data.fs };
+    };
+  }
+}
+
+/* ---------- built-in-node modules (their nodes are wired in builds.ts) ---------- */
+
+export class EchoModule extends withRack(Echo) {
+  constructor(ctx: BaseAudioContext, id?: string) {
+    super(ctx, { id });
+  }
+}
+
+export class OutModule extends withRack(Out) {
   /** the package brickwall limiter after the master gain: what the speakers, PHONES and the recorder hear */
   readonly limiter: Limiter;
-  constructor(ctx: BaseAudioContext) {
-    const inJ = jackNodes(ctx, jackIds("out", "in")),
-      outJ = jackNodes(ctx, jackIds("out", "out"));
-    const merger = new ChannelMergerNode(ctx, { numberOfInputs: 2 });
-    const master = new GainNode(ctx, { gain: 0.6, channelCount: 2, channelCountMode: "explicit", channelInterpretation: "discrete" });
-    const analyser = new AnalyserNode(ctx, { fftSize: 256 });
-    const limiter = new Limiter(ctx, { threshold: LIMIT_DB });
-    let sums!: AudioWorkletNode;
-    super(ctx, inJ, outJ, limiter.output, ({ param, worklet }) => {
-      sums = sumNode(worklet, 2);
-      return { params: { volume: bound(def("out", "volume"), master.gain, param as ParamHelper) } };
-    });
-    this.limiter = limiter;
-    this.teardown.push(() => limiter.dispose());
-    // L and R each sum their voices before the merger (the mono down-mix of a GainNode only sums 2, 4 and 6 channels)
-    inJ.l!.gain.value = 0.5;
-    inJ.r!.gain.value = 0.5;
-    this.track(sums);
-    inJ.l!.connect(sums, 0, 0);
-    inJ.r!.connect(sums, 0, 1);
-    sums.connect(merger, 0, 0);
-    sums.connect(merger, 1, 1);
-    merger.connect(master);
-    master.connect(limiter.input);
-    limiter.output.connect(analyser);
-    limiter.output.connect(outJ.phones!);
-    this.analyser = analyser;
-    this.buf = new Float32Array(analyser.fftSize);
+  private readonly analyser: AnalyserNode;
+  private readonly buf: Float32Array<ArrayBuffer>;
+  constructor(ctx: BaseAudioContext, id?: string) {
+    super(ctx, { id });
+    this.limiter = this.handoff.limiter!;
+    this.analyser = this.handoff.analyser!;
+    this.buf = new Float32Array(this.analyser.fftSize);
   }
   /** peak of the last 256 output samples, 0..1 (the OUT module's level lights): after the limiter, what is heard */
   peak(): number {
@@ -570,164 +343,18 @@ export class OutModule extends RackModule<OutKnobs> {
   }
 }
 
-export class ClockModule extends RackModule<ClockKnobs, { beat: ReadonlyCell<number> }> {
-  constructor(ctx: BaseAudioContext) {
-    const inJ = jackNodes(ctx, jackIds("clock", "in")),
-      outJ = jackNodes(ctx, jackIds("clock", "out"));
-    let node!: AudioWorkletNode;
-    const beat = cell(-1);
-    super(ctx, inJ, outJ, outJ.x1!, ({ param, worklet }) => {
-      node = workletNode(worklet, "rack-clock", inJ, outJ, ["run", "reset"], ["x1", "x2", "d2", "d4"]);
-      return { params: bindWorkletParams("clock", node, param as ParamHelper) as ClockKnobs, cells: { beat: readonlyCell(beat) } };
-    });
-    this.track(node);
-    this.adopt(node);
-    node.port.onmessage = (e: MessageEvent<{ beat?: number }>) => {
-      if (e.data.beat !== undefined) beat.value = e.data.beat;
-    };
+export class NoiseModule extends withRack(Noise) {
+  constructor(ctx: BaseAudioContext, id?: string) {
+    super(ctx, { id });
   }
 }
 
-export class LfoModule extends RackModule<LfoKnobs, { led: ReadonlyCell<boolean> }> {
-  constructor(ctx: BaseAudioContext) {
-    const inJ = jackNodes(ctx, jackIds("lfo", "in")),
-      outJ = jackNodes(ctx, jackIds("lfo", "out"));
-    let node!: AudioWorkletNode;
-    const led = cell(false);
-    super(ctx, inJ, outJ, outJ.sin!, ({ param, worklet }) => {
-      node = workletNode(worklet, "rack-lfo", inJ, outJ, ["rate", "reset", "clock"], ["sin", "tri", "saw", "sqr"]);
-      return { params: bindWorkletParams("lfo", node, param as ParamHelper) as LfoKnobs, cells: { led: readonlyCell(led) } };
-    });
-    this.track(node);
-    this.adopt(node);
-    node.port.onmessage = (e: MessageEvent<{ led?: boolean }>) => {
-      if (e.data.led !== undefined) led.value = e.data.led;
-    };
-  }
-}
-
-export interface ScopeFrame {
-  a: Float32Array;
-  b: Float32Array;
-  triggered: boolean;
-  sampleRate: number;
-}
-export class ScopeModule extends RackModule<ScopeKnobs, { frame: ReadonlyCell<ScopeFrame | null> }> {
-  constructor(ctx: BaseAudioContext) {
-    const inJ = jackNodes(ctx, jackIds("scope", "in")),
-      outJ = jackNodes(ctx, jackIds("scope", "out"));
-    let node!: AudioWorkletNode;
-    const frame = cell<ScopeFrame | null>(null);
-    super(ctx, inJ, outJ, outJ.thrua!, ({ param, worklet }) => {
-      node = workletNode(worklet, "rack-scope", inJ, outJ, ["ina", "inb", "trig"], ["thrua", "thrub"]);
-      return { params: bindWorkletParams("scope", node, param as ParamHelper) as ScopeKnobs, cells: { frame: readonlyCell(frame) } };
-    });
-    this.track(node);
-    this.adopt(node);
-    node.port.onmessage = (e: MessageEvent<{ a: Float32Array; b: Float32Array; triggered: boolean; fs: number }>) => {
-      if (!e.data.a) return;
-      frame.value = { a: e.data.a, b: e.data.b, triggered: e.data.triggered, sampleRate: e.data.fs };
-    };
-  }
-}
-
-/* noise: filters that turn white noise into pink and brown. Gains are measured so all three have the RMS of the white noise. */
-const PINK = { b: [0.049922035, -0.095993537, 0.050612699, -0.004408786], a: [1, -2.494956002, 2.017265875, -0.5221894], gain: 11.3 };
-const BROWN = { b: [0.02], a: [1, -0.98], gain: 9.78 };
-/** mulberry32 over a hash of the seed text */
-function seeded(seed: string) {
-  let h = 2166136261;
-  for (let k = 0; k < seed.length; k++) h = Math.imul(h ^ seed.charCodeAt(k), 16777619);
-  let a = h >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-export class NoiseModule extends RackModule<NoiseKnobs> {
-  private readonly nodes: AudioScheduledSourceNode[];
-  constructor(ctx: BaseAudioContext, seed = "") {
-    const inJ = jackNodes(ctx, jackIds("noise", "in")),
-      outJ = jackNodes(ctx, jackIds("noise", "out"));
-    // two seconds of white noise, looped
-    const buf = new AudioBuffer({ length: Math.round(ctx.sampleRate * 2), sampleRate: ctx.sampleRate });
-    const d = buf.getChannelData(0);
-    // the noise is seeded by the module id: the same patch makes the same noise every time (a saved patch renders identically), and two NOISE modules differ
-    const rand = seeded(seed);
-    for (let k = 0; k < d.length; k++) d[k] = rand() * 2 - 1;
-    const src = new AudioBufferSourceNode(ctx, { buffer: buf, loop: true });
-    const level = new GainNode(ctx, { gain: 0.5 });
-    const pink = new IIRFilterNode(ctx, { feedforward: PINK.b, feedback: PINK.a });
-    const brown = new IIRFilterNode(ctx, { feedforward: BROWN.b, feedback: BROWN.a });
-    const pinkCal = new GainNode(ctx, { gain: PINK.gain }),
-      brownCal = new GainNode(ctx, { gain: BROWN.gain });
-    // Colour crossfades the Pink jack from pink (0) to brown (1): `colour` drives the brown gain and, inverted plus one, the pink gain
-    const colour = new ConstantSourceNode(ctx, { offset: 0.3 }),
-      one = new ConstantSourceNode(ctx, { offset: 1 });
-    const colourInv = new GainNode(ctx, { gain: -1 });
-    const pinkG = new GainNode(ctx, { gain: 0 }),
-      brownG = new GainNode(ctx, { gain: 0 });
-    super(ctx, inJ, outJ, outJ.white!, ({ param }) => ({
-      params: {
-        level: bound(def("noise", "level"), level.gain, param as ParamHelper),
-        colour: bound(def("noise", "colour"), colour.offset, param as ParamHelper),
-      },
-    }));
-    src.connect(level);
-    level.connect(outJ.white!);
-    level.connect(pink).connect(pinkCal).connect(pinkG).connect(outJ.pink!);
-    level.connect(brown).connect(brownCal).connect(brownG).connect(outJ.pink!);
-    colour.connect(brownG.gain);
-    colour.connect(colourInv).connect(pinkG.gain);
-    one.connect(pinkG.gain);
-    this.nodes = [src, colour, one];
-    for (const n of this.nodes) n.start();
-  }
-  override dispose() {
-    for (const n of this.nodes) {
-      n.stop();
-      n.disconnect();
-    }
-    super.dispose();
-  }
-}
-
-export class MixerModule extends RackModule<MixerKnobs> {
-  private readonly meterNodes: AnalyserNode[] = [];
+export class MixerModule extends withRack(Mixer) {
+  private readonly meterNodes: AnalyserNode[];
   private readonly buf = new Float32Array(256);
-  constructor(ctx: BaseAudioContext) {
-    const inJ = jackNodes(ctx, jackIds("mixer", "in")),
-      outJ = jackNodes(ctx, jackIds("mixer", "out"));
-    // each input is summed over all its channels (voices) by a worklet, then scaled by its channel gain; `master` is the last stage
-    const ch = [1, 2, 3, 4].map(() => new GainNode(ctx, { gain: 0.7 }));
-    const master = new GainNode(ctx, { gain: 0.8 });
-    let sums!: AudioWorkletNode;
-    const inv = new GainNode(ctx, { gain: -1 });
-    super(ctx, inJ, outJ, outJ.mix!, ({ param, worklet }) => {
-      sums = sumNode(worklet, 4);
-      return {
-        params: {
-          ch1: bound(def("mixer", "ch1"), ch[0]!.gain, param as ParamHelper),
-          ch2: bound(def("mixer", "ch2"), ch[1]!.gain, param as ParamHelper),
-          ch3: bound(def("mixer", "ch3"), ch[2]!.gain, param as ParamHelper),
-          ch4: bound(def("mixer", "ch4"), ch[3]!.gain, param as ParamHelper),
-          master: bound(def("mixer", "master"), master.gain, param as ParamHelper),
-        },
-      };
-    });
-    this.track(sums);
-    ch.forEach((g, k) => {
-      inJ[`in${k + 1}`]!.connect(sums, 0, k);
-      sums.connect(g, k, 0);
-      g.connect(master);
-      const m = new AnalyserNode(ctx, { fftSize: 256 });
-      g.connect(m);
-      this.meterNodes.push(m);
-    });
-    master.connect(outJ.mix!);
-    master.connect(inv).connect(outJ.inv!);
+  constructor(ctx: BaseAudioContext, id?: string) {
+    super(ctx, { id });
+    this.meterNodes = this.handoff.meters!;
   }
   override meters() {
     const out: Record<string, number> = {};
@@ -754,58 +381,20 @@ type VoiceState = { note: number; gated: boolean; age: number };
  * voice the notes stack, last note priority: releasing the top note returns to the one below it (legato, with Glide).
  * All times are `when` seconds on the audio clock (default: now), so notes land sample-accurately and the offline measurements can place them.
  */
-export class MidiCvModule extends RackModule<MidiKnobs, { held: ReadonlyCell<number> }> {
-  private readonly per: Record<"voct" | "gate" | "vel" | "trig", ConstantSourceNode[]>;
-  private readonly mono: Record<"bend" | "mod" | "cca" | "ccb", ConstantSourceNode>;
+export class MidiCvModule extends withRack(MidiCv, { voiceOuts: voiceOutIds("midicv") }) {
+  private readonly per: NonNullable<Handoff["sources"]>["per"];
+  private readonly mono: NonNullable<Handoff["sources"]>["mono"];
   private readonly alloc: VoiceState[] = Array.from({ length: MAX_VOICES }, () => ({ note: -1, gated: false, age: 0 }));
   private readonly stack: number[] = [];
   private tick = 0;
   private bendNorm = 0;
-  private readonly heldCell: ReturnType<typeof cell<number>>;
-  constructor(ctx: BaseAudioContext) {
-    const inJ = jackNodes(ctx, jackIds("midicv", "in")),
-      outJ = jackNodes(ctx, jackIds("midicv", "out"));
-    const mk = () => Array.from({ length: MAX_VOICES }, () => new ConstantSourceNode(ctx, { offset: 0 }));
-    const per = { voct: mk(), gate: mk(), vel: mk(), trig: mk() };
-    const mono = Object.fromEntries(["bend", "mod", "cca", "ccb"].map((id) => [id, new ConstantSourceNode(ctx, { offset: 0 })])) as Record<
-      "bend" | "mod" | "cca" | "ccb",
-      ConstantSourceNode
-    >;
-    const held = cell(0);
-    super(
-      ctx,
-      inJ,
-      outJ,
-      outJ.voct!,
-      ({ param }) => ({
-        params: {
-          voices: param({ default: 1, min: 1, max: 8, step: 1 }),
-          glide: param({ default: 0, min: 0, max: 1 }),
-          bend: param({ default: 2, min: 0, max: 12, step: 1 }),
-          cca: param({ default: 74, min: 0, max: 127, step: 1 }),
-          ccb: param({ default: 71, min: 0, max: 127, step: 1 }),
-        } as MidiKnobs,
-        cells: { held: readonlyCell(held) },
-      }),
-      {},
-      voiceOutIds("midicv"),
-    );
-    this.heldCell = held;
-    this.per = per;
-    this.mono = mono;
-    for (const id of ["voct", "gate", "vel", "trig"] as const) {
-      const merger = new ChannelMergerNode(ctx, { numberOfInputs: MAX_VOICES });
-      per[id].forEach((c, v) => {
-        c.connect(merger, 0, v);
-        c.start();
-      });
-      merger.connect(outJ[id]!);
-      this.teardown.push(() => merger.disconnect());
-    }
-    for (const [id, c] of Object.entries(mono)) {
-      c.connect(outJ[id]!);
-      c.start();
-    }
+  private readonly _held = cell(0);
+  /** bit v is set while voice v has its gate high; the voice LEDs and the keyboard strip read it */
+  readonly held: ReadonlyCell<number> = readonlyCell(this._held);
+  constructor(ctx: BaseAudioContext, id?: string) {
+    super(ctx, { id });
+    this.per = this.handoff.sources!.per;
+    this.mono = this.handoff.sources!.mono;
   }
   /** voices in use: the Voices knob */
   get voiceCount() {
@@ -813,7 +402,7 @@ export class MidiCvModule extends RackModule<MidiKnobs, { held: ReadonlyCell<num
   }
   /** bit v is set while voice v has its gate high; the voice LEDs and the keyboard strip read it */
   get gatedMask() {
-    return this.heldCell.value;
+    return this._held.value;
   }
   /** the note each voice plays (-1: none yet), and whether its gate is high */
   voiceStates(): ReadonlyArray<Readonly<VoiceState>> {
@@ -822,7 +411,7 @@ export class MidiCvModule extends RackModule<MidiKnobs, { held: ReadonlyCell<num
   private publish() {
     let mask = 0;
     this.alloc.forEach((x, v) => x.gated && (mask |= 1 << v));
-    this.heldCell.value = mask;
+    this._held.value = mask;
   }
   private setPitch(v: number, note: number, t: number, glide: boolean) {
     const pitch = ((note - 60) / 12) * V;
@@ -933,13 +522,6 @@ export class MidiCvModule extends RackModule<MidiKnobs, { held: ReadonlyCell<num
     if (cc === Math.round(this.knob("cca").value)) this.mono.cca.offset.setValueAtTime(val, t);
     if (cc === Math.round(this.knob("ccb").value)) this.mono.ccb.offset.setValueAtTime(val, t);
   }
-  override dispose() {
-    for (const c of [...Object.values(this.per).flat(), ...Object.values(this.mono)]) {
-      c.stop();
-      c.disconnect();
-    }
-    super.dispose();
-  }
 }
 
 export type AnyModule =
@@ -956,33 +538,22 @@ export type AnyModule =
   | NoiseModule
   | MixerModule
   | MidiCvModule;
+
+const CLASSES: Record<ModuleType, new (ctx: BaseAudioContext, id?: string) => AnyModule> = {
+  seq: SeqModule,
+  vco: VcoModule,
+  vcf: VcfModule,
+  env: EnvModule,
+  vca: VcaModule,
+  echo: EchoModule,
+  out: OutModule,
+  clock: ClockModule,
+  lfo: LfoModule,
+  scope: ScopeModule,
+  noise: NoiseModule,
+  mixer: MixerModule,
+  midicv: MidiCvModule,
+};
 export function createModule(type: ModuleType, ctx: BaseAudioContext, id = ""): AnyModule {
-  switch (type) {
-    case "seq":
-      return new SeqModule(ctx);
-    case "vco":
-      return new VcoModule(ctx);
-    case "vcf":
-      return new VcfModule(ctx);
-    case "env":
-      return new EnvModule(ctx);
-    case "vca":
-      return new VcaModule(ctx);
-    case "echo":
-      return new EchoModule(ctx);
-    case "out":
-      return new OutModule(ctx);
-    case "clock":
-      return new ClockModule(ctx);
-    case "lfo":
-      return new LfoModule(ctx);
-    case "scope":
-      return new ScopeModule(ctx);
-    case "noise":
-      return new NoiseModule(ctx, id);
-    case "mixer":
-      return new MixerModule(ctx);
-    case "midicv":
-      return new MidiCvModule(ctx);
-  }
+  return new CLASSES[type](ctx, id);
 }

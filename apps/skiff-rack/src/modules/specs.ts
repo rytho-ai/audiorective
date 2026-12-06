@@ -1,8 +1,11 @@
 /**
- * One declaration per module type: its knobs and its jacks. The processor builds its params from it,
- * the panel (ui/panels.ts) draws the design markup against the same ids, and the patch refers to the same ids.
+ * What the app knows of each module type. The knobs (range, default, scale, step, label) and the jacks (label, direction) are declared
+ * once, with `defineModule` in `engine/defs.ts`; this file reads them from the types' `describe()` and adds what only the panel and the
+ * patch need: the width and tint of the panel, each knob's display unit, how a cable moves a knob (the ring), and which jacks carry voices.
+ * The processor, the panel (ui/panels.ts) and the patch refer to the same ids.
  */
-import type { ParamScale } from "@audiorective/core";
+import type { ModuleDescription, ModulePath, ModuleType as DefinedModule } from "@audiorective/core";
+import { Clock, Echo, Env, Lfo, MidiCv, Mixer, Noise, Out, POLY, Scope, Seq, Vca, Vcf, Vco } from "../engine/defs";
 import { V } from "../engine/signal";
 
 export type Unit = "hz" | "pct" | "sec" | "cent" | "count" | "bpm" | "ratio" | "note" | "ms" | "bool" | "volt" | "deg" | "semi";
@@ -13,8 +16,9 @@ export interface ParamDef {
   max: number;
   default: number;
   /** how the knob travels (core `ParamScale`): `"log"` for frequencies and times, default `"linear"`; `toNormalized` and `fromNormalized` read it */
-  scale?: ParamScale;
+  scale?: "linear" | "log";
   step?: number;
+  /** how the readouts print the value (`formatValue`) */
   unit: Unit;
   /** this knob is one of the settings of the global clock, not a value of its own module */
   global?: "tempo" | "clockRun";
@@ -52,251 +56,141 @@ export interface ModuleSpec {
   blurb: string;
   params: ParamDef[];
   jacks: JackDef[];
+  /** which input jack reaches which output jack and whether the route holds a delay (the feedback rule reads them) */
+  paths: ModulePath[];
 }
-
-const p = (id: string, label: string, min: number, max: number, def: number, unit: Unit, extra: Partial<ParamDef> = {}): ParamDef => ({
-  id,
-  label,
-  min,
-  max,
-  default: def,
-  unit,
-  ...extra,
-});
-const i = (id: string, label: string, voices = false): JackDef => ({ id, label, dir: "in", ...(voices ? { voices } : {}) });
-const o = (id: string, label: string, poly = false, voices = poly): JackDef => ({
-  id,
-  label,
-  dir: "out",
-  ...(poly ? { poly } : {}),
-  ...(voices ? { voices } : {}),
-});
+/** the panel facts of a module type: everything in `ModuleSpec` that `defineModule` does not hold */
+type PanelSpec = Omit<ModuleSpec, "title" | "params" | "jacks" | "paths">;
 
 export const SEQ_SCALE = [0, 2, 3, 5, 7, 8, 10, 12, 14, 15, 17, 19, 20, 22, 24];
-const SEQ_DEFAULT_STEPS = [3, 5, 7, 5, 9, 7, 11, 6];
 
-export const SPECS: Record<ModuleType, ModuleSpec> = {
+/** what the app adds to a knob: its display unit, whether it belongs to the global clock, and how a cable on a jack moves it */
+type KnobExtra = Pick<ParamDef, "unit" | "global" | "cv">;
+const k = (unit: Unit, extra: Partial<KnobExtra> = {}): KnobExtra => ({ unit, ...extra });
+const KNOBS: Record<ModuleType, Record<string, KnobExtra>> = {
   seq: {
-    type: "seq",
-    cat: "Time",
-    blurb: "eight step sequencer",
-    title: "SEQ·8",
-    sub: "eight step sequencer",
-    width: 320,
-    tint: 1,
-    params: [
-      ...SEQ_DEFAULT_STEPS.map((d, n) => p(`s${n + 1}`, `Step ${n + 1} pitch`, 0, 14, d, "note", { step: 1 })),
-      p("tempo", "Clock", 60, 180, 112, "bpm"),
-      p("length", "Length", 1, 8, 8, "count", { step: 1 }),
-      p("run", "Run", 0, 1, 1, "bool", { step: 1 }),
-    ],
-    jacks: [i("clock", "Clock"), i("reset", "Reset"), o("cv", "CV"), o("gate", "Gate"), o("trig", "Trig"), o("eoc", "EOC")],
+    s1: k("note"),
+    s2: k("note"),
+    s3: k("note"),
+    s4: k("note"),
+    s5: k("note"),
+    s6: k("note"),
+    s7: k("note"),
+    s8: k("note"),
+    tempo: k("bpm"),
+    length: k("count"),
+    run: k("bool"),
   },
   vco: {
-    type: "vco",
-    cat: "Source",
-    blurb: "analog oscillator",
-    title: "VCO",
-    sub: "analog oscillator",
-    width: 200,
-    tint: 2,
-    params: [
-      p("frequency", "Frequency", 27.5, 880, 110, "hz", { scale: "log", cv: { jack: "voct", apply: (b, cv) => b * Math.pow(2, cv / V) } }),
-      p("fine", "Fine", -100, 100, 0, "cent"),
-      p("fm", "FM", 0, 1, 0.15, "pct"),
-      p("pw", "PW", 0.05, 0.95, 0.5, "pct", { cv: { jack: "pwm", apply: (b, cv) => b + cv * 0.4 } }),
-    ],
-    jacks: [
-      i("voct", "V/Oct", true),
-      i("fm", "FM", true),
-      i("pwm", "PWM", true),
-      o("sin", "Sin", false, true),
-      o("tri", "Tri", false, true),
-      o("saw", "Saw", false, true),
-      o("sqr", "Sqr", false, true),
-    ],
+    frequency: k("hz", { cv: { jack: "voct", apply: (b, cv) => b * Math.pow(2, cv / V) } }),
+    fine: k("cent"),
+    fm: k("pct"),
+    pw: k("pct", { cv: { jack: "pwm", apply: (b, cv) => b + cv * 0.4 } }),
   },
   vcf: {
-    type: "vcf",
-    cat: "Shape",
-    blurb: "state variable filter",
-    title: "VCF",
-    sub: "state variable filter",
-    width: 220,
-    tint: 3,
-    params: [
-      p("cutoff", "Cutoff", 60, 12000, 1100, "hz", {
-        scale: "log",
-        cv: { jack: "cutoff", apply: (b, cv, v) => b * Math.pow(2, (cv * (v.cvamt! * 0.4)) / V) },
-      }),
-      p("reso", "Reso", 0.5, 22, 6, "ratio", { cv: { jack: "reso", apply: (b, cv) => b + cv * 5 } }),
-      p("drive", "Drive", 0, 2, 1, "pct"),
-      p("cvamt", "CV Amt", 0, 1, 0.5, "pct"),
-    ],
-    jacks: [
-      i("in", "In", true),
-      i("cutoff", "Cutoff", true),
-      i("reso", "Reso", true),
-      o("lp", "LP", false, true),
-      o("bp", "BP", false, true),
-      o("hp", "HP", false, true),
-    ],
+    cutoff: k("hz", { cv: { jack: "cutoff", apply: (b, cv, v) => b * Math.pow(2, (cv * (v.cvamt! * 0.4)) / V) } }),
+    reso: k("ratio", { cv: { jack: "reso", apply: (b, cv) => b + cv * 5 } }),
+    drive: k("pct"),
+    cvamt: k("pct"),
   },
-  env: {
-    type: "env",
-    cat: "Modulate",
-    blurb: "adsr envelope",
-    title: "ENV",
-    sub: "adsr envelope",
-    width: 180,
-    tint: 4,
-    params: [
-      p("attack", "A", 0.002, 1, 0.03, "sec", { scale: "log" }),
-      p("decay", "D", 0.02, 1.5, 0.45, "sec", { scale: "log" }),
-      p("sustain", "S", 0, 1, 0.75, "pct"),
-      p("release", "R", 0.02, 2, 0.35, "sec", { scale: "log" }),
-    ],
-    jacks: [i("gate", "Gate", true), i("retrig", "Retrig", true), o("env", "Env", false, true), o("inv", "Inv", false, true)],
-  },
-  vca: {
-    type: "vca",
-    cat: "Shape",
-    blurb: "linear / exp",
-    title: "VCA",
-    sub: "linear / exp",
-    width: 120,
-    tint: 5,
-    params: [p("level", "Level", 0, 1, 0, "pct", { cv: { jack: "cv", apply: (b, cv, v) => b + cv * 0.5 * v.cv! } }), p("cv", "CV", 0, 1, 0.9, "pct")],
-    jacks: [i("cv", "CV", true), i("in", "In", true), o("out", "Out", false, true)],
-  },
-  echo: {
-    type: "echo",
-    cat: "Time",
-    blurb: "tape delay",
-    title: "ECHO",
-    sub: "tape delay",
-    width: 200,
-    tint: 6,
-    params: [
-      p("time", "Time", 0.02, 1, 0.27, "sec", { scale: "log", cv: { jack: "time", apply: (b, cv) => b + cv * 0.25 } }),
-      p("feedback", "Feedback", 0, 0.92, 0.38, "pct"),
-      p("mix", "Mix", 0, 1, 0.32, "pct"),
-    ],
-    jacks: [i("in", "In"), i("time", "Time"), o("outl", "Out L"), o("outr", "Out R")],
-  },
-  out: {
-    type: "out",
-    cat: "Mix",
-    blurb: "stereo output",
-    title: "OUT",
-    sub: "stereo output",
-    width: 120,
-    tint: 1,
-    params: [p("volume", "Volume", 0, 1, 0.6, "pct")],
-    jacks: [i("l", "L"), i("r", "R"), o("phones", "Phones")],
-  },
-  clock: {
-    type: "clock",
-    cat: "Time",
-    blurb: "master clock",
-    title: "CLOCK",
-    sub: "master clock",
-    width: 160,
-    tint: 2,
-    params: [
-      p("tempo", "Tempo", 40, 240, 120, "bpm", { step: 1, global: "tempo" }),
-      p("run", "Run", 0, 1, 1, "bool", { step: 1, global: "clockRun" }),
-    ],
-    jacks: [i("run", "Run"), i("reset", "Reset"), o("x1", "×1"), o("x2", "×2"), o("d2", "÷2"), o("d4", "÷4")],
-  },
-  midicv: {
-    type: "midicv",
-    cat: "Play",
-    blurb: "keyboard to voltage",
-    title: "MIDI·CV",
-    sub: "keyboard to voltage",
-    width: 220,
-    tint: 3,
-    params: [
-      p("voices", "Voices", 1, 8, 1, "count", { step: 1 }),
-      p("glide", "Glide", 0, 1, 0, "sec"),
-      p("bend", "Bend", 0, 12, 2, "semi", { step: 1 }),
-      // the two controller numbers behind the CC A and CC B jacks: not on a knob, chosen from the jack's menu
-      p("cca", "CC A number", 0, 127, 74, "count", { step: 1 }),
-      p("ccb", "CC B number", 0, 127, 71, "count", { step: 1 }),
-    ],
-    jacks: [
-      o("voct", "V/Oct", true),
-      o("gate", "Gate", true),
-      o("vel", "Vel", true),
-      o("trig", "Trig", true),
-      o("bend", "Bend"),
-      o("mod", "Mod"),
-      o("cca", "CC A"),
-      o("ccb", "CC B"),
-    ],
-  },
+  env: { attack: k("sec"), decay: k("sec"), sustain: k("pct"), release: k("sec") },
+  vca: { level: k("pct", { cv: { jack: "cv", apply: (b, cv, v) => b + cv * 0.5 * v.cv! } }), cv: k("pct") },
+  echo: { time: k("sec", { cv: { jack: "time", apply: (b, cv) => b + cv * 0.25 } }), feedback: k("pct"), mix: k("pct") },
+  out: { volume: k("pct") },
+  clock: { tempo: k("bpm", { global: "tempo" }), run: k("bool", { global: "clockRun" }) },
+  midicv: { voices: k("count"), glide: k("sec"), bend: k("semi"), cca: k("count"), ccb: k("count") },
   lfo: {
-    type: "lfo",
-    cat: "Modulate",
-    blurb: "low frequency osc",
-    title: "LFO",
-    sub: "low frequency osc",
-    width: 180,
-    tint: 4,
-    params: [
-      p("rate", "Rate", 0.05, 40, 2, "hz", { scale: "log", cv: { jack: "rate", apply: (b, cv) => b * Math.pow(2, cv / V) } }),
-      p("level", "Level", 0, 1, 0.8, "pct"),
-      p("phase", "Phase", 0, 360, 0, "deg"),
-      p("sync", "Free / Sync", 0, 1, 0, "bool", { step: 1 }),
-    ],
-    jacks: [i("rate", "Rate"), i("reset", "Reset"), i("clock", "Clock"), o("sin", "Sin"), o("tri", "Tri"), o("saw", "Saw"), o("sqr", "Sqr")],
+    rate: k("hz", { cv: { jack: "rate", apply: (b, cv) => b * Math.pow(2, cv / V) } }),
+    level: k("pct"),
+    phase: k("deg"),
+    sync: k("bool"),
   },
-  noise: {
-    type: "noise",
-    cat: "Source",
-    blurb: "white / pink",
-    title: "NOISE",
-    sub: "white / pink",
-    width: 120,
-    tint: 5,
-    params: [p("level", "Level", 0, 1, 0.5, "pct"), p("colour", "Colour", 0, 1, 0.3, "pct")],
-    jacks: [o("white", "White"), o("pink", "Pink")],
-  },
-  mixer: {
-    type: "mixer",
-    cat: "Mix",
-    blurb: "four channel",
-    title: "MIXER",
-    sub: "four channel",
-    width: 260,
-    tint: 6,
-    params: [
-      p("ch1", "Level 1", 0, 1, 0.7, "pct"),
-      p("ch2", "Level 2", 0, 1, 0.7, "pct"),
-      p("ch3", "Level 3", 0, 1, 0.7, "pct"),
-      p("ch4", "Level 4", 0, 1, 0.7, "pct"),
-      p("master", "Master", 0, 1, 0.8, "pct"),
-    ],
-    jacks: [i("in1", "In 1"), i("in2", "In 2"), i("in3", "In 3"), i("in4", "In 4"), o("mix", "Mix"), o("inv", "Inv")],
-  },
-  scope: {
-    type: "scope",
-    cat: "View",
-    blurb: "dual trace",
-    title: "SCOPE",
-    sub: "dual trace",
-    width: 300,
-    tint: 1,
-    params: [
-      p("time", "Time", 1, 200, 20, "ms", { scale: "log" }),
-      p("scalea", "Scale A", 0.2, 5, 1, "ratio", { scale: "log" }),
-      p("scaleb", "Scale B", 0.2, 5, 1, "ratio", { scale: "log" }),
-      p("trig", "Trig", -1, 1, 0, "volt"),
-    ],
-    jacks: [i("ina", "In A"), i("inb", "In B"), i("trig", "Trig"), o("thrua", "Thru A"), o("thrub", "Thru B")],
-  },
+  noise: { level: k("pct"), colour: k("pct") },
+  mixer: { ch1: k("pct"), ch2: k("pct"), ch3: k("pct"), ch4: k("pct"), master: k("pct") },
+  scope: { time: k("ms"), scalea: k("ratio"), scaleb: k("ratio"), trig: k("volt") },
 };
+
+/** the jacks that carry one signal per voice, and the outputs the design draws with its double ring (polyphony is the app's own: see `engine/defs.ts`) */
+const VOICES: Partial<Record<ModuleType, { ins?: string[]; outs?: string[]; poly?: string[] }>> = {
+  vco: { ins: ["voct", "fm", "pwm"], outs: ["sin", "tri", "saw", "sqr"] },
+  vcf: { ins: ["in", "cutoff", "reso"], outs: ["lp", "bp", "hp"] },
+  env: { ins: ["gate", "retrig"], outs: ["env", "inv"] },
+  vca: { ins: ["cv", "in"], outs: ["out"] },
+  midicv: { outs: ["voct", "gate", "vel", "trig"], poly: ["voct", "gate", "vel", "trig"] },
+};
+
+const TYPES: Record<ModuleType, DefinedModule> = {
+  seq: Seq,
+  vco: Vco,
+  vcf: Vcf,
+  env: Env,
+  vca: Vca,
+  echo: Echo,
+  out: Out,
+  clock: Clock,
+  midicv: MidiCv,
+  lfo: Lfo,
+  noise: Noise,
+  mixer: Mixer,
+  scope: Scope,
+};
+
+/** the knobs of a type, as the panel and the patch know them: the definition's range and label with the app's extras */
+function paramsOf(type: ModuleType, d: ModuleDescription): ParamDef[] {
+  return Object.entries(d.params).map(([id, p]) => ({
+    id,
+    label: p.label,
+    min: p.min!,
+    max: p.max!,
+    default: p.default as number,
+    ...(p.scale === "log" ? { scale: "log" as const } : {}),
+    ...(p.step !== undefined ? { step: p.step } : {}),
+    ...KNOBS[type][id]!,
+  }));
+}
+/** the jacks of a type in definition order, without the polyphonic twins (`<id>_poly`, ports the engine aims a polyphonic cable at) */
+function jacksOf(type: ModuleType, d: ModuleDescription): JackDef[] {
+  const v = VOICES[type];
+  return Object.entries(d.jacks)
+    .filter(([id]) => !id.endsWith(POLY))
+    .map(([id, j]) => {
+      const voices = j.direction === "in" ? v?.ins?.includes(id) : v?.outs?.includes(id);
+      return { id, label: j.label, dir: j.direction, ...(v?.poly?.includes(id) ? { poly: true } : {}), ...(voices ? { voices: true } : {}) };
+    });
+}
+
+const PANELS: Record<ModuleType, PanelSpec> = {
+  seq: { type: "seq", cat: "Time", blurb: "eight step sequencer", sub: "eight step sequencer", width: 320, tint: 1 },
+  vco: { type: "vco", cat: "Source", blurb: "analog oscillator", sub: "analog oscillator", width: 200, tint: 2 },
+  vcf: { type: "vcf", cat: "Shape", blurb: "state variable filter", sub: "state variable filter", width: 220, tint: 3 },
+  env: { type: "env", cat: "Modulate", blurb: "adsr envelope", sub: "adsr envelope", width: 180, tint: 4 },
+  vca: { type: "vca", cat: "Shape", blurb: "linear / exp", sub: "linear / exp", width: 120, tint: 5 },
+  echo: { type: "echo", cat: "Time", blurb: "tape delay", sub: "tape delay", width: 200, tint: 6 },
+  out: { type: "out", cat: "Mix", blurb: "stereo output", sub: "stereo output", width: 120, tint: 1 },
+  clock: { type: "clock", cat: "Time", blurb: "master clock", sub: "master clock", width: 160, tint: 2 },
+  midicv: { type: "midicv", cat: "Play", blurb: "keyboard to voltage", sub: "keyboard to voltage", width: 220, tint: 3 },
+  lfo: { type: "lfo", cat: "Modulate", blurb: "low frequency osc", sub: "low frequency osc", width: 180, tint: 4 },
+  noise: { type: "noise", cat: "Source", blurb: "white / pink", sub: "white / pink", width: 120, tint: 5 },
+  mixer: { type: "mixer", cat: "Mix", blurb: "four channel", sub: "four channel", width: 260, tint: 6 },
+  scope: { type: "scope", cat: "View", blurb: "dual trace", sub: "dual trace", width: 300, tint: 1 },
+};
+
+export const SPECS = Object.fromEntries(
+  (Object.keys(TYPES) as ModuleType[]).map((type) => {
+    const d = TYPES[type].describe();
+    const spec: ModuleSpec = {
+      ...PANELS[type],
+      title: d.title,
+      params: paramsOf(type, d),
+      jacks: jacksOf(type, d),
+      paths: d.paths.filter((p) => !p.from.endsWith(POLY)),
+    };
+    return [type, spec];
+  }),
+) as Record<ModuleType, ModuleSpec>;
+
+/** the output jacks of a type that carry one signal per voice */
+export const voiceOutIds = (type: ModuleType): string[] => SPECS[type].jacks.filter((j) => j.dir === "out" && j.voices).map((j) => j.id);
 
 export const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 
@@ -338,15 +232,3 @@ export function formatValue(def: ParamDef, v: number): string {
     }
   }
 }
-
-/** The `Param.unit` text of a knob's unit, for the params the engine builds; the app's own readouts (`formatValue`) cover every unit, including the ones with no text here. */
-export const PARAM_UNIT: Partial<Record<Unit, string>> = {
-  hz: "Hz",
-  sec: "s",
-  ms: "ms",
-  pct: "normalized",
-  cent: "cent",
-  bpm: "bpm",
-  deg: "°",
-  semi: "st",
-};

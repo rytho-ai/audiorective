@@ -24,8 +24,8 @@ crosses those levels triggers ENV or SEQ, not only the app's own sequencer.
 ## Layout
 
 - `src/patch/`: the patch is one plain object (`PatchData`); every edit is a named command on `PatchStore`.
-- `src/modules/specs.ts`: one declaration per module type (knobs and jacks). The processors, the panels and the patch share its ids.
-- `src/engine/`: one `AudioProcessor` per module (`modules.ts`), worklets in `worklets/`, `rack-engine.ts` builds the graph from the patch.
+- `src/engine/defs.ts`: the 13 module types, each declared once with `defineModule` (knobs with range, default, scale and unit; jacks; the paths between them). `modules/specs.ts` reads them through `describe()` and adds what only the panel needs (width, tint, display unit, the CV ring law, which jacks carry voices). The processors, the panels and the patch share its ids.
+- `src/engine/`: one module class per type (`modules.ts`: the definition plus what the rack adds, such as level taps and voices), worklets in `worklets/`, native-node modules wired in `builds.ts`, `rack-engine.ts` keeps the modules equal to the patch (`core.keyed`) and the cables equal to its cable list (`defineGraph`).
 - `src/ui/`: panels copied from the design canvas, the cable layer, the toolbar, the seven skins.
 
 ## Editing the rack while it plays (P2)
@@ -34,7 +34,8 @@ crosses those levels triggers ENV or SEQ, not only the app's own sequencer.
 - **Move**: drag a panel by its face; neighbours are pushed aside, within a row or across the two rows (what overflows row 1 moves to the start of row 2). The lock button stops dragging.
 - **Delete, copy, paste**: hover a module and press `Delete`, `Ctrl C`, `Ctrl V` (settings travel with the copy, cables do not); right-click a panel for the same as a menu.
 - **Cables**: drag from an output to an input; drag a plugged end to move it, drop it on empty space to unplug; `Ctrl` + drag from a jack starts a further cable (an output can feed many). Click a cable for its colour and Unplug. Jacks that cannot take the cable are greyed and the reason shows beside the pointer.
-- **Feedback rule**: a cable that would close a loop with no ECHO in it is refused (`loopThrough` in `patch/patch.ts`).
+- **Feedback rule**: a cable that would close a loop with no delay in it is refused, with the modules named. The engine asks the library (`graph.check`, with the cable being moved passed as `without`); ECHO is the legal place for a loop because its paths are declared `delays: true`. A patch no engine holds yet (a file being validated) is checked by the same rule over the modules' declared paths (`loopByPaths` in `patch/patch.ts`).
+- **Cable fade**: a cable fades in and out over 8 ms (`CABLE_FADE`, a `fade` on the graph), so plugging, unplugging and moving a cable end while a sound plays does not click; a module is disposed once its cables have faded. Offline renders have no fade.
 - **Cables menu** (toolbar): opacity, tension, signal level on or off, Clear all cables. Cables glow with the level of the signal they carry.
 - `window.rack.capture` records the OUT module (package `AudioRecorder`); `measure/` has the scripts behind the live-edit numbers.
 

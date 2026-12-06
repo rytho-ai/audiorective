@@ -1,7 +1,7 @@
 import { CABLE_COLORS, emptyPatch, type PatchData } from "../patch/patch";
 import { defaultValues, ROW_CAPACITY, SPECS, type ModuleType } from "../modules/specs";
 import { FACTORY } from "../patch/factory";
-import { MidiCvModule, OutModule } from "../engine/modules";
+import { MidiCvModule, OutModule, ScopeModule } from "../engine/modules";
 import { RackEngine } from "../engine/rack-engine";
 import { PatchStore } from "../patch/patch";
 import { WavRecording } from "../engine/capture";
@@ -532,11 +532,9 @@ export async function liveScope(notes = [48, 55], voices = 4) {
   r.store.dispatch({ type: "loadPatch", patch: p });
   await new Promise((res) => setTimeout(res, 600));
   notes.forEach((n) => r.player.press(n));
-  const scopeMod = [...r.engine.modules.values()].find((m) => "frame" in (m as unknown as { cells: object }).cells) as unknown as {
-    cells: { frame: { value: { a: Float32Array; b: Float32Array; sampleRate: number; triggered: boolean } | null } };
-  };
+  const scopeMod = r.engine.modules.values().find((m) => m instanceof ScopeModule) as ScopeModule;
   await new Promise((res) => setTimeout(res, 1200));
-  const f = scopeMod.cells.frame.value!;
+  const f = scopeMod.frame.value!;
   notes.forEach((n) => r.player.release(n));
   // lines of the A trace: autocorrelation is overkill, take the spectrum of the frame (zero-padded to 2^14, Blackman-Harris)
   const { spectrum, bh } = await import("./dsp");

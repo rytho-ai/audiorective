@@ -82,23 +82,25 @@ const jackDef = (ref: JackRef, patch: Readonly<PatchData>) => {
   const m = patch.modules.find((x) => x.id === ref.module);
   return m && SPECS[m.type].jacks.find((j) => j.id === ref.jack);
 };
-const titleOf = (patch: Readonly<PatchData>, id: string) => {
-  const m = patch.modules.find((x) => x.id === id);
-  return m ? SPECS[m.type].title : id;
-};
+/** the sentence that refuses a loop with no delay in it; `titles` are the modules of the loop in order, starting at the one the cable leaves */
+export function loopMessage(titles: string[]): string {
+  return `That would make a loop (${[...titles, titles[0]!].join(" > ")}) with no delay in it. Web Audio cannot run such a loop: the spec silences it, and Chrome gives it one 3 ms step so it rings or runs away. Put an ECHO in the loop: a feedback loop needs a delay.`;
+}
 
 /**
- * The feedback rule. A cable from module A to module B closes a loop when B already reaches A through cables.
- * Web Audio mutes a loop that holds no delay, so a loop is allowed only when an ECHO sits in it (its delay line
- * carries the loop). Returns the modules of the loop in order (A first) or null when the cable makes no loop.
+ * The feedback rule over the patch data, for a patch no engine holds yet (file validation; with an engine the graph's `check` decides):
+ * a cable from `from` to `to` closes a loop when every hop of the way back is delay-free, a hop being a cable or a module path that
+ * does not hold a delay (`ModulePath.delays`, declared in `engine/defs.ts`). Returns the sentence, or null.
  */
-export function loopThrough(cables: readonly CableData[], from: string, to: string): string[] | null {
+function loopByPaths(patch: Readonly<PatchData>, cables: readonly CableData[], from: JackRef, to: JackRef): string | null {
   const next = new Map<string, string[]>();
-  for (const c of cables) next.set(c.from.module, [...(next.get(c.from.module) ?? []), c.to.module]);
-  // depth first from `to`, looking for `from`
+  const hop = (a: string, b: string) => next.set(a, [...(next.get(a) ?? []), b]);
+  for (const c of cables) hop(`${c.from.module}.${c.from.jack}`, `${c.to.module}.${c.to.jack}`);
+  for (const m of patch.modules) for (const p of SPECS[m.type].paths) if (!p.delays) hop(`${m.id}.${p.from}`, `${m.id}.${p.to}`);
+  const goal = `${from.module}.${from.jack}`;
   const seen = new Set<string>();
   const walk = (at: string, path: string[]): string[] | null => {
-    if (at === from) return path;
+    if (at === goal) return path;
     if (seen.has(at)) return null;
     seen.add(at);
     for (const n of next.get(at) ?? []) {
@@ -107,8 +109,13 @@ export function loopThrough(cables: readonly CableData[], from: string, to: stri
     }
     return null;
   };
-  const found = walk(to, [to]);
-  return found ? [from, ...found.filter((id, i) => !(i === found.length - 1 && id === from))] : null;
+  const found = walk(`${to.module}.${to.jack}`, [`${to.module}.${to.jack}`]);
+  if (!found) return null;
+  // the modules on the way back, then rotated to start at the module the cable leaves
+  const ids = found.map((n) => n.slice(0, n.lastIndexOf("."))).filter((id, i, a) => id !== a[i - 1]);
+  const at = Math.max(0, ids.indexOf(from.module));
+  const ring = [...ids.slice(at), ...ids.slice(0, at)];
+  return loopMessage(ring.map((id) => SPECS[patch.modules.find((m) => m.id === id)!.type].title));
 }
 
 const rowWidth = (patch: Readonly<PatchData>, row: number) => patch.modules.filter((m) => m.row === row).reduce((w, m) => w + SPECS[m.type].width, 0);
@@ -116,6 +123,11 @@ const rowWidth = (patch: Readonly<PatchData>, row: number) => patch.modules.filt
 type Listener = (cmd: Command, result: CommandResult) => void;
 
 export class PatchStore {
+  /**
+   * The feedback rule, asked of the engine's graph (`RackEngine` sets it): a plain-language reason when a cable from `from` to `to` would
+   * close a loop with no delay in it, else null. `ignore` is a cable being moved. Without an engine every cable is allowed.
+   */
+  loopCheck: ((from: JackRef, to: JackRef, ignore?: string) => string | null) | null = null;
   private _patch: PatchData;
   private listeners = new Set<Listener>();
   private seq = 0;
@@ -198,17 +210,9 @@ export class PatchStore {
     const cables = p.cables.filter((c) => c.id !== ignore);
     if (cables.some((c) => c.from.module === from.module && c.from.jack === from.jack && c.to.module === to.module && c.to.jack === to.jack))
       return { ok: false, why: "these two jacks are already connected" };
-    const loop = loopThrough(cables, from.module, to.module);
-    if (loop) {
-      const hasDelay = loop.some((id) => p.modules.find((m) => m.id === id)?.type === "echo");
-      if (!hasDelay) {
-        const names = [...loop, loop[0]!].map((id) => titleOf(p, id)).join(" > ");
-        return {
-          ok: false,
-          why: `That would make a loop (${names}) with no delay in it. Web Audio cannot run such a loop: the spec silences it, and Chrome gives it one 3 ms step so it rings or runs away. Put an ECHO in the loop: a feedback loop needs a delay.`,
-        };
-      }
-    }
+    // the feedback rule: with an engine, its graph says (the library's `check`); a patch with no engine yet (a file being validated) is checked by the same rule over the modules' paths
+    const loop = this.loopCheck ? this.loopCheck(from, to, ignore) : loopByPaths(p, cables, from, to);
+    if (loop) return { ok: false, why: loop };
     return { ok: true };
   }
 

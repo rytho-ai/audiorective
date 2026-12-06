@@ -95,7 +95,7 @@ export function mountKeyboardStrip(host: HTMLElement, player: Player, engine: Ra
   const watch = () => {
     // the voice LEDs of the first MIDI·CV drive the "voices held" line too
     const mc = player.target();
-    const cell = mc instanceof MidiCvModule ? mc.cells.held : null;
+    const cell = mc instanceof MidiCvModule ? mc.held : null;
     return cell?.subscribe(paint);
   };
   let unwatch = watch();
