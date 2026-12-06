@@ -90,4 +90,4 @@ export { VoiceMix } from "./voice-mix";
 export { dsp } from "./dsp";
 export type { DspIo, DspKernel } from "./dsp";
 export { jack, Jack } from "./jack";
-export type { ControlInOptions, JackDirection, ModDepth, JackOptions, JackSignal, JackSpec, ModulePath } from "./jack";
+export type { ControlInOptions, JackDirection, ModDepth, OctaveDepth, JackOptions, JackSignal, JackSpec, ModulePath } from "./jack";

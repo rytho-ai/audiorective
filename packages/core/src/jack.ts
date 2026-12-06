@@ -25,7 +25,13 @@ export interface JackOptions {
 }
 
 /** How far a control signal of +1 moves the param it feeds: a number in the param's own unit, or `{ octaves }` for an exact exponential law around the knob value. */
-export type ModDepth = number | { octaves: number };
+export type ModDepth = number | OctaveDepth;
+
+/** An exponential control depth: a signal of +1 multiplies the param by `2 ** octaves`. */
+export interface OctaveDepth {
+  /** Octaves a signal of +1 moves the param; negative values move it down. */
+  octaves: number;
+}
 
 /** Options of `jack.controlIn`. */
 export interface ControlInOptions extends JackOptions {

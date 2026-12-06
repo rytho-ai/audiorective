@@ -270,6 +270,43 @@ button.onclick = async () => {
 
 `MidiKeyboard.open(context, { instrument, sustain?, access?, signal? })` resolves listening to every input (`access` is a `MIDIAccess` you already hold, or `null` for on-screen keys only with no permission prompt). It decodes note-on (velocity / 127 becomes 0..1), note-off and note-on with velocity 0 on any channel, ignoring other messages except the sustain pedal (CC 64). With `sustain` true (default) a key released while the pedal is down keeps sounding until the pedal comes up; pass `false` to send every note-off at once. Inputs plugged in later join; unplugging an input releases the notes it held; `dispose()` (also `[Symbol.dispose]`, or abort the `signal`) releases every note and removes the listeners. `keyboard.inputs` lists the connected `MIDIInput`s, `keyboard.held` the sounding notes and `keyboard.sustain` whether a pedal is down; all are tracked cells. `open` rejects with the `DOMException` from `navigator.requestMIDIAccess` (`NotAllowedError` when the user denies access). On-screen keys use the same path as hardware: `keyboard.press(note, { velocity?, when?, channel? })`, `keyboard.release(note, when?)` and `keyboard.setSustain(down, when?)` reach the instrument at `when` (default now) and update `held`, `sustain` and the sustain deferral. Striking a key the pedal alone is holding sends that note's note-off at the new `when` just before the new note-on, so the keyboard keeps one voice per pitch and pedal-up releases only the new note (a `Sampler` used directly still layers voices). A `MidiKeyboard` is a `MidiSource`, so `new MidiRecorder(context, keyboard)` records every input and the on-screen keys together; a `MIDIInput` is also a `MidiSource`.
 
+## Turn notes into control signals
+
+`MidiToCv` (from `@audiorective/midi/web`) is a [module](./modules.md) that plays notes as signals and is an `Instrument`: a `MidiKeyboard`, a `MidiClip` or a DAW track plays into it like into a `Sampler`, and its jacks feed a patch of other modules. It sits beside `MidiKeyboard`, which decodes devices, and `MidiInputs`, which reads raw bytes.
+
+```typescript
+import { createEngine } from "@audiorective/core";
+import { MidiKeyboard, MidiToCv } from "@audiorective/midi/web";
+
+declare const context: AudioContext;
+await MidiToCv.load(context);
+const { core } = createEngine(() => ({}), { context });
+const keys = new MidiToCv(context, { id: "keys", voices: 8 });
+core.register(keys);
+
+button.onclick = async () => {
+  const keyboard = await MidiKeyboard.open(context, { instrument: keys });
+  // pitch bend and controllers do not reach an instrument from MidiKeyboard: route its re-emitted messages
+  keyboard.addEventListener("midimessage", (event) => keys.scheduleMidi((event as MessageEvent<Uint8Array>).data, context.currentTime));
+};
+```
+
+| Jack         | Carries               | Signal                                                                                   |
+| ------------ | --------------------- | ---------------------------------------------------------------------------------------- |
+| `pitch`      | one channel per voice | 1 per octave, 0 at C4 (MIDI note 60)                                                     |
+| `gate`       | one channel per voice | 1 while the voice's note is held, else 0                                                 |
+| `velocity`   | one channel per voice | the velocity of the voice's latest note, 0 to 1; stays where it was after the gate falls |
+| `trig`       | one channel per voice | 1 for 5 ms at every new note, also a legato one                                          |
+| `bend`       | mono                  | the wheel position times the `bend` param (semitones, default 2), in octaves             |
+| `mod`        | mono                  | the mod wheel (controller 1), 0 to 1                                                     |
+| `ccA`, `ccB` | mono                  | the controllers numbered by the `ccA` and `ccB` params (default 74 and 71), 0 to 1       |
+
+The gate is 0 or 1 because that is the plainest signal a `Schmitt` reader needs; a rack with another convention passes `scale: { pitch, gate, velocity, trig, bend, mod, cc }`, the sample value of one unit on each output (a ±5 V rack at 0.2 per volt passes `pitch: 0.2` and `gate: 2` for a 10 V gate).
+
+**Allocation.** A note goes to the **lowest free voice** (a voice whose gate is low, even in its release tail). When every voice is held the voice of the **oldest** note is stolen, and its gate drops for about 4 ms before the new note, so an envelope on that voice sees a new edge. A note that is already sounding is struck again on its own voice. `module.activeVoices` limits allocation to the first voices (a Voices knob). With one active voice the notes stack, last note priority: releasing the top note returns to the note below it with the gate held, and the `glide` param (seconds) slides the pitch. `noteOff(note, when, since)` ends only a voice whose note-on began at or before `since`, as an `Instrument` must.
+
+`scheduleMidi(data, when)` takes raw messages: note on and off, pitch bend, controllers 1, the two chosen ones, sustain (64: released notes wait for the pedal), all sound off (120) and all notes off (123). `MidiKeyboard` holds sustained notes itself and never sends controller 64 on. `voiceNotes` is a tracked cell of the note each voice plays (-1 when free), for voice lights.
+
 ## Read a controller (CC and pads)
 
 `MidiInputs` is the input half of `MidiKeyboard` with no instrument: it follows every Web MIDI input and re-emits each message, whatever its kind (CC, pad notes, pitch bend, clock), as a `midimessage` event that also says which input sent it. Nothing sounds and nothing is decoded; you read the bytes. Open it from a click, as with `MidiKeyboard`.
@@ -769,9 +806,9 @@ types: ClipLength, ClipMessage, ClipResetReason, ClipTransport, ClipTransportCha
 ### `@audiorective/midi/web`
 
 ```text
-values: MidiInputs, MidiKeyboard, MidiRecorder
+values: MidiInputs, MidiKeyboard, MidiRecorder, MidiToCv
 types: MidiInputMessageEvent, MidiInputsOptions, MidiKeyboardOptions, MidiRecordOptions, MidiRecorderState, MidiSource,
-  NoteLength, Quantize, RecorderResetReason, RecorderTransport
+  MidiToCvOptions, MidiToCvScale, NoteLength, Quantize, RecorderResetReason, RecorderTransport
 ```
 
 ## Common errors

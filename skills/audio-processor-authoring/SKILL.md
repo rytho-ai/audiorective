@@ -112,19 +112,20 @@ see `references/core.md` → ReadonlyCell.
 
 ## Common mistakes
 
-| Mistake                                                                       | Why it breaks                                                                       | Section of `authoring-processors.md` |
-| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------ |
-| `this._gain = new GainNode(ctx)` before `super()`                             | `this` doesn't exist yet; the build callback can't bind to it                       | 1. Skeleton                          |
-| No `output` getter                                                            | Nothing downstream can connect to the processor                                     | 1. Skeleton                          |
-| A data-only class extends `AudioProcessor`                                    | Owns a silencer and context it never uses; belongs in a plain `Cell` class          | 2. State                             |
-| `param({ default })` for a value that needs ramps                             | Plain `Param` has no scheduling; use `bind: audioParam` or `schedulableParam`       | 2. State                             |
-| Hand-rolled `.connect()`/`.disconnect()` for bypass                           | No diffing, no latency compensation, leaks on teardown                              | 3. Graph                             |
-| A bare `AudioWorkletNode` as a `defineGraph` endpoint                         | Rejected at runtime — its latency is unknowable                                     | 3. Graph, 6. Worklet-backed          |
-| Declaring a delay effect's `delayTime` as `latency`                           | Musical delay isn't processing latency; PDC would over-compensate                   | 4. Latency                           |
-| `dispose()` override that skips `super.dispose()`                             | Effects, params, and ConstantSources leak                                           | 5. Lifecycle                         |
-| `latency: 441` for "10 ms" processing delay                                   | Wrong at any other sample rate; derive from `ctx.sampleRate`                        | 4. Latency                           |
-| A hand-built map of `GainNode` jacks plus a knob table for a multi-input unit | `defineModule` declares params, jacks and paths once, and the graph can check loops | Modules                              |
-| No `assertLatency` test on a processor with `input`                           | The declared latency is never checked against an impulse through the graph          | 7. Testing                           |
+| Mistake                                                                               | Why it breaks                                                                                       | Section of `authoring-processors.md` |
+| ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| `this._gain = new GainNode(ctx)` before `super()`                                     | `this` doesn't exist yet; the build callback can't bind to it                                       | 1. Skeleton                          |
+| No `output` getter                                                                    | Nothing downstream can connect to the processor                                                     | 1. Skeleton                          |
+| A data-only class extends `AudioProcessor`                                            | Owns a silencer and context it never uses; belongs in a plain `Cell` class                          | 2. State                             |
+| `param({ default })` for a value that needs ramps                                     | Plain `Param` has no scheduling; use `bind: audioParam` or `schedulableParam`                       | 2. State                             |
+| Hand-rolled `.connect()`/`.disconnect()` for bypass                                   | No diffing, no latency compensation, leaks on teardown                                              | 3. Graph                             |
+| A bare `AudioWorkletNode` as a `defineGraph` endpoint                                 | Rejected at runtime — its latency is unknowable                                                     | 3. Graph, 6. Worklet-backed          |
+| Declaring a delay effect's `delayTime` as `latency`                                   | Musical delay isn't processing latency; PDC would over-compensate                                   | 4. Latency                           |
+| `dispose()` override that skips `super.dispose()`                                     | Effects, params, and ConstantSources leak                                                           | 5. Lifecycle                         |
+| `latency: 441` for "10 ms" processing delay                                           | Wrong at any other sample rate; derive from `ctx.sampleRate`                                        | 4. Latency                           |
+| A hand-built map of `GainNode` jacks plus a knob table for a multi-input unit         | `defineModule` declares params, jacks and paths once, and the graph can check loops                 | Modules                              |
+| A worklet that loops over voices with state arrays, or twin mono and polyphonic ports | `defineModule({ dsp: dsp({ state, sample }) })` runs mono code per voice, with `voices: true` jacks | Modules                              |
+| No `assertLatency` test on a processor with `input`                                   | The declared latency is never checked against an impulse through the graph                          | 7. Testing                           |
 
 ## References
 
