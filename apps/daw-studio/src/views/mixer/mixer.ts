@@ -9,6 +9,7 @@ import { trackColor } from "../../colors";
 import { reduced, slideFrom, spawn } from "../../motion";
 import { mountControl, mountPeakMeter, dbText } from "../devices/controls";
 import { openMenu } from "../devices/menu";
+import { addRackInsert } from "../devices/patch-card";
 import {
   EFFECT_TYPES,
   MAIN_BUS_ID,
@@ -229,10 +230,10 @@ function strip(app: App, trackId: string, index: number | null, returns: Project
     title: t("mixer.insert.addTitle"),
     text: t("mixer.insert.add"),
     onclick: (e: Event) =>
-      openMenu(
-        e.currentTarget as HTMLElement,
-        EFFECT_TYPES.map((x) => ({ label: x.label, hint: x.en, run: () => addEffect(app, trackId, x.type) })),
-      ),
+      openMenu(e.currentTarget as HTMLElement, [
+        ...EFFECT_TYPES.map((x) => ({ label: x.label, hint: x.en, run: () => addEffect(app, trackId, x.type) })),
+        { label: t("devices.fx.rack"), hint: "Rack", run: () => addRackInsert(app, trackId) },
+      ]),
   });
   root.append(inserts, plus);
   d.add(
@@ -434,10 +435,10 @@ function masterStrip(app: App, mainBusId: string | null): Built {
     title: mainBusId ? t("mixer.master.addTitle") : t("mixer.master.noBus"),
     disabled: mainBusId ? null : "",
     onclick: (e: Event) =>
-      openMenu(
-        e.currentTarget as HTMLElement,
-        EFFECT_TYPES.map((x) => ({ label: x.label, hint: x.en, run: () => addEffect(app, mainBusId!, x.type) })),
-      ),
+      openMenu(e.currentTarget as HTMLElement, [
+        ...EFFECT_TYPES.map((x) => ({ label: x.label, hint: x.en, run: () => addEffect(app, mainBusId!, x.type) })),
+        { label: t("devices.fx.rack"), hint: "Rack", run: () => addRackInsert(app, mainBusId!) },
+      ]),
   });
   root.append(inserts, plus);
   d.add(

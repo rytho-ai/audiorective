@@ -60,9 +60,10 @@ export function moduleColumns(patch: Patch): Map<string, number> {
   return column;
 }
 
+/** A cable always droops, as a patch cable hangs: the sag grows with the distance and never falls under a minimum, so it leaves a jack downward and never runs along a label row. */
 const sag = (a: { x: number; y: number }, b: { x: number; y: number }) => {
-  const reach = Math.max(30, Math.abs(b.x - a.x) * 0.5);
-  return `M${a.x.toFixed(1)},${a.y.toFixed(1)} C${(a.x + reach).toFixed(1)},${a.y.toFixed(1)} ${(b.x - reach).toFixed(1)},${b.y.toFixed(1)} ${b.x.toFixed(1)},${b.y.toFixed(1)}`;
+  const drop = 28 + Math.hypot(b.x - a.x, b.y - a.y) * 0.3;
+  return `M${a.x.toFixed(1)},${a.y.toFixed(1)} C${a.x.toFixed(1)},${(a.y + drop).toFixed(1)} ${b.x.toFixed(1)},${(b.y + drop).toFixed(1)} ${b.x.toFixed(1)},${b.y.toFixed(1)}`;
 };
 
 /** Mounts the wiring view of `target` into `host`; returns dispose. */
@@ -101,6 +102,8 @@ export function mountPatchView(host: HTMLElement, app: App, target: PatchTarget)
   let armed: string | null = null;
   let drag: { from: string; el: HTMLElement; pointer: number; x: number; y: number } | null = null;
   const jackEl = (ref: string) => stage.querySelector<HTMLElement>(`[data-jack="${CSS.escape(ref)}"]`);
+  /** The plug of a jack: cables start and end at its centre, not at the label's row. */
+  const plugOf = (ref: string) => jackEl(ref)?.querySelector<HTMLElement>(".rv-plug") ?? null;
   const arm = (ref: string | null) => {
     armed = ref;
     for (const el of Array.from(stage.querySelectorAll<HTMLElement>(".rv-jack"))) el.classList.toggle("armed", el.dataset.jack === ref);
@@ -174,12 +177,12 @@ export function mountPatchView(host: HTMLElement, app: App, target: PatchTarget)
     };
     const problems = new Set(untracked(() => rack()?.problems.value ?? []).flatMap((p) => (p.cable ? [key(p.cable)] : [])));
     for (const cable of state.patch.cables) {
-      const from = jackEl(cable.from);
-      const to = jackEl(cable.to);
+      const from = plugOf(cable.from);
+      const to = plugOf(cable.to);
       if (!from || !to) continue;
       const a = at(from);
       const b = at(to);
-      const control = from.dataset.signal === "control";
+      const control = jackEl(cable.from)?.dataset.signal === "control";
       const id = key(cable);
       const g = document.createElementNS(NS, "g");
       g.setAttribute("class", `rv-cable${control ? " control" : ""}${selected === id ? " sel" : ""}${problems.has(id) ? " bad" : ""}`);
@@ -227,7 +230,7 @@ export function mountPatchView(host: HTMLElement, app: App, target: PatchTarget)
       }
     }
     if (drag) {
-      const from = jackEl(drag.from);
+      const from = plugOf(drag.from);
       if (from) {
         const a = at(from);
         const p = document.createElementNS(NS, "path");

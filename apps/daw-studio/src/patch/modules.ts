@@ -86,7 +86,7 @@ export const starterInstrument = {
       { id: "vcf", type: "vcf", params: { cutoff: 2600, reso: 4 } },
       { id: "env", type: "env", params: { attack: 0.01, decay: 0.25, sustain: 0.6, release: 0.3 } },
       { id: "amp", type: "vca", params: { level: 0, cv: 1 } },
-      { id: "out", type: "audio-out", params: { level: 0.25 } },
+      { id: "out", type: "audio-out", params: { level: 0.2 } },
     ],
     cables: [
       { from: "keys.pitch", to: "vco.voct" },
