@@ -71,7 +71,7 @@ Adapters support `FilePlayer`, `WavePlayer` and `BufferPlayer`; a Workspace's `p
 
 ## Parameter controls and metering
 
-Bind a slider, fader or knob directly to a numeric `.value`. `mountParameter(root, { param, orientation, scale, min, max, step, label, format })` follows tracked changes and uses parameter metadata when options are omitted. `orientation` is `horizontal`, `vertical` or `rotary`; log scale needs a positive minimum. Home/End set endpoints; arrows adjust; drag a knob vertically and use Shift for finer movement. For an app-owned command, a structural `value` getter reads the tracked owner and its setter invokes the command.
+Bind a slider, fader or knob directly to a numeric `.value`. `mountParameter(root, { param, orientation, scale, min, max, step, label, format })` follows tracked changes and uses parameter metadata when options are omitted. `orientation` is `horizontal`, `vertical` or `rotary`; `scale` defaults to the param's own (`new Param({ min: 20, max: 20000, scale: "log" })` gives a log control with no option), and an explicit `scale` wins; log scale needs a positive minimum. Home/End set endpoints; arrows adjust; drag a knob vertically and use Shift for finer movement. For an app-owned command, a structural `value` getter reads the tracked owner and its setter invokes the command.
 
 ```typescript prelude=filter:Filter
 import { mountParameter, mountLevelMeter } from "@audiorective/widgets";
