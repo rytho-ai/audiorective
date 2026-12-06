@@ -86,6 +86,7 @@ export type {
   ToggleParamSpec,
   ValuesOf,
 } from "./module";
+export { VoiceMix } from "./voice-mix";
 export { dsp } from "./dsp";
 export type { DspIo, DspKernel } from "./dsp";
 export { jack, Jack } from "./jack";
