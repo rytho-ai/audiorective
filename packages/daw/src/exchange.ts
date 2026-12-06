@@ -135,9 +135,9 @@ export type StemsResult = Readonly<
       mixLoudness?: LoudnessResult;
       /** Duration in seconds of every stem and the optional mix, including the effect tail. */
       durationSeconds: number;
-      /** One sentence per silent stem with its reason (muted, or a MIDI track with no instrument or plug-in), then one per custom rack insert that passed dry in the render (no definition in the Workspace, a failing `create` or load, a lane it cannot follow); empty when every stem can sound and every insert played. */
+      /** One sentence per silent stem with its reason (muted, or a MIDI track with no instrument or plug-in), then one per custom insert that passed dry in the render (no definition in the Workspace, a failing `create` or load, a lane it cannot follow); empty when every stem can sound and every insert played. */
       warnings: readonly string[];
-      /** The same warnings as `warnings`, in the same order and count (`warningEntries[i].message === warnings[i]`), each with a stable `code` and a `severity` (see `WORKSPACE_WARNING_CODES`): `stem.muted`, `stem.no-instrument`, `rack.insert-dry`. */
+      /** The same warnings as `warnings`, in the same order and count (`warningEntries[i].message === warnings[i]`), each with a stable `code` and a `severity` (see `WORKSPACE_WARNING_CODES`): `stem.muted`, `stem.no-instrument`, `effect.insert-dry`. */
       warningEntries: readonly WorkspaceWarning[];
     }
   | {

@@ -8,18 +8,18 @@ const fakes = vi.hoisted(() => {
       dispose: ReturnType<typeof import("vitest").vi.fn>;
     }>,
     clocks: [] as Array<{ stop: ReturnType<typeof import("vitest").vi.fn>; seek: ReturnType<typeof import("vitest").vi.fn> }>,
-    racks: [] as Array<{ setEffects: ReturnType<typeof import("vitest").vi.fn> }>,
+    chains: [] as Array<{ setEffects: ReturnType<typeof import("vitest").vi.fn> }>,
     loadStateImpl: undefined as undefined | ((bytes: Uint8Array) => Promise<void>),
-    rackError: undefined as undefined | Error,
+    chainError: undefined as undefined | Error,
     channels: [] as Array<{ dispose: ReturnType<typeof import("vitest").vi.fn> }>,
     buses: [] as Array<{ define: ReturnType<typeof import("vitest").vi.fn>; undefine: ReturnType<typeof import("vitest").vi.fn> }>,
   };
   return state;
 });
 
-vi.mock("../src/track-rack", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/track-rack")>()),
-  TrackRack: class {
+vi.mock("../src/track-effects", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/track-effects")>()),
+  TrackEffects: class {
     effects: readonly unknown[];
     latency = 0;
     input = { connect: vi.fn() };
@@ -29,9 +29,9 @@ vi.mock("../src/track-rack", async (importOriginal) => ({
     });
     dispose = vi.fn();
     constructor(_context: unknown, effects: readonly unknown[]) {
-      if (fakes.rackError) throw fakes.rackError;
+      if (fakes.chainError) throw fakes.chainError;
       this.effects = effects;
-      fakes.racks.push(this);
+      fakes.chains.push(this);
     }
   },
 }));
@@ -164,9 +164,9 @@ async function setup(options: { withDevice?: boolean } = {}) {
 beforeEach(() => {
   fakes.hosts.length = 0;
   fakes.clocks.length = 0;
-  fakes.racks.length = 0;
+  fakes.chains.length = 0;
   fakes.loadStateImpl = undefined;
-  fakes.rackError = undefined;
+  fakes.chainError = undefined;
   fakes.channels.length = 0;
   fakes.buses.length = 0;
 });
@@ -182,9 +182,9 @@ describe("workspace automatic application", () => {
     const effects = [{ id: "f", type: "filter", enabled: true, wet: 1, mode: "lowpass", frequency: 800, q: 1 }] as const;
     project.setTrackEffects(track.id, effects);
     project.setTrackVolume(track.id, 0.5);
-    expect(fakes.racks[0].setEffects).not.toHaveBeenCalled();
+    expect(fakes.chains[0].setEffects).not.toHaveBeenCalled();
     await workspace.flush();
-    expect(fakes.racks[0].setEffects).toHaveBeenCalledTimes(1);
+    expect(fakes.chains[0].setEffects).toHaveBeenCalledTimes(1);
     workspace.dispose();
     project.dispose();
   });
@@ -231,13 +231,13 @@ describe("workspace automatic application", () => {
     expect(workspace.cells.needsSync.value).toBe(true);
     expect(clock.stop.mock.calls.length).toBe(stops);
     // Light edits wait for sync while topology differs.
-    const racks = fakes.racks.length;
+    const chains = fakes.chains.length;
     project.setTrackVolume(added.id, 0.3);
     await workspace.flush();
     expect(workspace.cells.needsSync.value).toBe(true);
     await workspace.sync();
     expect(workspace.cells.needsSync.value).toBe(false);
-    expect(fakes.racks.length).toBeGreaterThan(racks);
+    expect(fakes.chains.length).toBeGreaterThan(chains);
     project.removeTrack(added.id);
     await workspace.flush();
     expect(workspace.cells.needsSync.value).toBe(true);
@@ -321,7 +321,7 @@ describe("workspace automatic application", () => {
     project.dispose();
   });
 
-  test("a fader and a rack edit still reach a live track while a track-list change waits for sync()", async () => {
+  test("a fader and an effects edit still reach a live track while a track-list change waits for sync()", async () => {
     const { project, track, workspace } = await setup();
     const strip = fakes.channels.at(-1) as unknown as { params: { gain: { value: number } } };
     project.addTrack("New", "audio");
@@ -361,9 +361,9 @@ describe("workspace automatic application", () => {
     project.dispose();
   });
 
-  test("a Project effect edit is applied to the rack once", async () => {
+  test("a Project effect edit is applied to the effects once", async () => {
     const { project, track, workspace } = await setup();
-    const setEffects = fakes.racks[0].setEffects;
+    const setEffects = fakes.chains[0].setEffects;
     const applications = setEffects.mock.calls.length;
     const filter = (frequency: number) => [{ id: "f", type: "filter", enabled: true, wet: 1, mode: "lowpass", frequency, q: 1 }] as const;
     project.setTrackEffects(track.id, filter(800));
@@ -467,14 +467,14 @@ describe("workspace addWebClapDevice", () => {
 
   test("a failed rebuild removes only its own device and keeps an edit made meanwhile", async () => {
     const { project, track, workspace } = await setup();
-    // A new track makes the structural rebuild run, and the rack of every rebuilt track fails.
+    // A new track makes the structural rebuild run, and the effects of every rebuilt track fails.
     const extra = project.addTrack("Extra", "midi");
     const settle = gatedLoad();
     const added = workspace.addWebClapDevice(track.id, "/fake.wasm");
-    const rejected = expect(added).rejects.toThrow("rack failed");
+    const rejected = expect(added).rejects.toThrow("effects failed");
     await tick();
     const clip = project.edit("Add clip", () => project.addMidiClip(extra.id, { notes: [], duration: 1 }, 0));
-    fakes.rackError = new Error("rack failed");
+    fakes.chainError = new Error("effects failed");
     settle({});
     await rejected;
     expect(project.tracks[0].devices).toEqual([]);
@@ -753,11 +753,11 @@ describe("layer placement of exports", () => {
 });
 
 describe("track creation failure", () => {
-  test("a throwing TrackRack constructor releases the channel and send-bus entry", async () => {
+  test("a throwing TrackEffects constructor releases the channel and send-bus entry", async () => {
     const project = new Project({ bpm: 120 });
     project.addTrack("Keys", "midi");
-    fakes.rackError = new Error("rack failed");
-    await expect(Workspace.create(context(), project)).rejects.toThrow("rack failed");
+    fakes.chainError = new Error("effects failed");
+    await expect(Workspace.create(context(), project)).rejects.toThrow("effects failed");
     const channel = fakes.channels.at(-1)!;
     const bus = fakes.buses.at(-1)!;
     expect(channel.dispose).toHaveBeenCalledTimes(1);
@@ -896,7 +896,7 @@ describe("structured warnings: cells.warningEntries", () => {
       "device.clap-id-mismatch": "error",
       "device.load-failed": "error",
       "device.state-not-stored": "warning",
-      "rack.insert-dry": "warning",
+      "effect.insert-dry": "warning",
       "generator.not-defined": "warning",
       "generator.failed": "warning",
       "latency.clamped": "warning",

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
-import { Project, defineRackEffect, openDawProject, rackDeviceId, saveDawProject, type ParameterLane, type RackCustom } from "../src";
+import { Project, defineEffect, openDawProject, effectDeviceId, saveDawProject, type ParameterLane, type CustomSlot } from "../src";
 
-const fx = defineRackEffect({
+const fx = defineEffect({
   id: "demo.shaper",
   name: "Shaper",
   parameters: [
@@ -20,7 +20,7 @@ function song() {
     { id: "lp", type: "filter", enabled: true, wet: 1, mode: "lowpass", frequency: 1000, q: 1 },
     fx.slot({ id: "shape" }),
   ]);
-  return { project, track, id: rackDeviceId(track.id, "shape"), builtIn: rackDeviceId(track.id, "lp") };
+  return { project, track, id: effectDeviceId(track.id, "shape"), builtIn: effectDeviceId(track.id, "lp") };
 }
 const lanes = (project: Project) => project.tracks[0].parameterAutomation;
 const ramp = [
@@ -89,7 +89,7 @@ describe("Project.setParameterAutomation", () => {
     const device = project.addDevice(track.id, { kind: "webclap", pluginId: "a", name: "A", vendor: "v", version: "1", bundleUrl: "/a.wclap" });
     const before = project.cells.version.value;
     expect(() => project.setParameterAutomation("nope:shape", "drive", ramp)).toThrow('needs an existing device; "nope:shape" does not exist');
-    expect(() => project.setParameterAutomation("shape", "drive", ramp)).toThrow(`a rack effect is addressed as "${id}"`);
+    expect(() => project.setParameterAutomation("shape", "drive", ramp)).toThrow(`an effect is addressed as "${id}"`);
     expect(() => project.setParameterAutomation(builtIn, "enabled", ramp)).toThrow(
       'parameter "enabled" is a switch and cannot take an automation lane',
     );
@@ -131,7 +131,7 @@ describe("a lane follows its slot", () => {
     made.project.setParameterAutomation(made.id, "mix", [{ time: 2, value: 0.5, shape: "hold" }]);
     return made;
   };
-  const shape = (over: Partial<RackCustom> = {}): RackCustom => ({ ...fx.slot({ id: "shape" }), ...over });
+  const shape = (over: Partial<CustomSlot> = {}): CustomSlot => ({ ...fx.slot({ id: "shape" }), ...over });
   const filter = { id: "lp", type: "filter", enabled: true, wet: 1, mode: "lowpass", frequency: 1000, q: 1 } as const;
 
   test("removing the slot removes its lanes in the same edit, and Undo brings both back", () => {
@@ -176,16 +176,16 @@ describe("a lane follows its slot", () => {
     expect(() => project.setTrackEffects(track.id, [filter, narrow(8)])).toThrow(
       'Project effect "shape" parameter "drive" cannot change its range to 0..8 while its automation lane has 10 at 4 s; change or remove the lane first.',
     );
-    expect(() => project.setTrackRackPreset(track.id, { effects: [filter, narrow(8)] })).toThrow(RangeError);
+    expect(() => project.setTrackEffectPreset(track.id, { effects: [filter, narrow(8)] })).toThrow(RangeError);
     expect(project.cells.version.value).toBe(version);
     project.setTrackEffects(track.id, [filter, narrow(12)]);
     expect(lanes(project)).toHaveLength(2);
     project.dispose();
   });
 
-  test("removing the track's rack through a preset drops the lanes", () => {
+  test("removing the track's effects through a preset drops the lanes", () => {
     const { project, track } = withLane();
-    project.setTrackRackPreset(track.id, { effects: [filter] });
+    project.setTrackEffectPreset(track.id, { effects: [filter] });
     expect(lanes(project)).toEqual([]);
     project.dispose();
   });

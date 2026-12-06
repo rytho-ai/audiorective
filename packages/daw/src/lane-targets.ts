@@ -17,7 +17,7 @@ export type LaneTarget = Readonly<{
 /** The key of one lane within a track: its device ID and parameter ID (neither holds a NUL). */
 export const laneId = (deviceId: string, parameterId: string) => `${deviceId}\u0000${parameterId}`;
 
-/** A lane on a native `AudioParam` (pan, a send level, a built-in or custom rack effect parameter). Audio-rate: sample-accurate segments scheduled on the param itself. */
+/** A lane on a native `AudioParam` (pan, a send level, a built-in or custom effect parameter). Audio-rate: sample-accurate segments scheduled on the param itself. */
 export function audioParamLane(param: AudioParam, context: Pick<BaseAudioContext, "currentTime">): LaneTarget {
   return {
     source: param,

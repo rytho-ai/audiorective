@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { Project, openDawProject, rackDeviceId, saveDawProject, type RackEffect } from "../src";
-import { rackSlotParameters } from "../src/device-parameters";
+import { Project, openDawProject, effectDeviceId, saveDawProject, type EffectSlot } from "../src";
+import { effectSlotParameters } from "../src/device-parameters";
 
 function song() {
   const project = new Project({ bpm: 120 });
@@ -9,16 +9,16 @@ function song() {
     { id: "lp", type: "filter", enabled: true, wet: 1, mode: "lowpass", frequency: 1000, q: 1 },
     { id: "echo", type: "delay", enabled: true, wet: 0.5, delayTime: 0.25, feedback: 0.3 },
   ]);
-  return { project, track, lp: rackDeviceId(track.id, "lp"), echo: rackDeviceId(track.id, "echo") };
+  return { project, track, lp: effectDeviceId(track.id, "lp"), echo: effectDeviceId(track.id, "echo") };
 }
-const slot = (project: Project, id: string) => project.tracks[0].effects.find((item) => item.id === id) as RackEffect & Record<string, unknown>;
+const slot = (project: Project, id: string) => project.tracks[0].effects.find((item) => item.id === id) as EffectSlot & Record<string, unknown>;
 const apply = (project: Project, ops: unknown[]) =>
   project.applyEdits({ expectedVersion: project.cells.version.value, label: "Choice", ops: ops as never });
 
 describe("choice rows of a built-in effect", () => {
   test("a filter's mode and every effect's enabled list their choices; numeric rows have none", () => {
     const { project } = song();
-    const rows = rackSlotParameters(slot(project, "lp"));
+    const rows = effectSlotParameters(slot(project, "lp"));
     expect(rows.find((row) => row.id === "mode")).toMatchObject({
       choices: ["lowpass", "highpass"],
       min: 0,
@@ -29,7 +29,7 @@ describe("choice rows of a built-in effect", () => {
     });
     expect(rows.find((row) => row.id === "enabled")).toMatchObject({ choices: ["off", "on"], value: 1, text: "on" });
     expect(rows.find((row) => row.id === "frequency")).not.toHaveProperty("choices");
-    expect(rackSlotParameters(slot(project, "echo")).find((row) => row.id === "enabled")?.choices).toEqual(["off", "on"]);
+    expect(effectSlotParameters(slot(project, "echo")).find((row) => row.id === "enabled")?.choices).toEqual(["off", "on"]);
     project.dispose();
   });
 
@@ -79,7 +79,10 @@ describe("choice rows of a built-in effect", () => {
     project.edit("Mode", () => project.setDeviceParameter(lp, "mode", "highpass"));
     const reopened = openDawProject(saveDawProject(project));
     expect(reopened.project.tracks[0].effects.find((item) => item.id === "lp")).toMatchObject({ mode: "highpass" });
-    expect(rackSlotParameters(reopened.project.tracks[0].effects[0]).find((row) => row.id === "mode")).toMatchObject({ value: 1, text: "highpass" });
+    expect(effectSlotParameters(reopened.project.tracks[0].effects[0]).find((row) => row.id === "mode")).toMatchObject({
+      value: 1,
+      text: "highpass",
+    });
     reopened.project.dispose();
     project.dispose();
   });

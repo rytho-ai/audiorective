@@ -13,8 +13,8 @@ export const WORKSPACE_WARNING_CODES = {
   "device.load-failed": "error",
   /** A device's parameter values could not be written to the song. */
   "device.state-not-stored": "warning",
-  /** A custom rack insert plays dry: no definition in `WorkspaceOptions.effects`, a failing `create` or load, or an automation lane it cannot follow. */
-  "rack.insert-dry": "warning",
+  /** A custom insert plays dry: no definition in `WorkspaceOptions.effects`, a failing `create` or load, or an automation lane it cannot follow. */
+  "effect.insert-dry": "warning",
   /** A track's generator has no definition in `WorkspaceOptions.generators`; the track plays its clips only. */
   "generator.not-defined": "warning",
   /** A generator's `generate` threw, or returned notes that break its rules, for one window. */

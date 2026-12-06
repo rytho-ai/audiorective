@@ -306,7 +306,7 @@ describe("DAWproject native slice", () => {
       { id: "delay", type: "delay", enabled: true, wet: 0.25, delayTime: 0.45, feedback: 0.4 },
     ] as const;
     project.setTrackEffects(track.id, effects);
-    expect(() => project.setTrackEffects(track.id, [effects[0], effects[0]])).toThrow("TrackRack needs unique slot IDs");
+    expect(() => project.setTrackEffects(track.id, [effects[0], effects[0]])).toThrow("TrackEffects needs unique slot IDs");
     expect(project.tracks[0].effects).toEqual(effects);
     const files = unzipSync(saveDawProject(project));
     const xml = text.decode(files["project.xml"]);
@@ -320,17 +320,17 @@ describe("DAWproject native slice", () => {
     project.dispose();
   });
 
-  test("saves macro positions and preserves the rack when private mappings are invalid", () => {
+  test("saves macro positions and preserves the effects when private mappings are invalid", () => {
     const project = new Project();
     const track = project.addTrack("Bus", "bus");
     const filter = { id: "filter", type: "filter", enabled: true, wet: 0.8, frequency: 480, mode: "highpass", q: 0.8 } as const;
     const macros = [
       { id: "tone", value: 0.4, targets: [{ slotId: filter.id, parameter: "frequency", min: 200, max: 8000, scale: "exponential" }] },
     ] as const;
-    project.setTrackRackPreset(track.id, { effects: [filter], macros });
+    project.setTrackEffectPreset(track.id, { effects: [filter], macros });
     project.setTrackMacroValue(track.id, "tone", 0.65);
     const changed = project.tracks[0];
-    expect(() => project.setTrackRackPreset(track.id, { effects: [filter], macros: [...macros, { ...macros[0], id: "copy" }] })).toThrow(
+    expect(() => project.setTrackEffectPreset(track.id, { effects: [filter], macros: [...macros, { ...macros[0], id: "copy" }] })).toThrow(
       /distinct valid targets/,
     );
     expect(project.tracks[0]).toBe(changed);
@@ -342,12 +342,59 @@ describe("DAWproject native slice", () => {
     expect(reopened.project.tracks[0].effectMacros).toEqual([{ id: "tone", value: 0.65, targets: [] }]);
     const files = unzipSync(archive);
     const state = JSON.parse(text.decode(files["audiorective/state.json"]));
-    state.rackMacros[track.id][0].targets[0].slotId = "missing";
+    state.effectMacros[track.id][0].targets[0].slotId = "missing";
     files["audiorective/state.json"] = new TextEncoder().encode(JSON.stringify(state));
     const fallback = openDawProject(zipSync(files));
-    expect(fallback.warnings).toContain("Invalid Audiorective rack macros on Bus were skipped.");
+    expect(fallback.warnings).toContain("Invalid Audiorective effect macros on Bus were skipped.");
     expect(fallback.project.tracks[0].effects).toEqual([filter]);
     expect(fallback.project.tracks[0].effectMacros).toEqual([]);
+  });
+
+  test("writes effect macros under effectMacros at state version 5 and reads them back", () => {
+    const project = new Project();
+    const track = project.addTrack("Bus", "bus");
+    const filter = { id: "filter", type: "filter", enabled: true, wet: 0.8, frequency: 480, mode: "highpass", q: 0.8 } as const;
+    const macros = [
+      { id: "tone", value: 0.4, targets: [{ slotId: filter.id, parameter: "frequency", min: 200, max: 8000, scale: "exponential" }] },
+    ] as const;
+    project.setTrackEffectPreset(track.id, { effects: [filter], macros });
+    const state = JSON.parse(text.decode(unzipSync(saveDawProject(project))["audiorective/state.json"]));
+    expect(state.version).toBe(5);
+    expect(state.effectMacros[track.id]).toEqual(macros);
+    expect(state).not.toHaveProperty("rackMacros");
+    const reopened = openDawProject(saveDawProject(project));
+    expect(reopened.warnings).toEqual([]);
+    expect(reopened.project.tracks[0].effectMacros).toEqual(macros);
+    reopened.project.dispose();
+    project.dispose();
+  });
+
+  test("opens a file whose state.json carries the macros under the old rackMacros key", () => {
+    const project = new Project();
+    const track = project.addTrack("Bus", "bus");
+    const filter = { id: "filter", type: "filter", enabled: true, wet: 0.8, frequency: 480, mode: "highpass", q: 0.8 } as const;
+    const macros = [
+      { id: "tone", value: 0.4, targets: [{ slotId: filter.id, parameter: "frequency", min: 200, max: 8000, scale: "exponential" }] },
+    ] as const;
+    project.setTrackEffectPreset(track.id, { effects: [filter], macros });
+    const files = unzipSync(saveDawProject(project));
+    const state = JSON.parse(text.decode(files["audiorective/state.json"]));
+    // The shape an earlier build wrote: version 4 and the macros under rackMacros.
+    state.version = 4;
+    state.rackMacros = state.effectMacros;
+    delete state.effectMacros;
+    files["audiorective/state.json"] = new TextEncoder().encode(JSON.stringify(state));
+    const reopened = openDawProject(zipSync(files));
+    expect(reopened.warnings).toEqual([]);
+    expect(reopened.project.tracks[0].effects).toEqual([filter]);
+    expect(reopened.project.tracks[0].effectMacros).toEqual(macros);
+    // Saving it again writes the new key.
+    const again = JSON.parse(text.decode(unzipSync(saveDawProject(reopened.project))["audiorective/state.json"]));
+    expect(again.version).toBe(5);
+    expect(again.effectMacros[track.id]).toEqual(macros);
+    expect(again).not.toHaveProperty("rackMacros");
+    reopened.project.dispose();
+    project.dispose();
   });
 
   test("splits and trims audio at sample boundaries, then saves both pieces", () => {

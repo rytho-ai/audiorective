@@ -1,5 +1,5 @@
 import type { AutomationPoint } from "@audiorective/core/automation";
-import { mixerDeviceId, rackDeviceId, type Project, type ProjectTrack } from "@audiorective/daw/project";
+import { mixerDeviceId, effectDeviceId, type Project, type ProjectTrack } from "@audiorective/daw/project";
 import { h, disposer } from "../../dom";
 import { trackColor, withAlpha } from "../../colors";
 import { snapBeat } from "../../layout";
@@ -150,12 +150,12 @@ export function visibleLanes(view: ArrangeView, track: ProjectTrack): LaneSpec[]
   return out;
 }
 
-/** Rack parameters of a track that can take a lane (the library refuses switches and a reverb's decay). */
-function rackChoices(view: ArrangeView, track: ProjectTrack): Array<{ slotName: string; deviceId: string; id: string; name: string }> {
+/** Effect parameters of a track that can take a lane (the library refuses switches and a reverb's decay). */
+function effectChoices(view: ArrangeView, track: ProjectTrack): Array<{ slotName: string; deviceId: string; id: string; name: string }> {
   const { app } = view;
   const out: Array<{ slotName: string; deviceId: string; id: string; name: string }> = [];
   for (const slot of track.effects) {
-    const deviceId = rackDeviceId(track.id, slot.id);
+    const deviceId = effectDeviceId(track.id, slot.id);
     let rows: ReturnType<typeof app.ws.deviceParameters> = [];
     try {
       rows = app.ws.deviceParameters(deviceId);
@@ -188,7 +188,7 @@ export function openLanePicker(view: ArrangeView, track: ProjectTrack, x: number
     { label: t("arrange.lane.volume"), checked: true, disabled: true, run: () => {} },
     { label: t("arrange.lane.pan"), checked: true, disabled: true, run: () => {} },
   ];
-  const choices = rackChoices(view, track);
+  const choices = effectChoices(view, track);
   let lastSlot = "";
   for (const c of choices) {
     if (c.slotName !== lastSlot) {
@@ -497,7 +497,7 @@ export function registerAutomationCommands(app: import("../../app").App, shared:
               ...track.effects,
               { id: slotId, type: "filter", enabled: true, wet: 1, mode: "lowpass", frequency: 400, q: 0.9 },
             ]);
-          project.setParameterAutomation(rackDeviceId(track.id, slotId), "frequency", [
+          project.setParameterAutomation(effectDeviceId(track.id, slotId), "frequency", [
             { time: t0, value: 300, shape: "linear" },
             { time: t1, value: 9000, shape: "hold" },
           ]);

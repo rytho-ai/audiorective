@@ -2,21 +2,21 @@ import { batch, cell, readonlyCell, SchedulableParam, untracked, type Cell, type
 import { Compressor, Effect, EffectChain, Equalizer, Filter, Limiter, PingPongDelay, Reverb, type AnyEffect } from "@audiorective/effects";
 import {
   noMacros,
-  normalizeRackPreset,
-  normalizeRackEffects,
-  retainRackMacroTargets,
-  type RackCompressor,
-  type RackCustom,
-  type RackEffect,
-  type RackEffectDefinition,
-  type RackLimiter,
-  type RackMacroParameter,
-  type RackMacroSettings,
-  type RackPreset,
-} from "./rack-preset";
-import { rackSlotParameters } from "./device-parameters";
-import { LiveRackMacro, type MacroTarget, type RackMacro } from "./rack-macro";
-export type { RackMacro };
+  normalizeEffectPreset,
+  normalizeEffects,
+  retainEffectMacroTargets,
+  type CompressorSlot,
+  type CustomSlot,
+  type EffectSlot,
+  type EffectDefinition,
+  type LimiterSlot,
+  type EffectMacroParameter,
+  type EffectMacroSettings,
+  type EffectPreset,
+} from "./effect-preset";
+import { effectSlotParameters } from "./device-parameters";
+import { LiveEffectMacro, type MacroTarget, type EffectMacro } from "./effect-macro";
+export type { EffectMacro };
 
 /** A custom slot's live part: `processor` is absent when the slot passes dry (no definition, or `create` or loading failed); `applied` holds the table values already written to the effect. */
 type CustomNode = {
@@ -30,7 +30,7 @@ type CustomNode = {
 };
 /** The key of one custom slot parameter in `setAutomated`: slot ID and parameter ID (neither holds a NUL). */
 export const automatedKey = (slotId: string, parameterId: string) => `${slotId}\u0000${parameterId}`;
-type RackNode =
+type EffectNode =
   | { type: "filter"; processor: Filter }
   | { type: "delay"; processor: PingPongDelay }
   | { type: "eq"; processor: Equalizer }
@@ -40,21 +40,21 @@ type RackNode =
   | CustomNode;
 type CustomOutcome = { effect: AnyEffect } | { problem: string };
 
-/** What a TrackRack needs from its Workspace to build custom slots. */
-export type RackCustomHost = Readonly<{
+/** What a TrackEffects needs from its Workspace to build custom slots. */
+export type CustomSlotHost = Readonly<{
   /** The app's definition for an effect ID, or `undefined` when it has none. */
-  definition(effectId: string): RackEffectDefinition | undefined;
+  definition(effectId: string): EffectDefinition | undefined;
   /** Reports a custom slot that passes dry or ignores a parameter; `problem` completes the sentence "effect X ...". */
   warn(slotId: string, effectId: string, problem: string): void;
 }>;
 
 const describe = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-function bindMacroTarget(mapping: RackMacroSettings["targets"][number], node: RackNode, slot: RackEffect): MacroTarget {
+function bindMacroTarget(mapping: EffectMacroSettings["targets"][number], node: EffectNode, slot: EffectSlot): MacroTarget {
   const { parameter } = mapping;
-  if (node.type === "custom") throw new Error("TrackRack macro target is unavailable.");
+  if (node.type === "custom") throw new Error("TrackEffects macro target is unavailable.");
   const param = builtinParam(node, parameter);
-  if (!param) throw new Error("TrackRack macro target is unavailable.");
+  if (!param) throw new Error("TrackEffects macro target is unavailable.");
   return { mapping, param, muted: parameter === "wet" && !slot.enabled };
 }
 
@@ -63,19 +63,19 @@ const limiterParameters = ["threshold", "release"] as const;
 const isOneOf = <T extends string>(list: readonly T[], value: string): value is T => (list as readonly string[]).includes(value);
 
 /** Whether `prepare` builds this kind ahead: a custom effect, or a dynamics effect whose worklet loads asynchronously. */
-const buildsAhead = (slot: RackEffect): slot is RackCustom | RackCompressor | RackLimiter =>
+const buildsAhead = (slot: EffectSlot): slot is CustomSlot | CompressorSlot | LimiterSlot =>
   slot.type === "custom" || slot.type === "compressor" || slot.type === "limiter";
 /** What a prepared effect was built for: a custom slot's effect ID, or a built-in kind; the prefix keeps an effect ID from standing for a kind. */
-const preparedKind = (slot: RackCustom | RackCompressor | RackLimiter) => (slot.type === "custom" ? `custom:${slot.effect}` : `builtin:${slot.type}`);
+const preparedKind = (slot: CustomSlot | CompressorSlot | LimiterSlot) => (slot.type === "custom" ? `custom:${slot.effect}` : `builtin:${slot.type}`);
 /** Whether any slot of `effects` is one `prepare` builds ahead, so a caller knows to await it before applying the settings. */
-export const rackNeedsPrepare = (effects: readonly RackEffect[]): boolean => effects.some(buildsAhead);
+export const effectsNeedPrepare = (effects: readonly EffectSlot[]): boolean => effects.some(buildsAhead);
 
 /**
- * The schedulable parameter of a built-in slot's processor that the rack parameter `parameterId` (as `rackSlotParameters` names it) drives, or `undefined` when the slot has no such automatable parameter:
+ * The schedulable parameter of a built-in slot's processor that the effect parameter `parameterId` (as `effectSlotParameters` names it) drives, or `undefined` when the slot has no such automatable parameter:
  * `wet` on every effect, `frequency` and `q` on a filter, `delayTime` and `feedback` on a delay, `band<i>.frequency`, `band<i>.gain` and `band<i>.q` on an equalizer,
  * `threshold`, `ratio`, `knee`, `attack` and `release` on a compressor, `threshold` and `release` on a limiter, `preDelay` on a reverb (its `decay` is a plain parameter, not audio-rate).
  */
-function builtinParam(node: Exclude<RackNode, CustomNode>, parameterId: string): SchedulableParam | undefined {
+function builtinParam(node: Exclude<EffectNode, CustomNode>, parameterId: string): SchedulableParam | undefined {
   if (parameterId === "wet") return node.processor.params.wet;
   if (node.type === "filter")
     return parameterId === "frequency" ? node.processor.params.frequency : parameterId === "q" ? node.processor.params.Q : undefined;
@@ -87,30 +87,30 @@ function builtinParam(node: Exclude<RackNode, CustomNode>, parameterId: string):
   return band ? node.processor.bands[Number(band[1])]?.[band[2] as "frequency" | "gain" | "q"] : undefined;
 }
 
-/** A track's ordered built-in inserts and macros, kept in line with Project data. The rack owns its effects and borrows its context. */
-export class TrackRack {
-  private readonly settings: Cell<readonly RackEffect[]>;
-  private readonly macroCells: Cell<readonly RackMacro[]>;
-  readonly cells: { effects: ReadonlyCell<readonly RackEffect[]>; macros: ReadonlyCell<readonly RackMacro[]> };
+/** A track's ordered built-in inserts and macros, kept in line with Project data. The chain owns its effects and borrows its context. */
+export class TrackEffects {
+  private readonly settings: Cell<readonly EffectSlot[]>;
+  private readonly macroCells: Cell<readonly EffectMacro[]>;
+  readonly cells: { effects: ReadonlyCell<readonly EffectSlot[]>; macros: ReadonlyCell<readonly EffectMacro[]> };
   private chain!: EffectChain;
-  private macroDefinitions: readonly RackMacroSettings[] = noMacros;
-  private macros = new Map<string, LiveRackMacro>();
+  private macroDefinitions: readonly EffectMacroSettings[] = noMacros;
+  private macros = new Map<string, LiveEffectMacro>();
   private macroSink?: GainNode;
-  private nodes = new Map<string, RackNode>();
+  private nodes = new Map<string, EffectNode>();
   /** Slot parameters an automation lane drives (`automatedKey`): the table value is not written to them while the lane exists. */
   private automated: ReadonlySet<string> = new Set();
-  /** Custom effects built by `prepare` and not yet placed in the rack, by slot ID. */
+  /** Custom effects built by `prepare` and not yet placed in the effects, by slot ID. */
   private prepared = new Map<string, { effectId: string; outcome: CustomOutcome }>();
   private disposed = false;
 
   constructor(
     private readonly context: BaseAudioContext,
-    effects: readonly RackEffect[] = [],
-    macros: readonly RackMacroSettings[] = noMacros,
-    private readonly host?: RackCustomHost,
+    effects: readonly EffectSlot[] = [],
+    macros: readonly EffectMacroSettings[] = noMacros,
+    private readonly host?: CustomSlotHost,
   ) {
-    const settings = cell<readonly RackEffect[]>(Object.freeze([]));
-    const macroCells = cell<readonly RackMacro[]>(Object.freeze([]));
+    const settings = cell<readonly EffectSlot[]>(Object.freeze([]));
+    const macroCells = cell<readonly EffectMacro[]>(Object.freeze([]));
     this.settings = settings;
     this.macroCells = macroCells;
     this.cells = { effects: readonlyCell(settings), macros: readonlyCell(macroCells) };
@@ -130,30 +130,30 @@ export class TrackRack {
     return this.chain.output;
   }
 
-  get effects(): readonly RackEffect[] {
+  get effects(): readonly EffectSlot[] {
     return this.cells.effects.value;
   }
 
-  /** Processing latency of the rack in samples: the sum of its effects' declared latencies, bypassed or not. Tracked: an effect that reads it re-runs when a slot is added, removed or changes its latency. */
+  /** Processing latency of the effects in samples: the sum of its effects' declared latencies, bypassed or not. Tracked: an effect that reads it re-runs when a slot is added, removed or changes its latency. */
   get latency(): number {
     return this.chain.latency.value;
   }
 
-  macro(id: string): RackMacro | undefined {
+  macro(id: string): EffectMacro | undefined {
     return this.cells.macros.value.find((macro) => macro.id === id);
   }
 
-  /** Capture current macro positions and effect settings as portable rack data. */
-  capturePreset(): Required<RackPreset> {
+  /** Capture current macro positions and effect settings as portable effect data. */
+  capturePreset(): Required<EffectPreset> {
     const effects = this.effects;
     void this.cells.macros.value;
     const macros = Object.freeze([...this.macros.values()].map((macro) => macro.snapshot()));
     return Object.freeze({ version: 1, effects, macros });
   }
 
-  setPreset(preset: RackPreset): void {
+  setPreset(preset: EffectPreset): void {
     this.assertAlive();
-    const { effects, macros } = normalizeRackPreset(preset);
+    const { effects, macros } = normalizeEffectPreset(preset);
     this.apply(effects, macros, true);
   }
 
@@ -172,21 +172,21 @@ export class TrackRack {
   }
 
   /** Existing slots retain their processors across parameter, bypass and order changes. */
-  setEffects(effects: readonly RackEffect[]): void {
+  setEffects(effects: readonly EffectSlot[]): void {
     this.assertAlive();
-    const settings = normalizeRackEffects(effects);
-    const macros = retainRackMacroTargets(settings, this.macroDefinitions);
+    const settings = normalizeEffects(effects);
+    const macros = retainEffectMacroTargets(settings, this.macroDefinitions);
     this.apply(settings, macros, false);
   }
 
   /**
-   * Builds the custom effects `effects` names that the rack does not hold yet, and the compressor and limiter slots (whose worklet loads asynchronously), and waits for each one's `ready`, so the next `setEffects`
+   * Builds the custom effects `effects` names that the effects does not hold yet, and the compressor and limiter slots (whose worklet loads asynchronously), and waits for each one's `ready`, so the next `setEffects`
    * or `setPreset` can place them in one synchronous step even when a definition's `create` is asynchronous. It never rejects: a missing definition or a failing `create` or an effect that fails to load
    * becomes a dry slot with a warning when the settings are applied (a compressor or limiter that cannot load keeps the dry share only, with the same warning).
    */
-  async prepare(effects: readonly RackEffect[]): Promise<void> {
+  async prepare(effects: readonly EffectSlot[]): Promise<void> {
     this.assertAlive();
-    const wanted = effects.filter((slot): slot is RackCustom | RackCompressor | RackLimiter => {
+    const wanted = effects.filter((slot): slot is CustomSlot | CompressorSlot | LimiterSlot => {
       if (!buildsAhead(slot)) return false;
       const node = this.nodes.get(slot.id);
       const kind = preparedKind(slot);
@@ -209,7 +209,7 @@ export class TrackRack {
   }
 
   /** Builds a compressor or limiter with the slot's settings and waits for its worklet. */
-  private async resolveDynamics(slot: RackCompressor | RackLimiter): Promise<CustomOutcome> {
+  private async resolveDynamics(slot: CompressorSlot | LimiterSlot): Promise<CustomOutcome> {
     const effect = this.buildDynamics(slot);
     try {
       await effect.ready;
@@ -220,7 +220,7 @@ export class TrackRack {
     }
   }
 
-  private buildDynamics(slot: RackCompressor | RackLimiter): AnyEffect {
+  private buildDynamics(slot: CompressorSlot | LimiterSlot): AnyEffect {
     const wet = slot.enabled ? slot.wet : 0;
     if (slot.type === "compressor")
       return new Compressor(this.context, {
@@ -234,7 +234,7 @@ export class TrackRack {
     return new Limiter(this.context, { threshold: slot.threshold, release: slot.release, wet }) as unknown as AnyEffect;
   }
 
-  private async resolveCustom(slot: RackCustom): Promise<CustomOutcome> {
+  private async resolveCustom(slot: CustomSlot): Promise<CustomOutcome> {
     const definition = this.host?.definition(slot.effect);
     if (!definition) return { problem: "has no definition in this Workspace" };
     let outcome: CustomOutcome;
@@ -255,14 +255,14 @@ export class TrackRack {
   }
 
   /** A slot `prepare` did not cover, such as one given to the constructor: `create` must answer at once. */
-  private resolveCustomNow(slot: RackCustom): CustomOutcome {
+  private resolveCustomNow(slot: CustomSlot): CustomOutcome {
     const definition = this.host?.definition(slot.effect);
     if (!definition) return { problem: "has no definition in this Workspace" };
     try {
       const made = definition.create(this.context, slot);
       if (made instanceof Promise) {
         made.then((late) => late.dispose()).catch(() => undefined);
-        return { problem: "is created asynchronously; await rack.prepare(effects) before applying it" };
+        return { problem: "is created asynchronously; await effects.prepare(effects) before applying it" };
       }
       return this.checkEffect(made);
     } catch (error) {
@@ -276,15 +276,15 @@ export class TrackRack {
   }
 
   private assertAlive(): void {
-    if (this.disposed) throw new Error("TrackRack is disposed.");
+    if (this.disposed) throw new Error("TrackEffects is disposed.");
   }
 
-  private apply(settings: readonly RackEffect[], macros: readonly RackMacroSettings[], recall: boolean): void {
-    const next = new Map<string, RackNode>();
-    const created: RackNode[] = [];
+  private apply(settings: readonly EffectSlot[], macros: readonly EffectMacroSettings[], recall: boolean): void {
+    const next = new Map<string, EffectNode>();
+    const created: EffectNode[] = [];
     const warnings: [string, string, string][] = [];
-    const macroNodes = new Map<string, LiveRackMacro>();
-    const createdMacros: LiveRackMacro[] = [];
+    const macroNodes = new Map<string, LiveEffectMacro>();
+    const createdMacros: LiveEffectMacro[] = [];
     let newSink: GainNode | undefined;
     try {
       for (const slot of settings) {
@@ -312,7 +312,7 @@ export class TrackRack {
           continue;
         }
         const wet = slot.enabled ? slot.wet : 0;
-        let node: RackNode;
+        let node: EffectNode;
         if (slot.type === "compressor" || slot.type === "limiter") {
           const ready = this.prepared.get(slot.id);
           const taken = ready?.effectId === preparedKind(slot) ? ready : undefined;
@@ -342,7 +342,7 @@ export class TrackRack {
         const existing = this.macros.get(macro.id);
         if (existing && existing.label === macro.label) macroNodes.set(macro.id, existing);
         else {
-          const node = new LiveRackMacro(this.context, this.macroSink ?? newSink!, macro);
+          const node = new LiveEffectMacro(this.context, this.macroSink ?? newSink!, macro);
           createdMacros.push(node);
           macroNodes.set(macro.id, node);
         }
@@ -358,7 +358,7 @@ export class TrackRack {
     const previousMacros = this.macros;
     const desired = [...next.values()].flatMap((node) => (node.processor ? [node.processor as AnyEffect] : []));
     const effectById = new Map(settings.map((slot) => [slot.id, slot]));
-    const owned = new Map<string, Set<RackMacroParameter>>();
+    const owned = new Map<string, Set<EffectMacroParameter>>();
     for (const { targets } of macros) {
       for (const { slotId, parameter } of targets) {
         let parameters = owned.get(slotId);
@@ -375,7 +375,7 @@ export class TrackRack {
           if (slot.type === "custom" && node.processor) this.writeCustom(slot, node, warnings);
           continue;
         }
-        const free = (parameter: string) => !mapped?.has(parameter as RackMacroParameter) && !this.automated.has(automatedKey(slot.id, parameter));
+        const free = (parameter: string) => !mapped?.has(parameter as EffectMacroParameter) && !this.automated.has(automatedKey(slot.id, parameter));
         if (free("wet")) node.processor.params.wet.value = slot.enabled ? slot.wet : 0;
         if (node.type === "filter" && slot.type === "filter") {
           if (free("frequency")) node.processor.params.frequency.value = slot.frequency;
@@ -429,7 +429,7 @@ export class TrackRack {
   }
 
   /**
-   * Tells the rack which slot parameters an automation lane drives (`automatedKey(slotId, parameterId)`; a built-in effect's parameter as `rackSlotParameters` names it). A schedulable parameter in the set keeps what the lane gives it:
+   * Tells the effects which slot parameters an automation lane drives (`automatedKey(slotId, parameterId)`; a built-in effect's parameter as `effectSlotParameters` names it). A schedulable parameter in the set keeps what the lane gives it:
    * the table value is not written to it. A parameter that leaves the set takes the table value again at once.
    */
   setAutomated(keys: ReadonlySet<string>): void {
@@ -445,7 +445,7 @@ export class TrackRack {
       if (!slot || !node) continue;
       if (node.type !== "custom") {
         const param = builtinParam(node, parameterId);
-        const value = rackSlotParameters(slot).find((item) => item.id === parameterId)?.value;
+        const value = effectSlotParameters(slot).find((item) => item.id === parameterId)?.value;
         if (param && value !== undefined) param.value = parameterId === "wet" ? (slot.enabled ? slot.wet : 0) : value;
         continue;
       }
@@ -499,7 +499,7 @@ export class TrackRack {
   }
 
   /** Gives a custom effect its slot's `enabled`, `wet` and parameter values; only values that changed since the last call are written, and an effect lacking a table parameter is warned about once. */
-  private writeCustom(slot: RackCustom, node: CustomNode, warnings: [string, string, string][]): void {
+  private writeCustom(slot: CustomSlot, node: CustomNode, warnings: [string, string, string][]): void {
     const effect = node.processor!;
     if (!this.automated.has(automatedKey(slot.id, "wet"))) effect.params.wet.value = slot.enabled ? slot.wet : 0;
     const params = effect.params as Readonly<Record<string, { value: unknown } | undefined>>;
@@ -525,7 +525,7 @@ export class TrackRack {
     this.prepared.clear();
   }
 
-  /** Brings the chain to `desired` with the chain's crossfaded edits; effects that left the rack are disposed by `remove`. */
+  /** Brings the chain to `desired` with the chain's crossfaded edits; effects that left the effects are disposed by `remove`. */
   private reorder(desired: readonly AnyEffect[]): void {
     const chain = this.chain;
     for (const effect of untracked(() => chain.cells.effects.value)) if (!desired.includes(effect as never)) chain.remove(effect);

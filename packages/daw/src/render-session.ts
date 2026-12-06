@@ -35,7 +35,7 @@ export type RenderSessionResult = Readonly<
       peakDbFS: number | null;
       /** BS.1770 gated integrated loudness in LUFS; null below 0.4 seconds or for silence. */
       loudnessLUFS: number | null;
-      /** One sentence per custom rack insert that passed dry in the render (no definition in the Workspace, a failing `create` or load, a lane it cannot follow); empty when every insert played. */
+      /** One sentence per custom insert that passed dry in the render (no definition in the Workspace, a failing `create` or load, a lane it cannot follow); empty when every insert played. */
       warnings: readonly string[];
       /** The same warnings as `warnings`, in the same order and count, each with a stable `code` and a `severity` (see `WORKSPACE_WARNING_CODES`). */
       warningEntries: readonly WorkspaceWarning[];

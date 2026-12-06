@@ -1,16 +1,7 @@
 import { Effect, type EffectOptions } from "@audiorective/effects";
 import { unzipSync } from "fflate";
 import { afterEach, describe, expect, test } from "vitest";
-import {
-  Project,
-  Workspace,
-  defineRackEffect,
-  exportAudioFallbackTo,
-  rackDeviceId,
-  renderMixRange,
-  renderStems,
-  type WorkspaceOptions,
-} from "../src";
+import { Project, Workspace, defineEffect, exportAudioFallbackTo, effectDeviceId, renderMixRange, renderStems, type WorkspaceOptions } from "../src";
 
 const RATE = 48_000;
 const LATE = 256;
@@ -26,7 +17,7 @@ class Late extends Effect {
     super(ctx, { input: delay, output: delay }, () => ({ params: {}, cells: {}, latency: LATE }), opts);
   }
 }
-const late = defineRackEffect({ id: "test.late", name: "Late", parameters: [], create: (context) => new Late(context) });
+const late = defineEffect({ id: "test.late", name: "Late", parameters: [], create: (context) => new Late(context) });
 /** Declares more latency than one second of compensation can hold. */
 class Huge extends Effect {
   constructor(ctx: BaseAudioContext, opts: EffectOptions = {}) {
@@ -34,7 +25,7 @@ class Huge extends Effect {
     super(ctx, { input: gain, output: gain }, () => ({ params: {}, cells: {}, latency: 60_000 }), opts);
   }
 }
-const huge = defineRackEffect({ id: "test.huge", name: "Huge", parameters: [], create: (context) => new Huge(context) });
+const huge = defineEffect({ id: "test.huge", name: "Huge", parameters: [], create: (context) => new Huge(context) });
 
 const AT = 0.5;
 const FROM = 0.1;
@@ -90,7 +81,7 @@ describe("latency compensation in a Workspace", () => {
     });
     expect(workspace.cells.latency.value).toBe(LATE);
     expect(onsets((await render(workspace))[0])).toEqual([EXPECTED]);
-    project.setDeviceParameter(rackDeviceId(a.id, "l"), "enabled", 0);
+    project.setDeviceParameter(effectDeviceId(a.id, "l"), "enabled", 0);
     await workspace.flush();
     expect(workspace.cells.latency.value).toBe(LATE);
     expect(onsets((await render(workspace))[0])).toEqual([EXPECTED]);

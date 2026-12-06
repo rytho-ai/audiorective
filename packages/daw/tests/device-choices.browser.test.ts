@@ -1,6 +1,6 @@
 import { decode } from "@toon-format/toon";
 import { afterEach, describe, expect, test } from "vitest";
-import { Project, Workspace, openWorkspace, rackDeviceId, saveWorkspace } from "../src";
+import { Project, Workspace, openWorkspace, effectDeviceId, saveWorkspace } from "../src";
 import { mcpTools, type McpToolResult } from "../src/mcp";
 
 const cleanups: Array<() => unknown> = [];
@@ -19,7 +19,7 @@ async function start() {
     project.dispose();
     await context.close();
   });
-  return { project, workspace, context, id: rackDeviceId(track.id, "lp") };
+  return { project, workspace, context, id: effectDeviceId(track.id, "lp") };
 }
 const call = (workspace: Workspace, name: string, args: unknown): Promise<McpToolResult> | McpToolResult =>
   mcpTools(workspace)
@@ -55,13 +55,13 @@ describe("choice parameters through the MCP", () => {
 
   test("the chosen mode reaches the live filter and survives a workspace save and reopen", async () => {
     const { project, workspace, context } = await start();
-    project.edit("Highpass", () => project.setDeviceParameter(rackDeviceId(project.tracks[0].id, "lp"), "mode", "highpass"));
+    project.edit("Highpass", () => project.setDeviceParameter(effectDeviceId(project.tracks[0].id, "lp"), "mode", "highpass"));
     await workspace.sync?.();
     const bytes = await saveWorkspace(workspace);
     const reopened = await openWorkspace(context, bytes);
     cleanups.push(() => reopened.dispose());
     expect(reopened.project.tracks[0].effects[0]).toMatchObject({ mode: "highpass" });
-    expect(reopened.deviceParameters(rackDeviceId(reopened.project.tracks[0].id, "lp")).find((row) => row.id === "mode")).toMatchObject({
+    expect(reopened.deviceParameters(effectDeviceId(reopened.project.tracks[0].id, "lp")).find((row) => row.id === "mode")).toMatchObject({
       value: 1,
       text: "highpass",
     });

@@ -6,12 +6,12 @@ import { afterEach, describe, expect, test } from "vitest";
 import {
   Project,
   Workspace,
-  defineRackEffect,
+  defineEffect,
   openWorkspace,
-  rackDeviceId,
+  effectDeviceId,
   renderMixRange,
   saveWorkspace,
-  type RackEffectDefinition,
+  type EffectDefinition,
   type WorkspaceOptions,
 } from "../src";
 import { mcpTools, type McpToolResult } from "../src/mcp";
@@ -45,7 +45,7 @@ class Plain extends Effect<{ amount: Param<number> }> {
 const made: Array<Scaler | Plain> = [];
 /** Effects built for the page's live context; the offline renders build their own copies. */
 let liveBuilt = 0;
-const scaler = defineRackEffect({
+const scaler = defineEffect({
   id: "test.scaler",
   name: "Scaler",
   parameters: [{ id: "amount", name: "Amount", min: 0, max: 4, default: 0.5 }],
@@ -56,7 +56,7 @@ const scaler = defineRackEffect({
     return effect;
   },
 });
-const plain = defineRackEffect({
+const plain = defineEffect({
   id: "test.plain",
   name: "Plain",
   parameters: [{ id: "amount", name: "Amount", min: 0, max: 4, default: 0.5 }],
@@ -83,7 +83,7 @@ const rms = (samples: ArrayLike<number>) => {
 const SECONDS = 1.5;
 async function start(
   setup: (project: Project, track: { id: string }) => void,
-  options: WorkspaceOptions & { definition?: RackEffectDefinition | false } = {},
+  options: WorkspaceOptions & { definition?: EffectDefinition | false } = {},
 ) {
   made.length = 0;
   liveBuilt = 0;
@@ -99,7 +99,7 @@ async function start(
     project.dispose();
     await context.close();
   });
-  return { project, track, context, workspace, id: rackDeviceId(track.id, "c") };
+  return { project, track, context, workspace, id: effectDeviceId(track.id, "c") };
 }
 /** The offline render of project time 0.1 to `end` seconds, left channel. */
 async function render(workspace: Workspace, end = 1.4) {
@@ -134,7 +134,7 @@ function gainError(out: Float32Array, dry: Float32Array, wanted: (time: number) 
 const lane = (points: Array<[number, number, ("linear" | "hold")?]>) =>
   points.map(([time, value, shape]) => ({ time, value, shape: shape ?? "linear" }));
 
-describe("a parameter lane of a custom rack effect", () => {
+describe("a parameter lane of a custom effect", () => {
   test("a ramp from 0 to 1 changes the level over the render, sample by sample", async () => {
     const { project, workspace, id } = await start((p, t) => p.setTrackEffects(t.id, [scaler.slot({ id: "c" })]));
     project.setParameterAutomation(
@@ -224,7 +224,7 @@ describe("a parameter lane of a custom rack effect", () => {
   });
 
   test("a lane on a parameter the effect does not expose warns and is not played", async () => {
-    const odd = defineRackEffect({
+    const odd = defineEffect({
       id: "test.odd",
       name: "Odd",
       parameters: [
@@ -351,13 +351,13 @@ describe("agents and parameter lanes", () => {
         scaler.slot({ id: "c" }),
       ]),
     );
-    const id = rackDeviceId(track.id, "lp");
+    const id = effectDeviceId(track.id, "lp");
     const builtIn = await call(workspace, "read_automation", { deviceId: id, parameterId: "mode" });
     expect(builtIn.isError).toBe(true);
     expect(builtIn.content).toContain('parameter "mode" is a switch and cannot take an automation lane');
     expect((await call(workspace, "read_automation", { deviceId: "nope:x", parameterId: "amount" })).isError).toBe(true);
-    expect((await call(workspace, "read_automation", { deviceId: rackDeviceId(track.id, "c"), parameterId: "ghost" })).isError).toBe(true);
-    expect((await call(workspace, "read_automation", { deviceId: rackDeviceId(track.id, "c") })).content).toContain("go together");
+    expect((await call(workspace, "read_automation", { deviceId: effectDeviceId(track.id, "c"), parameterId: "ghost" })).isError).toBe(true);
+    expect((await call(workspace, "read_automation", { deviceId: effectDeviceId(track.id, "c") })).content).toContain("go together");
     expect((await call(workspace, "read_automation", { trackId: track.id, deviceId: id, parameterId: "frequency" })).isError).toBe(true);
     // A built-in effect's parameter is a lane target like any other: it reads as a lane that does not exist yet.
     expect((await call(workspace, "read_automation", { deviceId: id, parameterId: "frequency" })).content).toContain("does not exist yet");
@@ -423,7 +423,7 @@ describe("a lane follows the transport like the volume curve", () => {
     project.addAudioClip(track.id, { sampleRate: RATE, channels: [new Float32Array(6 * RATE).fill(0.5), new Float32Array(6 * RATE).fill(0.5)] }, 0);
     if (carrier === "lane") {
       project.setTrackEffects(track.id, [scaler.slot({ id: "c" })]);
-      project.setParameterAutomation(rackDeviceId(track.id, "c"), "amount", ramp);
+      project.setParameterAutomation(effectDeviceId(track.id, "c"), "amount", ramp);
     } else project.setVolumeAutomation(track.id, ramp);
     return project;
   }
@@ -464,7 +464,7 @@ describe("a lane follows the transport like the volume curve", () => {
 
   test("editing the lane while playing in a loop re-anchors it", async () => {
     const project = constant("lane");
-    const id = rackDeviceId(project.tracks[0].id, "c");
+    const id = effectDeviceId(project.tracks[0].id, "c");
     let edited = false;
     const out = await play(
       project,

@@ -3,7 +3,7 @@
 import { t } from "../../i18n";
 import type { App } from "../../app";
 import { toast } from "../../io/toast";
-import { addEffect, effectLabel, type EffectType } from "../devices/rack";
+import { addEffect, effectLabel, type EffectType } from "../devices/effects";
 import { laneBeat, placeSample } from "./library";
 
 export type Dragging = { kind: "sample"; id: string; name: string } | { kind: "effect"; type: EffectType };

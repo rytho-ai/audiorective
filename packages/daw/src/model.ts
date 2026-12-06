@@ -12,27 +12,27 @@ import {
 import {
   snapParameterValue,
   mergeParameterValues,
-  isRackLaneParameter,
-  rackSlotParameters,
-  rackDeviceId,
+  isEffectLaneParameter,
+  effectSlotParameters,
+  effectDeviceId,
   sameParameterTables,
-  splitRackDeviceId,
+  splitEffectDeviceId,
   splitMixerDeviceId,
   splitGeneratorDeviceId,
-  withRackParameter,
+  withEffectParameter,
   type DeviceParameterRecord,
 } from "./device-parameters";
 import { normalizeTrackGenerator, type TrackGenerator } from "./generator";
 import { normalizeTuning, type Tuning } from "./tuning";
 import { normalizeTrackSampler, sameTrackSampler, type TrackSampler, type TrackSamplerInput } from "./track-sampler";
 import {
-  normalizeRackEffects,
-  normalizeRackPreset,
-  retainRackMacroTargets,
-  type RackEffect,
-  type RackMacroSettings,
-  type RackPreset,
-} from "./rack-preset";
+  normalizeEffects,
+  normalizeEffectPreset,
+  retainEffectMacroTargets,
+  type EffectSlot,
+  type EffectMacroSettings,
+  type EffectPreset,
+} from "./effect-preset";
 import type { PCMData } from "@audiorective/core";
 import { batch, Cell, readonlyCell, ReadonlyCell, untracked } from "@audiorective/core";
 import { AutomationCurve, type AutomationPoint } from "@audiorective/core/automation";
@@ -629,14 +629,14 @@ export type NewDevice = Omit<WebClapDevice, "id" | "state" | "parameters"> & {
   parameters?: readonly DeviceParameterRecord[];
 };
 /**
- * One automation lane of one parameter, on the track that owns it: `deviceId` is `rackDeviceId(trackId, slotId)` of a rack effect on that track (any built-in or custom insert), the ID of a WebCLAP
+ * One automation lane of one parameter, on the track that owns it: `deviceId` is `effectDeviceId(trackId, slotId)` of an effect on that track (any built-in or custom insert), the ID of a WebCLAP
  * device of that track, `mixerDeviceId(trackId)` (its `pan` and each send level `send:<busId>`) or `generatorDeviceId(trackId)` (a parameter of the track's generator); `parameterId` is a row of that device's parameters, and `points`
  * are in project seconds with values from the row's `min` to `max` (the same point rules as `volumeAutomation`; the last point is stored as `"hold"`). While a lane exists it plays instead of the stored value.
  */
 export type ParameterLane = Readonly<{
-  /** `rackDeviceId(trackId, slotId)` of a rack effect, a WebCLAP device ID, `mixerDeviceId(trackId)` or `generatorDeviceId(trackId)`, on the track that holds this lane. */
+  /** `effectDeviceId(trackId, slotId)` of an effect, a WebCLAP device ID, `mixerDeviceId(trackId)` or `generatorDeviceId(trackId)`, on the track that holds this lane. */
   deviceId: string;
-  /** ID of a parameter of that device: a rack or plug-in parameter row, `pan`, or `send:<busId>`. */
+  /** ID of a parameter of that device: an effect or plug-in parameter row, `pan`, or `send:<busId>`. */
   parameterId: string;
   /** Lane points in project seconds, sorted by time and never empty. */
   points: readonly AutomationPoint[];
@@ -660,7 +660,7 @@ export type ProjectTrack = Readonly<{
   pan: number;
   /** Track gain points in project seconds with linear gains 0..∞; empty for no automation. */
   volumeAutomation: readonly AutomationPoint[];
-  /** Automation lanes of this track's rack effect, WebCLAP device and mixer parameters, in the order they were added; empty for none. Set with `setParameterAutomation`. */
+  /** Automation lanes of this track's effect, WebCLAP device and mixer parameters, in the order they were added; empty for none. Set with `setParameterAutomation`. */
   parameterAutomation: readonly ParameterLane[];
   /**
    * MIDI controller movement of a MIDI track (sustain, mod wheel, any controller, pitch bend, pressure, program), one lane per (expression, channel,
@@ -682,10 +682,10 @@ export type ProjectTrack = Readonly<{
   sampler: TrackSampler | null;
   /** Ordered WebCLAP device chain; empty when no plug-ins are assigned. */
   devices: readonly ProjectDevice[];
-  /** Ordered built-in insert settings; empty for a dry rack. */
-  effects: readonly RackEffect[];
+  /** Ordered built-in insert settings; empty for a dry chain. */
+  effects: readonly EffectSlot[];
   /** Normalized macro controls and their insert-parameter mappings; empty for none. */
-  effectMacros: readonly RackMacroSettings[];
+  effectMacros: readonly EffectMacroSettings[];
   /** Arrangement clips in their own units: audio in project seconds, MIDI in project beats; excludes Session slots. */
   clips: readonly ProjectClip[];
 }>;
@@ -938,17 +938,17 @@ const samePlacement = (a: EditPlacement | undefined, b: EditPlacement | undefine
 const clipFrameTolerance = (clip: ProjectClip) => (clip.kind === "audio" ? 1 / clip.sampleRate : 1e-9);
 /** Whether two plain data values have the same content (key order included, which the Project's own normalisers keep stable). */
 const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
-/** Parameters of a rack slot that an automation lane can drive: every row of `rackSlotParameters` except the switches `enabled` and a filter's `mode` and a reverb's `decay` (not audio-rate). */
-const rackAutomationRow = (slot: RackEffect, parameterId: string) =>
-  isRackLaneParameter(slot, parameterId) ? rackSlotParameters(slot).find((item) => item.id === parameterId) : undefined;
-/** The kind of target a lane of `track` has: its mixer strip, a rack effect slot (the ID holds a `:`, which a Project ID never does), or a WebCLAP device. */
-const laneKindOf = (trackId: string, deviceId: string): "mixer" | "generator" | "rack" | "device" =>
+/** Parameters of a slot that an automation lane can drive: every row of `effectSlotParameters` except the switches `enabled` and a filter's `mode` and a reverb's `decay` (not audio-rate). */
+const effectAutomationRow = (slot: EffectSlot, parameterId: string) =>
+  isEffectLaneParameter(slot, parameterId) ? effectSlotParameters(slot).find((item) => item.id === parameterId) : undefined;
+/** The kind of target a lane of `track` has: its mixer strip, an effect slot (the ID holds a `:`, which a Project ID never does), or a WebCLAP device. */
+const laneKindOf = (trackId: string, deviceId: string): "mixer" | "generator" | "effect" | "device" =>
   splitMixerDeviceId(deviceId)?.trackId === trackId
     ? "mixer"
     : splitGeneratorDeviceId(deviceId)?.trackId === trackId
       ? "generator"
       : deviceId.includes(":")
-        ? "rack"
+        ? "effect"
         : "device";
 /**
  * The lanes of `track` that remain once its generator becomes `next`: a lane on a generator parameter follows it, so one whose generator is gone, is another definition or no longer has the parameter is dropped.
@@ -970,18 +970,18 @@ function lanesAfterGenerator(track: ProjectTrack, next: TrackGenerator | null): 
   return kept.length === track.parameterAutomation.length ? track.parameterAutomation : Object.freeze(kept);
 }
 /**
- * The lanes of `track` that remain once its rack becomes `effects`: a lane on a rack effect follows its slot, so one whose slot is gone, now holds another effect, or no longer has the parameter is dropped.
+ * The lanes of `track` that remain once its effects becomes `effects`: a lane on an effect follows its slot, so one whose slot is gone, now holds another effect, or no longer has the parameter is dropped.
  * A lane whose parameter keeps its row but with a range that excludes one of its points is refused (nothing is clamped silently). Lanes of the mixer and of WebCLAP devices are untouched.
  * Returns `track.parameterAutomation` itself when nothing changes.
  */
-function lanesAfterEffects(track: ProjectTrack, effects: readonly RackEffect[]): readonly ParameterLane[] {
+function lanesAfterEffects(track: ProjectTrack, effects: readonly EffectSlot[]): readonly ParameterLane[] {
   const kept = track.parameterAutomation.filter((lane) => {
-    if (laneKindOf(track.id, lane.deviceId) !== "rack") return true;
-    const slotId = splitRackDeviceId(lane.deviceId)?.slotId;
+    if (laneKindOf(track.id, lane.deviceId) !== "effect") return true;
+    const slotId = splitEffectDeviceId(lane.deviceId)?.slotId;
     const was = track.effects.find((item) => item.id === slotId);
     const slot = effects.find((item) => item.id === slotId);
     if (!slot || !was || slot.type !== was.type || (slot.type === "custom" && was.type === "custom" && slot.effect !== was.effect)) return false;
-    const row = rackAutomationRow(slot, lane.parameterId);
+    const row = effectAutomationRow(slot, lane.parameterId);
     if (!row) return false;
     const outside = lane.points.find((point) => point.value < row.min || point.value > row.max);
     if (outside)
@@ -1011,7 +1011,7 @@ type LaneTarget = Readonly<{ track: ProjectTrack; min: number; max: number }>;
 const rangeText = (min: number, max: number) => (max === Infinity ? `of ${min} or more` : `from ${min} to ${max}`);
 /**
  * Where a lane for `deviceId` and `parameterId` lives and what values it takes, or the reason it cannot exist. `deviceId` is a WebCLAP device's ID (a row of its parameter table),
- * `rackDeviceId(trackId, slotId)` (a row of `rackSlotParameters` except `enabled`, a filter's `mode` and a reverb's `decay`, and not one a rack macro drives) or `mixerDeviceId(trackId)` (`pan`, or `send:<busId>` for a send of that track).
+ * `effectDeviceId(trackId, slotId)` (a row of `effectSlotParameters` except `enabled`, a filter's `mode` and a reverb's `decay`, and not one a macro drives) or `mixerDeviceId(trackId)` (`pan`, or `send:<busId>` for a send of that track).
  */
 function laneTargetOf(tracks: readonly ProjectTrack[], deviceId: string, parameterId: string): LaneTarget {
   const mixer = typeof deviceId === "string" ? splitMixerDeviceId(deviceId) : undefined;
@@ -1055,28 +1055,28 @@ function laneTargetOf(tracks: readonly ProjectTrack[], deviceId: string, paramet
       );
     return { track: owner, min: row.min, max: row.max };
   }
-  const at = typeof deviceId === "string" ? splitRackDeviceId(deviceId) : undefined;
+  const at = typeof deviceId === "string" ? splitEffectDeviceId(deviceId) : undefined;
   const track = at && tracks.find((item) => item.id === at.trackId);
   const slot = track?.effects.find((item) => item.id === at!.slotId);
   if (!track || !slot) {
-    const hint = tracks.flatMap((item) => item.effects.filter(({ id }) => id === deviceId).map(({ id }) => rackDeviceId(item.id, id)));
+    const hint = tracks.flatMap((item) => item.effects.filter(({ id }) => id === deviceId).map(({ id }) => effectDeviceId(item.id, id)));
     throw new Error(
-      `Project parameter automation needs an existing device; "${deviceId}" does not exist${hint.length ? `; a rack effect is addressed as ${hint.map((id) => `"${id}"`).join(" or ")}` : ""}.`,
+      `Project parameter automation needs an existing device; "${deviceId}" does not exist${hint.length ? `; an effect is addressed as ${hint.map((id) => `"${id}"`).join(" or ")}` : ""}.`,
     );
   }
   if (parameterId === "enabled" || (slot.type === "filter" && parameterId === "mode"))
     throw new Error(
       `Project effect "${slot.id}" parameter "${parameterId}" is a switch and cannot take an automation lane; set it with setDeviceParameter.`,
     );
-  if (!isRackLaneParameter(slot, parameterId))
+  if (!isEffectLaneParameter(slot, parameterId))
     throw new Error(
       `Project effect "${slot.id}" parameter "${parameterId}" is not audio-rate (changing it regenerates the reverb's impulse response) and cannot take an automation lane; set it with setDeviceParameter.`,
     );
-  const row = rackAutomationRow(slot, parameterId);
+  const row = effectAutomationRow(slot, parameterId);
   if (!row)
     throw new Error(
-      `Project effect "${slot.id}" has no parameter "${parameterId}" to automate; it has ${rackSlotParameters(slot)
-        .filter(({ id }) => isRackLaneParameter(slot, id))
+      `Project effect "${slot.id}" has no parameter "${parameterId}" to automate; it has ${effectSlotParameters(slot)
+        .filter(({ id }) => isEffectLaneParameter(slot, id))
         .map(({ id }) => `"${id}"`)
         .join(", ")}.`,
     );
@@ -1092,7 +1092,7 @@ const SEND_PREFIX = "send:";
 /** The mixer-facing fields of a track that an edit records for Undo (routing has its own record). */
 const trackShellKeys = ["name", "volume", "muted", "solo", "pan", "effects", "effectMacros", "generator", "tuning", "sampler"] as const;
 /** A shell field, or one controller lane of the track (`lane:` + its `controllerLaneKey`): lanes are recorded one by one, so an edit to one lane does not conflict with a later change to another. */
-type TrackShellKey = (typeof trackShellKeys)[number] | `lane:${string}` | `rack:${string}` | `plane:${string}`;
+type TrackShellKey = (typeof trackShellKeys)[number] | `lane:${string}` | `effect:${string}` | `plane:${string}`;
 /** The shell key of one parameter automation lane (`plane:` + device ID + NUL + parameter ID; a parameter ID may hold `:`, as `send:<busId>` does), so lanes are recorded one by one like controller lanes. */
 const laneKey = (deviceId: string, parameterId: string): TrackShellKey => `plane:${deviceId}\u0000${parameterId}`;
 const splitLaneKey = (key: string) => {
@@ -1103,25 +1103,25 @@ const parameterLaneOf = (track: ProjectTrack, key: string) => {
   const { deviceId, parameterId } = splitLaneKey(key);
   return track.parameterAutomation.find((lane) => lane.deviceId === deviceId && lane.parameterId === parameterId);
 };
-/** The shell key of one parameter of one rack effect slot (`rack:` + slot ID + `:` + parameter ID; parameter IDs hold no `:`). */
-const rackKey = (slotId: string, parameterId: string): TrackShellKey => `rack:${slotId}:${parameterId}`;
-const splitRackKey = (key: string) => {
+/** The shell key of one parameter of one effect slot (`effect:` + slot ID + `:` + parameter ID; parameter IDs hold no `:`). */
+const effectKey = (slotId: string, parameterId: string): TrackShellKey => `effect:${slotId}:${parameterId}`;
+const splitEffectKey = (key: string) => {
   const at = key.lastIndexOf(":");
   return { slotId: key.slice(5, at), parameterId: key.slice(at + 1) };
 };
-const rackValue = (track: ProjectTrack | undefined, key: string): number | undefined => {
-  const { slotId, parameterId } = splitRackKey(key);
+const effectValue = (track: ProjectTrack | undefined, key: string): number | undefined => {
+  const { slotId, parameterId } = splitEffectKey(key);
   const slot = track?.effects.find((item) => item.id === slotId);
-  return slot && rackSlotParameters(slot).find((item) => item.id === parameterId)?.value;
+  return slot && effectSlotParameters(slot).find((item) => item.id === parameterId)?.value;
 };
 const laneOf = (track: ProjectTrack, key: string) => track.controllerLanes.find((lane) => controllerLaneKey(lane) === key);
 /** The shell keys of `now` that differ from `was`: changed fields, and the lanes added, removed or replaced. */
-const changedShellKeys = (was: ProjectTrack, now: ProjectTrack, rackSet?: ReadonlySet<TrackShellKey>): TrackShellKey[] => {
+const changedShellKeys = (was: ProjectTrack, now: ProjectTrack, effectSet?: ReadonlySet<TrackShellKey>): TrackShellKey[] => {
   const keys: TrackShellKey[] = trackShellKeys.filter((key) => was[key] !== now[key]);
-  // Parameter values of rack effects that `setDeviceParameter` set are recorded one by one, so a later change to another parameter of the rack does not conflict.
-  // A change of the rack that is anything else (slots added, moved, retyped, or a whole-rack replace) stays under `effects`.
-  const rack = was.effects !== now.effects && rackSet?.size ? rackParameterKeys(was, now) : undefined;
-  if (rack && rack.every((key) => rackSet!.has(key))) keys.splice(keys.indexOf("effects"), 1, ...rack);
+  // Parameter values of effects that `setDeviceParameter` set are recorded one by one, so a later change to another parameter of the effects does not conflict.
+  // A change of the effects that is anything else (slots added, moved, retyped, or a whole-chain replace) stays under `effects`.
+  const changed = was.effects !== now.effects && effectSet?.size ? effectParameterKeys(was, now) : undefined;
+  if (changed && changed.every((key) => effectSet!.has(key))) keys.splice(keys.indexOf("effects"), 1, ...changed);
   if (was.controllerLanes !== now.controllerLanes)
     for (const key of new Set([...was.controllerLanes, ...now.controllerLanes].map(controllerLaneKey)))
       if (laneOf(was, key) !== laneOf(now, key)) keys.push(`lane:${key}`);
@@ -1132,8 +1132,8 @@ const changedShellKeys = (was: ProjectTrack, now: ProjectTrack, rackSet?: Readon
     }
   return keys;
 };
-/** The rack parameter keys `now` differs from `was` in when that is the only difference between their effects, else `undefined`. */
-const rackParameterKeys = (was: ProjectTrack, now: ProjectTrack): TrackShellKey[] | undefined => {
+/** The effect parameter keys `now` differs from `was` in when that is the only difference between their effects, else `undefined`. */
+const effectParameterKeys = (was: ProjectTrack, now: ProjectTrack): TrackShellKey[] | undefined => {
   if (was.effects.length !== now.effects.length) return undefined;
   const keys: TrackShellKey[] = [];
   try {
@@ -1141,15 +1141,15 @@ const rackParameterKeys = (was: ProjectTrack, now: ProjectTrack): TrackShellKey[
       const after = now.effects[index];
       if (before === after) continue;
       if (before.id !== after.id || before.type !== after.type) return undefined;
-      const wasRows = rackSlotParameters(before);
-      const nowRows = rackSlotParameters(after);
+      const wasRows = effectSlotParameters(before);
+      const nowRows = effectSlotParameters(after);
       if (wasRows.length !== nowRows.length) return undefined;
       let rebuilt = before;
       for (const [row, next] of nowRows.entries()) {
         if (wasRows[row].id !== next.id) return undefined;
         if (wasRows[row].value === next.value) continue;
-        keys.push(rackKey(before.id, next.id));
-        rebuilt = withRackParameter(rebuilt, next.id, next.value);
+        keys.push(effectKey(before.id, next.id));
+        rebuilt = withEffectParameter(rebuilt, next.id, next.value);
       }
       if (!sameJson(rebuilt, after)) return undefined;
     }
@@ -1163,8 +1163,8 @@ const sameShellKeys = (a: ProjectTrack | undefined, b: ProjectTrack | undefined,
   !!a &&
   !!b &&
   keys.every((key) =>
-    key.startsWith("rack:")
-      ? rackValue(a, key) === rackValue(b, key)
+    key.startsWith("effect:")
+      ? effectValue(a, key) === effectValue(b, key)
       : key.startsWith("plane:")
         ? parameterLaneOf(a, key) === parameterLaneOf(b, key)
         : key.startsWith("lane:")
@@ -1178,11 +1178,11 @@ const withShellKeys = (track: ProjectTrack, shell: ProjectTrack, keys: readonly 
   let effects = track.effects;
   const fields: Record<string, unknown> = {};
   for (const key of keys) {
-    if (key.startsWith("rack:")) {
-      const { slotId, parameterId } = splitRackKey(key);
-      const value = rackValue(shell, key);
+    if (key.startsWith("effect:")) {
+      const { slotId, parameterId } = splitEffectKey(key);
+      const value = effectValue(shell, key);
       if (value !== undefined)
-        effects = Object.freeze(effects.map((slot) => (slot.id === slotId ? withRackParameter(slot, parameterId, value) : slot)));
+        effects = Object.freeze(effects.map((slot) => (slot.id === slotId ? withEffectParameter(slot, parameterId, value) : slot)));
       continue;
     }
     if (key.startsWith("plane:")) {
@@ -1360,7 +1360,7 @@ export class Project {
   private nextEntry = 1;
   private undoStack: EditEntry[] = [];
   private redoStack: EditEntry[] = [];
-  private editing?: { retired: Set<MidiClip>; rack: Map<string, Set<TrackShellKey>> };
+  private editing?: { retired: Set<MidiClip>; effectParams: Map<string, Set<TrackShellKey>> };
   /** The read-only operation running now; any Project change while it runs throws. */
   private queryName: string | undefined;
   /** Note revisions spent by rolled-back edits, so a failed edit leaves the version unchanged. */
@@ -1856,7 +1856,7 @@ export class Project {
         const previousNextId = nextProjectId.get(this);
         const previousRevisions = this.noteRevisions(previous);
         const before = this.captureSide();
-        const editing = { retired: new Set<MidiClip>(), rack: new Map<string, Set<TrackShellKey>>() };
+        const editing = { retired: new Set<MidiClip>(), effectParams: new Map<string, Set<TrackShellKey>>() };
         this.editing = editing;
         try {
           const result = action();
@@ -1880,7 +1880,7 @@ export class Project {
           const shells = new Map<string, readonly TrackShellKey[]>();
           for (const [id, now] of after.tracks) {
             const was = before.tracks.get(id);
-            const keys = was ? changedShellKeys(was, now, editing.rack.get(id)) : [];
+            const keys = was ? changedShellKeys(was, now, editing.effectParams.get(id)) : [];
             if (keys.length) shells.set(id, keys);
           }
           const title = before.title !== after.title;
@@ -2781,16 +2781,16 @@ export class Project {
   }
 
   /** Replace the ordered inserts (built-in filter, delay, EQ, compressor, limiter, reverb, or app-defined custom effects) after the track's WebCLAP devices. */
-  setTrackEffects(trackId: string, effects: readonly RackEffect[]): void {
+  setTrackEffects(trackId: string, effects: readonly EffectSlot[]): void {
     this.writeTrackEffects(trackId, effects, true);
   }
 
-  private writeTrackEffects(trackId: string, effects: readonly RackEffect[], isEdit: boolean): void {
+  private writeTrackEffects(trackId: string, effects: readonly EffectSlot[], isEdit: boolean): void {
     assertProjectActive(this);
     const track = this.s.tracks.find((item) => item.id === trackId);
     if (!track) throw new Error("Project effects need an existing track.");
-    const checked = normalizeRackEffects(effects);
-    const effectMacros = retainRackMacroTargets(checked, track.effectMacros);
+    const checked = normalizeEffects(effects);
+    const effectMacros = retainEffectMacroTargets(checked, track.effectMacros);
     const parameterAutomation = lanesAfterEffects(track, checked);
     if (sameJson(track.effects, checked) && sameJson(track.effectMacros, effectMacros) && parameterAutomation === track.parameterAutomation) return;
     this.replace(
@@ -2802,28 +2802,28 @@ export class Project {
   }
 
   /** Apply both the ordered inserts and their macro settings as one Project edit. */
-  setTrackRackPreset(trackId: string, preset: RackPreset): void {
+  setTrackEffectPreset(trackId: string, preset: EffectPreset): void {
     assertProjectActive(this);
     const track = this.s.tracks.find((item) => item.id === trackId);
     if (!track) throw new Error("Project effects need an existing track.");
-    const { effects, macros } = normalizeRackPreset(preset);
+    const { effects, macros } = normalizeEffectPreset(preset);
     const parameterAutomation = lanesAfterEffects(track, effects);
     for (const macro of macros)
       for (const { slotId, parameter } of macro.targets)
-        if (parameterAutomation.some((lane) => lane.deviceId === rackDeviceId(track.id, slotId) && lane.parameterId === parameter))
+        if (parameterAutomation.some((lane) => lane.deviceId === effectDeviceId(track.id, slotId) && lane.parameterId === parameter))
           throw new Error(
             `Project macro "${macro.id}" cannot drive effect parameter "${parameter}" of "${slotId}" while it has an automation lane; remove the lane first.`,
           );
     this.replace(track, { effects, effectMacros: macros, ...(parameterAutomation === track.parameterAutomation ? {} : { parameterAutomation }) });
   }
 
-  /** Set one rack macro of a track to a value from 0 to 1; its mapped effect parameters follow. Outside `project.edit` it makes no Undo step and no new `cells.version`. */
+  /** Set one effect macro of a track to a value from 0 to 1; its mapped effect parameters follow. Outside `project.edit` it makes no Undo step and no new `cells.version`. */
   setTrackMacroValue(trackId: string, macroId: string, value: number): void {
     assertProjectActive(this);
     const track = this.s.tracks.find((item) => item.id === trackId);
     const macro = track?.effectMacros.find((item) => item.id === macroId);
     if (!track || !macro) throw new Error("Project macro needs an existing track and macro.");
-    if (!Number.isFinite(value) || value < 0 || value > 1) throw new RangeError("TrackRack macro value needs a number from 0 to 1.");
+    if (!Number.isFinite(value) || value < 0 || value > 1) throw new RangeError("TrackEffects macro value needs a number from 0 to 1.");
     if (macro.value === value) return;
     this.replace(
       track,
@@ -3012,10 +3012,10 @@ export class Project {
 
   /**
    * Set one parameter of a device to `value`, in the parameter's own units and range (`workspace.deviceParameters(deviceId)` lists the IDs, ranges and values). `deviceId` is a
-   * WebCLAP device's ID or, for a built-in rack effect, `rackDeviceId(trackId, slotId)`, or `generatorDeviceId(trackId)` for a parameter of the track's generator; a rack effect parameter writes the same Project data `setTrackEffects` does. The value is
+   * WebCLAP device's ID or, for a built-in effect, `effectDeviceId(trackId, slotId)`, or `generatorDeviceId(trackId)` for a parameter of the track's generator; an effect parameter writes the same Project data `setTrackEffects` does. The value is
    * song content: it is saved, joins the Undo step and version of the surrounding `project.edit` or `applyEdits` (called directly it makes no step and no new `cells.version`) and a running Workspace applies it without a rebuild. Setting the value it
    * already has changes nothing. On a choice row of a built-in effect (`enabled`, a filter's `mode`; the row has `choices`) `value` may be one of the labels in `choices` instead of its index, and any other string throws a `RangeError` that lists them. A stepped parameter (`step: 1`) snaps the value to the nearest whole step from `min` (a tie goes up), so `53.9` applies as `54`; the method returns the value applied. Throws for an unknown device or parameter, a value outside the range, a WebCLAP device whose
-   * parameter table is still empty (no Workspace has loaded it yet) and a rack parameter that a macro drives (set the macro with `setTrackMacroValue`).
+   * parameter table is still empty (no Workspace has loaded it yet) and a parameter that a macro drives (set the macro with `setTrackMacroValue`).
    */
   setDeviceParameter(deviceId: string, parameterId: string, value: number | string): number {
     assertProjectActive(this);
@@ -3061,11 +3061,11 @@ export class Project {
       this.replace(holder, { generator: Object.freeze({ ...generator, parameters: Object.freeze(parameters) }) }, {}, this.valueWriteIsEdit);
       return applied;
     }
-    const at = splitRackDeviceId(deviceId);
+    const at = splitEffectDeviceId(deviceId);
     const owner = at && this.s.tracks.find((item) => item.id === at.trackId);
     const slot = owner?.effects.find((item) => item.id === at!.slotId);
     if (!owner || !slot) {
-      const hint = this.s.tracks.flatMap((item) => item.effects.filter(({ id }) => id === deviceId).map(({ id }) => rackDeviceId(item.id, id)));
+      const hint = this.s.tracks.flatMap((item) => item.effects.filter(({ id }) => id === deviceId).map(({ id }) => effectDeviceId(item.id, id)));
       throw new Error(
         `Project device "${deviceId}" does not exist${hint.length ? `; a built-in effect is addressed as ${hint.map((id) => `"${id}"`).join(" or ")}` : ""}.`,
       );
@@ -3074,17 +3074,17 @@ export class Project {
     if (macro) throw new Error(`Project effect parameter "${parameterId}" is driven by macro "${macro.id}"; set the macro with setTrackMacroValue.`);
     this.writeTrackEffects(
       owner.id,
-      owner.effects.map((item) => (item === slot ? withRackParameter(slot, parameterId, value) : item)),
+      owner.effects.map((item) => (item === slot ? withEffectParameter(slot, parameterId, value) : item)),
       this.valueWriteIsEdit,
     );
     // Recorded after the write so a value that changed nothing leaves no key; Undo of this parameter compares and restores only it.
-    const marks = this.editing?.rack;
+    const marks = this.editing?.effectParams;
     if (marks && owner.effects !== this.s.tracks.find((item) => item.id === owner.id)?.effects) {
       const keys = marks.get(owner.id) ?? new Set<TrackShellKey>();
-      keys.add(rackKey(slot.id, parameterId));
+      keys.add(effectKey(slot.id, parameterId));
       marks.set(owner.id, keys);
     }
-    const row = rackSlotParameters(withRackParameter(slot, parameterId, value)).find(({ id }) => id === parameterId)!;
+    const row = effectSlotParameters(withEffectParameter(slot, parameterId, value)).find(({ id }) => id === parameterId)!;
     return row.value;
   }
 
@@ -3149,13 +3149,13 @@ export class Project {
   }
 
   /**
-   * Replace the automation lane of one parameter. `deviceId` names the device: `generatorDeviceId(trackId)` for a parameter of the track's generator (the lane is sampled at the start of each generator window), `rackDeviceId(trackId, slotId)` for a built-in or custom rack effect (`parameterId` as `workspace.deviceParameters` lists it,
-   * including `wet`; not the switches `enabled` and a filter's `mode`, and not a parameter a rack macro drives), the ID of a WebCLAP device (a row of its parameter table), or `mixerDeviceId(trackId)` for the track's mixer
+   * Replace the automation lane of one parameter. `deviceId` names the device: `generatorDeviceId(trackId)` for a parameter of the track's generator (the lane is sampled at the start of each generator window), `effectDeviceId(trackId, slotId)` for a built-in or custom effect (`parameterId` as `workspace.deviceParameters` lists it,
+   * including `wet`; not the switches `enabled` and a filter's `mode`, and not a parameter a macro drives), the ID of a WebCLAP device (a row of its parameter table), or `mixerDeviceId(trackId)` for the track's mixer
    * (`pan`, from -1 to 1, or `send:<busId>` for the level of a send of that track, 0 or more). A track's volume has its own curve: `setVolumeAutomation`. Points take
    * the rules of `setVolumeAutomation` (`time` in project seconds, 0 or more and unique; `shape` "linear" or "hold"; the last point is stored as "hold"), with a `value` from the parameter's `min` to `max`.
    * An empty list removes the lane, and a lane that does not exist yet is added after the others. While a lane exists a running Workspace plays it instead of the stored value. It is one Undo step
    * and a new version. Throws for an unknown device or parameter, a parameter a lane cannot drive and an invalid point.
-   * A lane follows its target: removing a rack slot, a WebCLAP device or a send (`setTrackRouting`) removes its lanes in the same edit, `setTrackEffects` drops the lanes of a slot it gives another effect, and it refuses
+   * A lane follows its target: removing a slot, a WebCLAP device or a send (`setTrackRouting`) removes its lanes in the same edit, `setTrackEffects` drops the lanes of a slot it gives another effect, and it refuses
    * a table whose new range excludes a lane's point.
    */
   setParameterAutomation(deviceId: string, parameterId: string, points: readonly AutomationPoint[]): void {

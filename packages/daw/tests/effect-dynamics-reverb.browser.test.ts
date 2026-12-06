@@ -2,16 +2,16 @@ import { afterEach, describe, expect, test } from "vitest";
 import {
   Project,
   Workspace,
-  defineRackEffect,
+  defineEffect,
   exportAudioFallbackTo,
   openWorkspace,
-  rackDeviceId,
+  effectDeviceId,
   renderMixRange,
   renderSession,
   renderStems,
   saveWorkspace,
   sessionFor,
-  type RackEffect,
+  type EffectSlot,
 } from "../src";
 import type { SoundFactory } from "@audiorective/core";
 import { Effect } from "@audiorective/effects";
@@ -41,7 +41,7 @@ const maxDiff = (a: ArrayLike<number>, b: ArrayLike<number>) => {
   return diff;
 };
 
-const compressor: RackEffect = {
+const compressor: EffectSlot = {
   id: "comp",
   type: "compressor",
   enabled: true,
@@ -52,8 +52,8 @@ const compressor: RackEffect = {
   attack: 0.005,
   release: 0.2,
 };
-const limiter: RackEffect = { id: "lim", type: "limiter", enabled: true, wet: 1, threshold: -12, release: 0.05 };
-const reverb: RackEffect = { id: "verb", type: "reverb", enabled: true, wet: 0.4, decay: 0.6, preDelay: 0.02 };
+const limiter: EffectSlot = { id: "lim", type: "limiter", enabled: true, wet: 1, threshold: -12, release: 0.05 };
+const reverb: EffectSlot = { id: "verb", type: "reverb", enabled: true, wet: 0.4, decay: 0.6, preDelay: 0.02 };
 
 async function start(project: Project, options: ConstructorParameters<typeof Object>[0] & Record<string, unknown> = {}) {
   const context = new AudioContext({ sampleRate: RATE, latencyHint: "interactive" });
@@ -66,7 +66,7 @@ async function start(project: Project, options: ConstructorParameters<typeof Obj
   return { workspace, context };
 }
 
-function song(effects: readonly RackEffect[]) {
+function song(effects: readonly EffectSlot[]) {
   const project = new Project({ bpm: 120 });
   const track = project.addTrack("Noise", "audio", { volume: 0.8 });
   project.addAudioClip(track.id, { sampleRate: RATE, channels: [noise(1.2, 1), noise(1.2, 2)] }, 0);
@@ -104,8 +104,8 @@ describe("compressor, limiter and reverb in a Workspace", () => {
     }
   });
 
-  test("the rack limiter never lets a sample past its threshold", async () => {
-    // unity track volume and hot material, so nothing after the rack hides an overshoot
+  test("the effects limiter never lets a sample past its threshold", async () => {
+    // unity track volume and hot material, so nothing after the effects hides an overshoot
     const project = new Project({ bpm: 120 });
     const track = project.addTrack("Hot", "audio", { volume: 1 });
     project.addAudioClip(track.id, { sampleRate: RATE, channels: [noise(1.2, 1, 8), noise(1.2, 2, 8)] }, 0);
@@ -194,8 +194,8 @@ describe("compressor, limiter and reverb in a Workspace", () => {
     const { project, track } = song([{ ...compressor, threshold: -3 }, reverb]);
     const { workspace } = await start(project);
     const before = rms((await render(workspace)).audio.channels[0]);
-    project.setParameterAutomation(rackDeviceId(track.id, "comp"), "threshold", [{ time: 0, value: -50, shape: "hold" }]);
-    project.setParameterAutomation(rackDeviceId(track.id, "verb"), "preDelay", [{ time: 0, value: 0.3, shape: "hold" }]);
+    project.setParameterAutomation(effectDeviceId(track.id, "comp"), "threshold", [{ time: 0, value: -50, shape: "hold" }]);
+    project.setParameterAutomation(effectDeviceId(track.id, "verb"), "preDelay", [{ time: 0, value: 0.3, shape: "hold" }]);
     await workspace.flush();
     expect(workspace.cells.warnings.value).toEqual([]);
     const after = rms((await render(workspace)).audio.channels[0]);
@@ -212,7 +212,7 @@ describe("macros on the new kinds", () => {
   test("a macro moves a compressor's threshold and a reverb's pre-delay", async () => {
     const level = async (value: number) => {
       const { project, track } = song([]);
-      project.setTrackRackPreset(track.id, {
+      project.setTrackEffectPreset(track.id, {
         effects: [compressor, { ...reverb, wet: 0 }],
         macros: [
           {
@@ -236,7 +236,7 @@ describe("macros on the new kinds", () => {
 });
 
 describe("offline renders pass a missing custom effect dry", () => {
-  const ghost = defineRackEffect({
+  const ghost = defineEffect({
     id: "test.ghost",
     name: "Ghost",
     parameters: [{ id: "amount", name: "Amount", min: 0, max: 1, default: 0.5 }],

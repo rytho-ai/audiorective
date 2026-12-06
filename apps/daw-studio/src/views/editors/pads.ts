@@ -134,15 +134,15 @@ export function mountPads(root: HTMLElement, app: App): () => void {
       return () => bd.run();
     }
 
-    // ---- the pad rack: a pad per zone, each with its sample and choke group
-    const rack = h("div", { class: "pads-rack" });
+    // ---- the pad bank: a pad per zone, each with its sample and choke group
+    const bank = h("div", { class: "pads-bank" });
     const padHost = h("div", { class: "pads-pads" });
     const menus = h("div", { class: "pads-menus" });
     const hint = h("div", { class: "pads-hint", "data-role": "pads-hint" });
-    rack.append(padHost, menus);
+    bank.append(padHost, menus);
     const gridHost = h("div", { class: "sg pads-grid" });
-    body.append(rack, hint, gridHost);
-    bd.add(() => [rack, hint, gridHost].forEach((el) => el.remove()));
+    body.append(bank, hint, gridHost);
+    bd.add(() => [bank, hint, gridHost].forEach((el) => el.remove()));
     hint.textContent = track.devices[0] ? t("pads.plugin") : t("pads.hint");
 
     const keyOf = (i: number) => PAD_KEYS[i];

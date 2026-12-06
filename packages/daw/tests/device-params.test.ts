@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
-import { Project, openDawProject, rackDeviceId, saveDawProject, type DeviceParameterRecord, type RackEffect } from "../src";
-import { rackSlotParameters } from "../src/device-parameters";
+import { Project, openDawProject, effectDeviceId, saveDawProject, type DeviceParameterRecord, type EffectSlot } from "../src";
+import { effectSlotParameters } from "../src/device-parameters";
 import { captureDeviceParameters, captureDeviceState } from "../src/model";
 
 const table = (): DeviceParameterRecord[] => [
@@ -34,7 +34,7 @@ const set = (project: Project, deviceId: string, parameterId: string, to: number
   project.edit(label, () => project.setDeviceParameter(deviceId, parameterId, to));
 const value = (project: Project, id: string, trackIndex = 0) =>
   project.tracks[trackIndex].devices[0].parameters.find((item) => item.id === id)!.value;
-const effect = (project: Project, id: string) => project.tracks[0].effects.find((item) => item.id === id) as RackEffect & Record<string, unknown>;
+const effect = (project: Project, id: string) => project.tracks[0].effects.find((item) => item.id === id) as EffectSlot & Record<string, unknown>;
 
 describe("setDeviceParameter on a WebCLAP device", () => {
   test("sets a value inside the range as one Undo step and Undo restores it", () => {
@@ -73,15 +73,15 @@ describe("setDeviceParameter on a WebCLAP device", () => {
     project.dispose();
   });
 
-  test("a stepped parameter snaps to the nearest whole step and reports it; a continuous one and a rack parameter keep the value", () => {
+  test("a stepped parameter snaps to the nearest whole step and reports it; a continuous one and a parameter keep the value", () => {
     const { project, device, track } = song();
     expect(project.setDeviceParameter(device.id, "5", 2.4)).toBe(2);
     expect(value(project, "5")).toBe(2);
     expect(project.setDeviceParameter(device.id, "5", 2.5)).toBe(3);
     expect(project.setDeviceParameter(device.id, "3", 53.9)).toBe(53.9);
     expect(value(project, "3")).toBe(53.9);
-    expect(project.setDeviceParameter(rackDeviceId(track.id, "lp"), "frequency", 1234.5)).toBe(1234.5);
-    expect(project.setDeviceParameter(rackDeviceId(track.id, "lp"), "mode", 0.7)).toBe(1);
+    expect(project.setDeviceParameter(effectDeviceId(track.id, "lp"), "frequency", 1234.5)).toBe(1234.5);
+    expect(project.setDeviceParameter(effectDeviceId(track.id, "lp"), "mode", 0.7)).toBe(1);
     expect(effect(project, "lp").mode).toBe("highpass");
     project.dispose();
   });
@@ -183,10 +183,10 @@ describe("setDeviceParameter on a built-in effect", () => {
   test("lists the same row shape and writes the same data setTrackEffects does", () => {
     const { project, track } = song();
     const lp = effect(project, "lp");
-    const rows = rackSlotParameters(lp);
+    const rows = effectSlotParameters(lp);
     expect(rows.map((row) => row.id)).toEqual(["enabled", "wet", "mode", "frequency", "q"]);
     expect(rows.find((row) => row.id === "frequency")).toMatchObject({
-      kind: "rack",
+      kind: "effect",
       min: 20,
       max: 20000,
       default: 350,
@@ -194,13 +194,13 @@ describe("setDeviceParameter on a built-in effect", () => {
       unit: "hertz",
     });
     expect(rows.find((row) => row.id === "mode")).toMatchObject({ value: 0, step: 1, text: "lowpass" });
-    set(project, rackDeviceId(track.id, "lp"), "frequency", 4000);
+    set(project, effectDeviceId(track.id, "lp"), "frequency", 4000);
     const viaParameter = JSON.stringify(project.tracks[0].effects);
     project.undo();
     expect(effect(project, "lp").frequency).toBe(1000);
     project.setTrackEffects(
       track.id,
-      project.tracks[0].effects.map((item) => (item.id === "lp" ? { ...item, frequency: 4000 } : item)) as RackEffect[],
+      project.tracks[0].effects.map((item) => (item.id === "lp" ? { ...item, frequency: 4000 } : item)) as EffectSlot[],
     );
     expect(JSON.stringify(project.tracks[0].effects)).toBe(viaParameter);
     project.dispose();
@@ -208,10 +208,10 @@ describe("setDeviceParameter on a built-in effect", () => {
 
   test("sets enabled, mode, delay and equalizer band parameters", () => {
     const { project, track } = song();
-    project.setDeviceParameter(rackDeviceId(track.id, "lp"), "enabled", 0);
-    project.setDeviceParameter(rackDeviceId(track.id, "lp"), "mode", 1);
-    project.setDeviceParameter(rackDeviceId(track.id, "echo"), "feedback", 0.6);
-    project.setDeviceParameter(rackDeviceId(track.id, "eq"), "band0.gain", -6);
+    project.setDeviceParameter(effectDeviceId(track.id, "lp"), "enabled", 0);
+    project.setDeviceParameter(effectDeviceId(track.id, "lp"), "mode", 1);
+    project.setDeviceParameter(effectDeviceId(track.id, "echo"), "feedback", 0.6);
+    project.setDeviceParameter(effectDeviceId(track.id, "eq"), "band0.gain", -6);
     expect(effect(project, "lp")).toMatchObject({ enabled: false, mode: "highpass" });
     expect(effect(project, "echo").feedback).toBe(0.6);
     expect((effect(project, "eq").bands as { gain: number }[])[0].gain).toBe(-6);
@@ -220,17 +220,19 @@ describe("setDeviceParameter on a built-in effect", () => {
 
   test("refuses a bad value, an unknown parameter, a bare slot ID and a macro-driven parameter", () => {
     const { project, track } = song();
-    expect(() => project.setDeviceParameter(rackDeviceId(track.id, "lp"), "frequency", 5)).toThrow(
+    expect(() => project.setDeviceParameter(effectDeviceId(track.id, "lp"), "frequency", 5)).toThrow(
       'Project device parameter "frequency" needs a number from 20 to 20000.',
     );
-    expect(() => project.setDeviceParameter(rackDeviceId(track.id, "lp"), "feedback", 0.1)).toThrow('has no parameter "feedback"; it has "enabled"');
+    expect(() => project.setDeviceParameter(effectDeviceId(track.id, "lp"), "feedback", 0.1)).toThrow(
+      'has no parameter "feedback"; it has "enabled"',
+    );
     expect(() => project.setDeviceParameter("lp", "frequency", 500)).toThrow(`a built-in effect is addressed as "${track.id}:lp"`);
-    project.setTrackRackPreset(track.id, {
+    project.setTrackEffectPreset(track.id, {
       effects: project.tracks[0].effects,
       macros: [{ id: "tone", value: 0.5, targets: [{ slotId: "lp", parameter: "frequency", min: 200, max: 8000 }] }],
     });
-    expect(() => project.setDeviceParameter(rackDeviceId(track.id, "lp"), "frequency", 500)).toThrow('driven by macro "tone"');
-    project.setDeviceParameter(rackDeviceId(track.id, "lp"), "q", 2);
+    expect(() => project.setDeviceParameter(effectDeviceId(track.id, "lp"), "frequency", 500)).toThrow('driven by macro "tone"');
+    project.setDeviceParameter(effectDeviceId(track.id, "lp"), "q", 2);
     expect(effect(project, "lp").q).toBe(2);
     project.dispose();
   });
@@ -239,8 +241,8 @@ describe("setDeviceParameter on a built-in effect", () => {
 describe("Undo of a built-in effect parameter", () => {
   test("is applied when another parameter of the same track changed since, and keeps that change", () => {
     const { project, track } = song();
-    set(project, rackDeviceId(track.id, "lp"), "frequency", 4000, "Agent");
-    project.setDeviceParameter(rackDeviceId(track.id, "echo"), "feedback", 0.7);
+    set(project, effectDeviceId(track.id, "lp"), "frequency", 4000, "Agent");
+    project.setDeviceParameter(effectDeviceId(track.id, "echo"), "feedback", 0.7);
     expect(project.undo().status).toBe("applied");
     expect(effect(project, "lp").frequency).toBe(1000);
     expect(effect(project, "echo").feedback).toBe(0.7);
@@ -252,11 +254,11 @@ describe("Undo of a built-in effect parameter", () => {
 
   test("undoes the older step while a later change to another parameter stays", () => {
     const { project, track } = song();
-    set(project, rackDeviceId(track.id, "lp"), "frequency", 4000, "Agent");
+    set(project, effectDeviceId(track.id, "lp"), "frequency", 4000, "Agent");
     // A change outside history: the person's own edit made after the agent's step.
     project.setTrackEffects(
       track.id,
-      project.tracks[0].effects.map((item) => (item.id === "echo" ? { ...item, feedback: 0.7 } : item)) as RackEffect[],
+      project.tracks[0].effects.map((item) => (item.id === "echo" ? { ...item, feedback: 0.7 } : item)) as EffectSlot[],
     );
     expect(project.undo().status).toBe("applied");
     expect(effect(project, "lp").frequency).toBe(1000);
@@ -266,27 +268,27 @@ describe("Undo of a built-in effect parameter", () => {
 
   test("is a conflict when the same parameter changed since, and keeps that value", () => {
     const { project, track } = song();
-    set(project, rackDeviceId(track.id, "lp"), "frequency", 4000, "Agent");
+    set(project, effectDeviceId(track.id, "lp"), "frequency", 4000, "Agent");
     project.setTrackEffects(
       track.id,
-      project.tracks[0].effects.map((item) => (item.id === "lp" ? { ...item, frequency: 5000 } : item)) as RackEffect[],
+      project.tracks[0].effects.map((item) => (item.id === "lp" ? { ...item, frequency: 5000 } : item)) as EffectSlot[],
     );
     expect(project.undo().status).toBe("conflict");
     expect(effect(project, "lp").frequency).toBe(5000);
     project.dispose();
   });
 
-  test("a whole-rack replace still conflicts with any change of the rack since", () => {
+  test("a whole-chain replace still conflicts with any change of the effects since", () => {
     const { project, track } = song();
-    project.edit("Replace rack", () =>
+    project.edit("Replace effects", () =>
       project.setTrackEffects(
         track.id,
-        project.tracks[0].effects.map((item) => (item.id === "lp" ? { ...item, frequency: 4000 } : item)) as RackEffect[],
+        project.tracks[0].effects.map((item) => (item.id === "lp" ? { ...item, frequency: 4000 } : item)) as EffectSlot[],
       ),
     );
     project.setTrackEffects(
       track.id,
-      project.tracks[0].effects.map((item) => (item.id === "echo" ? { ...item, feedback: 0.7 } : item)) as RackEffect[],
+      project.tracks[0].effects.map((item) => (item.id === "echo" ? { ...item, feedback: 0.7 } : item)) as EffectSlot[],
     );
     expect(project.undo().status).toBe("conflict");
     expect(effect(project, "lp").frequency).toBe(4000);
@@ -302,7 +304,7 @@ describe("applyEdits setDeviceParameter", () => {
     const { project, device, track } = song();
     const receipt = apply(project, [
       { type: "setDeviceParameter", deviceId: device.id, parameterId: "3", value: 90, expectedValue: 64 },
-      { type: "setDeviceParameter", deviceId: rackDeviceId(track.id, "lp"), parameterId: "frequency", value: 2500, expectedValue: 1000 },
+      { type: "setDeviceParameter", deviceId: effectDeviceId(track.id, "lp"), parameterId: "frequency", value: 2500, expectedValue: 1000 },
     ]);
     expect(receipt.status).toBe("applied");
     if (receipt.status === "applied") expect(receipt.changedTracks).toEqual([track.id]);
@@ -319,14 +321,14 @@ describe("applyEdits setDeviceParameter", () => {
     const receipt = apply(project, [
       { type: "setDeviceParameter", deviceId: device.id, parameterId: "5", value: 2.695, expectedValue: 1 },
       { type: "setDeviceParameter", deviceId: device.id, parameterId: "3", value: 53.9 },
-      { type: "setDeviceParameter", deviceId: rackDeviceId(track.id, "lp"), parameterId: "mode", value: 0.6 },
+      { type: "setDeviceParameter", deviceId: effectDeviceId(track.id, "lp"), parameterId: "mode", value: 0.6 },
     ]);
     expect(receipt.status).toBe("applied");
     if (receipt.status === "applied")
       expect(receipt.deviceParameters).toEqual([
         { deviceId: device.id, parameterId: "5", value: 3 },
         { deviceId: device.id, parameterId: "3", value: 53.9 },
-        { deviceId: rackDeviceId(track.id, "lp"), parameterId: "mode", value: 1 },
+        { deviceId: effectDeviceId(track.id, "lp"), parameterId: "mode", value: 1 },
       ]);
     expect(value(project, "5")).toBe(3);
     const rejected = apply(project, [{ type: "setDeviceParameter", deviceId: device.id, parameterId: "5", value: 4.6 }]);
@@ -353,7 +355,7 @@ describe("applyEdits setDeviceParameter", () => {
     const { project, device, track } = song();
     expect(apply(project, [{ type: "setDeviceParameter", deviceId: device.id, parameterId: "9", value: 3 }]).status).toBe("applied");
     const receipt = apply(project, [
-      { type: "setDeviceParameter", deviceId: rackDeviceId(track.id, "echo"), parameterId: "feedback", value: 0.1, expectedValue: 0.9 },
+      { type: "setDeviceParameter", deviceId: effectDeviceId(track.id, "echo"), parameterId: "feedback", value: 0.1, expectedValue: 0.9 },
     ]);
     expect(receipt).toMatchObject({ status: "conflict" });
     expect(effect(project, "echo").feedback).toBe(0.3);
@@ -362,7 +364,7 @@ describe("applyEdits setDeviceParameter", () => {
 
   test("expectedValue matches within a relative 1e-6 (absolute 1e-9 near 0), so a printed float32 value is not a conflict", () => {
     const { project, device, track } = song();
-    const echo = rackDeviceId(track.id, "echo");
+    const echo = effectDeviceId(track.id, "echo");
     expect(
       apply(project, [{ type: "setDeviceParameter", deviceId: echo, parameterId: "feedback", value: 0.5, expectedValue: 0.30000001 }]).status,
     ).toBe("applied");
@@ -486,7 +488,7 @@ describe("saving and reopening", () => {
 
   test("a built-in effect parameter edit survives save and reopen", () => {
     const { project, track } = song();
-    project.setDeviceParameter(rackDeviceId(track.id, "lp"), "frequency", 3300);
+    project.setDeviceParameter(effectDeviceId(track.id, "lp"), "frequency", 3300);
     const reopened = openDawProject(saveDawProject(project));
     expect(effect(reopened.project, "lp").frequency).toBe(3300);
     reopened.project.dispose();

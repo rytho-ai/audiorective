@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Project, rackDeviceId, type DeviceParameterRecord } from "../src";
+import { Project, effectDeviceId, type DeviceParameterRecord } from "../src";
 
 function song() {
   const project = new Project({ bpm: 120 });
@@ -29,7 +29,7 @@ describe("a direct mixer write is not a new song version", () => {
       ["setTrackSolo", () => project.setTrackSolo(track(project).id, true)],
       ["masterVolume", () => project.setMasterVolume(0.7)],
       ["setDeviceParameter (plug-in)", () => project.setDeviceParameter(device.id, "3", 100)],
-      ["setDeviceParameter (rack)", () => project.setDeviceParameter(rackDeviceId(track(project).id, "lp"), "frequency", 2000)],
+      ["setDeviceParameter (effect)", () => project.setDeviceParameter(effectDeviceId(track(project).id, "lp"), "frequency", 2000)],
     ];
     for (const [name, write] of writes) {
       const version = project.cells.version.value;
@@ -44,10 +44,10 @@ describe("a direct mixer write is not a new song version", () => {
     expect(track(project).devices[0].parameters[0].value).toBe(100);
   });
 
-  it("leaves the version alone for a rack macro", () => {
+  it("leaves the version alone for a macro", () => {
     const { project } = song();
     const id = track(project).id;
-    project.setTrackRackPreset(id, {
+    project.setTrackEffectPreset(id, {
       effects: [{ id: "lp", type: "filter", enabled: true, wet: 1, mode: "lowpass", frequency: 1000, q: 1 }],
       macros: [{ id: "tone", value: 0, targets: [{ slotId: "lp", parameter: "frequency", min: 200, max: 4000 }] }],
     });

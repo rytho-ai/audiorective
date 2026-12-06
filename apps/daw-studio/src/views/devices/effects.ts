@@ -1,7 +1,7 @@
-// Shared rack operations for the mixer strips, the device panel and the sound browser.
+// Shared effect operations for the mixer strips, the device panel and the sound browser.
 // Every structural change goes through project.edit + setTrackEffects: one Undo step each.
 import { cell } from "@audiorective/core";
-import type { Project, ProjectTrack, RackEffect } from "@audiorective/daw/project";
+import type { Project, ProjectTrack, EffectSlot } from "@audiorective/daw/project";
 import type { App } from "../../app";
 import { t, type MsgId } from "../../i18n";
 
@@ -54,14 +54,14 @@ const PARAM_IDS = new Set([
   "preDelay",
 ]);
 
-/** The bus every strip ultimately feeds: it carries the master limiter (the master itself has no rack). */
+/** The bus every strip ultimately feeds: it carries the master limiter (the master itself has no effects). */
 export const MAIN_BUS_ID = "bus-main";
 
 /** The insert opened in the device panel (page state, not saved). */
 export const selectedInsert = cell<{ trackId: string; slotId: string } | null>(null);
 
 /** A fresh slot of a type with documented starting values. */
-export function makeSlot(type: EffectType, taken: ReadonlySet<string>): RackEffect {
+export function makeSlot(type: EffectType, taken: ReadonlySet<string>): EffectSlot {
   let n = 1;
   while (taken.has(`${type}${n}`)) n++;
   const id = `${type}${n}`;
@@ -93,7 +93,7 @@ export function makeSlot(type: EffectType, taken: ReadonlySet<string>): RackEffe
 
 const trackOf = (project: Project, trackId: string): ProjectTrack | undefined => project.tracks.find((t) => t.id === trackId);
 
-function write(app: App, trackId: string, label: string, next: RackEffect[]) {
+function write(app: App, trackId: string, label: string, next: EffectSlot[]) {
   app.project.edit(label, () => app.project.setTrackEffects(trackId, next), { author: app.author });
 }
 

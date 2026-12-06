@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
-import { Project, unityClipEnvelope, type ClipEnvelope, type RackPreset } from "@audiorective/daw/project";
+import { Project, unityClipEnvelope, type ClipEnvelope, type EffectPreset } from "@audiorective/daw/project";
 import { openDawProject, saveDawProject } from "@audiorective/daw/dawproject";
 
 const sources = resolve(dirname(fileURLToPath(import.meta.url)), "../src");
@@ -13,10 +13,10 @@ test("the project tool runs with no browser audio globals", () => {
   expect(typeof document).toBe("undefined");
 });
 
-test("open, move a clip to bar 9, save and reopen keeps media, envelope and rack preset", () => {
+test("open, move a clip to bar 9, save and reopen keeps media, envelope and effect preset", () => {
   const rate = 8000;
   const envelope: ClipEnvelope = { gain: 0.5, fadeIn: 0.25, fadeOut: 0.25 };
-  const preset: RackPreset = {
+  const preset: EffectPreset = {
     effects: [{ id: "lp", type: "filter", enabled: true, wet: 1, mode: "lowpass", frequency: 1200, q: 0.8 }],
     macros: [
       { id: "tone", label: "Tone", value: 0.25, targets: [{ slotId: "lp", parameter: "frequency", min: 200, max: 8000, scale: "exponential" }] },
@@ -29,7 +29,7 @@ test("open, move a clip to bar 9, save and reopen keeps media, envelope and rack
   const pcm = Float32Array.from({ length: rate }, (_, index) => Math.sin((index / rate) * 2 * Math.PI * 220) * 0.5);
   project.addAudioClip(audio.id, { sampleRate: rate, channels: [pcm] }, 0, { envelope });
   project.addMidiClip(midi.id, { duration: 4, notes: [{ id: "n1", start: 0, duration: 1, pitch: 60, velocity: 0.7, channel: 0 }] }, 0);
-  project.setTrackRackPreset(audio.id, preset);
+  project.setTrackEffectPreset(audio.id, preset);
 
   const first = openDawProject(saveDawProject(project));
   expect(first.warnings).toEqual([]);

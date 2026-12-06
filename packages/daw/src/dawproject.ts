@@ -22,8 +22,8 @@ import {
   type ControllerPoint,
 } from "./controller-lane";
 import { validateNote, type NoteExpression, type NoteInit } from "@audiorective/midi";
-import type { RackEffect, RackMacroSettings } from "./rack-preset";
-import { splitGeneratorDeviceId, splitMixerDeviceId, splitRackDeviceId, type DeviceParameterRecord } from "./device-parameters";
+import type { EffectSlot, EffectMacroSettings } from "./effect-preset";
+import { splitGeneratorDeviceId, splitMixerDeviceId, splitEffectDeviceId, type DeviceParameterRecord } from "./device-parameters";
 import type { TrackGenerator } from "./generator";
 import type { Tuning } from "./tuning";
 import {
@@ -85,7 +85,7 @@ import { crc32, writeStoredZip } from "./internal/stored-zip";
 import type { StoredZipEntry } from "./internal/stored-zip";
 import { zipDirectory, zipBlobDirectory, readZipEntry, safeArchivePath } from "./internal/zip-directory";
 import { arrivalShapes, foldSteps, leavingShapes } from "./internal/point-shape";
-import { ARRIVAL_STATE_VERSION, migrateLeavingToArrival, writesLeavingShapes } from "./internal/legacy-interpolation";
+import { migrateLeavingToArrival, writesLeavingShapes } from "./internal/legacy-interpolation";
 
 /** A gain curve's points as model points: the time in the curve's own unit, the shape how the value leaves the point. */
 type GainCurveValues = Array<{ time: number; value: number; shape: "linear" | "hold" }>;
@@ -106,12 +106,17 @@ type StoredClip = {
   render?: StoredRender;
   gainAutomation?: AudioClipGainAutomation;
 };
+/** The `audiorective/state.json` version a save writes. 5 renamed `rackMacros` to `effectMacros`; 4 is where a point's `interpolation` began to mean how the value arrives. */
+const STATE_VERSION = 5;
 type PrivateState = {
-  version: 1 | 2 | 3 | 4;
+  version: 1 | 2 | 3 | 4 | 5;
   nextId?: number;
   clips: StoredClip[];
-  rackMacros?: Record<string, readonly RackMacroSettings[]>;
-  /** Automation lanes of rack effect, WebCLAP device and mixer parameters by track ID; their points are in project seconds. */
+  /** Each track's effect macros by track ID (version 5 and later). */
+  effectMacros?: Record<string, readonly EffectMacroSettings[]>;
+  /** The key an earlier version wrote `effectMacros` under; still read when `effectMacros` is absent. */
+  rackMacros?: Record<string, readonly EffectMacroSettings[]>;
+  /** Automation lanes of effect, WebCLAP device and mixer parameters by track ID; their points are in project seconds. */
   parameterAutomation?: Record<string, readonly ParameterLane[]>;
   /** The generator of each MIDI track that has one, by track ID; a file without it has no generated track. */
   generators?: Record<string, TrackGenerator>;
@@ -198,8 +203,8 @@ export type OpenDawProjectResult = Readonly<{
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });
-const rackDevicePrefix = "audiorective.insert.";
-const rackDeviceNames: Record<RackEffect["type"], string> = {
+const effectDevicePrefix = "audiorective.insert.";
+const effectDeviceNames: Record<EffectSlot["type"], string> = {
   filter: "Filter",
   delay: "Ping Pong Delay",
   eq: "Equalizer",
@@ -830,8 +835,8 @@ function prepareDawProject(
       }
       for (const effect of track.effects) {
         const device = append(devices, "BuiltinDevice", {
-          deviceID: rackDevicePrefix + effect.type,
-          deviceName: effect.type === "custom" ? effect.effect : rackDeviceNames[effect.type],
+          deviceID: effectDevicePrefix + effect.type,
+          deviceName: effect.type === "custom" ? effect.effect : effectDeviceNames[effect.type],
           deviceVendor: "Audiorective",
           deviceRole: "audioFX",
           loaded: true,
@@ -859,9 +864,9 @@ function prepareDawProject(
   index.set("master", append(masterChannel, "Volume", { id: "masterVolume", unit: "linear", value: project.masterVolume }));
   const arrangement = append(root, "Arrangement", { id: "arrangement" });
   const lanes = append(arrangement, "Lanes", { id: "projectLanes", timeUnit: inBeats ? "beats" : "seconds" });
-  const state: PrivateState = { version: ARRIVAL_STATE_VERSION, nextId: nextProjectId.get(project) ?? 1, clips: [] };
-  const racks = project.tracks.filter((track) => track.effectMacros.length);
-  if (racks.length) state.rackMacros = Object.fromEntries(racks.map((track) => [track.id, track.effectMacros]));
+  const state: PrivateState = { version: STATE_VERSION, nextId: nextProjectId.get(project) ?? 1, clips: [] };
+  const macroTracks = project.tracks.filter((track) => track.effectMacros.length);
+  if (macroTracks.length) state.effectMacros = Object.fromEntries(macroTracks.map((track) => [track.id, track.effectMacros]));
   const generated = project.tracks.filter((track) => track.generator);
   if (generated.length) state.generators = Object.fromEntries(generated.map((track) => [track.id, track.generator!]));
   if (project.tuning) state.tuning = project.tuning;
@@ -1307,7 +1312,7 @@ function readPrivate(bytes: Uint8Array | undefined, warnings: string[]): Private
     if (
       !value ||
       typeof value !== "object" ||
-      ![1, 2, 3, 4].includes((value as PrivateState).version) ||
+      ![1, 2, 3, 4, 5].includes((value as PrivateState).version) ||
       !Array.isArray((value as PrivateState).clips)
     )
       throw new Error();
@@ -2180,17 +2185,17 @@ function parseProjectEntries(entries: ArchiveEntries, kept: string[], browserAud
           "NoiseGate",
           "Limiter",
         ]);
-        const effects: RackEffect[] = [];
+        const effects: EffectSlot[] = [];
         let skippedEffect = false;
         for (let node = devices.firstChild; node; node = node.nextSibling) {
           if (node.nodeType !== 1) continue;
           const plugin = node as Element;
           const enabled = one(plugin, "Enabled", false);
-          if (plugin.tagName === "BuiltinDevice" && (plugin.getAttribute("deviceID") ?? "").startsWith(rackDevicePrefix)) {
+          if (plugin.tagName === "BuiltinDevice" && (plugin.getAttribute("deviceID") ?? "").startsWith(effectDevicePrefix)) {
             attributesOnly(plugin, ["id", "deviceID", "deviceName", "deviceVendor", "deviceRole", "loaded", "name", "color", "comment"]);
             childrenOnly(plugin, ["State", "Enabled", "Parameters"]);
             const deviceId = attr(plugin, "deviceID");
-            if (attr(plugin, "deviceRole") !== "audioFX" || !Object.keys(rackDeviceNames).some((type) => deviceId === rackDevicePrefix + type))
+            if (attr(plugin, "deviceRole") !== "audioFX" || !Object.keys(effectDeviceNames).some((type) => deviceId === effectDevicePrefix + type))
               throw new Error("Project has an unsupported built-in effect.");
             const stateRef = one(plugin, "State")!;
             attributesOnly(stateRef, ["path", "external"]);
@@ -2198,13 +2203,13 @@ function parseProjectEntries(entries: ArchiveEntries, kept: string[], browserAud
             const path = attr(stateRef, "path");
             const bytes = path.startsWith("plugins/") ? entryBytes(entries, path) : undefined;
             if (!bytes || usedPaths.has(path)) throw new Error("Project built-in effect state is missing or reused.");
-            let data: { version?: number; effect?: RackEffect } | null;
+            let data: { version?: number; effect?: EffectSlot } | null;
             try {
               data = JSON.parse(decoder.decode(bytes));
             } catch {
               throw new Error("Project built-in effect state is invalid.");
             }
-            if (data?.version !== 1 || !data.effect || rackDevicePrefix + data.effect.type !== deviceId)
+            if (data?.version !== 1 || !data.effect || effectDevicePrefix + data.effect.type !== deviceId)
               throw new Error("Project built-in effect state is invalid.");
             effects.push(data.effect);
             usedPaths.add(path);
@@ -2316,14 +2321,15 @@ function parseProjectEntries(entries: ArchiveEntries, kept: string[], browserAud
           }
         }
       }
-      if (stored?.rackMacros && Object.hasOwn(stored.rackMacros, track.id)) {
+      const storedMacros = stored?.effectMacros ?? stored?.rackMacros;
+      if (storedMacros && Object.hasOwn(storedMacros, track.id)) {
         try {
-          const macros = stored.rackMacros[track.id];
+          const macros = storedMacros[track.id];
           if (!Array.isArray(macros)) throw new Error();
           const effects = project.tracks.find(({ id }) => id === track.id)!.effects;
-          project.setTrackRackPreset(track.id, { effects, macros });
+          project.setTrackEffectPreset(track.id, { effects, macros });
         } catch {
-          warnings.push(`Invalid Audiorective rack macros on ${track.name} were skipped.`);
+          warnings.push(`Invalid Audiorective effect macros on ${track.name} were skipped.`);
         }
       }
     }
@@ -2380,7 +2386,7 @@ function parseProjectEntries(entries: ArchiveEntries, kept: string[], browserAud
         for (const lane of lanes) {
           try {
             const owned =
-              splitRackDeviceId(lane?.deviceId)?.trackId === track.id ||
+              splitEffectDeviceId(lane?.deviceId)?.trackId === track.id ||
               splitMixerDeviceId(lane?.deviceId)?.trackId === track.id ||
               splitGeneratorDeviceId(lane?.deviceId)?.trackId === track.id ||
               track.devices.some(({ id }) => id === lane?.deviceId);

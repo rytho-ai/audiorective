@@ -1,9 +1,9 @@
 import { describe, expect, test } from "vitest";
-import { Project, openDawProject, rackDeviceId, saveDawProject, type RackEffect } from "../src";
-import { normalizeRackEffects, normalizeRackPreset, rackMacroRange } from "../src/rack-preset";
-import { rackSlotParameters, withRackParameter } from "../src/device-parameters";
+import { Project, openDawProject, effectDeviceId, saveDawProject, type EffectSlot } from "../src";
+import { normalizeEffects, normalizeEffectPreset, effectMacroRange } from "../src/effect-preset";
+import { effectSlotParameters, withEffectParameter } from "../src/device-parameters";
 
-const compressor: RackEffect = {
+const compressor: EffectSlot = {
   id: "comp",
   type: "compressor",
   enabled: true,
@@ -14,13 +14,13 @@ const compressor: RackEffect = {
   attack: 0.01,
   release: 0.2,
 };
-const limiter: RackEffect = { id: "lim", type: "limiter", enabled: true, wet: 1, threshold: -2, release: 0.1 };
-const reverb: RackEffect = { id: "verb", type: "reverb", enabled: true, wet: 0.3, decay: 2.5, preDelay: 0.03 };
-const bad = (slot: unknown) => () => normalizeRackEffects([slot as RackEffect]);
+const limiter: EffectSlot = { id: "lim", type: "limiter", enabled: true, wet: 1, threshold: -2, release: 0.1 };
+const reverb: EffectSlot = { id: "verb", type: "reverb", enabled: true, wet: 0.3, decay: 2.5, preDelay: 0.03 };
+const bad = (slot: unknown) => () => normalizeEffects([slot as EffectSlot]);
 
 describe("compressor, limiter and reverb slots", () => {
   test("validate their settings inside the stated ranges", () => {
-    expect(normalizeRackEffects([compressor, limiter, reverb])).toEqual([compressor, limiter, reverb]);
+    expect(normalizeEffects([compressor, limiter, reverb])).toEqual([compressor, limiter, reverb]);
     for (const key of ["threshold", "ratio", "knee", "attack", "release"] as const)
       for (const value of [Number.NaN, 1e9, -1e9]) expect(bad({ ...compressor, [key]: value })).toThrow(RangeError);
     expect(bad({ ...compressor, ratio: 0.5 })).toThrow(RangeError);
@@ -35,7 +35,7 @@ describe("compressor, limiter and reverb slots", () => {
   });
 
   test("list their parameter rows with ranges and defaults", () => {
-    const rows = (slot: RackEffect) => rackSlotParameters(slot).map(({ id, min, max, default: d, value }) => [id, min, max, d, value]);
+    const rows = (slot: EffectSlot) => effectSlotParameters(slot).map(({ id, min, max, default: d, value }) => [id, min, max, d, value]);
     expect(rows(compressor)).toEqual([
       ["enabled", 0, 1, 1, 1],
       ["wet", 0, 1, 1, 1],
@@ -63,13 +63,13 @@ describe("compressor, limiter and reverb slots", () => {
     const project = new Project({ bpm: 120 });
     const track = project.addTrack("A", "audio");
     project.setTrackEffects(track.id, [compressor, limiter, reverb]);
-    project.setDeviceParameter(rackDeviceId(track.id, "comp"), "ratio", 10);
-    project.setDeviceParameter(rackDeviceId(track.id, "lim"), "threshold", -6);
-    project.setDeviceParameter(rackDeviceId(track.id, "verb"), "decay", 4);
+    project.setDeviceParameter(effectDeviceId(track.id, "comp"), "ratio", 10);
+    project.setDeviceParameter(effectDeviceId(track.id, "lim"), "threshold", -6);
+    project.setDeviceParameter(effectDeviceId(track.id, "verb"), "decay", 4);
     expect(project.tracks[0].effects).toMatchObject([{ ratio: 10 }, { threshold: -6 }, { decay: 4 }]);
-    expect(() => project.setDeviceParameter(rackDeviceId(track.id, "comp"), "ratio", 50)).toThrow(RangeError);
-    expect(() => project.setDeviceParameter(rackDeviceId(track.id, "verb"), "decay", 0)).toThrow(RangeError);
-    expect(withRackParameter(compressor, "knee", 12)).toMatchObject({ knee: 12 });
+    expect(() => project.setDeviceParameter(effectDeviceId(track.id, "comp"), "ratio", 50)).toThrow(RangeError);
+    expect(() => project.setDeviceParameter(effectDeviceId(track.id, "verb"), "decay", 0)).toThrow(RangeError);
+    expect(withEffectParameter(compressor, "knee", 12)).toMatchObject({ knee: 12 });
   });
 
   test("take automation lanes on their audio-rate parameters, but not the reverb's decay", () => {
@@ -77,7 +77,7 @@ describe("compressor, limiter and reverb slots", () => {
     const track = project.addTrack("A", "audio");
     project.setTrackEffects(track.id, [compressor, limiter, reverb]);
     const lane = (slot: string, parameter: string) =>
-      project.setParameterAutomation(rackDeviceId(track.id, slot), parameter, [
+      project.setParameterAutomation(effectDeviceId(track.id, slot), parameter, [
         { time: 0, value: slot === "verb" && parameter === "preDelay" ? 0.1 : -10, shape: "linear" as const },
         { time: 1, value: slot === "verb" && parameter === "preDelay" ? 0.2 : -20, shape: "hold" as const },
       ]);
@@ -95,32 +95,32 @@ describe("compressor, limiter and reverb slots", () => {
   });
 
   test("macros reach the audio-rate parameters, not the reverb's decay", () => {
-    expect(rackMacroRange(compressor, "threshold")).toEqual([-100, 0]);
-    expect(rackMacroRange(compressor, "ratio")).toEqual([1, 20]);
-    expect(rackMacroRange(compressor, "release")).toEqual([0.001, 5]);
-    expect(rackMacroRange(limiter, "threshold")).toEqual([-100, 0]);
-    expect(rackMacroRange(limiter, "knee")).toBeUndefined();
-    expect(rackMacroRange(reverb, "preDelay")).toEqual([0, 1]);
-    expect(rackMacroRange(reverb, "decay" as never)).toBeUndefined();
-    expect(rackMacroRange(reverb, "wet")).toEqual([0, 1]);
+    expect(effectMacroRange(compressor, "threshold")).toEqual([-100, 0]);
+    expect(effectMacroRange(compressor, "ratio")).toEqual([1, 20]);
+    expect(effectMacroRange(compressor, "release")).toEqual([0.001, 5]);
+    expect(effectMacroRange(limiter, "threshold")).toEqual([-100, 0]);
+    expect(effectMacroRange(limiter, "knee")).toBeUndefined();
+    expect(effectMacroRange(reverb, "preDelay")).toEqual([0, 1]);
+    expect(effectMacroRange(reverb, "decay" as never)).toBeUndefined();
+    expect(effectMacroRange(reverb, "wet")).toEqual([0, 1]);
     const macro = (slotId: string, parameter: string, min: number, max: number) => ({
       effects: [compressor, limiter, reverb],
       macros: [{ id: "m", value: 0.5, targets: [{ slotId, parameter: parameter as never, min, max }] }],
     });
-    expect(normalizeRackPreset(macro("comp", "threshold", -40, -10)).macros[0].targets).toHaveLength(1);
-    expect(normalizeRackPreset(macro("verb", "preDelay", 0, 0.2)).macros[0].targets).toHaveLength(1);
-    expect(() => normalizeRackPreset(macro("verb", "decay", 0.5, 4))).toThrow(RangeError);
-    expect(() => normalizeRackPreset(macro("comp", "ratio", 0, 4))).toThrow(RangeError);
+    expect(normalizeEffectPreset(macro("comp", "threshold", -40, -10)).macros[0].targets).toHaveLength(1);
+    expect(normalizeEffectPreset(macro("verb", "preDelay", 0, 0.2)).macros[0].targets).toHaveLength(1);
+    expect(() => normalizeEffectPreset(macro("verb", "decay", 0.5, 4))).toThrow(RangeError);
+    expect(() => normalizeEffectPreset(macro("comp", "ratio", 0, 4))).toThrow(RangeError);
   });
 
   test("are saved in the .dawproject and read back, in order, with their lanes and macros", async () => {
     const project = new Project({ bpm: 120 });
     const track = project.addTrack("A", "audio");
-    project.setTrackRackPreset(track.id, {
+    project.setTrackEffectPreset(track.id, {
       effects: [compressor, limiter, reverb],
       macros: [{ id: "m", value: 0.25, targets: [{ slotId: "comp", parameter: "threshold", min: -40, max: -10 }] }],
     });
-    project.setParameterAutomation(rackDeviceId(track.id, "verb"), "preDelay", [
+    project.setParameterAutomation(effectDeviceId(track.id, "verb"), "preDelay", [
       { time: 0, value: 0.1, shape: "linear" },
       { time: 2, value: 0.2, shape: "hold" },
     ]);

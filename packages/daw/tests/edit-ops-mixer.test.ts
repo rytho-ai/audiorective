@@ -55,7 +55,7 @@ describe("mixer, track and song edit operations", () => {
     });
   });
 
-  it("sets effects, a rack preset and a macro", () => {
+  it("sets effects, a effect preset and a macro", () => {
     const w = world();
     applyAndUndo(w.project, [{ type: "setTrackEffects", trackId: w.drums.id, effects: [filter] }]);
     expect(track(w, w.drums.id).effects).toEqual([filter]);
@@ -63,7 +63,7 @@ describe("mixer, track and song edit operations", () => {
       effects: [filter],
       macros: [{ id: "tone", value: 0.4, targets: [{ slotId: "f2", parameter: "frequency", min: 200, max: 8000, scale: "exponential" }] }],
     };
-    applyAndUndo(w.project, [{ type: "setTrackRackPreset", trackId: w.keys.id, preset }]);
+    applyAndUndo(w.project, [{ type: "setTrackEffectPreset", trackId: w.keys.id, preset }]);
     applyAndUndo(w.project, [{ type: "setTrackMacroValue", trackId: w.keys.id, macroId: "tone", value: 0.9 }]);
     expect(track(w, w.keys.id).effectMacros[0].value).toBe(0.9);
   });

@@ -54,7 +54,7 @@ Inter (variable) and JetBrains Mono (Regular, Bold) ship in `src/assets/fonts/` 
 - Pads tab: a MIDI track's saved sampler as pads. Each pad is one zone (one key, a sample, a choke group such as the hats' shared `hat`), saved in the project; the pattern is notes in a clip of that track (the step grid over the clip). Hit by click, the letter on the pad or the pad's MIDI note; the studio no longer uses the library's `PadBank`.
 - A dock whose height you drag (or set with the keys) and an activity log with a status line: every toast is also listed with its time.
 - Session view (clip launcher) with scene capture into the arrangement.
-- Mixer with groups, effect returns, sends and an effect rack; WebCLAP devices.
+- Mixer with groups, effect returns, sends and track effects; WebCLAP devices.
 - Audio clip editor: gain, fades, automation, time stretch and warp markers. The pitch-preserving stretcher is the library's Signalsmith engine (`signalsmith-stretch`, installed with the app, nothing to load); a Rubber Band `.wasm` of your own can replace it from the Waveform tab. Stretching renders offline (about 0.6 s per 30 s of audio) and does not limit its output: a stretched clip can peak up to about +2.5 dB, so the tab shows a warning when it does.
 - Sample library, project storage in IndexedDB, `.dawproject` save/open, mix and stem export.
 - MIDI device settings with MIDI Learn, themes, Traditional Chinese and English UI.

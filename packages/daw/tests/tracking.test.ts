@@ -218,9 +218,9 @@ const rows: Array<{ name: string; read: (ctx: Ctx) => unknown; mutate: (ctx: Ctx
     },
   },
   {
-    name: "Project.tracks (setTrackRackPreset)",
+    name: "Project.tracks (setTrackEffectPreset)",
     read: (c) => c.project.tracks[0].effectMacros,
-    mutate: (c) => c.project.setTrackRackPreset(c.trackId, { effects: [filter], macros }),
+    mutate: (c) => c.project.setTrackEffectPreset(c.trackId, { effects: [filter], macros }),
   },
   {
     name: "Project.tracks (setTrackMacroValue)",
@@ -229,7 +229,7 @@ const rows: Array<{ name: string; read: (ctx: Ctx) => unknown; mutate: (ctx: Ctx
       return macro?.value ?? null;
     },
     mutate: (c) => {
-      c.project.setTrackRackPreset(c.trackId, { effects: [filter], macros });
+      c.project.setTrackEffectPreset(c.trackId, { effects: [filter], macros });
       c.project.setTrackMacroValue(c.trackId, "tone", 0.9);
     },
   },

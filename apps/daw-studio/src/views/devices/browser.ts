@@ -7,7 +7,7 @@ import { t as tl, type MsgId } from "../../i18n";
 import { trackColor } from "../../colors";
 import { toast, openPopover } from "../../io/toast";
 import { INSTRUMENT_PRESETS, type InstrumentPreset } from "../../demo/sounds";
-import { EFFECT_TYPES, addEffect, effectLabel } from "./rack";
+import { EFFECT_TYPES, addEffect, effectLabel } from "./effects";
 import { noteLabel } from "./devices";
 import { importSamples, placeSample, sampleLibrary } from "../audition/library";
 import { installDrop, setDragging } from "../audition/drop";

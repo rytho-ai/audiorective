@@ -1,10 +1,10 @@
 import { describe, expect, test } from "vitest";
-import { Project, mixerDeviceId, openDawProject, rackDeviceId, saveDawProject, splitMixerDeviceId, type ParameterLane } from "../src";
+import { Project, mixerDeviceId, openDawProject, effectDeviceId, saveDawProject, splitMixerDeviceId, type ParameterLane } from "../src";
 import { mergeSpan } from "./helpers/gesture-recipe";
 import { WEBCLAP_LANE_STEP_SECONDS, laneEvents } from "../src/lane-targets";
 
 /**
- * Lanes of every automatable value: built-in rack effects, WebCLAP devices and the track mixer. The model rules (what a lane takes, what it follows, what moves it) are pure.
+ * Lanes of every automatable value: built-in effects, WebCLAP devices and the track mixer. The model rules (what a lane takes, what it follows, what moves it) are pure.
  */
 const filter = { id: "lp", type: "filter", enabled: true, wet: 1, mode: "lowpass", frequency: 1000, q: 1 } as const;
 const delay = { id: "dl", type: "delay", enabled: true, wet: 0.5, delayTime: 0.25, feedback: 0.3 } as const;
@@ -42,7 +42,7 @@ function song() {
       { id: "9", name: "Detune", min: -1, max: 1, default: 0, value: 0 },
     ],
   });
-  return { project, track, bus, other, device, mixer: mixerDeviceId(track.id), at: (slot: string) => rackDeviceId(track.id, slot) };
+  return { project, track, bus, other, device, mixer: mixerDeviceId(track.id), at: (slot: string) => effectDeviceId(track.id, slot) };
 }
 const lanes = (project: Project, index = 0) => project.tracks[index].parameterAutomation;
 const ids = (project: Project) => lanes(project).map((lane) => `${lane.deviceId} ${lane.parameterId}`);
@@ -61,7 +61,7 @@ describe("the mixer device id", () => {
 });
 
 describe("a lane on each kind of target", () => {
-  test("a built-in rack effect: filter, delay and equalizer parameters, wet included; add, replace, remove", () => {
+  test("a built-in effect: filter, delay and equalizer parameters, wet included; add, replace, remove", () => {
     const { project, at } = song();
     const wanted: Array<[string, string, number, number]> = [
       [at("lp"), "frequency", 200, 8000],
@@ -174,9 +174,9 @@ describe("what a lane refuses", () => {
     project.dispose();
   });
 
-  test("a parameter a rack macro drives, and a macro onto one that has a lane", () => {
+  test("a parameter a macro drives, and a macro onto one that has a lane", () => {
     const { project, track, at } = song();
-    project.setTrackRackPreset(track.id, {
+    project.setTrackEffectPreset(track.id, {
       effects: [filter, delay, eq],
       macros: [{ id: "tone", value: 0, targets: [{ slotId: "lp", parameter: "frequency", min: 200, max: 4000 }] }],
     });
@@ -185,7 +185,7 @@ describe("what a lane refuses", () => {
     );
     project.setParameterAutomation(at("lp"), "q", [{ time: 0, value: 2, shape: "hold" }]);
     expect(() =>
-      project.setTrackRackPreset(track.id, {
+      project.setTrackEffectPreset(track.id, {
         effects: [filter, delay, eq],
         macros: [{ id: "tone", value: 0, targets: [{ slotId: "lp", parameter: "q", min: 1, max: 4 }] }],
       }),
@@ -195,7 +195,7 @@ describe("what a lane refuses", () => {
 });
 
 describe("a lane follows its target", () => {
-  test("removing a rack slot removes its lanes in the same edit, and Undo brings them back", () => {
+  test("removing a slot removes its lanes in the same edit, and Undo brings them back", () => {
     const { project, track, at } = song();
     project.setParameterAutomation(at("lp"), "frequency", ramp(5000, 100));
     project.setParameterAutomation(at("eq"), "band1.gain", ramp(6));
@@ -270,7 +270,7 @@ describe("a lane moves with ripple delete and an inserting copy, whatever it dri
     { time: 50, value: high, shape: "hold" as const },
   ];
 
-  test("rippleDelete moves a rack, a WebCLAP and a mixer lane like the volume curve", () => {
+  test("rippleDelete moves an effect, a WebCLAP and a mixer lane like the volume curve", () => {
     const { project, track, mixer, device, at, bus } = song();
     project.setVolumeAutomation(track.id, [
       { time: 0, value: 1, shape: "hold" },
@@ -324,7 +324,7 @@ describe("the setParameterAutomation operation for every target", () => {
   const apply = (project: Project, ops: unknown[]) =>
     project.applyEdits({ expectedVersion: project.cells.version.value, label: "Lanes", ops: ops as never });
 
-  test("takes a rack effect, a plug-in and a mixer, in one Undo step", () => {
+  test("takes an effect, a plug-in and a mixer, in one Undo step", () => {
     const { project, at, device, mixer, bus } = song();
     const receipt = apply(project, [
       {
