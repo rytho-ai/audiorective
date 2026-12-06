@@ -23,21 +23,33 @@ export interface SynthOptions<K extends string = string> {
   title?: string;
   /** Restyle a param: its label, range, default, step or unit. The param keys stay the same. */
   params?: { [P in K]?: ParamTuning };
+  /** JavaScript that runs first in every worklet of the module, after the constants of the scale: instrumentation, such as a wrapper that times `process()`. It must not declare the names `SYNTH_OCT`, `SYNTH_HIGH`, `SYNTH_GATE_ON`, `SYNTH_GATE_OFF` or `SYNTH_NAME`. */
+  prelude?: string;
+  /** Extra `AudioWorkletNode` options for the module's worklet, such as `processorOptions` the prelude reads. */
+  workletOptions?: AudioWorkletNodeOptions;
 }
 
 export const resolveScale = (scale?: SignalScale) => ({ octave: scale?.octave ?? 1, high: scale?.high ?? 1 });
 
 /** The constants of a scale as JavaScript that runs first in a worklet (worklets cannot import). */
-export const preludeOf = (scale?: SignalScale, workletName = ""): string => {
+export const preludeOf = (scale?: SignalScale, workletName = "", extra = ""): string => {
   const { octave, high } = resolveScale(scale);
-  return `const OCT=${octave},HIGH=${high},GATE_ON=${high * 0.1},GATE_OFF=${high * 0.05},WORKLET_NAME=${JSON.stringify(workletName)};\n`;
+  return `const SYNTH_OCT=${octave},SYNTH_HIGH=${high},SYNTH_GATE_ON=${high * 0.1},SYNTH_GATE_OFF=${high * 0.05},SYNTH_NAME=${JSON.stringify(workletName)};\n${extra}`;
 };
 
 /** A worklet name that is the same for the same scale: a context registers one source per name, and two scales are two sources. */
-export const workletNameOf = (base: string, scale?: SignalScale): string => {
+export const workletNameOf = (base: string, scale?: SignalScale, prelude?: string): string => {
   const { octave, high } = resolveScale(scale);
-  return octave === 1 && high === 1 ? base : `${base}-${octave}-${high}`.replace(/[^a-z0-9-]/gi, "_");
+  const tag = prelude ? `-p${fingerprint(prelude)}` : "";
+  return octave === 1 && high === 1 && !tag ? base : `${base}-${octave}-${high}${tag}`.replace(/[^a-z0-9-]/gi, "_");
 };
+
+/** A short hash of a text, so two preludes get two worklet names. */
+function fingerprint(text: string): string {
+  let h = 2166136261;
+  for (let k = 0; k < text.length; k++) h = Math.imul(h ^ text.charCodeAt(k), 16777619);
+  return (h >>> 0).toString(36);
+}
 
 /** A number param spec with the rack's restyling applied. */
 export const tuned = (spec: Omit<NumberParamSpec, "kind">, tuning?: ParamTuning): NumberParamSpec => ({ ...spec, ...tuning, kind: "number" });

@@ -37,14 +37,14 @@ class SynthLfo extends AudioWorkletProcessor {
     for (let i = 0; i < n; i++) {
       if (clkIn) {
         const g = clkIn[i];
-        if (!ch && g > GATE_ON) { ch = true; if (se > 8) per = se; se = 0; pulse = (pulse + 1) % 1048576; }
-        else if (ch && g < GATE_OFF) ch = false;
+        if (!ch && g > SYNTH_GATE_ON) { ch = true; if (se > 8) per = se; se = 0; pulse = (pulse + 1) % 1048576; }
+        else if (ch && g < SYNTH_GATE_OFF) ch = false;
       }
       se++;
       if (rstIn) {
         const g = rstIn[i];
-        if (!rh && g > GATE_ON) { rh = true; ph = 0; pulse = 0; se = 0; }
-        else if (rh && g < GATE_OFF) rh = false;
+        if (!rh && g > SYNTH_GATE_ON) { rh = true; ph = 0; pulse = 0; se = 0; }
+        else if (rh && g < SYNTH_GATE_OFF) rh = false;
       }
       let p;
       const locked = sync && per > 8 && se < per * 4;
@@ -53,7 +53,7 @@ class SynthLfo extends AudioWorkletProcessor {
         if (ratio >= 1) p = (within * ratio) % 1;
         else p = ((pulse % slow) + within) / slow;
       } else {
-        const f = rate * (rateIn ? Math.pow(2, rateIn[i] / OCT) : 1);
+        const f = rate * (rateIn ? Math.pow(2, rateIn[i] / SYNTH_OCT) : 1);
         p = ph;
         ph += f / fs;
         if (ph >= 1) ph -= Math.floor(ph);
@@ -73,5 +73,5 @@ class SynthLfo extends AudioWorkletProcessor {
     return this.alive;
   }
 }
-registerProcessor(WORKLET_NAME, SynthLfo);
+registerProcessor(SYNTH_NAME, SynthLfo);
 `;

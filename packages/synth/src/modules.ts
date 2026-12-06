@@ -5,7 +5,7 @@ import { buildNoise } from "./noise-build";
 import { preludeOf, tuned, workletNameOf, type SynthOptions } from "./signal";
 import { VCO_WORKLET } from "./vco-worklet";
 
-const workletOptions = { channelInterpretation: "discrete" } as const;
+const workletOptions = (options: SynthOptions): AudioWorkletNodeOptions => ({ channelInterpretation: "discrete", ...options.workletOptions });
 
 /** The knobs of {@link Vco} that {@link SynthOptions.params} can restyle. */
 export type VcoParams = "frequency" | "fine" | "fm" | "pw";
@@ -17,12 +17,17 @@ export interface VcoModule extends InstanceType<VcoBase> {
    * computed until this is called. The sine always runs.
    */
   setWaves(waves: Partial<Record<"saw" | "sqr" | "tri", boolean>>): void;
+  /**
+   * Resolves when the oscillator's processor has taken the latest `setWaves` and `activeVoices`. A port message reaches a worklet at no fixed time, so a render that starts before it
+   * can run a quantum or more with the old state; an offline render awaits this first so two renders of one patch are the same. Resolves after two seconds at the latest.
+   */
+  settled(): Promise<void>;
 }
 /** What `createVco` returns: the module class, with a `VcoModule` for instances. */
 export type VcoType = Omit<VcoBase, never> & { new (...args: ConstructorParameters<VcoBase>): VcoModule };
 
 function vcoBase(options: SynthOptions<VcoParams>) {
-  const name = workletNameOf("synth-vco", options.scale);
+  const name = workletNameOf("synth-vco", options.scale, options.prelude);
   const tune = options.params ?? {};
   return defineModule({
     type: "vco",
@@ -43,7 +48,7 @@ function vcoBase(options: SynthOptions<VcoParams>) {
       saw: jack.audioOut({ label: "Saw", voices: true }),
       sqr: jack.audioOut({ label: "Sqr", voices: true }),
     },
-    worklet: { name, source: preludeOf(options.scale, name) + VCO_WORKLET, options: workletOptions },
+    worklet: { name, source: preludeOf(options.scale, name, options.prelude) + VCO_WORKLET, options: workletOptions(options) },
   });
 }
 type VcoBase = ReturnType<typeof vcoBase>;
@@ -60,11 +65,18 @@ export function createVco(options: SynthOptions<VcoParams> = {}): VcoType {
   const Base = vcoBase(options);
   class Vco extends Base {
     private waves = { saw: true, sqr: true, tri: true };
+    private sent = 0;
+    private acked = 0;
+    private waiting: Array<() => void> = [];
     constructor(...args: ConstructorParameters<VcoBase>) {
       super(...args);
       // a message posted right after the node is made can reach a processor that does not exist yet: the processor says when it is ready
       this.worklet!.port.addEventListener("message", (e: MessageEvent) => {
         if (e.data?.ready) this.sendState();
+        if (e.data?.ack) {
+          this.acked = Math.max(this.acked, e.data.ack);
+          if (this.acked >= this.sent) for (const w of this.waiting.splice(0)) w();
+        }
       });
       this.worklet!.port.start();
     }
@@ -79,8 +91,15 @@ export function createVco(options: SynthOptions<VcoParams> = {}): VcoType {
       super.activeVoices = n;
       this.sendState();
     }
+    settled(): Promise<void> {
+      if (this.acked >= this.sent) return Promise.resolve();
+      return new Promise((resolve) => {
+        this.waiting.push(resolve);
+        setTimeout(resolve, 2000);
+      });
+    }
     private sendState(): void {
-      this.worklet!.port.postMessage({ waves: this.waves, active: this.activeVoices });
+      this.worklet!.port.postMessage({ waves: this.waves, active: this.activeVoices, seq: ++this.sent });
     }
   }
   return Vco as unknown as VcoType;
@@ -100,7 +119,7 @@ export type LfoParams = "rate" | "level" | "phase" | "sync";
  * and `sqr` run from -`level` to +`level`: a control signal, too slow to hear as a tone. Mono: one LFO modulates every voice alike.
  */
 export function createLfo(options: SynthOptions<LfoParams> = {}) {
-  const name = workletNameOf("synth-lfo", options.scale);
+  const name = workletNameOf("synth-lfo", options.scale, options.prelude);
   const tune = options.params ?? {};
   return defineModule({
     type: "lfo",
@@ -121,7 +140,7 @@ export function createLfo(options: SynthOptions<LfoParams> = {}) {
       saw: jack.controlOut({ label: "Saw", description: "Rising saw, -level to +level." }),
       sqr: jack.controlOut({ label: "Sqr", description: "Square, -level or +level." }),
     },
-    worklet: { name, source: preludeOf(options.scale, name) + LFO_WORKLET, options: workletOptions },
+    worklet: { name, source: preludeOf(options.scale, name, options.prelude) + LFO_WORKLET, options: workletOptions(options) },
   });
 }
 /** The LFO in the library's signal convention. See {@link createLfo}. */
@@ -155,7 +174,7 @@ export function createEnv(options: SynthOptions<EnvParams> = {}) {
       env: jack.controlOut({ label: "Env", description: "The envelope, 0 to 1.", voices: true }),
       inv: jack.controlOut({ label: "Inv", description: "The envelope, negated.", voices: true }),
     },
-    dsp: envKernel(options.scale),
+    dsp: envKernel(options.scale, { prelude: options.prelude, options: options.workletOptions }),
   });
 }
 /** The envelope in the library's signal convention. See {@link createEnv}. */
@@ -185,7 +204,7 @@ export function createVca(options: SynthOptions<VcaParams> = {}) {
       in: jack.audioIn({ label: "In", voices: true }),
       out: jack.audioOut({ label: "Out", voices: true }),
     },
-    dsp: vcaKernel(options.scale),
+    dsp: vcaKernel(options.scale, { prelude: options.prelude, options: options.workletOptions }),
   });
 }
 /** The amplifier in the library's signal convention. See {@link createVca}. */

@@ -60,6 +60,7 @@ class SynthVco extends AudioWorkletProcessor {
       if (m.dispose) this.alive = false;
       if (m.waves) this.want = { saw: !!m.waves.saw, sqr: !!m.waves.sqr, tri: !!m.waves.tri };
       if (m.active) this.active = m.active;
+      if (m.seq) this.port.postMessage({ ack: m.seq });
     };
   }
   process(inputs, outputs, parameters) {
@@ -77,7 +78,7 @@ class SynthVco extends AudioWorkletProcessor {
       const dSaw = st.dSaw, dSqr = st.dSqr, dTri = st.dTri, sinBuf = st.sinBuf;
       let ph = st.phase, tr = st.tri, sw = st.sinW;
       for (let i = 0; i < n; i++) {
-        const oct = (vo ? vo[i] : 0) / OCT + (fmIn ? fmIn[i] : 0) * fmAmt;
+        const oct = (vo ? vo[i] : 0) / SYNTH_OCT + (fmIn ? fmIn[i] : 0) * fmAmt;
         let f = base * Math.pow(2, oct);
         if (f > fs * 0.45) f = fs * 0.45;
         const dt = f / fs;
@@ -124,5 +125,5 @@ class SynthVco extends AudioWorkletProcessor {
     return this.alive;
   }
 }
-registerProcessor(WORKLET_NAME, SynthVco);
+registerProcessor(SYNTH_NAME, SynthVco);
 `;

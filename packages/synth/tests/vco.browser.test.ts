@@ -95,3 +95,35 @@ describe("Vco shapes", () => {
     expect(Math.abs(cents(frequencyOf(saw!, RATE), 2 * C4))).toBeLessThan(1);
   });
 });
+
+describe("Vco state sent to the worklet", () => {
+  it("stops computing a wave nobody listens to and says when the processor has the state", async () => {
+    const ctx = new OfflineAudioContext(2, RATE / 2, RATE);
+    await Vco.load(ctx);
+    const vco = new Vco(ctx, { voices: 2 });
+    vco.setWaves({ tri: false });
+    vco.activeVoices = 1;
+    await vco.settled();
+    const merger = new ChannelMergerNode(ctx, { numberOfInputs: 2 });
+    vco.jacks.tri.node.connect(merger, 0, 0);
+    vco.jacks.saw.node.connect(merger, 0, 1);
+    merger.connect(ctx.destination);
+    const out = await ctx.startRendering();
+    const peak = (x: Float32Array) => x.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+    expect(peak(out.getChannelData(0))).toBe(0);
+    // voice 1 mixed down with the silent voice 2 by the merger input: about half of the saw's 1.15 peak
+    expect(peak(out.getChannelData(1))).toBeGreaterThan(0.5);
+  });
+
+  it("takes a prelude and worklet options for its worklet, and two preludes can share a context", async () => {
+    const A = createVco({ prelude: "const TAG_A = 1;" });
+    const B = createVco({ prelude: "const TAG_B = 2;", scale: { octave: 0.2 } });
+    const ctx = new OfflineAudioContext(1, RATE / 4, RATE);
+    await Promise.all([A.load(ctx), B.load(ctx)]);
+    const a = new A(ctx);
+    new B(ctx);
+    a.jacks.saw.node.connect(ctx.destination);
+    const out = await ctx.startRendering();
+    expect(out.getChannelData(0).some((v) => v !== 0)).toBe(true);
+  });
+});
