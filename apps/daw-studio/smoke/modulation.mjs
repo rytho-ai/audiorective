@@ -38,6 +38,10 @@ await run(`modulation (${lang})`, async ({ newStudio }) => {
 
   // ---- add an LFO: synced to a quarter note, with a song clock added for it to follow
   await page.locator('[data-role="mod-add"]').click();
+  // the menu offers what can modulate: LFO, ADSR and the song clock; not a note source (MIDI to CV), not an oscillator, filter or amplifier
+  const offered = await page.locator(".dv-menu-item").allInnerTexts();
+  assert.equal(offered.length, 3, `the modulator menu: ${JSON.stringify(offered)}`);
+  assert.ok(!offered.some((x) => /MIDI|Vco|VCO|Filter|VCA|Noise/i.test(x)), `no note source or audio module: ${JSON.stringify(offered)}`);
   await page.locator(".dv-menu-item", { hasText: L.lfo }).first().click();
   await page.locator('.mc[data-mod="LFO-1"]').waitFor();
   let m = (await track()).modulation;

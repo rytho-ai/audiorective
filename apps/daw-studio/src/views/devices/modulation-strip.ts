@@ -84,6 +84,19 @@ function shapeOf(app: App, m: Mod, jack: string): { at(p: number): number; cycle
   return { at: () => 0.5, cycleBeats: 4, bip: false };
 }
 
+/**
+ * Whether a module type can run beside an effect chain as a modulator, read from its description: it has a control output, takes no audio in, and is not a note source
+ * (an output jack of kind `pitch` means it plays MIDI notes, which a chain has none of).
+ */
+export function canModulate(type: { jacks: Record<string, { direction: string; signal: string; kind?: string }> }): boolean {
+  const jacks = Object.values(type.jacks);
+  return (
+    jacks.some((j) => j.direction === "out" && j.signal === "control") &&
+    !jacks.some((j) => j.direction === "in" && j.signal === "audio") &&
+    !jacks.some((j) => j.direction === "out" && j.kind === "pitch")
+  );
+}
+
 /** The strip, mounted under the device row of `trackId`. Returns it; `d` collects what must stop with it. */
 export function modulationStrip(app: App, trackId: string, d: { add(fn: () => void): void }, scope: HTMLElement): HTMLElement {
   const strip = h("section", { class: "dv-strip", "data-role": "mod-strip", "aria-label": t("devices.mod.strip") });
@@ -98,13 +111,7 @@ export function modulationStrip(app: App, trackId: string, d: { add(fn: () => vo
     text: t("devices.mod.add"),
     "aria-haspopup": "menu",
     onclick: (e: Event) => {
-      const types = app.ws.moduleCatalog.types
-        .map((x) => x.describe())
-        .filter(
-          (x) =>
-            Object.values(x.jacks).some((j) => j.direction === "out" && j.signal === "control") &&
-            !Object.values(x.jacks).some((j) => j.direction === "in" && j.signal === "audio"),
-        );
+      const types = app.ws.moduleCatalog.types.map((x) => x.describe()).filter(canModulate);
       openMenu(
         e.currentTarget as HTMLElement,
         types.map((x) => ({
