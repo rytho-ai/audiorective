@@ -726,7 +726,7 @@ export class Module<
 
   /**
    * For a subclass that adds nodes after construction: creates an `AudioWorkletNode` the module owns, like `env.worklet` in `build`.
-   * `dispose()` clears its `port.onmessage`, closes the port and disconnects it. The worklet must have been registered by `load`.
+   * `dispose()` posts `{ dispose: true }` to its processor, clears its `port.onmessage`, closes the port and disconnects it. The worklet must have been registered by `load`.
    */
   protected createWorklet(name: string, options?: AudioWorkletNodeOptions): AudioWorkletNode {
     return this._make(name, options);

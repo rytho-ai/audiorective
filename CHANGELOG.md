@@ -13,6 +13,10 @@ predates that API. See the "Version mismatches" note in the skill.
 
 ## [Unreleased]
 
+### Fixed
+
+- **core, daw:** a removed worklet module is no longer kept alive by the browser. `dispose()` closed the port of a worklet made by the `worklet()` helper (every `dsp` module and stock synth module) but never told its processor, whose `process()` kept returning `true`, so each removed module left an `AudioWorkletNode` running; 20 add/remove cycles of a `Vca` left 20 nodes after garbage collection. `dispose()` now posts `{ dispose: true }` before it closes the port, and a worklet written for the helper must return `false` from `process()` on that message (the library's own already did). The DAW's channel-width probe now stops its processor too.
+
 ### Added
 
 - **daw:** a sidechain entry keeps its source track's name as `label`, refreshed by `setTrackName`, so the warning for a deleted source can name it. **daw-studio:** the sidechain warnings are shown in the UI language (from `workspace.sidechainProblems()`), and the deleted-source card and strip dot name the source.

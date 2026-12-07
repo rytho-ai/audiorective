@@ -47,7 +47,7 @@ export interface BuildHelpers {
   ): SchedulableParam;
   /** Creates tracked state initialized to the supplied value; no audio scheduling. `options.validate` refuses values before they are stored. */
   cell<T>(initial: T, options?: CellOptions<T>): Cell<T>;
-  /** Creates an `AudioWorkletNode` the processor owns: `dispose()` clears its `port.onmessage`, closes the port and disconnects it. The worklet must already be registered (`await registerWorklet(...)`) before the processor is constructed. */
+  /** Creates an `AudioWorkletNode` the processor owns: `dispose()` posts `{ dispose: true }` to the processor (which must then return `false` from `process()`), clears `port.onmessage`, closes the port and disconnects it. The worklet must already be registered (`await registerWorklet(...)`) before the processor is constructed. */
   worklet(name: string, options?: AudioWorkletNodeOptions): AudioWorkletNode;
 }
 
@@ -100,7 +100,7 @@ export abstract class AudioProcessor<P extends ParamRegistry = ParamRegistry, C 
   private _constantSources = new Set<ConstantSourceNode>();
   private _effects: (() => void)[] = [];
   private _graphs: GraphHandle[] = [];
-  // Worklet nodes made by the `worklet` build helper; dispose closes their ports.
+  // Worklet nodes made by the `worklet` build helper; dispose tells their processors to stop and closes their ports.
   private _worklets = new Set<AudioWorkletNode>();
   // Direct wires to a bare AudioWorkletNode: it has unknowable latency, so it cannot join the latency graph.
   private _nativeWires: { to: AudioNode; output: number; input: number }[] = [];
@@ -289,6 +289,8 @@ export abstract class AudioProcessor<P extends ParamRegistry = ParamRegistry, C 
 
     for (const node of this._worklets) {
       node.port.onmessage = null;
+      // the browser keeps a processor, and runs its process() every render quantum, until it returns false: tell it to stop
+      node.port.postMessage({ dispose: true });
       node.port.close();
       node.disconnect();
     }

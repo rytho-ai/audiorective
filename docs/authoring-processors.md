@@ -236,7 +236,7 @@ audio-graph resources.
 A subclass overriding `dispose()` must call `super.dispose()` and add cleanup for anything the
 base class doesn't know about: stopping a source node it started (`OscillatorNode.stop()`,
 `ConstantSourceNode.stop()`). A worklet node made with the `worklet` build helper (section 6) is
-already cleaned up: `dispose()` clears its `port.onmessage`, closes the port and disconnects it.
+already cleaned up: `dispose()` posts `{ dispose: true }` to its processor, clears `port.onmessage`, closes the port and disconnects it (the processor must answer the message by returning `false` from `process()`).
 `dispose()` also removes the processor from every `AudioEngine` it was registered with
 (`engine.register(processor)`), so adding and removing processors at run time does not leak;
 `engine.unregister(processor)` releases one without disposing it.
@@ -309,8 +309,11 @@ been told to dispose, so the node can be garbage collected instead of running fo
 
 For a processor that builds its node synchronously, use the `worklet(name, options)` helper from the
 build callback instead of `new AudioWorkletNode`. The processor then owns the node: `dispose()`
-clears `port.onmessage`, closes the port and disconnects it, so a listener on the port does not keep
-the node alive. Pass constructor data as `processorOptions`. The module must already be registered
+posts `{ dispose: true }` to it, clears `port.onmessage`, closes the port and disconnects it, so a
+listener on the port does not keep the node alive. Write the worklet so that
+`this.port.onmessage = (e) => { if (e.data && e.data.dispose) this.alive = false; }` and `process()`
+returns `this.alive`; a processor that always returns `true` stays in the page (and runs every
+render quantum) after the processor that made it is gone. Pass constructor data as `processorOptions`. The module must already be registered
 when the processor is constructed, so register first and build second; with `createEngine` that
 means creating the context, awaiting `registerWorklet(ctx, name, source)`, then
 `createEngine(setup, { context: ctx })`.
