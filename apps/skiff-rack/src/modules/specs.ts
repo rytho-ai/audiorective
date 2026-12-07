@@ -8,6 +8,7 @@ import { createCatalog, type ModuleDescription, type ModulePath, type ModuleType
 import { MidiToCv } from "@audiorective/midi/web";
 import { Clock, Echo, Env, Lfo, Mixer, Noise, Out, Scope, Seq, Vca, Vcf, Vco } from "../engine/defs";
 import { V } from "../engine/signal";
+import { t } from "../i18n";
 
 export type Unit = "hz" | "pct" | "sec" | "cent" | "count" | "bpm" | "ratio" | "note" | "ms" | "bool" | "volt" | "deg" | "semi";
 export interface ParamDef {
@@ -231,7 +232,7 @@ export function formatValue(def: ParamDef, v: number): string {
     case "ratio":
       return v.toFixed(1);
     case "bool":
-      return v >= 0.5 ? "on" : "off";
+      return v >= 0.5 ? t("value.on") : t("value.off");
     case "volt":
       return `${(v / V).toFixed(1)} V`;
     case "deg":

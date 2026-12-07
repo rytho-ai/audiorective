@@ -1,6 +1,7 @@
 import { patchKey, type PatchData, type PatchStore } from "./patch";
 import { checkPatch, parsePatchText, type Loaded } from "./validate";
 import { FACTORY, initTemplate } from "./factory";
+import { t } from "../i18n";
 
 /**
  * Patches in the browser, and the file menu's logic. The browser holds, in `localStorage` (a patch is a few KB of JSON; no package offers storage):
@@ -107,7 +108,7 @@ export class PatchFiles {
       this.storageError = null;
       return true;
     } catch (e) {
-      this.storageError = `The browser would not store the patch (${e instanceof Error ? e.message : String(e)}). Export it to a file to keep it.`;
+      this.storageError = t("files.storage", { why: e instanceof Error ? e.message : String(e) });
       return false;
     }
   }
@@ -139,7 +140,7 @@ export class PatchFiles {
     if (!rec || rec.version !== 1) return null;
     const ok = checkPatch(rec.patch);
     if (!ok.ok) {
-      this.say(`The autosaved patch could not be read (${ok.why}).`, 9000);
+      this.say(t("files.autosaveBad", { why: ok.why }), 9000);
       return null;
     }
     this.store.dispatch({ type: "loadPatch", patch: ok.patch });
@@ -156,7 +157,7 @@ export class PatchFiles {
   private load(patch: PatchData, ctx: FileCtx, what: string) {
     this.store.dispatch({ type: "loadPatch", patch });
     this.ctx = ctx;
-    this.say(`${what} Ctrl Z brings the previous patch back.`, 6000);
+    this.say(`${what} ${t("files.undoHint")}`, 6000);
     this.changed();
     this.autosaveNow();
   }
@@ -172,10 +173,10 @@ export class PatchFiles {
   newPatch() {
     const p = this.template();
     p.name = "Untitled";
-    this.load(p, { id: null, baseKey: patchKey(p) }, "New patch from the template.");
+    this.load(p, { id: null, baseKey: patchKey(p) }, t("files.newFromTemplate"));
   }
   saveAsTemplate() {
-    if (this.write(TEMPLATE, this.store.patch)) this.say("This patch is now the template that New starts from.", 5000);
+    if (this.write(TEMPLATE, this.store.patch)) this.say(t("files.templateSet"), 5000);
     else this.say(this.storageError!, 8000);
     this.changed();
   }
@@ -185,7 +186,7 @@ export class PatchFiles {
     } catch {
       /* storage can be blocked */
     }
-    this.say("New starts from the built-in template again.", 4000);
+    this.say(t("files.templateReset"), 4000);
     this.changed();
   }
   open(id: string): boolean {
@@ -193,27 +194,27 @@ export class PatchFiles {
     if (!e) return false;
     const ok = checkPatch(e.patch);
     if (!ok.ok) {
-      this.say(`"${e.name}" could not be opened: ${ok.why}`, 9000);
+      this.say(t("files.openFailed", { name: e.name, why: ok.why }), 9000);
       return false;
     }
-    this.load(ok.patch, { id, baseKey: patchKey(ok.patch) }, `Opened "${ok.patch.name}".`);
+    this.load(ok.patch, { id, baseKey: patchKey(ok.patch) }, t("files.opened", { name: ok.patch.name }));
     return true;
   }
   openFactory(id: string) {
     const f = FACTORY.find((x) => x.id === id);
     if (!f) return false;
     const p = f.make();
-    this.load(p, { id: null, baseKey: patchKey(p) }, `Factory patch "${p.name}".`);
+    this.load(p, { id: null, baseKey: patchKey(p) }, t("files.factory", { name: p.name }));
     return true;
   }
   /** file text from Import; refuses a broken or newer file and says why */
   importText(text: string, fileName = "file"): Loaded {
     const r = parsePatchText(text);
     if (!r.ok) {
-      this.say(`Could not import ${fileName}: ${r.why}`, 12000);
+      this.say(t("files.importFailed", { file: fileName, why: r.why }), 12000);
       return r;
     }
-    this.load(r.patch, { id: null, baseKey: patchKey(r.patch) }, `Imported "${r.patch.name}".`);
+    this.load(r.patch, { id: null, baseKey: patchKey(r.patch) }, t("files.imported", { name: r.patch.name }));
     return r;
   }
 
@@ -231,7 +232,7 @@ export class PatchFiles {
       return "failed";
     }
     this.ctx.baseKey = patchKey(this.store.patch);
-    this.say(`Saved "${this.store.patch.name}" in this browser.`, 3500);
+    this.say(t("files.saved", { name: this.store.patch.name }), 3500);
     this.autosaveNow();
     return "saved";
   }
@@ -249,7 +250,7 @@ export class PatchFiles {
       return false;
     }
     this.ctx = { id, baseKey: patchKey(this.store.patch) };
-    this.say(`Saved as "${final}" in this browser.`, 3500);
+    this.say(t("files.savedAs", { name: final }), 3500);
     this.autosaveNow();
     return true;
   }
@@ -279,7 +280,7 @@ export class PatchFiles {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-    this.say(`Exported ${a.download}.`, 4000);
+    this.say(t("files.exported", { file: a.download }), 4000);
   }
   /** the file picker for Import */
   pickFile() {

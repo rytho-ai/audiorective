@@ -6,6 +6,7 @@ import { applyRackEdit, toRackPatch } from "../patch/rack-patch";
 import { libraryId, SPECS, type ParamDef } from "../modules/specs";
 import { cableVoices, computeVoices } from "./voices";
 import { MAX_VOICES } from "./signal";
+import { t } from "../i18n";
 
 /** seconds a cable takes to fade in when it is patched and to fade out when it is pulled, so patching while a sound plays does not click (an offline render has none: it starts at time zero) */
 export const CABLE_FADE = 0.008;
@@ -186,13 +187,13 @@ export class RackEngine {
     const id = this.settings.sinkId;
     const ctx = this._ctx as AudioContext & { setSinkId?: (id: string) => Promise<void> };
     if (typeof ctx.setSinkId !== "function") {
-      return (this.sinkNote = "this browser's AudioContext has no setSinkId, so the output stays on the system default device");
+      return (this.sinkNote = t("engine.noSink"));
     }
     try {
       await ctx.setSinkId(id);
       this.sinkNote = null;
     } catch (e) {
-      this.sinkNote = `the output device could not be selected: ${e instanceof Error ? e.message : String(e)}`;
+      this.sinkNote = t("engine.sinkFailed", { why: e instanceof Error ? e.message : String(e) });
     }
     return this.sinkNote;
   }

@@ -3,20 +3,10 @@ import type { PatchFiles } from "../patch/files";
 import { FACTORY } from "../patch/factory";
 import type { RackView } from "./rack";
 import { closePop, openPop } from "./menus";
+import { esc } from "./html";
+import { ago, t, tk, tn } from "../i18n";
 
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const CARET = `<svg viewBox="0 0 14 14" style="width:10px;height:10px"><path d="M2 4.5h10L7 10.5z"/></svg>`;
-
-const ago = (t: number) => {
-  const s = Math.max(0, Math.round((Date.now() - t) / 1000));
-  return s < 60
-    ? `${s} s ago`
-    : s < 3600
-      ? `${Math.round(s / 60)} min ago`
-      : s < 86400
-        ? `${Math.round(s / 3600)} h ago`
-        : `${Math.round(s / 86400)} d ago`;
-};
 
 /**
  * The patch name, the "edited" tag, Undo and Redo of App.dc.html and the patch menu of AppCables.dc.html (opened from the name), plus the keys:
@@ -34,16 +24,16 @@ export function mountPatchMenu(bar: HTMLElement, store: PatchStore, files: Patch
   /* ---------- name, edited, undo, redo ---------- */
   const paint = () => {
     nameEl.textContent = store.patch.name;
-    edited.innerHTML = files.edited ? "edited" : "&nbsp;";
+    edited.innerHTML = files.edited ? esc(t("patch.edited")) : "&nbsp;";
     document.title = `${files.edited ? "* " : ""}${store.patch.name} · RACK`;
     for (const [el, can, label, word] of [
-      [undoBtn, h.canUndo, h.undoLabel, "Undo"],
-      [redoBtn, h.canRedo, h.redoLabel, "Redo"],
+      [undoBtn, h.canUndo, h.undoLabel, "undo"],
+      [redoBtn, h.canRedo, h.redoLabel, "redo"],
     ] as const) {
       el.classList.toggle("mute", !can);
       el.setAttribute("aria-disabled", String(!can));
       el.style.cursor = can ? "pointer" : "default";
-      el.title = can ? `${word}: ${label} (${word === "Undo" ? "Ctrl Z" : "Ctrl Shift Z"})` : `Nothing to ${word.toLowerCase()}`;
+      el.title = can ? t(`patch.${word}.tip`, { label: label ?? "" }) : t(`patch.${word}.none`);
     }
   };
   files.onChange(paint);
@@ -52,11 +42,11 @@ export function mountPatchMenu(bar: HTMLElement, store: PatchStore, files: Patch
 
   const undo = () => {
     const what = h.undo();
-    if (what) view.say(`Undid: ${what}.`, 2500);
+    if (what) view.say(t("patch.undid", { what }), 2500);
   };
   const redo = () => {
     const what = h.redo();
-    if (what) view.say(`Redid: ${what}.`, 2500);
+    if (what) view.say(t("patch.redid", { what }), 2500);
   };
   undoBtn.addEventListener("click", undo);
   redoBtn.addEventListener("click", redo);
@@ -95,29 +85,29 @@ export function mountPatchMenu(bar: HTMLElement, store: PatchStore, files: Patch
   const main = (m: HTMLElement) => {
     const saved = files.currentId !== null;
     m.innerHTML = [
-      row("New patch", { kbd: "Ctrl N", act: "new" }),
-      row("Open&hellip;", { kbd: "Ctrl O", act: "open" }),
-      row("Save", { kbd: "Ctrl S", act: "save" }),
-      row("Save as&hellip;", { kbd: "Ctrl Shift S", act: "saveas" }),
-      row("Revert to saved", { act: "revert", mute: !saved || !files.edited }),
+      row(t("patch.menu.new"), { kbd: "Ctrl N", act: "new" }),
+      row(t("patch.menu.open"), { kbd: "Ctrl O", act: "open" }),
+      row(t("patch.menu.save"), { kbd: "Ctrl S", act: "save" }),
+      row(t("patch.menu.saveAs"), { kbd: "Ctrl Shift S", act: "saveas" }),
+      row(t("patch.menu.revert"), { act: "revert", mute: !saved || !files.edited }),
       `<div class="rule"></div>`,
-      row("Export patch file", { act: "export" }),
-      row("Import patch file", { act: "import" }),
+      row(t("patch.menu.export"), { act: "export" }),
+      row(t("patch.menu.import"), { act: "import" }),
       `<div class="rule"></div>`,
-      row("Factory patches", { kbd: String(FACTORY.length), act: "factory" }),
-      row("Use this patch as the template", { act: "template" }),
-      files.hasUserTemplate ? row("Built-in template again", { act: "untemplate" }) : "",
-      row("Clear all cables", { act: "clear", mute: !store.patch.cables.length }),
+      row(t("patch.menu.factory"), { kbd: String(FACTORY.length), act: "factory" }),
+      row(t("patch.menu.template"), { act: "template" }),
+      files.hasUserTemplate ? row(t("patch.menu.untemplate"), { act: "untemplate" }) : "",
+      row(t("cables.clear"), { act: "clear", mute: !store.patch.cables.length }),
       `<div class="rule"></div>`,
       `<div class="mi" style="font-weight: 500; cursor: default;"><span class="mute" id="pm-auto"></span></div>`,
     ].join("");
     const auto = m.querySelector<HTMLElement>("#pm-auto")!;
     const paintAuto = () =>
       (auto.textContent = files.storageError
-        ? "Not stored: the browser refused"
+        ? t("patch.autosave.refused")
         : files.autosavedAt
-          ? `Autosaved ${ago(files.autosavedAt)} in this browser`
-          : "Autosave starts with your first change");
+          ? t("patch.autosave.at", { ago: ago(files.autosavedAt) })
+          : t("patch.autosave.none"));
     paintAuto();
     clearInterval(tick);
     tick = window.setInterval(paintAuto, 1000);
@@ -125,14 +115,14 @@ export function mountPatchMenu(bar: HTMLElement, store: PatchStore, files: Patch
 
   const list = (m: HTMLElement, title: string, items: { id: string; name: string; sub: string }[], act: string, empty: string, del = false) => {
     m.innerHTML = `
-      <div style="padding: 6px 6px 8px; display: flex; align-items: center; justify-content: space-between;"><span class="cap2">${title}</span><span class="kbd" data-act="back" style="cursor: pointer;">Back</span></div>
+      <div style="padding: 6px 6px 8px; display: flex; align-items: center; justify-content: space-between;"><span class="cap2">${esc(title)}</span><span class="kbd" data-act="back" style="cursor: pointer;">${esc(t("patch.back"))}</span></div>
       <div class="rule"></div>
       ${
         items.length
           ? items
               .map(
                 (it) =>
-                  `<div class="mi" data-act="${act}" data-id="${it.id}" role="menuitem" style="cursor: pointer;"><span style="display: flex; flex-direction: column; gap: 1px;"><span>${esc(it.name)}</span><span class="mute" style="font-weight: 500; font-size: 11.5px;">${esc(it.sub)}</span></span>${del ? `<span class="kbd" data-act="delete" data-id="${it.id}" title="Delete this saved patch" style="padding: 2px 4px;">Delete</span>` : ""}</div>`,
+                  `<div class="mi" data-act="${act}" data-id="${it.id}" role="menuitem" style="cursor: pointer;"><span style="display: flex; flex-direction: column; gap: 1px;"><span>${esc(it.name)}</span><span class="mute" style="font-weight: 500; font-size: 11.5px;">${esc(it.sub)}</span></span>${del ? `<span class="kbd" data-act="delete" data-id="${it.id}" title="${esc(t("patch.delete.tip"))}" style="padding: 2px 4px;">${esc(t("patch.delete"))}</span>` : ""}</div>`,
               )
               .join("")
           : `<div class="mi" style="font-weight: 500; cursor: default;"><span class="mute">${empty}</span></div>`
@@ -141,26 +131,26 @@ export function mountPatchMenu(bar: HTMLElement, store: PatchStore, files: Patch
   const openList = (m: HTMLElement) =>
     list(
       m,
-      "Open from this browser",
-      files.list().map((e) => ({ id: e.id, name: e.name, sub: `saved ${ago(e.savedAt)}` })),
+      t("patch.open.title"),
+      files.list().map((e) => ({ id: e.id, name: e.name, sub: t("patch.open.saved", { ago: ago(e.savedAt) }) })),
       "open-id",
-      "No patch is saved in this browser yet. Use Save.",
+      t("patch.open.empty"),
       true,
     );
   const factoryList = (m: HTMLElement) =>
     list(
       m,
-      "Factory patches",
-      FACTORY.map((f) => ({ id: f.id, name: f.name, sub: f.blurb })),
+      t("patch.menu.factory"),
+      FACTORY.map((f) => ({ id: f.id, name: f.name, sub: tk(`factory.${f.id}`) })),
       "factory-id",
       "",
     );
   const saveAs = (m: HTMLElement) => {
     m.innerHTML = `
       <div style="padding: 6px 6px 8px; display: flex; flex-direction: column; gap: 7px;">
-        <span class="cap2">Save as</span>
-        <div class="field focus"><input id="pm-name" type="text" autocomplete="off" spellcheck="false" aria-label="Patch name" style="flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font: inherit; color: inherit;" /></div>
-        <span class="mute" style="font-size: 12px; font-weight: 500; line-height: 1.35;">A name in this browser. Enter saves, Esc cancels.</span>
+        <span class="cap2">${esc(t("patch.saveAs.title"))}</span>
+        <div class="field focus"><input id="pm-name" type="text" autocomplete="off" spellcheck="false" aria-label="${esc(t("patch.name"))}" style="flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font: inherit; color: inherit;" /></div>
+        <span class="mute" style="font-size: 12px; font-weight: 500; line-height: 1.35;">${esc(t("patch.saveAs.hint"))}</span>
       </div>`;
     const input = m.querySelector<HTMLInputElement>("#pm-name")!;
     input.value = store.patch.name === "Untitled" ? "" : store.patch.name;
@@ -217,7 +207,7 @@ export function mountPatchMenu(bar: HTMLElement, store: PatchStore, files: Patch
         if (store.patch.cables.length) {
           const n = store.patch.cables.length;
           store.dispatch({ type: "clearCables" });
-          view.say(`All ${n} cables removed.`);
+          view.say(tn("cables.removed", n));
           close();
         }
         return;

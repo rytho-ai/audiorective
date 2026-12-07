@@ -1,5 +1,6 @@
 import { SEQ_SCALE, NOTE_NAMES, type ParamDef } from "./specs";
 import { V } from "../engine/signal";
+import { t as tr } from "../i18n";
 
 /**
  * Typed value entry for a knob (the knob menu of AppEdit.dc.html): a number, a sum such as `440*2`, a note name such as `C4`.
@@ -59,7 +60,7 @@ type Tok = { t: "num"; v: number } | { t: "op"; v: string };
 export function parseEntry(text: string, def: ParamDef): Entry {
   const unit = entryUnit(def);
   const src = text.trim().replace(/,/g, ".").replace(/×/g, "*").replace(/÷/g, "/");
-  if (!src) return { ok: false, why: "Type a number, a sum like 440*2, or a note like C4." };
+  if (!src) return { ok: false, why: tr("knob.hint") };
   const toks: Tok[] = [];
   let i = 0;
   let usedNote = false;
@@ -72,25 +73,26 @@ export function parseEntry(text: string, def: ParamDef): Entry {
       const n = noteNumber(m[1]!)!;
       if (def.unit === "hz") toks.push({ t: "num", v: 440 * Math.pow(2, (n - 69) / 12) });
       else if (def.unit === "note") toks.push({ t: "num", v: n });
-      else return { ok: false, why: `Note names ("${m[1]}") only work on pitch knobs.` };
+      else return { ok: false, why: tr("entry.noteOnly", { note: m[1]! }) };
       usedNote = true;
       i += m[0].length;
     } else if ((m = /^(\d+\.?\d*|\.\d+)\s*(khz|hz|k|ms|s|%|v|bpm|cent|st|°)?(?![A-Za-z])/i.exec(rest))) {
       let v = Number(m[1]);
       const suf = (m[2] ?? "").toLowerCase();
       if (suf === "k" || suf === "khz") {
-        if (def.unit !== "hz") return { ok: false, why: `"${m[2]}" only works on a frequency.` };
+        if (def.unit !== "hz") return { ok: false, why: tr("entry.freqOnly", { unit: m[2]! }) };
         v *= 1000;
       } else if (suf === "s") {
-        if (unit.label !== "ms") return { ok: false, why: `"s" only works on a time.` };
+        if (unit.label !== "ms") return { ok: false, why: tr("entry.timeOnly") };
         v *= 1000;
-      } else if (suf && !["hz", "ms", "%", "v", "bpm", "cent", "st", "°"].includes(suf)) return { ok: false, why: `Unknown unit "${m[2]}".` };
+      } else if (suf && !["hz", "ms", "%", "v", "bpm", "cent", "st", "°"].includes(suf))
+        return { ok: false, why: tr("entry.unknownUnit", { unit: m[2]! }) };
       toks.push({ t: "num", v });
       i += m[0].length;
     } else if ((m = /^[-+*/()^]/.exec(rest))) {
       toks.push({ t: "op", v: m[0] });
       i += 1;
-    } else return { ok: false, why: `Cannot read "${rest.slice(0, 8)}". Type a number, a sum like 440*2, or a note like C4.` };
+    } else return { ok: false, why: tr("entry.cannotRead", { text: rest.slice(0, 8) }) };
   }
   // grammar: sum = term (('+'|'-') term)*; term = unary (('*'|'/') unary)*; unary = '-' unary | pow; pow = atom ('^' unary)?; atom = num | '(' sum ')'
   let k = 0;
@@ -109,7 +111,7 @@ export function parseEntry(text: string, def: ParamDef): Entry {
     while (toks[k]?.t === "op" && (toks[k]!.v === "*" || toks[k]!.v === "/")) {
       const op = (toks[k++] as { v: string }).v;
       const y = unary();
-      if (op === "/" && y === 0) err = "Division by zero.";
+      if (op === "/" && y === 0) err = tr("entry.div0");
       x = op === "*" ? x * y : x / y;
     }
     return x;
@@ -137,16 +139,16 @@ export function parseEntry(text: string, def: ParamDef): Entry {
     if (t?.t === "op" && t.v === "(") {
       const x = sum();
       if (toks[k]?.t === "op" && toks[k]!.v === ")") k++;
-      else err = err || "A bracket is not closed.";
+      else err = err || tr("entry.bracket");
       return x;
     }
-    err = err || "That sum is not finished.";
+    err = err || tr("entry.unfinished");
     return NaN;
   };
   const x = sum();
-  if (!err && k < toks.length) err = "That sum has something left over.";
+  if (!err && k < toks.length) err = tr("entry.leftover");
   if (err) return { ok: false, why: err };
-  if (!Number.isFinite(x)) return { ok: false, why: "That is not a number." };
+  if (!Number.isFinite(x)) return { ok: false, why: tr("entry.notNumber") };
   // a SEQ pitch knob holds a step of the scale: a note name picks the nearest step, a plain number is the step itself
   if (def.unit === "note") {
     let step = Math.round(x);
@@ -158,12 +160,12 @@ export function parseEntry(text: string, def: ParamDef): Entry {
     return {
       ok: true,
       value: c,
-      note: c !== step ? `Out of range: set to step ${c}.` : usedNote ? `Nearest step of the scale: ${entryText(def, c)}.` : undefined,
+      note: c !== step ? tr("entry.stepRange", { step: c }) : usedNote ? tr("entry.nearestStep", { note: entryText(def, c) }) : undefined,
     };
   }
   let v = unit.fromField(x);
   if (def.step) v = Math.round(v / def.step) * def.step;
   const c = Math.min(def.max, Math.max(def.min, v));
   const fmt = (n: number) => `${+unit.toField(n).toFixed(2)} ${unit.label}`.trim();
-  return { ok: true, value: c, note: c !== v ? `Out of range: set to ${fmt(c)}, the knob's ${c === def.max ? "top" : "bottom"}.` : undefined };
+  return { ok: true, value: c, note: c !== v ? tr(c === def.max ? "entry.rangeTop" : "entry.rangeBottom", { value: fmt(c) }) : undefined };
 }

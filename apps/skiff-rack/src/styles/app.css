@@ -99,3 +99,135 @@ body {
   box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.45);
   pointer-events: none;
 }
+
+/* Settings dialog: the toolbar's popup parts (.pop, .mi, .chip, .cap2) laid out as a card with a section list on the left */
+.set-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.42);
+}
+.set-card {
+  position: relative;
+  width: min(720px, calc(100vw - 32px));
+  height: min(500px, calc(100vh - 32px));
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+.set-head {
+  height: 48px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px 0 18px;
+  border-bottom: 1px solid var(--ui-line);
+}
+.set-title {
+  font-family: "Barlow Semi Condensed", sans-serif;
+  font-weight: 700;
+  font-size: 17px;
+  letter-spacing: 0.08em;
+}
+.set-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.set-nav {
+  flex: none;
+  width: 176px;
+  box-sizing: border-box;
+  padding: 10px 8px;
+  border-right: 1px solid var(--ui-line);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.set-nav .mi {
+  justify-content: flex-start;
+  gap: 10px;
+  cursor: pointer;
+}
+.set-page {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 16px 22px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  outline: none;
+}
+.set-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.set-group > .cap2 {
+  padding: 0 10px 4px;
+}
+.set-page .mi {
+  cursor: pointer;
+  white-space: normal;
+}
+.set-page .mi:hover,
+.set-nav .mi:hover {
+  background: var(--ui-hi);
+}
+.set-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 2px 10px 6px;
+}
+.set-chips .chip {
+  cursor: pointer;
+  height: 30px;
+  padding: 0 14px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.set-slider {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 10px;
+}
+.set-row {
+  display: flex;
+  justify-content: space-between;
+}
+.set-hint,
+.set-note {
+  margin: 0;
+  padding: 4px 10px 0;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--ui-mute);
+}
+.set-note {
+  color: var(--ui-acc);
+}
+.set-actions {
+  padding: 8px 10px 0;
+  display: flex;
+}
+.set-card [tabindex="0"]:focus-visible {
+  outline: 2px solid var(--ui-acc);
+  outline-offset: -2px;
+}
+@media (max-width: 560px) {
+  .set-nav {
+    width: 56px;
+  }
+  .set-nav-label {
+    display: none;
+  }
+}

@@ -4,6 +4,7 @@ import { formatValue, SPECS, type ParamDef } from "../modules/specs";
 import { V } from "../engine/signal";
 import { viewPrefs } from "./view-prefs";
 import { LIMIT_DB } from "../engine/modules";
+import { t as tr, tk, tn } from "../i18n";
 
 /**
  * The tooltips of the rack, in the one style of App.dc.html (`.tip`): a dark label next to what is under the pointer, with the live value in bold.
@@ -19,7 +20,7 @@ type Target =
   | { kind: "led"; el: HTMLElement; module: string; key: string }
   | { kind: "title"; el: HTMLElement; module: string };
 
-const DBFS = (x: number) => (x > 1e-5 ? `${(20 * Math.log10(x)).toFixed(1)} dBFS` : "silent");
+const DBFS = (x: number) => (x > 1e-5 ? `${(20 * Math.log10(x)).toFixed(1)} dBFS` : tr("tip.silent"));
 const OUT_STEPS = [0.9, 0.7, 0.5, 0.35, 0.22, 0.12, 0.06, 0.02];
 
 export class Tooltips {
@@ -127,14 +128,17 @@ export class Tooltips {
     const spec = SPECS[this.store.module(module)!.type];
     const v = this.store.value(module, def.id);
     const parts = [`${def.label} <b>${formatValue(def, v)}</b>`];
-    if (def.unit !== "bool") parts.push(`${formatValue(def, def.min)} to ${formatValue(def, def.max)}${def.scale === "log" ? ", log" : ""}`);
+    if (def.unit !== "bool")
+      parts.push(
+        tr("tip.knob.range", { min: formatValue(def, def.min), max: formatValue(def, def.max) }) + (def.scale === "log" ? tr("tip.knob.log") : ""),
+      );
     if (def.cv) {
       const jack = spec.jacks.find((j) => j.id === def.cv!.jack);
-      parts.push(this.hooks.cv(module, def, t.el) ?? `CV: ${jack?.label ?? def.cv.jack} jack, no cable`);
+      parts.push(this.hooks.cv(module, def, t.el) ?? tr("tip.knob.cvNone", { jack: jack?.label ?? def.cv.jack }));
     }
     const b = this.store.binding(module, def.id);
-    if (b) parts.push(`MIDI CC ${b.cc}`);
-    if (def.unit !== "bool" && Math.abs(v - def.default) > 1e-9) parts.push(`default ${formatValue(def, def.default)}`);
+    if (b) parts.push(tr("tip.knob.cc", { cc: b.cc }));
+    if (def.unit !== "bool" && Math.abs(v - def.default) > 1e-9) parts.push(tr("tip.knob.default", { value: formatValue(def, def.default) }));
     return parts.join(" &middot; ");
   }
 
@@ -145,57 +149,61 @@ export class Tooltips {
       const s = SPECS[this.store.module(ref.module)!.type];
       return `${s.title} ${s.jacks.find((j) => j.id === ref.jack)?.label ?? ref.jack}`;
     };
-    const parts = [`<b>${spec.title} ${def.label}</b> ${def.dir === "in" ? "input" : "output"}`];
+    const parts = [`<b>${spec.title} ${def.label}</b> ${def.dir === "in" ? tr("tip.jack.input") : tr("tip.jack.output")}`];
     const cables = this.store.patch.cables.filter(
       (c) => (def.dir === "in" ? c.to : c.from).module === t.module && (def.dir === "in" ? c.to : c.from).jack === t.jack,
     );
-    if (!cables.length) parts.push("nothing patched");
+    if (!cables.length) parts.push(tr("tip.jack.none"));
     else {
-      const others = cables.map((c) => name(def.dir === "in" ? c.from : c.to));
-      parts.push(`${def.dir === "in" ? "from" : "to"} ${others.join(", ")}`);
+      const others = cables.map((c) => name(def.dir === "in" ? c.from : c.to)).join(", ");
+      parts.push(tr(def.dir === "in" ? "tip.jack.from" : "tip.jack.to", { others }));
     }
     const voices = cables.length
       ? Math.max(...cables.map((c) => this.engine.cableVoices(c)))
       : def.dir === "out" && def.voices
         ? this.engine.voicesOf(t.module)
         : 1;
-    parts.push(def.voices || voices > 1 ? `${voices} voice${voices > 1 ? "s" : ""}${def.poly ? " (polyphonic)" : ""}` : "mono");
+    parts.push(def.voices || voices > 1 ? tn("tip.voices", voices) + (def.poly ? tr("tip.jack.poly") : "") : tr("tip.jack.mono"));
     if (def.dir === "out" && this.engine.running) {
       const mod = this.engine.modules.get(t.module);
       const pk = mod ? mod.level(t.jack) / V : 0;
-      parts.push(pk > 0.005 ? `peak ${pk.toFixed(1)} V${voices > 1 ? " (voices summed)" : ""}` : "no signal");
+      parts.push(pk > 0.005 ? tr("tip.jack.peak", { v: pk.toFixed(1) }) + (voices > 1 ? tr("tip.jack.summed") : "") : tr("tip.jack.noSignal"));
     }
     return parts.join(" &middot; ");
   }
 
   private led(t: Extract<Target, { kind: "led" }>): string {
     const on = !t.el.classList.contains("off");
-    const state = on ? "<b>lit</b>" : "dark";
+    const state = on ? tr("tip.led.lit") : tr("tip.led.dark");
     const [group, rest = ""] = t.key.split(":");
     const type = this.store.module(t.module)!.type;
     const title = SPECS[type].title;
-    if (group === "step") return `${title} step ${Number(rest) + 1} light &middot; ${state} while step ${Number(rest) + 1} is playing`;
-    if (t.key === "env:active") return `${title} Active light &middot; ${state} while the envelope is running (gate high, or still releasing)`;
-    if (t.key === "lfo:led") return `${title} rate light &middot; ${state}, follows the wave: lit while it is above zero`;
-    if (t.key === "clock:beat")
-      return `${title} Beat light &middot; ${state}, blinks on every beat of the global clock (${Math.round(this.store.patch.settings.tempo)} BPM)`;
+    if (group === "step") return tr("tip.led.step", { title, n: Number(rest) + 1, state });
+    if (t.key === "env:active") return tr("tip.led.env", { title, state });
+    if (t.key === "lfo:led") return tr("tip.led.lfo", { title, state });
+    if (t.key === "clock:beat") return tr("tip.led.beat", { title, state, bpm: Math.round(this.store.patch.settings.tempo) });
     if (group === "midicv") {
       const v = Number(rest.slice(1));
       const n = this.engine.voicesOf(t.module);
-      return `${title} voice ${v} light &middot; ${state} while a note holds voice ${v}${v > n ? ` (the Voices knob is ${n}, so this voice is unused)` : ""}`;
+      return tr("tip.led.voice", { title, v, state }) + (v > n ? tr("tip.led.voiceUnused", { n }) : "");
     }
-    if (group === "mixer") return `${title} channel ${rest.slice(2)} light &middot; ${state} while signal reaches that channel (above 0.05 V)`;
+    if (group === "mixer") return tr("tip.led.mixer", { title, ch: rest.slice(2), state });
     if (group === "out") {
       const k = Number(rest);
       const mod = [...this.engine.modules.values()].find((m) => "limiter" in m) as undefined | { peak(): number; reduction(): number };
       const peak = mod && this.engine.running ? mod.peak() : 0;
       const red = mod ? mod.reduction() : 0;
-      return (
-        `${title} level light ${k} of 8 &middot; ${state}, lights when the output peak passes ${DBFS(OUT_STEPS[k - 1]!)}` +
-        ` &middot; peak now <b>${DBFS(peak)}</b> (after the limiter, ceiling ${LIMIT_DB} dBFS) &middot; limiter ${red < -0.05 ? `<b>${red.toFixed(1)} dB</b>` : "not reducing"}`
-      );
+      return tr("tip.led.out", {
+        title,
+        k,
+        state,
+        level: DBFS(OUT_STEPS[k - 1]!),
+        peak: DBFS(peak),
+        ceiling: LIMIT_DB,
+        limiter: red < -0.05 ? tr("tip.led.reducing", { db: red.toFixed(1) }) : tr("tip.led.notReducing"),
+      });
     }
-    return `${title} light ${t.key} &middot; ${state}`;
+    return tr("tip.led.other", { title, key: t.key, state });
   }
 
   private title(t: Extract<Target, { kind: "title" }>): string {
@@ -205,10 +213,7 @@ export class Tooltips {
     if (!mod) return "";
     const voices = this.engine.voicesOf(t.module);
     const c = mod.cpu();
-    const cpu =
-      c.ms > 0
-        ? `CPU <b>${(c.load * 100).toFixed(1)}%</b> of the render budget (${(c.ms * 1000).toFixed(0)} &micro;s per 128-sample block)`
-        : "CPU: no worklet to time (built-in nodes only)";
-    return `<b>${spec.title}</b> &middot; ${spec.blurb} &middot; ${voices > 1 ? `${voices} voices` : "1 voice"} &middot; ${cpu}`;
+    const cpu = c.ms > 0 ? tr("tip.title.cpu", { pct: (c.load * 100).toFixed(1), us: (c.ms * 1000).toFixed(0) }) : tr("tip.title.noCpu");
+    return `<b>${spec.title}</b> &middot; ${tk(`blurb.${m.type}`)} &middot; ${tn("tip.voices", voices)} &middot; ${cpu}`;
   }
 }

@@ -12,17 +12,7 @@ import { mountKeyboardStrip } from "./ui/keyboard-strip";
 import { PatchFiles } from "./patch/files";
 import { FACTORY } from "./patch/factory";
 import { mountMcp } from "./mcp/bridge";
-
-const ago = (t: number) => {
-  const s = Math.max(0, Math.round((Date.now() - t) / 1000));
-  return s < 60
-    ? `${s} s ago`
-    : s < 3600
-      ? `${Math.round(s / 60)} min ago`
-      : s < 86400
-        ? `${Math.round(s / 3600)} h ago`
-        : `${Math.round(s / 86400)} d ago`;
-};
+import { ago, t } from "./i18n";
 
 async function main() {
   const root = document.getElementById("root")!;
@@ -41,11 +31,7 @@ async function main() {
   const recording = new WavRecording(engine);
   mountToolbar(document.getElementById("bar")!, store, engine, view, undefined, { player, strip }, files, recording);
   void autoConnectMidi(player);
-  if (restored)
-    view.say(
-      `Restored your last session: "${restored.name}", autosaved ${ago(restored.savedAt)}${restored.edited ? ", with changes you had not saved" : ""}. Open the patch menu for New or Factory patches.`,
-      10000,
-    );
+  if (restored) view.say(t(restored.edited ? "app.restored.edited" : "app.restored", { name: restored.name, ago: ago(restored.savedAt) }), 10000);
   // the first click anywhere starts the sound (browsers keep an AudioContext suspended until a gesture)
   let detach = engine.core.autoStart(document);
   // a new sample rate is a new AudioContext: everything that held the old one lets go and takes the new one
@@ -84,5 +70,5 @@ async function autoConnectMidi(player: Player) {
 }
 main().catch((e) => {
   console.error(e);
-  document.body.textContent = `RACK failed to start: ${e instanceof Error ? e.message : String(e)}`;
+  document.body.textContent = t("app.failed", { why: e instanceof Error ? e.message : String(e) });
 });
