@@ -168,7 +168,7 @@ export function createEnv(options: SynthOptions<EnvParams> = {}) {
     title: options.title ?? "ENV",
     description: "ADSR envelope: a gate in, an envelope out.",
     params: {
-      attack: tuned({ label: "Attack", default: 0.03, min: 0.002, max: 1, unit: "s", scale: "log" }, tune.attack),
+      attack: tuned({ label: "Attack", default: 0.03, min: 0.001, max: 1, unit: "s", scale: "log" }, tune.attack),
       decay: tuned({ label: "Decay", default: 0.45, min: 0.02, max: 1.5, unit: "s", scale: "log" }, tune.decay),
       sustain: tuned({ label: "Sustain", default: 0.75, min: 0, max: 1, unit: "normalized" }, tune.sustain),
       release: tuned({ label: "Release", default: 0.35, min: 0.02, max: 2, unit: "s", scale: "log" }, tune.release),

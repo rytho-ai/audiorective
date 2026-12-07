@@ -1,11 +1,16 @@
 const modules = new WeakMap<BaseAudioContext, Promise<boolean>>();
 const source = `class ArWidthProbe extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.alive = true;
+    this.port.onmessage = (e) => { if (e.data && e.data.dispose) this.alive = false; };
+  }
   process(inputs) {
     if (!this.sent) {
       this.sent = true;
       this.port.postMessage(inputs[0].length);
     }
-    return true;
+    return this.alive;
   }
 }
 registerProcessor("ar-width-probe", ArWidthProbe);`;
@@ -40,8 +45,9 @@ export async function probeWidth(context: BaseAudioContext, node: AudioNode): Pr
     });
     return channels === 1 ? 1 : channels >= 2 ? 2 : undefined;
   } finally {
-    // The probe has said its one thing: drop the listener and close the port so the node can be collected.
+    // The probe has said its one thing: tell the processor to stop, drop the listener and close the port so the node can be collected.
     probe.port.onmessage = null;
+    probe.port.postMessage({ dispose: true });
     probe.port.close();
     try {
       node.disconnect(probe);

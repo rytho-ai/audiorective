@@ -378,3 +378,62 @@ describe("a patch as a track instrument", () => {
     expect(rms((await render(opened, 0, 0.5))[0])).toBeGreaterThan(0.01);
   });
 });
+
+describe("a patch keeps the numbers it was written with", () => {
+  // 1.2345678 and 0.3 have no 32-bit twin: an AudioParam reads them back as 1.2345678 -> 1.2345678329467773 and 0.3 -> 0.30000001192092896.
+  const odd = { gain: 1.2345678 };
+
+  test("a rack insert's saved patch and exposed parameter stay as written while the song plays and after a save", async () => {
+    const patch = insertPatch(odd.gain);
+    const row: DeviceParameterRecord = { ...gainRow, value: odd.gain };
+    const { project, track, workspace, context } = await start((p, t) => p.setTrackEffects(t.id, [rackSlot({ id: "r", patch, parameters: [row] })]));
+    await context.resume();
+    await workspace.play();
+    await sleep(700);
+    workspace.stop();
+    const slot = project.tracks[0].effects[0] as { patch: Patch; parameters: DeviceParameterRecord[] };
+    expect(slot.patch).toEqual(patch);
+    expect(slot.parameters[0].value).toBe(odd.gain);
+    const rack = workspace.patchRack({ trackId: track.id, slotId: "r" })!;
+    expect(rack.patch.value).toEqual(patch);
+    expect(rack.module("amp")!.describe().params.gain!.value).toBe(odd.gain);
+    const second = new AudioContext({ sampleRate: RATE });
+    const opened = await openWorkspace(second, await saveWorkspace(workspace), { modules });
+    cleanups.push(async () => {
+      opened.dispose();
+      opened.project.dispose();
+      await second.close();
+    });
+    expect((opened.project.tracks[0].effects[0] as { patch: Patch }).patch).toEqual(patch);
+  });
+
+  test("a patch instrument's saved patch stays as written", async () => {
+    const patch: Patch = {
+      version: 1,
+      modules: [
+        { id: "keys", type: "midi-to-cv" },
+        { id: "osc", type: "vco", params: { fine: 0.3 } },
+        { id: "amp", type: "vca", params: { level: 0.3, cv: 1 } },
+        { id: "out", type: "audio-out" },
+      ],
+      cables: [
+        { from: "keys.pitch", to: "osc.voct" },
+        { from: "osc.saw", to: "amp.in" },
+        { from: "amp.out", to: "out.voices" },
+      ],
+    };
+    const project = new Project({ bpm: 120 });
+    const track = project.addTrack("Keys", "midi");
+    project.setTrackPatch(track.id, { patch, parameters: [], voices: 2 });
+    const context = new AudioContext({ sampleRate: RATE, latencyHint: "interactive" });
+    const workspace = await Workspace.create(context, project, { modules });
+    cleanups.push(async () => {
+      workspace.dispose();
+      project.dispose();
+      await context.close();
+    });
+    await sleep(700);
+    expect(project.tracks[0].patch!.patch).toEqual(patch);
+    expect(workspace.patchRack({ trackId: track.id })!.patch.value).toEqual(patch);
+  });
+});

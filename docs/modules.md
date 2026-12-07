@@ -225,7 +225,7 @@ An instance is an `AudioProcessor` with `type`, `title`, optional `id`, `params`
 
 A subclass of a module class (an app's own methods and observable state on top of the definition) can create further owned worklets with `this.createWorklet(name, options?)`, which `dispose()` closes like the module's own, and reads `module.jacks.<name>.node` to configure or tap a jack.
 
-`module.dispose()` disconnects the jacks, closes the worklet's port, removes the module's `connect` edges and leaves every engine it was registered with. An instance as a plain endpoint (`[amp, echo]` or `amp.connect(echo)`) uses its first input jack and its first output jack.
+`module.dispose()` disconnects the jacks, stops the worklet's processor (a message `{ dispose: true }`, answered by `process()` returning `false`; a custom `worklet` module must do the same, or its node stays alive) and closes its port, removes the module's `connect` edges and leaves every engine it was registered with. An instance as a plain endpoint (`[amp, echo]` or `amp.connect(echo)`) uses its first input jack and its first output jack.
 
 ## Loops
 

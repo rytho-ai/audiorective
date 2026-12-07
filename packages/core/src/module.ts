@@ -613,16 +613,16 @@ export class Module<
             min: spec.min,
             max: spec.max,
             step: spec.step,
-            label: spec.label,
+            label: spec.label ?? key,
             unit: spec.unit,
             scale: spec.scale,
             smoothing: spec.smoothing,
             bind: bound.get(key)!,
           }) as Param<unknown>;
         } else if (spec.kind === "choice") {
-          made[key] = helpers.param<string>({ default: spec.default, choices: spec.choices, label: spec.label }) as Param<unknown>;
+          made[key] = helpers.param<string>({ default: spec.default, choices: spec.choices, label: spec.label ?? key }) as Param<unknown>;
         } else {
-          made[key] = helpers.param<boolean>({ default: spec.default, label: spec.label }) as Param<unknown>;
+          made[key] = helpers.param<boolean>({ default: spec.default, label: spec.label ?? key }) as Param<unknown>;
         }
       }
 
@@ -726,7 +726,7 @@ export class Module<
 
   /**
    * For a subclass that adds nodes after construction: creates an `AudioWorkletNode` the module owns, like `env.worklet` in `build`.
-   * `dispose()` clears its `port.onmessage`, closes the port and disconnects it. The worklet must have been registered by `load`.
+   * `dispose()` posts `{ dispose: true }` to its processor, clears its `port.onmessage`, closes the port and disconnects it. The worklet must have been registered by `load`.
    */
   protected createWorklet(name: string, options?: AudioWorkletNodeOptions): AudioWorkletNode {
     return this._make(name, options);

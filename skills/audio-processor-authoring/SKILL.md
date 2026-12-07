@@ -104,7 +104,8 @@ see `references/core.md` → ReadonlyCell.
 - **Lifecycle** — an overridden `dispose()` calls `super.dispose()` and
   stops/cleans up anything the base class doesn't own (started sources).
   Create a worklet node with the `worklet(name, options)` build helper so
-  `dispose()` closes its port; `registerWorklet` resolves before the
+  `dispose()` posts `{ dispose: true }` and closes its port (the processor
+  returns `false` from `process()` on that message); `registerWorklet` resolves before the
   processor is constructed. `dispose()` also leaves any engine it was
   registered with.
 - **Testing** — headless vitest browser-mode tests; an `assertLatency` pin
