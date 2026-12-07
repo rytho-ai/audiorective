@@ -1,7 +1,7 @@
 /**
  * Worklet source of the low frequency oscillator: sine, triangle, saw (rising) and square at plus and minus `level`. Free: its own rate, with 1 octave per unit
  * of the rate input. Synchronised: with a clock on the clock input the phase is read off the clock's edges, never accumulated, so it cannot drift; the rate
- * knob picks a power-of-two ratio to the clock (one cycle per 1, 2, 4 ... pulses, or 2, 4 ... cycles per pulse). A clock that stops for four of its periods
+ * knob picks a power-of-two ratio to the clock (one cycle per 1, 2, 4 ... pulses, or 2, 4 ... cycles per pulse) when the clock first gives a period, and the ratio stays through a tempo change until the knob moves. A clock that stops for four of its periods
  * frees the oscillator again. Runs after the constants of `preludeOf`.
  */
 export const LFO_WORKLET = `
@@ -18,7 +18,7 @@ class SynthLfo extends AudioWorkletProcessor {
   constructor() {
     super();
     this.ph = 0; this.clkHigh = false; this.rstHigh = false; this.sinceEdge = 0; this.period = 0;
-    this.pulse = -1;
+    this.pulse = -1; this.ratio = 0; this.ratioRate = -1; this.edges = 0;
     this.lastLed = null; this.ledAge = 1e9; this.alive = true;
     this.port.postMessage({ ready: true });
     this.port.onmessage = (e) => { const m = e.data || {}; if (m.dispose) this.alive = false; if (m.reset) { this.ph = 0; this.pulse = -1; } };
@@ -30,14 +30,20 @@ class SynthLfo extends AudioWorkletProcessor {
     const rate = parameters.rate[0], level = parameters.level[0], off = parameters.phase[0] / 360;
     const sync = parameters.sync[0] >= 0.5;
     let ph = this.ph, ch = this.clkHigh, rh = this.rstHigh, se = this.sinceEdge, per = this.period, pulse = this.pulse;
-    let ratio = 1;
-    if (sync && per > 8) ratio = Math.min(16, Math.max(1 / 32, Math.pow(2, Math.round(Math.log2(rate / (fs / per))))));
+    // the ratio is chosen once from the rate knob and the clock's pulse rate, and kept until the knob moves or the oscillator is freed: a tempo change must not make it pick another
+    let ratio = this.ratio || 1;
+    if (!sync || per <= 8) { this.ratio = 0; if (!sync) this.edges = 0; }
+    // the first edge measures the time since the oscillator started, not a period: the ratio follows the clock until three edges have been seen, then it is kept
+    else if (!this.ratio || this.ratioRate !== rate || this.edges < 3) {
+      ratio = this.ratio = Math.min(16, Math.max(1 / 32, Math.pow(2, Math.round(Math.log2(rate / (fs / per))))));
+      this.ratioRate = rate;
+    }
     const slow = ratio < 1 ? Math.round(1 / ratio) : 1;
     let last = 0;
     for (let i = 0; i < n; i++) {
       if (clkIn) {
         const g = clkIn[i];
-        if (!ch && g > SYNTH_GATE_ON) { ch = true; if (se > 8) per = se; se = 0; pulse = (pulse + 1) % 1048576; }
+        if (!ch && g > SYNTH_GATE_ON) { ch = true; if (se > 8) per = se; se = 0; this.edges++; pulse = (pulse + 1) % 1048576; }
         else if (ch && g < SYNTH_GATE_OFF) ch = false;
       }
       se++;
@@ -53,6 +59,8 @@ class SynthLfo extends AudioWorkletProcessor {
         if (ratio >= 1) p = (within * ratio) % 1;
         else p = ((pulse % slow) + within) / slow;
       } else {
+        // the clock stopped (four of its periods without an edge): the next one starts the ratio over
+        if (sync && per > 8) { this.edges = 0; this.ratio = 0; }
         const f = rate * (rateIn ? Math.pow(2, rateIn[i] / SYNTH_OCT) : 1);
         p = ph;
         ph += f / fs;

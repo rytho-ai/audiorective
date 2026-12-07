@@ -45,6 +45,9 @@
   --sounding-ink: #04170e;
   --agent: #a78bfa;
   --agent-ink: #14101f;
+  --sig-mod: #b79cf5;
+  --heard: #f0c060;
+  --sel: #4c8dff;
   --danger: #f0495a;
   --danger-ink: #ffffff;
   --warn: #f0c060;
@@ -79,6 +82,9 @@
   --sounding-ink: #2a1f05;
   --agent: #c4a7ff;
   --agent-ink: #17102a;
+  --sig-mod: #c4a7ff;
+  --heard: #f2b45e;
+  --sel: #6aa0ff;
   --danger: #ff6b6b;
   --danger-ink: #2a0909;
   --warn: #f2b45e;
@@ -113,6 +119,9 @@
   --sounding-ink: #ffffff;
   --agent: #6d42e8;
   --agent-ink: #ffffff;
+  --sig-mod: #7048d6;
+  --heard: #9a5f00;
+  --sel: #2f6fe0;
   --danger: #cc3333;
   --danger-ink: #ffffff;
   --warn: #9a5f00;
@@ -147,6 +156,9 @@
   --sounding-ink: #062016;
   --agent: #5cc8ff;
   --agent-ink: #06182a;
+  --sig-mod: #b79cf5;
+  --heard: #f0c060;
+  --sel: #5cc8ff;
   --danger: #ff5d7a;
   --danger-ink: #2a0914;
   --warn: #f0c060;

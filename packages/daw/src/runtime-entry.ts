@@ -17,3 +17,4 @@ export type { LiveNote, LiveNoteInput } from "./live-notes";
 export { moduleEffect } from "./module-effect";
 export type { ModuleEffectOptions } from "./module-effect";
 export type { PatchHost } from "./rack-runtime";
+export type { EffectModulationReading } from "./modulation-runtime";

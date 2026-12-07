@@ -26,6 +26,7 @@ import type { EffectSlot, EffectMacroSettings } from "./effect-preset";
 import { splitGeneratorDeviceId, splitMixerDeviceId, splitEffectDeviceId, type DeviceParameterRecord } from "./device-parameters";
 import type { TrackGenerator } from "./generator";
 import type { TrackPatch } from "./rack-patch";
+import type { TrackModulation } from "./modulation";
 import type { Tuning } from "./tuning";
 import {
   MidiClip,
@@ -107,10 +108,10 @@ type StoredClip = {
   render?: StoredRender;
   gainAutomation?: AudioClipGainAutomation;
 };
-/** The `audiorective/state.json` version a save writes. 6 added `patches` (a MIDI track's patch instrument); 5 renamed `rackMacros` to `effectMacros`; 4 is where a point's `interpolation` began to mean how the value arrives. */
-const STATE_VERSION = 6;
+/** The `audiorective/state.json` version a save writes. 7 added `modulation` (a track's modulators and the routes to its effect parameters); 6 added `patches` (a MIDI track's patch instrument); 5 renamed `rackMacros` to `effectMacros`; 4 is where a point's `interpolation` began to mean how the value arrives. */
+const STATE_VERSION = 7;
 type PrivateState = {
-  version: 1 | 2 | 3 | 4 | 5 | 6;
+  version: 1 | 2 | 3 | 4 | 5 | 6 | 7;
   nextId?: number;
   clips: StoredClip[];
   /** Each track's effect macros by track ID (version 5 and later). */
@@ -123,6 +124,8 @@ type PrivateState = {
   generators?: Record<string, TrackGenerator>;
   /** The patch instrument of each MIDI track that has one, by track ID (version 6 and later): the patch, its exposed parameters and its voices. */
   patches?: Record<string, TrackPatch>;
+  /** The modulation of each track that has any, by track ID (version 7 and later): the modulators' patch and the `"modulatorId.jack"` to `"effectId.parameterId"` routes with their depth. */
+  modulation?: Record<string, TrackModulation>;
   /** The song's tuning table, when it has one: no standard element holds it. */
   tuning?: Tuning;
   /** The tuning table of each track that has its own, by track ID. */
@@ -873,6 +876,8 @@ function prepareDawProject(
   if (macroTracks.length) state.effectMacros = Object.fromEntries(macroTracks.map((track) => [track.id, track.effectMacros]));
   const generated = project.tracks.filter((track) => track.generator);
   if (generated.length) state.generators = Object.fromEntries(generated.map((track) => [track.id, track.generator!]));
+  const modulated = project.tracks.filter((track) => track.modulation.patch.modules.length || track.modulation.routes.length);
+  if (modulated.length) state.modulation = Object.fromEntries(modulated.map((track) => [track.id, track.modulation]));
   const patched = project.tracks.filter((track) => track.patch);
   if (patched.length) state.patches = Object.fromEntries(patched.map((track) => [track.id, track.patch!]));
   if (project.tuning) state.tuning = project.tuning;
@@ -1318,7 +1323,7 @@ function readPrivate(bytes: Uint8Array | undefined, warnings: string[]): Private
     if (
       !value ||
       typeof value !== "object" ||
-      ![1, 2, 3, 4, 5, 6].includes((value as PrivateState).version) ||
+      ![1, 2, 3, 4, 5, 6, 7].includes((value as PrivateState).version) ||
       !Array.isArray((value as PrivateState).clips)
     )
       throw new Error();
@@ -2345,6 +2350,13 @@ function parseProjectEntries(entries: ArchiveEntries, kept: string[], browserAud
           warnings.push(`Invalid Audiorective effect macros on ${track.name} were skipped.`);
         }
       }
+      if (stored?.modulation && Object.hasOwn(stored.modulation, track.id)) {
+        try {
+          project.setTrackModulation(track.id, stored.modulation[track.id]!);
+        } catch {
+          warnings.push(`Invalid Audiorective modulation on ${track.name} was skipped.`);
+        }
+      }
     }
     if (stored?.tuning) {
       try {
@@ -3271,6 +3283,9 @@ export function portabilityReport(project: Project, warnings: readonly string[] 
           ]
         : []),
       ...(tracks.some((track) => track.effects.length) ? ["Audiorective built-in inserts require Audiorective or the rendered audio fallback."] : []),
+      ...(tracks.some((track) => track.modulation.patch.modules.length)
+        ? ["A track's modulators and their routes to effect parameters are stored in Audiorective metadata; another DAW does not play them."]
+        : []),
       ...(tracks.some((track) => track.generator)
         ? [
             "A generated track's notes are made by the app that defines its generator and are not stored in the file; freeze the generator to write them as a clip first.",

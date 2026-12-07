@@ -179,6 +179,66 @@ const rows: Array<{ name: string; read: (ctx: Ctx) => unknown; mutate: (ctx: Ctx
     },
   },
   {
+    name: "Project.tracks (addTrackModulator)",
+    read: (c) => c.project.tracks[0].modulation,
+    mutate: (c) => void c.project.addTrackModulator(c.trackId, { type: "lfo" }),
+  },
+  {
+    name: "Project.tracks (removeTrackModulator)",
+    read: (c) => c.project.tracks[0].modulation,
+    mutate: (c) => {
+      c.project.addTrackModulator(c.trackId, { type: "lfo", id: "lfo" });
+      c.project.removeTrackModulator(c.trackId, "lfo");
+    },
+  },
+  {
+    name: "Project.tracks (setTrackModulatorParam)",
+    read: (c) => c.project.tracks[0].modulation,
+    mutate: (c) => {
+      c.project.addTrackModulator(c.trackId, { type: "lfo", id: "lfo" });
+      c.project.setTrackModulatorParam(c.trackId, "lfo", "rate", 3);
+    },
+  },
+  {
+    name: "Project.tracks (editModulation)",
+    read: (c) => c.project.tracks[0].modulation,
+    mutate: (c) => c.project.editModulation(c.trackId, { version: 1, modules: [{ id: "lfo", type: "lfo" }], cables: [] }),
+  },
+  {
+    name: "Project.tracks (setTrackModulation)",
+    read: (c) => c.project.tracks[0].modulation,
+    mutate: (c) => c.project.setTrackModulation(c.trackId, { patch: { version: 1, modules: [{ id: "lfo", type: "lfo" }], cables: [] }, routes: [] }),
+  },
+  {
+    name: "Project.tracks (addTrackModulationRoute)",
+    read: (c) => c.project.tracks[0].modulation,
+    mutate: (c) => {
+      c.project.setTrackEffects(c.trackId, [{ id: "lp", type: "filter", enabled: true, wet: 1, mode: "lowpass", frequency: 800, q: 1 }]);
+      c.project.addTrackModulator(c.trackId, { type: "lfo", id: "lfo" });
+      c.project.addTrackModulationRoute(c.trackId, { from: "lfo.sin", to: "lp.frequency" });
+    },
+  },
+  {
+    name: "Project.tracks (removeTrackModulationRoute)",
+    read: (c) => c.project.tracks[0].modulation,
+    mutate: (c) => {
+      c.project.setTrackEffects(c.trackId, [{ id: "lp", type: "filter", enabled: true, wet: 1, mode: "lowpass", frequency: 800, q: 1 }]);
+      c.project.addTrackModulator(c.trackId, { type: "lfo", id: "lfo" });
+      c.project.addTrackModulationRoute(c.trackId, { from: "lfo.sin", to: "lp.frequency" });
+      c.project.removeTrackModulationRoute(c.trackId, "lfo.sin", "lp.frequency");
+    },
+  },
+  {
+    name: "Project.tracks (setTrackModulationDepth)",
+    read: (c) => c.project.tracks[0].modulation,
+    mutate: (c) => {
+      c.project.setTrackEffects(c.trackId, [{ id: "lp", type: "filter", enabled: true, wet: 1, mode: "lowpass", frequency: 800, q: 1 }]);
+      c.project.addTrackModulator(c.trackId, { type: "lfo", id: "lfo" });
+      c.project.addTrackModulationRoute(c.trackId, { from: "lfo.sin", to: "lp.frequency" });
+      c.project.setTrackModulationDepth(c.trackId, "lfo.sin", "lp.frequency", 0.5);
+    },
+  },
+  {
     name: "Project.hasFileBackedAudio",
     read: (c) => c.project.hasFileBackedAudio,
     mutate: (c) => void c.project.addAudioMediaClip(c.audioTrackId, media(), 0),

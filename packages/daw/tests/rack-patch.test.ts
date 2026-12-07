@@ -204,7 +204,7 @@ describe("a patch in a .dawproject file", () => {
       macros: [{ id: "m", value: 0.5, targets: [{ slotId: "r", parameter: "wet", min: 0, max: 1 }] }],
     });
     const saved = saveDawProject(project);
-    expect(state(saved).version).toBe(6);
+    expect(state(saved).version).toBe(7);
     expect(state(saved).patches[track.id].voices).toBe(4);
     const opened = openDawProject(saved);
     expect(opened.warnings).toEqual([]);
@@ -228,7 +228,7 @@ describe("a patch in a .dawproject file", () => {
     const opened = openDawProject(zipSync(files));
     expect(opened.warnings).toEqual([]);
     expect(opened.project.tracks[0].patch).toBeNull();
-    expect(state(saveDawProject(opened.project)).version).toBe(6);
+    expect(state(saveDawProject(opened.project)).version).toBe(7);
     opened.project.dispose();
     project.dispose();
   });

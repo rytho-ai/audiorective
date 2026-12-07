@@ -80,6 +80,8 @@ const SCHEMA = {
   defaultRowHeight: [52, num(36, 320)],
   /** Height of the lower dock panel in px set by dragging its handle; 0 = each tab's own default. */
   dockHeight: [0, num(0, 1600)],
+  /** Whether the modulator strip under the device row is open. */
+  modStripOpen: [true, bool],
   confirmDelete: [false, bool],
   // 檔案
   autosaveOn: [true, bool],

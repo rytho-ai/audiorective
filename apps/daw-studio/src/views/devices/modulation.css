@@ -1,0 +1,527 @@
+/* Modulators of a track's effects: the strip under the device row, and the rings on the effect knobs. Colours are theme tokens only
+   (--sig-mod: modulation range, --heard: the value that sounds, --sel: the selected route). */
+
+/* the panel scrolls when the strip makes it taller than the dock */
+.dv {
+  overflow-y: auto;
+}
+.dv-body {
+  flex: none;
+}
+.dv-patch-card .dial .dv-rings {
+  left: 50%;
+  top: 50%;
+}
+.dv-params {
+  grid-template-columns: repeat(3, 64px);
+  gap: 4px 4px;
+  padding: 4px;
+  overflow: visible;
+}
+.dv-fx .ar-parameter-input[role="slider"] {
+  width: 32px !important;
+  height: 32px !important;
+}
+
+/* knob rings */
+.dv-knob {
+  position: relative;
+}
+.dv-rings {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 64px;
+  height: 64px;
+  margin: -32px 0 0 -32px;
+  overflow: visible;
+  pointer-events: none;
+}
+.dv-rings .trk {
+  fill: none;
+  stroke: var(--border-2);
+  stroke-width: 2;
+  stroke-linecap: round;
+  opacity: 0.7;
+}
+.dv-rings .arc {
+  fill: none;
+  stroke: var(--sig-mod);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.dv-rings .hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 6;
+  pointer-events: stroke;
+  cursor: grab;
+  touch-action: none;
+}
+.dv-rings .hd {
+  fill: var(--bg);
+  stroke: var(--sig-mod);
+  stroke-width: 1.6;
+  pointer-events: all;
+  cursor: grab;
+  touch-action: none;
+}
+.dv-rings .hdh {
+  fill: transparent;
+  stroke: none;
+  pointer-events: all;
+  cursor: grab;
+  touch-action: none;
+}
+.dv-rings .rt.sel .arc {
+  stroke: var(--sel);
+  stroke-width: 3.6;
+}
+.dv-rings .rt.sel .hd {
+  stroke: var(--sel);
+  fill: var(--sel);
+}
+.dv-rings .hd:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.dv-rings .dotv {
+  fill: var(--heard);
+  stroke: var(--bg);
+  stroke-width: 1.2;
+}
+.dv .ar-parameter-value.dv-heard {
+  color: var(--heard);
+}
+.dv-mod-bubble {
+  position: fixed;
+  z-index: 1100;
+  pointer-events: none;
+  background: var(--control);
+  border: 1px solid var(--sig-mod);
+  border-radius: 6px;
+  padding: 1px 7px;
+  font: 500 11px var(--font-mono);
+  color: var(--text);
+}
+body.dv-mod-dragging,
+body.dv-mod-dragging * {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* connect mode: the knobs that can take a route are lit, the rest recede */
+.dv-arming .dv-pwrap {
+  opacity: 0.4;
+}
+.dv-arming .dv-pwrap:has(.dv-knob[data-slot]) {
+  opacity: 1;
+  cursor: crosshair;
+  position: relative;
+}
+.dv-arming .dv-pwrap:has(.dv-knob[data-slot])::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 54px;
+  height: 54px;
+  margin-left: -27px;
+  border: 1.5px dashed var(--accent);
+  border-radius: 50%;
+  pointer-events: none;
+}
+.dv-arming .dv-pwrap.over:has(.dv-knob[data-slot])::before {
+  border-style: solid;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dv-arming .dv-pwrap:has(.dv-knob[data-slot]):not(.over)::before {
+    animation: dv-mod-pulse 1.1s ease-in-out infinite;
+  }
+  @keyframes dv-mod-pulse {
+    50% {
+      opacity: 0.35;
+    }
+  }
+}
+.dv-mod-cable {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1090;
+}
+.dv-mod-cable path {
+  fill: none;
+  stroke: var(--sig-mod);
+  stroke-width: 2.4;
+  stroke-dasharray: 5 4;
+  stroke-linecap: round;
+}
+.dv-mod-cable circle {
+  fill: var(--sig-mod);
+}
+
+/* the strip */
+.dv-strip {
+  flex: none;
+  margin: 0 12px 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+  min-width: 0;
+}
+.dv-strip > header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 10px;
+  min-height: 34px;
+  flex-wrap: wrap;
+}
+.dv-strip .tgl {
+  border: 0;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px;
+  border-radius: 5px;
+}
+.dv-strip .tgl:hover {
+  background: var(--control);
+}
+.dv-strip .tgl i {
+  display: inline-block;
+  transition: transform 0.15s;
+  font-style: normal;
+  color: var(--muted);
+}
+.dv-strip .tgl[aria-expanded="false"] i {
+  transform: rotate(-90deg);
+}
+.dv-strip .sum {
+  font-size: 12px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  flex: 1;
+}
+.dv-strip .sbody {
+  display: flex;
+  gap: 10px;
+  padding: 2px 10px 10px;
+  overflow-x: auto;
+  align-items: flex-start;
+}
+.dv-strip .sbody[hidden] {
+  display: none;
+}
+.dv-strip .mnone {
+  font-size: 11px;
+  color: var(--faint);
+}
+.dv-strip .mnone.pad {
+  padding: 6px;
+}
+.mc {
+  background: var(--panel);
+  border: 1px solid var(--border-2);
+  border-radius: 8px;
+  padding: 7px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.mc.wide {
+  flex: none;
+  width: 384px;
+  display: grid;
+  grid-template-columns: 176px minmax(0, 1fr);
+  grid-template-areas: "hd hd" "pv par" "rt rt" "ac ac";
+  column-gap: 10px;
+}
+.mc.wide > header {
+  grid-area: hd;
+}
+.mc.wide .mp {
+  grid-area: pv;
+  align-self: start;
+}
+.mc.wide .mpar {
+  grid-area: par;
+  align-content: flex-start;
+}
+.mc.wide .mr {
+  grid-area: rt;
+}
+.mc.wide .mact {
+  grid-area: ac;
+}
+.mc > header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.mc .nm {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  font-weight: 600;
+  padding: 1px 4px;
+  margin-left: -4px;
+  text-overflow: ellipsis;
+  color: var(--text);
+  font-family: inherit;
+  font-size: inherit;
+}
+.mc .nm:hover {
+  border-color: var(--border-2);
+}
+.mc .nm:focus {
+  border-color: var(--sel);
+  outline: none;
+  background: var(--control);
+}
+.mc .mt {
+  font-size: 11px;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0 7px;
+  white-space: nowrap;
+}
+.mc .x {
+  border: 0;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  font-size: 15px;
+  line-height: 1;
+  flex: none;
+}
+.mc .x:hover {
+  color: var(--danger-text);
+  background: var(--control-hover);
+}
+.mp {
+  position: relative;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-2);
+  overflow: hidden;
+}
+.mp svg {
+  display: block;
+  width: 100%;
+  height: 52px;
+}
+.mp .mo {
+  position: absolute;
+  right: 5px;
+  top: 2px;
+  font: 500 10px var(--font-mono);
+  color: var(--muted);
+}
+.mp .zero {
+  stroke: var(--border);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+.mp .wv {
+  fill: none;
+  stroke: var(--sig-mod);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.mp .cur {
+  stroke: var(--faint);
+  stroke-width: 1;
+}
+.mp .cd {
+  fill: var(--sig-mod);
+  stroke: var(--bg);
+  stroke-width: 1.2;
+}
+.mpar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.mpar label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.mpar label[hidden] {
+  display: none;
+}
+.mpar select {
+  background: var(--control);
+  border: 1px solid var(--border-2);
+  border-radius: 5px;
+  padding: 1px 4px;
+  font-size: 12px;
+  color: var(--text);
+  max-width: 100%;
+}
+.mpar input[type="range"] {
+  accent-color: var(--accent);
+  width: 84px;
+  height: 16px;
+  margin: 0;
+}
+.mpar output {
+  font: 500 10.5px var(--font-mono);
+  color: var(--muted);
+  min-width: 34px;
+}
+.mpar .tg {
+  border: 1px solid var(--border-2);
+  background: var(--control);
+  border-radius: 11px;
+  padding: 0 9px;
+  height: 20px;
+  font-size: 11px;
+  cursor: pointer;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.mpar .tg[aria-checked="true"] {
+  background: color-mix(in srgb, var(--accent) 18%, var(--control));
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+.mr {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.ri {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.rchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 1px 3px 1px 9px;
+  font-size: 11px;
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+  align-self: flex-start;
+  max-width: 100%;
+}
+.rchip:hover {
+  border-color: var(--border-2);
+}
+.rchip b {
+  font: 500 11px var(--font-mono);
+  color: var(--sig-mod);
+}
+.rchip.sel {
+  border-color: var(--sel);
+  color: var(--text);
+}
+.rchip .rx {
+  border: 0;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  width: 18px;
+  height: 18px;
+  border-radius: 9px;
+  font-size: 13px;
+  line-height: 1;
+  padding: 0;
+}
+.rchip .rx:hover {
+  color: var(--danger-text);
+  background: var(--control-hover);
+}
+.rsl {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.rsl[hidden] {
+  display: none;
+}
+.rsl input {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--sel);
+  height: 16px;
+  margin: 0;
+}
+.rsl output {
+  font: 500 11px var(--font-mono);
+  color: var(--sig-mod);
+  min-width: 38px;
+  text-align: right;
+}
+.mact {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.mact .pill.on {
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+.port {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px dashed var(--sig-mod);
+  background: color-mix(in srgb, var(--sig-mod) 10%, transparent);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 1px 9px;
+  font-size: 12px;
+  cursor: grab;
+  touch-action: none;
+  white-space: nowrap;
+}
+.port:hover {
+  background: color-mix(in srgb, var(--sig-mod) 20%, transparent);
+}
+.port::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 2px solid var(--sig-mod);
+  flex: none;
+}
+@media (max-width: 760px) {
+  .mc.wide {
+    width: 300px;
+    grid-template-columns: 1fr;
+    grid-template-areas: "hd" "pv" "par" "rt" "ac";
+  }
+}

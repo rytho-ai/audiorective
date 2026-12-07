@@ -25,7 +25,8 @@ import {
 import { normalizeTrackGenerator, type TrackGenerator } from "./generator";
 import { normalizeTuning, type Tuning } from "./tuning";
 import { normalizeTrackPatch, replacePatch, splitPatchDeviceId, withPatchParameter, type TrackPatch, type TrackPatchInput } from "./rack-patch";
-import type { Patch } from "@audiorective/rack";
+import { isModuleId, splitRef, type ParamValue, type Patch } from "@audiorective/rack";
+import { MAX_ROUTE_DEPTH, modulationAfterEffects, modulationWithPatch, noModulation, normalizeModulation, type TrackModulation } from "./modulation";
 import { normalizeTrackSampler, sameTrackSampler, type TrackSampler, type TrackSamplerInput } from "./track-sampler";
 import {
   normalizeEffects,
@@ -693,6 +694,12 @@ export type ProjectTrack = Readonly<{
   effects: readonly EffectSlot[];
   /** Normalized macro controls and their insert-parameter mappings; empty for none. */
   effectMacros: readonly EffectMacroSettings[];
+  /**
+   * The modulators that run beside the track's inserts and the routes that move insert parameters: modules of the app's catalog (a synth `Lfo` or `Env`, the Workspace's `song-clock`) with the cables between
+   * them, and `"modulatorId.jack"` to `"effectId.parameterId"` routes with a depth. A route never writes a parameter's value; it adds to what is heard. Set with `addTrackModulator`, `addTrackModulationRoute` and the
+   * other modulation verbs. Tracked.
+   */
+  modulation: TrackModulation;
   /** Arrangement clips in their own units: audio in project seconds, MIDI in project beats; excludes Session slots. */
   clips: readonly ProjectClip[];
 }>;
@@ -1131,7 +1138,20 @@ function laneTargetOf(tracks: readonly ProjectTrack[], deviceId: string, paramet
 /** The parameter ID of one send's level lane on the mixer device: `send:` and the bus ID. */
 const SEND_PREFIX = "send:";
 /** The mixer-facing fields of a track that an edit records for Undo (routing has its own record). */
-const trackShellKeys = ["name", "volume", "muted", "solo", "pan", "effects", "effectMacros", "generator", "tuning", "sampler", "patch"] as const;
+const trackShellKeys = [
+  "name",
+  "volume",
+  "muted",
+  "solo",
+  "pan",
+  "effects",
+  "effectMacros",
+  "modulation",
+  "generator",
+  "tuning",
+  "sampler",
+  "patch",
+] as const;
 /** A shell field, or one controller lane of the track (`lane:` + its `controllerLaneKey`): lanes are recorded one by one, so an edit to one lane does not conflict with a later change to another. */
 type TrackShellKey = (typeof trackShellKeys)[number] | `lane:${string}` | `effect:${string}` | `plane:${string}`;
 /** The shell key of one parameter automation lane (`plane:` + device ID + NUL + parameter ID; a parameter ID may hold `:`, as `send:<busId>` does), so lanes are recorded one by one like controller lanes. */
@@ -2706,6 +2726,7 @@ export class Project {
       devices: Object.freeze([]),
       effects: Object.freeze([]),
       effectMacros: Object.freeze([]),
+      modulation: noModulation,
       clips: Object.freeze([]),
     });
     this.commit({ tracks: Object.freeze([...this.s.tracks, track]) });
@@ -2834,10 +2855,22 @@ export class Project {
     const checked = normalizeEffects(effects);
     const effectMacros = retainEffectMacroTargets(checked, track.effectMacros);
     const parameterAutomation = lanesAfterEffects(track, checked);
-    if (sameJson(track.effects, checked) && sameJson(track.effectMacros, effectMacros) && parameterAutomation === track.parameterAutomation) return;
+    const modulation = modulationAfterEffects(track.modulation, checked);
+    if (
+      sameJson(track.effects, checked) &&
+      sameJson(track.effectMacros, effectMacros) &&
+      parameterAutomation === track.parameterAutomation &&
+      modulation === track.modulation
+    )
+      return;
     this.replace(
       track,
-      { effects: checked, effectMacros, ...(parameterAutomation === track.parameterAutomation ? {} : { parameterAutomation }) },
+      {
+        effects: checked,
+        effectMacros,
+        ...(parameterAutomation === track.parameterAutomation ? {} : { parameterAutomation }),
+        ...(modulation === track.modulation ? {} : { modulation }),
+      },
       {},
       isEdit,
     );
@@ -2856,7 +2889,13 @@ export class Project {
           throw new Error(
             `Project macro "${macro.id}" cannot drive effect parameter "${parameter}" of "${slotId}" while it has an automation lane; remove the lane first.`,
           );
-    this.replace(track, { effects, effectMacros: macros, ...(parameterAutomation === track.parameterAutomation ? {} : { parameterAutomation }) });
+    const modulation = modulationAfterEffects(track.modulation, effects);
+    this.replace(track, {
+      effects,
+      effectMacros: macros,
+      ...(parameterAutomation === track.parameterAutomation ? {} : { parameterAutomation }),
+      ...(modulation === track.modulation ? {} : { modulation }),
+    });
   }
 
   /** Set one effect macro of a track to a value from 0 to 1; its mapped effect parameters follow. Outside `project.edit` it makes no Undo step and no new `cells.version`. */
@@ -2966,6 +3005,163 @@ export class Project {
       track.effects.map((item) => (item === slot ? next : item)),
       true,
     );
+  }
+
+  private modulationOf(trackId: string, what: string): ProjectTrack {
+    assertProjectActive(this);
+    const track = this.s.tracks.find((item) => item.id === trackId);
+    if (!track) throw new Error(`${what} needs an existing track.`);
+    return track;
+  }
+
+  /**
+   * Adds a modulator to a track: a module of `type` (a module type the Workspace's catalog has: a synth `Lfo` or `Env`, or the Workspace's `song-clock`) with the `params` given (the type's defaults fill the rest when it is built).
+   * Returns its ID, `id` or the first free `type` + number. A modulator makes no sound by itself: move an insert's parameter with `addTrackModulationRoute`. The Project does not hold the module catalog, so it cannot check the type
+   * or the params; the Workspace reports a modulator it cannot build (`workspace.modulationProblems`), and `workspace.modulationRack(trackId).add(...)` checks against the catalog. Part of the surrounding `project.edit`
+   * (one Undo step). Throws for an unknown track, an ID that is taken or not a module ID (no dot, no whitespace) and a param that is not a number, string or boolean.
+   */
+  addTrackModulator(trackId: string, modulator: Readonly<{ type: string; id?: string; params?: Readonly<Record<string, ParamValue>> }>): string {
+    const track = this.modulationOf(trackId, "Project modulator");
+    if (!modulator || typeof modulator.type !== "string" || !modulator.type) throw new RangeError("Project modulator needs a module type.");
+    const { patch } = track.modulation;
+    let id = modulator.id;
+    if (id === undefined) {
+      let n = 1;
+      while (patch.modules.some((module) => module.id === `${modulator.type}${n}`)) n++;
+      id = `${modulator.type}${n}`;
+    } else if (!isModuleId(id)) throw new RangeError(`Project modulator ID "${id}" must be a non-empty string with no dot and no whitespace.`);
+    if (patch.modules.some((module) => module.id === id)) throw new RangeError(`Project track "${trackId}" already has a modulator "${id}".`);
+    const next = modulationWithPatch(
+      track.modulation,
+      { ...patch, modules: [...patch.modules, { id, type: modulator.type, ...(modulator.params ? { params: { ...modulator.params } } : {}) }] },
+      `Project track "${trackId}" modulation`,
+    );
+    this.replace(track, { modulation: next });
+    return id;
+  }
+
+  /** Removes a modulator, the cables that touch it and the routes that start at it. Part of the surrounding `project.edit`. Throws for an unknown track or modulator. */
+  removeTrackModulator(trackId: string, modulatorId: string): void {
+    const track = this.modulationOf(trackId, "Project modulator");
+    const { patch } = track.modulation;
+    if (!patch.modules.some((module) => module.id === modulatorId))
+      throw new Error(
+        `Project track "${trackId}" has no modulator "${modulatorId}"; it has ${patch.modules.map(({ id }) => `"${id}"`).join(", ") || "none"}.`,
+      );
+    const touches = (ref: string) => splitRef(ref)?.module === modulatorId;
+    const { [modulatorId]: _gone, ...layout } = patch.layout ?? {};
+    const next = modulationWithPatch(
+      track.modulation,
+      {
+        ...patch,
+        modules: patch.modules.filter((module) => module.id !== modulatorId),
+        cables: patch.cables.filter((cable) => !touches(cable.from) && !touches(cable.to)),
+        ...(patch.layout ? { layout } : {}),
+      },
+      `Project track "${trackId}" modulation`,
+    );
+    this.replace(track, { modulation: next });
+  }
+
+  /**
+   * Sets one param of a modulator, such as an `Lfo`'s `rate`. The value is a number, string or boolean; whether it is inside the param's range is the module's to say (the Workspace skips a value
+   * the type refuses, and the rack of `workspace.modulationRack` refuses it up front). Part of the surrounding `project.edit`. Throws for an unknown track or modulator.
+   */
+  setTrackModulatorParam(trackId: string, modulatorId: string, param: string, value: ParamValue): void {
+    const track = this.modulationOf(trackId, "Project modulator");
+    const { patch } = track.modulation;
+    if (!patch.modules.some((module) => module.id === modulatorId))
+      throw new Error(
+        `Project track "${trackId}" has no modulator "${modulatorId}"; it has ${patch.modules.map(({ id }) => `"${id}"`).join(", ") || "none"}.`,
+      );
+    if (typeof param !== "string" || !param) throw new RangeError("Project modulator param needs a name.");
+    const next = modulationWithPatch(
+      track.modulation,
+      {
+        ...patch,
+        modules: patch.modules.map((module) => (module.id === modulatorId ? { ...module, params: { ...module.params, [param]: value } } : module)),
+      },
+      `Project track "${trackId}" modulation`,
+    );
+    if (sameJson(next, track.modulation)) return;
+    this.replace(track, { modulation: next });
+  }
+
+  /**
+   * Routes a modulator's output to an effect parameter: `from` is `"modulatorId.jack"`, `to` is `"effectId.parameterId"` (the IDs `effectSlotParameters` lists; a rack insert's exposed parameter is
+   * `"fx1.vcf1.cutoff"`), `depth` (-4 to 4, default 1) is how far a signal of +1 moves the parameter as a share of half its range. The parameter keeps its base (the song's value, an automation lane, a macro) and the route
+   * adds to what is heard: see `workspace.effectModulation`. A pair can be routed once; `setTrackModulationDepth` changes a route. Part of the surrounding `project.edit` (one Undo step). Throws for an unknown track, modulator,
+   * effect or parameter (a switch such as `enabled` and a reverb's `decay` cannot be moved), a depth outside the range and a route that exists.
+   */
+  addTrackModulationRoute(trackId: string, route: Readonly<{ from: string; to: string; depth?: number }>): void {
+    const track = this.modulationOf(trackId, "Project modulation route");
+    const next = normalizeModulation(
+      { patch: track.modulation.patch, routes: [...track.modulation.routes, { depth: 1, ...route }] },
+      track.effects,
+      `Project track "${trackId}" modulation`,
+    );
+    this.replace(track, { modulation: next });
+  }
+
+  /** Removes the route from `from` to `to`. Part of the surrounding `project.edit`. Throws for an unknown track or route. */
+  removeTrackModulationRoute(trackId: string, from: string, to: string): void {
+    const track = this.modulationOf(trackId, "Project modulation route");
+    const routes = track.modulation.routes.filter((route) => route.from !== from || route.to !== to);
+    if (routes.length === track.modulation.routes.length)
+      throw new Error(
+        `Project track "${trackId}" has no route ${from} -> ${to}; it has ${track.modulation.routes.map((route) => `${route.from} -> ${route.to}`).join(", ") || "none"}.`,
+      );
+    this.replace(track, { modulation: Object.freeze({ patch: track.modulation.patch, routes: Object.freeze(routes) }) });
+  }
+
+  /**
+   * Sets the depth of an existing route (-4 to 4; see `addTrackModulationRoute`). Called outside `project.edit` it makes no Undo step and no new `cells.version`, so a knob dragged on the route follows the pointer;
+   * inside one it is part of that edit. Throws for an unknown track or route and a depth outside the range.
+   */
+  setTrackModulationDepth(trackId: string, from: string, to: string, depth: number): void {
+    const track = this.modulationOf(trackId, "Project modulation route");
+    const route = track.modulation.routes.find((item) => item.from === from && item.to === to);
+    if (!route)
+      throw new Error(
+        `Project track "${trackId}" has no route ${from} -> ${to}; it has ${track.modulation.routes.map((item) => `${item.from} -> ${item.to}`).join(", ") || "none"}.`,
+      );
+    if (typeof depth !== "number" || !Number.isFinite(depth) || Math.abs(depth) > MAX_ROUTE_DEPTH)
+      throw new RangeError(`Project modulation depth must be a number from -${MAX_ROUTE_DEPTH} to ${MAX_ROUTE_DEPTH}; got ${depth}.`);
+    if (route.depth === depth) return;
+    this.replace(
+      track,
+      {
+        modulation: Object.freeze({
+          patch: track.modulation.patch,
+          routes: Object.freeze(track.modulation.routes.map((item) => (item === route ? Object.freeze({ ...item, depth }) : item))),
+        }),
+      },
+      {},
+      this.valueWriteIsEdit,
+    );
+  }
+
+  /**
+   * Replaces the modulators' patch of a track (what `workspace.modulationRack(trackId)` hands over for each of its edits: a module added or removed, a cable, a param, a move). A route that starts at a modulator the
+   * new patch no longer has goes with it. Like `editPatch` it is part of the surrounding `project.edit` (one Undo step), and a call outside one writes the song without a step. Throws for an unknown track or an invalid patch;
+   * a patch equal to the current one changes nothing.
+   */
+  editModulation(trackId: string, patch: Patch): void {
+    const track = this.modulationOf(trackId, "Project modulation edit");
+    const next = modulationWithPatch(track.modulation, patch, `Project track "${trackId}" modulation`);
+    if (sameJson(next, track.modulation)) return;
+    this.replace(track, { modulation: next });
+  }
+
+  /**
+   * Replaces a track's whole modulation (the modulators' patch and the routes), checked against its effects like `addTrackModulationRoute`. This is what a saved song restores. Part of the surrounding
+   * `project.edit`. Throws for an unknown track and an invalid modulation.
+   */
+  setTrackModulation(trackId: string, modulation: TrackModulation): void {
+    const track = this.modulationOf(trackId, "Project modulation");
+    const next = normalizeModulation(modulation, track.effects, `Project track "${trackId}" modulation`);
+    if (sameJson(next, track.modulation)) return;
+    this.replace(track, { modulation: next });
   }
 
   /** Remove a track with its clips, Session slot clips and devices; routes that pointed at a removed bus are cleared. Inside `project.edit` it joins that Undo step. */

@@ -1684,6 +1684,20 @@ export const EDIT_METHODS_NOT_OFFERED: Readonly<Record<string, string>> = {
   "Project.setTrackPatch":
     "a patch is checked against the app's module catalog, which the Project does not hold; the rack's own verbs (`workspace.patchRack`) make and check each edit",
   "Project.editPatch": "a patch edit is made and checked by the live rack (`workspace.patchRack`), which hands it here",
+  "Project.addTrackModulator":
+    "a modulator is a module of the app's catalog, which the Project does not hold; the modulators' rack (`workspace.modulationRack`) checks the type and params",
+  "Project.removeTrackModulator":
+    "modulators are made and checked by the live rack (`workspace.modulationRack`); the Project verb is the unchecked data path",
+  "Project.setTrackModulatorParam":
+    "a modulator's param is checked against its module type's range, which the Project does not hold; `workspace.modulationRack(trackId).setParam` checks it",
+  "Project.editModulation": "a modulator edit is made and checked by the live rack (`workspace.modulationRack`), which hands it here",
+  "Project.setTrackModulation":
+    "restores a saved song's modulation as one value; a route's modulator and jack are checked against the app's module catalog by the Workspace",
+  "Project.addTrackModulationRoute":
+    "a route starts at a modulator's output jack, which only the app's module catalog can name; the Workspace reports a route it cannot wire (`workspace.modulationProblems`)",
+  "Project.removeTrackModulationRoute": "routes are made against the app's module catalog; the Project verb is the unchecked data path",
+  "Project.setTrackModulationDepth":
+    "a live direct write of a route's depth (a knob dragged on the route); routes are made against the app's module catalog",
   "ProjectSession.setAudioClip": "needs PCM audio, which JSON cannot carry",
   "Project.applyEdits": "is the tool itself",
   "Project.edit": "groups code callbacks; `apply_edits` groups JSON operations",
