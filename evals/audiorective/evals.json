@@ -1897,6 +1897,17 @@
         "Sets the rack's voices option for the instance's voices and the voices param for the live count (rack.setParam or a knob)",
         "Does not write the voices into the patch as a separate param table or set activeVoices by hand on every module"
       ]
+    },
+    {
+      "id": 146,
+      "prompt": "My rack app lets users colour each cable and name the patch. Right now I keep a wrapper document around the library's Patch with cableColors and a title, and sync the two. I want the colours and the title saved with the patch, kept through edits and undo, and visible to an agent that reads the patch. How? Don't run anything.",
+      "expected_output": "Puts the data in the patch itself: Patch.app (title), Cable.app ({ color }) and PatchModule.app, plain JSON objects that validatePatch checks and copies and the engine never reads. Passes app in the cable given to rack.connect, changes it later with rack.setApp({ cable: { from, to } }, { color }) (one edit, one Undo step under a host, handed to the host's apply as op 'setApp'), and says read_patch from rackTools passes app through. Drops the wrapper document.",
+      "files": [],
+      "expectations": [
+        "Uses Patch.app / Cable.app instead of a wrapper document around the patch",
+        "Changes it with rack.setApp (or passes app to connect), not by writing the patch cell by hand",
+        "Says app must be plain JSON, one key per concern, and that the engine and rackTools do not interpret it"
+      ]
     }
   ]
 }

@@ -57,6 +57,8 @@ export function describeRackEdit(edit: RackEdit): string {
       return `Set ${edit.module}.${edit.param}`;
     case "move":
       return `Move ${edit.id}`;
+    case "setApp":
+      return "Edit patch data";
   }
 }
 
@@ -75,6 +77,8 @@ export function describeModulationEdit(edit: RackEdit): string {
       return `Set modulator ${edit.module}.${edit.param}`;
     case "move":
       return `Move modulator ${edit.id}`;
+    case "setApp":
+      return "Edit modulator data";
   }
 }
 

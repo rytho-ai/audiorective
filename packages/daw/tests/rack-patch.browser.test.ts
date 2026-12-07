@@ -479,4 +479,84 @@ describe("a patch keeps the numbers it was written with", () => {
     expect(project.tracks[0].patch!.patch).toEqual(patch);
     expect(workspace.patchRack({ trackId: track.id })!.patch.value).toEqual(patch);
   });
+
+  test("a patch's app data is saved with the song, edited as Undo steps and kept through a save, for an insert and for an instrument", async () => {
+    const written: Patch = {
+      ...insertPatch(0.5),
+      app: { title: "Warm", view: { zoom: 2 } },
+      cables: [
+        { from: "in.out", to: "amp.in", app: { color: "#e8a33d" } },
+        { from: "amp.out", to: "out.in", app: { color: "#4d8fcf" } },
+      ],
+    };
+    written.modules[1] = { ...written.modules[1], app: { nickname: "Trim" } };
+    const { project, track, workspace } = await start((p, t) =>
+      p.setTrackEffects(t.id, [rackSlot({ id: "r", patch: written, parameters: [gainRow] })]),
+    );
+    const inserted = () => (project.tracks[0].effects[0] as { patch: Patch }).patch;
+    expect(inserted()).toEqual(written);
+    const rack = workspace.patchRack({ trackId: track.id, slotId: "r" })!;
+    expect(rack.patch.value).toEqual(written);
+    expect(rack.problems.value).toEqual([]);
+    // a verb that carries app data is one Undo step, and so is changing it
+    expect(rack.add("amp", { id: "amp2", app: { nickname: "Aux" } })).toEqual({ ok: true, id: "amp2" });
+    await workspace.flush();
+    expect(rack.connect({ from: "amp.out", to: "amp2.in", app: { color: "#ffffff" } })).toEqual({ ok: true });
+    await workspace.flush();
+    expect(rack.setApp({ cable: { from: "in.out", to: "amp.in" } }, { color: "#000000" })).toEqual({ ok: true });
+    await workspace.flush();
+    expect(rack.setApp({ patch: true }, { title: "Cold" })).toEqual({ ok: true });
+    await workspace.flush();
+    expect(project.cells.history.value.undo).toBe("Edit patch data");
+    expect(inserted().app).toEqual({ title: "Cold" });
+    expect(inserted().cables[0].app).toEqual({ color: "#000000" });
+    expect(inserted().modules.find((m) => m.id === "amp2")!.app).toEqual({ nickname: "Aux" });
+    project.undo();
+    expect(inserted().app).toEqual(written.app);
+    project.undo();
+    expect(inserted().cables[0].app).toEqual({ color: "#e8a33d" });
+    project.undo();
+    project.undo();
+    expect(inserted()).toEqual(written);
+    project.redo();
+    project.redo();
+    expect(inserted().modules.at(-1)!.app).toEqual({ nickname: "Aux" });
+    expect(inserted().cables.at(-1)!.app).toEqual({ color: "#ffffff" });
+    await workspace.flush();
+    // a knob moved on the song keeps it, and so does a save and an open
+    project.edit("Depth", () => project.setDeviceParameter(effectDeviceId(track.id, "r"), "amp.gain", 2));
+    expect(inserted().app).toEqual(written.app);
+    expect(inserted().modules[1].app).toEqual({ nickname: "Trim" });
+    const second = new AudioContext({ sampleRate: RATE });
+    const opened = await openWorkspace(second, await saveWorkspace(workspace), { modules });
+    cleanups.push(async () => {
+      opened.dispose();
+      opened.project.dispose();
+      await second.close();
+    });
+    const reopened = (opened.project.tracks[0].effects[0] as { patch: Patch }).patch;
+    expect(reopened.app).toEqual(written.app);
+    expect(reopened.cables.map((c) => c.app)).toEqual([{ color: "#e8a33d" }, { color: "#4d8fcf" }, { color: "#ffffff" }]);
+    expect(reopened.modules.map((m) => m.app)).toEqual([undefined, { nickname: "Trim" }, undefined, { nickname: "Aux" }]);
+
+    // a patch instrument keeps its data the same way
+    const keys: Patch = {
+      version: 1,
+      app: { note: "lead" },
+      modules: [
+        { id: "keys", type: "midi-to-cv", app: { nickname: "In" } },
+        { id: "out", type: "audio-out" },
+      ],
+      cables: [{ from: "keys.gate", to: "out.voices", app: { color: "red" } }],
+    };
+    const synth = project.addTrack("Keys", "midi");
+    project.setTrackPatch(synth.id, { patch: keys, parameters: [], voices: 2 });
+    await workspace.sync();
+    expect(project.tracks[1].patch!.patch).toEqual(keys);
+    expect(workspace.patchRack({ trackId: synth.id })!.setApp({ patch: true }, { note: "bass" })).toEqual({ ok: true });
+    await workspace.flush();
+    expect(project.tracks[1].patch!.patch.app).toEqual({ note: "bass" });
+    project.undo();
+    expect(project.tracks[1].patch!.patch).toEqual(keys);
+  });
 });

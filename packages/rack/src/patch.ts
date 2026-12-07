@@ -1,6 +1,11 @@
 /** The value of a param in a patch: a number, a choice or a toggle. */
 export type ParamValue = number | string | boolean;
 
+/** JSON data: what an app may keep in a patch's `app` fields. */
+export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
+/** An app's own data on a patch, a module or a cable: a JSON object (an app names its keys, such as `{ color: "#e8a33d" }`). The engine never reads it. */
+export type AppData = { [key: string]: JsonValue };
+
 /** `"moduleId.jackName"`, such as `"vco1.saw"`. A module id has no dot and no whitespace. */
 export type JackRef = `${string}.${string}`;
 /** `"moduleId.paramName"`, such as `"vcf1.cutoff"`. A jack and a param can share a name (`cutoff` is both); the place a reference is used says which it is. */
@@ -14,6 +19,8 @@ export interface Cable {
   to: JackRef;
   /** A gain on the cable, default 1: 0.5 halves the signal, a negative number inverts it. A cable into a control input moves its param by the jack's own depth times this. */
   depth?: number;
+  /** The app's own data on this cable (its colour, a label): JSON, kept with the cable by every edit and never read by the rack. See `Patch.app`. */
+  app?: AppData;
 }
 
 /** One module of a patch. */
@@ -24,6 +31,8 @@ export interface PatchModule {
   type: string;
   /** The params the patch states, by name. A param left out has the module type's default. */
   params?: Record<string, ParamValue>;
+  /** The app's own data on this module (a nickname, a panel colour): JSON, kept by every edit and never read by the rack. See `Patch.app`. */
+  app?: AppData;
 }
 
 /** Where a module sits on a canvas, in pixels from the canvas origin: the top-left corner of its panel. */
@@ -47,6 +56,12 @@ export interface Patch {
    * positions. Positions of modules the patch does not have are dropped by `validatePatch`.
    */
   layout?: Record<string, Position>;
+  /**
+   * The app's own data, which the patch carries and the engine never reads: cable colours, a title, the settings of an editor. It is a JSON object (`validatePatch` refuses anything that is not
+   * plain JSON, and copies it), kept by `validatePatch`, `createRack` (also under a host), `rackEdits`, a DAW's rack insert and patch instrument (saved, undone and redone with the song) and passed through by
+   * `rackTools`' `read_patch`. A module and a cable have an `app` of their own; `rack.setApp` changes one. Keep it small and put one key per concern, so two apps that share a patch do not collide.
+   */
+  app?: AppData;
 }
 
 /** The version of the patch shape that `validatePatch` reads. */
@@ -97,6 +112,53 @@ export interface PatchProblem {
   reason: RefusalReason | "delay-free-loop" | "shape";
   /** What is wrong and how to fix it. */
   message: string;
+}
+
+/** The deepest `app` value `validatePatch` accepts: more nesting is refused, which also stops a cycle. */
+const MAX_APP_DEPTH = 32;
+
+/**
+ * A copy of `value` when it is plain JSON (objects, arrays, strings, finite numbers, booleans, null; no `undefined`, functions, symbols, dates, class instances or cycles), else the reason it is not,
+ * naming where. Keys are copied as own properties, so a key such as `__proto__` stays data.
+ */
+export function jsonCopy(value: unknown, at = "app", depth = 0): { ok: true; value: JsonValue } | { ok: false; message: string } {
+  if (value === null || typeof value === "string" || typeof value === "boolean") return { ok: true, value };
+  if (typeof value === "number")
+    return Number.isFinite(value) ? { ok: true, value } : { ok: false, message: `${at} is ${value}, which JSON cannot hold.` };
+  if (depth >= MAX_APP_DEPTH) return { ok: false, message: `${at} is nested more than ${MAX_APP_DEPTH} levels deep (or loops back on itself).` };
+  if (Array.isArray(value)) {
+    const out: JsonValue[] = [];
+    for (let i = 0; i < value.length; i++) {
+      const item = jsonCopy(value[i], `${at}[${i}]`, depth + 1);
+      if (!item.ok) return item;
+      out.push(item.value);
+    }
+    return { ok: true, value: out };
+  }
+  if (typeof value === "object" && (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null)) {
+    const entries: Array<[string, JsonValue]> = [];
+    for (const [k, v] of Object.entries(value)) {
+      const item = jsonCopy(v, `${at}.${k}`, depth + 1);
+      if (!item.ok) return item;
+      entries.push([k, item.value]);
+    }
+    return { ok: true, value: Object.fromEntries(entries) };
+  }
+  return {
+    ok: false,
+    message: `${at} is ${value === undefined ? "undefined" : typeof value === "object" ? "not a plain object" : `a ${typeof value}`}; app data is plain JSON.`,
+  };
+}
+
+/** `app` as a clean copy, or the problem: it must be a JSON object. */
+export function appCopy(value: unknown, at: string): { ok: true; value: AppData } | { ok: false; message: string } {
+  if (!isObject(value) || (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null))
+    return {
+      ok: false,
+      message: `${at} must be a plain JSON object such as { color: "#e8a33d" }; found ${Array.isArray(value) ? "an array" : typeof value}.`,
+    };
+  const copy = jsonCopy(value, at);
+  return copy.ok ? { ok: true, value: copy.value as AppData } : copy;
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -152,6 +214,11 @@ export function validatePatch(raw: unknown): { ok: true; patch: Patch } | { ok: 
         }
         out.params = params;
       }
+      if (m.app !== undefined) {
+        const app = appCopy(m.app, `modules[${i}].app`);
+        if (!app.ok) return bad(`Module "${m.id}": ${app.message}`, { module: m.id });
+        out.app = app.value;
+      }
       modules.push(out);
     });
   const cables: Cable[] = [];
@@ -164,7 +231,18 @@ export function validatePatch(raw: unknown): { ok: true; patch: Patch } | { ok: 
           return bad(`cables[${i}].${end} must be "moduleId.jackName", such as "vco1.saw"; found ${JSON.stringify(c[end] ?? null)}.`);
       if (c.depth !== undefined && (typeof c.depth !== "number" || !Number.isFinite(c.depth)))
         return bad(`cables[${i}].depth must be a finite number; found ${JSON.stringify(c.depth)}.`);
-      cables.push({ from: c.from as JackRef, to: c.to as JackRef, ...(c.depth !== undefined ? { depth: c.depth as number } : {}) });
+      let app: AppData | undefined;
+      if (c.app !== undefined) {
+        const copy = appCopy(c.app, `cables[${i}].app`);
+        if (!copy.ok) return bad(copy.message);
+        app = copy.value;
+      }
+      cables.push({
+        from: c.from as JackRef,
+        to: c.to as JackRef,
+        ...(c.depth !== undefined ? { depth: c.depth as number } : {}),
+        ...(app ? { app } : {}),
+      });
     });
   let layout: Record<string, Position> | undefined;
   if (raw.layout !== undefined) {
@@ -178,5 +256,13 @@ export function validatePatch(raw: unknown): { ok: true; patch: Patch } | { ok: 
       }
     }
   }
-  return problems.length ? { ok: false, problems } : { ok: true, patch: { version: PATCH_VERSION, modules, cables, ...(layout ? { layout } : {}) } };
+  let app: AppData | undefined;
+  if (raw.app !== undefined) {
+    const copy = appCopy(raw.app, "app");
+    if (!copy.ok) bad(copy.message);
+    else app = copy.value;
+  }
+  return problems.length
+    ? { ok: false, problems }
+    : { ok: true, patch: { version: PATCH_VERSION, modules, cables, ...(layout ? { layout } : {}), ...(app ? { app } : {}) } };
 }

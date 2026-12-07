@@ -1,5 +1,5 @@
 import { descriptionsOf } from "./check";
-import { splitRef, type ParamValue } from "./patch";
+import { splitRef, type AppData, type ParamValue } from "./patch";
 import type { Rack } from "./rack";
 
 /** What a tool hands back. Structurally the same as `McpToolResult` of `@audiorective/mcp/page`: this package takes no dependency on it, and a test keeps the two assignable. */
@@ -40,10 +40,12 @@ export interface RackToolsOptions {
 
 /** What `read_patch` returns. */
 export interface PatchView {
-  /** Every module with its current params (defaults filled in) and voices. */
-  modules: Array<{ id: string; type: string; title: string; params: Record<string, ParamValue> }>;
-  /** Every cable. */
-  cables: Array<{ from: string; to: string; depth?: number }>;
+  /** The patch's own app data (`Patch.app`), passed through as written; the tools do not read it. */
+  app?: AppData;
+  /** Every module with its current params (defaults filled in) and voices, and its app data when it has some. */
+  modules: Array<{ id: string; type: string; title: string; params: Record<string, ParamValue>; app?: AppData }>;
+  /** Every cable, with its app data when it has some. */
+  cables: Array<{ from: string; to: string; depth?: number; app?: AppData }>;
   /** What could not be built or wired, with the reason. */
   problems: Array<{ module?: string; param?: string; from?: string; to?: string; reason: string; message: string }>;
   /** Plain warnings: nothing reaches an output, a module that is not heard. */
@@ -76,7 +78,7 @@ export function rackTools(rack: Rack, options: RackToolsOptions = {}): McpTool[]
     const modules = patch.modules.map((m) => {
       const d = descriptions.get(m.type);
       const params = { ...Object.fromEntries(Object.entries(d?.params ?? {}).map(([k, p]) => [k, p.default])), ...m.params };
-      return { id: m.id, type: m.type, title: d?.title ?? m.type, params };
+      return { id: m.id, type: m.type, title: d?.title ?? m.type, params, ...(m.app ? { app: m.app } : {}) };
     });
     const hints: string[] = [];
     const outputs = new Set(rack.output);
@@ -104,8 +106,14 @@ export function rackTools(rack: Rack, options: RackToolsOptions = {}): McpTool[]
       }
     }
     return {
+      ...(patch.app ? { app: patch.app } : {}),
       modules,
-      cables: patch.cables.map((c) => ({ from: c.from, to: c.to, ...(c.depth !== undefined ? { depth: c.depth } : {}) })),
+      cables: patch.cables.map((c) => ({
+        from: c.from,
+        to: c.to,
+        ...(c.depth !== undefined ? { depth: c.depth } : {}),
+        ...(c.app ? { app: c.app } : {}),
+      })),
       problems: rack.problems.value.map((p) => ({
         ...(p.module ? { module: p.module } : {}),
         ...(p.param ? { param: p.param } : {}),
