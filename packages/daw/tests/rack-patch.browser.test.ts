@@ -1,4 +1,5 @@
-import { defineModule, jack, param } from "@audiorective/core";
+import { catalogEntry, defineModule, jack, param } from "@audiorective/core";
+import { MidiToCv } from "@audiorective/midi/web";
 import type { Patch } from "@audiorective/rack";
 import { Env, Vca, Vco } from "@audiorective/synth";
 import { afterEach, describe, expect, test } from "vitest";
@@ -325,6 +326,48 @@ describe("a patch as a track instrument", () => {
     const part = (from: number, to: number) => rms(left.slice(Math.round(from * RATE), Math.round(to * RATE)));
     expect(part(0.05, 0.4)).toBeGreaterThan(0.01);
     expect(part(0.9, 1.4)).toBeLessThan(0.0005);
+  });
+
+  test("a catalog entry's options reach the patch instrument: the pitch scale of MidiToCv moves the oscillator", async () => {
+    const triangle: Patch = {
+      version: 1,
+      modules: [
+        { id: "keys", type: "midi-to-cv" },
+        { id: "osc", type: "vco" },
+        { id: "amp", type: "vca", params: { level: 1, cv: 0 } },
+        { id: "out", type: "audio-out" },
+      ],
+      cables: [
+        { from: "keys.pitch", to: "osc.voct" },
+        { from: "osc.tri", to: "amp.in" },
+        { from: "amp.out", to: "out.voices" },
+      ],
+    };
+    // the rising zero crossings of the triangle in 0.3 s: its frequency
+    const hertz = async (pitchScale: number | undefined, note = 69) => {
+      const project = new Project({ bpm: 120 });
+      const track = project.addTrack("Keys", "midi");
+      project.setTrackPatch(track.id, { patch: triangle, parameters: [], voices: 2 });
+      project.addMidiClip(track.id, { notes: [{ pitch: note, start: 0, duration: 2, velocity: 0.9 }], duration: 4 }, 0);
+      const context = new AudioContext({ sampleRate: RATE, latencyHint: "interactive" });
+      const options: WorkspaceOptions = {
+        modules: [Vco, Vca, ...(pitchScale === undefined ? [] : [catalogEntry(MidiToCv, { scale: { pitch: pitchScale } })])],
+      };
+      const workspace = await Workspace.create(context, project, options);
+      cleanups.push(async () => {
+        workspace.dispose();
+        project.dispose();
+        await context.close();
+      });
+      const left = (await render(workspace, 0, 0.5))[0].slice(Math.round(0.2 * RATE));
+      let crossings = 0;
+      for (let i = 1; i < left.length; i++) if (left[i - 1] < 0 && left[i] >= 0) crossings++;
+      return crossings / 0.3;
+    };
+    const normal = await hertz(undefined);
+    const scaled = await hertz(0.2);
+    expect(normal / 440).toBeCloseTo(1, 1); // 1 per octave: A4
+    expect(scaled / (261.63 * 2 ** (9 / 12 / 5))).toBeCloseTo(1, 1); // 0.2 per octave: the same note is 0.15 of an octave above C4
   });
 
   test("the exposed parameter is a device parameter: set, automated and undone through the song", async () => {

@@ -12,6 +12,7 @@ import {
   readonlyCell,
   untracked,
   type Catalog,
+  type CatalogEntry,
   type Cell,
   type ModuleType,
   type Readable,
@@ -135,11 +136,11 @@ export type WorkspaceOptions = {
    */
   effects?: readonly EffectDefinition[];
   /**
-   * The module types a patch can name, from `defineModule` (a rack insert's patch, a MIDI track's patch instrument), beside the ones every Workspace has: `audio-in`, `audio-out` and `midi-to-cv`. A type given twice
-   * (by its `type`) is kept once, the later one. Passed on to every offline render (`deviceOptions`), and not saved in the file: pass it again when opening. A patch that names a type the Workspace lacks still loads;
+   * The module types a patch can name, from `defineModule` (a rack insert's patch, a MIDI track's patch instrument), beside the ones every Workspace has: `audio-in`, `audio-out` and `midi-to-cv`. An item is a module type or
+   * `catalogEntry(Type, options)` for a type that is built with construction options (`MidiToCv` with another `scale`, say). A type given twice (by its `type`) is kept once, the later one. Passed on to every offline render (`deviceOptions`), and not saved in the file: pass it again when opening. A patch that names a type the Workspace lacks still loads;
    * the module is missing and `rack.problems` says so.
    */
-  modules?: readonly ModuleType[];
+  modules?: readonly (ModuleType | CatalogEntry)[];
   /**
    * App-defined note generators, from `defineGenerator`: a MIDI track whose `generator` names one has its notes made while the Arrangement plays, asked for in windows of arrangement beats
    * and played on the track's instrument beside its clips. Passed on to every offline render (`deviceOptions`: `renderMixRange`, `renderStems`, `renderSession`, `exportAudioFallbackTo`), so what is heard live is what is rendered,
@@ -302,7 +303,7 @@ export class Workspace {
   private moduleCatalogs = new WeakMap<object, Catalog>();
   private defaultCatalog?: Catalog;
   /** The catalog of `modules` (the base modules and these), made once per list. */
-  private catalogOf(modules: readonly ModuleType[] | undefined): Catalog {
+  private catalogOf(modules: readonly (ModuleType | CatalogEntry)[] | undefined): Catalog {
     if (!modules) return (this.defaultCatalog ??= patchCatalog([], [this.songClock]));
     let catalog = this.moduleCatalogs.get(modules);
     if (!catalog) this.moduleCatalogs.set(modules, (catalog = patchCatalog(modules, [this.songClock])));

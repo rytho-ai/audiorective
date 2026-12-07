@@ -9,6 +9,7 @@ import {
   Param,
   SchedulableParam,
   type Catalog,
+  type CatalogEntry,
   type Cell,
   type ModuleType,
 } from "@audiorective/core";
@@ -22,10 +23,14 @@ import type { MidiSink } from "./midi-sink";
 /** The module types every Workspace knows for its patches, beside `WorkspaceOptions.modules`: `audio-in` and `audio-out` (a rack insert's way in and out), `sidechain-in` (the key of a rack insert) and `midi-to-cv` (a patch instrument's notes). */
 export const patchBaseModules: readonly ModuleType[] = Object.freeze([AudioIn, AudioOut, SidechainIn, MidiToCv] as unknown as ModuleType[]);
 
-/** The catalog a Workspace builds its patches from: the base modules, the modules the Workspace itself makes (its `song-clock`) and `modules`; a type given twice is kept once, the later one (so an app can restyle a base module). */
-export function patchCatalog(modules: readonly ModuleType[] = [], workspaceModules: readonly ModuleType[] = []): Catalog {
-  const byType = new Map<string, ModuleType>();
-  for (const type of [...patchBaseModules, ...workspaceModules, ...modules]) byType.set(type.type, type);
+/**
+ * The catalog a Workspace builds its patches from: the base modules, the modules the Workspace itself makes (its `song-clock`) and `modules` (types, or `catalogEntry(Type, options)` for a type with construction options);
+ * a type given twice is kept once, the later one (so an app can restyle a base module or give it options).
+ */
+export function patchCatalog(modules: readonly (ModuleType | CatalogEntry)[] = [], workspaceModules: readonly ModuleType[] = []): Catalog {
+  const byType = new Map<string, ModuleType | CatalogEntry>();
+  for (const item of [...patchBaseModules, ...workspaceModules, ...modules])
+    byType.set(typeof item === "function" ? item.type : item.type.type, item);
   return createCatalog([...byType.values()]);
 }
 

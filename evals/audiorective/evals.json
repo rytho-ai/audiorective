@@ -1886,6 +1886,17 @@
         "Reports from one voice (io.voice) or accepts that every voice writes the same state",
         "Does not poll the worklet or post its own messages"
       ]
+    },
+    {
+      "id": 145,
+      "prompt": "I want MidiToCv in my modular rack's catalog with a 10 V gate and 0.2-per-octave pitch (the rack's convention), eight voices on the rack, and a Voices knob that can switch it to one voice while playing. I don't want to write a wrapper module. How? Don't run anything.",
+      "expected_output": "Puts catalogEntry(MidiToCv, { scale: { pitch: 0.2, gate: 10 } }) in createCatalog (from @audiorective/core, MidiToCv from @audiorective/midi/web), passes voices: 8 to createRack (the instance's voice count), and uses MidiToCv's voices param (1 to 16, sets activeVoices) through rack.setParam('keys.voices', 1) or a knob; the patch states it as a param. Does not subclass or wrap MidiToCv in a defineModule just to reach scale.",
+      "files": [],
+      "expectations": [
+        "Uses catalogEntry(MidiToCv, { scale }) in createCatalog instead of a wrapper module",
+        "Sets the rack's voices option for the instance's voices and the voices param for the live count (rack.setParam or a knob)",
+        "Does not write the voices into the patch as a separate param table or set activeVoices by hand on every module"
+      ]
     }
   ]
 }

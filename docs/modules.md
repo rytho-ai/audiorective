@@ -67,7 +67,7 @@ export const catalog = createCatalog([Amp, Echo]);
 
 - **`Type.load(context)`** loads what the type needs once per context (a worklet module registers its worklet) and is safe to call again. After it resolves, `new Type(context)` is synchronous. A worklet module constructed before `load` throws; a `build` module needs no `load`. `catalog.load(context)` loads every type. `ModuleDefinition.load` adds preparation of your own (a `build` function that creates a worklet with `env.worklet` loads it there).
 - **`Type.describe()`** returns plain JSON from the definition alone: no instance and no `AudioContext`. It lists each param (`kind`, `label`, `default`, `min`, `max`, `step`, `unit`, `scale`, `choices`), each jack (`label`, `description`, `direction`, `signal`, `voices` when it carries voices, and for a control input `moves` and the resolved `depth`) and the `paths` (`from`, `to`, `delays`).
-- **`createCatalog(types)`** returns `{ types, get(type), load(context), describe() }` so data (a saved patch, an agent's request) names a type: `catalog.get("echo")`. Two types with one `type` throw.
+- **`createCatalog(items)`** returns `{ types, get(type), create(type, context, options?), load(context), describe() }` so data (a saved patch, an agent's request) names a type: `catalog.get("echo")`. Two types with one `type` throw. An item is a module type, or `catalogEntry(Type, options)` for a type that is always built with the same construction options; see [Construction options in a catalog](#construction-options-in-a-catalog).
 
 ## Params
 
@@ -277,6 +277,25 @@ A subclass of a module class (an app's own methods and observable state on top o
 
 `module.dispose()` disconnects the jacks, stops the worklet's processor (a message `{ dispose: true }`, answered by `process()` returning `false`; a custom `worklet` module must do the same, or its node stays alive) and closes its port, removes the module's `connect` edges and leaves every engine it was registered with. An instance as a plain endpoint (`[amp, echo]` or `amp.connect(echo)`) uses its first input jack and its first output jack.
 
+## Construction options in a catalog
+
+A class that extends a module type can take constructor options a patch cannot state: `MidiToCv`'s `scale`, for a rack whose cables use another signal convention. Whoever builds from a catalog (a rack, a DAW's patch) builds through `catalog.create(type, context, options)`, and an entry made with `catalogEntry(Type, options)` carries the options every instance starts from:
+
+```typescript
+import { catalogEntry, createCatalog } from "@audiorective/core";
+import { MidiToCv } from "@audiorective/midi/web";
+import { Vco } from "@audiorective/synth";
+
+// a 10 V gate and 0.2 per octave: stated once, where the type enters the catalog
+export const catalog = createCatalog([Vco, catalogEntry(MidiToCv, { scale: { pitch: 0.2, gate: 10 } })]);
+declare const context: AudioContext;
+await catalog.load(context);
+const keys = catalog.create("midi-to-cv", context, { id: "keys", voices: 8 });
+console.log(keys.voices);
+```
+
+`options` are typed from the class's constructor (`MidiToCvOptions` here, without `id`). The options the builder passes override the entry's one by one, and `params` are laid over the entry's `params` (the entry's are defaults). `createRack` passes `id`, the patch's `params` and its `voices`, so those win and everything else (`scale`) comes from the entry. `catalog.get(type)` is still the bare class, and `describe()` is the type's own description.
+
 ## Loops
 
 A feedback loop sounds only when something in it delays by a render quantum or more; a loop in which every hop passes signal at once is silent in Web Audio. `defineGraph` therefore treats a loop as **delay-free only when every hop is known to be**: wires between native nodes other than a `DelayNode`, and module paths not declared `delays: true`. A loop through a `DelayNode`, a delaying path or a plain `AudioProcessor` (whose inside is unknown) is allowed.
@@ -402,6 +421,7 @@ engine.defineGraph(
 | `Module "<type>": sumVoices: jack "<key>" does not carry voices`                                                                                                                               | `sumVoices` got a jack of another module, or one declared without `voices: true`.                                                                                 | Pass a `voices` jack of this module.                                                                           |
 | `defineModule "<type>": jack "<key>" has copy but is not a voices input`                                                                                                                       | `copy` on an output jack or on a jack without `voices: true`.                                                                                                     | Remove `copy`, or declare the input with `voices: true`.                                                       |
 | `defineModule "<type>": jack "<key>" has kind …; only a control jack takes kind "pitch" or "gate"`                                                                                             | `kind` on an audio jack, or a kind other than `"pitch"` and `"gate"`.                                                                                             | Leave `kind` off an audio jack; a plain modulation signal has no kind.                                         |
+| `Catalog.create: there is no module type "<type>"; the types are: <list>`                                                                                                                      | `catalog.create` was asked for a type the catalog does not have.                                                                                                  | Use one of the listed types, or add it to `createCatalog`.                                                     |
 | `createCatalog: two module types are named "<type>"`                                                                                                                                           | Two types in one catalog share a `type`.                                                                                                                          | Give each type its own `type`.                                                                                 |
 | `defineGraph: fade must be a finite number of seconds, 0 or more; got <n>`                                                                                                                     | An edge's or the graph's `fade` is negative, `NaN` or infinite.                                                                                                   | Use 0 or a positive number of seconds.                                                                         |
 | `defineGraph: <edge> would close a delay-free loop (<a> -> <b> -> <a>). A feedback loop needs a DelayNode, a module path declared with delays: true, or an AudioProcessor in it.`              | Reported in `graph.refused` and by `graph.check` (not thrown): the edge closes a loop in which no hop is known to delay, so it would be silent.                   | Break the loop with a `DelayNode`, a module path with `delays: true`, or drop the cable.                       |

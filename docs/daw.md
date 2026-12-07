@@ -1560,7 +1560,7 @@ await live.flush();
 
 ### Patches on tracks
 
-A module ([`defineModule`](./modules.md)) is a processor declared as data, and a [rack](./rack.md) keeps wired modules equal to a patch of plain JSON. A track uses them in three ways, and in each the patch is part of the song: saved with it, edited as one Undo step and played the same live and in every offline render. Give the Workspace the module types a patch may name (`WorkspaceOptions.modules`; `audio-in`, `audio-out` and `midi-to-cv` are always there), and pass them again when opening a file.
+A module ([`defineModule`](./modules.md)) is a processor declared as data, and a [rack](./rack.md) keeps wired modules equal to a patch of plain JSON. A track uses them in three ways, and in each the patch is part of the song: saved with it, edited as one Undo step and played the same live and in every offline render. Give the Workspace the module types a patch may name (`WorkspaceOptions.modules`, each a type or a `catalogEntry(Type, options)` that builds with construction options such as a `MidiToCv` `scale`; `audio-in`, `audio-out` and `midi-to-cv` are always there), and pass them again when opening a file.
 
 **A module as an insert.** `moduleEffect(Type, options?)` from `@audiorective/daw/runtime` makes an `EffectDefinition` from a module type with an audio input and an audio output (`options.input` and `options.output` pick other jacks): every number param of the module is a parameter of the effect with the module's range, unit and step, and the track's stereo audio runs through the module. Pass it in `WorkspaceOptions.effects` and use it like any [custom effect](#custom-effects); its params take lanes and macros.
 

@@ -33,7 +33,7 @@ describe("MidiToCv jacks", () => {
     for (const k of ["pitch", "gate", "velocity", "trig"]) expect(d.jacks[k]).toMatchObject({ direction: "out", signal: "control", voices: true });
     for (const k of ["bend", "mod", "ccA", "ccB"]) expect(d.jacks[k]).toMatchObject({ direction: "out", signal: "control" });
     for (const k of ["bend", "mod", "ccA", "ccB"]) expect(d.jacks[k]!.voices).toBeUndefined();
-    expect(Object.keys(d.params)).toEqual(["glide", "bend", "ccA", "ccB"]);
+    expect(Object.keys(d.params)).toEqual(["voices", "glide", "bend", "ccA", "ccB"]);
   });
 
   it("is an Instrument a DAW can play into", () => {
@@ -44,6 +44,25 @@ describe("MidiToCv jacks", () => {
       expect(typeof instrument.noteOff).toBe("function");
       expect(typeof instrument.scheduleMidi).toBe("function");
     });
+  });
+});
+
+describe("MidiToCv voices param", () => {
+  it("sets the live voices, within the instance's, while notes sound", async () => {
+    const ctx = new OfflineAudioContext(1, 128, RATE);
+    await MidiToCv.load(ctx);
+    const m = new MidiToCv(ctx, { voices: 4 });
+    expect(m.params.voices.value).toBe(16); // the default: every voice the instance has
+    expect(m.activeVoices).toBe(4);
+    for (const n of [60, 62, 64, 65]) m.noteOn(n);
+    expect(m.voiceNotes.value).toEqual([60, 62, 64, 65]);
+    m.params.voices.value = 2;
+    expect(m.activeVoices).toBe(2);
+    expect(m.voiceNotes.value).toEqual([60, 62, -1, -1]); // the voices above it are released
+    m.params.voices.value = 9;
+    expect(m.activeVoices).toBe(4);
+    expect(new MidiToCv(ctx, { voices: 4, params: { voices: 3 } }).activeVoices).toBe(3);
+    m.dispose();
   });
 });
 

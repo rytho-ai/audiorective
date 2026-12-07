@@ -913,29 +913,68 @@ export function defineModule<const P extends Record<string, ModuleParamSpec>, co
   return Defined as unknown as ModuleType<P, J>;
 }
 
+/** The options a module class's constructor takes after the context: `ModuleOptions` for a defined module, its own extension (`MidiToCvOptions`) for a subclass. */
+export type ConstructionOptions<T> = T extends new (context: BaseAudioContext, options?: infer O) => unknown ? NonNullable<O> : never;
+
+/** A module type with construction options of its own, made by `catalogEntry`. */
+export interface CatalogEntry<T extends ModuleType = ModuleType> {
+  /** The module type. */
+  readonly type: T;
+  /** The options every instance the catalog builds starts from. */
+  readonly options: Omit<ConstructionOptions<T>, "id">;
+}
+
+/**
+ * A module type that carries fixed construction options for `createCatalog`: whoever builds from the catalog (`createRack`, a DAW's patch) calls `catalog.create(type, context, ...)`,
+ * which starts from these options. Use it for what the module's constructor takes and a patch cannot state, such as `MidiToCv`'s `scale`; `params` given here are defaults the
+ * instance's own `params` override, and `voices`, when the builder passes one, wins.
+ */
+export function catalogEntry<T extends ModuleType>(type: T, options: Omit<ConstructionOptions<T>, "id">): CatalogEntry<T> {
+  return { type, options };
+}
+
 /** What `createCatalog` returns: a set of module types looked up by name. */
 export interface Catalog {
   /** The types, in the order given. */
   readonly types: readonly ModuleType[];
   /** The type with this `type` name, or undefined. */
   get(type: string): ModuleType | undefined;
+  /**
+   * Builds an instance of the type named `type`, starting from the options its catalog entry carries (`catalogEntry`): `options` override them one by one, and `options.params` are laid over
+   * the entry's `params`. Throws when the catalog has no such type. Synchronous once `load(context)` has resolved.
+   */
+  create(type: string, context: BaseAudioContext, options?: ModuleOptions<any>): Module; // eslint-disable-line @typescript-eslint/no-explicit-any
   /** Loads every type for the context (and the worklet of `engine.meter`); after it resolves every type constructs synchronously. */
   load(context: BaseAudioContext): Promise<void>;
   /** The description of every type, as plain JSON. */
   describe(): ModuleDescription[];
 }
 
-/** Groups module types so data (a saved patch, an agent's request) can name them: `catalog.get("vcf")`. Throws when two types share a name. */
-export function createCatalog(types: readonly ModuleType[]): Catalog {
+/**
+ * Groups module types so data (a saved patch, an agent's request) can name them: `catalog.get("vcf")`. An item is a module type, or a `catalogEntry(Type, options)` that gives the type
+ * construction options of its own. Throws when two types share a name.
+ */
+export function createCatalog(items: ReadonlyArray<ModuleType | CatalogEntry>): Catalog {
   const byName = new Map<string, ModuleType>();
-  for (const t of types) {
+  const options = new Map<string, Record<string, unknown>>();
+  for (const item of items) {
+    const t = typeof item === "function" ? item : item.type;
     if (byName.has(t.type)) throw new Error(`createCatalog: two module types are named "${t.type}"`);
     byName.set(t.type, t);
+    if (typeof item !== "function") options.set(t.type, item.options as Record<string, unknown>);
   }
-  const list = Object.freeze([...types]);
+  const list = Object.freeze([...byName.values()]);
   return {
     types: list,
     get: (type) => byName.get(type),
+    create: (type, context, given) => {
+      const Type = byName.get(type);
+      if (!Type) throw new Error(`Catalog.create: there is no module type "${type}"; the types are: ${list.map((t) => t.type).join(", ")}`);
+      const fixed = options.get(type);
+      if (!fixed) return new Type(context, given);
+      const params = { ...(fixed.params as object | undefined), ...given?.params };
+      return new Type(context, { ...fixed, ...given, ...(Object.keys(params).length ? { params } : {}) } as never);
+    },
     load: async (context) => {
       // meters start at once on a context that has loaded them; a context without audioWorklet simply goes without
       await Promise.all([...list.map((t) => t.load(context)), loadMeters(context).catch(() => {})]);

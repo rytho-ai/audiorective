@@ -37,6 +37,7 @@ const Base = defineModule({
   description:
     "Turns notes and controllers into control signals: per-voice pitch, gate, velocity and trigger, plus pitch bend, mod wheel and two controllers. Allocates voices (lowest free voice, steals the oldest) and plays as an Instrument.",
   params: {
+    voices: param.number({ label: "Voices", default: 16, min: 1, max: 16, step: 1 }),
     glide: param.number({ label: "Glide", default: 0, min: 0, max: 1, unit: "s" }),
     bend: param.number({ label: "Bend range", default: 2, min: 0, max: 12, step: 1, unit: "st" }),
     ccA: param.number({ label: "CC A number", default: 74, min: 0, max: 127, step: 1 }),
@@ -78,6 +79,9 @@ interface VoiceState {
  * `pitch` is 1 per octave with 0 at C4 (MIDI note 60); `gate` is 0 or 1; `velocity` is 0 to 1; `trig` is 1 for 5 ms at every new note; `bend` is the wheel position
  * times the `bend` param (semitones), in octaves; `mod`, `ccA` and `ccB` are 0 to 1. `options.scale` multiplies each, for a rack with another convention.
  *
+ * The `voices` param (1 to 16, default 16) is how many of the instance's voices (`options.voices`) are live, changeable while it plays: it sets `activeVoices`, so a rack's patch
+ * can state it and a knob can move it; a value above the instance's voices means all of them.
+ *
  * Allocation: a note goes to the lowest voice whose gate is low (a voice in its release tail counts as free); when every voice is held the voice of the oldest
  * note-on is stolen, and its gate drops for about 4 ms so an envelope retriggers. A note already sounding is struck again on its own voice. Only the first
  * `activeVoices` voices are used. With one active voice the notes stack, last note priority: releasing the top note returns to the one below it, gate held.
@@ -96,6 +100,7 @@ export class MidiToCv extends Base implements Instrument {
   private bendNorm = 0;
   private readonly notes = cell<readonly number[]>([]);
   private readonly stopBend: () => void;
+  private readonly stopVoices: () => void;
   private gone = false;
   /** The note each voice is playing while its gate is high, -1 for a free voice. Tracked. */
   readonly voiceNotes: ReadonlyCell<readonly number[]>;
@@ -124,6 +129,14 @@ export class MidiToCv extends Base implements Instrument {
     this.notes.value = this.alloc.map(() => -1);
     this.voiceNotes = readonlyCell(this.notes);
     this.stopBend = this.params.bend.subscribe(() => this.applyBend());
+    // the `voices` param is how many of the instance's voices are live, live: more than the instance has means all of them
+    this.stopVoices = this.params.voices.subscribe(
+      (n) => {
+        const live = Math.max(1, Math.min(this.voices, Math.round(n)));
+        if (live !== this.activeVoices) this.activeVoices = live;
+      },
+      { immediate: true },
+    );
   }
 
   private now(): number {
@@ -287,6 +300,7 @@ export class MidiToCv extends Base implements Instrument {
     if (this.gone) return;
     this.gone = true;
     this.stopBend();
+    this.stopVoices();
     for (const c of [...Object.values(this.per).flat(), ...Object.values(this.mono)]) {
       try {
         c.stop();

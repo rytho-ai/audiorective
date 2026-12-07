@@ -20,7 +20,10 @@ import { splitRef, type Cable, type ParamRef, type ParamValue, type Patch, type 
 
 /** Options every rack takes. */
 export interface RackBaseOptions {
-  /** The module types a patch can name. `catalog.load(context)` must have resolved before `createRack`, so every module is built synchronously. */
+  /**
+   * The module types a patch can name. `catalog.load(context)` must have resolved before `createRack`, so every module is built synchronously. The rack builds each module with
+   * `catalog.create`, so a type given as `catalogEntry(Type, options)` starts from its options (`MidiToCv`'s `scale`); the rack's own `id`, `params` and `voices` go over them.
+   */
   catalog: Catalog;
   /** The channels of every `voices` jack: the `voices` each module is built with (default 1). Which of them are live (`activeVoices`) is the caller's. */
   voices?: number;
@@ -171,12 +174,11 @@ export function createRack(options: RackOptions): Rack {
     {
       key: (item) => item.key,
       create: (item) => {
-        const Type = catalog.get(item.type)!;
         const given = patch.value.modules.find((m) => m.id === item.id)?.params ?? {};
         const desc = descriptions.get(item.type)!;
         // a saved value the type refuses is left out (it is a problem, not a crash): the module starts at its default
         const params = Object.fromEntries(Object.entries(given).filter(([k, v]) => desc.params[k] && !paramProblem(item.id, k, desc.params[k], v)));
-        return new Type(context, { id: item.id, params, voices } as never);
+        return catalog.create(item.type, context, { id: item.id, params, voices });
       },
     },
   );
