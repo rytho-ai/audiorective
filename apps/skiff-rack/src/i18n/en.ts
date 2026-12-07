@@ -50,6 +50,8 @@ export const en = {
   "bar.skin.tip": "Skin: changes materials only, never the patch or the sound",
   "bar.add": "Module",
   "bar.add.tip": "Add a module (Enter, or right-click empty rack space)",
+  "bar.settings": "Settings",
+  "bar.settings.tip": "Settings: language, skin, cables, audio output, MIDI",
   "rec.saved": "Saved {name}: {s} s, {mb} MB, {khz} kHz stereo 24-bit.",
   "rec.saved.dropouts":
     "Saved {name}: {s} s, {mb} MB, {khz} kHz stereo 24-bit. The browser skipped {n} frames of audio while recording (silence in the file).",
@@ -358,4 +360,22 @@ export const en = {
   "audio.latency.unknown": "unknown",
   "engine.noSink": "this browser's AudioContext has no setSinkId, so the output stays on the system default device",
   "engine.sinkFailed": "the output device could not be selected: {why}",
+
+  // ---- settings ----
+  "settings.title": "Settings",
+  "settings.close": "Close settings",
+  "settings.sections": "Settings sections",
+  "settings.language": "Language",
+  "settings.language.note": "Changing the language reloads the page. Your patch is saved first; the sound restarts with your next click.",
+  "settings.appearance": "Appearance",
+  "settings.skin": "Skin",
+  "settings.skin.note": "A skin changes materials only, never the patch or the sound.",
+  "settings.cables": "Cables",
+  "settings.audio": "Audio",
+  "settings.midi": "MIDI",
+  "settings.midi.inputs": "Inputs",
+  "settings.midi.connected": "connected",
+  "settings.midi.none": "No MIDI input is connected.",
+  "settings.midi.connect": "Connect MIDI devices",
+  "settings.midi.note": "Every connected input plays the first MIDI·CV in the rack. The browser asks for permission the first time.",
 } as const;

@@ -1,4 +1,4 @@
-import { SKINS, savedSkin, setSkin, skinName, type SkinId } from "./skins";
+import { SKINS, onSkin as onSkinChange, savedSkin, setSkin, skinName, type SkinId } from "./skins";
 import { esc } from "./html";
 import { t, tn } from "../i18n";
 import type { RackEngine } from "../engine/rack-engine";
@@ -14,6 +14,7 @@ import { mountPatchMenu } from "./patch-menu";
 import { WavRecording, download } from "../engine/capture";
 import { openAudioMenu, type AudioMenuHost } from "./audio-menu";
 import { setViewPrefs, viewPrefs } from "./view-prefs";
+import { openSettings } from "./settings";
 
 const CARET = `<svg viewBox="0 0 14 14" style="width:10px;height:10px"><path d="M2 4.5h10L7 10.5z"/></svg>`;
 
@@ -48,7 +49,8 @@ export function mountToolbar(
     <div class="tb ghost" id="tb-lock" role="button" tabindex="0" title="${esc(t("bar.lock.tip"))}"><svg viewBox="0 0 14 14"><path d="M4 6V4.5a3 3 0 0 1 6 0V6h1v6.5H3V6zm1.6 0h2.8V4.5a1.4 1.4 0 0 0-2.8 0z"/></svg></div>
     <div class="tb" id="tb-keys" role="button" tabindex="0" aria-pressed="false" title="${esc(t("bar.keys.tip"))}"><svg viewBox="0 0 14 14"><path d="M1 3h12v8H1zm1.2 1.2v5.6h2.2V7.4H3.6V4.2zm3.4 5.6h2.8V7.4H7.6V4.2H6.4v3.2H5.6zm4 0h2.2V4.2h-1.4v3.2h-.8z" fill-rule="evenodd"/></svg><span>${esc(t("bar.keys"))}</span></div>
     <div class="tb" id="tb-skin" role="button" tabindex="0" title="${esc(t("bar.skin.tip"))}"><span id="tb-skin-name"></span>${CARET}</div>
-    <div class="tb acc" id="tb-add" role="button" tabindex="0" title="${esc(t("bar.add.tip"))}"><svg viewBox="0 0 14 14"><path d="M6 1.5h2V6h4.5v2H8v4.5H6V8H1.5V6H6z"/></svg><span>${esc(t("bar.add"))}</span></div>`;
+    <div class="tb acc" id="tb-add" role="button" tabindex="0" title="${esc(t("bar.add.tip"))}"><svg viewBox="0 0 14 14"><path d="M6 1.5h2V6h4.5v2H8v4.5H6V8H1.5V6H6z"/></svg><span>${esc(t("bar.add"))}</span></div>
+    <div class="tb ghost" id="tb-settings" role="button" tabindex="0" aria-haspopup="dialog" aria-label="${esc(t("bar.settings"))}" title="${esc(t("bar.settings.tip"))}"><svg viewBox="0 0 14 14"><path fill-rule="evenodd" d="M6 1h2l.4 1.6 1.1.5 1.4-.9 1.4 1.4-.9 1.4.5 1.1L13 6v2l-1.6.4-.5 1.1.9 1.4-1.4 1.4-1.4-.9-1.1.5L8 13H6l-.4-1.6-1.1-.5-1.4.9-1.4-1.4.9-1.4-.5-1.1L1 8V6l1.6-.4.5-1.1-.9-1.4 1.4-1.4 1.4.9 1.1-.5zM7 5a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg></div>`;
 
   // start / stop
   const run = bar.querySelector<HTMLElement>("#tb-run")!;
@@ -288,6 +290,8 @@ export function mountToolbar(
     onSkin?.(id);
   };
   apply(current);
+  // a skin chosen in Settings (or anywhere else) moves this button's label too; a new language rebuilds the bar on reload
+  onSkinChange((id) => id !== current && apply(id));
   const skinBtn = bar.querySelector<HTMLElement>("#tb-skin")!;
   let pop: HTMLElement | null = null;
   const close = () => {
@@ -327,6 +331,18 @@ export function mountToolbar(
     view.openBrowser();
   });
   add.addEventListener("keydown", (e) => (e.key === " " || e.key === "Enter") && (e.preventDefault(), e.stopPropagation(), view.openBrowser()));
+
+  // settings
+  const settingsBtn = bar.querySelector<HTMLElement>("#tb-settings")!;
+  const openSettingsPanel = () => openSettings({ audio: audioHost, player: play?.player ?? null, files, view });
+  settingsBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    openSettingsPanel();
+  });
+  settingsBtn.addEventListener(
+    "keydown",
+    (e) => (e.key === " " || e.key === "Enter") && (e.preventDefault(), e.stopPropagation(), openSettingsPanel()),
+  );
 
   // lock positions
   const lock = bar.querySelector<HTMLElement>("#tb-lock")!;

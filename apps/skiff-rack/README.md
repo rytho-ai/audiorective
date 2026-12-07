@@ -28,6 +28,7 @@ crosses those levels triggers ENV or SEQ, not only the app's own sequencer.
 - `src/engine/`: one module class per type (`modules.ts`: the definition plus what the rack adds, such as level taps), worklets in `worklets/` (SEQ, CLOCK, SCOPE), the VCF kernel in `kernels.ts`, native-node modules wired in `builds.ts`; `rack-engine.ts` runs `createRack` over the store's patch (modules by id, cables with `fade`, `problems`) and adds what is the app's: the context and its settings, voice counts, the jack state each worklet follows, the numbers the panel reads.
 - `src/ui/`: panels copied from the design canvas, the cable layer, the toolbar, the seven skins.
 - `src/i18n/`: English and Traditional Chinese (`en.ts`, `zh-hant.ts`; the second is typed from the first, so a missing key is a compile error). `t("area.key", { name })` is the only way UI text is written; panel silkscreen (module titles, knob and jack labels) is hardware and stays as printed in both languages. The language defaults to the browser's (`zh*` is Traditional Chinese), is saved as `rack:lang`, and switching reloads the page (the patch is autosaved first). `pnpm test` checks that both tables have the same keys and that every key the code uses exists.
+- `src/ui/settings.ts`: the settings dialog (gear in the toolbar): language, skin and cables, sample rate and output device, MIDI. Each control changes the same state as its twin elsewhere (the skin button, the Cables menu, the audio popup), so they stay in step.
 
 ## Editing the rack while it plays (P2)
 
