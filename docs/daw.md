@@ -171,6 +171,23 @@ workspace.exposePatchParameter(target: { trackId: string; slotId?: string }, ref
 workspace.moduleCatalog: Catalog                                         // the module types a patch can name
 ```
 
+**Modulation** ([Modulators on a track's effects](#modulators-on-a-tracks-effects)). On `Project`, `ProjectTrack` and `Workspace`:
+
+```ts fragment: signature listing copied from the declarations, not runnable code
+track.modulation: TrackModulation                                        // { patch: Patch, routes: ModulationRoute[] }; tracked
+addTrackModulator(trackId: string, modulator: { type: string; id?: string; params?: Record<string, ParamValue> }): string
+removeTrackModulator(trackId: string, modulatorId: string): void
+setTrackModulatorParam(trackId: string, modulatorId: string, param: string, value: ParamValue): void
+addTrackModulationRoute(trackId: string, route: { from: string; to: string; depth?: number }): void
+removeTrackModulationRoute(trackId: string, from: string, to: string): void
+setTrackModulationDepth(trackId: string, from: string, to: string, depth: number): void
+editModulation(trackId: string, patch: Patch): void                      // what the modulators' rack hands over
+setTrackModulation(trackId: string, modulation: TrackModulation): void
+workspace.modulationRack(trackId: string): Rack | undefined
+workspace.modulationProblems(trackId: string): readonly string[]
+workspace.effectModulation(trackId: string, slotId: string, parameterId: string): EffectModulationReading | undefined
+```
+
 `Project` only: `setVolumeAutomation(trackId: string, points: readonly AutomationPoint[]): void`, `setParameterAutomation(deviceId: string, parameterId: string, points: readonly AutomationPoint[]): void` ([parameter automation](#parameter-automation) of effects, plug-ins and the mixer), `setControllerLane(trackId: string, lane: ControllerLane): void` ([MIDI controller lanes](#midi-controller-lanes)), `setTrackEffectPreset(trackId: string, preset: EffectPreset): void`, `masterVolume: number`. `Workspace` only, to read and borrow: `trackMacroValue(trackId: string, macroId: string): Readable<number> | undefined`, `trackMacroAutomation(trackId: string, macroId: string): AutomationTarget | undefined`, `trackMixerOutput(trackId: string): AudioNode | undefined`, `trackEffectOutput(trackId: string): AudioNode | undefined`, `trackFilterResponse(...)`, `cells.levels: ReadonlyCell<WorkspaceLevels>`.
 
 **Workspace: playback and sync** ([Live browser workspace](#live-browser-workspace), [Apply Project edits to the live graph](#apply-project-edits-to-the-live-graph), [Mount playback controls](#mount-playback-controls)):
@@ -1721,6 +1738,23 @@ A WebCLAP device or an effect can delay its own signal (plug-in lookahead, a con
 - **Limit.** One edge compensates up to 1 second. A track that would need more is clamped and adds one line to `cells.warnings`: `Track "…" needs … samples of latency compensation, more than the 1 second limit: its compensation is clamped to 1 second.` An offline render stops on that warning like any other.
 - **Not compensated.** The live playhead and widgets, recording-take placement (`takePosition` keeps its own input-latency correction), per-clip alignment, and latency from outside the Workspace.
 
+### Modulators on a track's effects
+
+A track can hold modulators beside its inserts: modules of the Workspace's catalog (a synth `Lfo` or `Env`, or the Workspace's own `song-clock`) that move insert parameters. A parameter has three values: its **base** (the song's value, the knob, a macro or an automation lane), a **modulation range** (what its routes can sweep), and the **heard value** (the base plus what the routes add now, kept inside the parameter's range). A route never writes the base: it adds to the `AudioParam`'s sum on the audio thread, so automation and `setDeviceParameter` keep writing the base and Undo never has a modulated value to restore.
+
+`track.modulation` is `{ patch, routes }`. `patch` is a rack `Patch` of the modulators and the cables between them (a `song-clock`'s `x1` into an `Lfo`'s `clock` jack, with the `Lfo` set to Sync, keeps it on the beat across a tempo change). `routes` are `{ from: "modulatorId.jack", to: "effectId.parameterId", depth }`: the parameter ID is the one `effectSlotParameters` lists (a rack insert's exposed parameter is `"fx.vcf1.cutoff"`, an EQ band `"eq.band0.gain"`), and `depth` (-4 to 4) is how far a signal of +1 moves the parameter as a share of half its range, so 0.25 on a cutoff from 20 to 20000 Hz sweeps +-2500 Hz; a negative depth inverts. A switch (`enabled`, a filter's `mode`) and a reverb's `decay` cannot be routed.
+
+```ts fragment: Project verbs, each part of the surrounding project.edit (one Undo step)
+const lfo = song.addTrackModulator(track.id, { type: "lfo", params: { rate: 4 } }); // "lfo1"
+song.addTrackModulationRoute(track.id, { from: `${lfo}.sin`, to: "lp.frequency", depth: 0.25 });
+song.setTrackModulationDepth(track.id, `${lfo}.sin`, "lp.frequency", 0.5); // a knob drag: no step outside project.edit
+song.removeTrackModulationRoute(track.id, `${lfo}.sin`, "lp.frequency");
+```
+
+The Project holds no module catalog, so its verbs check structure only (the modulator exists, the effect parameter exists and can move). The Workspace checks the rest: `workspace.modulationRack(trackId)` is a hosted rack of the modulators whose verbs (`add("lfo")`, `connect`, `setParam`, `remove`) check against the catalog and refuse a delay-free loop between modulators with `check`, and hand each edit to the Project as one Undo step. `workspace.modulationProblems(trackId)` lists the routes it could not wire (a modulator type the catalog lacks, a jack that is not an output, an insert that passes dry). `workspace.effectModulation(trackId, slotId, parameterId)` reads `{ base, heard, low, high }` of a parameter, untracked and cheap: read it once per frame for a meter.
+
+Adding or removing a modulator, a cable or a route while playing fades like a rack's cable (8 ms), and an offline render builds the same modulators on its own transport, so a render and the live sound agree. Routes follow their effects: removing an insert, or a rack insert's exposed parameter, removes its routes in the same edit. The song file keeps them under `modulation` in `audiorective/state.json` (state version 7). Another DAW does not play them.
+
 ### Effect macros
 
 Each macro owns one normalized control and one or more built-in parameter targets. Set its mappings in a complete preset.
@@ -1980,12 +2014,12 @@ types: SaveWorkspaceOptions
 
 ```text
 values: AudioMedia, AudioMediaWriter, ClipTimeMap, DEFAULT_PATCH_VOICES, GENERATOR_MAX_NOTE_BEATS,
-  GENERATOR_WINDOW_BEATS, MAX_PATCH_VOICES, MeterMap, MidiClip, Project, ProjectSession, TempoMap, audioClipTimeMap,
-  clipGainAt, controllerExpressions, controllerMax, controllerRestValue, controllerSampleBeats, defineEffect,
-  defineExtension, defineGenerator, defineOperation, effectDeviceId, effectMacroRange, exportMidiFile,
-  generatorDeviceId, importMidiFile, mixerDeviceId, normalizeClipEnvelope, patchDeviceId, rackSlot, sessionFor,
-  splitEffectDeviceId, splitGeneratorDeviceId, splitMixerDeviceId, splitPatchDeviceId, tuningFrequency,
-  unityClipEnvelope
+  GENERATOR_WINDOW_BEATS, MAX_PATCH_VOICES, MAX_ROUTE_DEPTH, MeterMap, MidiClip, Project, ProjectSession, TempoMap,
+  audioClipTimeMap, clipGainAt, controllerExpressions, controllerMax, controllerRestValue, controllerSampleBeats,
+  defineEffect, defineExtension, defineGenerator, defineOperation, effectDeviceId, effectMacroRange, exportMidiFile,
+  generatorDeviceId, importMidiFile, mixerDeviceId, noModulation, normalizeClipEnvelope, patchDeviceId, rackSlot,
+  sessionFor, splitEffectDeviceId, splitGeneratorDeviceId, splitMixerDeviceId, splitPatchDeviceId, splitRouteTarget,
+  tuningFrequency, unityClipEnvelope
 types: AddMidiClipEdit, AddNotesEdit, AddSceneEdit, AddTrackEdit, AudioClip, AudioClipBase, AudioClipGainAutomation,
   AudioClipOptions, AudioClipSource, AudioClipStretch, AudioClipStretchInit, AudioMediaChunk, AudioMediaSpan,
   AudioMediaStorage, AudioSourceSpan, BeatRange, BusRole, ClearSlotEdit, ClipEnvelope, ClipGainPointEdit,
@@ -1996,22 +2030,23 @@ types: AddMidiClipEdit, AddNotesEdit, AddSceneEdit, AddTrackEdit, AudioClip, Aud
   EffectParameter, EffectPreset, EffectSlot, EffectSlotBase, EqSlot, ExtensionDefinition, ExtensionSummary, FilterSlot,
   GeneratedNote, GeneratorDefinition, GeneratorParameter, GeneratorRequest, GeneratorSong, GeneratorSongNote,
   HistoryEntrySummary, JsonSchema, JsonValue, LimiterSlot, MakeClipUniqueEdit, MarkerEdit, MediaAudioClip,
-  MediaAudioSource, MidiFileExportOptions, MidiFileImport, MidiFileImportOptions, MidiTimeBase, MoveClipEdit,
-  MoveDeviceEdit, MoveSceneEdit, MoveSlotClipEdit, Mutable, NewDevice, NewNoteEdit, OperationInfo, ParameterLane,
-  ParameterPointEdit, PatchState, PcmAudioClip, PcmAudioSource, ProjectAudio, ProjectClip, ProjectClipQuery,
-  ProjectClipSummary, ProjectContent, ProjectDevice, ProjectEditOperation, ProjectEditReceipt, ProjectEditRejection,
-  ProjectEditRequest, ProjectEditSongPart, ProjectExtension, ProjectMarker, ProjectMidiData, ProjectMidiEvent,
-  ProjectOperation, ProjectOperations, ProjectOptions, ProjectOverview, ProjectSend, ProjectSlotClipSummary,
-  ProjectTrack, ProjectVersion, RackSlot, RemoveClipEdit, RemoveDeviceEdit, RemoveNotesEdit, RemoveSceneEdit,
-  RemoveTrackEdit, RenameSceneEdit, ResizeClipEdit, ReverbSlot, RippleDeleteEdit, SamplerZone, SamplerZoneInput,
-  SecondsRange, SessionScene, SessionSlot, SetAudioClipEnvelopeEdit, SetAudioClipGainAutomationEdit, SetClipLoopEdit,
-  SetClipNameEdit, SetClipSourceRangeEdit, SetControllerLaneEdit, SetDeviceParameterEdit, SetMarkersEdit,
-  SetMasterVolumeEdit, SetMidiClipEdit, SetParameterAutomationEdit, SetTempoChangesEdit, SetTimeSignatureChangesEdit,
-  SetTitleEdit, SetTrackEffectPresetEdit, SetTrackEffectsEdit, SetTrackGeneratorEdit, SetTrackMacroValueEdit,
-  SetTrackMutedEdit, SetTrackNameEdit, SetTrackPanEdit, SetTrackRoutingEdit, SetTrackSamplerEdit, SetTrackSoloEdit,
-  SetTrackTuningEdit, SetTrackVolumeEdit, SetTuningEdit, SetVolumeAutomationEdit, SplitClipEdit, TempoChange, TimeRange,
-  TimeSignatureChange, TrackGenerator, TrackKind, TrackPatch, TrackPatchInput, TrackRouting, TrackSampler,
-  TrackSamplerInput, TrackSamplerSummary, Tuning, VolumePointEdit, WebClapDevice
+  MediaAudioSource, MidiFileExportOptions, MidiFileImport, MidiFileImportOptions, MidiTimeBase, ModulationRoute,
+  MoveClipEdit, MoveDeviceEdit, MoveSceneEdit, MoveSlotClipEdit, Mutable, NewDevice, NewNoteEdit, OperationInfo,
+  ParameterLane, ParameterPointEdit, PatchState, PcmAudioClip, PcmAudioSource, ProjectAudio, ProjectClip,
+  ProjectClipQuery, ProjectClipSummary, ProjectContent, ProjectDevice, ProjectEditOperation, ProjectEditReceipt,
+  ProjectEditRejection, ProjectEditRequest, ProjectEditSongPart, ProjectExtension, ProjectMarker, ProjectMidiData,
+  ProjectMidiEvent, ProjectOperation, ProjectOperations, ProjectOptions, ProjectOverview, ProjectSend,
+  ProjectSlotClipSummary, ProjectTrack, ProjectVersion, RackSlot, RemoveClipEdit, RemoveDeviceEdit, RemoveNotesEdit,
+  RemoveSceneEdit, RemoveTrackEdit, RenameSceneEdit, ResizeClipEdit, ReverbSlot, RippleDeleteEdit, SamplerZone,
+  SamplerZoneInput, SecondsRange, SessionScene, SessionSlot, SetAudioClipEnvelopeEdit, SetAudioClipGainAutomationEdit,
+  SetClipLoopEdit, SetClipNameEdit, SetClipSourceRangeEdit, SetControllerLaneEdit, SetDeviceParameterEdit,
+  SetMarkersEdit, SetMasterVolumeEdit, SetMidiClipEdit, SetParameterAutomationEdit, SetTempoChangesEdit,
+  SetTimeSignatureChangesEdit, SetTitleEdit, SetTrackEffectPresetEdit, SetTrackEffectsEdit, SetTrackGeneratorEdit,
+  SetTrackMacroValueEdit, SetTrackMutedEdit, SetTrackNameEdit, SetTrackPanEdit, SetTrackRoutingEdit,
+  SetTrackSamplerEdit, SetTrackSoloEdit, SetTrackTuningEdit, SetTrackVolumeEdit, SetTuningEdit, SetVolumeAutomationEdit,
+  SplitClipEdit, TempoChange, TimeRange, TimeSignatureChange, TrackGenerator, TrackKind, TrackModulation, TrackPatch,
+  TrackPatchInput, TrackRouting, TrackSampler, TrackSamplerInput, TrackSamplerSummary, Tuning, VolumePointEdit,
+  WebClapDevice
 ```
 
 ### `@audiorective/daw/selection`
@@ -2033,9 +2068,9 @@ types: OpenDawProjectResult, PortabilityReport
 ```text
 values: WORKSPACE_WARNING_CODES, Workspace, WorkspaceLoop, createOpfsAudioMediaWriter, exportAudioFallbackTo,
   importAudioFiles, moduleEffect, renderMixRange, renderSession, renderStems, scheduleClipEnvelope
-types: AudioFallbackOptions, AudioFileInput, ImportAudioFilesOptions, ImportAudioFilesResult, LiveNote, LiveNoteInput,
-  MixRangeOptions, MixRangeResult, MixSeam, ModuleEffectOptions, PatchHost, PitchFilterRow, PitchFilters,
-  PlaybackEditStatus, PreparedClipStretch, RangeAuditionState, RenderSessionOptions, RenderSessionResult,
+types: AudioFallbackOptions, AudioFileInput, EffectModulationReading, ImportAudioFilesOptions, ImportAudioFilesResult,
+  LiveNote, LiveNoteInput, MixRangeOptions, MixRangeResult, MixSeam, ModuleEffectOptions, PatchHost, PitchFilterRow,
+  PitchFilters, PlaybackEditStatus, PreparedClipStretch, RangeAuditionState, RenderSessionOptions, RenderSessionResult,
   RenderStemsOptions, StemsResult, TakeAnchor, TrackInstrument, WorkspaceLevels, WorkspaceOpenOptions, WorkspaceOptions,
   WorkspacePlayer, WorkspaceSource, WorkspaceWarning, WorkspaceWarningCode, WorkspaceWarningSeverity
 ```

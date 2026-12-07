@@ -14,9 +14,11 @@ import {
   type EffectMacroSettings,
   type EffectPreset,
 } from "./effect-preset";
-import { effectSlotParameters } from "./device-parameters";
+import { effectSlotParameters, isEffectLaneParameter } from "./device-parameters";
 import { RackEffect, type PatchHost } from "./rack-runtime";
-import type { Rack, RackEdit } from "@audiorective/rack";
+import type { Patch, Rack, RackEdit } from "@audiorective/rack";
+import { noModulation, splitRouteTarget, type TrackModulation } from "./modulation";
+import { ModulationBank, type EffectModulationReading, type ModulationTarget } from "./modulation-runtime";
 import { LiveEffectMacro, type MacroTarget, type EffectMacro } from "./effect-macro";
 export type { EffectMacro };
 
@@ -51,6 +53,16 @@ export type CustomSlotHost = Readonly<{
   warn(slotId: string, effectId: string, problem: string): void;
   /** What a rack insert builds from and where its edits go; absent, a rack slot passes dry with a warning. */
   rack?: PatchHost;
+  /** What the track's modulators build from and where their edits go; absent, the track's modulation is not played. */
+  modulation?: ModulationHost;
+}>;
+
+/** What a track's modulators need from the Workspace: the module types they can be, and where an edit of their patch goes (an Undo step of the Project); a string refuses the edit. */
+export type ModulationHost = Readonly<{
+  /** The module types a modulator can be. */
+  catalog: PatchHost["catalog"];
+  /** Applies an edit of the modulators' patch to the Project; returns a string to refuse it. */
+  edit(edit: RackEdit, next: Patch): string | void;
 }>;
 
 const describe = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -118,12 +130,15 @@ export class TrackEffects {
   /** Custom effects built by `prepare` and not yet placed in the effects, by slot ID. */
   private prepared = new Map<string, { effectId: string; outcome: CustomOutcome }>();
   private disposed = false;
+  private modulation: TrackModulation = noModulation;
+  private bank?: ModulationBank;
 
   constructor(
     private readonly context: BaseAudioContext,
     effects: readonly EffectSlot[] = [],
     macros: readonly EffectMacroSettings[] = noMacros,
     private readonly host?: CustomSlotHost,
+    modulation: TrackModulation = noModulation,
   ) {
     const settings = cell<readonly EffectSlot[]>(Object.freeze([]));
     const macroCells = cell<readonly EffectMacro[]>(Object.freeze([]));
@@ -132,6 +147,7 @@ export class TrackEffects {
     this.cells = { effects: readonlyCell(settings), macros: readonlyCell(macroCells) };
     try {
       this.setPreset({ effects, macros });
+      this.setModulation(modulation);
     } catch (error) {
       this.dispose();
       throw error;
@@ -160,6 +176,57 @@ export class TrackEffects {
     void this.cells.effects.value;
     const node = this.nodes.get(slotId);
     return node?.type === "rack" ? node.processor.rack : undefined;
+  }
+
+  /**
+   * The live bank of this track's modulators: the rack they run in (`bank.rack`; its verbs check an edit against the catalog and hand it to the Project) and the routes to the inserts' parameters. It exists once the
+   * track has a modulator or a route, or when `create` asks for it; `undefined` before, and for a Workspace with no module catalog for it.
+   */
+  modulationBank(create = false): ModulationBank | undefined {
+    if (this.bank || !create || this.disposed) return this.bank;
+    const host = this.host?.modulation;
+    if (!host) return undefined;
+    this.bank = new ModulationBank(
+      this.context,
+      { catalog: host.catalog, apply: (edit, next) => host.edit(edit, next), target: (to) => this.modulationTarget(to) },
+      this.modulation,
+    );
+    return this.bank;
+  }
+
+  /** Makes the modulators and routes follow `modulation`. A track with none keeps no bank. */
+  setModulation(modulation: TrackModulation): void {
+    this.assertAlive();
+    this.modulation = modulation;
+    const wanted = modulation.patch.modules.length > 0 || modulation.routes.length > 0;
+    const bank = this.modulationBank(wanted);
+    bank?.drive(modulation);
+  }
+
+  /** The base, heard value and reachable range of the insert parameter `"effectId.parameterId"`, or `undefined` for a parameter a route cannot move. A parameter with no route reports `heard` equal to `base`. Read it once per frame. */
+  effectModulation(slotId: string, parameterId: string): EffectModulationReading | undefined {
+    const to = `${slotId}.${parameterId}`;
+    const target = untracked(() => this.modulationTarget(to));
+    if (!target) return undefined;
+    const reading = this.bank?.heard(to);
+    if (reading) return reading;
+    const base = target.param.read();
+    return { base, heard: base, low: base, high: base };
+  }
+
+  /** The parameter a route's `to` names: the schedulable parameter of the insert and the range of its row, or `undefined` when the parameter is not one a route can move or the insert passes dry. */
+  private modulationTarget(to: string): ModulationTarget | undefined {
+    const slots = this.cells.effects.value;
+    const at = splitRouteTarget(to, slots);
+    const slot = at && slots.find(({ id }) => id === at.slotId);
+    const node = at && this.nodes.get(at.slotId);
+    if (!at || !slot || !node || !isEffectLaneParameter(slot, at.parameterId)) return undefined;
+    const row = effectSlotParameters(slot).find(({ id }) => id === at.parameterId);
+    if (!row || row.choices) return undefined;
+    // a rack insert's parameters belong to modules that come and go with its patch
+    if (node.type === "rack") void node.processor.rack.modules.value;
+    const param = node.type === "custom" ? customParam(node, at.parameterId) : builtinParam(node, at.parameterId);
+    return param && { param, min: row.min, max: row.max };
   }
 
   macro(id: string): EffectMacro | undefined {
@@ -464,6 +531,7 @@ export class TrackEffects {
         );
       }
       this.nodes = next;
+      this.bank?.retarget();
       this.macros = macroNodes;
       this.macroDefinitions = macros;
       if (!this.chain) this.chain = new EffectChain(this.context, desired);
@@ -600,6 +668,8 @@ export class TrackEffects {
     this.macros.clear();
     this.macroCells.value = [];
     this.macroSink?.disconnect();
+    this.bank?.dispose();
+    this.bank = undefined;
     this.chain?.dispose();
     this.clearPrepared();
     this.nodes.clear();

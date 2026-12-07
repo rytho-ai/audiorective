@@ -80,7 +80,7 @@ describe("a file an earlier build wrote", () => {
   test("saving writes the arriving meaning and the current version marker (6, at least 4), and the curves reopen identical, also after a second save", () => {
     const opened = openDawProject(legacy);
     const saved = saveDawProject(opened.project);
-    expect(sidecar(saved).version).toBe(6);
+    expect(sidecar(saved).version).toBe(7);
     // Arrival is the previous point's shape (the first writes its own).
     expect(interpolations(xmlOf(saved), '<Target expression="gain"/>')).toEqual(["hold", "hold", "linear", "hold", "linear"]);
     expect(interpolations(xmlOf(saved), '<Target parameter="track1-volume"/>')).toEqual(["linear", "linear", "hold", "linear"]);
@@ -105,7 +105,7 @@ describe("a file an earlier build wrote", () => {
     const opened = openDawProject(zipSync(files));
     expect(opened.warnings.join()).toContain("Kept in the file");
     const saved = saveDawProject(opened.project);
-    expect(sidecar(saved).version).toBe(6);
+    expect(sidecar(saved).version).toBe(7);
     expect(interpolations(xmlOf(saved), '<Target parameter="track1-volume"/>')).toEqual(["linear", "linear", "hold", "linear"]);
     const again = openDawProject(saved);
     expect(volumeOf(again.project)).toEqual(volumeCurve);

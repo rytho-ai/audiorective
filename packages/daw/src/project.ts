@@ -156,6 +156,8 @@ export {
   splitGeneratorDeviceId,
 } from "./device-parameters";
 export { patchDeviceId, splitPatchDeviceId, DEFAULT_PATCH_VOICES, MAX_PATCH_VOICES } from "./rack-patch";
+export { MAX_ROUTE_DEPTH, noModulation, splitRouteTarget } from "./modulation";
+export type { ModulationRoute, TrackModulation } from "./modulation";
 export type { PatchState, TrackPatch, TrackPatchInput } from "./rack-patch";
 export { defineGenerator, GENERATOR_WINDOW_BEATS, GENERATOR_MAX_NOTE_BEATS } from "./generator";
 export type {

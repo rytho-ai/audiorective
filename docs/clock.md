@@ -114,6 +114,26 @@ Read [advanced rulers](./clock-advanced.md#rulers--reading-the-beat-axis) for co
 - Source-second loops: [RangeLoop](./clock-advanced.md#repeat-a-source-second-range).
 - Controlled time and native audio tests: [deterministic tests](./clock-advanced.md#testing-scheduling-deterministically).
 
+## The song position as signals
+
+`createSongClock(clock, options?)` makes a module type (see [Modules](./modules.md)) that follows a `Clock` and writes the song position into its output jacks on the audio clock, so modulators and other modules can lock to the beat. Build one per clock, load nothing (it is a native module), and `new Type(context)` on the context the clock runs on.
+
+```ts fragment: a module type bound to one clock
+const SongClock = createSongClock(clock);
+const song = new SongClock(context, { id: "song" });
+song.jack("x1")!.node.connect(lfo.jack("clock")!.node); // an Lfo set to Sync follows the beat
+```
+
+| Jack                         | Carries                                                                        |
+| ---------------------------- | ------------------------------------------------------------------------------ |
+| `beat`                       | a pulse on every beat, `gate` beats wide (param, default 0.25)                 |
+| `bar`                        | a pulse on every bar line of `clock.meter`                                     |
+| `phase`                      | a ramp from 0 to 1 over `division` (param: 1/4 beat to 4 bars, default 1 beat) |
+| `run`                        | high while the transport plays                                                 |
+| `x4`, `x2`, `x1`, `d2`, `d4` | 50 % square clocks with one rising edge every 1/4, 1/2, 1, 2 and 4 beats       |
+
+Every edge is scheduled against the clock's timeline as `AudioParam` events, so it lands on its exact sample at any tempo; a seek, a stop, a pause and a tempo change (also a ramp) re-time what is queued; and every output is 0 while the transport is stopped or paused. `options.fold` maps the transport's beats onto song beats for a looped arrangement (the DAW passes its loop): the transport runs on while the song position wraps, and the edges follow the song. `options.high` sets the level of a high gate (default 1). A synth `Lfo` set to Sync with this module on its `clock` jack stays on the beat across a tempo change. The DAW's Workspace adds one to its module catalog as `song-clock` (titled `SongClock`), so a patch or a track's modulators can use it.
+
 ## Exports
 
 Every name below is exported by the entry named in its heading, and nothing else is. `pnpm check:exports` fails when a list and the package's built declarations differ; `node scripts/check-exports.mjs --write` regenerates it.
@@ -122,12 +142,13 @@ Every name below is exported by the entry named in its heading, and nothing else
 
 ```text
 values: Clock, CycleBarRuler, CycleTimeRuler, IntervalTickSource, LinearBarRuler, LinearTimeRuler, ManualTickSource,
-  RangeLoop, TempoParam, Timeline, WorkerTickSource, beatsPerBar, cycleGridPoints, gridPoints, renderTimeline
+  RangeLoop, TempoParam, Timeline, WorkerTickSource, beatsPerBar, createSongClock, cycleGridPoints, gridPoints,
+  renderTimeline
 types: BeatTiming, CancellableEvent, ClockOptions, CoreTickWindow, CycleBarPoint, CycleBarRulerOptions, CycleBarWindow,
   CycleGridPoint, CycleSpan, CycleTimePoint, CycleTimeRulerOptions, GridPoint, LinearBarPoint, LinearBarRulerOptions,
   LinearBarWindow, LinearTimePoint, LoopRange, LoopSlice, MissedGap, RenderAction, RenderTimelineOptions, ResetReason,
-  Ruler, Scheduler, SchedulerHandle, SchedulerWindow, TempoParamOptions, TickSource, TickWindow, TimeSignature,
-  TimeSource, TimelineLike, TransportChange, TransportChangeType, TransportState
+  Ruler, Scheduler, SchedulerHandle, SchedulerWindow, SongClockOptions, SongFold, SongFoldSegment, TempoParamOptions,
+  TickSource, TickWindow, TimeSignature, TimeSource, TimelineLike, TransportChange, TransportChangeType, TransportState
 ```
 
 ## Common errors

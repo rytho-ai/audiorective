@@ -62,4 +62,8 @@ export function updateEffects(runtime: TrackRuntime, track: ProjectTrack): void 
   } else if (effectsChanged) runtime.effects.setEffects(track.effects);
   runtime.effectSettings = track.effects;
   runtime.macroSettings = track.effectMacros;
+  if (runtime.modulationSettings !== track.modulation) {
+    runtime.effects.setModulation(track.modulation);
+    runtime.modulationSettings = track.modulation;
+  }
 }

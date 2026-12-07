@@ -6,6 +6,7 @@ import type { TrackSampler } from "./track-sampler";
 import type { MidiSink } from "./midi-sink";
 import type { Channel, Send } from "@audiorective/effects";
 import type { EffectSlot, EffectMacroSettings } from "./effect-preset";
+import type { TrackModulation } from "./modulation";
 import type { TrackEffects } from "./track-effects";
 import type { PatchInstrument } from "./rack-runtime";
 import type { AudioTrackSession } from "./audio-track-session";
@@ -86,6 +87,8 @@ export type TrackRuntime = {
   effectSettings: readonly EffectSlot[];
   /** Last applied normalized macro values and target mappings. */
   macroSettings: readonly EffectMacroSettings[];
+  /** The modulation last applied to the effects, to tell an edited one from an unchanged one. */
+  modulationSettings: TrackModulation;
   /** Last bound track gain points in project seconds; omitted before binding. */
   automationPoints?: readonly AutomationPoint[];
   /** Track gain curve in project seconds; omitted when no automation is bound. */

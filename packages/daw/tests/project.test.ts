@@ -359,7 +359,7 @@ describe("DAWproject native slice", () => {
     ] as const;
     project.setTrackEffectPreset(track.id, { effects: [filter], macros });
     const state = JSON.parse(text.decode(unzipSync(saveDawProject(project))["audiorective/state.json"]));
-    expect(state.version).toBe(6);
+    expect(state.version).toBe(7);
     expect(state.effectMacros[track.id]).toEqual(macros);
     expect(state).not.toHaveProperty("rackMacros");
     const reopened = openDawProject(saveDawProject(project));
@@ -390,7 +390,7 @@ describe("DAWproject native slice", () => {
     expect(reopened.project.tracks[0].effectMacros).toEqual(macros);
     // Saving it again writes the new key.
     const again = JSON.parse(text.decode(unzipSync(saveDawProject(reopened.project))["audiorective/state.json"]));
-    expect(again.version).toBe(6);
+    expect(again.version).toBe(7);
     expect(again.effectMacros[track.id]).toEqual(macros);
     expect(again).not.toHaveProperty("rackMacros");
     reopened.project.dispose();

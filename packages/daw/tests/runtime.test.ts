@@ -100,7 +100,8 @@ vi.mock("@audiorective/clock", async () => {
       fakes.clocks.push(this);
     }
   }
-  return { Clock, Timeline };
+  const createSongClock = () => ({ type: "song-clock", title: "SongClock", describe: () => ({}), load: async () => undefined });
+  return { Clock, Timeline, createSongClock };
 });
 vi.mock("@audiorective/launcher", () => ({
   ClipLauncher: class {

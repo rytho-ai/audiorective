@@ -2,7 +2,7 @@ import { importedBundles } from "./project-persistence";
 import { chainFadeSeconds, chainLead, holdSeconds, playbackLead, smoothGain } from "./internal/playback-gain";
 import { WidthPath } from "./width-path";
 import { probeWidth } from "./internal/width-probe";
-import { Clock, Timeline } from "@audiorective/clock";
+import { Clock, Timeline, createSongClock } from "@audiorective/clock";
 import type { LoopRange, TickSource, TickWindow } from "@audiorective/clock";
 import {
   Sampler,
@@ -30,7 +30,7 @@ import { ClipLauncher, type Clip as SessionClip, type ClipSpec } from "@audiorec
 import type { WaveStretchAnchor, WaveStretchProcessor } from "@audiorective/player";
 import { effectInsertWarning } from "./internal/effect-warning";
 import { makeWarning, type WarnFn, type WorkspaceWarning, type WorkspaceWarningCode } from "./workspace-warning";
-import { automatedKey, effectsNeedPrepare, TrackEffects, type CustomSlotHost } from "./track-effects";
+import { automatedKey, effectsNeedPrepare, TrackEffects, type CustomSlotHost, type ModulationHost } from "./track-effects";
 import type { EffectDefinition } from "./effect-preset";
 import { GeneratorPlayback, type GeneratorHost } from "./generator-playback";
 import type { GeneratedNote, GeneratorDefinition } from "./generator";
@@ -56,7 +56,8 @@ import {
   type DeviceParameterRecord,
 } from "./device-parameters";
 import { audioParamLane, laneId, webClapLane, type LaneTarget } from "./lane-targets";
-import { describeRackEdit, patchCatalog, PatchInstrument, type PatchHost } from "./rack-runtime";
+import { describeModulationEdit, describeRackEdit, patchCatalog, PatchInstrument, type PatchHost } from "./rack-runtime";
+import type { EffectModulationReading } from "./modulation-runtime";
 import { splitPatchDeviceId, patchDeviceId } from "./rack-patch";
 import type { Patch, Rack } from "@audiorective/rack";
 import type { TempoMap } from "./tempo-map";
@@ -296,13 +297,15 @@ export class Workspace {
         (device.bundleUrl && loaded.get(device.pluginId)?.has(device.bundleUrl) ? device.bundleUrl : undefined),
     };
   }
+  /** The `song-clock` module type of this Workspace: the song position (beats, bars, a phase ramp, clocks) as signals, on the Workspace's own transport and following its loop. */
+  private songClock!: ModuleType;
   private moduleCatalogs = new WeakMap<object, Catalog>();
   private defaultCatalog?: Catalog;
   /** The catalog of `modules` (the base modules and these), made once per list. */
   private catalogOf(modules: readonly ModuleType[] | undefined): Catalog {
-    if (!modules) return (this.defaultCatalog ??= patchCatalog());
+    if (!modules) return (this.defaultCatalog ??= patchCatalog([], [this.songClock]));
     let catalog = this.moduleCatalogs.get(modules);
-    if (!catalog) this.moduleCatalogs.set(modules, (catalog = patchCatalog(modules)));
+    if (!catalog) this.moduleCatalogs.set(modules, (catalog = patchCatalog(modules, [this.songClock])));
     return catalog;
   }
   /** The module types a patch of this Workspace can name: the base ones (`audio-in`, `audio-out`, `midi-to-cv`) and `WorkspaceOptions.modules`. Describe them for a module browser with `catalog.describe()`. */
@@ -311,7 +314,9 @@ export class Workspace {
   }
   /** Loads the module types a track's patches need on this context (once), or `undefined` when it has no patch: a track without one waits for nothing. */
   private loadModules(track: ProjectTrack, options: WorkspaceOptions): Promise<void> | undefined {
-    return track.patch || track.effects.some((slot) => slot.type === "rack") ? this.catalogOf(options.modules).load(this.context) : undefined;
+    return track.patch || track.modulation.patch.modules.length || track.effects.some((slot) => slot.type === "rack")
+      ? this.catalogOf(options.modules).load(this.context)
+      : undefined;
   }
   private readonly tracks = new Map<string, TrackRuntime>();
   /** What every track's generator playback reads from this Workspace. */
@@ -419,6 +424,7 @@ export class Workspace {
       tickSource: options.tickSource,
       onTick: (window) => this.schedule(window),
     });
+    this.songClock = createSongClock(this.clock, { fold: () => this.fold });
     this.stopWatchingArrangement = this.arrangement.subscribe((on) => untracked(() => this.arrangementChanged(on)));
     this.sessionCell = readonlyCell(() => {
       this.sessionRevision.$();
@@ -1349,6 +1355,25 @@ export class Workspace {
     };
   }
 
+  /** What a track's modulators build from and where their edits go: the song's Undo, as one step per edit. */
+  private modulationHost(trackId: string, live: () => boolean, stage: TrackStage): ModulationHost {
+    const workspace = this;
+    return {
+      get catalog() {
+        return workspace.catalogOf((live() ? workspace.options : stage.options).modules);
+      },
+      edit: (edit, next) => {
+        if (!live()) return "The song is still opening; edit its modulators once it is open.";
+        try {
+          const project = this.project;
+          project.edit(describeModulationEdit(edit), () => project.editModulation(trackId, next));
+        } catch (error) {
+          return error instanceof Error ? error.message : String(error);
+        }
+      },
+    };
+  }
+
   private async createTrack(track: ProjectTrack, stage: TrackStage = this.liveStage()): Promise<TrackRuntime> {
     const automationGain = this.context.createGain();
     let strip: MixerStrip | undefined;
@@ -1359,6 +1384,7 @@ export class Workspace {
     if (modules) await modules;
     const host: CustomSlotHost = {
       rack: this.patchHost(track.id, live, stage),
+      modulation: this.modulationHost(track.id, live, stage),
       definition: (id) => (live() ? this.options : stage.options).effects?.find((definition) => definition.id === id),
       warn: (slotId, effectId, problem) => {
         const name = (live() ? this.project : stage.project).tracks.find((item) => item.id === track.id)?.name ?? track.name;
@@ -1375,7 +1401,8 @@ export class Workspace {
         chain = new TrackEffects(this.context, [], [], host);
         await chain.prepare(track.effects);
         chain.setPreset({ effects: track.effects, macros: track.effectMacros });
-      } else chain = new TrackEffects(this.context, track.effects, track.effectMacros, host);
+        chain.setModulation(track.modulation);
+      } else chain = new TrackEffects(this.context, track.effects, track.effectMacros, host, track.modulation);
     } catch (error) {
       // Nothing is registered yet, so release whatever was built before the failure.
       chain?.dispose();
@@ -1401,6 +1428,7 @@ export class Workspace {
       effects: chain!,
       effectSettings: track.effects,
       macroSettings: track.effectMacros,
+      modulationSettings: track.modulation,
       sendName: strip.sendName,
       sends: new Map(),
       lanes: new Map(),
@@ -2414,6 +2442,33 @@ export class Workspace {
     const runtime = this.tracks.get(target.trackId);
     if (!runtime) return undefined;
     return target.slotId === undefined ? runtime.patch?.rack : runtime.effects.rackOf(target.slotId);
+  }
+
+  /**
+   * The live rack of a track's modulators, or `undefined` when the track is not running (before `sync()`) or the Workspace has no module catalog for it. It is a hosted rack, made on the first call: its verbs
+   * (`add("lfo")`, `connect`, `setParam`, `remove`) check the edit against the module catalog (a delay-free loop between modulators is refused with `check`) and hand it to the Project (`project.editModulation`), so each is
+   * one Undo step. The modulators are modules of `WorkspaceOptions.modules`, and the Workspace's own `song-clock`. Route a modulator's output to an insert's parameter with `project.addTrackModulationRoute`.
+   */
+  modulationRack(trackId: string): Rack | undefined {
+    return this.tracks.get(trackId)?.effects.modulationBank(true)?.rack;
+  }
+
+  /**
+   * What a track's modulation could not wire: a route from a modulator that is not running (its type is not in the catalog) or from a jack it lacks, or to an insert that passes dry. One sentence each; empty
+   * when every route plays. The modulators' own cables are in `modulationRack(trackId).problems`.
+   */
+  modulationProblems(trackId: string): readonly string[] {
+    return this.tracks.get(trackId)?.effects.modulationBank()?.problems.value ?? [];
+  }
+
+  /**
+   * The base, the heard value and the reachable range of an insert parameter (`slotId` and the parameter ID `effectSlotParameters` lists, as `project.setDeviceParameter` names it), or `undefined` for an
+   * unknown track, insert or parameter, one a route cannot move (a switch), or an insert that passes dry. `base` is the parameter's own value: the song's value, a macro or an automation lane, which routes never
+   * write; `heard` is the base plus what the routes add now, inside the parameter's range; `low` and `high` are the range the routes can sweep from the base. A parameter with no route reports all of them equal to the base.
+   * Not tracked: read it once per frame, as a meter does.
+   */
+  effectModulation(trackId: string, slotId: string, parameterId: string): EffectModulationReading | undefined {
+    return this.tracks.get(trackId)?.effects.effectModulation(slotId, parameterId);
   }
 
   /**

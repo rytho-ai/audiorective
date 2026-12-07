@@ -22,10 +22,10 @@ import type { MidiSink } from "./midi-sink";
 /** The module types every Workspace knows for its patches, beside `WorkspaceOptions.modules`: `audio-in` and `audio-out` (a rack insert's way in and out) and `midi-to-cv` (a patch instrument's notes). */
 export const patchBaseModules: readonly ModuleType[] = Object.freeze([AudioIn, AudioOut, MidiToCv] as unknown as ModuleType[]);
 
-/** The catalog a Workspace builds its patches from: the base modules and `modules`; a type given twice is kept once, the later one (so an app can restyle a base module). */
-export function patchCatalog(modules: readonly ModuleType[] = []): Catalog {
+/** The catalog a Workspace builds its patches from: the base modules, the modules the Workspace itself makes (its `song-clock`) and `modules`; a type given twice is kept once, the later one (so an app can restyle a base module). */
+export function patchCatalog(modules: readonly ModuleType[] = [], workspaceModules: readonly ModuleType[] = []): Catalog {
   const byType = new Map<string, ModuleType>();
-  for (const type of [...patchBaseModules, ...modules]) byType.set(type.type, type);
+  for (const type of [...patchBaseModules, ...workspaceModules, ...modules]) byType.set(type.type, type);
   return createCatalog([...byType.values()]);
 }
 
@@ -52,6 +52,24 @@ export function describeRackEdit(edit: RackEdit): string {
       return `Set ${edit.module}.${edit.param}`;
     case "move":
       return `Move ${edit.id}`;
+  }
+}
+
+/** What an edit of a track's modulators is called in the Undo list. */
+export function describeModulationEdit(edit: RackEdit): string {
+  switch (edit.op) {
+    case "add":
+      return `Add modulator ${edit.type}`;
+    case "remove":
+      return `Remove modulator ${edit.id}`;
+    case "connect":
+      return `Connect modulators ${edit.cable.from} to ${edit.cable.to}`;
+    case "disconnect":
+      return `Disconnect modulators ${edit.cable.from} from ${edit.cable.to}`;
+    case "setParam":
+      return `Set modulator ${edit.module}.${edit.param}`;
+    case "move":
+      return `Move modulator ${edit.id}`;
   }
 }
 

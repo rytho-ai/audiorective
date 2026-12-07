@@ -1838,6 +1838,18 @@
         "Sets the knob with `project.setDeviceParameter` and automates it with `project.setParameterAutomation` on `effectDeviceId(trackId, slotId)`",
         "Edits cables through `workspace.patchRack({ trackId, slotId })` (or `project.editPatch` inside `project.edit`) so each edit is an Undo step of the song"
       ]
+    },
+    {
+      "id": 141,
+      "prompt": "In a DAW project app, a pad track has a filter insert. I want an LFO that sweeps the filter cutoff in time with the song's beat (it must stay locked after a tempo change), a depth I can drag per route, and a meter that shows where the cutoff really is while the knob and an automation lane keep controlling the base value. Everything undoable with the song's Undo and saved with the song. Show the project and workspace setup. Don't run anything.",
+      "expected_output": "Adds modulators with project.addTrackModulator (a synth Lfo set to sync and the Workspace's song-clock module, cabled song-clock x1 into the Lfo clock jack with workspace.modulationRack(trackId) or project.editModulation), routes lfo.sin to the filter's frequency with project.addTrackModulationRoute({ from, to: 'filterId.frequency', depth }) and changes depth with project.setTrackModulationDepth, gives the Workspace the Lfo in WorkspaceOptions.modules, reads workspace.effectModulation(trackId, slotId, 'frequency') for { base, heard } once per frame, and leaves the base to setDeviceParameter or a project.setParameterAutomation lane. Does not write the modulated value into the parameter, does not run its own timer or LFO node, and notes that modulation is saved in the song.",
+      "files": [],
+      "expectations": [
+        "Adds an Lfo modulator and a route to the filter's frequency with project.addTrackModulator and project.addTrackModulationRoute",
+        "Locks the Lfo to the beat with the Workspace's song-clock module (Sync on, song-clock x1 into the Lfo clock jack)",
+        "Reads the heard value with workspace.effectModulation and keeps the base with setDeviceParameter or an automation lane",
+        "Does not write the modulated value into the parameter or use its own timer or LFO node"
+      ]
     }
   ]
 }
