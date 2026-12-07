@@ -26,29 +26,29 @@ Signal convention: audio is -5..+5 V, pitch is 1 V per octave with 0 V = C4, gat
 (`m3.saw`); params are `moduleId.param` (`m4.cutoff`). Any output can go to any input; a feedback loop needs an ECHO in it. MIDI·CV's jacks are named
 as the library names them (`pitch`, `gate`, `velocity`, `trig`, `bend`, `mod`, `ccA`, `ccB`).
 
-| Tool                  | Made by                      | Does                                                                                                              |
-| --------------------- | ---------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `audiorective_status` | relay                        | which page is driven, audio state                                                                                 |
-| `list_module_types`   | `rackTools` (`describe()`)   | 13 types: params (range, unit, scale, default), jacks (direction, signal, voices, depth), delaying paths          |
-| `read_patch`          | `rackTools` + app `decorate` | modules and their params, cables (ids, voices), `problems`, `hints`; the app adds row, slot, settings, file, undo |
-| `add_module`          | `rackTools`                  | `{type, id?, params?}`; goes to the first free place, `move_module` places it                                     |
-| `remove_module`       | `rackTools`                  | `{id}`                                                                                                            |
-| `connect`             | `rackTools`                  | `{from:"m2.saw", to:"m3.in", depth?}`; `depth` is a gain on the cable (negative inverts)                          |
-| `disconnect`          | `rackTools`                  | `{from, to}`                                                                                                      |
-| `set_param`           | `rackTools`                  | `{param:"m3.cutoff", value}`; range-checked, nothing clamped; each write is one undoable `setValue`               |
-| `move_module`         | app                          | `{id,row,slot}`: where a module sits in the two-row case                                                          |
-| `set_voices`          | app                          | `{module, voices}`: the Voices knob of a MIDI·CV module (the app's own, not a param of the library's module)      |
-| `set_clock`           | app                          | `{tempo?, run?}`: the global clock                                                                                |
-| `list_patches`        | app                          | factory and saved patches                                                                                         |
-| `load_factory_patch`  | app                          | `{id}` bass, pad, drone, bleeps, keys                                                                             |
-| `new_patch`           | app                          | empty rack `{name?}`                                                                                              |
-| `save_patch`          | app                          | `{name}`; never overwrites                                                                                        |
-| `load_patch`          | app                          | `{id}`                                                                                                            |
-| `undo`, `redo`        | app                          | one step                                                                                                          |
-| `engine_state`        | app (+ `audioBlockedResult`) | audio state in words, rate, clock, peak, underruns, CPU                                                           |
-| `listen`              | app (package recorder)       | `{ms}`: peak and RMS dBFS, partials with note names, centroid, bands, and per cable the peak volts at its source  |
+| Tool                  | Made by                      | Does                                                                                                                  |
+| --------------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `audiorective_status` | relay                        | which page is driven, audio state                                                                                     |
+| `list_module_types`   | `rackTools` (`describe()`)   | 13 types: params (range, unit, scale, default), jacks (direction, signal, voices, depth), delaying paths              |
+| `read_patch`          | `rackTools` + app `decorate` | modules and their params, cables (ids, voices), `problems`, `hints`; the app adds row, slot, settings, file, undo     |
+| `add_module`          | `rackTools`                  | `{type, id?, params?}`; goes to the first free place, `move_module` places it                                         |
+| `remove_module`       | `rackTools`                  | `{id}`                                                                                                                |
+| `connect`             | `rackTools`                  | `{from:"m2.saw", to:"m3.in", depth?}`; `depth` is a gain on the cable (negative inverts)                              |
+| `disconnect`          | `rackTools`                  | `{from, to}`                                                                                                          |
+| `set_param`           | `rackTools`                  | `{param:"m3.cutoff", value}`; range-checked, nothing clamped; each write is one undoable `setValue`                   |
+| `move_module`         | app                          | `{id,row,slot}`: where a module sits in the two-row case                                                              |
+| `set_voices`          | app                          | `{module, voices}`: the Voices knob of a MIDI·CV module (the library's `voices` param, limited here to this rack's 8) |
+| `set_clock`           | app                          | `{tempo?, run?}`: the global clock                                                                                    |
+| `list_patches`        | app                          | factory and saved patches                                                                                             |
+| `load_factory_patch`  | app                          | `{id}` bass, pad, drone, bleeps, keys                                                                                 |
+| `new_patch`           | app                          | empty rack `{name?}`                                                                                                  |
+| `save_patch`          | app                          | `{name}`; never overwrites                                                                                            |
+| `load_patch`          | app                          | `{id}`                                                                                                                |
+| `undo`, `redo`        | app                          | one step                                                                                                              |
+| `engine_state`        | app (+ `audioBlockedResult`) | audio state in words, rate, clock, peak, underruns, CPU                                                               |
+| `listen`              | app (package recorder)       | `{ms}`: peak and RMS dBFS, partials with note names, centroid, bands, and per cable the peak volts at its source      |
 
-Counts: 1 relay, 7 `rackTools`, 12 app tools (`move_module` and `set_voices` because the case and the Voices knob are the app's; the clock, patch files and undo
+Counts: 1 relay, 7 `rackTools`, 12 app tools (`move_module` and `set_voices` because the case and the rack's voice range are the app's; the clock, patch files and undo
 because the store owns them; `engine_state` and `listen` because they ask the sound itself). Every edit reaches `PatchStore.dispatch` as the same command the mouse sends
 (`applyRackEdit` in `src/patch/rack-patch.ts`). Request/response transcripts: `measure/p7-mcp-client.mjs`
 (`node measure/p7-mcp-client.mjs exercise|build 7792` starts a relay and runs the scenario through a real MCP client).

@@ -158,11 +158,11 @@ function paramsOf(type: ModuleType, d: ModuleDescription): ParamDef[] {
       default: p.default as number,
       ...(p.scale === "log" ? { scale: "log" as const } : {}),
       ...(p.step !== undefined ? { step: p.step } : {}),
+      // the library's Voices param runs to 16 and starts at every voice the instance has; this rack has 8 and starts at one
+      ...(type === "midicv" && id === "voices" ? { max: 8, default: 1 } : {}),
       ...KNOBS[type][id]!,
     };
   });
-  // the Voices knob is the rack's own: it sets how many voices are live (`MidiToCv` has the voices it was built with)
-  if (type === "midicv") list.unshift({ id: "voices", label: "Voices", min: 1, max: 8, default: 1, step: 1, ...KNOBS.midicv.voices! });
   return list;
 }
 /** the jacks of a type in definition order, with the ids of the patch; a voices input that folds its voices (`copy: false`) is a plain input to the patch */

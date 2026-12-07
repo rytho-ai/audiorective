@@ -14,8 +14,8 @@ export interface Handoff {
   /** worklets the build made, so the class can time them */
   workletNodes: AudioWorkletNode[];
   limiter?: Limiter;
-  analyser?: AnalyserNode;
-  meters?: AnalyserNode[];
+  /** the four channel gains of MIXER, for its level lights */
+  channels?: GainNode[];
 }
 let slot: Handoff = { workletNodes: [] };
 const give = (h: Handoff) => void (slot = h);
@@ -71,7 +71,6 @@ export function buildOut({
   const merger = new ChannelMergerNode(ctx, { numberOfInputs: 2 });
   const master = new GainNode(ctx, { gain: 0, channelCount: 2, channelCountMode: "explicit", channelInterpretation: "discrete" });
   signals.volume.connect(master.gain);
-  const analyser = new AnalyserNode(ctx, { fftSize: 256 });
   /** the package brickwall limiter after the master gain: what the speakers, PHONES and the recorder hear */
   const limiter = new Limiter(ctx, { threshold: LIMIT_DB });
   // L and R each sum their voices before the merger
@@ -81,9 +80,8 @@ export function buildOut({
   sum(jacks.r).connect(merger, 0, 1);
   merger.connect(master);
   master.connect(limiter.input);
-  limiter.output.connect(analyser);
   limiter.output.connect(jacks.phones);
-  give({ workletNodes: [], limiter, analyser });
+  give({ workletNodes: [], limiter });
   return { dispose: () => limiter.dispose() };
 }
 
@@ -100,20 +98,16 @@ export function buildMixer({
   const ch = [1, 2, 3, 4].map(() => new GainNode(ctx, { gain: 0 }));
   const master = new GainNode(ctx, { gain: 0 });
   const inv = new GainNode(ctx, { gain: -1 });
-  const meters: AnalyserNode[] = [];
   const levels = [signals.ch1, signals.ch2, signals.ch3, signals.ch4];
   const ins = [jacks.in1, jacks.in2, jacks.in3, jacks.in4];
   ch.forEach((g, k) => {
     levels[k]!.connect(g.gain);
     sum(ins[k]!).connect(g);
     g.connect(master);
-    const m = new AnalyserNode(ctx, { fftSize: 256 });
-    g.connect(m);
-    meters.push(m);
   });
   signals.master.connect(master.gain);
   master.connect(jacks.mix);
   master.connect(inv).connect(jacks.inv);
-  give({ workletNodes: [], meters });
+  give({ workletNodes: [], channels: ch });
   return {};
 }

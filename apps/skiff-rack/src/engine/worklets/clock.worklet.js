@@ -22,8 +22,8 @@ class RackClock extends AudioWorkletProcessor {
     this.port.onmessage = (e) => {
       const m = e.data || {};
       if (m.dispose) this.alive = false;
-      if (m.seq) this.port.postMessage({ ack: m.seq }); // the engine waits for this before an offline render starts (P5)
-      if (m.patched) this.patchedRun = !!m.patched.run;
+      if (m.connected) this.patchedRun = !!m.connected.run; // which jacks have a cable: the library's `connected` message
+      if (m.seq) this.port.postMessage({ ack: m.seq }); // `module.settled()` waits for this before an offline render starts
     };
   }
   process(inputs, outputs, parameters) {
@@ -80,7 +80,7 @@ class RackClock extends AudioWorkletProcessor {
     const b = running ? Math.floor(beat - inc * 0.5) : -1; // the beat that is sounding at the end of this block
     if (b !== this.shown) {
       this.shown = b;
-      this.port.postMessage({ beat: b });
+      this.port.postMessage({ state: { beat: b } }); // the library's `module.state`
     }
     return this.alive;
   }

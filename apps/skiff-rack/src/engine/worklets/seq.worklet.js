@@ -30,8 +30,8 @@ class RackSeq extends AudioWorkletProcessor {
     this.port.onmessage = (e) => {
       const m = e.data || {};
       if (m.dispose) this.alive = false;
-      if (m.seq) this.port.postMessage({ ack: m.seq }); // the engine waits for this before an offline render starts (P5)
-      if (m.patched) this.patchedClock = !!m.patched.clock;
+      if (m.connected) this.patchedClock = !!m.connected.clock; // which jacks have a cable: the library's `connected` message
+      if (m.seq) this.port.postMessage({ ack: m.seq }); // `module.settled()` waits for this before an offline render starts
     };
   }
   process(inputs, outputs, parameters) {
@@ -110,7 +110,7 @@ class RackSeq extends AudioWorkletProcessor {
     this.period = per;
     if (st !== this.shown) {
       this.shown = st;
-      this.port.postMessage({ step: st });
+      this.port.postMessage({ state: { step: st } }); // the library's `module.state`
     }
     return this.alive;
   }
