@@ -13,8 +13,11 @@ import { macroCard, macroOwner, outputMonitor, responsePlot, eqFields } from "./
 import { pickerOpen, pluginCard, pluginPicker } from "./webclap-card";
 import { EFFECT_TYPES, addEffect, effectLabel, moveEffect, paramName, removeEffect, selectedInsert, toggleBypass } from "./effects";
 import { addPatchInstrument, addRackInsert, patchInstrumentCard, rackInsertCard } from "./patch-card";
+import { mountRings } from "./modulation-knob";
+import { modulationStrip } from "./modulation-strip";
 import "./devices.css";
 import "./patch.css";
+import "./modulation.css";
 
 const NOTE = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 export const noteLabel = (n: number) => `${NOTE[n % 12]}${Math.floor(n / 12) - 1}`;
@@ -102,6 +105,12 @@ export function mountDevices(root: HTMLElement, app: App): () => void {
             track.sampler?.zones.map((z) => z.id).join(",") ?? "-",
             track.devices.map((x) => x.id).join(","),
             JSON.stringify(track.effectMacros.map((m) => [m.id, m.label, m.targets.map((t) => `${t.slotId}.${t.parameter}`)])),
+            // the structure of the modulation (depths and params move in place): modulators, cables and which knob each route moves
+            JSON.stringify([
+              track.modulation.patch.modules.map((m) => `${m.id}:${m.type}`),
+              track.modulation.patch.cables.map((c) => `${c.from}>${c.to}`),
+              track.modulation.routes.map((r) => `${r.from}>${r.to}`),
+            ]),
             track.clips.length,
           ].join("|") +
           "#" +
@@ -403,7 +412,7 @@ function buildPanel(host: HTMLElement, app: App, trackId: string, notReady: () =
         );
         continue;
       }
-      const cellHost = h("div", { class: "dv-knob", "data-param": row.id });
+      const cellHost = h("div", { class: "dv-knob", "data-param": row.id, "data-slot": slot.id });
       grid.append(h("div", { class: "dv-pwrap" }, cellHost, h("span", { class: "dv-plabel", text: paramLabel(row.id, row.name) })));
       const saved = () => app.ws.deviceParameters(devId).find((r) => r.id === row.id)?.value ?? row.value;
       // while playing, an automated parameter moves in the processor but not in the saved value: show the live one
@@ -438,6 +447,20 @@ function buildPanel(host: HTMLElement, app: App, trackId: string, notReady: () =
           midi: { key: `device:${devId}:${row.id}`, label: `${effectLabel(slot.type)} ${paramLabel(row.id, row.name)}` },
         }),
       );
+      // the rings of the routes that move this knob: depth arcs, the heard value and its readout
+      d.add(
+        mountRings(app, cellHost, {
+          trackId,
+          slotId: slot.id,
+          parameterId: row.id,
+          min: row.min,
+          max: row.max,
+          log,
+          label: `${effectLabel(slot.type)} ${paramLabel(row.id, row.name)}`,
+          format: (v) => formatValue(row.id, row.unit, v),
+          routes: track.modulation.routes.filter((r) => r.to === `${slot.id}.${row.id}`),
+        }),
+      );
     }
     chain.append(card);
     observe(card, byp, slot.id);
@@ -447,6 +470,8 @@ function buildPanel(host: HTMLElement, app: App, trackId: string, notReady: () =
     chain.append(monitor.el);
     d.add(monitor.dispose);
   }
+  // the modulators run beside the chain, under the device row
+  host.append(modulationStrip(app, trackId, d, host));
   return () => {
     d.run();
     host.replaceChildren();
