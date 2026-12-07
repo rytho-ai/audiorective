@@ -3,7 +3,19 @@ import { checkCable, descriptionsOf, paramProblem } from "./check";
 import { appCopy, isModuleId, splitRef, type AppData, type Cable, type ParamRef, type ParamValue, type Patch, type RackVerdict } from "./patch";
 
 /** What `setApp` changes the app data of: a module by id, a cable by its ends, or the patch itself. */
-export type AppTarget = { module: string } | { cable: Pick<Cable, "from" | "to"> } | { patch: true };
+export type AppTarget =
+  | {
+      /** The id of the module. */
+      module: string;
+    }
+  | {
+      /** The cable, by its two ends. */
+      cable: Pick<Cable, "from" | "to">;
+    }
+  | {
+      /** The patch itself. */
+      patch: true;
+    };
 
 /** One edit of a patch, described: what a host receives when a rack's verb is called. */
 export type RackEdit =

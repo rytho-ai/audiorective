@@ -126,10 +126,6 @@ export class Jack {
    */
   readonly connected: ReadonlyCell<boolean>;
 
-  private readonly _connected: Cell<boolean> = cell(false);
-  private _links = 0;
-  private readonly _onLink: ((connected: boolean) => void) | undefined;
-
   /** Built by a module; not for application code. */
   constructor(init: {
     name: string;
@@ -162,19 +158,23 @@ export class Jack {
     this.spread = init.spread;
     this.node = init.node;
     this.owner = init.owner;
-    this.connected = readonlyCell(this._connected);
-    this._onLink = init.onLink;
+    const state = { links: 0, cell: cell(false), onLink: init.onLink };
+    this.connected = readonlyCell(state.cell);
+    linkState.set(this, state);
     jackOfNode.set(this.node, this);
   }
+}
 
-  /** The graph calls this when a cable starts (`+1`) or stops (`-1`) touching the jack. Not for application code. */
-  _link(delta: 1 | -1): void {
-    this._links = Math.max(0, this._links + delta);
-    const now = this._links > 0;
-    if (now === untracked(() => this._connected.value)) return;
-    this._connected.value = now;
-    this._onLink?.(now);
-  }
+const linkState = new WeakMap<Jack, { links: number; cell: Cell<boolean>; onLink: ((connected: boolean) => void) | undefined }>();
+
+/** The graph calls this when a cable starts (`+1`) or stops (`-1`) touching `jack`; it updates `Jack.connected`. Internal: not exported from the package entry. */
+export function linkJack(jack: Jack, delta: 1 | -1): void {
+  const state = linkState.get(jack)!;
+  state.links = Math.max(0, state.links + delta);
+  const now = state.links > 0;
+  if (now === untracked(() => state.cell.value)) return;
+  state.cell.value = now;
+  state.onLink?.(now);
 }
 
 const jackOfNode = new WeakMap<AudioNode, Jack>();

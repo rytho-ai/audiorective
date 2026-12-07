@@ -2,7 +2,7 @@ import { effect } from "alien-signals";
 import { cell, readonlyCell, untracked, type ReadonlyCell } from "./Cell";
 import { AudioProcessor } from "./AudioProcessor";
 import { SchedulableParam } from "./SchedulableParam";
-import { Jack, MODULE_BRAND, jackForNode } from "./jack";
+import { Jack, MODULE_BRAND, jackForNode, linkJack } from "./jack";
 import type { Module } from "./module";
 
 // AudioWorkletNode has unknowable latency, so it can never appear as a graph endpoint —
@@ -715,8 +715,10 @@ export function defineGraph(fn: () => EdgeList, options: GraphOptions): GraphHan
 
   /** Tells the jacks a wire touches that a cable now ends or starts on them (`Jack.connected`). */
   function linkJacks(wire: Wire, delta: 1 | -1): void {
-    jackForNode(wire.fromNode)?._link(delta);
-    jackForNode(wire.to)?._link(delta);
+    const a = jackForNode(wire.fromNode);
+    if (a) linkJack(a, delta);
+    const b = jackForNode(wire.to);
+    if (b) linkJack(b, delta);
   }
 
   function connectPhysical(key: string, wire: Wire): void {
