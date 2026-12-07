@@ -1862,6 +1862,18 @@
         "Reads the heard value with workspace.effectModulation and keeps the base with setDeviceParameter or an automation lane",
         "Does not write the modulated value into the parameter or use its own timer or LFO node"
       ]
+    },
+    {
+      "id": 143,
+      "prompt": "In a modular synth app every module panel has output LEDs and every cable glows with the level it carries, with 8 voices on the patch. I don't want an AnalyserNode and a polling loop per jack. Show how to get the levels. Don't run anything.",
+      "expected_output": "Uses engine.meter(jack) (or a node) per jack from @audiorective/core: a cell of { peak, rms, hold } per channel, per voice for a voices jack, which follows the module's activeVoices; read it in an effect or subscribe, and call meter.dispose() when the LED or cable goes. Says all meters of a context share worklet nodes, nothing is posted while a signal is steady or silent, and a scope that needs raw samples stays an AnalyserNode or LiveAnalyzer.",
+      "files": [],
+      "expectations": [
+        "Uses engine.meter(jack, options) from @audiorective/core, not an AnalyserNode per jack",
+        "Reads meter.value (or meter.peak) tracked in an effect or via subscribe, and draws hold as the glow",
+        "Disposes the meter when the module or cable is removed",
+        "Does not poll getFloatTimeDomainData on every jack, and does not expect an analyser to read every voice"
+      ]
     }
   ]
 }

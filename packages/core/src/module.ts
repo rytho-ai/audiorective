@@ -4,6 +4,7 @@ import { removeConnections } from "./connections";
 import { ACTIVE_VOICES_PARAM, OCTAVES_SOURCE, OCTAVES_WORKLET, dspWorkletSource, probeDspWorklet } from "./dsp";
 import type { DspKernel, DspMod, DspParam, DspPort, DspSpec } from "./dsp";
 import { Jack, MODULE_BRAND } from "./jack";
+import { loadMeters } from "./meter";
 import type { JackSpec, ModDepth, ModulePath } from "./jack";
 import { Param } from "./Param";
 import type { ParamScale } from "./range";
@@ -485,6 +486,7 @@ export class Module<
   private readonly _cleanups: Array<() => void>;
   private readonly _activeParam: AudioParam | undefined;
   private _active: number;
+  private readonly _activeListeners = new Set<(n: number) => void>();
   private readonly _built: ModuleBuilt | undefined;
   private _moduleDisposed = false;
 
@@ -744,6 +746,13 @@ export class Module<
       throw new Error(`Module "${this.type}": activeVoices must be a whole number from 1 to ${this.voices}; got ${n}`);
     this._active = n;
     if (this._activeParam) this._activeParam.value = n;
+    for (const listener of [...this._activeListeners]) listener(n);
+  }
+
+  /** Calls `listener(n)` each time `activeVoices` is set; returns a function that stops it. A meter of a `voices` jack follows the count this way. */
+  onActiveVoices(listener: (n: number) => void): () => void {
+    this._activeListeners.add(listener);
+    return () => void this._activeListeners.delete(listener);
   }
 
   /**
@@ -844,7 +853,7 @@ export interface Catalog {
   readonly types: readonly ModuleType[];
   /** The type with this `type` name, or undefined. */
   get(type: string): ModuleType | undefined;
-  /** Loads every type for the context; after it resolves every type constructs synchronously. */
+  /** Loads every type for the context (and the worklet of `engine.meter`); after it resolves every type constructs synchronously. */
   load(context: BaseAudioContext): Promise<void>;
   /** The description of every type, as plain JSON. */
   describe(): ModuleDescription[];
@@ -862,7 +871,8 @@ export function createCatalog(types: readonly ModuleType[]): Catalog {
     types: list,
     get: (type) => byName.get(type),
     load: async (context) => {
-      await Promise.all(list.map((t) => t.load(context)));
+      // meters start at once on a context that has loaded them; a context without audioWorklet simply goes without
+      await Promise.all([...list.map((t) => t.load(context)), loadMeters(context).catch(() => {})]);
     },
     describe: () => list.map((t) => t.describe()),
   };

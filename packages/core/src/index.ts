@@ -86,6 +86,8 @@ export type {
   ToggleParamSpec,
   ValuesOf,
 } from "./module";
+export { createMeter, loadMeters, Meter } from "./meter";
+export type { ChannelLevel, MeterOptions, MeterTarget } from "./meter";
 export { VoiceMix } from "./voice-mix";
 export { dsp } from "./dsp";
 export type { DspIo, DspKernel } from "./dsp";
