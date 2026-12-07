@@ -622,7 +622,12 @@ export type SetEffectSidechainEdit = Readonly<{
   /** Name of the insert's extra input, such as `"sidechain"`. */
   jack: string;
   /** The track that keys the input and where on it, or `null` to clear the input. */
-  source: Readonly<{ trackId: EditTrackRef; tap?: "pre-fader" | "post-fader" }> | null;
+  source: Readonly<{
+    /** Opaque ID or earlier addTrack alias of the keying track. */
+    trackId: EditTrackRef;
+    /** Where on that track the key is taken; default `"pre-fader"`. */
+    tap?: "pre-fader" | "post-fader";
+  }> | null;
 }>;
 /**
  * Give a MIDI track a generator, replace its settings or remove it (`null`). The notes are made while the Arrangement plays, by the app's generator definition named by `generator.generator`

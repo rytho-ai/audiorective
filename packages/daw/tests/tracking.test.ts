@@ -296,6 +296,19 @@ const rows: Array<{ name: string; read: (ctx: Ctx) => unknown; mutate: (ctx: Ctx
     mutate: (c) => c.project.setTrackEffectPreset(c.trackId, { effects: [filter], macros }),
   },
   {
+    name: "Project.trackSidechains (setEffectSidechain)",
+    read: (c) => c.project.trackSidechains(c.trackId),
+    mutate: (c) => {
+      c.project.setTrackEffects(c.trackId, [filter]);
+      c.project.setEffectSidechain(c.trackId, "f", "sidechain", { trackId: c.audioTrackId });
+    },
+  },
+  {
+    name: "Project.sidechainSources",
+    read: (c) => (c.project.tracks[0].effects.length ? c.project.sidechainSources(c.trackId, "f", "sidechain") : null),
+    mutate: (c) => c.project.setTrackEffects(c.trackId, [filter]),
+  },
+  {
     name: "Project.tracks (setTrackMacroValue)",
     read: (c) => {
       const macro = c.project.tracks[0].effectMacros[0];
@@ -564,6 +577,13 @@ const commands: Array<{ name: string; run: (ctx: Ctx) => unknown }> = [
   { name: "rippleDelete", run: (c) => c.project.rippleDelete({ startSeconds: 0.02, endSeconds: 0.04 }, { crossfade: 0.01 }) },
   { name: "MidiClip.playbackEvents", run: (c) => c.clip.playbackEvents() },
   { name: "moveDevice", run: (c) => c.project.moveDevice(c.deviceId, 0) },
+  {
+    name: "setEffectSidechain",
+    run: (c) => {
+      c.project.setTrackEffects(c.trackId, [filter]);
+      return c.project.setEffectSidechain(c.trackId, "f", "sidechain", { trackId: c.audioTrackId });
+    },
+  },
   { name: "setDeviceParameter", run: (c) => c.project.setDeviceParameter(c.deviceId, "1", 8) },
   { name: "ProjectSession.addScene", run: (c) => c.session.addScene() },
   { name: "ProjectSession.moveScene", run: (c) => c.session.moveScene(c.session.addScene().id, 0) },

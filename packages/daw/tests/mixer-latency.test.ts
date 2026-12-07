@@ -69,3 +69,54 @@ describe("solveLatency", () => {
     expect(solve({}, []).total).toBe(0);
   });
 });
+
+describe("solveLatency with keys", () => {
+  const key = (from: string, node: string, offset = 0) => ({ id: `${from}~${node}`, from, to: node, offset });
+  const solveKeyed = (own: Record<string, number>, edges: LatencyEdge[], keys: ReturnType<typeof key>[]) =>
+    solveLatency({ own: new Map(Object.entries(own)), edges, keys });
+
+  it("changes nothing when the keys line up already", () => {
+    const { delays, leads, total } = solveKeyed({ kick: 0, pad: 0 }, [out("kick"), out("pad")], [key("kick", "pad")]);
+    expect(delays.get("kick~pad")).toBe(0);
+    expect(leads.size).toBe(0);
+    expect(total).toBe(0);
+  });
+
+  it("delays a key that comes from a faster source than the audio it steers", () => {
+    // the pad's audio has met 300 samples (an insert before the ducker) when the key would arrive
+    const { delays, leads, total } = solveKeyed({ kick: 0, pad: 300 }, [out("kick"), out("pad")], [key("kick", "pad", 300)]);
+    expect(delays.get("kick~pad")).toBe(300);
+    expect(leads.size).toBe(0);
+    expect(delays.get("kick>")).toBe(300);
+    expect(total).toBe(300);
+  });
+
+  it("holds the audio back ahead of its inserts when the key would arrive late, so the key is never late", () => {
+    // the kick reports 256 samples; the pad has none: its audio waits 256 before the ducker, the key is not delayed
+    const { delays, leads, total } = solveKeyed({ kick: 256, pad: 0 }, [out("kick"), out("pad")], [key("kick", "pad")]);
+    expect(leads.get("pad")).toBe(256);
+    expect(delays.get("kick~pad")).toBe(0);
+    // both reach the master together: the lead already delayed the pad
+    expect(delays.get("pad>")).toBe(0);
+    expect(delays.get("kick>")).toBe(0);
+    expect(total).toBe(256);
+  });
+
+  it("counts what the audio has already met when it asks for a lead", () => {
+    const { delays, leads } = solveKeyed({ kick: 256, pad: 100 }, [out("kick"), out("pad")], [key("kick", "pad", 100)]);
+    expect(leads.get("pad")).toBe(156);
+    expect(delays.get("kick~pad")).toBe(0);
+  });
+
+  it("follows a key through a latent bus and into the master's total", () => {
+    // kick -> bus (50 late) and the pad is keyed by the bus
+    const { delays, leads, total } = solveKeyed({ kick: 100, bus: 50, pad: 0 }, [to("kick", "bus"), out("bus"), out("pad")], [key("bus", "pad")]);
+    expect(leads.get("pad")).toBe(150);
+    expect(delays.get("bus~pad")).toBe(0);
+    expect(total).toBe(150);
+  });
+
+  it("stops on a loop that got here instead of recursing for ever (loops are refused where they are written)", () => {
+    expect(() => solveKeyed({ a: 10, b: 10 }, [to("a", "b"), to("b", "a")], [key("a", "b")])).not.toThrow();
+  });
+});

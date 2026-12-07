@@ -39,7 +39,7 @@ import { Audition, type RangeAuditionState } from "./audition";
 import { ClipStretch, renderOpenedStretches, type PreparedClipStretch } from "./clip-stretch";
 import { createWorkspaceLoop, LoopFold, type WorkspaceLoop } from "./arrangement-loop";
 import { ClipScheduler } from "./clip-scheduler";
-import { Mixer, ownLatency, type MixerStrip } from "./mixer";
+import { Mixer, ownLatency, type MixerStrip, type SidechainProblem } from "./mixer";
 import { LevelMeters, type WorkspaceLevels } from "./level-meters";
 import { audioChannelCount, captureDeviceParameters, captureDeviceState, MidiClip, Project } from "./model";
 import { DeviceParameterLink } from "./device-parameter-link";
@@ -971,6 +971,7 @@ export class Workspace {
       this.mixer.applyRouting(
         project.tracks.filter(({ id, routing }) => built.has(id) && wired(routing.outputBusId) && routing.sends.every(({ busId }) => wired(busId))),
       );
+      this.mixer.applySidechains(project.tracks);
       this.refreshLanes();
       this.mixer.applyMixer();
       this.sessionRevision.value++;
@@ -1012,6 +1013,7 @@ export class Workspace {
       }
       if (this.project.tracks !== tracks) return await this.rebuildTracks(position);
       this.mixer.applyRouting(tracks);
+      this.mixer.applySidechains(tracks);
       this.refreshLanes();
       this.mixer.applyLatency();
       this.mixer.applyMixer();
@@ -1574,6 +1576,7 @@ export class Workspace {
         const runtime = this.tracks.get(track.id);
         if (runtime?.kind === track.kind) updateEffects(runtime, track);
       }
+      this.mixer.applySidechains(tracks);
       this.applyDeviceParameters(tracks);
       this.topologyPending.value = true;
       return;
@@ -1702,6 +1705,7 @@ export class Workspace {
       }
     }
     this.mixer.applyRouting(tracks);
+    this.mixer.applySidechains(tracks);
     this.refreshLanes();
     this.mixer.applyLatency();
     this.mixer.applyMixer();
@@ -2459,6 +2463,24 @@ export class Workspace {
    */
   modulationProblems(trackId: string): readonly string[] {
     return this.tracks.get(trackId)?.effects.modulationBank()?.problems.value ?? [];
+  }
+
+  /**
+   * The sidechains that do not play: one row per insert input whose source track is gone (`reason: "source-missing"`: the input is silent; Undo of the delete or a new source brings it back) or whose live insert has
+   * no input of that name (`"input-missing"`), each with a sentence. Empty when every sidechain plays. Also warned once under the codes `sidechain.source-missing` and `sidechain.input-missing`. Tracked.
+   */
+  sidechainProblems(): readonly SidechainProblem[] {
+    return this.mixer.sidechainProblems.value;
+  }
+
+  /** The gain reduction in dB (0 or less; -Infinity when silent) the live insert reports now (a `Ducker`, `Compressor` or `Limiter`; any effect with a `reduction` cell), or `undefined` for an insert with none or an unknown one. Not tracked: read it once per frame, as a meter does. */
+  insertReduction(trackId: string, slotId: string): number | undefined {
+    return this.tracks.get(trackId)?.effects.reduction(slotId);
+  }
+
+  /** The extra audio inputs the live insert `slotId` of a track has (`"sidechain"` on a Ducker, a Compressor and a rack insert with a Sidechain In module; a module effect's other audio inputs), or none for an unknown or dry insert. Tracked. */
+  sidechainInputs(trackId: string, slotId: string): readonly string[] {
+    return this.tracks.get(trackId)?.effects.keyJacks(slotId) ?? [];
   }
 
   /**

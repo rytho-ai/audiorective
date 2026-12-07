@@ -2922,18 +2922,19 @@ export class Project {
     this.replace(track, { effects });
   }
 
-  /** Every sidechain on a track's inserts, in insert order: the insert, its input name and where it is fed from. Throws for an unknown track. */
+  /** Every sidechain on a track's inserts, in insert order: the insert, its input name and where it is fed from. Throws for an unknown track. Tracked. */
   trackSidechains(trackId: string): readonly TrackSidechain[] {
-    const track = this.s.tracks.find((item) => item.id === trackId);
+    const track = this.tracks.find((item) => item.id === trackId);
     if (!track) throw new Error("Project sidechains need an existing track.");
     return trackSidechains(track);
   }
 
-  /** The tracks input `jack` of insert `slotId` on `trackId` can be fed from, and the ones that would close a delay-free loop with the sentence that says why. Throws for an unknown track or insert. */
+  /** The tracks input `jack` of insert `slotId` on `trackId` can be fed from, and the ones that would close a delay-free loop with the sentence that says why. Throws for an unknown track or insert. Tracked. */
   sidechainSources(trackId: string, slotId: string, jack: string): SidechainSources {
-    const track = this.s.tracks.find((item) => item.id === trackId);
+    const tracks = this.tracks;
+    const track = tracks.find((item) => item.id === trackId);
     if (!track?.effects.some((slot) => slot.id === slotId)) throw new Error("Project sidechain sources need an existing track and insert.");
-    return sidechainSources(this.s.tracks, trackId, slotId, jack);
+    return sidechainSources(tracks, trackId, slotId, jack);
   }
 
   /** Apply both the ordered inserts and their macro settings as one Project edit. */

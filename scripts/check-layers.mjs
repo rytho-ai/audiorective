@@ -122,6 +122,7 @@ const DAW_PROJECT = [
   "device-parameters.ts",
   "generator.ts",
   "rack-patch.ts",
+  "sidechain.ts",
   "modulation.ts",
   "media.ts",
   "clip-time-map.ts",

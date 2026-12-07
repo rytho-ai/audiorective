@@ -94,6 +94,7 @@ export type {
   SetClipLoopEdit,
   SetClipNameEdit,
   SetClipSourceRangeEdit,
+  SetEffectSidechainEdit,
   SetMarkersEdit,
   SetMasterVolumeEdit,
   SetMidiClipEdit,

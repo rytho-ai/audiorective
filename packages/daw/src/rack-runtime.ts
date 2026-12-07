@@ -14,13 +14,13 @@ import {
 } from "@audiorective/core";
 import { Effect } from "@audiorective/effects";
 import { MidiToCv } from "@audiorective/midi/web";
-import { AudioIn, AudioOut, createRack, splitRef, type Patch, type Rack, type RackEdit } from "@audiorective/rack";
+import { AudioIn, AudioOut, SidechainIn, createRack, splitRef, type Patch, type Rack, type RackEdit } from "@audiorective/rack";
 import type { CancellableEvent } from "@audiorective/core";
 import type { HitExpression } from "@audiorective/midi";
 import type { MidiSink } from "./midi-sink";
 
-/** The module types every Workspace knows for its patches, beside `WorkspaceOptions.modules`: `audio-in` and `audio-out` (a rack insert's way in and out) and `midi-to-cv` (a patch instrument's notes). */
-export const patchBaseModules: readonly ModuleType[] = Object.freeze([AudioIn, AudioOut, MidiToCv] as unknown as ModuleType[]);
+/** The module types every Workspace knows for its patches, beside `WorkspaceOptions.modules`: `audio-in` and `audio-out` (a rack insert's way in and out), `sidechain-in` (the key of a rack insert) and `midi-to-cv` (a patch instrument's notes). */
+export const patchBaseModules: readonly ModuleType[] = Object.freeze([AudioIn, AudioOut, SidechainIn, MidiToCv] as unknown as ModuleType[]);
 
 /** The catalog a Workspace builds its patches from: the base modules, the modules the Workspace itself makes (its `song-clock`) and `modules`; a type given twice is kept once, the later one (so an app can restyle a base module). */
 export function patchCatalog(modules: readonly ModuleType[] = [], workspaceModules: readonly ModuleType[] = []): Catalog {
@@ -139,12 +139,15 @@ export function patchLatency(rack: Rack, patch: Patch): number {
 class RackArm extends AudioProcessor<Record<never, never>, Record<never, never>> {
   readonly entry: GainNode;
   readonly exit: GainNode;
+  /** Where a host feeds the insert's key: the rack sends it to every Sidechain In module. */
+  readonly keyEntry: GainNode;
 
   constructor(context: BaseAudioContext) {
     // The latency is declared (`RackEffect` writes it from `patchLatency`), so the rack's own graph does not derive another.
     super(context, () => ({ params: {}, latency: new Param({ default: 0 }) }));
     this.entry = new GainNode(context);
     this.exit = new GainNode(context);
+    this.keyEntry = new GainNode(context);
   }
 
   override get input(): GainNode {
@@ -158,6 +161,7 @@ class RackArm extends AudioProcessor<Record<never, never>, Record<never, never>>
   override dispose(): void {
     this.entry.disconnect();
     this.exit.disconnect();
+    this.keyEntry.disconnect();
     super.dispose();
     this.latency.dispose();
   }
@@ -189,11 +193,12 @@ export class RackEffect extends Effect {
     let rack: Rack;
     try {
       rack = createRack({
-        host: { context, destination: arm.output, input: arm.input },
+        host: { context, destination: arm.output, input: arm.input, sidechain: arm.keyEntry },
         catalog: options.catalog,
         patch,
         apply: options.apply,
         input: AudioIn.type,
+        sidechain: SidechainIn.type,
         output: AudioOut.type,
         owner: arm,
         ...(context instanceof OfflineAudioContext ? { fade: 0 } : {}),
@@ -219,6 +224,17 @@ export class RackEffect extends Effect {
   drive(patch: Patch, skip: (ref: string) => boolean = () => false): void {
     const next = keepDriven(this.patch.value, patch, skip);
     if (!sameJson(this.patch.value, next)) this.patch.value = next;
+  }
+
+  /** The node a host feeds the insert's key into, stable for the insert's life; the rack sends it to the patch's Sidechain In modules. */
+  get keyEntry(): GainNode {
+    return this.arm.keyEntry;
+  }
+
+  /** `{ sidechain }` while the patch has a Sidechain In module, else none. Tracked: it follows the patch's modules. */
+  override get keyInputs(): Readonly<Record<string, AudioNode>> {
+    for (const module of this.rack.modules.value.values()) if (module.type === SidechainIn.type) return { sidechain: this.arm.keyEntry };
+    return {};
   }
 
   /** The param `"moduleId.paramName"` of the patch, when it is a number a lane or a macro can drive. */

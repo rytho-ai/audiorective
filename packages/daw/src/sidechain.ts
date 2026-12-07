@@ -42,7 +42,14 @@ export function normalizeSidechain(value: unknown, what: string): SidechainInput
 }
 
 /** One sidechain of a track: the insert and its input, and where it is fed from. */
-export type TrackSidechain = Readonly<{ slotId: string; jack: string; source: SidechainSource }>;
+export type TrackSidechain = Readonly<{
+  /** The insert's ID. */
+  slotId: string;
+  /** The insert's input name. */
+  jack: string;
+  /** Where it is fed from. */
+  source: SidechainSource;
+}>;
 
 /** Every sidechain on a track's inserts, in insert order. */
 export function trackSidechains(track: Pick<ProjectTrack, "effects">): readonly TrackSidechain[] {
@@ -53,7 +60,21 @@ export function trackSidechains(track: Pick<ProjectTrack, "effects">): readonly 
 }
 
 /** The verdict of the loop check, in the style of `graph.check`: allowed, or refused with the tracks on the loop in order (by ID) and a sentence naming them. */
-export type RoutingVerdict = Readonly<{ ok: true }> | Readonly<{ ok: false; reason: "delay-free-loop"; message: string; loop: readonly string[] }>;
+export type RoutingVerdict =
+  | Readonly<{
+      /** The routing has no loop. */
+      ok: true;
+    }>
+  | Readonly<{
+      /** The routing closes a loop. */
+      ok: false;
+      /** Always `"delay-free-loop"`. */
+      reason: "delay-free-loop";
+      /** A sentence naming the tracks on the loop in signal order. */
+      message: string;
+      /** The IDs of the tracks on the loop in signal order: each feeds the next, the last feeds the first. */
+      loop: readonly string[];
+    }>;
 
 type Edge = Readonly<{ from: string; to: string; kind: "output" | "send" | "sidechain" }>;
 
@@ -112,10 +133,23 @@ export function checkTrackLoops(tracks: readonly Pick<ProjectTrack, "id" | "name
 }
 
 /** One track a sidechain input can be fed from. */
-export type SidechainChoice = Readonly<{ trackId: string; name: string; kind: ProjectTrack["kind"] }>;
+export type SidechainChoice = Readonly<{
+  /** The track's ID. */
+  trackId: string;
+  /** The track's name. */
+  name: string;
+  /** The track's role. */
+  kind: ProjectTrack["kind"];
+}>;
 
 /** One track a sidechain input cannot be fed from, and why. */
-export type SidechainRefusal = SidechainChoice & Readonly<{ reason: string }>;
+export type SidechainRefusal = SidechainChoice &
+  Readonly<{
+    /** The sentence the loop check gave, naming the tracks. */
+    reason: string;
+    /** The IDs of the tracks on the loop in signal order (see `RoutingVerdict`), for a view that writes its own sentence. */
+    loop: readonly string[];
+  }>;
 
 /** The tracks an input can take as its source, and the ones it cannot (they would close a delay-free loop), each with the reason. */
 export type SidechainSources = Readonly<{
@@ -159,7 +193,7 @@ export function sidechainSources(
     const choice = { trackId: candidate.id, name: candidate.name, kind: candidate.kind };
     const verdict = checkTrackLoops(withSidechain(tracks, trackId, slotId, jack, { trackId: candidate.id, tap: "pre-fader" }), candidate.id);
     if (verdict.ok) available.push(choice);
-    else refused.push({ ...choice, reason: verdict.message });
+    else refused.push({ ...choice, reason: verdict.message, loop: verdict.loop });
   }
   return { available, refused };
 }

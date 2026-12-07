@@ -19,7 +19,7 @@ class ModuleEffect extends Effect<Record<string, Param<number>>> {
   static override readonly type = "module";
   readonly module: Module;
 
-  constructor(context: BaseAudioContext, module: Module, input: string, output: string, wet: number) {
+  constructor(context: BaseAudioContext, module: Module, input: string, output: string, keys: readonly string[], wet: number) {
     const inJack = module.jack(input)!;
     const outJack = module.jack(output)!;
     const params = Object.fromEntries(
@@ -28,6 +28,7 @@ class ModuleEffect extends Effect<Record<string, Param<number>>> {
     // The module is the wet arm when its output is the one it is wired from (its latency then reaches the dry arm); another output jack is a bare node.
     super(context, { input: inJack.node, output: module.output === outJack.node ? module : outJack.node }, () => ({ params, cells: {} }), { wet });
     this.module = module;
+    this.declareKeyInputs(Object.fromEntries(keys.map((key) => [key, module.jack(key)!.node])));
   }
 
   override dispose(): void {
@@ -39,7 +40,7 @@ class ModuleEffect extends Effect<Record<string, Param<number>>> {
 /**
  * An `EffectDefinition` made from a module type: a track's insert that runs one module on the track's audio (stereo in, stereo out). Every number param of the module is a parameter of the effect, with the module's
  * range, unit and step, that a lane, a macro and `setDeviceParameter` can drive; choice and toggle params keep their defaults. Pass the result in `WorkspaceOptions.effects` and put it on a track with `definition.slot({ id })`.
- * The module type loads for the context when the insert is built. Throws for a module with no audio input or output without voices, a jack that is not one, and a param named `wet` or `enabled`.
+ * The module's other audio inputs (without voices) are the insert's extra inputs by jack name, which a sidechain can feed (`project.setEffectSidechain`). The module type loads for the context when the insert is built. Throws for a module with no audio input or output without voices, a jack that is not one, and a param named `wet` or `enabled`.
  */
 export function moduleEffect(type: ModuleType, options: ModuleEffectOptions = {}): EffectDefinition {
   const description = type.describe();
@@ -56,6 +57,10 @@ export function moduleEffect(type: ModuleType, options: ModuleEffectOptions = {}
   };
   check(input, "in");
   check(output, "out");
+  // The module's other audio inputs are the insert's extra inputs, by jack name: a ducking module's `key`, a vocoder's `carrier`.
+  const keys = Object.entries(description.jacks)
+    .filter(([key, jack]) => key !== input && jack.direction === "in" && jack.signal === "audio" && !jack.voices)
+    .map(([key]) => key);
   const parameters: EffectParameter[] = [];
   for (const [key, param] of Object.entries(description.params)) {
     if (param.kind !== "number") continue;
@@ -81,7 +86,7 @@ export function moduleEffect(type: ModuleType, options: ModuleEffectOptions = {}
       await type.load(context);
       const values = Object.fromEntries(slot.parameters.map((row) => [row.id, row.value]));
       const module = new type(context, { params: values as never });
-      return new ModuleEffect(context, module, input!, output!, slot.enabled ? slot.wet : 0) as unknown as EffectInstance;
+      return new ModuleEffect(context, module, input!, output!, keys, slot.enabled ? slot.wet : 0) as unknown as EffectInstance;
     },
   });
 }

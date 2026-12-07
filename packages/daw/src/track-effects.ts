@@ -124,6 +124,9 @@ export class TrackEffects {
   private macroDefinitions: readonly EffectMacroSettings[] = noMacros;
   private macros = new Map<string, LiveEffectMacro>();
   private macroSink?: GainNode;
+  /** Where the track's signal enters the chain, stable for the track's life: an optional lead delay sits between it and the chain. */
+  private readonly entry: GainNode;
+  private lead?: DelayNode;
   private nodes = new Map<string, EffectNode>();
   /** Slot parameters an automation lane drives (`automatedKey`): the table value is not written to them while the lane exists. */
   private automated: ReadonlySet<string> = new Set();
@@ -145,6 +148,7 @@ export class TrackEffects {
     this.settings = settings;
     this.macroCells = macroCells;
     this.cells = { effects: readonlyCell(settings), macros: readonlyCell(macroCells) };
+    this.entry = new GainNode(context);
     try {
       this.setPreset({ effects, macros });
       this.setModulation(modulation);
@@ -155,7 +159,65 @@ export class TrackEffects {
   }
 
   get input(): GainNode {
-    return this.chain.input;
+    return this.entry;
+  }
+
+  /**
+   * Delays the signal entering the chain by `samples` (0 to one second, clamped), so the audio reaches the inserts as late as a sidechain key keyed from a later track does. The delay node is made the first time a
+   * positive amount is asked for; takes effect at once, without a ramp. Default 0.
+   */
+  setLead(samples: number): void {
+    this.assertAlive();
+    const seconds = Math.min(1, Math.max(0, samples) / this.context.sampleRate);
+    if (!this.lead) {
+      if (seconds === 0) return;
+      this.lead = new DelayNode(this.context, { maxDelayTime: 1 });
+      this.entry.disconnect(this.chain.input);
+      this.entry.connect(this.lead);
+      this.lead.connect(this.chain.input);
+    }
+    this.lead.delayTime.value = seconds;
+  }
+
+  /** Whether insert `slotId` is a live effect (not a slot that passes dry for want of a definition). */
+  hasEffect(slotId: string): boolean {
+    void this.cells.effects.value;
+    return !!this.nodes.get(slotId)?.processor;
+  }
+
+  /** The names of the extra audio inputs insert `slotId` has now (`"sidechain"` on a Ducker, a Compressor and a rack insert with a Sidechain In module; a module effect's other audio input jacks). Empty for an unknown slot or one that passes dry. Tracked. */
+  keyJacks(slotId: string): readonly string[] {
+    void this.cells.effects.value;
+    const processor = this.nodes.get(slotId)?.processor as AnyEffect | undefined;
+    return processor ? Object.keys(processor.keyInputs) : [];
+  }
+
+  /** The node that feeds extra input `jack` of insert `slotId`, or `undefined` when the slot or the input does not exist. */
+  keyInput(slotId: string, jack: string): AudioNode | undefined {
+    void this.cells.effects.value;
+    const node = this.nodes.get(slotId);
+    if (node?.type === "rack") return jack === "sidechain" ? node.processor.keyEntry : undefined;
+    const keys = (node?.processor as AnyEffect | undefined)?.keyInputs;
+    return keys && Object.hasOwn(keys, jack) ? keys[jack] : undefined;
+  }
+
+  /** The gain reduction in dB (0 or less) a dynamics insert (`Compressor`, `Limiter`, `Ducker`, any effect with a `reduction` cell) reports now, or `undefined` when the slot has none. Not tracked: read it once per frame, as a meter does. */
+  reduction(slotId: string): number | undefined {
+    const cells = (this.nodes.get(slotId)?.processor as { cells?: Record<string, { value?: unknown } | undefined> } | undefined)?.cells;
+    const value = cells && Object.hasOwn(cells, "reduction") ? untracked(() => cells.reduction?.value) : undefined;
+    return typeof value === "number" ? value : undefined;
+  }
+
+  /** The processing latency, in samples, of the inserts before `slotId` in the chain (bypassed or not), or 0 for an unknown slot. Tracked. */
+  latencyBefore(slotId: string): number {
+    const processor = this.nodes.get(slotId)?.processor as AnyEffect | undefined;
+    if (!processor) return 0;
+    let total = 0;
+    for (const effect of this.chain.cells.effects.value) {
+      if (effect === processor) return total;
+      total += effect.latency.value;
+    }
+    return 0;
   }
 
   get output(): GainNode {
@@ -503,6 +565,8 @@ export class TrackEffects {
           if (free("feedback")) node.processor.params.feedback.value = slot.feedback;
         } else if (node.type === "compressor" && slot.type === "compressor") {
           for (const key of compressorParameters) if (free(key)) node.processor.params[key].value = slot[key];
+          // The detector follows the key only while the slot names a source for it (a missing source then keys with silence).
+          node.processor.params.external.value = slot.sidechain?.sidechain !== undefined;
         } else if (node.type === "limiter" && slot.type === "limiter") {
           for (const key of limiterParameters) if (free(key)) node.processor.params[key].value = slot[key];
         } else if (node.type === "reverb" && slot.type === "reverb") {
@@ -534,8 +598,10 @@ export class TrackEffects {
       this.bank?.retarget();
       this.macros = macroNodes;
       this.macroDefinitions = macros;
-      if (!this.chain) this.chain = new EffectChain(this.context, desired);
-      else this.reorder(desired);
+      if (!this.chain) {
+        this.chain = new EffectChain(this.context, desired);
+        this.entry.connect(this.chain.input);
+      } else this.reorder(desired);
       this.settings.value = settings;
       const controls = [...macroNodes.values()].map((macro) => macro.control);
       const previous = untracked(() => this.macroCells.value);
@@ -670,6 +736,8 @@ export class TrackEffects {
     this.macroSink?.disconnect();
     this.bank?.dispose();
     this.bank = undefined;
+    this.entry.disconnect();
+    this.lead?.disconnect();
     this.chain?.dispose();
     this.clearPrepared();
     this.nodes.clear();
