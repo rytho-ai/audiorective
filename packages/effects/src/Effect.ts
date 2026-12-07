@@ -83,6 +83,7 @@ export abstract class Effect<P extends ParamRegistry = {}, C extends CellRegistr
   private readonly _dryDelay: DelayNode | undefined;
   private readonly _status: Cell<EffectStatus>;
   private readonly _error: Cell<Error | null>;
+  private _keys: Readonly<Record<string, AudioNode>> = Object.freeze({});
   private _ready: Promise<void> = Promise.resolve();
   private _resolveReady: (() => void) | undefined;
   private _token = 0;
@@ -215,6 +216,19 @@ export abstract class Effect<P extends ParamRegistry = {}, C extends CellRegistr
 
   get output(): GainNode {
     return this._output;
+  }
+
+  /**
+   * The extra audio inputs this effect takes besides its main `input`, by name: a signal that steers the effect without passing through it (a ducker's `sidechain`, a compressor's key).
+   * A host that routes one track's signal to another effect's key connects to the node named here. Empty for an effect with none.
+   */
+  get keyInputs(): Readonly<Record<string, AudioNode>> {
+    return this._keys;
+  }
+
+  /** Names the extra audio inputs (`keyInputs`); a subclass calls it once after `super()`. */
+  protected declareKeyInputs(keys: Readonly<Record<string, AudioNode>>): void {
+    this._keys = Object.freeze({ ...keys });
   }
 
   /** Resolves once `cells.status` is `"ready"`; rejects with the cause when loading failed. Already resolved for an effect that never loads. */

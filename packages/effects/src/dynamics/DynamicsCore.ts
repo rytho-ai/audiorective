@@ -10,6 +10,8 @@ export interface DynamicsCoreOptions {
   release: number;
   makeup: number;
   lookahead: number;
+  /** Detect from the key input instead of the audio. Default false. */
+  external?: boolean;
 }
 
 type P = {
@@ -30,6 +32,9 @@ type P = {
 export class DynamicsCore extends AudioProcessor<P, { reduction: ReadonlyCell<number>; isReady: ReadonlyCell<boolean> }> {
   private readonly _input: GainNode;
   private readonly _output: GainNode;
+  /** The key input: connect the signal the detector should follow here; it never reaches the output. Read only while the core is `external`. */
+  readonly key: GainNode;
+  private external: boolean;
   readonly ready: Promise<void>;
   private node: AudioWorkletNode | null = null;
   private disposed = false;
@@ -38,7 +43,8 @@ export class DynamicsCore extends AudioProcessor<P, { reduction: ReadonlyCell<nu
 
   constructor(ctx: BaseAudioContext, opts: DynamicsCoreOptions) {
     const input = new GainNode(ctx),
-      output = new GainNode(ctx);
+      output = new GainNode(ctx),
+      key = new GainNode(ctx);
     const lookaheadSamples = Math.round(opts.lookahead * ctx.sampleRate);
     const reduction = cell(0);
     const isReady = cell(false);
@@ -58,14 +64,16 @@ export class DynamicsCore extends AudioProcessor<P, { reduction: ReadonlyCell<nu
     this._isReady = isReady;
     this._input = input;
     this._output = output;
+    this.key = key;
+    this.external = opts.external ?? false;
 
     this.ready = registerWorklet(ctx, DYNAMICS_WORKLET_NAME, DYNAMICS_WORKLET).then(() => {
       if (this.disposed) return;
       const node = new AudioWorkletNode(ctx, DYNAMICS_WORKLET_NAME, {
-        numberOfInputs: 1,
+        numberOfInputs: 2,
         numberOfOutputs: 1,
         outputChannelCount: [2],
-        processorOptions: { lookaheadSamples },
+        processorOptions: { lookaheadSamples, external: this.external },
       });
       // TypeScript's AudioParamMap only declares forEach; it is a ReadonlyMap at runtime.
       const nodeParams = node.parameters as unknown as ReadonlyMap<string, AudioParam>;
@@ -75,7 +83,8 @@ export class DynamicsCore extends AudioProcessor<P, { reduction: ReadonlyCell<nu
       node.port.onmessage = (e: MessageEvent<{ reduction: number }>) => {
         this._reduction.value = e.data.reduction;
       };
-      input.connect(node);
+      input.connect(node, 0, 0);
+      key.connect(node, 0, 1);
       node.connect(output);
       this.node = node;
       this._isReady.value = true;
@@ -87,6 +96,12 @@ export class DynamicsCore extends AudioProcessor<P, { reduction: ReadonlyCell<nu
 
   get input(): GainNode {
     return this._input;
+  }
+
+  /** Makes the detector follow the key input (`true`) or the audio (`false`). Takes effect within a render quantum. */
+  setExternal(on: boolean): void {
+    this.external = on;
+    this.node?.port.postMessage({ external: on });
   }
 
   get output(): GainNode {
@@ -105,6 +120,7 @@ export class DynamicsCore extends AudioProcessor<P, { reduction: ReadonlyCell<nu
       this.node.disconnect();
       this.node = null;
     }
+    this.key.disconnect();
     super.dispose();
   }
 }

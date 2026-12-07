@@ -1,4 +1,4 @@
-import type { ReadonlyCell, SchedulableParam } from "@audiorective/core";
+import type { Param, ReadonlyCell, SchedulableParam } from "@audiorective/core";
 import { DynamicsCore } from "./dynamics/DynamicsCore";
 import { Effect, type EffectOptions } from "./Effect";
 
@@ -17,6 +17,8 @@ export interface CompressorOptions extends EffectOptions {
   makeup?: number;
   /** Detector lookahead, seconds; the effect declares it as latency. Default 0. */
   lookAhead?: number;
+  /** Detect from the `keyInputs.sidechain` signal instead of the audio. Default false. */
+  external?: boolean;
 }
 
 type P = {
@@ -27,9 +29,13 @@ type P = {
   release: SchedulableParam;
   /** Output gain in dB; writes smooth over 10 ms automatically. */
   makeup: SchedulableParam;
+  /** Where the detector listens: `false` (default) to the audio itself, `true` to the signal connected to `keyInputs.sidechain`. The gain it works out always applies to the audio. */
+  external: Param<boolean>;
 };
 
-/** Feedforward compressor. The worklet loads asynchronously; only the `1 − wet` dry share passes until ready (`wet: 1` is silent). `cells.reduction` is the live gain reduction in dB (<= 0). */
+/**
+ * Feedforward compressor. With `params.external` on, the detector follows the signal connected to `keyInputs.sidechain` (an external key: a kick that pumps a pad) instead of the audio;
+ * the key never reaches the output, and with `external` off (the default) the key input is ignored and the sound is the plain compressor's. The worklet loads asynchronously; only the `1 − wet` dry share passes until ready (`wet: 1` is silent). `cells.reduction` is the live gain reduction in dB (<= 0). */
 export class Compressor extends Effect<P, { reduction: ReadonlyCell<number> }> {
   static override readonly type: string = "Compressor";
   private readonly core: DynamicsCore;
@@ -43,15 +49,21 @@ export class Compressor extends Effect<P, { reduction: ReadonlyCell<number> }> {
       release: opts.release ?? 0.25,
       makeup: opts.makeup ?? 0,
       lookahead: opts.lookAhead ?? 0,
+      external: opts.external ?? false,
     });
     super(
       ctx,
       { input: core, output: core, loading: true },
-      () => ({ params: { ...core.params }, cells: { reduction: core.cells.reduction } }),
+      ({ param }) => ({
+        params: { ...core.params, external: param<boolean>({ default: opts.external ?? false }) },
+        cells: { reduction: core.cells.reduction },
+      }),
       opts,
     );
     this.track(core.ready);
     this.core = core;
+    this.declareKeyInputs({ sidechain: core.key });
+    this.effect(() => core.setExternal(this.params.external.value));
   }
 
   override dispose(): void {

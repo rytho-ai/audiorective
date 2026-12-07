@@ -44,6 +44,12 @@ const peak = (d: Float32Array, seconds: number, length = 0.01) => {
 };
 
 describe("Ducker", () => {
+  it("lists its sidechain as the key input a host connects to", async () => {
+    const { ducker } = await run({}, false);
+    expect(Object.keys(ducker.keyInputs)).toEqual(["sidechain"]);
+    expect(ducker.keyInputs.sidechain).toBe(ducker.sidechain);
+  });
+
   it("ducks by depth dB while the sidechain is loud, never mixing the sidechain into the output", async () => {
     const { out } = await run({ depth: 8 });
     expect(peak(out, 0.2)).toBeCloseTo(0.5, 2);

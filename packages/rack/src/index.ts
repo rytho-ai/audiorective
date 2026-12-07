@@ -5,5 +5,5 @@ export { rackEdits } from "./edits";
 export { createRack } from "./rack";
 export type { AddResult, HostedRackOptions, Rack, RackBaseOptions, RackOptions, StandaloneRackOptions } from "./rack";
 export type { EditResult, RackEdit, RackEdits, RackEditsOptions } from "./edits";
-export { AudioIn, AudioOut } from "./io";
+export { AudioIn, AudioOut, SidechainIn } from "./io";
 export { layoutPatch, panelHeight, PANEL_WIDTH } from "./layout";

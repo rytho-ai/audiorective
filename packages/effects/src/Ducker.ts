@@ -26,7 +26,7 @@ export class Ducker extends Effect<
   }
 > {
   static override readonly type: string = "Ducker";
-  /** Connect the trigger signal here: `kick.connect(ducker.sidechain)`. */
+  /** Connect the trigger signal here: `kick.connect(ducker.sidechain)`. Also listed as `keyInputs.sidechain`. */
   readonly sidechain: GainNode;
   private readonly core: DuckerCore;
   private loadingMeterFrame = 0;
@@ -46,6 +46,7 @@ export class Ducker extends Effect<
     );
     this.connectMixControls(core.dryMix, core.wetMix);
     this.sidechain = core.sidechain;
+    this.declareKeyInputs({ sidechain: core.sidechain });
     this.core = core;
     this.effect(() => {
       cancelAnimationFrame(this.loadingMeterFrame);
