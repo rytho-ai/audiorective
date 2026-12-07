@@ -25,7 +25,7 @@ export const EFFECT_TYPES: ReadonlyArray<{ type: EffectType; readonly label: str
   },
 }));
 
-export const effectLabel = (type: string) => EFFECT_TYPES.find((e) => e.type === type)?.label ?? type;
+export const effectLabel = (type: string) => (type === "rack" ? t("devices.fx.rack") : (EFFECT_TYPES.find((e) => e.type === type)?.label ?? type));
 
 /** Parameter id -> name in the current language; undefined when the id has no catalogue entry (the library's own name is shown). */
 export function paramName(id: string): string | undefined {

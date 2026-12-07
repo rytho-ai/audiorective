@@ -19,6 +19,8 @@ const patch: Patch = {
 };
 ```
 
+An optional `layout` maps a module id to `{ x, y }`, where the module sits on an editor's canvas in pixels; it never changes the sound. A patch made in code or by an agent has none: `layoutPatch(patch, catalog)` returns a place for every module (the stated ones kept, the others in columns by signal flow), the same way every time, without writing the patch. `validatePatch` checks `layout` and drops the places of modules the patch lacks.
+
 A jack is written `"moduleId.jackName"`, a param `"moduleId.paramName"`; a module id has no dot and no whitespace. A cable's optional `depth` is a gain on the cable (0.5 halves it, a negative number inverts); a cable into a control input moves its param by the jack's own depth times it. A param left out of a module has the type's default.
 
 `validatePatch(raw)` checks the shape of a value read from a file or an agent and returns a clean copy, or every problem with the place it is. `checkPatch(patch, catalog)` checks it against the catalog without an engine: unknown types and params, values outside their range, and each cable that cannot exist (a missing jack, the wrong direction, a duplicate, a `voices` output into a single-signal input, a loop with no delay), judged in order so the cable that closes a loop is the one reported. An empty list means everything can be built. Both return `PatchProblem`s with a `message` that says what to do.
@@ -44,12 +46,12 @@ rack.setParam("amp.level", 0.5);
 const amp = rack.module("amp", Vca); // typed as a Vca, not a bare Module
 ```
 
-`createRack({ catalog, patch, engine })` builds on the engine's context. `output` names the module types whose first output feeds the destination (`engine.context.destination`, or `destination`); without it nothing is routed and you wire outputs yourself. `voices` is the channel count of every `voices` jack (which of them are live, `activeModule.activeVoices`, is yours to set). `newId(type, patch)` names a module added without an id (default: the type and the first free number, `vco1`). `fade` is the seconds a cable fades in or out and a removed module waits before it is disposed (default 0.008). `owner` is the processor whose latency should include the rack's internal paths.
+`createRack({ catalog, patch, engine })` builds on the engine's context. `output` names the module types whose first output feeds the destination (`engine.context.destination`, or `destination`); without it nothing is routed and you wire outputs yourself. `input` names the module types whose first input the host's `input` feeds ([under a host](#audio-in-and-out-of-a-hosted-rack)). `voices` is the channel count of every `voices` jack (which of them are live, `activeModule.activeVoices`, is yours to set). `newId(type, patch)` names a module added without an id (default: the type and the first free number, `vco1`). `fade` is the seconds a cable fades in or out and a removed module waits before it is disposed (default 0.008). `owner` is the processor whose latency should include the rack's internal paths.
 
 - **Modules** follow `patch.modules` by id and type: a change of params keeps the module and its audio state, a new id builds one, a removed one is disposed after its cables have faded. `rack.rebuild()` builds all of them again. `rack.modules` is a tracked map by id; `rack.module(id)` and `rack.module(id, Type)` read one (the second keeps the subclass type and returns `undefined` for another type).
 - **Cables** are the patch's cable list handed to `defineGraph` (so the graph solves latency, refuses a loop that cannot sound and fades cables); a cable with a `depth` runs through a gain.
 - **The patch is the complete saved state.** A knob moved on a module (`rack.module("amp", Vca)!.params.level.value = 0.3`) is written back into `patch`, and a change of `patch` is applied to the modules. Automating a param writes its readings into the patch the same way.
-- **Edits** are `add`, `remove`, `check`, `connect`, `disconnect` and `setParam`. Each returns a verdict: `{ ok: true }` or `{ ok: false, reason, message }`; a loop carries `modules`, the ids on it in order. `add` answers `{ ok: true, id }`. `check(cable)` is a dry run (`without` leaves out the cable being moved). Nothing is clamped: a value outside a param's range is refused with the range.
+- **Edits** are `add` (`options.x` and `options.y` place the module), `remove`, `check`, `connect`, `disconnect`, `setParam` and `move` (a module's place on the canvas). Each returns a verdict: `{ ok: true }` or `{ ok: false, reason, message }`; a loop carries `modules`, the ids on it in order. `add` answers `{ ok: true, id }`. `check(cable)` is a dry run (`without` leaves out the cable being moved). Nothing is clamped: a value outside a param's range is refused with the range.
 - **`problems`** is a tracked list of what in the patch could not be built or wired, each with its `reason` and `message`: a patch loaded from a file can hold a loop or a type the catalog lacks, and the rest of it still plays.
 
 ## Under a host
@@ -80,6 +82,38 @@ const rack = createRack({
 
 The rack only follows the host's patch: a knob moved on a module is not written back, and an edit (`rack.connect`, an agent's tool call) is handed to `apply` with a description (`edit.op` is `add`, `remove`, `connect`, `disconnect` or `setParam`) and the patch it would make; a returned string is the refusal, which the verb answers as `refused`. `rack.hosted` is true; `rack.dispose()` leaves the host's context and destination alone.
 
+### Audio in and out of a hosted rack
+
+A rack that processes a host's audio (a DAW track's insert) gets it through `AudioIn` and sends it on through `AudioOut`, two stereo pass-through modules with a `level` param, exported by the package (`audio-in` and `audio-out`; put them in the catalog). `host.input` is the node whose signal feeds the `in` jack of every module of the `input` types, and `output` names the types whose `out` feeds `host.destination`:
+
+```typescript
+import { cell, createCatalog } from "@audiorective/core";
+import { AudioIn, AudioOut, createRack, emptyPatch, type Patch } from "@audiorective/rack";
+
+declare const context: OfflineAudioContext;
+declare const trackInput: AudioNode;
+const catalog = createCatalog([AudioIn, AudioOut]);
+await catalog.load(context);
+const patch = cell<Patch>({
+  ...emptyPatch(),
+  modules: [
+    { id: "in", type: "audio-in" },
+    { id: "out", type: "audio-out" },
+  ],
+  cables: [{ from: "in.out", to: "out.in" }],
+});
+const rack = createRack({
+  catalog,
+  host: { context, destination: context.destination, input: trackInput },
+  patch,
+  input: AudioIn.type,
+  output: AudioOut.type,
+  apply: (_edit, next) => void (patch.value = next),
+});
+```
+
+`AudioOut` has a second input, `voices`, that takes a polyphonic cable and sums its voices, so a synth patch (`MidiToCv`, `Vco`, `Env`, `Vca`) ends in the same module. The rack's own graph does not delay one cable against another, so a host that needs the patch's delay (a DAW insert) adds up the `latency` of the modules on the path from an input to an output itself.
+
 A host that wants the edits themselves, without a rack, takes them as pure functions over patch data: `rackEdits(catalog, { newId? })` has `check`, `add`, `remove`, `connect`, `disconnect` and `setParam`, each taking a patch and returning `{ ok: true, patch, edit }` or the refusal. `createRack` runs the same ones, so a hosted rack and a standalone one refuse alike. `checkCable(patch, catalog, cable)` is the dry run on its own.
 
 ## Agent tools
@@ -108,9 +142,10 @@ Every name below is exported by the entry named in its heading, and nothing else
 ### `@audiorective/rack`
 
 ```text
-values: PATCH_VERSION, checkCable, checkPatch, createRack, emptyPatch, isModuleId, rackEdits, splitRef, validatePatch
+values: AudioIn, AudioOut, PANEL_WIDTH, PATCH_VERSION, checkCable, checkPatch, createRack, emptyPatch, isModuleId,
+  layoutPatch, panelHeight, rackEdits, splitRef, validatePatch
 types: AddResult, Cable, EditResult, HostedRackOptions, JackRef, ParamRef, ParamValue, Patch, PatchModule, PatchProblem,
-  Rack, RackBaseOptions, RackEdit, RackEdits, RackEditsOptions, RackOptions, RackVerdict, RefusalReason,
+  Position, Rack, RackBaseOptions, RackEdit, RackEdits, RackEditsOptions, RackOptions, RackVerdict, RefusalReason,
   StandaloneRackOptions
 ```
 

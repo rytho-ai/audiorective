@@ -201,16 +201,20 @@ describe("custom slot as Project data", () => {
     project.dispose();
   });
 
-  test("a macro cannot target a custom slot", () => {
+  test("a macro can target a custom slot's parameter, with the range of its row", () => {
     const { project, track } = song();
-    expect(effectMacroRange(custom(), "wet")).toBeUndefined();
-    const macro = (slotId: string) => ({ id: "m", value: 0.5, targets: [{ slotId, parameter: "wet" as const, min: 0, max: 1 }] });
-    expect(() => project.setTrackEffectPreset(track.id, { effects: project.tracks[0].effects, macros: [macro("shape")] })).toThrow(
-      "TrackEffects macros cannot target a custom effect slot.",
-    );
-    expect(() => normalizeEffectPreset({ effects: [custom()], macros: [macro("shape")] })).toThrow(RangeError);
-    project.setTrackEffectPreset(track.id, { effects: project.tracks[0].effects, macros: [macro("lp")] });
-    // Replacing the mapped slot by a custom one drops the mapping, as for any replaced slot.
+    expect(effectMacroRange(custom(), "wet")).toEqual([0, 1]);
+    expect(effectMacroRange(custom(), "drive")).toEqual([0, 10]);
+    expect(effectMacroRange(custom(), "nope")).toBeUndefined();
+    const macro = (slotId: string, parameter: string, max = 8) => ({ id: "m", value: 0.5, targets: [{ slotId, parameter, min: 0, max }] });
+    project.setTrackEffectPreset(track.id, { effects: project.tracks[0].effects, macros: [macro("shape", "drive")] });
+    expect(project.tracks[0].effectMacros[0].targets).toEqual([{ slotId: "shape", parameter: "drive", min: 0, max: 8 }]);
+    // A target outside the row's range, or a parameter the slot does not have, is invalid.
+    expect(() => normalizeEffectPreset({ effects: [custom()], macros: [macro("shape", "drive", 11)] })).toThrow(RangeError);
+    expect(() => normalizeEffectPreset({ effects: [custom()], macros: [macro("shape", "nope")] })).toThrow(RangeError);
+    // The macro owns the parameter: a direct write is refused.
+    expect(() => project.setDeviceParameter(effectDeviceId(track.id, "shape"), "drive", 3)).toThrow("driven by macro");
+    // Replacing the mapped slot by another effect drops the mapping, as for any replaced slot.
     project.setTrackEffects(track.id, [custom({ id: "lp" })]);
     expect(project.tracks[0].effectMacros[0].targets).toEqual([]);
     project.dispose();

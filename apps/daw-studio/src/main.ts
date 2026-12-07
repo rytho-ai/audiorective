@@ -6,6 +6,7 @@ import { mountStart } from "./start/start";
 import { createApp, type App } from "./app";
 import { mountShell } from "./shell";
 import { webclapOptions } from "./views/devices/webclap";
+import { studioModules } from "./patch/modules";
 import { mountLoopSync } from "./views/arrange/loop-region";
 import * as daw from "@audiorective/daw";
 import { effect } from "@audiorective/core";
@@ -37,6 +38,7 @@ async function boot() {
     destination: ctx.destination,
     ownsProject: true, // opening a project then disposes it
     ...webclapOptions,
+    modules: studioModules,
   });
   const app = createApp(ctx, ws);
   mountLoopSync(app);

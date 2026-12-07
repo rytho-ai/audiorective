@@ -11,7 +11,9 @@ import {
   effect,
   readonlyCell,
   untracked,
+  type Catalog,
   type Cell,
+  type ModuleType,
   type Readable,
   type ReadonlyCell,
   type SamplerOptions,
@@ -43,6 +45,7 @@ import { audioChannelCount, captureDeviceParameters, captureDeviceState, MidiCli
 import { DeviceParameterLink } from "./device-parameter-link";
 import {
   generatorParameters,
+  patchParameters,
   mixerDeviceId,
   effectSlotParameters,
   splitGeneratorDeviceId,
@@ -53,6 +56,9 @@ import {
   type DeviceParameterRecord,
 } from "./device-parameters";
 import { audioParamLane, laneId, webClapLane, type LaneTarget } from "./lane-targets";
+import { describeRackEdit, patchCatalog, PatchInstrument, type PatchHost } from "./rack-runtime";
+import { splitPatchDeviceId, patchDeviceId } from "./rack-patch";
+import type { Patch, Rack } from "@audiorective/rack";
 import type { TempoMap } from "./tempo-map";
 import type { AudioClipGainAutomation, MediaAudioClip, PcmAudioClip, ProjectClip, ProjectTrack, WebClapDevice } from "./model";
 import type { BeatRange, ProjectVersion, SecondsRange } from "./project-edits";
@@ -96,7 +102,7 @@ export type WorkspaceSource = Uint8Array | Blob;
  */
 export type WorkspaceOpenOptions = Pick<
   WorkspaceOptions,
-  "workletUrl" | "resolveBundle" | "instruments" | "stretch" | "effects" | "generators" | "warnings" | "ownsProject"
+  "workletUrl" | "resolveBundle" | "instruments" | "stretch" | "effects" | "modules" | "generators" | "warnings" | "ownsProject"
 >;
 
 export type WorkspaceOptions = {
@@ -127,6 +133,12 @@ export type WorkspaceOptions = {
    * (`deviceOptions`), and not saved in the file: pass it again when opening. A slot whose ID is not listed passes dry audio and adds a warning to `cells.warnings`. IDs must be unique.
    */
   effects?: readonly EffectDefinition[];
+  /**
+   * The module types a patch can name, from `defineModule` (a rack insert's patch, a MIDI track's patch instrument), beside the ones every Workspace has: `audio-in`, `audio-out` and `midi-to-cv`. A type given twice
+   * (by its `type`) is kept once, the later one. Passed on to every offline render (`deviceOptions`), and not saved in the file: pass it again when opening. A patch that names a type the Workspace lacks still loads;
+   * the module is missing and `rack.problems` says so.
+   */
+  modules?: readonly ModuleType[];
   /**
    * App-defined note generators, from `defineGenerator`: a MIDI track whose `generator` names one has its notes made while the Arrangement plays, asked for in windows of arrangement beats
    * and played on the track's instrument beside its clips. Passed on to every offline render (`deviceOptions`: `renderMixRange`, `renderStems`, `renderSession`, `exportAudioFallbackTo`), so what is heard live is what is rendered,
@@ -269,7 +281,7 @@ export class Workspace {
    * What another workspace needs to load the same devices and instruments: a render workspace, or this project saved and opened again.
    * Its `resolveBundle` asks this workspace's own `resolveBundle` first, then approves a bundle URL this workspace has loaded for the same CLAP ID.
    */
-  get deviceOptions(): Pick<WorkspaceOptions, "workletUrl" | "resolveBundle" | "instruments" | "stretch" | "effects" | "generators"> {
+  get deviceOptions(): Pick<WorkspaceOptions, "workletUrl" | "resolveBundle" | "instruments" | "stretch" | "effects" | "modules" | "generators"> {
     const resolve = this.options.resolveBundle;
     const loaded = this.loadedBundles;
     return {
@@ -277,11 +289,29 @@ export class Workspace {
       instruments: this.options.instruments,
       stretch: this.options.stretch,
       effects: this.options.effects,
+      modules: this.options.modules,
       generators: this.options.generators,
       resolveBundle: async (device) =>
         (resolve ? await resolve(device) : undefined) ??
         (device.bundleUrl && loaded.get(device.pluginId)?.has(device.bundleUrl) ? device.bundleUrl : undefined),
     };
+  }
+  private moduleCatalogs = new WeakMap<object, Catalog>();
+  private defaultCatalog?: Catalog;
+  /** The catalog of `modules` (the base modules and these), made once per list. */
+  private catalogOf(modules: readonly ModuleType[] | undefined): Catalog {
+    if (!modules) return (this.defaultCatalog ??= patchCatalog());
+    let catalog = this.moduleCatalogs.get(modules);
+    if (!catalog) this.moduleCatalogs.set(modules, (catalog = patchCatalog(modules)));
+    return catalog;
+  }
+  /** The module types a patch of this Workspace can name: the base ones (`audio-in`, `audio-out`, `midi-to-cv`) and `WorkspaceOptions.modules`. Describe them for a module browser with `catalog.describe()`. */
+  get moduleCatalog(): Catalog {
+    return this.catalogOf(this.options.modules);
+  }
+  /** Loads the module types a track's patches need on this context (once), or `undefined` when it has no patch: a track without one waits for nothing. */
+  private loadModules(track: ProjectTrack, options: WorkspaceOptions): Promise<void> | undefined {
+    return track.patch || track.effects.some((slot) => slot.type === "rack") ? this.catalogOf(options.modules).load(this.context) : undefined;
   }
   private readonly tracks = new Map<string, TrackRuntime>();
   /** What every track's generator playback reads from this Workspace. */
@@ -512,7 +542,7 @@ export class Workspace {
   }
 
   /**
-   * Play one note by hand into a MIDI track: it sounds on whatever the track plays (its first WebCLAP device, else its `instruments` entry, else its saved sampler, the order
+   * Play one note by hand into a MIDI track: it sounds on whatever the track plays (its first WebCLAP device, else its `instruments` entry, else its patch instrument, else its saved sampler, the order
    * playback uses) and so passes the track's inserts, pan, sends, group, mute and solo and shows on `cells.levels.tracks[trackId]`, while stopped or playing. The track's tuning
    * table is applied as playback applies it, a saved sampler's `chokeGroup` is honoured, and a pitch the track's `setPitchMute` / `setPitchSolo` silences makes no sound (the
    * returned note is then inert). Nothing is recorded or saved: recording is the app's job. `when` is an audio-context time (default now). Returns the note: `noteOff(when?)` releases it.
@@ -534,7 +564,7 @@ export class Workspace {
     const sink = runtime.midi;
     if (!sink)
       throw new Error(
-        `Workspace playNote needs the track to have an instrument (a WebCLAP device, an instruments entry or a saved sampler); "${trackId}" has none.`,
+        `Workspace playNote needs the track to have an instrument (a WebCLAP device, an instruments entry, a patch instrument or a saved sampler); "${trackId}" has none.`,
       );
     const tuned = tuneNote(runtime.tuning, { ...note, pitch: note.pitch });
     if (!this.pitchAudible(trackId, tuned.pitch)) return { pitch: note.pitch, noteOff() {} };
@@ -1235,14 +1265,20 @@ export class Workspace {
    * A sampler built from `instruments` is kept once built; one built from the saved sampler is rebuilt when the track's sampler changes.
    */
   private pointMidi(runtime: TrackRuntime, track: ProjectTrack, instruments: WorkspaceOptions["instruments"], fade = false): void {
-    // A sampler that goes keeps sounding into the old chain's gate while it fades out.
-    const drop = (sampler: Sampler | StoredSampler) =>
-      fade ? this.afterAudio(chainLead + chainFadeSeconds + 0.03, () => sampler.dispose()) : sampler.dispose();
+    // A sampler or patch that goes keeps sounding into the old chain's gate while it fades out.
+    const drop = (sound: { dispose(): void }) =>
+      fade ? this.afterAudio(chainLead + chainFadeSeconds + 0.03, () => sound.dispose()) : sound.dispose();
     const release = () => {
-      if (!runtime.sampler) return;
-      runtime.midi?.allNotesOff();
-      drop(runtime.sampler);
-      runtime.sampler = undefined;
+      if (runtime.sampler) {
+        runtime.midi?.allNotesOff();
+        drop(runtime.sampler);
+        runtime.sampler = undefined;
+      }
+      if (runtime.patch) {
+        runtime.midi?.allNotesOff();
+        drop(runtime.patch);
+        runtime.patch = undefined;
+      }
     };
     if (track.kind !== "midi") return;
     const first = runtime.hosts.values().next().value;
@@ -1251,11 +1287,12 @@ export class Workspace {
       runtime.midi = first;
       return;
     }
-    if (runtime.midi && !runtime.sampler) runtime.midi = undefined;
+    if (runtime.midi && !runtime.sampler && !runtime.patch) runtime.midi = undefined;
     const instrument = track.devices.length ? undefined : typeof instruments === "function" ? instruments(track) : instruments?.[track.id];
-    const stored = instrument || track.devices.length ? undefined : (track.sampler ?? undefined);
-    if (!instrument && !stored) {
-      if (runtime.sampler) {
+    const patched = instrument || track.devices.length ? undefined : (track.patch ?? undefined);
+    const stored = instrument || patched || track.devices.length ? undefined : (track.sampler ?? undefined);
+    if (!instrument && !patched && !stored) {
+      if (runtime.sampler || runtime.patch) {
         release();
         runtime.midi = undefined;
       }
@@ -1270,6 +1307,21 @@ export class Workspace {
       runtime.midi = new SamplerSink(sampler, this.context);
       return;
     }
+    if (patched) {
+      if (runtime.patch && runtime.patchVoices === patched.voices) return;
+      release();
+      const built = new PatchInstrument(this.context, runtime.chain!.gate, {
+        catalog: this.catalogOf(this.options.modules),
+        patch: patched.patch,
+        voices: patched.voices,
+        apply: (edit, next) => this.patchHost(track.id, () => true, this.liveStage()).edit(undefined, edit, next),
+      });
+      built.rack.modules.value.forEach((module) => (module.activeVoices = patched.voices));
+      runtime.patch = built;
+      runtime.patchVoices = patched.voices;
+      runtime.midi = built.sink;
+      return;
+    }
     if (runtime.sampler instanceof StoredSampler && runtime.sampler.source === stored) return;
     release();
     const built = new StoredSampler(this.context, stored!);
@@ -1278,13 +1330,35 @@ export class Workspace {
     runtime.midi = built;
   }
 
+  /** What a track's racks build from and where their edits go: the song's Undo, as one step per edit of the patch. */
+  private patchHost(trackId: string, live: () => boolean, stage: TrackStage): PatchHost {
+    const workspace = this;
+    return {
+      get catalog() {
+        return workspace.catalogOf((live() ? workspace.options : stage.options).modules);
+      },
+      edit: (slotId, edit, next) => {
+        if (!live()) return "The song is still opening; edit its patch once it is open.";
+        try {
+          const project = this.project;
+          project.edit(describeRackEdit(edit), () => project.editPatch({ trackId, slotId }, next));
+        } catch (error) {
+          return error instanceof Error ? error.message : String(error);
+        }
+      },
+    };
+  }
+
   private async createTrack(track: ProjectTrack, stage: TrackStage = this.liveStage()): Promise<TrackRuntime> {
     const automationGain = this.context.createGain();
     let strip: MixerStrip | undefined;
     let chain: TrackEffects | undefined;
     // Until the runtime joins `this.tracks` the effects answers to the stage it is built for; afterwards to the Workspace.
     const live = () => this.tracks.get(track.id)?.effects === chain;
+    const modules = this.loadModules(track, stage.options);
+    if (modules) await modules;
     const host: CustomSlotHost = {
+      rack: this.patchHost(track.id, live, stage),
       definition: (id) => (live() ? this.options : stage.options).effects?.find((definition) => definition.id === id),
       warn: (slotId, effectId, problem) => {
         const name = (live() ? this.project : stage.project).tracks.find((item) => item.id === track.id)?.name ?? track.name;
@@ -1318,6 +1392,7 @@ export class Workspace {
       controllerLanes: track.controllerLanes,
       tuning: track.tuning ?? untracked(() => this.project.tuning),
       savedSampler: track.sampler,
+      patchVoices: track.patch?.voices ?? 0,
       deviceKeys: deviceKeys(track),
       deviceStates: new Map(track.devices.map((device) => [device.id, device.state])),
       links: new Map(),
@@ -1450,6 +1525,8 @@ export class Workspace {
     const tracks = project.tracks;
     for (const track of tracks) {
       const runtime = this.tracks.get(track.id);
+      const modules = runtime && this.loadModules(track, this.options);
+      if (modules) await modules;
       if (runtime && effectsNeedPrepare(track.effects)) await runtime.effects.prepare(track.effects);
       if (this.disposed) return;
     }
@@ -1567,9 +1644,10 @@ export class Workspace {
           refreshClips = true;
         } else if (change === "replaced") runtime.generator.reset();
       }
-      if (runtime.savedSampler !== track.sampler) {
-        // The track's saved sampler changed: it plays the new one (unless a device or an `instruments` entry has the track), and what the old one was sounding ends.
+      if (runtime.savedSampler !== track.sampler || runtime.patchVoices !== (track.patch?.voices ?? 0)) {
+        // The track's saved sampler or patch instrument changed: it plays the new one (unless a device or an `instruments` entry has the track), and what the old one was sounding ends.
         runtime.savedSampler = track.sampler;
+        runtime.patchVoices = track.patch?.voices ?? 0;
         const midi = runtime.midi;
         this.pointMidi(runtime, track, this.options.instruments, !isOfflineContext(this.context));
         if (runtime.midi !== midi) {
@@ -1582,6 +1660,7 @@ export class Workspace {
       // A lane that goes lets its parameter take the table value again before the effects writes the new table.
       this.releaseLanes(runtime, track);
       updateEffects(runtime, track);
+      this.updatePatch(runtime, track);
       this.updateAutomation(runtime, track);
       this.updateLanes(runtime, track);
     }
@@ -1615,6 +1694,13 @@ export class Workspace {
     if (gainEdits.size) this.scheduler.setGainAutomation(gainEdits);
     if (tempoChanged && refreshClips) this.bindNotes();
     this.topologyPending.value = false;
+  }
+
+  /** Makes a live patch instrument follow the track's saved patch, except the params a lane drives. */
+  private updatePatch(runtime: TrackRuntime, track: ProjectTrack): void {
+    if (!runtime.patch || !track.patch) return;
+    const device = patchDeviceId(track.id);
+    runtime.patch.drive(track.patch.patch, (ref) => runtime.automated.has(laneId(device, ref)));
   }
 
   private updateAutomation(runtime: TrackRuntime, track: ProjectTrack): void {
@@ -1656,6 +1742,10 @@ export class Workspace {
     }
     // A generator's lanes are read when a window is asked for, not played on a node.
     if (splitGeneratorDeviceId(lane.deviceId)?.trackId === track.id) return undefined;
+    if (splitPatchDeviceId(lane.deviceId)?.trackId === track.id) {
+      const param = runtime.patch?.paramOf(lane.parameterId);
+      return param && audioParamLane(param.audioParam, this.context);
+    }
     const host = runtime.hosts.get(lane.deviceId);
     if (host) return webClapLane(host, lane.parameterId, this.context);
     const slotId = splitEffectDeviceId(lane.deviceId)?.slotId;
@@ -1681,7 +1771,11 @@ export class Workspace {
     for (const lane of track.parameterAutomation) {
       const key = laneId(lane.deviceId, lane.parameterId);
       const slotId =
-        wanted.has(key) && lane.deviceId.includes(":") && !splitMixerDeviceId(lane.deviceId) && !splitGeneratorDeviceId(lane.deviceId)
+        wanted.has(key) &&
+        lane.deviceId.includes(":") &&
+        !splitMixerDeviceId(lane.deviceId) &&
+        !splitGeneratorDeviceId(lane.deviceId) &&
+        !splitPatchDeviceId(lane.deviceId)
           ? splitEffectDeviceId(lane.deviceId)?.slotId
           : undefined;
       if (slotId !== undefined) automated.add(automatedKey(slotId, lane.parameterId));
@@ -1692,6 +1786,14 @@ export class Workspace {
   /** A plug-in parameter whose lane went takes the song's value again: the plug-in holds the lane's last value until it is told. */
   private restoreDeviceParameter(runtime: TrackRuntime, track: ProjectTrack, key: string, lane: LaneRuntime): void {
     const [deviceId, parameterId] = key.split("\u0000");
+    if (splitPatchDeviceId(deviceId)?.trackId === track.id) {
+      // A patch parameter whose lane went takes the song's value again.
+      const row = track.patch?.parameters.find((item) => item.id === parameterId);
+      const param = runtime.patch?.paramOf(parameterId);
+      if (row && param) param.value = row.value;
+      if (track.patch) runtime.patch?.drive(track.patch.patch, (ref) => runtime.automated.has(laneId(deviceId, ref)));
+      return;
+    }
     const row = track.devices.find((device) => device.id === deviceId)?.parameters.find((item) => item.id === parameterId);
     if (!row || !runtime.hosts.has(deviceId)) return;
     lane.drives.set(row.value);
@@ -2274,11 +2376,17 @@ export class Workspace {
       if (!generator) throw new Error(`Workspace device "${deviceId}" does not exist; the track has no generator.`);
       return generatorParameters(generator.parameters);
     }
+    const patched = splitPatchDeviceId(deviceId);
+    if (patched) {
+      const patch = tracks.find((track) => track.id === patched.trackId)?.patch;
+      if (!patch) throw new Error(`Workspace device "${deviceId}" does not exist; the track has no patch instrument.`);
+      return patchParameters(patch.parameters);
+    }
     const at = splitEffectDeviceId(deviceId);
     const slot = at && tracks.find((track) => track.id === at.trackId)?.effects.find((item) => item.id === at.slotId);
     if (!slot)
       throw new Error(
-        `Workspace device "${deviceId}" does not exist; a built-in effect is addressed as "trackId:slotId" and a track's generator as "trackId::generator".`,
+        `Workspace device "${deviceId}" does not exist; a built-in effect is addressed as "trackId:slotId", a track's generator as "trackId::generator" and its patch instrument as "trackId::patch".`,
       );
     return effectSlotParameters(slot);
   }
@@ -2295,6 +2403,64 @@ export class Workspace {
       throw new RangeError("Workspace generatedNotes needs a range with 0 <= startBeat < endBeat.");
     const playback = this.tracks.get(trackId)?.generator ?? new GeneratorPlayback(trackId, this.generatorHost);
     return untracked(() => playback.notesIn(range.startBeat, range.endBeat));
+  }
+
+  /**
+   * The live rack of a patch: a rack insert (`{ trackId, slotId }`) or a MIDI track's patch instrument (`{ trackId }`), or `undefined` when the track has none running (before `sync()`). It is a hosted rack:
+   * its verbs (`add`, `connect`, `setParam`...) check the edit and hand it to the Project (`project.editPatch`), so each is one Undo step, and a refusal answers as the verb's verdict. A rack is rebuilt when its
+   * insert is added again or its track's instrument changes its voices, so read it again after a `sync()` or a structure edit instead of keeping it.
+   */
+  patchRack(target: Readonly<{ trackId: string; slotId?: string }>): Rack | undefined {
+    const runtime = this.tracks.get(target.trackId);
+    if (!runtime) return undefined;
+    return target.slotId === undefined ? runtime.patch?.rack : runtime.effects.rackOf(target.slotId);
+  }
+
+  /**
+   * Exposes (or hides) the number param `ref` (`"moduleId.paramName"`) of a patch as a device parameter of its rack insert (`{ trackId, slotId }`) or patch instrument (`{ trackId }`), as one Undo step: the row takes its
+   * name, range, unit, step and default from the module type's description and its value from the patch. Exposing a param that is exposed, or hiding one that is not, changes nothing. A lane on a hidden param goes with it.
+   * Throws for an unknown track or patch, a module or param the patch or catalog lacks, and a param that is not a number.
+   */
+  exposePatchParameter(target: Readonly<{ trackId: string; slotId?: string }>, ref: string, exposed = true): void {
+    if (this.disposed) throw new Error("Workspace is disposed.");
+    const track = this.project.tracks.find((item) => item.id === target.trackId);
+    const state = target.slotId === undefined ? track?.patch : track?.effects.find((slot) => slot.id === target.slotId);
+    if (!track || !state || (target.slotId !== undefined && (state as { type?: string }).type !== "rack"))
+      throw new Error(`Workspace exposePatchParameter needs a track with a patch instrument or a rack insert; ${JSON.stringify(target)} is neither.`);
+    const { patch, parameters } = state as { patch: Patch; parameters: readonly DeviceParameterRecord[] };
+    const has = parameters.some((row) => row.id === ref);
+    if (!exposed) {
+      if (has)
+        this.project.edit(`Hide ${ref}`, () =>
+          this.project.editPatch(
+            target,
+            patch,
+            parameters.filter((row) => row.id !== ref),
+          ),
+        );
+      return;
+    }
+    if (has) return;
+    const at = /^([^.\s]+)\.([^.\s]+)$/.exec(ref);
+    const module = at && patch.modules.find((item) => item.id === at[1]);
+    if (!at || !module)
+      throw new Error(`Workspace exposePatchParameter: the patch has no module for "${ref}"; name a param as "moduleId.paramName".`);
+    const description = this.catalogOf(this.options.modules).get(module.type)?.describe().params[at[2]];
+    if (!description) throw new Error(`Workspace exposePatchParameter: module "${module.id}" (${module.type}) has no param "${at[2]}".`);
+    if (description.kind !== "number" || description.min === undefined || description.max === undefined)
+      throw new Error(`Workspace exposePatchParameter: "${ref}" is a ${description.kind} param; only number params can be exposed.`);
+    const clash = parameters.some((row) => row.name === description.label);
+    const row: DeviceParameterRecord = {
+      id: ref,
+      name: clash ? `${module.id} ${description.label}` : description.label,
+      min: description.min,
+      max: description.max,
+      default: description.default as number,
+      value: (module.params?.[at[2]] as number | undefined) ?? (description.default as number),
+      ...(description.step === 1 ? { step: 1 as const } : {}),
+      ...(description.unit === undefined ? {} : { unit: description.unit }),
+    };
+    this.project.edit(`Expose ${ref}`, () => this.project.editPatch(target, patch, [...parameters, row]));
   }
 
   /** The plug-in host of a WebCLAP device by its device ID, or `undefined` when no running track has it (before `sync()`, after removal). */
@@ -2415,7 +2581,7 @@ export class Workspace {
     this.liveNotes.forget();
     for (const track of this.tracks.values()) {
       for (const host of track.hosts.values()) host.allNotesOff();
-      if (track.sampler) track.midi?.allNotesOff();
+      if (track.sampler || track.patch) track.midi?.allNotesOff();
     }
     if (this.disposing) return;
     if (reset) this.scheduler.resetControllers(this.context.currentTime);
@@ -2445,6 +2611,7 @@ export class Workspace {
     for (const link of runtime.links.values()) link.dispose();
     for (const host of runtime.hosts.values()) host.dispose();
     runtime.sampler?.dispose();
+    runtime.patch?.dispose();
     runtime.automationBinding?.dispose();
     for (const lane of runtime.lanes.values()) lane.binding.dispose();
     runtime.lanes.clear();

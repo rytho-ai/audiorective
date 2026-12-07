@@ -166,6 +166,19 @@ const rows: Array<{ name: string; read: (ctx: Ctx) => unknown; mutate: (ctx: Ctx
     mutate: (c) => c.project.setTrackSampler(c.trackId, { zones: [{ audio: { sampleRate: 48000, channels: [new Float32Array(8)] } }] }),
   },
   {
+    name: "Project.tracks (setTrackPatch)",
+    read: (c) => c.project.tracks[0].patch,
+    mutate: (c) => c.project.setTrackPatch(c.trackId, { patch: { version: 1, modules: [{ id: "keys", type: "midi-to-cv" }], cables: [] } }),
+  },
+  {
+    name: "Project.tracks (editPatch)",
+    read: (c) => c.project.tracks[0].patch,
+    mutate: (c) => {
+      c.project.setTrackPatch(c.trackId, { patch: { version: 1, modules: [], cables: [] } });
+      c.project.editPatch({ trackId: c.trackId }, { version: 1, modules: [{ id: "keys", type: "midi-to-cv" }], cables: [] });
+    },
+  },
+  {
     name: "Project.hasFileBackedAudio",
     read: (c) => c.project.hasFileBackedAudio,
     mutate: (c) => void c.project.addAudioMediaClip(c.audioTrackId, media(), 0),

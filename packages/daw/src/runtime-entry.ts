@@ -14,3 +14,6 @@ export type { AudioFileInput, ImportAudioFilesOptions, ImportAudioFilesResult, R
 export { WORKSPACE_WARNING_CODES } from "./workspace-warning";
 export type { WorkspaceWarning, WorkspaceWarningCode, WorkspaceWarningSeverity } from "./workspace-warning";
 export type { LiveNote, LiveNoteInput } from "./live-notes";
+export { moduleEffect } from "./module-effect";
+export type { ModuleEffectOptions } from "./module-effect";
+export type { PatchHost } from "./rack-runtime";

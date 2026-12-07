@@ -157,6 +157,20 @@ track.sampler: TrackSampler | null                                       // { zo
 setTrackSampler(trackId: string, sampler: TrackSamplerInput | null): void  // operation setTrackSampler
 ```
 
+**Patches** ([Patches on tracks](#patches-on-tracks)). On `Project`, `ProjectTrack` and `Workspace`; `rackSlot` and `patchDeviceId` are pure, `moduleEffect` is runtime:
+
+```ts fragment: signature listing copied from the declarations, not runnable code
+track.patch: TrackPatch | null                                           // { patch, parameters, voices }; null = none; tracked
+setTrackPatch(trackId: string, patch: TrackPatchInput | null): void      // a MIDI track's patch instrument
+editPatch(target: { trackId: string; slotId?: string }, patch: Patch, parameters?: readonly DeviceParameterRecord[]): void  // a rack insert (slotId) or the instrument
+rackSlot(options: { id: string; patch: Patch; parameters?: readonly DeviceParameterRecord[]; enabled?: boolean; wet?: number }): RackSlot
+patchDeviceId(trackId: string): string                                   // the instrument's device ID, "<trackId>::patch"
+moduleEffect(type: ModuleType, options?: ModuleEffectOptions): EffectDefinition
+workspace.patchRack(target: { trackId: string; slotId?: string }): Rack | undefined
+workspace.exposePatchParameter(target: { trackId: string; slotId?: string }, ref: string, exposed?: boolean): void
+workspace.moduleCatalog: Catalog                                         // the module types a patch can name
+```
+
 `Project` only: `setVolumeAutomation(trackId: string, points: readonly AutomationPoint[]): void`, `setParameterAutomation(deviceId: string, parameterId: string, points: readonly AutomationPoint[]): void` ([parameter automation](#parameter-automation) of effects, plug-ins and the mixer), `setControllerLane(trackId: string, lane: ControllerLane): void` ([MIDI controller lanes](#midi-controller-lanes)), `setTrackEffectPreset(trackId: string, preset: EffectPreset): void`, `masterVolume: number`. `Workspace` only, to read and borrow: `trackMacroValue(trackId: string, macroId: string): Readable<number> | undefined`, `trackMacroAutomation(trackId: string, macroId: string): AutomationTarget | undefined`, `trackMixerOutput(trackId: string): AudioNode | undefined`, `trackEffectOutput(trackId: string): AudioNode | undefined`, `trackFilterResponse(...)`, `cells.levels: ReadonlyCell<WorkspaceLevels>`.
 
 **Workspace: playback and sync** ([Live browser workspace](#live-browser-workspace), [Apply Project edits to the live graph](#apply-project-edits-to-the-live-graph), [Mount playback controls](#mount-playback-controls)):
@@ -1447,7 +1461,7 @@ grid.dispose();
 
 ## Effects
 
-`ProjectTrack.effects` is the ordered snapshot of a track's inserts: the built-in kinds (Filter, PingPongDelay, Equalizer, Compressor, Limiter and Reverb slots) and, for an effect your own app defines, [custom slots](#custom-effects). A bus track has the same effects. (In this guide "effects" are a track's own ordered inserts; a modular synth or user-routed graph is [`@audiorective/rack`](./rack.md).) The built-in kinds are filter, delay, EQ, compressor, limiter and reverb; nothing else is built in. The track's runtime effect chain is a data-driven layer over an [`EffectChain`](./effects.md#effectchain): it owns its effects, keeps processors with the same slot ID and type across edits, and reorders, adds and removes them with the chain's click-free crossfades. An empty chain passes audio through. Bypass (`enabled: false`) sets the effective mix to dry while preserving the configured mix. Filter accepts lowpass or highpass, 20–20,000 Hz and Q 0.1–20. Delay accepts 0.01–1 second and feedback 0–0.95. Both accept a mix from 0–1. An EQ slot is `{ id, type: "eq", enabled, wet, bands }`; each band uses `{ frequency, gain, q }` and follows the [Equalizer ranges](./effects.md#parametric-equalizer), and edits retain a slot's Equalizer when its band count stays the same.
+`ProjectTrack.effects` is the ordered snapshot of a track's inserts: the built-in kinds (Filter, PingPongDelay, Equalizer, Compressor, Limiter and Reverb slots), for an effect your own app defines [custom slots](#custom-effects), and [rack slots](#patches-on-tracks), a patch of wired modules as an insert. A bus track has the same effects. (In this guide "effects" are a track's own ordered inserts; a modular synth or user-routed graph is [`@audiorective/rack`](./rack.md).) The built-in kinds are filter, delay, EQ, compressor, limiter and reverb; nothing else is built in. The track's runtime effect chain is a data-driven layer over an [`EffectChain`](./effects.md#effectchain): it owns its effects, keeps processors with the same slot ID and type across edits, and reorders, adds and removes them with the chain's click-free crossfades. An empty chain passes audio through. Bypass (`enabled: false`) sets the effective mix to dry while preserving the configured mix. Filter accepts lowpass or highpass, 20–20,000 Hz and Q 0.1–20. Delay accepts 0.01–1 second and feedback 0–0.95. Both accept a mix from 0–1. An EQ slot is `{ id, type: "eq", enabled, wet, bands }`; each band uses `{ frequency, gain, q }` and follows the [Equalizer ranges](./effects.md#parametric-equalizer), and edits retain a slot's Equalizer when its band count stays the same.
 
 A **compressor** slot is `{ id, type: "compressor", enabled, wet, threshold, ratio, knee, attack, release }` and wraps [`Compressor`](./effects.md#compressor-and-limiter): `threshold` -100 to 0 dBFS, `ratio` 1 to 20, `knee` 0 to 40 dB, `attack` 0 to 1 s and `release` 0.001 to 5 s. A new slot starts at -24 dB, 4:1, 6 dB, 3 ms and 250 ms; the effect's make-up gain stays at 0 dB and is not in the slot. A **limiter** slot is `{ id, type: "limiter", enabled, wet, threshold, release }` and wraps `Limiter`: `threshold` (the ceiling) -100 to 0 dBFS and `release` 0.001 to 5 s, starting at -1 dB and 50 ms. The limiter's 5 ms look-ahead is declared latency, so `effects.latency`, `workspace.cells.latency` and the mixer's compensation count it: the other tracks stay in time with a limited one, and offline renders drop the lag from the front. Both run in an AudioWorklet that loads asynchronously; the Workspace waits for it before it plays or renders, and a worklet that fails to load adds a line such as `Track "Lead" insert "comp": effect "compressor" could not load: …` to `workspace.cells.warnings` and leaves only the dry share (see [the effects guide](./effects.md#compressor-and-limiter)).
 
@@ -1467,7 +1481,7 @@ Use `project.setTrackEffects(trackId, slots)` for headless project edits and awa
 
 `project.setTrackEffectPreset(trackId, { effects, macros })` replaces a track's insert setup and macro settings in one edit. Macro settings are in `track.effectMacros` (see [Effect macros](#effect-macros)). Await `workspace.flush()` after structural effects edits. Bind a UI knob to `workspace.trackMacroValue(trackId, macroId)` for reads and `project.setTrackMacroValue(trackId, macroId, value)` for edits: a running Workspace moves the native macro timeline and every mapped parameter on the audio thread in the task turn that made the edit, without stopping transport. Project archives preserve mappings and positions in Audiorective metadata. The rendered audio fallback carries the audible settings to other DAWs.
 
-The DAW's Devices panel inserts, adjusts, bypasses, reorders and removes Filter, Delay and EQ slots (it does not insert compressor, limiter, reverb or custom ones, which come from `setTrackEffects`). DAWproject uses vendor-specific `BuiltinDevice` entries in order and versioned JSON settings in `plugins/`. Open the project in Audiorective to edit the inserts. Use the audio fallback when sharing the processed sound with another DAW.
+The DAW's Devices panel inserts, adjusts, bypasses, reorders and removes Filter, Delay, EQ, Compressor, Limiter, Reverb and [Rack](#patches-on-tracks) slots (it does not insert custom ones, which come from `setTrackEffects`). DAWproject uses vendor-specific `BuiltinDevice` entries in order and versioned JSON settings in `plugins/`. Open the project in Audiorective to edit the inserts. Use the audio fallback when sharing the processed sound with another DAW.
 
 Use `workspace.trackEffectOutput(trackId)` to connect a borrowed spectrum analyser. Use `workspace.trackFilterResponse(trackId, slotId, frequencies, magnitudes, phases)` to draw the live response for a Filter or Equalizer slot. Apply editor mutations with `setTrackEffects()` so the controls, audio and saved settings share one owner.
 
@@ -1523,7 +1537,66 @@ await live.flush();
 - **A slot it cannot build passes dry audio.** When the Workspace has no definition with the slot's `effect` ID, or `create` throws, rejects or does not return an `Effect`, or the effect's loading fails (its `ready` rejects; the warning reads `effect "myapp.fuzz" could not load: <message>.` and the effect is disposed), the chain stays intact and `workspace.cells.warnings` gets one line such as `Track "Lead" insert "fuzz": effect "myapp.fuzz" has no definition in this Workspace.` The slot stays in the song, so a later Workspace that has the definition plays it.
 - **Renders and files.** `renderMixRange`, `renderStems`, `renderSession` and `exportAudioFallbackTo` build the same effects on their offline contexts, so a render includes them. A slot that cannot be built passes dry in a render exactly as it does live, and the sentence comes back in the result's `warnings` (`exportAudioFallbackTo` refuses instead; see [A render passes a missing effect dry](#a-render-passes-a-missing-effect-dry)). `saveDawProject` writes the slot as a `BuiltinDevice` with `deviceID="audiorective.insert.custom"` and `deviceName` the effect ID, in the same JSON state entry as the built-in inserts, and `openDawProject` restores order, `enabled`, `wet`, effect ID and table. Other DAWs do not play it; use the audio fallback to share the sound.
 - **Latency.** An effect that declares `latency` in its build callback delays the track, and the Workspace aligns the other tracks to it ([Latency compensation](#latency-compensation)).
-- **Limits.** Parameters are numbers: no macro mapping to one (a macro target on a custom slot throws `TrackEffects macros cannot target a custom effect slot.`), no effect state beyond the table, and no custom slot on the master. Parameter IDs cannot be `wet` or `enabled` or contain `:`. A custom effect's parameters (and its `wet`) take [parameter automation](#parameter-automation), but a parameter a macro drives cannot.
+- **Limits.** Parameters are numbers, there is no effect state beyond the table, and no custom slot on the master. Parameter IDs cannot be `wet` or `enabled` or contain `:`. A custom effect's parameters (and its `wet`) take [parameter automation](#parameter-automation) and [macro targets](#effect-macros) when the created effect has a schedulable param (`param({ bind })`) of that ID; a parameter a macro drives cannot take a lane, and a macro target on a plain `Param` or a slot that passes dry drives nothing.
+
+### Patches on tracks
+
+A module ([`defineModule`](./modules.md)) is a processor declared as data, and a [rack](./rack.md) keeps wired modules equal to a patch of plain JSON. A track uses them in three ways, and in each the patch is part of the song: saved with it, edited as one Undo step and played the same live and in every offline render. Give the Workspace the module types a patch may name (`WorkspaceOptions.modules`; `audio-in`, `audio-out` and `midi-to-cv` are always there), and pass them again when opening a file.
+
+**A module as an insert.** `moduleEffect(Type, options?)` from `@audiorective/daw/runtime` makes an `EffectDefinition` from a module type with an audio input and an audio output (`options.input` and `options.output` pick other jacks): every number param of the module is a parameter of the effect with the module's range, unit and step, and the track's stereo audio runs through the module. Pass it in `WorkspaceOptions.effects` and use it like any [custom effect](#custom-effects); its params take lanes and macros.
+
+**A patch as an insert.** A `rack` slot holds a whole patch: `rackSlot({ id, patch, parameters? })` builds one (`enabled` true and `wet` 1 unless given). The track's audio enters the patch through its `audio-in` modules and leaves through its `audio-out` modules to the next insert, in stereo; modules with `voices` jacks do not fit an insert (a `voices` jack of one voice is mono). The patch's latency (the sum of the `latency` of the modules on the longest path from an `audio-in` to an `audio-out`) is the insert's latency, so the track lines up with the others and `wet` and bypass keep the dry signal in time. The rack is built from the slot on every context, so an offline render has the same patch, latency and sound as the live Workspace.
+
+```typescript
+import { defineModule, jack, param } from "@audiorective/core";
+import type { Patch } from "@audiorective/rack";
+import { Project, effectDeviceId, rackSlot } from "@audiorective/daw/project";
+import { Workspace } from "@audiorective/daw/runtime";
+
+const Amp = defineModule({
+  type: "amp",
+  title: "Amp",
+  params: { gain: param.number({ default: 1, min: 0, max: 4, label: "Gain" }) },
+  jacks: { in: jack.audioIn(), out: jack.audioOut() },
+  build: ({ context, signals, jacks }) => {
+    const gain = new GainNode(context, { gain: 0 });
+    signals.gain.connect(gain.gain);
+    jacks.in.connect(gain).connect(jacks.out);
+  },
+});
+const patch: Patch = {
+  version: 1,
+  modules: [
+    { id: "in", type: "audio-in" },
+    { id: "amp", type: "amp", params: { gain: 0.5 } },
+    { id: "out", type: "audio-out" },
+  ],
+  cables: [
+    { from: "in.out", to: "amp.in" },
+    { from: "amp.out", to: "out.in" },
+  ],
+};
+
+const song = new Project({ bpm: 120 });
+const track = song.addTrack("Pad", "audio");
+// `parameters` lists what the insert exposes: one row per "moduleId.paramName", with the range the module type gives it.
+song.setTrackEffects(track.id, [
+  rackSlot({ id: "rack", patch, parameters: [{ id: "amp.gain", name: "Gain", min: 0, max: 4, default: 1, value: 0.5 }] }),
+]);
+
+const audioContext = new AudioContext();
+const live = await Workspace.create(audioContext, song, { modules: [Amp] });
+song.edit("Quieter", () => song.setDeviceParameter(effectDeviceId(track.id, "rack"), "amp.gain", 0.25)); // heard at once, one Undo step
+await live.flush();
+```
+
+**A patch as an instrument.** `project.setTrackPatch(trackId, { patch, parameters?, voices? })` gives a MIDI track a patch to play (`null` removes it; `voices` is how many voices the modules carry, 1 to 16, default 8). A `midi-to-cv` module ([`MidiToCv`](./midi.md)) takes the track's notes (clips, a generator, `workspace.playNote` and Session clips all play into it: note on and off, pitch bend, the mod wheel, two controllers, the sustain pedal and all-notes-off) and an `audio-out` module sends the sound into the track's inserts (its `voices` jack sums the voices). The track plays its first WebCLAP device, else its `WorkspaceOptions.instruments` entry, else its patch, else its [saved sampler](#sampler-saved-in-the-song). Detune and expression curves of a note are not applied (the sampler's `appliesExpression`), and the patch's own latency is not added to the track's.
+
+**Exposed parameters.** A patch lists the params it exposes as device parameters (`parameters`, one row `{ id: "moduleId.paramName", name, min, max, default, value, step?, unit? }` each; only number params). A row's `value` is always the patch's value (the patch is the one place a value is stored; a param the patch leaves out takes the row's `default`). The rows are listed by `workspace.deviceParameters(deviceId)` (`kind: "effect"` for a rack insert at `effectDeviceId(trackId, slotId)`, `kind: "patch"` for an instrument at `patchDeviceId(trackId)`), set with `project.setDeviceParameter`, automated with `project.setParameterAutomation(deviceId, "moduleId.paramName", points)` and driven by [macros](#effect-macros) (insert only), like any effect parameter; a running rack follows them without being rebuilt. `workspace.exposePatchParameter(target, ref, exposed = true)` adds or drops one row from the module type's description as one Undo step, and a lane on a row that goes goes with it.
+
+**Editing a patch.** The patch's `layout` (where each module sits on an editor's canvas, see [Rack](./rack.md)) is saved with it and moved with `rack.move(id, x, y)`, one Undo step. `workspace.patchRack(target)` is the live rack of an insert (`{ trackId, slotId }`) or an instrument (`{ trackId }`): a [hosted rack](./rack.md#under-a-host), so `add`, `remove`, `connect`, `disconnect`, `setParam`, `check` and `problems` work, each verb is checked against the catalog like any rack's and each accepted one is one Undo step of the song, labelled with what it did (`Connect osc.saw to amp.in`); a refusal comes back as the verb's verdict and changes nothing. Undo and redo move the cables, modules and params and the rack follows. A rack is rebuilt when its insert is added again or its instrument changes its voices, so read it from the Workspace again instead of keeping it. `project.editPatch(target, patch, parameters?)` is what the rack calls: it replaces the patch data like `setTrackEffects` does, joins the surrounding `project.edit`, and called alone writes the song with no Undo step (how a knob follows the pointer). The agent tools of `@audiorective/rack/mcp` (`rackTools`) work on the rack `patchRack` returns.
+
+**Files.** `saveDawProject` writes a rack slot as a `BuiltinDevice` with `deviceID="audiorective.insert.rack"` in the same JSON state entry as the other inserts, and a patch instrument under `patches` of `audiorective/state.json`, which is **version 6**; a file written before it (version 5 and earlier) opens with no patch instrument, and a reader of version 5 refuses a version 6 file. Other DAWs do not play a patch: the portability report says so and the rendered audio fallback carries the sound. A patch that names a module type the Workspace lacks still opens and keeps its data; the module is missing (`rack.problems` says why) and the insert is silent.
 
 ### Parameter automation
 
@@ -1675,7 +1748,7 @@ project.setTrackMacroValue(track.id, "tone", 0.7);
 
 Writing a macro moves the native macro timeline and every mapped target together, and its value is what the Project keeps. The control stays valid across `setTrackEffects`. For audio-clock automation, pass `workspace.trackMacroAutomation(trackId, macroId)` to [AutomationBinding](./automation.md). Linear or hold segments in the normalized curve produce native ramps or steps on the mapped parameters. Exponential targets require positive endpoints. Stop a running binding before taking manual control so subsequent curve edits do not reprogram the target.
 
-Only one macro can own a given slot parameter. Use `effectMacroRange(slot, parameter)` (from `@audiorective/daw/project`) for ranges. Supported targets are mix (`wet`) on every insert, Filter `frequency` and `q`, Delay `delayTime` and `feedback`, Compressor `threshold`, `ratio`, `knee`, `attack` and `release`, Limiter `threshold` and `release`, and Reverb `preDelay` (its `decay` is not audio-rate and has no macro range). Removing a slot drops its mappings. Bypassing a slot keeps its macro phase and makes that insert dry.
+Only one macro can own a given slot parameter. Use `effectMacroRange(slot, parameter)` (from `@audiorective/daw/project`) for ranges. A custom or rack slot's own parameter (the `id` of a row of its table, such as `"amp.gain"`) is a target too, with the range of its row, when the effect has a schedulable param of that ID. Supported targets of the built-in kinds are mix (`wet`) on every insert, Filter `frequency` and `q`, Delay `delayTime` and `feedback`, Compressor `threshold`, `ratio`, `knee`, `attack` and `release`, Limiter `threshold` and `release`, and Reverb `preDelay` (its `decay` is not audio-rate and has no macro range). Removing a slot drops its mappings. Bypassing a slot keeps its macro phase and makes that insert dry.
 
 A preset carries version 1, the ordered slots, mappings and current macro positions. Authored curves belong to their caller. A successful recall resets the recalled positions and cancels their old schedules. Existing controls retain identity when their IDs and labels match.
 
@@ -1906,11 +1979,12 @@ types: SaveWorkspaceOptions
 ### `@audiorective/daw/project`
 
 ```text
-values: AudioMedia, AudioMediaWriter, ClipTimeMap, GENERATOR_MAX_NOTE_BEATS, GENERATOR_WINDOW_BEATS, MeterMap, MidiClip,
-  Project, ProjectSession, TempoMap, audioClipTimeMap, clipGainAt, controllerExpressions, controllerMax,
-  controllerRestValue, controllerSampleBeats, defineEffect, defineExtension, defineGenerator, defineOperation,
-  effectDeviceId, effectMacroRange, exportMidiFile, generatorDeviceId, importMidiFile, mixerDeviceId,
-  normalizeClipEnvelope, sessionFor, splitEffectDeviceId, splitGeneratorDeviceId, splitMixerDeviceId, tuningFrequency,
+values: AudioMedia, AudioMediaWriter, ClipTimeMap, DEFAULT_PATCH_VOICES, GENERATOR_MAX_NOTE_BEATS,
+  GENERATOR_WINDOW_BEATS, MAX_PATCH_VOICES, MeterMap, MidiClip, Project, ProjectSession, TempoMap, audioClipTimeMap,
+  clipGainAt, controllerExpressions, controllerMax, controllerRestValue, controllerSampleBeats, defineEffect,
+  defineExtension, defineGenerator, defineOperation, effectDeviceId, effectMacroRange, exportMidiFile,
+  generatorDeviceId, importMidiFile, mixerDeviceId, normalizeClipEnvelope, patchDeviceId, rackSlot, sessionFor,
+  splitEffectDeviceId, splitGeneratorDeviceId, splitMixerDeviceId, splitPatchDeviceId, tuningFrequency,
   unityClipEnvelope
 types: AddMidiClipEdit, AddNotesEdit, AddSceneEdit, AddTrackEdit, AudioClip, AudioClipBase, AudioClipGainAutomation,
   AudioClipOptions, AudioClipSource, AudioClipStretch, AudioClipStretchInit, AudioMediaChunk, AudioMediaSpan,
@@ -1924,19 +1998,20 @@ types: AddMidiClipEdit, AddNotesEdit, AddSceneEdit, AddTrackEdit, AudioClip, Aud
   HistoryEntrySummary, JsonSchema, JsonValue, LimiterSlot, MakeClipUniqueEdit, MarkerEdit, MediaAudioClip,
   MediaAudioSource, MidiFileExportOptions, MidiFileImport, MidiFileImportOptions, MidiTimeBase, MoveClipEdit,
   MoveDeviceEdit, MoveSceneEdit, MoveSlotClipEdit, Mutable, NewDevice, NewNoteEdit, OperationInfo, ParameterLane,
-  ParameterPointEdit, PcmAudioClip, PcmAudioSource, ProjectAudio, ProjectClip, ProjectClipQuery, ProjectClipSummary,
-  ProjectContent, ProjectDevice, ProjectEditOperation, ProjectEditReceipt, ProjectEditRejection, ProjectEditRequest,
-  ProjectEditSongPart, ProjectExtension, ProjectMarker, ProjectMidiData, ProjectMidiEvent, ProjectOperation,
-  ProjectOperations, ProjectOptions, ProjectOverview, ProjectSend, ProjectSlotClipSummary, ProjectTrack, ProjectVersion,
-  RemoveClipEdit, RemoveDeviceEdit, RemoveNotesEdit, RemoveSceneEdit, RemoveTrackEdit, RenameSceneEdit, ResizeClipEdit,
-  ReverbSlot, RippleDeleteEdit, SamplerZone, SamplerZoneInput, SecondsRange, SessionScene, SessionSlot,
-  SetAudioClipEnvelopeEdit, SetAudioClipGainAutomationEdit, SetClipLoopEdit, SetClipNameEdit, SetClipSourceRangeEdit,
-  SetControllerLaneEdit, SetDeviceParameterEdit, SetMarkersEdit, SetMasterVolumeEdit, SetMidiClipEdit,
-  SetParameterAutomationEdit, SetTempoChangesEdit, SetTimeSignatureChangesEdit, SetTitleEdit, SetTrackEffectPresetEdit,
-  SetTrackEffectsEdit, SetTrackGeneratorEdit, SetTrackMacroValueEdit, SetTrackMutedEdit, SetTrackNameEdit,
-  SetTrackPanEdit, SetTrackRoutingEdit, SetTrackSamplerEdit, SetTrackSoloEdit, SetTrackTuningEdit, SetTrackVolumeEdit,
-  SetTuningEdit, SetVolumeAutomationEdit, SplitClipEdit, TempoChange, TimeRange, TimeSignatureChange, TrackGenerator,
-  TrackKind, TrackRouting, TrackSampler, TrackSamplerInput, TrackSamplerSummary, Tuning, VolumePointEdit, WebClapDevice
+  ParameterPointEdit, PatchState, PcmAudioClip, PcmAudioSource, ProjectAudio, ProjectClip, ProjectClipQuery,
+  ProjectClipSummary, ProjectContent, ProjectDevice, ProjectEditOperation, ProjectEditReceipt, ProjectEditRejection,
+  ProjectEditRequest, ProjectEditSongPart, ProjectExtension, ProjectMarker, ProjectMidiData, ProjectMidiEvent,
+  ProjectOperation, ProjectOperations, ProjectOptions, ProjectOverview, ProjectSend, ProjectSlotClipSummary,
+  ProjectTrack, ProjectVersion, RackSlot, RemoveClipEdit, RemoveDeviceEdit, RemoveNotesEdit, RemoveSceneEdit,
+  RemoveTrackEdit, RenameSceneEdit, ResizeClipEdit, ReverbSlot, RippleDeleteEdit, SamplerZone, SamplerZoneInput,
+  SecondsRange, SessionScene, SessionSlot, SetAudioClipEnvelopeEdit, SetAudioClipGainAutomationEdit, SetClipLoopEdit,
+  SetClipNameEdit, SetClipSourceRangeEdit, SetControllerLaneEdit, SetDeviceParameterEdit, SetMarkersEdit,
+  SetMasterVolumeEdit, SetMidiClipEdit, SetParameterAutomationEdit, SetTempoChangesEdit, SetTimeSignatureChangesEdit,
+  SetTitleEdit, SetTrackEffectPresetEdit, SetTrackEffectsEdit, SetTrackGeneratorEdit, SetTrackMacroValueEdit,
+  SetTrackMutedEdit, SetTrackNameEdit, SetTrackPanEdit, SetTrackRoutingEdit, SetTrackSamplerEdit, SetTrackSoloEdit,
+  SetTrackTuningEdit, SetTrackVolumeEdit, SetTuningEdit, SetVolumeAutomationEdit, SplitClipEdit, TempoChange, TimeRange,
+  TimeSignatureChange, TrackGenerator, TrackKind, TrackPatch, TrackPatchInput, TrackRouting, TrackSampler,
+  TrackSamplerInput, TrackSamplerSummary, Tuning, VolumePointEdit, WebClapDevice
 ```
 
 ### `@audiorective/daw/selection`
@@ -1957,12 +2032,12 @@ types: OpenDawProjectResult, PortabilityReport
 
 ```text
 values: WORKSPACE_WARNING_CODES, Workspace, WorkspaceLoop, createOpfsAudioMediaWriter, exportAudioFallbackTo,
-  importAudioFiles, renderMixRange, renderSession, renderStems, scheduleClipEnvelope
+  importAudioFiles, moduleEffect, renderMixRange, renderSession, renderStems, scheduleClipEnvelope
 types: AudioFallbackOptions, AudioFileInput, ImportAudioFilesOptions, ImportAudioFilesResult, LiveNote, LiveNoteInput,
-  MixRangeOptions, MixRangeResult, MixSeam, PitchFilterRow, PitchFilters, PlaybackEditStatus, PreparedClipStretch,
-  RangeAuditionState, RenderSessionOptions, RenderSessionResult, RenderStemsOptions, StemsResult, TakeAnchor,
-  TrackInstrument, WorkspaceLevels, WorkspaceOpenOptions, WorkspaceOptions, WorkspacePlayer, WorkspaceSource,
-  WorkspaceWarning, WorkspaceWarningCode, WorkspaceWarningSeverity
+  MixRangeOptions, MixRangeResult, MixSeam, ModuleEffectOptions, PatchHost, PitchFilterRow, PitchFilters,
+  PlaybackEditStatus, PreparedClipStretch, RangeAuditionState, RenderSessionOptions, RenderSessionResult,
+  RenderStemsOptions, StemsResult, TakeAnchor, TrackInstrument, WorkspaceLevels, WorkspaceOpenOptions, WorkspaceOptions,
+  WorkspacePlayer, WorkspaceSource, WorkspaceWarning, WorkspaceWarningCode, WorkspaceWarningSeverity
 ```
 
 ### `@audiorective/daw/mcp`
@@ -1975,7 +2050,7 @@ types: McpTool, McpToolCategory, McpToolResult, McpToolsOptions, OpSpec
 ## Common errors
 
 | Clip message                                                                                                                                                                                                                                      | Fix                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | `Extension id must be letters, digits, dots and dashes, such as "groovebox.chain".` / `Extension version must be a positive integer.` / `Extension needs a defaultValue function.`                                                                | Pass `defineExtension` an id usable as a folder name, a whole version from 1 and a `defaultValue` function.                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `Extension "…" data was saved by its version …; this app has version … and cannot change it.`                                                                                                                                                     | A newer app wrote this extension's data. Update the app's definition (raise `version` and migrate in `validate`), or leave the data alone; it is kept in the file.                                                                                                                                                                                                                                                                                                                                                                                        |
 | `Extension "…" data must be JSON…`                                                                                                                                                                                                                | Extension data holds plain objects, arrays, strings, finite numbers, booleans and null. Convert dates to strings and drop functions or `undefined`.                                                                                                                                                                                                                                                                                                                                                                                                       |
@@ -1988,8 +2063,10 @@ types: McpTool, McpToolCategory, McpToolResult, McpToolsOptions, OpSpec
 | `Workspace setPitchMute needs the id of a MIDI track; "…" is not one.` / `Workspace setPitchSolo needs the id of a MIDI track; "…" is not one.`                                                                                                   | Pass the `id` of a current MIDI track (audio and bus tracks have no notes to filter); after `open()` or `sync()` read it from `workspace.project`.                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `Workspace setPitchMute pitch must be an integer from 0 to 127.` / `Workspace setPitchSolo pitch must be an integer from 0 to 127.`                                                                                                               | Pass a MIDI key as a whole number from 0 to 127.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `Workspace playNote needs the id of a MIDI track; "…" is not one.` / `Workspace releaseNotes needs the id of a MIDI track; "…" is not one.`                                                                                                       | Pass the `id` of a current MIDI track; after `open()` or `sync()` read it from `workspace.project`.                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `Workspace playNote needs the track to have an instrument (a WebCLAP device, an instruments entry or a saved sampler); "…" has none.`                                                                                                             | The track has nothing to play the note: add a device (`addWebClapDevice`), an `instruments` entry or `project.setTrackSampler`.                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `Workspace playNote needs the track to have an instrument (a WebCLAP device, an instruments entry, a patch instrument or a saved sampler); "…" has none.`                                                                                         | The track has nothing to play the note: add a device (`addWebClapDevice`), an `instruments` entry or `project.setTrackSampler`.                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `Workspace playNote pitch must be an integer from 0 to 127.` / `Workspace playNote velocity must be from 0 to 1.` / `Workspace playNote channel must be an integer from 0 to 15.`                                                                 | Pass a MIDI key as a whole number 0 to 127, a velocity from 0 to 1 and a zero-based channel.                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `moduleEffect "…" needs an audio input jack …` / `moduleEffect "…" needs an audio output jack …`                                                                                                                                                  | The module has no audio jack of that direction without voices, or `options.input` / `options.output` names a jack that is not one.                                                                                                                                                                                                                                                                                                                                                                                                                        | Pass `{ input, output }` naming audio jacks the module has (the message lists its jacks), or use a module that has them. |
+| `Workspace exposePatchParameter needs a track with a patch instrument or a rack insert; … is neither.`                                                                                                                                            | `target` names no track, a track without a patch instrument, or a slot that is not a rack insert.                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Pass `{ trackId }` of a MIDI track that has a patch (`setTrackPatch`) or `{ trackId, slotId }` of a `rack` slot.         |
 | `Workspace playNote needs a finite non-negative audio time.`                                                                                                                                                                                      | `options.when` is an audio-context time in seconds (`workspace.context.currentTime` is now).                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `Workspace clip stretch needs an audio clip.` / `Workspace clip stretch ratio must produce at least one sample.`                                                                                                                                  | Choose a current audio clip and a positive ratio yielding at least one output sample.                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `Workspace clip stretch needs a processor.`                                                                                                                                                                                                       | Supply a `WaveStretchProcessor` for ratios other than 1.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |

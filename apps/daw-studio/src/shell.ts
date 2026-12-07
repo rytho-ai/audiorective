@@ -16,6 +16,8 @@ import { mountActivity } from "./views/activity/activity";
 import { mountSession } from "./views/session/session";
 import { mountMixer } from "./views/mixer/mixer";
 import { mountDevices } from "./views/devices/devices";
+import { mountPatchEditor } from "./views/devices/patch-editor";
+import { openPatch } from "./views/devices/patch-state";
 import { mountBrowser } from "./views/devices/browser";
 import { mountAssistant } from "./views/assistant/assistant";
 import { mountSettings } from "./views/settings/settings";
@@ -81,6 +83,9 @@ export function mountShell(root: HTMLElement, app: App): () => void {
   installPopupMotion();
   const transport = h("div", { class: "transport-host" });
   const main = h("div", { class: "shell-main" });
+  // an open patch's editor replaces the arrangement (the dock stays): it covers `main`, which is hidden while it is open
+  const editorHost = h("div", { class: "shell-editor", hidden: "" });
+  const mainArea = h("div", { class: "shell-area" }, main, editorHost);
   const dockTabs = h("div", { class: "dock-tabs" });
   const dockContent = h("div", { class: "dock-content" });
   const resize = h("div", {
@@ -93,7 +98,7 @@ export function mountShell(root: HTMLElement, app: App): () => void {
   const dock = h("div", { class: "dock", "data-open": "false" }, resize, dockTabs, dockContent);
   const sideInner = h("div", { class: "side-inner" });
   const side = h("div", { class: "side", "data-open": "false" }, sideInner);
-  const shell = h("div", { class: "shell" }, transport, h("div", { class: "shell-body" }, h("div", { class: "shell-center" }, main, dock), side));
+  const shell = h("div", { class: "shell" }, transport, h("div", { class: "shell-body" }, h("div", { class: "shell-center" }, mainArea, dock), side));
   root.append(shell);
 
   let stopTransport = mountTransport(transport, app);
@@ -114,6 +119,37 @@ export function mountShell(root: HTMLElement, app: App): () => void {
       },
       ["arrange", "session", "mixer"],
     ),
+  );
+
+  let stopEditor: (() => void) | null = null;
+  d.add(() => stopEditor?.());
+  d.add(
+    effect(() => {
+      const target = openPatch.value;
+      untracked(() => {
+        stopEditor?.();
+        stopEditor = null;
+        editorHost.replaceChildren();
+        editorHost.hidden = !target;
+        main.hidden = !!target;
+        if (!target) return;
+        stopEditor = mountPatchEditor(editorHost, app, target, () => {
+          openPatch.value = null;
+          queueMicrotask(() => document.querySelector<HTMLElement>('[data-role="patch-open"]')?.focus());
+        });
+      });
+    }),
+  );
+  // the editor closes when its patch goes (removed insert or instrument, another song)
+  d.add(
+    effect(() => {
+      const target = openPatch.value;
+      if (!target) return;
+      const track = app.project.tracks.find((x) => x.id === target.trackId);
+      const exists =
+        !!track && (target.slotId === undefined ? !!track.patch : track.effects.some((e) => e.id === target.slotId && e.type === "rack"));
+      if (!exists) untracked(() => (openPatch.value = null));
+    }),
   );
 
   // dock: the tab strip is always visible; the body grows from 0 when a tab opens and collapses when it closes

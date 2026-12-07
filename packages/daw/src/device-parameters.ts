@@ -1,5 +1,6 @@
 /** Pure device-parameter data: the one row shape for WebCLAP devices and built-in effects. Loads in Node without Web Audio. */
 import type { EffectSlot } from "./effect-preset";
+import { withPatchParameter } from "./rack-patch";
 
 /**
  * What a `Project` stores for one parameter of a WebCLAP device (the device's `parameters` table). `id` is the CLAP parameter id as a decimal string; `min`, `max`,
@@ -37,7 +38,7 @@ export type DeviceParameterRecord = Readonly<{
  */
 export type DeviceParameter = DeviceParameterRecord &
   Readonly<{
-    kind: "webclap" | "effect" | "generator";
+    kind: "webclap" | "effect" | "generator" | "patch";
     /** Known value unit such as hertz, seconds, decibel or normalized; omitted for plug-in-specific scales. */
     unit?: string;
     /** Formatted current value from the live plug-in or effect; omitted when no formatter is available. */
@@ -97,6 +98,11 @@ export function splitMixerDeviceId(deviceId: string): Readonly<{ trackId: string
 /** The parameters of a track's generator as device-parameter rows (`kind: "generator"`): the table the track stores, with the values the song sets. */
 export function generatorParameters(table: readonly DeviceParameterRecord[]): readonly DeviceParameter[] {
   return table.map((row) => Object.freeze({ ...row, kind: "generator" as const }));
+}
+
+/** The exposed parameters of a track's patch instrument as device-parameter rows (`kind: "patch"`): the rows the track stores, whose values are the patch's. */
+export function patchParameters(table: readonly DeviceParameterRecord[]): readonly DeviceParameter[] {
+  return table.map((row) => Object.freeze({ ...row, kind: "patch" as const }));
 }
 
 type Spec = Readonly<{
@@ -165,7 +171,7 @@ function specs(slot: EffectSlot): ReadonlyMap<string, Spec> {
       ["decay", { name: "decay", min: 0.1, max: 10, default: 1.5, unit: "seconds", read: own("decay") }],
       ["preDelay", { name: "pre-delay", min: 0, max: 1, default: 0.01, unit: "seconds", read: own("preDelay") }],
     );
-  } else if (slot.type === "custom") {
+  } else if (slot.type === "custom" || slot.type === "rack") {
     for (const row of slot.parameters) {
       list.push([
         row.id,
@@ -176,7 +182,7 @@ function specs(slot: EffectSlot): ReadonlyMap<string, Spec> {
           default: row.default,
           ...(row.step === undefined ? {} : { step: row.step }),
           ...(row.unit === undefined ? {} : { unit: row.unit }),
-          read: (s) => (s.type === "custom" ? (s.parameters.find((item) => item.id === row.id)?.value ?? 0) : 0),
+          read: (s) => (s.type === "custom" || s.type === "rack" ? (s.parameters.find((item) => item.id === row.id)?.value ?? 0) : 0),
         },
       ]);
     }
@@ -197,7 +203,7 @@ function specs(slot: EffectSlot): ReadonlyMap<string, Spec> {
 
 /**
  * The parameters of a built-in effect slot as device-parameter rows: `enabled` (0 or 1) and `wet` (0 to 1) on every effect; `mode` (0 lowpass, 1 highpass), `frequency` (20 to 20000 Hz) and `q`
- * (0.1 to 20) on a filter; `delayTime` (0.01 to 1 s) and `feedback` (0 to 0.95) on a delay; `threshold` (-100 to 0 dB), `ratio` (1 to 20), `knee` (0 to 40 dB), `attack` (0 to 1 s) and `release` (0.001 to 5 s) on a compressor; `threshold` (-100 to 0 dB) and `release` on a limiter; `decay` (0.1 to 10 s) and `preDelay` (0 to 1 s) on a reverb; `band<i>.frequency`, `band<i>.gain` (dB, -24 to 24) and `band<i>.q` on an equalizer; a custom effect lists the rows of its parameter table after `enabled` and `wet`.
+ * (0.1 to 20) on a filter; `delayTime` (0.01 to 1 s) and `feedback` (0 to 0.95) on a delay; `threshold` (-100 to 0 dB), `ratio` (1 to 20), `knee` (0 to 40 dB), `attack` (0 to 1 s) and `release` (0.001 to 5 s) on a compressor; `threshold` (-100 to 0 dB) and `release` on a limiter; `decay` (0.1 to 10 s) and `preDelay` (0 to 1 s) on a reverb; `band<i>.frequency`, `band<i>.gain` (dB, -24 to 24) and `band<i>.q` on an equalizer; a custom or rack effect lists the rows of its parameter table after `enabled` and `wet`.
  * `default` is the value a new effect of that type starts with.
  */
 export function effectSlotParameters(slot: EffectSlot): readonly DeviceParameter[] {
@@ -274,6 +280,7 @@ export function withEffectParameter(slot: EffectSlot, parameterId: string, value
       ...slot,
       parameters: Object.freeze(slot.parameters.map((row) => (row.id === parameterId ? Object.freeze({ ...row, value }) : row))),
     });
+  if (slot.type === "rack") return Object.freeze({ ...slot, ...withPatchParameter(slot, parameterId, value) });
   const [, index, field] = /^band(\d+)\.(frequency|gain|q)$/.exec(parameterId)!;
   const bands = slot.bands.map((item, at) => (at === Number(index) ? Object.freeze({ ...item, [field]: value }) : item));
   return Object.freeze({ ...slot, bands: Object.freeze(bands) });

@@ -24,6 +24,8 @@ import {
 } from "./device-parameters";
 import { normalizeTrackGenerator, type TrackGenerator } from "./generator";
 import { normalizeTuning, type Tuning } from "./tuning";
+import { normalizeTrackPatch, replacePatch, splitPatchDeviceId, withPatchParameter, type TrackPatch, type TrackPatchInput } from "./rack-patch";
+import type { Patch } from "@audiorective/rack";
 import { normalizeTrackSampler, sameTrackSampler, type TrackSampler, type TrackSamplerInput } from "./track-sampler";
 import {
   normalizeEffects,
@@ -680,6 +682,11 @@ export type ProjectTrack = Readonly<{
    * without one, a `WorkspaceOptions.instruments` entry for the track; without that, this sampler. Tracked.
    */
   sampler: TrackSampler | null;
+  /**
+   * The patch this MIDI track plays as its instrument, or `null` for none (always `null` on other tracks): modules wired in a rack, with the params it exposes as device parameters
+   * (`patchDeviceId(trackId)`). Set with `setTrackPatch`, edit with `editPatch`. The track plays its first WebCLAP device; without one, a `WorkspaceOptions.instruments` entry for it; without that, this patch; without that, its sampler. Tracked.
+   */
+  patch: TrackPatch | null;
   /** Ordered WebCLAP device chain; empty when no plug-ins are assigned. */
   devices: readonly ProjectDevice[];
   /** Ordered built-in insert settings; empty for a dry chain. */
@@ -942,14 +949,34 @@ const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON
 const effectAutomationRow = (slot: EffectSlot, parameterId: string) =>
   isEffectLaneParameter(slot, parameterId) ? effectSlotParameters(slot).find((item) => item.id === parameterId) : undefined;
 /** The kind of target a lane of `track` has: its mixer strip, an effect slot (the ID holds a `:`, which a Project ID never does), or a WebCLAP device. */
-const laneKindOf = (trackId: string, deviceId: string): "mixer" | "generator" | "effect" | "device" =>
+const laneKindOf = (trackId: string, deviceId: string): "mixer" | "generator" | "patch" | "effect" | "device" =>
   splitMixerDeviceId(deviceId)?.trackId === trackId
     ? "mixer"
     : splitGeneratorDeviceId(deviceId)?.trackId === trackId
       ? "generator"
-      : deviceId.includes(":")
-        ? "effect"
-        : "device";
+      : splitPatchDeviceId(deviceId)?.trackId === trackId
+        ? "patch"
+        : deviceId.includes(":")
+          ? "effect"
+          : "device";
+/**
+ * The lanes of `track` that remain once its patch instrument becomes `next`: a lane on an exposed parameter follows it, so one whose parameter is no longer exposed is dropped.
+ * A lane whose parameter keeps its row but with a range that excludes one of its points is refused. Returns `track.parameterAutomation` itself when nothing changes.
+ */
+function lanesAfterPatch(track: ProjectTrack, next: TrackPatch | null): readonly ParameterLane[] {
+  const kept = track.parameterAutomation.filter((lane) => {
+    if (laneKindOf(track.id, lane.deviceId) !== "patch") return true;
+    const row = next?.parameters.find((item) => item.id === lane.parameterId);
+    if (!row) return false;
+    const outside = lane.points.find((point) => point.value < row.min || point.value > row.max);
+    if (outside)
+      throw new RangeError(
+        `Project patch parameter "${row.id}" cannot change its range to ${row.min}..${row.max} while its automation lane has ${outside.value} at ${outside.time} s; change or remove the lane first.`,
+      );
+    return true;
+  });
+  return kept.length === track.parameterAutomation.length ? track.parameterAutomation : Object.freeze(kept);
+}
 /**
  * The lanes of `track` that remain once its generator becomes `next`: a lane on a generator parameter follows it, so one whose generator is gone, is another definition or no longer has the parameter is dropped.
  * A lane whose parameter keeps its row but with a range that excludes one of its points is refused. Returns `track.parameterAutomation` itself when nothing changes.
@@ -1042,6 +1069,20 @@ function laneTargetOf(tracks: readonly ProjectTrack[], deviceId: string, paramet
       );
     return { track: generatorTrack, min: row.min, max: row.max };
   }
+  const patched = typeof deviceId === "string" ? splitPatchDeviceId(deviceId) : undefined;
+  if (patched) {
+    const patchTrack = tracks.find((item) => item.id === patched.trackId);
+    if (!patchTrack?.patch)
+      throw new Error(
+        `Project parameter automation needs an existing device; "${deviceId}" does not exist because the track has no patch instrument.`,
+      );
+    const row = patchTrack.patch.parameters.find((item) => item.id === parameterId);
+    if (!row)
+      throw new Error(
+        `Project patch has no exposed parameter "${parameterId}" to automate; it exposes ${patchTrack.patch.parameters.map(({ id }) => `"${id}"`).join(", ") || "none"}.`,
+      );
+    return { track: patchTrack, min: row.min, max: row.max };
+  }
   const owner = tracks.find((item) => item.devices.some((device) => device.id === deviceId));
   if (owner) {
     const device = owner.devices.find((item) => item.id === deviceId)!;
@@ -1090,7 +1131,7 @@ function laneTargetOf(tracks: readonly ProjectTrack[], deviceId: string, paramet
 /** The parameter ID of one send's level lane on the mixer device: `send:` and the bus ID. */
 const SEND_PREFIX = "send:";
 /** The mixer-facing fields of a track that an edit records for Undo (routing has its own record). */
-const trackShellKeys = ["name", "volume", "muted", "solo", "pan", "effects", "effectMacros", "generator", "tuning", "sampler"] as const;
+const trackShellKeys = ["name", "volume", "muted", "solo", "pan", "effects", "effectMacros", "generator", "tuning", "sampler", "patch"] as const;
 /** A shell field, or one controller lane of the track (`lane:` + its `controllerLaneKey`): lanes are recorded one by one, so an edit to one lane does not conflict with a later change to another. */
 type TrackShellKey = (typeof trackShellKeys)[number] | `lane:${string}` | `effect:${string}` | `plane:${string}`;
 /** The shell key of one parameter automation lane (`plane:` + device ID + NUL + parameter ID; a parameter ID may hold `:`, as `send:<busId>` does), so lanes are recorded one by one like controller lanes. */
@@ -2661,6 +2702,7 @@ export class Project {
       generator: null,
       tuning: null,
       sampler: null,
+      patch: null,
       devices: Object.freeze([]),
       effects: Object.freeze([]),
       effectMacros: Object.freeze([]),
@@ -2880,6 +2922,52 @@ export class Project {
     this.replace(track, { sampler: next });
   }
 
+  /**
+   * Give a MIDI track a patch as its instrument, or remove it (`null`). `patch` is a `Patch` of `@audiorective/rack` (a `midi-to-cv` module plays the track's notes, an `audio-out` module sends the sound to the track's inserts),
+   * `parameters` the params it exposes as device parameters (`patchDeviceId(trackId)`; omitted for none) and `voices` how many voices its modules carry (1 to 16, default 8). Without a WebCLAP device and without a
+   * `WorkspaceOptions.instruments` entry for the track, the track plays this patch. A lane on an exposed parameter that is no longer exposed goes in the same edit. An unknown or non-MIDI track or an invalid patch
+   * throws and changes nothing; writing what the track already has changes nothing. Like any song edit it is part of the surrounding `project.edit`; to change the patch of a track that has one, use `editPatch`.
+   */
+  setTrackPatch(trackId: string, patch: TrackPatchInput | null): void {
+    assertProjectActive(this);
+    const track = this.s.tracks.find((item) => item.id === trackId);
+    if (!track) throw new Error("Project track patch needs an existing track.");
+    if (patch !== null && track.kind !== "midi") throw new Error("Project track patch needs a MIDI track.");
+    const next = patch === null ? null : normalizeTrackPatch(patch);
+    if (sameJson(track.patch, next)) return;
+    const parameterAutomation = lanesAfterPatch(track, next);
+    this.replace(track, { patch: next, ...(parameterAutomation === track.parameterAutomation ? {} : { parameterAutomation }) });
+  }
+
+  /**
+   * Replace the patch of a rack insert (`target` is `{ trackId, slotId }`) or of a track's patch instrument (`{ trackId }`). `parameters` replaces the exposed parameter rows; without it the rows stay, minus those
+   * whose module the new patch no longer has, and their values follow the patch. Like `setTrackEffects` it is part of the surrounding `project.edit` (one Undo step), and a call outside one writes the song without a step,
+   * which is how a knob dragged on a module follows the pointer. This is what a hosted rack's `apply` calls (`workspace.patchRack(target)` wraps it in an Undo step for you). Throws for an unknown target, an invalid patch
+   * or rows, and a lane that would be left outside its parameter's range; changes nothing then. A patch equal to the current one changes nothing.
+   */
+  editPatch(target: Readonly<{ trackId: string; slotId?: string }>, patch: Patch, parameters?: readonly DeviceParameterRecord[]): void {
+    assertProjectActive(this);
+    const track = this.s.tracks.find((item) => item.id === target?.trackId);
+    if (!track) throw new Error("Project patch edit needs an existing track.");
+    if (target.slotId === undefined) {
+      const current = track.patch;
+      if (!current) throw new Error(`Project track "${track.id}" has no patch instrument to edit; give it one with setTrackPatch.`);
+      const next = Object.freeze({ ...replacePatch(current, patch, parameters, `Project track "${track.id}" patch`), voices: current.voices });
+      if (sameJson(current, next)) return;
+      const parameterAutomation = lanesAfterPatch(track, next);
+      this.replace(track, { patch: next, ...(parameterAutomation === track.parameterAutomation ? {} : { parameterAutomation }) });
+      return;
+    }
+    const slot = track.effects.find((item) => item.id === target.slotId);
+    if (!slot || slot.type !== "rack") throw new Error(`Project track "${track.id}" has no rack effect "${target.slotId}" to edit.`);
+    const next: EffectSlot = Object.freeze({ ...slot, ...replacePatch(slot, patch, parameters, `Project rack effect "${slot.id}" patch`) });
+    this.writeTrackEffects(
+      track.id,
+      track.effects.map((item) => (item === slot ? next : item)),
+      true,
+    );
+  }
+
   /** Remove a track with its clips, Session slot clips and devices; routes that pointed at a removed bus are cleared. Inside `project.edit` it joins that Undo step. */
   removeTrack(trackId: string): void {
     assertProjectActive(this);
@@ -3059,6 +3147,17 @@ export class Project {
       if (record.value === applied) return applied;
       const parameters = generator.parameters.map((item) => (item === record ? Object.freeze({ ...item, value: applied }) : item));
       this.replace(holder, { generator: Object.freeze({ ...generator, parameters: Object.freeze(parameters) }) }, {}, this.valueWriteIsEdit);
+      return applied;
+    }
+    const patched = splitPatchDeviceId(deviceId);
+    if (patched) {
+      const holder = this.s.tracks.find((item) => item.id === patched.trackId);
+      const current = holder?.patch;
+      if (!holder || !current) throw new Error(`Project device "${deviceId}" does not exist; the track has no patch instrument.`);
+      const state = withPatchParameter(current, parameterId, value as number);
+      const applied = state.parameters.find((item) => item.id === parameterId)!.value;
+      if (current.parameters.find((item) => item.id === parameterId)!.value === applied) return applied;
+      this.replace(holder, { patch: Object.freeze({ ...state, voices: current.voices }) }, {}, this.valueWriteIsEdit);
       return applied;
     }
     const at = splitEffectDeviceId(deviceId);

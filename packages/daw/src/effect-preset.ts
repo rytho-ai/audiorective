@@ -1,7 +1,9 @@
 /** Pure effect settings and validation; loads in Node without Web Audio or any effect runtime. */
 import type { AudioProcessor, Param, SchedulableParam, ValueRange } from "@audiorective/core";
 import { normalizeEqualizerBands, type EqualizerBand } from "@audiorective/effects/equalizer-bands";
+import type { Patch } from "@audiorective/rack";
 import type { DeviceParameterRecord } from "./device-parameters";
+import { normalizePatchState } from "./rack-patch";
 
 export type EffectMacroParameter =
   | "wet"
@@ -14,7 +16,9 @@ export type EffectMacroParameter =
   | "knee"
   | "attack"
   | "release"
-  | "preDelay";
+  | "preDelay"
+  /** A parameter ID of a custom or rack slot: its row of `parameters`. */
+  | (string & {});
 export type EffectMacroMapping = ValueRange &
   Readonly<{
     /** Opaque ID of the target insert slot within this track's effects. */
@@ -99,7 +103,7 @@ export type ReverbSlot = EffectSlotBase &
   }>;
 /**
  * An app-defined insert: `effect` names a `EffectDefinition` the app gives the Workspace (`WorkspaceOptions.effects`), and `parameters` is the table of its numeric
- * parameters with the song's current values. Build one with `definition.slot(...)`. Macros cannot target its parameters (automation lanes can); `enabled` and `wet` work as on the built-in kinds.
+ * parameters with the song's current values. Build one with `definition.slot(...)`. A macro or an automation lane can drive a parameter whose effect has a schedulable param of that ID (a `moduleEffect` always has); `enabled` and `wet` work as on the built-in kinds.
  */
 export type CustomSlot = EffectSlotBase &
   Readonly<{
@@ -109,8 +113,21 @@ export type CustomSlot = EffectSlotBase &
     /** The effect's parameters in definition order; IDs are unique and never `wet` or `enabled`, and each value lies within its row's `min` to `max`. */
     parameters: readonly DeviceParameterRecord[];
   }>;
-/** The built-in kinds (filter, delay, EQ, compressor, limiter, reverb) and the app-defined custom kind. */
-export type EffectSlot = FilterSlot | DelaySlot | EqSlot | CompressorSlot | LimiterSlot | ReverbSlot | CustomSlot;
+/**
+ * A rack patch as an insert: the track's audio enters the patch through its `audio-in` modules and leaves through its `audio-out` modules to the next insert (stereo in, stereo out). `patch` is the complete state
+ * of the modules, their params and cables; `parameters` lists the params the insert exposes as its device parameters, one row per `"moduleId.paramName"` (see `PatchState`), which a lane, a macro and `setDeviceParameter`
+ * can drive like any other effect parameter. Build one with `rackSlot`; edit the patch with `project.editPatch`. `enabled` and `wet` work as on the other kinds (a bypassed patch passes the dry signal).
+ */
+export type RackSlot = EffectSlotBase &
+  Readonly<{
+    type: "rack";
+    /** The patch: modules, params and cables. */
+    patch: Patch;
+    /** The exposed params in order; each row's `value` is the patch's value. */
+    parameters: readonly DeviceParameterRecord[];
+  }>;
+/** The built-in kinds (filter, delay, EQ, compressor, limiter, reverb), the app-defined custom kind and the rack patch kind. */
+export type EffectSlot = FilterSlot | DelaySlot | EqSlot | CompressorSlot | LimiterSlot | ReverbSlot | CustomSlot | RackSlot;
 
 /** What a custom effect's `create` returns: an `Effect` from `@audiorective/effects` (or a subclass of it), whose `params` hold one numeric param per table parameter ID. */
 export type EffectInstance = AudioProcessor &
@@ -329,9 +346,30 @@ export function normalizeEffects(effects: readonly EffectSlot[]): readonly Effec
           );
         return Object.freeze({ ...base, type: slot.type, effect: slot.effect, parameters });
       }
+      if (slot.type === "rack") {
+        const state = normalizePatchState(slot.patch, slot.parameters, `TrackEffects rack slot "${slot.id}"`);
+        return Object.freeze({ ...base, type: slot.type, patch: state.patch, parameters: state.parameters });
+      }
       throw invalid();
     }),
   );
+}
+
+/** A rack insert: `patch` and the params it exposes (each row's `value` follows the patch), `enabled` true and `wet` 1 unless given. Throws a RangeError for an invalid patch or rows. */
+export function rackSlot(
+  options: Readonly<{ id: string; patch: Patch; parameters?: readonly DeviceParameterRecord[]; enabled?: boolean; wet?: number }>,
+): RackSlot {
+  const [slot] = normalizeEffects([
+    {
+      id: options.id,
+      enabled: options.enabled ?? true,
+      wet: options.wet ?? 1,
+      type: "rack",
+      patch: options.patch,
+      parameters: options.parameters ?? [],
+    },
+  ]);
+  return slot as RackSlot;
 }
 
 export const noMacros: readonly EffectMacroSettings[] = Object.freeze([]);
@@ -343,12 +381,16 @@ const ranges = {
   limiter: { threshold: [-100, 0], release: [0.001, 5] },
   reverb: { preDelay: [0, 1] },
   custom: {},
+  rack: {},
 } satisfies Record<EffectSlot["type"], Partial<Record<EffectMacroParameter, readonly [number, number]>>>;
 
-/** The `[min, max]` a macro can drive for one effect slot's parameter (`wet` is 0 to 1; a custom slot has no macro range; Filter `frequency` 20 to 20000 Hz and `q` 0.1 to 20; Delay `delayTime` 0.01 to 1 s and `feedback` 0 to 0.95; Compressor `threshold` -100 to 0 dB, `ratio` 1 to 20, `knee` 0 to 40 dB, `attack` 0 to 1 s and `release` 0.001 to 5 s; Limiter `threshold` -100 to 0 dB and `release` 0.001 to 5 s; Reverb `preDelay` 0 to 1 s, since its `decay` is not audio-rate and has no macro range), or `undefined` when the slot's type has no such parameter. */
+/** The `[min, max]` a macro can drive for one effect slot's parameter (`wet` is 0 to 1; a custom or rack slot's parameter has the range of its row; Filter `frequency` 20 to 20000 Hz and `q` 0.1 to 20; Delay `delayTime` 0.01 to 1 s and `feedback` 0 to 0.95; Compressor `threshold` -100 to 0 dB, `ratio` 1 to 20, `knee` 0 to 40 dB, `attack` 0 to 1 s and `release` 0.001 to 5 s; Limiter `threshold` -100 to 0 dB and `release` 0.001 to 5 s; Reverb `preDelay` 0 to 1 s, since its `decay` is not audio-rate and has no macro range), or `undefined` when the slot's type has no such parameter. */
 export function effectMacroRange(slot: EffectSlot, parameter: EffectMacroParameter): readonly [number, number] | undefined {
-  if (slot.type === "custom") return undefined;
   if (parameter === "wet") return [0, 1];
+  if (slot.type === "custom" || slot.type === "rack") {
+    const row = slot.parameters.find((item) => item.id === parameter);
+    return row && [row.min, row.max];
+  }
   const parameters: Partial<Record<EffectMacroParameter, readonly [number, number]>> = ranges[slot.type];
   const range = Object.hasOwn(parameters, parameter) ? parameters[parameter] : undefined;
   return range && [range[0], range[1]];
@@ -401,8 +443,6 @@ function normalizeEffectMacros(effects: readonly EffectSlot[], macros: readonly 
       ids.add(macro.id);
       const targets = Object.freeze(
         Array.from(macro.targets, (mapping: EffectMacroSettings["targets"][number]) => {
-          if (mapping && effects.find(({ id }) => id === mapping.slotId)?.type === "custom")
-            throw new RangeError("TrackEffects macros cannot target a custom effect slot.");
           if (!validMapping(effects, mapping)) throw invalid();
           let parameters = claimed.get(mapping.slotId);
           if (!parameters) claimed.set(mapping.slotId, (parameters = new Set()));

@@ -5,7 +5,15 @@ import type { BusRole, Project, ProjectClip, ProjectMarker, ProjectTrack, TrackK
 import { unityClipEnvelope } from "./clip-envelope";
 import { controllerExpressions, controllerMax, controllerPointsAfterInsert, type ControllerExpression } from "./controller-lane";
 import type { EffectSlot, EffectPreset } from "./effect-preset";
-import { effectDeviceId, effectSlotParameters, splitGeneratorDeviceId, splitMixerDeviceId, splitEffectDeviceId } from "./device-parameters";
+import {
+  effectDeviceId,
+  effectSlotParameters,
+  splitGeneratorDeviceId,
+  splitMixerDeviceId,
+  splitEffectDeviceId,
+  type DeviceParameterRecord,
+} from "./device-parameters";
+import { patchDeviceId } from "./rack-patch";
 import type { TrackGenerator } from "./generator";
 import type { Tuning } from "./tuning";
 import { summarizeTrackSampler, type TrackSamplerSummary } from "./track-sampler";
@@ -92,6 +100,22 @@ export type ProjectOverview = Readonly<{
     tuning: Tuning | null;
     /** The sampler saved with this MIDI track, without its samples: each zone's keys, level and length; `null` for none. */
     sampler: TrackSamplerSummary | null;
+    /** The patch this MIDI track plays, as its device ID (`patchDeviceId`), voices, module ids and types, and the parameters it exposes; `null` for none. */
+    patch: Readonly<{
+      /** The device ID its exposed parameters are addressed by (`patchDeviceId`). */
+      deviceId: string;
+      /** How many voices its modules carry. */
+      voices: number;
+      /** Its modules. */
+      modules: readonly Readonly<{
+        /** The module's id in the patch. */
+        id: string;
+        /** The module's type. */
+        type: string;
+      }>[];
+      /** The params it exposes. */
+      parameters: readonly DeviceParameterRecord[];
+    }> | null;
     /** Arrangement clips on this track; empty for a bus or an empty track. */
     clips: readonly ProjectClipSummary[];
   }>[];
@@ -1097,6 +1121,14 @@ export function projectOverview(project: Project, version: ProjectVersion): Proj
       kind: track.kind,
       tuning: track.tuning,
       sampler: track.sampler ? summarizeTrackSampler(track.sampler) : null,
+      patch: track.patch
+        ? {
+            deviceId: patchDeviceId(track.id),
+            voices: track.patch.voices,
+            modules: track.patch.patch.modules.map(({ id, type }) => ({ id, type })),
+            parameters: track.patch.parameters,
+          }
+        : null,
       clips: track.clips.map((clip) => summary(project, tempo, track, clip)),
     })),
     session: readSession(project).scenes.map((scene) => ({
@@ -1649,6 +1681,9 @@ export const EDIT_METHODS_NOT_OFFERED: Readonly<Record<string, string>> = {
   "Project.applyAudioClipStretch": "needs rendered PCM; the app's stretch pipeline calls it",
   "Project.addDevice": "needs a plug-in bundle and its state bytes",
   "Project.setDeviceState": "needs the plug-in's binary state",
+  "Project.setTrackPatch":
+    "a patch is checked against the app's module catalog, which the Project does not hold; the rack's own verbs (`workspace.patchRack`) make and check each edit",
+  "Project.editPatch": "a patch edit is made and checked by the live rack (`workspace.patchRack`), which hands it here",
   "ProjectSession.setAudioClip": "needs PCM audio, which JSON cannot carry",
   "Project.applyEdits": "is the tool itself",
   "Project.edit": "groups code callbacks; `apply_edits` groups JSON operations",

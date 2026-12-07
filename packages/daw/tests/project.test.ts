@@ -350,7 +350,7 @@ describe("DAWproject native slice", () => {
     expect(fallback.project.tracks[0].effectMacros).toEqual([]);
   });
 
-  test("writes effect macros under effectMacros at state version 5 and reads them back", () => {
+  test("writes effect macros under effectMacros at state version 6 and reads them back", () => {
     const project = new Project();
     const track = project.addTrack("Bus", "bus");
     const filter = { id: "filter", type: "filter", enabled: true, wet: 0.8, frequency: 480, mode: "highpass", q: 0.8 } as const;
@@ -359,7 +359,7 @@ describe("DAWproject native slice", () => {
     ] as const;
     project.setTrackEffectPreset(track.id, { effects: [filter], macros });
     const state = JSON.parse(text.decode(unzipSync(saveDawProject(project))["audiorective/state.json"]));
-    expect(state.version).toBe(5);
+    expect(state.version).toBe(6);
     expect(state.effectMacros[track.id]).toEqual(macros);
     expect(state).not.toHaveProperty("rackMacros");
     const reopened = openDawProject(saveDawProject(project));
@@ -390,7 +390,7 @@ describe("DAWproject native slice", () => {
     expect(reopened.project.tracks[0].effectMacros).toEqual(macros);
     // Saving it again writes the new key.
     const again = JSON.parse(text.decode(unzipSync(saveDawProject(reopened.project))["audiorective/state.json"]));
-    expect(again.version).toBe(5);
+    expect(again.version).toBe(6);
     expect(again.effectMacros[track.id]).toEqual(macros);
     expect(again).not.toHaveProperty("rackMacros");
     reopened.project.dispose();

@@ -4,11 +4,56 @@ import { isModuleId, splitRef, type Cable, type ParamRef, type ParamValue, type 
 
 /** One edit of a patch, described: what a host receives when a rack's verb is called. */
 export type RackEdit =
-  | { op: "add"; id: string; type: string; params: Record<string, ParamValue> }
-  | { op: "remove"; id: string; cables: Cable[] }
-  | { op: "connect"; cable: Cable }
-  | { op: "disconnect"; cable: Cable }
-  | { op: "setParam"; module: string; param: string; value: ParamValue };
+  | {
+      /** A module was added. */
+      op: "add";
+      /** The new module's id. */
+      id: string;
+      /** The module's type. */
+      type: string;
+      /** Its params, in full. */
+      params: Record<string, ParamValue>;
+    }
+  | {
+      /** A module was removed. */
+      op: "remove";
+      /** The removed module's id. */
+      id: string;
+      /** The cables that went with it. */
+      cables: Cable[];
+    }
+  | {
+      /** A cable was patched. */
+      op: "connect";
+      /** The new cable. */
+      cable: Cable;
+    }
+  | {
+      /** A cable was pulled. */
+      op: "disconnect";
+      /** The removed cable. */
+      cable: Cable;
+    }
+  | {
+      /** A param was set. */
+      op: "setParam";
+      /** The module's id. */
+      module: string;
+      /** The param's name. */
+      param: string;
+      /** The new value. */
+      value: ParamValue;
+    }
+  | {
+      /** A module was moved on the canvas. */
+      op: "move";
+      /** The module's id. */
+      id: string;
+      /** Its new x, in pixels. */
+      x: number;
+      /** Its new y, in pixels. */
+      y: number;
+    };
 
 /** The result of a pure edit: the patch after it and what happened, or the reason for the refusal. */
 export type EditResult<T = unknown> = ({ ok: true; patch: Patch; edit: RackEdit } & T) | Exclude<RackVerdict, { ok: true }>;
@@ -24,8 +69,8 @@ export interface RackEdits {
   /** Dry run of a cable, as `Rack.check` answers it. */
   check(patch: Patch, cable: Cable): RackVerdict;
   /** Adds a module of `type`. Its id is `options.id` or the first free `type` + number; `params` are checked against the type. The new module's params are stated in full (the type's defaults under the ones given). */
-  add(patch: Patch, type: string, options?: { id?: string; params?: Record<string, ParamValue> }): EditResult<{ id: string }>;
-  /** Removes a module and every cable that touches it. */
+  add(patch: Patch, type: string, options?: { id?: string; params?: Record<string, ParamValue>; x?: number; y?: number }): EditResult<{ id: string }>;
+  /** Removes a module and every cable that touches it (and its place on the canvas). */
   remove(patch: Patch, id: string): EditResult;
   /** Adds a cable after the same checks as `check`. */
   connect(patch: Patch, cable: Cable): EditResult;
@@ -33,6 +78,8 @@ export interface RackEdits {
   disconnect(patch: Patch, cable: Pick<Cable, "from" | "to">): EditResult;
   /** Sets one param; refuses a value outside the param's range (nothing is clamped). */
   setParam(patch: Patch, ref: ParamRef, value: ParamValue): EditResult;
+  /** Puts a module at `x`, `y` on the canvas (finite pixels); the sound does not change. */
+  move(patch: Patch, id: string, x: number, y: number): EditResult;
 }
 
 const refusal = (reason: Exclude<RackVerdict, { ok: true }>["reason"], message: string) =>
@@ -68,7 +115,15 @@ export function rackEdits(catalog: Catalog, settings: RackEditsOptions = {}): Ra
         if (problem) return refusal("range", problem);
         params[k] = v;
       }
-      return { ok: true, id, patch: { ...patch, modules: [...patch.modules, { id, type, params }] }, edit: { op: "add", id, type, params } };
+      const at = options.x !== undefined || options.y !== undefined ? { x: options.x ?? 0, y: options.y ?? 0 } : undefined;
+      if (at && (!Number.isFinite(at.x) || !Number.isFinite(at.y)))
+        return refusal("range", `A module's place is two finite numbers; got ${at.x}, ${at.y}.`);
+      return {
+        ok: true,
+        id,
+        patch: { ...patch, modules: [...patch.modules, { id, type, params }], ...(at ? { layout: { ...patch.layout, [id]: at } } : {}) },
+        edit: { op: "add", id, type, params },
+      };
     },
     remove(patch, id) {
       if (!patch.modules.some((m) => m.id === id))
@@ -77,9 +132,15 @@ export function rackEdits(catalog: Catalog, settings: RackEditsOptions = {}): Ra
           `There is no module "${id}"; the modules are: ${patch.modules.map((m) => `${m.id} (${m.type})`).join(", ") || "none"}.`,
         );
       const touches = (c: Cable) => splitRef(c.from)?.module === id || splitRef(c.to)?.module === id;
+      const { [id]: _gone, ...layout } = patch.layout ?? {};
       return {
         ok: true,
-        patch: { ...patch, modules: patch.modules.filter((m) => m.id !== id), cables: patch.cables.filter((c) => !touches(c)) },
+        patch: {
+          ...patch,
+          modules: patch.modules.filter((m) => m.id !== id),
+          cables: patch.cables.filter((c) => !touches(c)),
+          ...(patch.layout ? { layout } : {}),
+        },
         edit: { op: "remove", id, cables: patch.cables.filter(touches) },
       };
     },
@@ -123,6 +184,12 @@ export function rackEdits(catalog: Catalog, settings: RackEditsOptions = {}): Ra
         patch: withModule(patch, m.id, (params) => ({ ...params, [at.name]: value })),
         edit: { op: "setParam", module: m.id, param: at.name, value },
       };
+    },
+    move(patch, id, x, y) {
+      if (!patch.modules.some((m) => m.id === id))
+        return refusal("unknown-module", `There is no module "${id}"; the modules are: ${patch.modules.map((m) => m.id).join(", ") || "none"}.`);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return refusal("range", `A module's place is two finite numbers; got ${x}, ${y}.`);
+      return { ok: true, patch: { ...patch, layout: { ...patch.layout, [id]: { x, y } } }, edit: { op: "move", id, x, y } };
     },
   };
 }
