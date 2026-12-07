@@ -525,6 +525,28 @@ export const EDIT_OP_SPECS: Readonly<Record<ProjectEditOperation["type"], OpSpec
     properties: { trackId: TRACK, effects: { type: "array", items: { type: "object" } } },
     required: ["trackId", "effects"],
   },
+  setEffectSidechain: {
+    summary:
+      'Feed an insert\'s extra input from another track\'s signal, or clear it with source null: a Ducker\'s or Compressor\'s "sidechain" keyed by a kick track. source = { trackId, tap } with tap "pre-fader" (default: after the source\'s inserts, before its fader, pan and mute, so a muted kick still keys) or "post-fader". slotId is the insert\'s id from read_project trackEffects; jack is the input name ("sidechain"). The key steers the insert and never reaches the output. A source that would close a loop through buses, sends and sidechains is rejected with a sentence naming the tracks. Deleting the source track leaves the entry: the input is silent until Undo or a new source.',
+    properties: {
+      trackId: TRACK,
+      slotId: STR("The insert's id on that track."),
+      jack: STR('The insert\'s extra input, such as "sidechain".'),
+      source: {
+        description: "The keying track and tap, or null to clear.",
+        oneOf: [
+          { type: "null" },
+          {
+            type: "object",
+            properties: { trackId: TRACK, tap: { enum: ["pre-fader", "post-fader"], description: 'Default "pre-fader".' } },
+            required: ["trackId"],
+            additionalProperties: false,
+          },
+        ],
+      },
+    },
+    required: ["trackId", "slotId", "jack", "source"],
+  },
   setTrackGenerator: {
     summary:
       'Give a MIDI track a generator, replace its settings, or remove it with generator null. A generated track\'s notes are made while the Arrangement plays, by an app-defined generator the page\'s Workspace knows (read_project `generators` lists each track\'s generator ID, seed and parameter values); an ID the page does not know leaves the track playing its clips only and warns. generator = { generator: "<definition id>", seed: number, parameters: [{ id, name, min, max, default, value, step?, unit? }] } as read_project shows it. Set one parameter value with setDeviceParameter and automate one with setParameterAutomation, both on deviceId "<trackId>::generator". The notes are not stored in the song: to turn them into a clip, the app calls workspace.freezeGenerator.',

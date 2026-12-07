@@ -610,6 +610,21 @@ export type SetTrackEffectsEdit = Readonly<{
   effects: readonly EffectSlot[];
 }>;
 /**
+ * Feed an insert's extra input from another track's signal, or clear it (`null`): a ducker's `"sidechain"` keyed by the kick. The source is `{ trackId, tap }` with `tap` `"pre-fader"` (the default: after the
+ * source's inserts, before its fader, pan and mute) or `"post-fader"`. A source that would close a delay-free loop through buses, sends and sidechains is refused with a sentence naming the tracks.
+ */
+export type SetEffectSidechainEdit = Readonly<{
+  type: "setEffectSidechain";
+  /** Opaque ID or earlier addTrack alias of the track that has the insert. */
+  trackId: EditTrackRef;
+  /** ID of the insert (`trackEffects` in read_project) whose input is fed. */
+  slotId: string;
+  /** Name of the insert's extra input, such as `"sidechain"`. */
+  jack: string;
+  /** The track that keys the input and where on it, or `null` to clear the input. */
+  source: Readonly<{ trackId: EditTrackRef; tap?: "pre-fader" | "post-fader" }> | null;
+}>;
+/**
  * Give a MIDI track a generator, replace its settings or remove it (`null`). The notes are made while the Arrangement plays, by the app's generator definition named by `generator.generator`
  * (listed in read_project under `generators`); `parameters` is the table `definition.settings()` builds, with the song's values. Its parameters take `setDeviceParameter` and `setParameterAutomation` on `"trackId::generator"`.
  */
@@ -860,6 +875,7 @@ export type ProjectEditOperation =
   | SetTrackPanEdit
   | SetTrackRoutingEdit
   | SetTrackEffectsEdit
+  | SetEffectSidechainEdit
   | SetTrackGeneratorEdit
   | SetTrackTuningEdit
   | SetTrackSamplerEdit
@@ -1582,6 +1598,7 @@ export const PROJECT_EDIT_FIELDS: Readonly<Record<ProjectEditOperation["type"], 
   setTrackPan: ["trackId", "pan"],
   setTrackRouting: ["trackId", "routing"],
   setTrackEffects: ["trackId", "effects"],
+  setEffectSidechain: ["trackId", "slotId", "jack", "source"],
   setTrackGenerator: ["trackId", "generator"],
   setTrackTuning: ["trackId", "tuning"],
   setTrackSampler: ["trackId", "sampler"],
@@ -1638,6 +1655,7 @@ export const EDIT_OPERATION_FOR_METHOD: Readonly<Record<string, ProjectEditOpera
   "Project.setTrackPan": "setTrackPan",
   "Project.setTrackRouting": "setTrackRouting",
   "Project.setTrackEffects": "setTrackEffects",
+  "Project.setEffectSidechain": "setEffectSidechain",
   "Project.setTrackGenerator": "setTrackGenerator",
   "Project.setTrackTuning": "setTrackTuning",
   "Project.setTrackSampler": "setTrackSampler",
@@ -1706,6 +1724,8 @@ export const EDIT_METHODS_NOT_OFFERED: Readonly<Record<string, string>> = {
   "Project.clearHistory": "history control, not an edit",
   "Project.setTrackSendGain":
     "a live direct send-level write (a knob move written while `workspace.suspendAutomation` is held); `setTrackRouting` carries each send's gain",
+  "Project.trackSidechains": "read: `read_project` shows each insert's `sidechain` under `trackEffects`",
+  "Project.sidechainSources": "read: the tracks an input can take; `setEffectSidechain` refuses a loop with a sentence naming the tracks",
   "Project.parameterAutomationTarget": "read: the track and value range a lane would have; `read_automation` shows a lane",
   "Project.extension": "app data owned by registered extensions; the app offers `defineOperation` operations for it",
   "Project.snapshot": "makes a copy, not an edit",
@@ -2291,6 +2311,18 @@ const RUNNERS: Runners = {
     const trackId = trackRef(ctx, op.trackId, "setTrackEffects trackId");
     if (!Array.isArray(op.effects)) fail("invalid-operation", "setTrackEffects needs effects as an array.");
     ctx.project.setTrackEffects(trackId, op.effects);
+  },
+  setEffectSidechain: (ctx, op) => {
+    const trackId = trackRef(ctx, op.trackId, "setEffectSidechain trackId");
+    const source = op.source;
+    if (source !== null && !isRec(source)) fail("invalid-operation", "setEffectSidechain needs source as { trackId, tap? } or null.");
+    if (isRec(source)) onlyFields(source, ["trackId", "tap"], "setEffectSidechain source");
+    ctx.project.setEffectSidechain(
+      trackId,
+      requiredString(op as unknown as Rec, "slotId"),
+      requiredString(op as unknown as Rec, "jack"),
+      source === null ? null : { trackId: trackRef(ctx, source.trackId, "setEffectSidechain source.trackId"), tap: source.tap as never },
+    );
   },
   setTrackGenerator: (ctx, op) => {
     const trackId = trackRef(ctx, op.trackId, "setTrackGenerator trackId");

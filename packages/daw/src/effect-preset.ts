@@ -4,6 +4,7 @@ import { normalizeEqualizerBands, type EqualizerBand } from "@audiorective/effec
 import type { Patch } from "@audiorective/rack";
 import type { DeviceParameterRecord } from "./device-parameters";
 import { normalizePatchState } from "./rack-patch";
+import { normalizeSidechain, type SidechainInputs } from "./sidechain";
 
 export type EffectMacroParameter =
   | "wet"
@@ -46,6 +47,11 @@ export type EffectSlotBase = Readonly<{
   enabled: boolean;
   /** Wet/dry blend 0..1, from fully dry to fully processed. */
   wet: number;
+  /**
+   * Where the insert's extra audio inputs are fed from, by input name: another track's signal that steers it without passing through it (a `Ducker` or `Compressor`'s `"sidechain"`, the `"sidechain"` of a rack insert
+   * with a Sidechain In module). Omitted for none. Set with `project.setEffectSidechain`. An entry may name a track that is gone or an input the effect does not have: that input is silent and the Workspace reports it.
+   */
+  sidechain?: SidechainInputs;
 }>;
 export type FilterSlot = EffectSlotBase &
   Readonly<{
@@ -177,6 +183,8 @@ export type EffectDefinition = Readonly<{
       wet?: number;
       /** Parameter values by ID, each within its range; omitted parameters take their defaults. */
       values?: Readonly<Record<string, number>>;
+      /** Where the insert's extra inputs are fed from; see `EffectSlotBase.sidechain`. Omitted for none. */
+      sidechain?: SidechainInputs;
     }>,
   ): CustomSlot;
 }>;
@@ -271,6 +279,7 @@ export function defineEffect(definition: {
           id: options.id,
           enabled: options.enabled ?? true,
           wet: options.wet ?? 1,
+          ...(options.sidechain ? { sidechain: options.sidechain } : {}),
           type: "custom",
           effect: id,
           parameters: parameters.map((parameter) => ({
@@ -301,7 +310,8 @@ export function normalizeEffects(effects: readonly EffectSlot[]): readonly Effec
       )
         throw invalid();
       ids.add(slot.id);
-      const base = { id: slot.id, enabled: slot.enabled, wet: slot.wet };
+      const sidechain = normalizeSidechain(slot.sidechain, `TrackEffects slot "${slot.id}"`);
+      const base = { id: slot.id, enabled: slot.enabled, wet: slot.wet, ...(sidechain ? { sidechain } : {}) };
       if (
         slot.type === "filter" &&
         (slot.mode === "lowpass" || slot.mode === "highpass") &&
@@ -357,13 +367,22 @@ export function normalizeEffects(effects: readonly EffectSlot[]): readonly Effec
 
 /** A rack insert: `patch` and the params it exposes (each row's `value` follows the patch), `enabled` true and `wet` 1 unless given. Throws a RangeError for an invalid patch or rows. */
 export function rackSlot(
-  options: Readonly<{ id: string; patch: Patch; parameters?: readonly DeviceParameterRecord[]; enabled?: boolean; wet?: number }>,
+  options: Readonly<{
+    id: string;
+    patch: Patch;
+    parameters?: readonly DeviceParameterRecord[];
+    enabled?: boolean;
+    wet?: number;
+    /** Where the insert's `"sidechain"` input is fed from; see `EffectSlotBase.sidechain`. Omitted for none. */
+    sidechain?: SidechainInputs;
+  }>,
 ): RackSlot {
   const [slot] = normalizeEffects([
     {
       id: options.id,
       enabled: options.enabled ?? true,
       wet: options.wet ?? 1,
+      ...(options.sidechain ? { sidechain: options.sidechain } : {}),
       type: "rack",
       patch: options.patch,
       parameters: options.parameters ?? [],
