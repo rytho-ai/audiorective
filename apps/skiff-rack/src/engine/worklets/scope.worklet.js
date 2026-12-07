@@ -30,8 +30,8 @@ class RackScope extends AudioWorkletProcessor {
     this.port.onmessage = (e) => {
       const m = e.data || {};
       if (m.dispose) this.alive = false;
-      if (m.seq) this.port.postMessage({ ack: m.seq }); // the engine waits for this before an offline render starts (P5)
-      if (m.patched) this.patchedTrig = !!m.patched.trig;
+      if (m.connected) this.patchedTrig = !!m.connected.trig; // which jacks have a cable: the library's `connected` message
+      if (m.linkSeq) this.port.postMessage({ linkAck: m.linkSeq }); // `module.settled()` waits for this before an offline render starts
     };
   }
   process(inputs, outputs, parameters) {

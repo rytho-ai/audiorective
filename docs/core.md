@@ -659,6 +659,51 @@ Position/orientation are plain `AudioParam`s on `spatial.panner`. Drive them dir
 
 ---
 
+### Meters (`engine.meter`)
+
+`engine.meter(target, options?)` reports the levels of a signal as a cell, for panel LEDs, cable glow and level bars, without an `AnalyserNode` and a polling loop per signal. The `target` is a `Jack` (input or output), a module or processor (its `output`) or any `AudioNode`. Every meter of a context shares worklet nodes (32 taps per node), so a hundred meters are a few nodes and a few messages a second.
+
+```typescript
+import { createEngine, defineModule, effect, jack, param } from "@audiorective/core";
+
+const Gain = defineModule({
+  type: "gain",
+  title: "Gain",
+  params: { level: param.number({ default: 1, min: 0, max: 2 }) },
+  jacks: { in: jack.audioIn(), out: jack.audioOut() },
+  build: ({ context, jacks, signals }) => {
+    const gain = new GainNode(context, { gain: 0 });
+    signals.level.connect(gain.gain);
+    jacks.in.connect(gain);
+    gain.connect(jacks.out);
+  },
+});
+
+const app = createEngine(() => ({}));
+const engine = app.core;
+await Gain.load(engine.context);
+const amp = new Gain(engine.context, { id: "amp" });
+const meter = engine.meter(amp.jacks.out); // a jack that carries voices reports every voice
+const led = document.createElement("div");
+effect(() => {
+  const levels = meter.value; // one { peak, rms, hold } per channel, or per voice
+  led.style.opacity = String(Math.min(1, levels[0]!.hold * 4));
+});
+// later, when the LED is removed
+meter.dispose();
+```
+
+The value is `readonly ChannelLevel[]`, one entry per channel (per voice for a `voices` jack): `peak` is the highest sample magnitude in the last interval, `rms` the root-mean-square of it, and `hold` a decaying peak that jumps to `peak` and falls by 20 dB per `decay` seconds, which is what a bar or an LED glow draws. The numbers are sample magnitudes (a full-scale signal reads 1; take `20 * Math.log10(x)` for dB). `meter.peak` and `meter.rms` are the loudest channel's `hold` and `rms`, tracked.
+
+- **Rate and silence.** `options.rate` is reports per second (default 30). The worklet posts only the taps whose numbers changed: a steady signal posts nothing, and a silent one posts once more when its `hold` has run out and then nothing at all, so a rack of quiet jacks costs no main-thread work.
+- **Voices.** A meter of a `voices` jack reports the module's `activeVoices` and follows it when it changes; `options.voices` pins a count. Web Audio copies every channel of a tap into the worklet, so a tap that reports one voice sits on a narrower node and costs about a mono tap.
+- **Lazy.** A meter taps its signal when it is first read (`value`, `peak`, `rms`, `subscribe` or `ready`), not when it is made, so a meter nobody reads, such as every meter of an offline render, costs the audio thread nothing.
+- **Start.** The worklet loads once per context. `Catalog.load(context)` loads it with the module types, after which a meter starts at once; before that it starts when the load ends (`meter.ready` resolves then and rejects when the context has no worklet).
+- **Release.** `meter.dispose()` frees the tap; the engine disposes what is left with itself. A meter does not follow its module's disposal, so dispose it with the thing it draws.
+- **Cost against an `AnalyserNode` per jack.** The meter reads every sample of every channel in a worklet and an analyser copies one channel into a ring buffer, so the meter costs more audio-thread time at full voice counts and gives you what the analyser cannot: every voice, RMS, a decaying peak and no `getFloatTimeDomainData` loop on the page. Measured (headless Chromium 145, 80 taps on 10 sources, offline render of 10 s at 48 kHz, median of 5; extra render time over the same graph without taps): mono taps, analyser +48 ms and meter +71 ms; 8-voice jacks with all 8 voices live, analyser +56 ms (channel 0 only) and meter +590 ms; 8-voice jacks with 1 voice live, analyser +51 ms and meter +100 ms. A scope or a spectrum needs the raw samples and stays an `AnalyserNode` (`LiveAnalyzer`); `createMeter(context, target, options)` is the same without an engine.
+
+---
+
 ### Live analyser
 
 The realtime spectrum and waveform tap is `LiveAnalyzer` in `@audiorective/analysis/live`, not in core; see [Live analysis](./analysis.md#live-analysis). It is an `AudioProcessor` subclass, so it joins a `createEngine` graph like any processor.
@@ -1319,6 +1364,7 @@ class AudioEngine {
   getPathLatency(proc: AudioProcessor): number; // throws LatencyUnknownError
   keyed<D, V extends { dispose(): void }>(list: () => readonly D[], options: { key(item: D): string; create(item: D): V }): Keyed<V>; // one value per item, by key; see Modules
   resources(): { processors: number; edges: number }; // live counts, for leak tests
+  meter(target: MeterTarget, options?: { voices?: number; rate?: number; decay?: number }): Meter; // levels of a signal as a cell; see Meters
 
   autoStart(
     target: EventTarget,
@@ -1601,24 +1647,25 @@ Every name below is exported by the entry named in its heading, and nothing else
 
 ```text
 values: AudioBufferCache, AudioEngine, AudioProcessor, BufferPlayer, Cell, DEFAULT_SYNC_INTERVAL_MS,
-  EngineEnvironmentError, FilePlayer, Jack, LatencyUnknownError, MAX_VOICES, Module, Param, ParamSync, ReadonlyCell,
-  Sampler, SchedulableParam, Spatial, VoiceMix, WorkletUnavailableError, applyEventTransforms, assertSound, batch, cell,
-  computed, createCatalog, createEngine, defineGraph, defineModule, dsp, effect, encodeWav, encodeWavBytes,
-  encodeWavData, encodeWavHeader, formatParamValue, fromNormalized, hash01, jack, loadAudioBuffer, noteNumber, param,
-  pcmFromAudioBuffer, playSound, readonlyCell, registerWorklet, renderOffline, resamplePCM, resolveHitEdit,
-  toNormalized, untracked, withCancel
+  EngineEnvironmentError, FilePlayer, Jack, LatencyUnknownError, MAX_VOICES, Meter, Module, Param, ParamSync,
+  ReadonlyCell, Sampler, SchedulableParam, Spatial, VoiceMix, WorkletUnavailableError, applyEventTransforms,
+  assertSound, batch, catalogEntry, cell, computed, createCatalog, createEngine, createMeter, defineGraph, defineModule,
+  dsp, effect, encodeWav, encodeWavBytes, encodeWavData, encodeWavHeader, formatParamValue, fromNormalized, hash01,
+  jack, loadAudioBuffer, loadMeters, noteNumber, param, pcmFromAudioBuffer, playSound, readonlyCell, registerWorklet,
+  renderOffline, resamplePCM, resolveHitEdit, toNormalized, untracked, withCancel
 types: AudioEngineOptions, BeatEvent, BeatTiming, BufferPlayerOptions, BuildHelpers, BuildResult, CancellableEvent,
-  Catalog, CellOptions, ChoiceParamSpec, ComputedAccessor, ControlInOptions, DspIo, DspKernel, EdgeList, EdgeOptions,
-  EdgeVerdict, EncodeWavOptions, EngineResources, EventTransform, EventTransformContext, EventTransformInput,
-  EventTransformUnit, FilePlayerOptions, GraphEdge, GraphHandle, GraphOptions, GraphSink, GraphSnapshot, GraphSource,
-  HitExpression, HitPoint, HitTiming, JackDescription, JackDirection, JackOptions, JackSignal, JackSpec, Keyed,
-  ModDepth, ModuleBuildEnv, ModuleBuilt, ModuleDefinition, ModuleDescription, ModuleInstanceDescription, ModuleOf,
-  ModuleOptions, ModuleParamSpec, ModulePath, ModulePathSpec, ModuleType, ModuleWorklet, NormalizedSpec, NoteName,
-  NumberParamSpec, OctaveDepth, PCMData, ParamBind, ParamCheck, ParamDescription, ParamKind, ParamOptions, ParamRange,
-  ParamScale, ParamSpec, ParamValueDescription, ParamsOf, PcmFromAudioBufferOptions, PlayOptions, PlaySoundOptions,
-  Random, Readable, RefusedEdge, RenderOfflineOptions, ResamplePCMOptions, ResampleQuality, SamplerOptions,
-  ScheduledEvent, SecondsOf, SignalAccessor, Sound, SoundFactory, SoundHit, SoundVoice, SpatialOptions, TimedBeatEvent,
-  TimedEvent, ToggleParamSpec, ValueRange, ValuesOf, Voice, WavFormat
+  Catalog, CatalogEntry, CellOptions, ChannelLevel, ChoiceParamSpec, ComputedAccessor, ConstructionOptions,
+  ControlInOptions, DspIo, DspKernel, EdgeList, EdgeOptions, EdgeVerdict, EncodeWavOptions, EngineResources,
+  EventTransform, EventTransformContext, EventTransformInput, EventTransformUnit, FilePlayerOptions, GraphEdge,
+  GraphHandle, GraphOptions, GraphSink, GraphSnapshot, GraphSource, HitExpression, HitPoint, HitTiming, JackDescription,
+  JackDirection, JackOptions, JackSignal, JackSpec, Keyed, MeterOptions, MeterTarget, ModDepth, ModuleBuildEnv,
+  ModuleBuilt, ModuleDefinition, ModuleDescription, ModuleInstanceDescription, ModuleOf, ModuleOptions, ModuleParamSpec,
+  ModulePath, ModulePathSpec, ModuleType, ModuleWorklet, NormalizedSpec, NoteName, NumberParamSpec, OctaveDepth,
+  PCMData, ParamBind, ParamCheck, ParamDescription, ParamKind, ParamOptions, ParamRange, ParamScale, ParamSpec,
+  ParamValueDescription, ParamsOf, PcmFromAudioBufferOptions, PlayOptions, PlaySoundOptions, Random, Readable,
+  RefusedEdge, RenderOfflineOptions, ReportValue, ResamplePCMOptions, ResampleQuality, SamplerOptions, ScheduledEvent,
+  SecondsOf, SignalAccessor, Sound, SoundFactory, SoundHit, SoundVoice, SpatialOptions, TimedBeatEvent, TimedEvent,
+  ToggleParamSpec, ValueRange, ValuesOf, Voice, WavFormat
 ```
 
 ### `@audiorective/core/peaks`
@@ -1669,6 +1716,10 @@ types: AutomationClipOptions, AutomationClipTransport, AutomationClipWindow, Aut
 | `Event transform "<id>" returned an event whose "velocity" is not a finite number from 0 to 1.`              | A transform returned a hit with a `velocity` outside 0..1 or not finite.                                                                         | Fix that transform; clamp velocity to 0..1.                                                                         |
 | `Event transform "<id>" must return an array of events.`                                                     | A transform returned something other than an array.                                                                                              | Return an array (possibly empty) from `apply`.                                                                      |
 | `<name>'s path latency is unknown: …`                                                                        | A latency query on a processor that appears in no `defineGraph` and has no `connect` edge (`LatencyUnknownError`).                               | Wire it with `defineGraph`, its own or the engine's, or with `processor.connect(...)`, not a raw node `.connect()`. |
+| `meter: rate must be from 1 to 120 per second; got <n>`                                                      | `engine.meter` or `createMeter` got a `rate` outside 1..120.                                                                                     | Pass a rate from 1 to 120, or omit it for 30.                                                                       |
+| `meter: decay must be a positive number of seconds; got <n>`                                                 | `decay` is zero, negative or not finite.                                                                                                         | Pass the seconds a decaying peak takes to fall by 20 dB, or omit it.                                                |
+| `meter: voices must be a whole number from 1 to 16; got <n>`                                                 | `voices` is not a whole number in range.                                                                                                         | Pass how many voices to report, or omit it to follow the module's `activeVoices`.                                   |
+| `meter: <name> has no output to listen to`                                                                   | The target is a processor whose `output` is undefined.                                                                                           | Meter a jack, a node or a processor that has an output.                                                             |
 | `AudioEngine is disposed.`                                                                                   | `resume()` or `suspend()` was called after `dispose()` (rejects with a `DOMException` named `InvalidStateError`).                                | Create a new engine; `dispose()` is final. Stop callers (gesture handlers, `autoStart`) before disposing.           |
 | `AudioProcessor.connect: <name> has no output`                                                               | `connect()` was called on a processor whose `output` getter returns `undefined`.                                                                 | Give the processor an `output`, or connect a node that has one.                                                     |
 | `AudioProcessor.connect: <name> has no input`                                                                | `connect()` was given a processor destination whose `input` getter returns `undefined` (an instrument or output-only processor).                 | Connect to a processor that declares `input`, or to a node or param.                                                |

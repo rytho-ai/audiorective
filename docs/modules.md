@@ -67,7 +67,7 @@ export const catalog = createCatalog([Amp, Echo]);
 
 - **`Type.load(context)`** loads what the type needs once per context (a worklet module registers its worklet) and is safe to call again. After it resolves, `new Type(context)` is synchronous. A worklet module constructed before `load` throws; a `build` module needs no `load`. `catalog.load(context)` loads every type. `ModuleDefinition.load` adds preparation of your own (a `build` function that creates a worklet with `env.worklet` loads it there).
 - **`Type.describe()`** returns plain JSON from the definition alone: no instance and no `AudioContext`. It lists each param (`kind`, `label`, `default`, `min`, `max`, `step`, `unit`, `scale`, `choices`), each jack (`label`, `description`, `direction`, `signal`, `voices` when it carries voices, and for a control input `moves` and the resolved `depth`) and the `paths` (`from`, `to`, `delays`).
-- **`createCatalog(types)`** returns `{ types, get(type), load(context), describe() }` so data (a saved patch, an agent's request) names a type: `catalog.get("echo")`. Two types with one `type` throw.
+- **`createCatalog(items)`** returns `{ types, get(type), create(type, context, options?), load(context), describe() }` so data (a saved patch, an agent's request) names a type: `catalog.get("echo")`. Two types with one `type` throw. An item is a module type, or `catalogEntry(Type, options)` for a type that is always built with the same construction options; see [Construction options in a catalog](#construction-options-in-a-catalog).
 
 ## Params
 
@@ -173,10 +173,60 @@ export const Vcf = defineModule({
 - **`params`** is keyed by param name, as this voice sees it: the knob value, plus what the control inputs that `moves` the param add (a number `depth` adds `depth * signal`), times `2 ** (octaves * signal)` for an octave depth. It is not clamped to the param's `min` and `max`. A choice is its index in `choices`, a toggle is 0 or 1. The values are read once per render quantum from the param's `AudioParam` (k-rate), so a knob moved by a scheduled ramp steps once per quantum.
 - **`outputs`** is keyed by jack name: write every key (each starts at 0 for every sample). A mono output takes voice 1's value.
 - **`state`** is the object `state()` made for this voice. A voice beyond `activeVoices` lets go of its state and starts from a fresh one when it is switched on; `module.reset()` makes fresh states for every voice.
+- **`connected`** is keyed by input jack name and says whether a cable reaches it now: `true` while a cable of a graph (a rack's, `defineGraph`, `connect`) ends on the jack, `false` for an unpatched one, a mono or a `voices` cable on a `voices` jack alike. A pulled cable counts as gone at once, before its fade ends. Use it to tell "unpatched" from "patched with silence", where `inputs` reads 0 for both.
+- **`voice`** is the index of the voice the call is for, 0 to `voices - 1`.
+- **`report(state)`** sends small state to the page; see [Know the inputs, report state](#know-the-inputs-report-state).
 - **`prelude`** is JavaScript that runs in the worklet before the kernel: constants, tables and helper functions the kernel calls. The kernel functions are **copied into the worklet as text**, so they cannot use variables from the code around them. A kernel that does (or that touches the page: `window`, `document`, `performance`) makes `defineModule` throw with the name it used, because the module is run once on silence when it is defined.
 - `options` adds `AudioWorkletNode` options (`processorOptions`), `latency` is in samples. Jacks are wired by order of declaration (a `dsp` module takes no `port`).
 
 The helper is named `dsp`, not for voices: a module with one voice (a sequencer, a clock) is still a kernel, and the per-voice work is the library's, not the author's. `module.worklet` is the generated `AudioWorkletNode`; its port accepts `{ reset: true }`.
+
+### Know the inputs, report state
+
+A kernel runs in the worklet and cannot ask the page anything, so two things come to it as data. **`io.connected.<jack>`** is whether a cable reaches that input jack. **`io.report({ ... })`** sends small state to the page, which reads it as the cell **`module.state`**: a plain object of numbers, strings, booleans and null, `{}` until the kernel reports. `report` merges (a key keeps its value until it is reported again), does nothing when the values equal the last reported ones, and the worklet posts at most `reportRate` times a second (default 30) and only when something changed, so calling it every sample from voice 0 is fine. A kernel whose output is not pulled by a destination does not run (a browser skips a worklet with nothing downstream), so `state` moves once the module's output reaches the speakers or a node that does.
+
+```typescript
+import { createEngine, defineModule, dsp, effect, jack, param } from "@audiorective/core";
+
+/** A step sequencer in miniature: free-running on `rate` until a cable is patched to `clock`, then one step per rising edge. */
+const Seq = defineModule({
+  type: "seq",
+  title: "Seq",
+  params: { rate: param.number({ default: 4, min: 0.1, max: 40, unit: "Hz" }) },
+  jacks: { clock: jack.controlIn({ kind: "gate" }), cv: jack.controlOut() },
+  dsp: dsp({
+    state: () => ({ phase: 0, last: 0, step: 0 }),
+    sample({ inputs, outputs, params, state, sampleRate, connected, voice, report }) {
+      let edge = false;
+      if (connected.clock) {
+        edge = inputs.clock > 0.5 && state.last <= 0.5;
+        state.last = inputs.clock;
+      } else {
+        state.phase += params.rate / sampleRate;
+        if (state.phase >= 1) {
+          state.phase -= 1;
+          edge = true;
+        }
+      }
+      if (edge) state.step = (state.step + 1) % 8;
+      outputs.cv = state.step / 10;
+      if (voice === 0) report({ step: state.step, clocked: connected.clock });
+    },
+  }),
+});
+
+const app = createEngine(() => ({}));
+await Seq.load(app.core.context);
+const seq = new Seq(app.core.context, { id: "seq1" });
+seq.output!.connect(app.core.context.destination);
+effect(() => {
+  console.log("step", seq.state.value.step, "clocked", seq.state.value.clocked);
+});
+```
+
+The same port protocol serves a **custom `worklet` module**: the library posts `{ connected: { <input jack>: boolean }, linkSeq }` whenever a cable is patched or pulled (and again once the processor says `{ ready: true }`), and a processor that answers `{ linkAck: linkSeq }` makes `module.settled()` wait for it; a processor that posts `{ state: { ... } }` sets `module.state`. A port message reaches a processor at no fixed time, so before an offline render await `module.settled()` (a `dsp` module speaks the protocol; it resolves at once for a module with no worklet, and after 2 s whatever happens).
+
+`Jack.connected` is the same flag as a tracked cell on the page, for any module: `effect(() => cableLed.hidden = !seq.jacks.clock.connected.value)`. A raw `node.connect` that the graph does not know of is not counted.
 
 ## Control depth in octaves
 
@@ -226,6 +276,25 @@ An instance is an `AudioProcessor` with `type`, `title`, optional `id`, `params`
 A subclass of a module class (an app's own methods and observable state on top of the definition) can create further owned worklets with `this.createWorklet(name, options?)`, which `dispose()` closes like the module's own, and reads `module.jacks.<name>.node` to configure or tap a jack.
 
 `module.dispose()` disconnects the jacks, stops the worklet's processor (a message `{ dispose: true }`, answered by `process()` returning `false`; a custom `worklet` module must do the same, or its node stays alive) and closes its port, removes the module's `connect` edges and leaves every engine it was registered with. An instance as a plain endpoint (`[amp, echo]` or `amp.connect(echo)`) uses its first input jack and its first output jack.
+
+## Construction options in a catalog
+
+A class that extends a module type can take constructor options a patch cannot state: `MidiToCv`'s `scale`, for a rack whose cables use another signal convention. Whoever builds from a catalog (a rack, a DAW's patch) builds through `catalog.create(type, context, options)`, and an entry made with `catalogEntry(Type, options)` carries the options every instance starts from:
+
+```typescript
+import { catalogEntry, createCatalog } from "@audiorective/core";
+import { MidiToCv } from "@audiorective/midi/web";
+import { Vco } from "@audiorective/synth";
+
+// a 10 V gate and 0.2 per octave: stated once, where the type enters the catalog
+export const catalog = createCatalog([Vco, catalogEntry(MidiToCv, { scale: { pitch: 0.2, gate: 10 } })]);
+declare const context: AudioContext;
+await catalog.load(context);
+const keys = catalog.create("midi-to-cv", context, { id: "keys", voices: 8 });
+console.log(keys.voices);
+```
+
+`options` are typed from the class's constructor (`MidiToCvOptions` here, without `id`). The options the builder passes override the entry's one by one, and `params` are laid over the entry's `params` (the entry's are defaults). `createRack` passes `id`, the patch's `params` and its `voices`, so those win and everything else (`scale`) comes from the entry. `catalog.get(type)` is still the bare class, and `describe()` is the type's own description.
 
 ## Loops
 
@@ -340,6 +409,7 @@ engine.defineGraph(
 | `defineModule "<type>": jack "<key>" moves "<param>" and carries voices; a voices control input that moves a param needs a dsp module (per-voice params)`                                      | `voices: true` together with `moves` on a `worklet` or `build` module: an `AudioParam` input is mono.                                                             | Write the module as `dsp`, or drop `voices` and let the jack move the param for all voices.                    |
 | `defineModule "<type>": a dsp module wires its jacks by order, so jack "<key>" cannot have a port`                                                                                             | `port` on a jack of a `dsp` module.                                                                                                                               | Remove `port`; the jacks take ports in order of declaration.                                                   |
 | `defineModule "<type>": dsp needs a kernel with a sample function (see dsp())`                                                                                                                 | `dsp` is not an object with a `sample` function.                                                                                                                  | Pass `dsp({ sample(io) { ... } })`.                                                                            |
+| `defineModule "<type>": dsp reportRate must be from 1 to 120 per second; got <n>`                                                                                                              | A `dsp` kernel's `reportRate` is outside 1 to 120 or not a number.                                                                                                | Pass the most posts per second `io.report` makes, 1 to 120, or omit it for 30.                                 |
 | `defineModule "<type>": param "<key>" starts with "__", which dsp modules reserve for the library`                                                                                             | A param of a `dsp` module is named with a leading `__`.                                                                                                           | Rename the param.                                                                                              |
 | `defineModule "<type>": dsp <sample or state> must be a function; got <type>`                                                                                                                  | `state` or `sample` is not a function.                                                                                                                            | Pass functions.                                                                                                |
 | `defineModule "<type>": dsp <sample or state> is a native or bound function and cannot be copied into the worklet; write it as a plain function`                                               | The kernel function is bound or native, so it has no source to copy.                                                                                              | Write it as a plain function or method.                                                                        |
@@ -351,6 +421,7 @@ engine.defineGraph(
 | `Module "<type>": sumVoices: jack "<key>" does not carry voices`                                                                                                                               | `sumVoices` got a jack of another module, or one declared without `voices: true`.                                                                                 | Pass a `voices` jack of this module.                                                                           |
 | `defineModule "<type>": jack "<key>" has copy but is not a voices input`                                                                                                                       | `copy` on an output jack or on a jack without `voices: true`.                                                                                                     | Remove `copy`, or declare the input with `voices: true`.                                                       |
 | `defineModule "<type>": jack "<key>" has kind …; only a control jack takes kind "pitch" or "gate"`                                                                                             | `kind` on an audio jack, or a kind other than `"pitch"` and `"gate"`.                                                                                             | Leave `kind` off an audio jack; a plain modulation signal has no kind.                                         |
+| `Catalog.create: there is no module type "<type>"; the types are: <list>`                                                                                                                      | `catalog.create` was asked for a type the catalog does not have.                                                                                                  | Use one of the listed types, or add it to `createCatalog`.                                                     |
 | `createCatalog: two module types are named "<type>"`                                                                                                                                           | Two types in one catalog share a `type`.                                                                                                                          | Give each type its own `type`.                                                                                 |
 | `defineGraph: fade must be a finite number of seconds, 0 or more; got <n>`                                                                                                                     | An edge's or the graph's `fade` is negative, `NaN` or infinite.                                                                                                   | Use 0 or a positive number of seconds.                                                                         |
 | `defineGraph: <edge> would close a delay-free loop (<a> -> <b> -> <a>). A feedback loop needs a DelayNode, a module path declared with delays: true, or an AudioProcessor in it.`              | Reported in `graph.refused` and by `graph.check` (not thrown): the edge closes a loop in which no hop is known to delay, so it would be silent.                   | Break the loop with a `DelayNode`, a module path with `delays: true`, or drop the cable.                       |

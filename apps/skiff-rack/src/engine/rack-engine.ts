@@ -1,6 +1,6 @@
 import { batch, cell, createEngine, effect, untracked, type AudioEngine, type Cell } from "@audiorective/core";
 import { createRack, type Patch, type Rack } from "@audiorective/rack";
-import { catalog, MidiCvModule, OutModule, type AnyModule } from "./modules";
+import { catalog, OutModule, VcoModule, type AnyModule } from "./modules";
 import type { CableData, Command, CommandResult, PatchStore } from "../patch/patch";
 import { applyRackEdit, toRackPatch } from "../patch/rack-patch";
 import { libraryId, SPECS, type ParamDef } from "../modules/specs";
@@ -136,13 +136,10 @@ export class RackEngine {
       newId: () => this.store.nextModuleId(),
       apply: (edit) => applyRackEdit(this.store, edit),
     });
-    // a module the rack just made gets the app's part: the Voices knob and its voice count, and the jack state its worklet follows
+    // a module the rack just made gets the app's part: its voice count
     this.stopWatching = effect(() => {
       void this.rack.modules.value;
-      untracked(() => {
-        this.applyVoicesKnobs();
-        this.syncCables();
-      });
+      untracked(() => this.refreshVoices());
     });
   }
 
@@ -225,31 +222,11 @@ export class RackEngine {
     return { base, lo: Math.min(base, a, b), hi: Math.max(base, a, b) };
   }
 
-  private readonly watched = new Set<string>();
   /** an output jack that something other than a cable reads (a probe): modules that skip unpatched outputs keep computing it */
   watch(moduleId: string, jack: string): GainNode {
-    this.watched.add(`${moduleId}/${jack}`);
-    this.syncCables();
-    return this.modules.get(moduleId)!.jack(jack)!.node;
-  }
-
-  /** tell every module which of its jacks carry a cable (a worklet cannot see that itself), and how many voices each one computes */
-  private syncCables() {
-    this.refreshVoices();
-    const cables = this.store.patch.cables;
-    for (const [id, mod] of this.modules.entries()) {
-      const patched: Record<string, boolean> = {},
-        outs: Record<string, boolean> = {};
-      for (const c of cables) {
-        if (c.to.module === id) patched[c.to.jack] = true;
-        if (c.from.module === id) outs[c.from.jack] = true;
-      }
-      for (const w of this.watched) {
-        const [m, j] = w.split("/");
-        if (m === id) outs[j!] = true;
-      }
-      mod.setPatched(patched, outs);
-    }
+    const mod = this.modules.get(moduleId)!;
+    if (mod instanceof VcoModule) mod.probe(jack);
+    return mod.jack(jack)!.node;
   }
 
   /** voices of a module and of a cable, as the patch makes them now */
@@ -276,15 +253,6 @@ export class RackEngine {
     return changed;
   }
 
-  /** the Voices knob is the app's own (the library's MIDI·CV has the voices it was built with): each MIDI·CV module takes its value from the store */
-  private applyVoicesKnobs() {
-    for (const mod of this.modules.values()) {
-      if (!(mod instanceof MidiCvModule)) continue;
-      const v = this.store.value(mod.id!, "voices");
-      if (mod.knob("voices").value !== v) mod.knob("voices").value = v;
-    }
-  }
-
   private onCommand(cmd: Command, _res: CommandResult) {
     if (cmd.type === "setName" || cmd.type === "setMidiBinding" || cmd.type === "setCableColor") return;
     if (cmd.type === "setValue") {
@@ -296,19 +264,13 @@ export class RackEngine {
       if (cmd.type === "loadPatch" && !cmd.keep) this.rack.rebuild();
       this.rackPatch.value = toRackPatch(this.store.patch);
     });
-    this.applyVoicesKnobs();
-    this.syncCables();
+    this.refreshVoices();
   }
 
-  /** one knob: the rack's patch changes in that param only (the cables keep their identity, so the graph is not solved again), and the app's own Voices knob is written */
+  /** one knob: the rack's patch changes in that param only (the cables keep their identity, so the graph is not solved again); the Voices knob also changes the voice counts */
   private setValue(moduleId: string, param: string) {
     const m = this.store.module(moduleId);
     if (!m) return;
-    if (param === "voices") {
-      this.applyVoicesKnobs();
-      this.refreshVoices();
-      return;
-    }
     const d = SPECS[m.type].params.find((x) => x.id === param);
     // the knobs of the global clock are settings: every module that has one follows
     if (d?.global) {
@@ -319,6 +281,7 @@ export class RackEngine {
     const value = this.store.value(moduleId, param);
     const old = this.rackPatch.value;
     this.rackPatch.value = { ...old, modules: old.modules.map((x) => (x.id === moduleId ? { ...x, params: { ...x.params, [key]: value } } : x)) };
+    if (param === "voices") this.refreshVoices();
   }
 
   /** every module has taken its latest jack state (see `RackModule.settled`) */

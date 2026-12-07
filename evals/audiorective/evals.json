@@ -1862,6 +1862,52 @@
         "Reads the heard value with workspace.effectModulation and keeps the base with setDeviceParameter or an automation lane",
         "Does not write the modulated value into the parameter or use its own timer or LFO node"
       ]
+    },
+    {
+      "id": 143,
+      "prompt": "In a modular synth app every module panel has output LEDs and every cable glows with the level it carries, with 8 voices on the patch. I don't want an AnalyserNode and a polling loop per jack. Show how to get the levels. Don't run anything.",
+      "expected_output": "Uses engine.meter(jack) (or a node) per jack from @audiorective/core: a cell of { peak, rms, hold } per channel, per voice for a voices jack, which follows the module's activeVoices; read it in an effect or subscribe, and call meter.dispose() when the LED or cable goes. Says all meters of a context share worklet nodes, nothing is posted while a signal is steady or silent, and a scope that needs raw samples stays an AnalyserNode or LiveAnalyzer.",
+      "files": [],
+      "expectations": [
+        "Uses engine.meter(jack, options) from @audiorective/core, not an AnalyserNode per jack",
+        "Reads meter.value (or meter.peak) tracked in an effect or via subscribe, and draws hold as the glow",
+        "Disposes the meter when the module or cable is removed",
+        "Does not poll getFloatTimeDomainData on every jack, and does not expect an analyser to read every voice"
+      ]
+    },
+    {
+      "id": 144,
+      "prompt": "My sequencer module is a dsp kernel. It should run on its own clock unless something is patched into its clock input, and the page needs the current step for a row of LEDs without an extra output jack. How do I do both in the library? Don't run anything.",
+      "expected_output": "Reads io.connected.clock inside the dsp kernel's sample (free-running when false, edge-driven when true) and calls io.report({ step }) from the kernel (voice 0), read on the page as the module.state cell (a tracked cell, throttled by reportRate, only posts changes). Mentions Jack.connected as the same flag on the page, and that the module's output must reach the destination for the worklet to run.",
+      "files": [],
+      "expectations": [
+        "Uses io.connected.<jack> in the kernel instead of a timeout or a guess from silence",
+        "Uses io.report({ step }) and reads module.state on the page, not an extra output jack or a hand-made port listener",
+        "Reports from one voice (io.voice) or accepts that every voice writes the same state",
+        "Does not poll the worklet or post its own messages"
+      ]
+    },
+    {
+      "id": 145,
+      "prompt": "I want MidiToCv in my modular rack's catalog with a 10 V gate and 0.2-per-octave pitch (the rack's convention), eight voices on the rack, and a Voices knob that can switch it to one voice while playing. I don't want to write a wrapper module. How? Don't run anything.",
+      "expected_output": "Puts catalogEntry(MidiToCv, { scale: { pitch: 0.2, gate: 10 } }) in createCatalog (from @audiorective/core, MidiToCv from @audiorective/midi/web), passes voices: 8 to createRack (the instance's voice count), and uses MidiToCv's voices param (1 to 16, sets activeVoices) through rack.setParam('keys.voices', 1) or a knob; the patch states it as a param. Does not subclass or wrap MidiToCv in a defineModule just to reach scale.",
+      "files": [],
+      "expectations": [
+        "Uses catalogEntry(MidiToCv, { scale }) in createCatalog instead of a wrapper module",
+        "Sets the rack's voices option for the instance's voices and the voices param for the live count (rack.setParam or a knob)",
+        "Does not write the voices into the patch as a separate param table or set activeVoices by hand on every module"
+      ]
+    },
+    {
+      "id": 146,
+      "prompt": "My rack app lets users colour each cable and name the patch. Right now I keep a wrapper document around the library's Patch with cableColors and a title, and sync the two. I want the colours and the title saved with the patch, kept through edits and undo, and visible to an agent that reads the patch. How? Don't run anything.",
+      "expected_output": "Puts the data in the patch itself: Patch.app (title), Cable.app ({ color }) and PatchModule.app, plain JSON objects that validatePatch checks and copies and the engine never reads. Passes app in the cable given to rack.connect, changes it later with rack.setApp({ cable: { from, to } }, { color }) (one edit, one Undo step under a host, handed to the host's apply as op 'setApp'), and says read_patch from rackTools passes app through. Drops the wrapper document.",
+      "files": [],
+      "expectations": [
+        "Uses Patch.app / Cable.app instead of a wrapper document around the patch",
+        "Changes it with rack.setApp (or passes app to connect), not by writing the patch cell by hand",
+        "Says app must be plain JSON, one key per concern, and that the engine and rackTools do not interpret it"
+      ]
     }
   ]
 }

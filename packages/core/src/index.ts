@@ -63,10 +63,12 @@ export type { EncodeWavOptions, WavFormat } from "./wav";
 export { resamplePCM } from "./resample";
 export type { ResamplePCMOptions, ResampleQuality } from "./resample";
 export { registerWorklet, WorkletUnavailableError } from "./registerWorklet";
-export { defineModule, createCatalog, param, Module, MAX_VOICES } from "./module";
+export { defineModule, createCatalog, catalogEntry, param, Module, MAX_VOICES } from "./module";
 export type {
   Catalog,
+  CatalogEntry,
   ChoiceParamSpec,
+  ConstructionOptions,
   JackDescription,
   ModuleBuildEnv,
   ModuleBuilt,
@@ -86,8 +88,10 @@ export type {
   ToggleParamSpec,
   ValuesOf,
 } from "./module";
+export { createMeter, loadMeters, Meter } from "./meter";
+export type { ChannelLevel, MeterOptions, MeterTarget } from "./meter";
 export { VoiceMix } from "./voice-mix";
 export { dsp } from "./dsp";
-export type { DspIo, DspKernel } from "./dsp";
+export type { DspIo, DspKernel, ReportValue } from "./dsp";
 export { jack, Jack } from "./jack";
 export type { ControlInOptions, JackDirection, ModDepth, OctaveDepth, JackOptions, JackSignal, JackSpec, ModulePath } from "./jack";

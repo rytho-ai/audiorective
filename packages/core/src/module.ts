@@ -2,8 +2,10 @@ import { AudioProcessor } from "./AudioProcessor";
 import type { BuildHelpers } from "./AudioProcessor";
 import { removeConnections } from "./connections";
 import { ACTIVE_VOICES_PARAM, OCTAVES_SOURCE, OCTAVES_WORKLET, dspWorkletSource, probeDspWorklet } from "./dsp";
-import type { DspKernel, DspMod, DspParam, DspPort, DspSpec } from "./dsp";
+import type { DspKernel, DspMod, DspParam, DspPort, DspSpec, ReportValue } from "./dsp";
+import { cell, readonlyCell, type ReadonlyCell } from "./Cell";
 import { Jack, MODULE_BRAND } from "./jack";
+import { loadMeters } from "./meter";
 import type { JackSpec, ModDepth, ModulePath } from "./jack";
 import { Param } from "./Param";
 import type { ParamScale } from "./range";
@@ -302,6 +304,9 @@ function normalize(def: ModuleDefinition<Record<string, ModuleParamSpec>, Record
     if (typeof def.dsp !== "object" || typeof def.dsp.sample !== "function") fail(type, "dsp needs a kernel with a sample function (see dsp())");
     for (const key of Object.keys(def.params))
       if (key.startsWith("__")) fail(type, `param "${key}" starts with "__", which dsp modules reserve for the library`);
+    const rate = def.dsp.reportRate;
+    if (rate !== undefined && (!Number.isFinite(rate) || rate < 1 || rate > 120))
+      fail(type, `dsp reportRate must be from 1 to 120 per second; got ${rate}`);
   }
   const numberParams = Object.entries(def.params).filter(([, s]) => s.kind === "number");
   const jackEntries = Object.entries(def.jacks);
@@ -476,6 +481,17 @@ export class Module<
   readonly worklet: AudioWorkletNode | undefined;
   /** Marks a module for the graph without importing this class. Not for application code. */
   readonly [MODULE_BRAND] = true;
+  /**
+   * What the module's `dsp` kernel has reported with `io.report(...)`, merged: a plain object of numbers, strings, booleans and null, `{}` until the kernel reports. Updates at most
+   * `reportRate` times a second (default 30) and only when a reported value changed. Always `{}` for a module that is not a `dsp` module. Tracked.
+   */
+  readonly state: ReadonlyCell<Readonly<Record<string, ReportValue>>>;
+  private readonly _state = cell<Readonly<Record<string, ReportValue>>>(Object.freeze({}));
+  private readonly _links: Record<string, boolean> = {};
+  private _sent = 0;
+  private _acked = 0;
+  private _answers = false;
+  private _settledWaiters: Array<() => void> = [];
 
   private readonly _make: (name: string, options?: AudioWorkletNodeOptions) => AudioWorkletNode;
   private readonly _internals: ModuleInternals;
@@ -485,6 +501,7 @@ export class Module<
   private readonly _cleanups: Array<() => void>;
   private readonly _activeParam: AudioParam | undefined;
   private _active: number;
+  private readonly _activeListeners = new Set<(n: number) => void>();
   private readonly _built: ModuleBuilt | undefined;
   private _moduleDisposed = false;
 
@@ -682,6 +699,24 @@ export class Module<
     this.id = options?.id;
     this.paths = internals.paths;
     this.worklet = workletNode;
+    this.state = readonlyCell(this._state);
+    if (workletNode) {
+      // a listener, not `onmessage`: an app that sets its own `port.onmessage` on a worklet module still gets the protocol
+      workletNode.port.addEventListener("message", (e: MessageEvent<{ state?: Record<string, ReportValue>; ready?: boolean; linkAck?: number }>) => {
+        const m = e.data;
+        if (!m) return;
+        if (m.state) this._state.value = Object.freeze({ ...m.state });
+        if (m.ready) {
+          this.sendLinks(); // a processor that has just been made takes the cables patched before it existed
+        }
+        if (m.linkAck !== undefined) {
+          this._answers = true;
+          this._acked = Math.max(this._acked, m.linkAck);
+          this.releaseSettled();
+        }
+      });
+      workletNode.port.start();
+    }
     this._internals = internals;
     this._make = make;
     this._extraNodes = extraNodes;
@@ -708,6 +743,14 @@ export class Module<
         spread: spreads[key],
         node: gains[key]!,
         owner: this as unknown as Module,
+        // a worklet reads which input jacks have a cable (`io.connected` in a dsp kernel)
+        onLink:
+          this.worklet && spec.direction === "in"
+            ? (connected) => {
+                this._links[key] = connected;
+                this.sendLinks();
+              }
+            : undefined,
       });
     }
     this.jacks = Object.freeze(jacks) as { readonly [K in keyof J]: Jack };
@@ -732,6 +775,30 @@ export class Module<
     return this._make(name, options);
   }
 
+  /** Tells the worklet which input jacks have a cable: the whole map, numbered, so an `{ ack }` answers the latest. */
+  private sendLinks(): void {
+    if (!this.worklet || this._moduleDisposed) return;
+    this.worklet.port.postMessage({ connected: { ...this._links }, linkSeq: ++this._sent });
+  }
+
+  private releaseSettled(): void {
+    if (this._acked >= this._sent) for (const w of this._settledWaiters.splice(0)) w();
+  }
+
+  /**
+   * Resolves when a worklet module's processor exists and has taken the latest state of its input jacks (`io.connected`). A port message reaches a processor at no fixed time, so an offline
+   * render that starts before it could run its first quanta with the old state; await this before `startRendering()`. A `dsp` module speaks the protocol; a custom `worklet` is waited for once it has
+   * answered a `{ connected, linkSeq }` message with `{ linkAck: linkSeq }` (post `{ ready: true }` when made, so the first message is not missed). Resolves at once for any other module, and after 2 s whatever happens.
+   */
+  settled(): Promise<void> {
+    const waits = this.worklet && (this._internals.dspSpec !== undefined || this._answers);
+    if (!waits || (this._answers && this._acked >= this._sent)) return Promise.resolve();
+    return new Promise((resolve) => {
+      this._settledWaiters.push(resolve);
+      setTimeout(resolve, 2000);
+    });
+  }
+
   /**
    * How many of the module's voices are live: 1 to `voices`, `voices` at first. A `dsp` module computes only the first `activeVoices` voices (the rest are silent and
    * start clean when switched on), which is the cheap way to follow a Voices knob; other module types keep the number for their own use (`MidiToCv` allocates within it).
@@ -744,6 +811,13 @@ export class Module<
       throw new Error(`Module "${this.type}": activeVoices must be a whole number from 1 to ${this.voices}; got ${n}`);
     this._active = n;
     if (this._activeParam) this._activeParam.value = n;
+    for (const listener of [...this._activeListeners]) listener(n);
+  }
+
+  /** Calls `listener(n)` each time `activeVoices` is set; returns a function that stops it. A meter of a `voices` jack follows the count this way. */
+  onActiveVoices(listener: (n: number) => void): () => void {
+    this._activeListeners.add(listener);
+    return () => void this._activeListeners.delete(listener);
   }
 
   /**
@@ -838,31 +912,71 @@ export function defineModule<const P extends Record<string, ModuleParamSpec>, co
   return Defined as unknown as ModuleType<P, J>;
 }
 
+/** The options a module class's constructor takes after the context: `ModuleOptions` for a defined module, its own extension (`MidiToCvOptions`) for a subclass. */
+export type ConstructionOptions<T> = T extends new (context: BaseAudioContext, options?: infer O) => unknown ? NonNullable<O> : never;
+
+/** A module type with construction options of its own, made by `catalogEntry`. */
+export interface CatalogEntry<T extends ModuleType = ModuleType> {
+  /** The module type. */
+  readonly type: T;
+  /** The options every instance the catalog builds starts from. */
+  readonly options: Omit<ConstructionOptions<T>, "id">;
+}
+
+/**
+ * A module type that carries fixed construction options for `createCatalog`: whoever builds from the catalog (`createRack`, a DAW's patch) calls `catalog.create(type, context, ...)`,
+ * which starts from these options. Use it for what the module's constructor takes and a patch cannot state, such as `MidiToCv`'s `scale`; `params` given here are defaults the
+ * instance's own `params` override, and `voices`, when the builder passes one, wins.
+ */
+export function catalogEntry<T extends ModuleType>(type: T, options: Omit<ConstructionOptions<T>, "id">): CatalogEntry<T> {
+  return { type, options };
+}
+
 /** What `createCatalog` returns: a set of module types looked up by name. */
 export interface Catalog {
   /** The types, in the order given. */
   readonly types: readonly ModuleType[];
   /** The type with this `type` name, or undefined. */
   get(type: string): ModuleType | undefined;
-  /** Loads every type for the context; after it resolves every type constructs synchronously. */
+  /**
+   * Builds an instance of the type named `type`, starting from the options its catalog entry carries (`catalogEntry`): `options` override them one by one, and `options.params` are laid over
+   * the entry's `params`. Throws when the catalog has no such type. Synchronous once `load(context)` has resolved.
+   */
+  create(type: string, context: BaseAudioContext, options?: ModuleOptions<any>): Module; // eslint-disable-line @typescript-eslint/no-explicit-any
+  /** Loads every type for the context (and the worklet of `engine.meter`); after it resolves every type constructs synchronously. */
   load(context: BaseAudioContext): Promise<void>;
   /** The description of every type, as plain JSON. */
   describe(): ModuleDescription[];
 }
 
-/** Groups module types so data (a saved patch, an agent's request) can name them: `catalog.get("vcf")`. Throws when two types share a name. */
-export function createCatalog(types: readonly ModuleType[]): Catalog {
+/**
+ * Groups module types so data (a saved patch, an agent's request) can name them: `catalog.get("vcf")`. An item is a module type, or a `catalogEntry(Type, options)` that gives the type
+ * construction options of its own. Throws when two types share a name.
+ */
+export function createCatalog(items: ReadonlyArray<ModuleType | CatalogEntry>): Catalog {
   const byName = new Map<string, ModuleType>();
-  for (const t of types) {
+  const options = new Map<string, Record<string, unknown>>();
+  for (const item of items) {
+    const t = typeof item === "function" ? item : item.type;
     if (byName.has(t.type)) throw new Error(`createCatalog: two module types are named "${t.type}"`);
     byName.set(t.type, t);
+    if (typeof item !== "function") options.set(t.type, item.options as Record<string, unknown>);
   }
-  const list = Object.freeze([...types]);
+  const list = Object.freeze([...byName.values()]);
   return {
     types: list,
     get: (type) => byName.get(type),
+    create: (type, context, given) => {
+      const Type = byName.get(type);
+      if (!Type) throw new Error(`Catalog.create: there is no module type "${type}"; the types are: ${list.map((t) => t.type).join(", ")}`);
+      const fixed = options.get(type);
+      if (!fixed) return new Type(context, given);
+      const params = { ...(fixed.params as object | undefined), ...given?.params };
+      return new Type(context, { ...fixed, ...given, ...(Object.keys(params).length ? { params } : {}) } as never);
+    },
     load: async (context) => {
-      await Promise.all(list.map((t) => t.load(context)));
+      // meters start at once on a context that has loaded them; a context without audioWorklet simply goes without
+      await Promise.all([...list.map((t) => t.load(context)), loadMeters(context).catch(() => {})]);
     },
     describe: () => list.map((t) => t.describe()),
   };

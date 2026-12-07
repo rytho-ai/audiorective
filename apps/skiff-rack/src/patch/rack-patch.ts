@@ -5,7 +5,7 @@ import type { CableData, PatchData, PatchStore } from "./patch";
 /**
  * The app's patch is a `PatchData` (rows, slots, cable colours, settings, MIDI map: what the case and the files need). The rack package follows the plain `Patch` of
  * `@audiorective/rack`, which has what makes sound: this derives it. Two things differ: MIDI·CV's jack and knob ids are the library's (`pitch`, `ccA`; the app and its files say
- * `voct`, `cca`), and a knob of the global clock takes its value from the settings. The Voices knob is the app's own (it is not a param of the library's module).
+ * `voct`, `cca`), and a knob of the global clock takes its value from the settings.
  */
 export function toRackPatch(p: Readonly<Pick<PatchData, "modules" | "cables" | "settings">>): Patch {
   const type = new Map(p.modules.map((m) => [m.id, m.type]));
@@ -16,9 +16,7 @@ export function toRackPatch(p: Readonly<Pick<PatchData, "modules" | "cables" | "
       id: m.id,
       type: libraryType(m.type),
       params: Object.fromEntries(
-        SPECS[m.type].params
-          .filter((d) => d.id !== "voices")
-          .map((d) => [libraryId(m.type, d.id), d.global ? (p.settings[d.global] ?? d.default) : (m.values[d.id] ?? d.default)]),
+        SPECS[m.type].params.map((d) => [libraryId(m.type, d.id), d.global ? (p.settings[d.global] ?? d.default) : (m.values[d.id] ?? d.default)]),
       ),
     })),
     cables: p.cables
@@ -63,7 +61,10 @@ export function applyRackEdit(store: PatchStore, edit: RackEdit): string | void 
           type: "addModule",
           moduleType: appType(edit.type),
           id: edit.id,
-          values: Object.fromEntries(Object.entries(edit.params).map(([k, v]) => [appId(appType(edit.type), k), v as number])),
+          // the library's Voices param starts at every voice (16); this rack has 8
+          values: Object.fromEntries(
+            Object.entries(edit.params).map(([k, v]) => [appId(appType(edit.type), k), k === "voices" ? Math.min(8, v as number) : (v as number)]),
+          ),
         }),
       );
     case "remove":

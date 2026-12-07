@@ -1,4 +1,5 @@
-import { defineModule, jack, param } from "@audiorective/core";
+import { catalogEntry, defineModule, jack, param } from "@audiorective/core";
+import { MidiToCv } from "@audiorective/midi/web";
 import type { Patch } from "@audiorective/rack";
 import { Env, Vca, Vco } from "@audiorective/synth";
 import { afterEach, describe, expect, test } from "vitest";
@@ -327,6 +328,48 @@ describe("a patch as a track instrument", () => {
     expect(part(0.9, 1.4)).toBeLessThan(0.0005);
   });
 
+  test("a catalog entry's options reach the patch instrument: the pitch scale of MidiToCv moves the oscillator", async () => {
+    const triangle: Patch = {
+      version: 1,
+      modules: [
+        { id: "keys", type: "midi-to-cv" },
+        { id: "osc", type: "vco" },
+        { id: "amp", type: "vca", params: { level: 1, cv: 0 } },
+        { id: "out", type: "audio-out" },
+      ],
+      cables: [
+        { from: "keys.pitch", to: "osc.voct" },
+        { from: "osc.tri", to: "amp.in" },
+        { from: "amp.out", to: "out.voices" },
+      ],
+    };
+    // the rising zero crossings of the triangle in 0.3 s: its frequency
+    const hertz = async (pitchScale: number | undefined, note = 69) => {
+      const project = new Project({ bpm: 120 });
+      const track = project.addTrack("Keys", "midi");
+      project.setTrackPatch(track.id, { patch: triangle, parameters: [], voices: 2 });
+      project.addMidiClip(track.id, { notes: [{ pitch: note, start: 0, duration: 2, velocity: 0.9 }], duration: 4 }, 0);
+      const context = new AudioContext({ sampleRate: RATE, latencyHint: "interactive" });
+      const options: WorkspaceOptions = {
+        modules: [Vco, Vca, ...(pitchScale === undefined ? [] : [catalogEntry(MidiToCv, { scale: { pitch: pitchScale } })])],
+      };
+      const workspace = await Workspace.create(context, project, options);
+      cleanups.push(async () => {
+        workspace.dispose();
+        project.dispose();
+        await context.close();
+      });
+      const left = (await render(workspace, 0, 0.5))[0].slice(Math.round(0.2 * RATE));
+      let crossings = 0;
+      for (let i = 1; i < left.length; i++) if (left[i - 1] < 0 && left[i] >= 0) crossings++;
+      return crossings / 0.3;
+    };
+    const normal = await hertz(undefined);
+    const scaled = await hertz(0.2);
+    expect(normal / 440).toBeCloseTo(1, 1); // 1 per octave: A4
+    expect(scaled / (261.63 * 2 ** (9 / 12 / 5))).toBeCloseTo(1, 1); // 0.2 per octave: the same note is 0.15 of an octave above C4
+  });
+
   test("the exposed parameter is a device parameter: set, automated and undone through the song", async () => {
     const { project, workspace, track } = await startKeys();
     const id = patchDeviceId(track.id);
@@ -435,5 +478,85 @@ describe("a patch keeps the numbers it was written with", () => {
     await sleep(700);
     expect(project.tracks[0].patch!.patch).toEqual(patch);
     expect(workspace.patchRack({ trackId: track.id })!.patch.value).toEqual(patch);
+  });
+
+  test("a patch's app data is saved with the song, edited as Undo steps and kept through a save, for an insert and for an instrument", async () => {
+    const written: Patch = {
+      ...insertPatch(0.5),
+      app: { title: "Warm", view: { zoom: 2 } },
+      cables: [
+        { from: "in.out", to: "amp.in", app: { color: "#e8a33d" } },
+        { from: "amp.out", to: "out.in", app: { color: "#4d8fcf" } },
+      ],
+    };
+    written.modules[1] = { ...written.modules[1], app: { nickname: "Trim" } };
+    const { project, track, workspace } = await start((p, t) =>
+      p.setTrackEffects(t.id, [rackSlot({ id: "r", patch: written, parameters: [gainRow] })]),
+    );
+    const inserted = () => (project.tracks[0].effects[0] as { patch: Patch }).patch;
+    expect(inserted()).toEqual(written);
+    const rack = workspace.patchRack({ trackId: track.id, slotId: "r" })!;
+    expect(rack.patch.value).toEqual(written);
+    expect(rack.problems.value).toEqual([]);
+    // a verb that carries app data is one Undo step, and so is changing it
+    expect(rack.add("amp", { id: "amp2", app: { nickname: "Aux" } })).toEqual({ ok: true, id: "amp2" });
+    await workspace.flush();
+    expect(rack.connect({ from: "amp.out", to: "amp2.in", app: { color: "#ffffff" } })).toEqual({ ok: true });
+    await workspace.flush();
+    expect(rack.setApp({ cable: { from: "in.out", to: "amp.in" } }, { color: "#000000" })).toEqual({ ok: true });
+    await workspace.flush();
+    expect(rack.setApp({ patch: true }, { title: "Cold" })).toEqual({ ok: true });
+    await workspace.flush();
+    expect(project.cells.history.value.undo).toBe("Edit patch data");
+    expect(inserted().app).toEqual({ title: "Cold" });
+    expect(inserted().cables[0].app).toEqual({ color: "#000000" });
+    expect(inserted().modules.find((m) => m.id === "amp2")!.app).toEqual({ nickname: "Aux" });
+    project.undo();
+    expect(inserted().app).toEqual(written.app);
+    project.undo();
+    expect(inserted().cables[0].app).toEqual({ color: "#e8a33d" });
+    project.undo();
+    project.undo();
+    expect(inserted()).toEqual(written);
+    project.redo();
+    project.redo();
+    expect(inserted().modules.at(-1)!.app).toEqual({ nickname: "Aux" });
+    expect(inserted().cables.at(-1)!.app).toEqual({ color: "#ffffff" });
+    await workspace.flush();
+    // a knob moved on the song keeps it, and so does a save and an open
+    project.edit("Depth", () => project.setDeviceParameter(effectDeviceId(track.id, "r"), "amp.gain", 2));
+    expect(inserted().app).toEqual(written.app);
+    expect(inserted().modules[1].app).toEqual({ nickname: "Trim" });
+    const second = new AudioContext({ sampleRate: RATE });
+    const opened = await openWorkspace(second, await saveWorkspace(workspace), { modules });
+    cleanups.push(async () => {
+      opened.dispose();
+      opened.project.dispose();
+      await second.close();
+    });
+    const reopened = (opened.project.tracks[0].effects[0] as { patch: Patch }).patch;
+    expect(reopened.app).toEqual(written.app);
+    expect(reopened.cables.map((c) => c.app)).toEqual([{ color: "#e8a33d" }, { color: "#4d8fcf" }, { color: "#ffffff" }]);
+    expect(reopened.modules.map((m) => m.app)).toEqual([undefined, { nickname: "Trim" }, undefined, { nickname: "Aux" }]);
+
+    // a patch instrument keeps its data the same way
+    const keys: Patch = {
+      version: 1,
+      app: { note: "lead" },
+      modules: [
+        { id: "keys", type: "midi-to-cv", app: { nickname: "In" } },
+        { id: "out", type: "audio-out" },
+      ],
+      cables: [{ from: "keys.gate", to: "out.voices", app: { color: "red" } }],
+    };
+    const synth = project.addTrack("Keys", "midi");
+    project.setTrackPatch(synth.id, { patch: keys, parameters: [], voices: 2 });
+    await workspace.sync();
+    expect(project.tracks[1].patch!.patch).toEqual(keys);
+    expect(workspace.patchRack({ trackId: synth.id })!.setApp({ patch: true }, { note: "bass" })).toEqual({ ok: true });
+    await workspace.flush();
+    expect(project.tracks[1].patch!.patch.app).toEqual({ note: "bass" });
+    project.undo();
+    expect(project.tracks[1].patch!.patch).toEqual(keys);
   });
 });

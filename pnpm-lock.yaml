@@ -731,6 +731,9 @@ importers:
       '@audiorective/mcp':
         specifier: workspace:^
         version: link:../mcp
+      '@audiorective/midi':
+        specifier: workspace:^
+        version: link:../midi
       '@audiorective/synth':
         specifier: workspace:^
         version: link:../synth

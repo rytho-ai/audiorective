@@ -1,3 +1,4 @@
+import { cell, readonlyCell, untracked, type Cell, type ReadonlyCell } from "./Cell";
 import type { Module } from "./module";
 
 /** Which way a jack faces: `"in"` takes a signal into the module, `"out"` sends one out of it. */
@@ -118,6 +119,12 @@ export class Jack {
   readonly node: GainNode;
   /** The module this jack belongs to. */
   readonly owner: Module;
+  /**
+   * True while a cable of a graph (`defineGraph`, `AudioProcessor.connect`, a rack) touches this jack: an input has a cable going in, an output one going out. A removed cable
+   * counts as gone at once, before its fade has finished. A raw `node.connect` the graph does not know of is not counted. A `dsp` kernel reads it for its input jacks as
+   * `io.connected`. Tracked.
+   */
+  readonly connected: ReadonlyCell<boolean>;
 
   /** Built by a module; not for application code. */
   constructor(init: {
@@ -135,6 +142,7 @@ export class Jack {
     spread?: GainNode;
     node: GainNode;
     owner: Module;
+    onLink?: (connected: boolean) => void;
   }) {
     this.name = init.name;
     this.label = init.label;
@@ -150,7 +158,30 @@ export class Jack {
     this.spread = init.spread;
     this.node = init.node;
     this.owner = init.owner;
+    const state = { links: 0, cell: cell(false), onLink: init.onLink };
+    this.connected = readonlyCell(state.cell);
+    linkState.set(this, state);
+    jackOfNode.set(this.node, this);
   }
+}
+
+const linkState = new WeakMap<Jack, { links: number; cell: Cell<boolean>; onLink: ((connected: boolean) => void) | undefined }>();
+
+/** The graph calls this when a cable starts (`+1`) or stops (`-1`) touching `jack`; it updates `Jack.connected`. Internal: not exported from the package entry. */
+export function linkJack(jack: Jack, delta: 1 | -1): void {
+  const state = linkState.get(jack)!;
+  state.links = Math.max(0, state.links + delta);
+  const now = state.links > 0;
+  if (now === untracked(() => state.cell.value)) return;
+  state.cell.value = now;
+  state.onLink?.(now);
+}
+
+const jackOfNode = new WeakMap<AudioNode, Jack>();
+
+/** The jack whose `node` is `node`, or undefined. */
+export function jackForNode(node: AudioNode | AudioParam): Jack | undefined {
+  return node instanceof AudioParam ? undefined : jackOfNode.get(node);
 }
 
 /** What the graph needs to know of a module: its jacks and declared paths. Modules carry this brand so `graph.ts` need not import them. */

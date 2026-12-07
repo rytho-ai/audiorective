@@ -6,6 +6,7 @@ import type { EdgeList, GraphHandle, GraphOptions } from "./graph";
 import { cell, readonlyCell, untracked, type ReadonlyCell } from "./Cell";
 import { connectionCount, watchConnections } from "./connections";
 import { _holders } from "./holders";
+import { createMeter, type Meter, type MeterOptions, type MeterTarget } from "./meter";
 
 /** A set of disposable values kept equal to a list of data, by key: the node counterpart of `defineGraph`'s edge diff. Made by `AudioEngine.keyed`. */
 export interface Keyed<V> {
@@ -120,6 +121,7 @@ export class AudioEngine {
   private readonly _stopWatchingConnections: () => void;
   private _graphs: GraphHandle[] = [];
   private _keyeds = new Set<{ dispose(): void }>();
+  private _meters = new Set<Meter>();
   // Each engine-owned graph's most recent destination arrival, keyed by an identity
   // token private to that graph — not the graph itself, so a graph whose own last
   // solve didn't touch the destination just keeps its prior entry (or none) instead
@@ -249,6 +251,23 @@ export class AudioEngine {
     let max = 0;
     for (const v of this._graphLatency.values()) if (v > max) max = v;
     this._latencyCell.value = max;
+  }
+
+  /**
+   * Listens to a signal (a `Jack`, a module or processor output, or an `AudioNode`) and reports its peak, RMS and decaying peak per channel as a cell, at `options.rate`
+   * (default 30 Hz), through one shared worklet per context instead of an `AnalyserNode` per signal. A `voices` jack reports every voice. Dispose the meter when it is no
+   * longer drawn; the engine disposes what is left with itself. See `createMeter`.
+   */
+  meter(target: MeterTarget, options?: MeterOptions): Meter {
+    this._assertLive();
+    const meter = createMeter(this._context, target, options);
+    this._meters.add(meter);
+    const stop = meter.dispose.bind(meter);
+    meter.dispose = () => {
+      this._meters.delete(meter);
+      stop();
+    };
+    return meter;
   }
 
   /** Live counts for leak tests: registered processors and graph edges. Native node counts are not available from Web Audio, so they are not here. */
@@ -460,6 +479,8 @@ export class AudioEngine {
     this._graphLatency.clear();
     for (const keyed of [...this._keyeds]) keyed.dispose();
     this._keyeds.clear();
+    for (const meter of [...this._meters]) meter.dispose();
+    this._meters.clear();
     // Copy first: each `dispose()` unregisters itself from `_processors`.
     const processors = this._processors;
     this._processors = [];
