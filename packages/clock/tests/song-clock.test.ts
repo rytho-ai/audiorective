@@ -67,8 +67,8 @@ const falls = (x: Float32Array, level = 0.5): number[] => {
   return out;
 };
 const frame = (seconds: number) => Math.round(seconds * SR);
-const lowest = (x: ArrayLike<number>) => Array.prototype.reduce.call(x, (m: number, v: number) => Math.min(m, v), Infinity) as number;
-const highest = (x: ArrayLike<number>) => Array.prototype.reduce.call(x, (m: number, v: number) => Math.max(m, v), -Infinity) as number;
+const lowest = (x: ArrayLike<number>) => Array.from(x).reduce((m, v) => Math.min(m, v), Infinity);
+const highest = (x: ArrayLike<number>) => Array.from(x).reduce((m, v) => Math.max(m, v), -Infinity);
 
 describe("song clock: pulses on the transport's beats", () => {
   test("at 120 bpm every edge is on its exact sample", async () => {
