@@ -99,7 +99,11 @@ export class SchedulableParam extends Param<number> {
    */
   syncFromAudio(): void {
     if (this._audioContext.currentTime < this._settleAt) return;
-    this._signal(this._audioParam.value);
+    const heard = this._audioParam.value;
+    // An AudioParam holds 32 bits: reading back a value this param wrote itself (1234.5678 comes back as 1234.5677490234375) is no change, and
+    // storing it would swap the number the caller chose for its float32 neighbour and tell every subscriber it moved.
+    if (Math.fround(this._signal()) === heard) return;
+    this._signal(heard);
   }
 
   /** Sets the value to `value` at AudioContext time `time` (seconds); returns this. */
