@@ -44,6 +44,9 @@ export function translate(lang: Language, id: MsgId, params?: Params): string {
 /** The text for `id` in the current language. Tracked: reading it inside an effect subscribes to the language. */
 export const t = (id: MsgId, params?: Params): string => translate(settings.language.value, id, params);
 
+/** Whether the catalogue has a message for `id` (an id built from data, such as a module type, may have none). */
+export const hasMessage = (id: string): boolean => id in zh;
+
 export const language = (): Language => settings.language.value;
 
 /** The BCP-47 locale for Intl / toLocale*String in the current language. */

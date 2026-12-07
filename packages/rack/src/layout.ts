@@ -54,8 +54,8 @@ export function layoutPatch(patch: Patch, catalog: Catalog): Record<string, Posi
   for (const m of patch.modules) {
     if (result[m.id]) continue;
     const col = column.get(m.id)!;
-    const x = 12 + col * (PANEL_WIDTH + 2 * GAP_X);
-    const y = bottom.get(col) ?? 12;
+    const x = 8 + col * (PANEL_WIDTH + GAP_X);
+    const y = bottom.get(col) ?? 8;
     result[m.id] = { x, y };
     bottom.set(col, y + panelHeight(catalog.get(m.type)?.describe()) + GAP_Y);
   }

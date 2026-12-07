@@ -5,7 +5,7 @@ import type { Cable, Rack } from "@audiorective/rack";
 import { PANEL_WIDTH, layoutPatch, panelHeight } from "@audiorective/rack";
 import type { App } from "../../app";
 import { h, disposer } from "../../dom";
-import { t, type MsgId } from "../../i18n";
+import { hasMessage, t, type MsgId } from "../../i18n";
 import { mountDial, gesture } from "./patch-dial";
 import {
   CATEGORIES,
@@ -26,6 +26,12 @@ import {
   type PatchData,
   type PatchTarget,
 } from "./patch-state";
+
+/** The short description of a module type in the studio's language; the library's own text only for a type the studio has no words for. */
+const moduleText = (m: { type: string; title: string; description?: string }): string => {
+  const id = `devices.patch.mod.${m.type}` as MsgId;
+  return hasMessage(id) ? t(id) : (m.description ?? m.title);
+};
 
 const SVGNS = "http://www.w3.org/2000/svg";
 const KNOBS_MAX = 4;
@@ -105,7 +111,7 @@ export function mountPatchEditor(host: HTMLElement, app: App, target: PatchTarge
     class: "btn sm recenter",
     type: "button",
     text: t("devices.patch.canvas.recenter"),
-    onclick: () => ((pan.x = 0), (pan.y = 0), applyPan()),
+    onclick: () => fit(),
   });
   const canvas = h("div", { class: "canvas", "data-role": "patch-canvas" }, world, recenter);
   const root = h(
@@ -143,7 +149,9 @@ export function mountPatchEditor(host: HTMLElement, app: App, target: PatchTarge
     if (!verdict.ok) say(verdict.message ?? "", true);
     return verdict.ok;
   };
-  const positions = () => ({ ...layoutPatch(data()!.patch, app.ws.moduleCatalog), ...Object.fromEntries(live) });
+  /** Where auto-placed panels really sit once their heights are measured (the saved layout is untouched). */
+  const settled = new Map<string, { x: number; y: number }>();
+  const positions = () => ({ ...layoutPatch(data()!.patch, app.ws.moduleCatalog), ...Object.fromEntries(settled), ...Object.fromEntries(live) });
   const jackOf = (ref: string): { m: PatchData["patch"]["modules"][number]; name: string; j: JackDescription } | undefined => {
     const id = ref.slice(0, ref.indexOf("."));
     const name = ref.slice(ref.indexOf(".") + 1);
@@ -312,6 +320,35 @@ export function mountPatchEditor(host: HTMLElement, app: App, target: PatchTarge
     return select;
   };
 
+  /** Stacks the panels that have no saved place by their measured heights, so none overlaps another whatever its real size. */
+  const settleAuto = (state: PatchData) => {
+    settled.clear();
+    const stated = state.patch.layout ?? {};
+    const base = layoutPatch(state.patch, app.ws.moduleCatalog);
+    const columns = new Map<number, string[]>();
+    for (const m of state.patch.modules) if (!stated[m.id]) columns.set(base[m.id]!.x, [...(columns.get(base[m.id]!.x) ?? []), m.id]);
+    for (const ids of columns.values()) {
+      let bottom = 8;
+      for (const id of ids) {
+        const el = nodesEl.querySelector<HTMLElement>(`.node[data-id="${CSS.escape(id)}"]`);
+        if (!el) continue;
+        const y = bottom;
+        settled.set(id, { x: base[id]!.x, y });
+        el.style.top = `${y}px`;
+        bottom = y + el.offsetHeight + 24;
+      }
+    }
+  };
+  /** Pans so the whole patch starts at the canvas corner (the patch fits when it is no wider or taller than the canvas). */
+  const fit = () => {
+    const state = data();
+    if (!state?.patch.modules.length) return;
+    const at = positions();
+    pan.x = 12 - Math.min(...state.patch.modules.map((m) => at[m.id]!.x));
+    pan.y = 12 - Math.min(...state.patch.modules.map((m) => at[m.id]!.y));
+    applyPan();
+  };
+
   // ---- palette
   const buildPalette = (state: PatchData) => {
     const all = [...descriptions.values()];
@@ -347,10 +384,10 @@ export function mountPatchEditor(host: HTMLElement, app: App, target: PatchTarge
               type: "button",
               "data-tile": m.type,
               disabled: why ? "" : null,
-              title: why || t("devices.patch.tile.title", { desc: m.description ?? m.title }),
+              title: why || t("devices.patch.tile.title", { desc: moduleText(m) }),
             },
             h("b", { text: m.title }),
-            h("small", { text: why || (m.description ?? "") }),
+            h("small", { text: why || moduleText(m) }),
           );
         }),
     );
@@ -617,6 +654,7 @@ export function mountPatchEditor(host: HTMLElement, app: App, target: PatchTarge
     );
     buildPalette(state);
     buildNodes(state);
+    settleAuto(state);
     buildInspector(state);
     if (!state.patch.modules.length) nodesEl.append(h("div", { class: "empty canvas-empty", text: t("devices.patch.empty") }));
     applyPan();
@@ -644,6 +682,10 @@ export function mountPatchEditor(host: HTMLElement, app: App, target: PatchTarge
   );
   // keep the inspector's values fresh while a knob moves (cheap: only text)
   render();
+  if (!panByTarget.has(key + "#fit")) {
+    panByTarget.set(key + "#fit", pan);
+    fit();
+  }
   void document.fonts?.ready.then(() => drawCables());
   const ro = new ResizeObserver(() => drawCables());
   ro.observe(canvas);

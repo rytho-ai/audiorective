@@ -66,7 +66,7 @@ describe("patch layout", () => {
     const placed = layoutPatch({ ...patch, layout: { amp: { x: 500, y: 7 } } }, catalog);
     expect(placed.amp).toEqual({ x: 500, y: 7 });
     expect(placed.src.x).toBeLessThan(placed.amp2.x);
-    expect(placed.src).toEqual({ x: 12, y: 12 });
+    expect(placed.src).toEqual({ x: 8, y: 8 });
     expect(layoutPatch(patch, catalog)).toEqual(layoutPatch(patch, catalog));
     const auto = layoutPatch(patch, catalog);
     expect(auto.src.x).toBeLessThan(auto.amp.x);
