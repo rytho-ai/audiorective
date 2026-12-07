@@ -613,16 +613,16 @@ export class Module<
             min: spec.min,
             max: spec.max,
             step: spec.step,
-            label: spec.label,
+            label: spec.label ?? key,
             unit: spec.unit,
             scale: spec.scale,
             smoothing: spec.smoothing,
             bind: bound.get(key)!,
           }) as Param<unknown>;
         } else if (spec.kind === "choice") {
-          made[key] = helpers.param<string>({ default: spec.default, choices: spec.choices, label: spec.label }) as Param<unknown>;
+          made[key] = helpers.param<string>({ default: spec.default, choices: spec.choices, label: spec.label ?? key }) as Param<unknown>;
         } else {
-          made[key] = helpers.param<boolean>({ default: spec.default, label: spec.label }) as Param<unknown>;
+          made[key] = helpers.param<boolean>({ default: spec.default, label: spec.label ?? key }) as Param<unknown>;
         }
       }
 

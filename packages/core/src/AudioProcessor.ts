@@ -117,17 +117,12 @@ export abstract class AudioProcessor<P extends ParamRegistry = ParamRegistry, C 
       param: (<T>(options: ParamOptions<T> & { bind?: ParamBind<T> | AudioParam; smoothing?: number }): Param<T> | SchedulableParam => {
         const { bind } = options;
         if (bind instanceof AudioParam) {
+          // every option goes through, so the live param carries the same meta (unit, scale, step, label, display …) it was declared with
+          const { bind: _bind, ...rest } = options;
           return new SchedulableParam({
-            default: options.default as number,
+            ...(rest as ParamOptions<number> & { smoothing?: number }),
             audioContext: context,
             audioParam: bind,
-            label: options.label,
-            min: options.min,
-            max: options.max,
-            step: options.step,
-            display: options.display as ((value: number) => string) | undefined,
-            validate: options.validate as ((value: number) => void) | undefined,
-            smoothing: options.smoothing,
           });
         }
         return new Param<T>(options as ParamOptions<T>);

@@ -15,6 +15,7 @@ predates that API. See the "Version mismatches" note in the skill.
 
 ### Fixed
 
+- **core:** a module's live params carry the meta they were declared with. A number param of a `defineModule` module read `scale: "linear"` and no `unit` on the instance while `Type.describe()` said `"log"` and `"Hz"`, so a knob that follows `param.position` was linear and `param.format()` had no unit; the `build` helper that binds a param to an `AudioParam` now keeps every option (`unit`, `scale`, `step`, `display` …), and a choice or toggle `label` defaults to the param's key on the instance as in `describe()`.
 - **core, daw:** a removed worklet module is no longer kept alive by the browser. `dispose()` closed the port of a worklet made by the `worklet()` helper (every `dsp` module and stock synth module) but never told its processor, whose `process()` kept returning `true`, so each removed module left an `AudioWorkletNode` running; 20 add/remove cycles of a `Vca` left 20 nodes after garbage collection. `dispose()` now posts `{ dispose: true }` before it closes the port, and a worklet written for the helper must return `false` from `process()` on that message (the library's own already did). The DAW's channel-width probe now stops its processor too.
 
 ### Added
