@@ -151,10 +151,13 @@ describe("meters", () => {
       const engine = new AudioEngine(ctx);
       const src = constant(ctx, 0.5);
       const meters = Array.from({ length: 40 }, () => engine.meter(src));
+      expect(created).toHaveLength(0); // nobody reads them yet: nothing is tapped
+      meters.forEach((m) => m.value);
       expect(created).toHaveLength(2); // 32 taps per node
       await until(meters[39]!, (l) => l[0]!.peak > 0);
       for (const m of meters) m.dispose();
       const again = engine.meter(src);
+      again.value;
       expect(created).toHaveLength(3); // the emptied banks were released; a new tap makes a new node
       await until(again, (l) => l[0]!.peak > 0);
       engine.dispose();

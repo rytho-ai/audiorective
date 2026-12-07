@@ -301,7 +301,7 @@ const Hand = defineModule({
         this.port.onmessage = (e) => {
           const m = e.data;
           if (m.connected) { this.on = !!m.connected.in; this.port.postMessage({ state: { on: this.on } }); }
-          if (m.seq) this.port.postMessage({ ack: m.seq });
+          if (m.linkSeq) this.port.postMessage({ linkAck: m.linkSeq });
         };
       }
       process(inputs, outputs) { outputs[0][0].fill(this.on ? 1 : 0); return true; }

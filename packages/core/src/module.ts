@@ -490,7 +490,7 @@ export class Module<
   private readonly _links: Record<string, boolean> = {};
   private _sent = 0;
   private _acked = 0;
-  private _speaks: boolean;
+  private _answers = false;
   private _settledWaiters: Array<() => void> = [];
 
   private readonly _make: (name: string, options?: AudioWorkletNodeOptions) => AudioWorkletNode;
@@ -699,20 +699,19 @@ export class Module<
     this.id = options?.id;
     this.paths = internals.paths;
     this.worklet = workletNode;
-    this._speaks = false;
     this.state = readonlyCell(this._state);
     if (workletNode) {
       // a listener, not `onmessage`: an app that sets its own `port.onmessage` on a worklet module still gets the protocol
-      workletNode.port.addEventListener("message", (e: MessageEvent<{ state?: Record<string, ReportValue>; ready?: boolean; ack?: number }>) => {
+      workletNode.port.addEventListener("message", (e: MessageEvent<{ state?: Record<string, ReportValue>; ready?: boolean; linkAck?: number }>) => {
         const m = e.data;
         if (!m) return;
         if (m.state) this._state.value = Object.freeze({ ...m.state });
         if (m.ready) {
-          this._speaks = true;
           this.sendLinks(); // a processor that has just been made takes the cables patched before it existed
         }
-        if (m.ack !== undefined) {
-          this._acked = Math.max(this._acked, m.ack);
+        if (m.linkAck !== undefined) {
+          this._answers = true;
+          this._acked = Math.max(this._acked, m.linkAck);
           this.releaseSettled();
         }
       });
@@ -779,7 +778,7 @@ export class Module<
   /** Tells the worklet which input jacks have a cable: the whole map, numbered, so an `{ ack }` answers the latest. */
   private sendLinks(): void {
     if (!this.worklet || this._moduleDisposed) return;
-    this.worklet.port.postMessage({ connected: { ...this._links }, seq: ++this._sent });
+    this.worklet.port.postMessage({ connected: { ...this._links }, linkSeq: ++this._sent });
   }
 
   private releaseSettled(): void {
@@ -788,12 +787,12 @@ export class Module<
 
   /**
    * Resolves when a worklet module's processor exists and has taken the latest state of its input jacks (`io.connected`). A port message reaches a processor at no fixed time, so an offline
-   * render that starts before it could run its first quanta with the old state; await this before `startRendering()`. A `dsp` module speaks the protocol; a custom `worklet` does when it posts
-   * `{ ready: true }` once made and answers each `{ connected, seq }` message with `{ ack: seq }`. Resolves at once for any other module, and after 2 s whatever happens.
+   * render that starts before it could run its first quanta with the old state; await this before `startRendering()`. A `dsp` module speaks the protocol; a custom `worklet` is waited for once it has
+   * answered a `{ connected, linkSeq }` message with `{ linkAck: linkSeq }` (post `{ ready: true }` when made, so the first message is not missed). Resolves at once for any other module, and after 2 s whatever happens.
    */
   settled(): Promise<void> {
-    const waits = this.worklet && (this._internals.dspSpec !== undefined || this._speaks);
-    if (!waits || (this._speaks && this._acked >= this._sent)) return Promise.resolve();
+    const waits = this.worklet && (this._internals.dspSpec !== undefined || this._answers);
+    if (!waits || (this._answers && this._acked >= this._sent)) return Promise.resolve();
     return new Promise((resolve) => {
       this._settledWaiters.push(resolve);
       setTimeout(resolve, 2000);

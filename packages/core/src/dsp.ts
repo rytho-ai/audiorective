@@ -171,7 +171,7 @@ export function dspWorkletSource(name: string, spec: DspSpec): string {
       if (!m) return;
       if (m.dispose) this.alive = false;
       if (m.connected) for (const k in m.connected) this.conn[k] = m.connected[k];
-      if (m.seq) this.port.postMessage({ ack: m.seq });
+      if (m.linkSeq) this.port.postMessage({ linkAck: m.linkSeq });
       if (m.reset) {
         for (let v = 0; v < this.nv; v++) this.states[v] = __state ? __state() : undefined;
         this.rep = {};

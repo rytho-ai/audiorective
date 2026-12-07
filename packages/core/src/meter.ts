@@ -185,15 +185,44 @@ function release(context: BaseAudioContext, bank: Bank, slot: number): void {
 
 /** The levels of a signal, as a reactive cell. Made by `createMeter` or `AudioEngine.meter`; dispose it when the signal is no longer drawn. */
 export class Meter extends ReadonlyCell<readonly ChannelLevel[]> {
-  /** Resolves when the meter listens (at once when the context already has the meter worklet); rejects when the worklet cannot be loaded. */
-  readonly ready: Promise<void>;
+  private _ready: Promise<void> | undefined;
+  private readonly _tap: () => Promise<void>;
   private readonly _stop: () => void;
 
   /** Built by `createMeter`; not for application code. */
-  constructor(levels: Cell<readonly ChannelLevel[]>, ready: Promise<void>, stop: () => void) {
+  constructor(levels: Cell<readonly ChannelLevel[]>, tap: () => Promise<void>, stop: () => void) {
     super(levels);
-    this.ready = ready;
+    this._tap = tap;
     this._stop = stop;
+    // a meter listens only once somebody reads it: through `subscribe` or `$` too, not just `value`
+    const subscribe = this.subscribe;
+    const read = this.$;
+    Object.defineProperty(this, "subscribe", {
+      value: (...args: Parameters<typeof subscribe>) => {
+        void this.ready;
+        return subscribe(...args);
+      },
+    });
+    Object.defineProperty(this, "$", {
+      value: () => {
+        void this.ready;
+        return read();
+      },
+    });
+  }
+
+  /**
+   * Resolves when the meter listens (at once when the context already has the meter worklet); rejects when the worklet cannot be loaded. A meter taps its signal when it is first read
+   * (`value`, `peak`, `rms`, `subscribe` or this), so one that nobody reads, such as every meter of an offline render, costs the audio thread nothing.
+   */
+  get ready(): Promise<void> {
+    return (this._ready ??= this._tap());
+  }
+
+  /** The levels, one entry per channel; the first read starts the meter. Tracked. */
+  override get value(): readonly ChannelLevel[] {
+    void this.ready;
+    return super.value;
   }
 
   /** The loudest channel's decaying peak (`hold`), tracked. */
@@ -224,7 +253,7 @@ export class Meter extends ReadonlyCell<readonly ChannelLevel[]> {
  * Listens to a signal and reports its levels at a low rate, without an `AnalyserNode` per signal. Every meter of a context shares one worklet node (32 taps per node);
  * the worklet keeps peak, RMS and a decaying peak for each channel, posts only the taps whose numbers changed, and a silent tap posts nothing once its decay has run
  * out. A `voices` jack reports one `ChannelLevel` per voice, which an `AnalyserNode` (it reads channel 0 only) cannot. The meter only reads: it adds no latency and
- * changes no sound. Throws when `options` are out of range or the target has no output.
+ * changes no sound. It taps the signal only once the meter is first read or subscribed to. Throws when `options` are out of range or the target has no output.
  */
 export function createMeter(context: BaseAudioContext, target: MeterTarget, options: MeterOptions = {}): Meter {
   const rate = options.rate ?? DEFAULT_RATE;
@@ -289,15 +318,17 @@ export function createMeter(context: BaseAudioContext, target: MeterTarget, opti
         } else if (tap) tap.bank.node.port.postMessage({ limit: tap.slot, n });
       });
   };
-  let ready: Promise<void>;
-  if (loaded.has(context)) {
-    attach();
-    ready = Promise.resolve();
-  } else {
-    ready = loadMeters(context).then(attach);
-    ready.catch(() => {}); // a caller that reads `ready` sees the rejection; one that does not is not told twice
-  }
-  return new Meter(levels, ready, () => {
+  const tapNow = (): Promise<void> => {
+    if (stopped) return Promise.resolve();
+    if (loaded.has(context)) {
+      attach();
+      return Promise.resolve();
+    }
+    const pending = loadMeters(context).then(attach);
+    pending.catch(() => {}); // a caller that reads `ready` sees the rejection; one that does not is not told twice
+    return pending;
+  };
+  return new Meter(levels, tapNow, () => {
     if (stopped) return;
     stopped = true;
     stopFollowing?.();

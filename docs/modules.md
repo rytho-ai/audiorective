@@ -224,7 +224,7 @@ effect(() => {
 });
 ```
 
-The same port protocol serves a **custom `worklet` module**: the library posts `{ connected: { <input jack>: boolean }, seq }` whenever a cable is patched or pulled (and again once the processor says `{ ready: true }`), and a processor that answers `{ ack: seq }` makes `module.settled()` wait for it; a processor that posts `{ state: { ... } }` sets `module.state`. A port message reaches a processor at no fixed time, so before an offline render await `module.settled()` (a `dsp` module speaks the protocol; it resolves at once for a module with no worklet, and after 2 s whatever happens).
+The same port protocol serves a **custom `worklet` module**: the library posts `{ connected: { <input jack>: boolean }, linkSeq }` whenever a cable is patched or pulled (and again once the processor says `{ ready: true }`), and a processor that answers `{ linkAck: linkSeq }` makes `module.settled()` wait for it; a processor that posts `{ state: { ... } }` sets `module.state`. A port message reaches a processor at no fixed time, so before an offline render await `module.settled()` (a `dsp` module speaks the protocol; it resolves at once for a module with no worklet, and after 2 s whatever happens).
 
 `Jack.connected` is the same flag as a tracked cell on the page, for any module: `effect(() => cableLed.hidden = !seq.jacks.clock.connected.value)`. A raw `node.connect` that the graph does not know of is not counted.
 
