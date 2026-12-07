@@ -2,7 +2,8 @@ import { AudioProcessor } from "./AudioProcessor";
 import type { BuildHelpers } from "./AudioProcessor";
 import { removeConnections } from "./connections";
 import { ACTIVE_VOICES_PARAM, OCTAVES_SOURCE, OCTAVES_WORKLET, dspWorkletSource, probeDspWorklet } from "./dsp";
-import type { DspKernel, DspMod, DspParam, DspPort, DspSpec } from "./dsp";
+import type { DspKernel, DspMod, DspParam, DspPort, DspSpec, ReportValue } from "./dsp";
+import { cell, readonlyCell, type ReadonlyCell } from "./Cell";
 import { Jack, MODULE_BRAND } from "./jack";
 import { loadMeters } from "./meter";
 import type { JackSpec, ModDepth, ModulePath } from "./jack";
@@ -303,6 +304,9 @@ function normalize(def: ModuleDefinition<Record<string, ModuleParamSpec>, Record
     if (typeof def.dsp !== "object" || typeof def.dsp.sample !== "function") fail(type, "dsp needs a kernel with a sample function (see dsp())");
     for (const key of Object.keys(def.params))
       if (key.startsWith("__")) fail(type, `param "${key}" starts with "__", which dsp modules reserve for the library`);
+    const rate = def.dsp.reportRate;
+    if (rate !== undefined && (!Number.isFinite(rate) || rate < 1 || rate > 120))
+      fail(type, `dsp reportRate must be from 1 to 120 per second; got ${rate}`);
   }
   const numberParams = Object.entries(def.params).filter(([, s]) => s.kind === "number");
   const jackEntries = Object.entries(def.jacks);
@@ -477,6 +481,17 @@ export class Module<
   readonly worklet: AudioWorkletNode | undefined;
   /** Marks a module for the graph without importing this class. Not for application code. */
   readonly [MODULE_BRAND] = true;
+  /**
+   * What the module's `dsp` kernel has reported with `io.report(...)`, merged: a plain object of numbers, strings, booleans and null, `{}` until the kernel reports. Updates at most
+   * `reportRate` times a second (default 30) and only when a reported value changed. Always `{}` for a module that is not a `dsp` module. Tracked.
+   */
+  readonly state: ReadonlyCell<Readonly<Record<string, ReportValue>>>;
+  private readonly _state = cell<Readonly<Record<string, ReportValue>>>(Object.freeze({}));
+  private readonly _links: Record<string, boolean> = {};
+  private _sent = 0;
+  private _acked = 0;
+  private _speaks: boolean;
+  private _settledWaiters: Array<() => void> = [];
 
   private readonly _make: (name: string, options?: AudioWorkletNodeOptions) => AudioWorkletNode;
   private readonly _internals: ModuleInternals;
@@ -684,6 +699,25 @@ export class Module<
     this.id = options?.id;
     this.paths = internals.paths;
     this.worklet = workletNode;
+    this._speaks = false;
+    this.state = readonlyCell(this._state);
+    if (workletNode) {
+      // a listener, not `onmessage`: an app that sets its own `port.onmessage` on a worklet module still gets the protocol
+      workletNode.port.addEventListener("message", (e: MessageEvent<{ state?: Record<string, ReportValue>; ready?: boolean; ack?: number }>) => {
+        const m = e.data;
+        if (!m) return;
+        if (m.state) this._state.value = Object.freeze({ ...m.state });
+        if (m.ready) {
+          this._speaks = true;
+          this.sendLinks(); // a processor that has just been made takes the cables patched before it existed
+        }
+        if (m.ack !== undefined) {
+          this._acked = Math.max(this._acked, m.ack);
+          this.releaseSettled();
+        }
+      });
+      workletNode.port.start();
+    }
     this._internals = internals;
     this._make = make;
     this._extraNodes = extraNodes;
@@ -710,6 +744,14 @@ export class Module<
         spread: spreads[key],
         node: gains[key]!,
         owner: this as unknown as Module,
+        // a worklet reads which input jacks have a cable (`io.connected` in a dsp kernel)
+        onLink:
+          this.worklet && spec.direction === "in"
+            ? (connected) => {
+                this._links[key] = connected;
+                this.sendLinks();
+              }
+            : undefined,
       });
     }
     this.jacks = Object.freeze(jacks) as { readonly [K in keyof J]: Jack };
@@ -732,6 +774,30 @@ export class Module<
    */
   protected createWorklet(name: string, options?: AudioWorkletNodeOptions): AudioWorkletNode {
     return this._make(name, options);
+  }
+
+  /** Tells the worklet which input jacks have a cable: the whole map, numbered, so an `{ ack }` answers the latest. */
+  private sendLinks(): void {
+    if (!this.worklet || this._moduleDisposed) return;
+    this.worklet.port.postMessage({ connected: { ...this._links }, seq: ++this._sent });
+  }
+
+  private releaseSettled(): void {
+    if (this._acked >= this._sent) for (const w of this._settledWaiters.splice(0)) w();
+  }
+
+  /**
+   * Resolves when a worklet module's processor exists and has taken the latest state of its input jacks (`io.connected`). A port message reaches a processor at no fixed time, so an offline
+   * render that starts before it could run its first quanta with the old state; await this before `startRendering()`. A `dsp` module speaks the protocol; a custom `worklet` does when it posts
+   * `{ ready: true }` once made and answers each `{ connected, seq }` message with `{ ack: seq }`. Resolves at once for any other module, and after 2 s whatever happens.
+   */
+  settled(): Promise<void> {
+    const waits = this.worklet && (this._internals.dspSpec !== undefined || this._speaks);
+    if (!waits || (this._speaks && this._acked >= this._sent)) return Promise.resolve();
+    return new Promise((resolve) => {
+      this._settledWaiters.push(resolve);
+      setTimeout(resolve, 2000);
+    });
   }
 
   /**

@@ -1874,6 +1874,18 @@
         "Disposes the meter when the module or cable is removed",
         "Does not poll getFloatTimeDomainData on every jack, and does not expect an analyser to read every voice"
       ]
+    },
+    {
+      "id": 144,
+      "prompt": "My sequencer module is a dsp kernel. It should run on its own clock unless something is patched into its clock input, and the page needs the current step for a row of LEDs without an extra output jack. How do I do both in the library? Don't run anything.",
+      "expected_output": "Reads io.connected.clock inside the dsp kernel's sample (free-running when false, edge-driven when true) and calls io.report({ step }) from the kernel (voice 0), read on the page as the module.state cell (a tracked cell, throttled by reportRate, only posts changes). Mentions Jack.connected as the same flag on the page, and that the module's output must reach the destination for the worklet to run.",
+      "files": [],
+      "expectations": [
+        "Uses io.connected.<jack> in the kernel instead of a timeout or a guess from silence",
+        "Uses io.report({ step }) and reads module.state on the page, not an extra output jack or a hand-made port listener",
+        "Reports from one voice (io.voice) or accepts that every voice writes the same state",
+        "Does not poll the worklet or post its own messages"
+      ]
     }
   ]
 }

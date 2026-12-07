@@ -96,9 +96,10 @@ export function createVco(options: SynthOptions<VcoParams> = {}): VcoType {
       super.activeVoices = n;
       this.sendState();
     }
-    settled(): Promise<void> {
-      if (this.acked >= this.sent) return Promise.resolve();
-      return new Promise((resolve) => {
+    override async settled(): Promise<void> {
+      await super.settled(); // the module's jack state
+      if (this.acked >= this.sent) return;
+      await new Promise<void>((resolve) => {
         this.waiting.push(resolve);
         setTimeout(resolve, 2000);
       });

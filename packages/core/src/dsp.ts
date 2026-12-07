@@ -12,9 +12,27 @@ export interface DspIo<S = undefined> {
   readonly params: Readonly<Record<string, number>>;
   /** This voice's own state, the object `state()` made for it. */
   state: S;
+  /**
+   * Whether a cable reaches each input jack, by jack name: `true` while a cable of a graph (a rack's, `defineGraph`, `connect`) ends on it, `false` for an unpatched jack. A
+   * `voices` jack counts a mono or a `voices` cable alike. It changes within a render quantum or two of the cable being patched or pulled (a pulled cable counts as gone at once,
+   * before its fade ends), the same for every voice, so a kernel can tell "unpatched" from "patched with silence" and fall back to its own clock.
+   */
+  readonly connected: Readonly<Record<string, boolean>>;
+  /** The index of the voice this call is for, 0 to `voices - 1`. A kernel that reports state usually does so from voice 0 only. */
+  readonly voice: number;
+  /**
+   * Sends small state to the page: the values given become `module.state.value` (merged into what was reported before; a key keeps its value until it is reported again). Call it from
+   * `sample` whenever a value changes, such as the step a sequencer is on; a call whose values equal the last reported does nothing and costs one comparison per key, and the worklet posts
+   * at most `reportRate` times a second (default 30) and only when something changed. The state belongs to the module, not to a voice: every voice's calls write the same object. Values are
+   * numbers, strings, booleans or null; keep it small.
+   */
+  report(state: Readonly<Record<string, ReportValue>>): void;
   /** The context's sample rate in Hz. */
   readonly sampleRate: number;
 }
+
+/** A value a kernel reports to the page: what survives a structured clone and stays small. */
+export type ReportValue = number | string | boolean | null;
 
 /** Mono DSP written once, for `defineModule({ dsp })`. */
 export interface DspKernel<S = undefined> {
@@ -32,6 +50,8 @@ export interface DspKernel<S = undefined> {
   options?: AudioWorkletNodeOptions;
   /** Processing delay in samples that delay compensation adds up. Default 0. */
   latency?: number;
+  /** The most posts per second `io.report` makes to the page, 1 to 120. Default 30. */
+  reportRate?: number;
 }
 
 /**
@@ -121,6 +141,7 @@ export function dspWorkletSource(name: string, spec: DspSpec): string {
     { name: ACTIVE_VOICES_PARAM, defaultValue: 16, minValue: 1, maxValue: 16, automationRate: "k-rate" },
   ];
   const modsOf = (param: string) => spec.mods.filter((m) => m.param === param);
+  const rate = kernel.reportRate ?? 30;
   const L: string[] = [];
   L.push(kernel.prelude ?? "");
   L.push(`const __sample = ${expression(kernel.sample, "sample", type)};`);
@@ -134,13 +155,28 @@ export function dspWorkletSource(name: string, spec: DspSpec): string {
     this.states = [];
     this.live = [];
     for (let v = 0; v < this.nv; v++) { this.states.push(__state ? __state() : undefined); this.live.push(true); }
-    this.io = { inputs: {}, outputs: {}, params: {}, state: undefined, sampleRate: sampleRate };
+    this.conn = ${q(Object.fromEntries(spec.inputs.map((p) => [p.key, false])))};
+    this.rep = {};
+    this.repDirty = false;
+    this.frame = 0;
+    this.repNext = 0;
+    this.repEvery = Math.max(1, Math.round(sampleRate / ${number(rate)}));
+    const self = this;
+    this.io = { inputs: {}, outputs: {}, params: {}, state: undefined, sampleRate: sampleRate, connected: this.conn, voice: 0,
+      report: function (o) { const r = self.rep; for (const k in o) if (r[k] !== o[k]) { r[k] = o[k]; self.repDirty = true; } } };
     this.alive = true;
+    this.port.postMessage({ ready: true });
     this.port.onmessage = (e) => {
       const m = e.data;
       if (!m) return;
       if (m.dispose) this.alive = false;
-      if (m.reset) for (let v = 0; v < this.nv; v++) this.states[v] = __state ? __state() : undefined;
+      if (m.connected) for (const k in m.connected) this.conn[k] = m.connected[k];
+      if (m.seq) this.port.postMessage({ ack: m.seq });
+      if (m.reset) {
+        for (let v = 0; v < this.nv; v++) this.states[v] = __state ? __state() : undefined;
+        this.rep = {};
+        this.repDirty = true;
+      }
     };
   }
   process(inputs, outputs, parameters) {
@@ -158,7 +194,8 @@ export function dspWorkletSource(name: string, spec: DspSpec): string {
   }
   L.push(`    for (let v = 0; v < act; v++) {
       this.live[v] = true;
-      io.state = this.states[v];`);
+      io.state = this.states[v];
+      io.voice = v;`);
   spec.inputs.forEach((p, k) => L.push(`      const i${k} = inputs[${k}] ? inputs[${k}][${p.voices ? "v" : "0"}] : undefined;`));
   spec.outputs.forEach((p, k) =>
     L.push(`      const o${k} = outputs[${k}] ? ${p.voices ? `outputs[${k}][v]` : `(v === 0 ? outputs[${k}][0] : undefined)`} : undefined;`),
@@ -183,6 +220,12 @@ export function dspWorkletSource(name: string, spec: DspSpec): string {
   L.push(`        __sample(io);`);
   spec.outputs.forEach((p, k) => L.push(`        if (o${k}) o${k}[i] = outs[${q(p.key)}];`));
   L.push(`      }
+    }
+    this.frame += n;
+    if (this.repDirty && this.frame >= this.repNext) {
+      this.repDirty = false;
+      this.repNext = this.frame + this.repEvery;
+      this.port.postMessage({ state: this.rep });
     }
     return this.alive;
   }
@@ -215,7 +258,7 @@ export function probeDspWorklet(name: string, spec: DspSpec): void {
   }
   let Cls: (new (o: unknown) => { process(i: unknown, o: unknown, p: unknown): unknown }) | undefined;
   class Base {
-    port: { onmessage: unknown } = { onmessage: null };
+    port: { onmessage: unknown; postMessage(m: unknown): void } = { onmessage: null, postMessage() {} };
   }
   const explain = (e: unknown): never => {
     const m = e instanceof Error ? e.message : String(e);

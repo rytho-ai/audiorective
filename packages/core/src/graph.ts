@@ -2,7 +2,7 @@ import { effect } from "alien-signals";
 import { cell, readonlyCell, untracked, type ReadonlyCell } from "./Cell";
 import { AudioProcessor } from "./AudioProcessor";
 import { SchedulableParam } from "./SchedulableParam";
-import { Jack, MODULE_BRAND } from "./jack";
+import { Jack, MODULE_BRAND, jackForNode } from "./jack";
 import type { Module } from "./module";
 
 // AudioWorkletNode has unknowable latency, so it can never appear as a graph endpoint —
@@ -713,7 +713,14 @@ export function defineGraph(fn: () => EdgeList, options: GraphOptions): GraphHan
     arm();
   }
 
+  /** Tells the jacks a wire touches that a cable now ends or starts on them (`Jack.connected`). */
+  function linkJacks(wire: Wire, delta: 1 | -1): void {
+    jackForNode(wire.fromNode)?._link(delta);
+    jackForNode(wire.to)?._link(delta);
+  }
+
   function connectPhysical(key: string, wire: Wire): void {
+    linkJacks(wire, 1);
     const fade = wire.fade ?? 0;
     // A route (gate, and delay when compensating) is made for an audio wire, and for any wire that fades.
     if (fade <= 0 && (wire.to instanceof AudioParam || wire.noComp)) return connectWire(wire);
@@ -724,6 +731,7 @@ export function defineGraph(fn: () => EdgeList, options: GraphOptions): GraphHan
   }
 
   function disconnectPhysical(key: string, wire: Wire): void {
+    linkJacks(wire, -1);
     const route = compRoutes.get(key);
     if (!route) return disconnectWire(wire);
     compRoutes.delete(key);
