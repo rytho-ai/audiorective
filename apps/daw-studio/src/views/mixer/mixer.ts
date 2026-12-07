@@ -391,7 +391,13 @@ function keyDot(app: App, slot: EffectSlot): HTMLElement | null {
   const entries = Object.entries(slot.sidechain ?? {});
   if (!entries.length) return null;
   const gone = entries.find(([, source]) => !app.project.tracks.some((x) => x.id === source.trackId));
-  if (gone) return h("i", { class: "kd warn", "data-role": "key-dot", "data-state": "gone", title: t("mixer.sc.dot.gone") });
+  if (gone)
+    return h("i", {
+      class: "kd warn",
+      "data-role": "key-dot",
+      "data-state": "gone",
+      title: gone[1].label ? t("mixer.sc.dot.goneNamed", { name: gone[1].label }) : t("mixer.sc.dot.gone"),
+    });
   const [jack, source] = entries[0]!;
   const name = app.project.tracks.find((x) => x.id === source.trackId)!.name;
   return h("i", {

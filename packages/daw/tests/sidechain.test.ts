@@ -26,9 +26,11 @@ describe("sidechain on an insert", () => {
     const before = project.cells.version.value;
     project.edit("Key the pad", () => project.setEffectSidechain("pad", "duck", "sidechain", { trackId: "kick" }));
     const slot = project.tracks[1]!.effects[0]!;
-    expect(slot.sidechain).toEqual({ sidechain: { trackId: "kick", tap: "pre-fader" } });
+    expect(slot.sidechain).toEqual({ sidechain: { trackId: "kick", tap: "pre-fader", label: "Kick" } });
     expect(project.cells.version.value).not.toBe(before);
-    expect(project.trackSidechains("pad")).toEqual([{ slotId: "duck", jack: "sidechain", source: { trackId: "kick", tap: "pre-fader" } }]);
+    expect(project.trackSidechains("pad")).toEqual([
+      { slotId: "duck", jack: "sidechain", source: { trackId: "kick", tap: "pre-fader", label: "Kick" } },
+    ]);
     project.undo();
     expect(project.tracks[1]!.effects[0]!.sidechain).toBeUndefined();
     project.redo();
@@ -39,7 +41,7 @@ describe("sidechain on an insert", () => {
   test("takes a post-fader tap, replaces a source, and clears with null", () => {
     const { project } = song();
     project.setEffectSidechain("pad", "duck", "sidechain", { trackId: "kick", tap: "post-fader" });
-    expect(project.tracks[1]!.effects[0]!.sidechain!.sidechain).toEqual({ trackId: "kick", tap: "post-fader" });
+    expect(project.tracks[1]!.effects[0]!.sidechain!.sidechain).toEqual({ trackId: "kick", tap: "post-fader", label: "Kick" });
     project.setEffectSidechain("pad", "duck", "sidechain", { trackId: "drums", tap: "pre-fader" });
     expect(project.tracks[1]!.effects[0]!.sidechain!.sidechain!.trackId).toBe("drums");
     project.setEffectSidechain("pad", "duck", "sidechain", null);
@@ -72,13 +74,14 @@ describe("sidechain on an insert", () => {
     const { project } = song();
     project.setEffectSidechain("pad", "duck", "sidechain", { trackId: "kick", tap: "post-fader" });
     project.setTrackName("kick", "Bass drum");
-    expect(project.tracks[1]!.effects[0]!.sidechain!.sidechain).toEqual({ trackId: "kick", tap: "post-fader" });
+    // the entry follows the ID and keeps the new name for the deleted-source message
+    expect(project.tracks[1]!.effects[0]!.sidechain!.sidechain).toEqual({ trackId: "kick", tap: "post-fader", label: "Bass drum" });
     project.edit("Remove the kick", () => project.removeTrack("kick"));
     expect(project.tracks.map((track) => track.id)).toEqual(["pad", "drums"]);
-    expect(project.tracks[0]!.effects[0]!.sidechain!.sidechain).toEqual({ trackId: "kick", tap: "post-fader" });
+    expect(project.tracks[0]!.effects[0]!.sidechain!.sidechain).toEqual({ trackId: "kick", tap: "post-fader", label: "Bass drum" });
     project.undo();
     expect(project.tracks.map((track) => track.id)).toEqual(["kick", "pad", "drums"]);
-    expect(project.tracks[1]!.effects[0]!.sidechain!.sidechain).toEqual({ trackId: "kick", tap: "post-fader" });
+    expect(project.tracks[1]!.effects[0]!.sidechain!.sidechain).toEqual({ trackId: "kick", tap: "post-fader", label: "Bass drum" });
     project.dispose();
   });
 
@@ -87,7 +90,9 @@ describe("sidechain on an insert", () => {
     project.setEffectSidechain("pad", "duck", "sidechain", { trackId: "kick", tap: "post-fader" });
     const { project: reopened, warnings } = openDawProject(await saveDawProject(project));
     expect(warnings).toEqual([]);
-    expect(reopened.tracks.find((track) => track.id === "pad")!.effects[0]!.sidechain).toEqual({ sidechain: { trackId: "kick", tap: "post-fader" } });
+    expect(reopened.tracks.find((track) => track.id === "pad")!.effects[0]!.sidechain).toEqual({
+      sidechain: { trackId: "kick", tap: "post-fader", label: "Kick" },
+    });
     expect(reopened.tracks).toEqual(project.tracks);
     reopened.dispose();
     project.dispose();
@@ -202,7 +207,7 @@ describe("the setEffectSidechain operation", () => {
       ops: [{ type: "setEffectSidechain", trackId: "pad", slotId: "duck", jack: "sidechain", source: { trackId: "kick", tap: "post-fader" } }],
     });
     expect(set.status).toBe("applied");
-    expect(project.tracks[1]!.effects[0]!.sidechain!.sidechain).toEqual({ trackId: "kick", tap: "post-fader" });
+    expect(project.tracks[1]!.effects[0]!.sidechain!.sidechain).toEqual({ trackId: "kick", tap: "post-fader", label: "Kick" });
     const refused = project.applyEdits({
       expectedVersion: project.cells.version.value,
       label: "Loop",

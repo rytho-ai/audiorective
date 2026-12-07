@@ -150,6 +150,8 @@ await run(`sidechain (${lang})`, async ({ newStudio }) => {
     "the looping target was not set",
   );
 
+  // ---- rename the source, then delete it: the warning names it as renamed
+  await page.evaluate(() => window.app.project.edit("rename", () => window.app.project.setTrackName("drums", "Kick")));
   // ---- delete the source: the key pauses with a warning, the strip's insert shows an amber dot; Undo restores it
   await page.evaluate(async () => {
     window.app.project.edit("delete", () => window.app.project.removeTrack("drums"));
@@ -164,7 +166,15 @@ await run(`sidechain (${lang})`, async ({ newStudio }) => {
   await page.locator('[data-view="arrange"]').click();
   await openDevices();
   await card.locator('[data-role="key-warning"]').waitFor();
+  assert.match(await card.locator('[data-role="key-warning"] b').innerText(), /Kick/);
+  const status = await page
+    .locator(`[data-role="status-line"]`)
+    .innerText()
+    .catch(() => "");
+  assert.match(status, /Kick/, `the status line names the deleted source: ${status}`);
+  if (lang !== "en") assert.ok(!/is keyed by a track that is gone/.test(status), "the status line is not the library's English");
   await shot("09-source-deleted-card");
+  if (shots && lang !== "en") await page.screenshot({ path: `${shots}/v2-sc-deleted.png` });
   await card.locator('[data-role="key-undo"]').click();
   await page.evaluate(() => window.app.ws.sync());
   await page.waitForFunction(() => window.app.project.tracks.some((x) => x.id === "drums") && window.app.ws.sidechainProblems().length === 0);
@@ -188,5 +198,5 @@ await run(`sidechain (${lang})`, async ({ newStudio }) => {
     await window.app.ws.open({ kind: "bytes", bytes: archive }).catch(async () => window.app.ws.open(archive));
     return window.app.project.tracks.find((x) => x.id === "pad").effects.find((e) => e.type === "custom")?.sidechain;
   });
-  assert.deepEqual(reopened, { sidechain: { trackId: "drums", tap: "post-fader" } });
+  assert.deepEqual(reopened, { sidechain: { trackId: "drums", tap: "post-fader", label: "Kick" } });
 });

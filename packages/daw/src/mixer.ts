@@ -226,6 +226,10 @@ export class Mixer {
       this.releaseWire(wire, true);
     }
     for (const [key, next] of wanted) if (!this.keyWires.has(key)) this.keyWires.set(key, this.connectWire(next));
+    // the problems are readable before their warnings are written, so a view can localize a warning from them
+    const before = this.problemCell.value;
+    if (before.length !== problems.length || before.some((item, index) => item.message !== problems[index]!.message))
+      this.problemCell.value = Object.freeze(problems.map((item) => Object.freeze(item)));
     const live = new Set(problems.map(({ trackId, slotId, jack, reason }) => `${wireKey(trackId, slotId, jack)}\u0000${reason}`));
     for (const id of [...this.reported]) if (!live.has(id)) this.reported.delete(id);
     for (const problem of problems) {
@@ -234,9 +238,6 @@ export class Mixer {
       this.reported.add(id);
       this.report.warn(problem.message, problem.reason === "source-missing" ? "sidechain.source-missing" : "sidechain.input-missing");
     }
-    const before = this.problemCell.value;
-    if (before.length !== problems.length || before.some((item, index) => item.message !== problems[index]!.message))
-      this.problemCell.value = Object.freeze(problems.map((item) => Object.freeze(item)));
   }
 
   private connectWire(wire: Omit<KeyWire, "gain" | "delay">): KeyWire {

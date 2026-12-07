@@ -379,4 +379,9 @@ export const devices: Messages<typeof zh> = {
   "devices.fx.ducker": "Ducker",
   "devices.fx.duckerHint": "Ducked by another track",
   "devices.param.depth": "Depth",
+  "key.warn.titleNamed": 'No trigger source: the original "{name}" was deleted',
+  "mixer.sc.dot.goneNamed": 'No trigger source: the original "{name}" was deleted',
+  "key.warning.sourceMissing": 'The {input} source "{name}" of {slot} was deleted; the trigger is paused and the audio passes through unchanged.',
+  "key.warning.inputMissing": '{slot} has no "{input}" input; the trigger from "{name}" connects nothing.',
+  "key.warning.unnamed": "a deleted track",
 };

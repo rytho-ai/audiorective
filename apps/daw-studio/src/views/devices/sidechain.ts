@@ -117,7 +117,7 @@ export function keySection(app: App, trackId: string, slotId: string, d: Dispose
             h(
               "div",
               { class: "kx-warn", role: "alert", "data-role": "key-warning" },
-              h("b", {}, t("key.warn.title")),
+              h("b", {}, source.label ? t("key.warn.titleNamed", { name: source.label }) : t("key.warn.title")),
               h("span", {}, t("key.warn.body", { effect: slotLabelText(slot), slot: slotName })),
               h(
                 "div",
@@ -157,6 +157,18 @@ export function keySection(app: App, trackId: string, slotId: string, d: Dispose
     }),
   );
   return { el, stat };
+}
+
+/** A Workspace warning in the current language: a sidechain one is rebuilt from the structured problem (the library's sentence is English); any other keeps its text. */
+export function warningText(app: App, entry: { code: string; message: string }): string {
+  if (entry.code !== "sidechain.source-missing" && entry.code !== "sidechain.input-missing") return entry.message;
+  const problem = app.ws.sidechainProblems().find((p) => p.message === entry.message);
+  const track = problem && app.project.tracks.find((x) => x.id === problem.trackId);
+  const slot = track?.effects.find((x) => x.id === problem!.slotId);
+  if (!problem || !track || !slot) return entry.message;
+  const name = problem.source.label ?? app.project.tracks.find((x) => x.id === problem.source.trackId)?.name ?? t("key.warning.unnamed");
+  const params = { slot: `${track.name} · ${slotLabelText(slot)}`, input: inputName(slot, problem.jack), name };
+  return t(problem.reason === "source-missing" ? "key.warning.sourceMissing" : "key.warning.inputMissing", params);
 }
 
 function slotLabelText(slot: EffectSlot): string {

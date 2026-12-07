@@ -373,4 +373,9 @@ export const devices = {
   "devices.fx.ducker": "閃避器",
   "devices.fx.duckerHint": "被別軌的聲音壓低",
   "devices.param.depth": "深度",
+  "key.warn.titleNamed": "沒有觸發來源：原本的「{name}」已刪除",
+  "mixer.sc.dot.goneNamed": "沒有觸發來源：原本的「{name}」已刪除",
+  "key.warning.sourceMissing": "{slot} 的{input}來源「{name}」已刪除，觸發暫停，音訊照原樣通過。",
+  "key.warning.inputMissing": "{slot} 沒有「{input}」這個輸入，來自「{name}」的觸發沒有接上。",
+  "key.warning.unnamed": "已刪除的軌",
 } as const;

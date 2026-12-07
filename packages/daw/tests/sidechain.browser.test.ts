@@ -174,7 +174,9 @@ describe("a kick ducks a pad through a sidechain", () => {
     const { project: reopened } = openDawProject(await saveDawProject(project));
     project.dispose();
     const { workspace } = await open(reopened);
-    expect(reopened.tracks.find((track) => track.id === "pad")!.effects[0]!.sidechain).toEqual({ sidechain: { trackId: "kick", tap: "post-fader" } });
+    expect(reopened.tracks.find((track) => track.id === "pad")!.effects[0]!.sidechain).toEqual({
+      sidechain: { trackId: "kick", tap: "post-fader", label: "Kick" },
+    });
     expect(minLevel(await render(workspace))).toBeLessThan(PAD * 0.3);
   });
 

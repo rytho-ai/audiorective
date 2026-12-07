@@ -16,6 +16,11 @@ export type SidechainSource = Readonly<{
   trackId: string;
   /** Where on that track the key is taken. */
   tap: SidechainTap;
+  /**
+   * The source track's name when the entry was set, kept in step by `setTrackName` (the same edit), so a view can say which track a deleted source was. Informational: the ID is the link. Omitted for an entry
+   * written without one.
+   */
+  label?: string;
 }>;
 
 /** The sidechains of one insert, by the name of the extra input they feed (`"sidechain"` on a `Ducker`, a `Compressor` and a rack insert with a Sidechain In module). Frozen. */
@@ -36,7 +41,8 @@ export function normalizeSidechain(value: unknown, what: string): SidechainInput
       throw new RangeError(
         `${what} sidechain "${jack}" needs { trackId, tap } with a track ID and a tap of ${SIDECHAIN_TAPS.join(" or ")}; got ${JSON.stringify(source)}.`,
       );
-    out[jack] = Object.freeze({ trackId: row.trackId, tap: row.tap });
+    if (row.label !== undefined && typeof row.label !== "string") throw new RangeError(`${what} sidechain "${jack}" has a label that is not text.`);
+    out[jack] = Object.freeze({ trackId: row.trackId, tap: row.tap, ...(row.label === undefined ? {} : { label: row.label }) });
   }
   return Object.keys(out).length ? Object.freeze(out) : undefined;
 }

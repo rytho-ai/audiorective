@@ -2780,7 +2780,25 @@ export class Project {
     validateXmlText(name);
     const track = this.s.tracks.find((item) => item.id === trackId);
     if (!track || !name.trim()) throw new RangeError("Project track name needs an existing track and non-empty name.");
-    this.replace(track, { name: name.trim() });
+    const renamed = name.trim();
+    // a sidechain entry keeps its source's name (for the warning when that track is deleted): follow the rename in the same edit
+    const tracks = this.s.tracks.map((item) => {
+      if (item.id === trackId) return Object.freeze({ ...item, name: renamed });
+      if (!item.effects.some((slot) => Object.values(slot.sidechain ?? {}).some((source) => source.trackId === trackId && source.label !== renamed)))
+        return item;
+      const effects = item.effects.map((slot) => {
+        if (!slot.sidechain) return slot;
+        const sidechain = Object.fromEntries(
+          Object.entries(slot.sidechain).map(([jack, source]) => [
+            jack,
+            source.trackId === trackId ? Object.freeze({ ...source, label: renamed }) : source,
+          ]),
+        );
+        return Object.freeze({ ...slot, sidechain: Object.freeze(sidechain) }) as EffectSlot;
+      });
+      return Object.freeze({ ...item, effects: Object.freeze(effects) });
+    });
+    this.commit({ tracks: Object.freeze(tracks) });
   }
 
   /** Mute or unmute a track. Mute wins over solo. Default unmuted. Outside `project.edit` it makes no Undo step and no new `cells.version`. */
@@ -2912,7 +2930,7 @@ export class Project {
       if (!source || typeof source.trackId !== "string" || !SIDECHAIN_TAPS.includes(tap))
         throw new RangeError(`Project sidechain needs a source { trackId, tap } with tap ${SIDECHAIN_TAPS.join(" or ")}, or null to clear.`);
       if (!this.s.tracks.some((item) => item.id === source.trackId)) throw new Error("Project sidechain needs an existing source track.");
-      next = Object.freeze({ trackId: source.trackId, tap });
+      next = Object.freeze({ trackId: source.trackId, tap, label: this.s.tracks.find((item) => item.id === source.trackId)!.name });
     }
     if (sameJson(slot.sidechain?.[jack] ?? null, next)) return;
     const tracks = withSidechain(this.s.tracks, trackId, slotId, jack, next);
