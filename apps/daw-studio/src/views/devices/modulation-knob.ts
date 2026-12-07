@@ -38,6 +38,9 @@ export type RingOptions = {
   label: string;
   format(value: number): string;
   routes: readonly ModulationRoute[];
+  /** The dial element and the readout, for a knob that is not a library widget (a rack insert's dial); defaults are the widget's. */
+  control?: HTMLElement | null;
+  readout?: HTMLElement | null;
 };
 
 const bubble = (() => {
@@ -61,8 +64,8 @@ const bubble = (() => {
  * Returns the function that stops it. `modulated` is true when the knob has any route.
  */
 export function mountRings(app: App, host: HTMLElement, o: RingOptions): () => void {
-  const control = host.querySelector<HTMLElement>(".ar-parameter-input");
-  const readout = host.querySelector<HTMLElement>(".ar-parameter-value");
+  const control = o.control ?? host.querySelector<HTMLElement>(".ar-parameter-input");
+  const readout = o.readout ?? host.querySelector<HTMLElement>(".ar-parameter-value");
   if (!control || !o.routes.length) return () => undefined;
   const norm = (v: number) => clamp01(o.log ? Math.log(Math.max(v, o.min) / o.min) / Math.log(o.max / o.min) : (v - o.min) / (o.max - o.min));
   const value = (n: number) => (o.log ? o.min * Math.pow(o.max / o.min, clamp01(n)) : o.min + clamp01(n) * (o.max - o.min));

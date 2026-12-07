@@ -71,7 +71,7 @@ const untrackedMount = (factory: Mount, root: HTMLElement, app: App) => untracke
 type DockKey = "none" | "piano" | "steps" | "pads" | "devices" | "wave";
 type SideKey = "none" | "assistant" | "browser" | "settings";
 /** Height of the dock body per tab (px): the piano roll needs room for its pitch rows and velocity lane. */
-const DOCK_HEIGHT: Record<Exclude<DockKey, "none">, number> = { piano: 390, steps: 300, pads: 440, devices: 600, wave: 340 };
+const DOCK_HEIGHT: Record<Exclude<DockKey, "none">, number> = { piano: 390, steps: 300, pads: 440, devices: 480, wave: 340 };
 /** Limits of the drag-resizable dock body (px); the arrangement above always keeps MIN_MAIN_H. */
 const MIN_DOCK_H = 160;
 const MIN_MAIN_H = 160;

@@ -260,7 +260,7 @@ function modulatorCard(app: App, trackId: string, m: Mod, d: { add(fn: () => voi
 
   // picture
   const W = 170;
-  const H = 68;
+  const H = 52;
   const zero = svg("line", { class: "zero", x1: 0, x2: W, y1: H / 2, y2: H / 2 });
   const wv = svg("path", { class: "wv" });
   const cur = svg("line", { class: "cur", y1: 0, y2: H, x1: 0, x2: 0 });

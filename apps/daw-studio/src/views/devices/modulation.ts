@@ -30,7 +30,8 @@ export function targetLabel(track: ProjectTrack, to: string): string {
   const slot = track.effects.find((s) => s.id === at.slotId)!;
   const same = track.effects.filter((s) => s.type === slot.type);
   const name = same.length > 1 ? `${effectLabel(slot.type)} ${same.indexOf(slot) + 1}` : effectLabel(slot.type);
-  return `${name} · ${paramName(at.parameterId) ?? at.parameterId}`;
+  const own = slot.type === "rack" || slot.type === "custom" ? slot.parameters.find((row) => row.id === at.parameterId)?.name : undefined;
+  return `${name} · ${own ?? paramName(at.parameterId) ?? at.parameterId}`;
 }
 
 /** The jack a modulator's routes leave by now (the wave of an Lfo, the output of a clock): its routes' own, else the type's first choice. */

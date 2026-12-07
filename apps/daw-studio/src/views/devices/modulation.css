@@ -8,6 +8,10 @@
 .dv-body {
   flex: none;
 }
+.dv-patch-card .dial .dv-rings {
+  left: 50%;
+  top: 50%;
+}
 .dv-params {
   grid-template-columns: repeat(3, 64px);
   gap: 4px 4px;
@@ -323,7 +327,7 @@ body.dv-mod-dragging * {
 .mp svg {
   display: block;
   width: 100%;
-  height: 68px;
+  height: 52px;
 }
 .mp .mo {
   position: absolute;

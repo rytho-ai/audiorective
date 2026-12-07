@@ -15,7 +15,7 @@ if (shots) mkdirSync(shots, { recursive: true });
 await run(`modulation (${lang})`, async ({ newStudio }) => {
   const page = await newStudio({ lang });
   const shot = async (name) => {
-    if (shots) await page.screenshot({ path: `${shots}/v-mod-${name}${lang === "en" ? "-en" : ""}.png` });
+    if (shots) await page.screenshot({ path: `${shots}/v2-mod-${name}${lang === "en" ? "-en" : ""}.png` });
   };
   const track = () =>
     page.evaluate(() => {
@@ -53,6 +53,7 @@ await run(`modulation (${lang})`, async ({ newStudio }) => {
   // ---- drag the handle onto the Cutoff knob
   const knob = page.locator('.dv-fx[data-type="filter"] .dv-knob[data-param="frequency"] .ar-parameter-input');
   const port = page.locator('.mc[data-mod="LFO-1"] [data-role="mod-port"]');
+  await port.scrollIntoViewIfNeeded(); // the panel scrolls: the strip sits under the device row
   const pb = await settledBox(page, port);
   const kb = await settledBox(page, knob);
   await page.mouse.move(pb.x + 10, pb.y + pb.height / 2);
@@ -93,7 +94,7 @@ await run(`modulation (${lang})`, async ({ newStudio }) => {
   await shot("06-playing");
   if (shots)
     await page.screenshot({
-      path: `${shots}/v-mod-10-knob-zoom${lang === "en" ? "-en" : ""}.png`,
+      path: `${shots}/v2-mod-10-knob-zoom${lang === "en" ? "-en" : ""}.png`,
       clip: { ...(await settledBox(page, page.locator('.dv-fx[data-type="filter"]'))) },
     });
   assert.ok(Math.max(...bases) - Math.min(...bases) < 1e-3, "the base stays while the LFO moves");
@@ -172,6 +173,30 @@ await run(`modulation (${lang})`, async ({ newStudio }) => {
   await page.waitForFunction(() => document.querySelectorAll(".dv-rings").length === 2);
   await shot("09-reopened");
 
+  // ---- a rack insert's knobs take routes too: drag the LFO's handle onto Rack · Cutoff
+  await page.getByRole("button", { name: L.addFx }).click();
+  await page.locator(".dv-menu-item", { hasText: "Rack" }).first().click();
+  await page.locator('[data-role="rack-insert"] .dv-knob[data-param]').first().waitFor();
+  const rackParam = await page.locator('[data-role="rack-insert"] .dv-knob[data-param]').first().getAttribute("data-param");
+  const rackSlot = await page.locator('[data-role="rack-insert"]').getAttribute("data-slot");
+  await page.locator('.mc[data-mod="LFO-1"] [data-role="mod-arm"]').click();
+  await page.locator('[data-role="rack-insert"] .dv-knob[data-param] .dial').first().scrollIntoViewIfNeeded();
+  await page.locator('[data-role="rack-insert"] .dv-knob[data-param] .dial').first().click();
+  await page.waitForFunction(
+    (to) => window.app.project.tracks.find((x) => x.id === "pad").modulation.routes.some((r) => r.to === to),
+    `${rackSlot}.${rackParam}`,
+  );
+  await page.locator('[data-role="rack-insert"] .dv-rings .hd').waitFor();
+  assert.equal(await page.locator('[data-role="rack-insert"] .dv-rings .dotv').count(), 1, "the rack knob has its heard dot");
+  const rr = await page.evaluate(([s, p]) => window.app.ws.effectModulation("pad", s, p), [rackSlot, rackParam]);
+  assert.ok(rr && rr.high > rr.base, "the rack parameter has a modulation range");
+  // the arrangement keeps its room: the dock does not take the screen
+  const main = await settledBox(page, page.locator(".shell-main"));
+  console.log(`arrangement height ${Math.round(main.height)} px`);
+  assert.ok(main.height >= 330, `the arrangement keeps room: ${main.height}`);
+  await shot("11-rack-routed");
+  await page.locator('.dv-patch-card [data-role="route-remove"]').count();
+
   // ---- rename, then a clock card and remove a modulator (its routes go with it)
   await page.locator('.mc[data-mod="LFO-1"] [data-role="mod-name"]').fill("Wobble");
   await page.locator('.mc[data-mod="LFO-1"] [data-role="mod-name"]').press("Enter");
@@ -187,7 +212,7 @@ await run(`modulation (${lang})`, async ({ newStudio }) => {
   await page.locator('.mc[data-mod="Wobble"] [data-role="mod-remove"]').click();
   await page.waitForFunction(() => window.app.project.tracks.find((x) => x.id === "pad").modulation.routes.length === 0);
   await page.locator('[data-role="undo"]').click();
-  await page.waitForFunction(() => window.app.project.tracks.find((x) => x.id === "pad").modulation.routes.length === 2);
+  await page.waitForFunction(() => window.app.project.tracks.find((x) => x.id === "pad").modulation.routes.length === 3);
   assert.ok(await page.locator(".dv-strip").isVisible());
   // nothing is clipped: the strip and its cards sit inside the panel
   const dock = await settledBox(page, page.locator(".dv"));

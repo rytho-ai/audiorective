@@ -11,7 +11,8 @@ import { t } from "../../i18n";
 import { starterInsert, starterInstrument } from "../../patch/modules";
 import { effectLabel, selectedInsert } from "./effects";
 import { mountDial } from "./patch-dial";
-import { describeTypes, openPatch, patchDataOf, patchDevice, samePatch, signalOf, silentReason, type PatchTarget } from "./patch-state";
+import { mountRings } from "./modulation-knob";
+import { describeTypes, formatValue, openPatch, patchDataOf, patchDevice, samePatch, signalOf, silentReason, type PatchTarget } from "./patch-state";
 
 const SVG = "http://www.w3.org/2000/svg";
 const CARD_KNOBS = 4;
@@ -165,8 +166,9 @@ function body(
       kn.replaceChildren();
       if (!shown.length) return void kn.replaceChildren(h("div", { class: "kempty", text: t("devices.patch.noKnobs") }));
       for (const row of shown) {
-        const cellEl = h("div", { "data-param": row.id });
-        kn.append(cellEl);
+        // a rack insert's knobs take routes like an effect's own: the wrapper is what the strip's connect mode and handle land on
+        const cellEl = h("div", { "data-param": row.id, ...(target.slotId ? { class: "dv-knob", "data-slot": target.slotId } : {}) });
+        kn.append(target.slotId ? h("div", { class: "dv-pwrap" }, cellEl) : cellEl);
         const read = () => patchDataOf(app, target)?.parameters.find((r) => r.id === row.id)?.value ?? row.value;
         knobs.push(
           mountDial(cellEl, app, {
@@ -184,6 +186,28 @@ function body(
             undoLabel: t("devices.patch.paramUndo", { module: row.id.split(".")[0]!, param: row.name }),
           }),
         );
+        const slotId = target.slotId;
+        const routes = slotId
+          ? (app.project.tracks.find((x) => x.id === target.trackId)?.modulation.routes ?? []).filter((r) => r.to === `${slotId}.${row.id}`)
+          : [];
+        if (slotId && routes.length) {
+          const description = { unit: row.unit, step: row.step };
+          knobs.push(
+            mountRings(app, cellEl, {
+              trackId: target.trackId,
+              slotId,
+              parameterId: row.id,
+              min: row.min,
+              max: row.max,
+              log: row.unit === "Hz" && row.min > 0,
+              label: `${effectLabel("rack")} ${row.name}`,
+              format: (v) => formatValue(description, v),
+              routes,
+              control: cellEl.querySelector<HTMLElement>(".dial"),
+              readout: cellEl.querySelector<HTMLElement>(".v"),
+            }),
+          );
+        }
       }
     }),
   );
