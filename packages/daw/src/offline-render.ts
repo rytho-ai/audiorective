@@ -85,7 +85,11 @@ export async function renderSnapshotFrames(
     });
     creating.then((created) => (signal?.aborted ? created.dispose() : undefined)).catch(() => undefined);
     render = await hold(creating);
-    const unresolved = render.cells.warnings.value.filter((message) => !isEffectInsertWarning(message));
+    // A sidechain with no source renders silent keys, as playing does: it is reported by the Workspace, not a reason to refuse the render.
+    const sidechains = new Set(
+      render.cells.warningEntries.value.filter((entry) => entry.code.startsWith("sidechain.")).map((entry) => entry.message),
+    );
+    const unresolved = render.cells.warnings.value.filter((message) => !isEffectInsertWarning(message) && !sidechains.has(message));
     if (unresolved.length) throw new Error(`${name} has unresolved devices: ${unresolved.join(" ")}`);
     lag = Math.ceil(render.cells.latency.value);
     if (lag > allowed)

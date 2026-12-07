@@ -493,6 +493,8 @@ Both share one internal gain-computer/detector core (`DynamicsCore`, not exporte
 
 Both expose `cells.reduction: ReadonlyCell<number>` — the current gain reduction in dB (≤ 0) — for a meter, and, like every effect, `cells.status` and `ready`: `ready` resolves once the worklet has loaded and the node is wired in, and until then only the `1 − wet` dry share passes (`wet: 1` is silent). Both cells are written only by the effect. If the context has no `audioWorklet`, `ready` rejects with the `registerWorklet` error and `cells.status` becomes `"error"`; the rejection is handled internally, so only callers that await `ready` see it. `lookahead` is fixed at construction for both classes; it sets the worklet's internal buffer size and cannot be changed live. Because the detector runs sample-by-sample rather than block-by-block, `Compressor`'s output gain on a steady sine settles to within about half a dB of the value a static gain-computer formula would predict — the sample-level detector ripples slightly around it.
 
+`Compressor` also has an external key: with `params.external` on (`external: true` as an option), the detector follows the signal connected to `compressor.keyInputs.sidechain` instead of the audio, and the gain it works out still applies to the audio (a kick that pumps a pad). The key never reaches the output. With `external` off (the default) the key input is ignored and the sound is the plain compressor's. `Limiter` has no key.
+
 Params are bound to placeholders until `ready` resolves; automation scheduled before that is not carried over, so await `ready` before calling `setValueAtTime`/ramps on these params (plain `.value` writes are carried over).
 
 ```typescript
@@ -533,6 +535,8 @@ ducker.params.bypass.value = true; // auto-duck off: audio and meter recover tog
 ```
 
 `cells.reduction` is the actual output attenuation in dB (≤ 0), including the wet/dry mix and the complete bypass fade. Read it each frame or subscribe directly; do not substitute `0` when the bypass checkbox changes. The worklet refreshes the meter every 512 audio frames (about 12 ms at 44.1 kHz), even when the detector envelope is steady. While loading or after failure, an animation-frame poll reports the remaining dry path: `wet: 1` is silent (`-Infinity` dB), `wet: 0.5` is about −6.02 dB, and full bypass is `0` dB. Disposal stops the poll and worklet reports.
+
+A host that routes one signal to another's effect reads the effect's extra inputs by name from `keyInputs` (`Ducker`: `{ sidechain }`; `Compressor`: `{ sidechain }`; an effect with none: `{}`); a DAW track's [sidechain](./daw.md#sidechains-between-tracks) connects there.
 
 `attack` and `release` are the seconds a full-depth change takes (linear in dB), so `release: 0.3` recovers 8 dB over 300 ms. `threshold` is the sidechain's peak level in dBFS; a 50 ms peak follower keeps speech from chattering the gate. `depth`, `attack`, `release` and `threshold` are `SchedulableParam`s. The core runs in an `AudioWorkletNode`, so, like `Compressor`, only the `1 − wet` dry share passes until `cells.status` is `"ready"` (`wet: 1` is silent).
 

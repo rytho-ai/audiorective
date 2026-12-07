@@ -21,6 +21,10 @@ export const WORKSPACE_WARNING_CODES = {
   "generator.failed": "warning",
   /** A track needs more latency compensation than the 1 second limit and is clamped. */
   "latency.clamped": "warning",
+  /** A sidechain's source track is gone: the insert's input is silent. Undo of the delete, or a new source, brings it back. */
+  "sidechain.source-missing": "warning",
+  /** A sidechain names an input the live insert does not have (a Compressor's `"sidechain"` on a Filter, a rack insert without a Sidechain In module): it keys nothing. */
+  "sidechain.input-missing": "warning",
   /** Stretched audio clips of an opened file play varispeed because no `stretch` processor was given. */
   "stretch.varispeed": "warning",
   /** The stretch processor failed on one clip; it plays varispeed. */

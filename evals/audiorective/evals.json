@@ -1850,6 +1850,18 @@
         "Reads the heard value with workspace.effectModulation and keeps the base with setDeviceParameter or an automation lane",
         "Does not write the modulated value into the parameter or use its own timer or LFO node"
       ]
+    },
+    {
+      "id": 142,
+      "prompt": "In a DAW project app, a kick track should duck a pad track (the pad has a Ducker insert), and I want to choose the key's point on the kick (before or after its fader), have it refused if it would loop back through a bus, see a warning when the kick track is deleted, and have Undo bring it back. Show the project calls. Don't run anything.",
+      "expected_output": "Feeds the insert's input with project.edit(label, () => project.setEffectSidechain(padId, slotId, 'sidechain', { trackId: kickId, tap: 'pre-fader' | 'post-fader' })) (one Undo step), lists choices and refusal reasons with project.sidechainSources, says a loop through buses, sends or sidechains is refused with a message naming the tracks (checkTrackLoops is the same verdict), says deleting the source keeps the entry and workspace.sidechainProblems() plus the sidechain.source-missing warning report it with a silent input, and Undo of the delete restores it. Does not wire ducker.sidechain by hand to a track node.",
+      "files": [],
+      "expectations": [
+        "Adds an Lfo modulator and a route to the filter's frequency with project.addTrackModulator and project.addTrackModulationRoute",
+        "Locks the Lfo to the beat with the Workspace's song-clock module (Sync on, song-clock x1 into the Lfo clock jack)",
+        "Reads the heard value with workspace.effectModulation and keeps the base with setDeviceParameter or an automation lane",
+        "Does not write the modulated value into the parameter or use its own timer or LFO node"
+      ]
     }
   ]
 }

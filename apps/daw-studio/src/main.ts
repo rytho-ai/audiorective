@@ -1,3 +1,4 @@
+import { duckerEffect } from "./views/devices/ducker";
 import { Workspace } from "@audiorective/daw/runtime";
 import { Project } from "@audiorective/daw/project";
 import { mountIo } from "./io";
@@ -39,6 +40,7 @@ async function boot() {
     ownsProject: true, // opening a project then disposes it
     ...webclapOptions,
     modules: studioModules,
+    effects: [duckerEffect],
   });
   const app = createApp(ctx, ws);
   mountLoopSync(app);

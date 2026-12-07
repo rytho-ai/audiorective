@@ -10,6 +10,7 @@ import { h, disposer } from "../../dom";
 import { t } from "../../i18n";
 import { starterInsert, starterInstrument } from "../../patch/modules";
 import { effectLabel, selectedInsert } from "./effects";
+import { keySection } from "./sidechain";
 import { mountDial } from "./patch-dial";
 import { mountRings } from "./modulation-knob";
 import { describeTypes, formatValue, openPatch, patchDataOf, patchDevice, samePatch, signalOf, silentReason, type PatchTarget } from "./patch-state";
@@ -281,6 +282,7 @@ export function rackInsertCard(
       sub.textContent = t("devices.patch.summaryInsert", { modules: patchDataOf(app, target)?.patch.modules.length ?? 0 });
     }),
   );
+  const key = keySection(app, track.id, slot.id, d);
   return h(
     "section",
     { class: "dv-card dv-fx dv-patch-card card", "data-slot": slot.id, "data-type": "rack", "data-role": "rack-insert", style: `--tc:${color}` },
@@ -292,9 +294,11 @@ export function rackInsertCard(
       sub,
       badge(target, d),
       h("span", { class: "spacer" }),
+      key.stat,
       ...header.slice(1),
     ),
     h("div", { class: "pbody" }, kn, thumb),
+    key.el,
     chips,
   );
 }

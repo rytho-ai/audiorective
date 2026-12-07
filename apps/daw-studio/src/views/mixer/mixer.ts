@@ -8,19 +8,11 @@ import { t } from "../../i18n";
 import { trackColor } from "../../colors";
 import { reduced, slideFrom, spawn } from "../../motion";
 import { mountControl, mountPeakMeter, dbText } from "../devices/controls";
+import { inputName, tapLabel } from "../devices/sidechain";
+import { shortSlotName, sidechainSection } from "./sidechain";
 import { openMenu } from "../devices/menu";
-import { addRackInsert } from "../devices/patch-card";
-import {
-  EFFECT_TYPES,
-  MAIN_BUS_ID,
-  addEffect,
-  effectLabel,
-  moveEffect,
-  openInsert,
-  removeEffect,
-  selectedInsert,
-  toggleBypass,
-} from "../devices/effects";
+import { insertMenuItems } from "../devices/insert-menu";
+import { MAIN_BUS_ID, moveEffect, openInsert, removeEffect, selectedInsert, slotLabel, toggleBypass } from "../devices/effects";
 import { feeders, mainOutput, panText, sendGain, setOutput, trackById, writeSend } from "./routing";
 import "../devices/devices.css";
 import "./mixer.css";
@@ -229,13 +221,11 @@ function strip(app: App, trackId: string, index: number | null, returns: Project
     class: "mx-add",
     title: t("mixer.insert.addTitle"),
     text: t("mixer.insert.add"),
-    onclick: (e: Event) =>
-      openMenu(e.currentTarget as HTMLElement, [
-        ...EFFECT_TYPES.map((x) => ({ label: x.label, hint: x.en, run: () => addEffect(app, trackId, x.type) })),
-        { label: t("devices.fx.rack"), hint: "Rack", run: () => addRackInsert(app, trackId) },
-      ]),
+    onclick: (e: Event) => openMenu(e.currentTarget as HTMLElement, insertMenuItems(app, trackId)),
   });
   root.append(inserts, plus);
+  // 側鏈 → 目標: the inserts this track's signal triggers, like sends (the master strip has none)
+  root.append(sidechainSection(app, trackId, d));
   d.add(
     effect(() => {
       const track = trackById(project, trackId);
@@ -369,10 +359,11 @@ function insertRow(app: App, trackId: string, slot: EffectSlot, index: number, c
     }),
     h("button", {
       class: "mx-iname",
-      title: t("mixer.insert.open", { name: effectLabel(slot.type) }),
-      text: slot.type === "compressor" ? t("mixer.insert.compShort") : effectLabel(slot.type), // "Comp": the strip is narrow
+      title: t("mixer.insert.open", { name: slotLabel(slot) }),
+      text: shortSlotName(slot), // "Comp": the strip is narrow
       onclick: () => openInsert(app, trackId, slot.id),
     }),
+    keyDot(app, slot),
     h(
       "span",
       { class: "mx-arrows" },
@@ -393,6 +384,28 @@ function insertRow(app: App, trackId: string, slot: EffectSlot, index: number, c
     ),
     h("button", { class: "mx-mini del", title: t("mixer.insert.remove"), text: "×", onclick: () => removeEffect(app, trackId, slot.id) }),
   );
+}
+
+/** The dot beside an insert that has a key: teal while its source plays, amber when the source track is gone. */
+function keyDot(app: App, slot: EffectSlot): HTMLElement | null {
+  const entries = Object.entries(slot.sidechain ?? {});
+  if (!entries.length) return null;
+  const gone = entries.find(([, source]) => !app.project.tracks.some((x) => x.id === source.trackId));
+  if (gone)
+    return h("i", {
+      class: "kd warn",
+      "data-role": "key-dot",
+      "data-state": "gone",
+      title: gone[1].label ? t("mixer.sc.dot.goneNamed", { name: gone[1].label }) : t("mixer.sc.dot.gone"),
+    });
+  const [jack, source] = entries[0]!;
+  const name = app.project.tracks.find((x) => x.id === source.trackId)!.name;
+  return h("i", {
+    class: "kd",
+    "data-role": "key-dot",
+    "data-state": "ok",
+    title: t("mixer.sc.dot.ok", { input: inputName(slot, jack), name, tap: tapLabel(source.tap) }),
+  });
 }
 
 function toggleMute(app: App, id: string) {
@@ -434,11 +447,7 @@ function masterStrip(app: App, mainBusId: string | null): Built {
     text: t("mixer.insert.add"),
     title: mainBusId ? t("mixer.master.addTitle") : t("mixer.master.noBus"),
     disabled: mainBusId ? null : "",
-    onclick: (e: Event) =>
-      openMenu(e.currentTarget as HTMLElement, [
-        ...EFFECT_TYPES.map((x) => ({ label: x.label, hint: x.en, run: () => addEffect(app, mainBusId!, x.type) })),
-        { label: t("devices.fx.rack"), hint: "Rack", run: () => addRackInsert(app, mainBusId!) },
-      ]),
+    onclick: (e: Event) => openMenu(e.currentTarget as HTMLElement, insertMenuItems(app, mainBusId!)),
   });
   root.append(inserts, plus);
   d.add(

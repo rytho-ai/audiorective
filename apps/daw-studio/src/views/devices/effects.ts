@@ -4,6 +4,7 @@ import { cell } from "@audiorective/core";
 import type { Project, ProjectTrack, EffectSlot } from "@audiorective/daw/project";
 import type { App } from "../../app";
 import { t, type MsgId } from "../../i18n";
+import { DUCKER_ID, duckerEffect } from "./ducker";
 
 export type EffectType = "eq" | "compressor" | "limiter" | "reverb" | "delay" | "filter";
 
@@ -40,6 +41,7 @@ export function paramName(id: string): string | undefined {
 }
 const PARAM_IDS = new Set([
   "wet",
+  "depth",
   "frequency",
   "q",
   "mode",
@@ -115,7 +117,7 @@ export function removeEffect(app: App, trackId: string, slotId: string) {
   write(
     app,
     trackId,
-    t("devices.undo.remove", { effect: effectLabel(slot.type) }),
+    t("devices.undo.remove", { effect: slotLabel(slot) }),
     track.effects.filter((e) => e.id !== slotId),
   );
   if (selectedInsert.value?.slotId === slotId) selectedInsert.value = null;
@@ -131,7 +133,7 @@ export function moveEffect(app: App, trackId: string, slotId: string, to: number
   const next = [...track.effects];
   const [slot] = next.splice(from, 1);
   next.splice(target, 0, slot!);
-  write(app, trackId, t("devices.undo.reorder", { effect: effectLabel(slot!.type) }), next);
+  write(app, trackId, t("devices.undo.reorder", { effect: slotLabel(slot!) }), next);
 }
 
 export function toggleBypass(app: App, trackId: string, slotId: string) {
@@ -141,7 +143,7 @@ export function toggleBypass(app: App, trackId: string, slotId: string) {
   write(
     app,
     trackId,
-    t(slot.enabled ? "devices.undo.bypass" : "devices.undo.enable", { effect: effectLabel(slot.type) }),
+    t(slot.enabled ? "devices.undo.bypass" : "devices.undo.enable", { effect: slotLabel(slot) }),
     track.effects.map((e) => (e.id === slotId ? { ...e, enabled: !e.enabled } : e)),
   );
 }
@@ -151,4 +153,21 @@ export function openInsert(app: App, trackId: string, slotId: string | null) {
   app.ui.selectedTrackId.value = trackId;
   selectedInsert.value = slotId ? { trackId, slotId } : null;
   app.ui.dock.value = "devices";
+}
+
+/** The name of an insert in the current language: a built-in kind by its label, the Ducker by its name, another custom effect by its ID. */
+export const slotLabel = (slot: EffectSlot): string =>
+  slot.type === "custom" ? (slot.effect === DUCKER_ID ? t("devices.fx.ducker") : slot.effect) : effectLabel(slot.type);
+
+/** Adds a Ducker insert at the end of a track's chain (one Undo step) and selects it. */
+export function addDucker(app: App, trackId: string): string | undefined {
+  const track = trackOf(app.project, trackId);
+  if (!track) return undefined;
+  const taken = new Set(track.effects.map((e) => e.id));
+  let n = 1;
+  while (taken.has(`ducker${n}`)) n++;
+  const slot = duckerEffect.slot({ id: `ducker${n}` });
+  write(app, trackId, t("devices.undo.add", { effect: t("devices.fx.ducker") }), [...track.effects, slot]);
+  selectedInsert.value = { trackId, slotId: slot.id };
+  return slot.id;
 }

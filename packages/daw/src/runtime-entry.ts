@@ -13,6 +13,7 @@ export { importAudioFiles, renderStems } from "./exchange";
 export type { AudioFileInput, ImportAudioFilesOptions, ImportAudioFilesResult, RenderStemsOptions, StemsResult } from "./exchange";
 export { WORKSPACE_WARNING_CODES } from "./workspace-warning";
 export type { WorkspaceWarning, WorkspaceWarningCode, WorkspaceWarningSeverity } from "./workspace-warning";
+export type { SidechainProblem } from "./mixer";
 export type { LiveNote, LiveNoteInput } from "./live-notes";
 export { moduleEffect } from "./module-effect";
 export type { ModuleEffectOptions } from "./module-effect";

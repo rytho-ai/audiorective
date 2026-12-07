@@ -901,6 +901,8 @@ describe("structured warnings: cells.warningEntries", () => {
       "generator.not-defined": "warning",
       "generator.failed": "warning",
       "latency.clamped": "warning",
+      "sidechain.input-missing": "warning",
+      "sidechain.source-missing": "warning",
       "stretch.varispeed": "warning",
       "stretch.render-failed": "warning",
       "stem.muted": "warning",

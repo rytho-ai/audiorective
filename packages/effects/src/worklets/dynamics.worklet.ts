@@ -3,6 +3,8 @@ export const DYNAMICS_WORKLET_NAME = "audiorective-dynamics";
 // Feedforward stereo-linked dynamics processor. The soft-knee branch of the gain computer is
 // only reachable when knee > 0 — at knee = 0 it divides by zero, so W > 0 gates it and the
 // hard-knee branch (over < 0 ? xdb : T + over/R) is taken instead, which is exact at knee = 0.
+// Input 0 is the audio. Input 1 is the key: while \`external\` is on, the detector reads the key's peak (over the same lookahead window)
+// instead of the audio's, and the gain it computes still applies to input 0. With \`external\` off the key is ignored.
 export const DYNAMICS_WORKLET = /* js */ `
 const RATIO_INFINITE = 1000;
 class DynamicsProcessor extends AudioWorkletProcessor {
@@ -21,12 +23,15 @@ class DynamicsProcessor extends AudioWorkletProcessor {
     this.lookahead = Math.max(0, Math.round(options.processorOptions?.lookaheadSamples ?? 0));
     const size = this.lookahead + 128;
     this.rings = [new Float32Array(size), new Float32Array(size)];
+    this.keyRings = [new Float32Array(size), new Float32Array(size)];
+    this.external = !!options.processorOptions?.external;
     this.write = 0;
     this.env = 0;
     this.maxEnv = 0;
     this.sinceReport = 0;
     this.disposed = false;
     this.port.onmessage = (e) => {
+      if (typeof e.data?.external === "boolean") this.external = e.data.external;
       if (e.data?.dispose) {
         this.disposed = true;
         this.port.close();
@@ -43,18 +48,22 @@ class DynamicsProcessor extends AudioWorkletProcessor {
     const makeup = p.makeup[0];
     const L = this.lookahead, rings = this.rings, size = rings[0].length;
     const inL = input[0], inR = input[1] ?? input[0];
+    const key = inputs[1] ?? [], kL = key[0], kR = key[1] ?? key[0];
+    const keyRings = this.keyRings, detect = this.external ? keyRings : rings;
     for (let i = 0; i < n; i++) {
       const w = (this.write + i) % size;
       rings[0][w] = inL ? inL[i] : 0;
       rings[1][w] = inR ? inR[i] : 0;
+      keyRings[0][w] = kL ? kL[i] : 0;
+      keyRings[1][w] = kR ? kR[i] : 0;
       // detector: peak over the lookahead window ending at the sample just written
       let x = 0;
       if (L === 0) {
-        x = Math.max(Math.abs(rings[0][w]), Math.abs(rings[1][w]));
+        x = Math.max(Math.abs(detect[0][w]), Math.abs(detect[1][w]));
       } else {
         for (let k = 0; k <= L; k++) {
           const idx = (w - k + size) % size;
-          const a = Math.abs(rings[0][idx]), b = Math.abs(rings[1][idx]);
+          const a = Math.abs(detect[0][idx]), b = Math.abs(detect[1][idx]);
           if (a > x) x = a; if (b > x) x = b;
         }
       }

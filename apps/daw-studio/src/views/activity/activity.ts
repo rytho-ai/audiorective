@@ -1,5 +1,6 @@
 // The status line and activity log at the right end of the dock strip: the latest message stays visible, the button opens
 // the recent history (status, warnings, errors with their time). Toasts keep working; every toast also lands here.
+import { warningText } from "../devices/sidechain";
 import { effect, untracked } from "@audiorective/core";
 import type { App } from "../../app";
 import { h, disposer } from "../../dom";
@@ -53,7 +54,7 @@ export function mountActivity(host: HTMLElement, app: App): () => void {
           const key = `${w.time}|${w.code}|${w.message}`;
           now.add(key);
           // severity "error" = audio missing or wrong; "warning" = the song plays but differs from what was asked
-          if (!seen.has(key)) logActivity(w.message, w.severity === "error" ? "error" : "warn", { code: w.code, at: w.time });
+          if (!seen.has(key)) logActivity(warningText(app, w), w.severity === "error" ? "error" : "warn", { code: w.code, at: w.time });
         }
         seen = now;
       });

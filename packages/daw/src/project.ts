@@ -94,6 +94,7 @@ export type {
   SetClipLoopEdit,
   SetClipNameEdit,
   SetClipSourceRangeEdit,
+  SetEffectSidechainEdit,
   SetMarkersEdit,
   SetMasterVolumeEdit,
   SetMidiClipEdit,
@@ -155,6 +156,17 @@ export {
   generatorDeviceId,
   splitGeneratorDeviceId,
 } from "./device-parameters";
+export { SIDECHAIN_TAPS, checkTrackLoops } from "./sidechain";
+export type {
+  RoutingVerdict,
+  SidechainChoice,
+  SidechainInputs,
+  SidechainRefusal,
+  SidechainSource,
+  SidechainSources,
+  SidechainTap,
+  TrackSidechain,
+} from "./sidechain";
 export { patchDeviceId, splitPatchDeviceId, DEFAULT_PATCH_VOICES, MAX_PATCH_VOICES } from "./rack-patch";
 export { MAX_ROUTE_DEPTH, noModulation, splitRouteTarget } from "./modulation";
 export type { ModulationRoute, TrackModulation } from "./modulation";

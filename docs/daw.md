@@ -1280,21 +1280,23 @@ const when = new Date(entries[0]?.time ?? 0); // time is Date.now() of the momen
 
 Each entry is frozen `{ code, severity, message, time }`. `code` names the cause and is stable: the sentence may be reworded, the code is not. `severity` is fixed per code (`WORKSPACE_WARNING_CODES` maps each code to it): `"error"` means audio is missing or wrong, `"warning"` means the song plays but differs from what the file or the caller asked for. `time` is milliseconds since the epoch when the Workspace recorded it (for a sentence that came with the file or from `WorkspaceOptions.warnings`, when the Workspace opened it). Like `warnings`, the cell is a snapshot replaced on every write, and `open` replaces it with the new file's. Offline renders (`renderMixRange`, `renderStems`, `renderSession`) return `warnings` as plain sentences and `warningEntries` as the same list with codes (the same order and count; for a dry insert the entry is the render workspace's own `effect.insert-dry`), and the MCP tools `listen` and `export_stems` pass both on.
 
-| Code                      | Severity  | Cause                                                                                                                                                                 |
-| ------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `device.no-bundle`        | `error`   | A WebCLAP device has no bundle URL and `resolveBundle` found none; it passes no audio.                                                                                |
-| `device.clap-id-mismatch` | `error`   | The bundle holds a plug-in with another CLAP ID than the device names.                                                                                                |
-| `device.load-failed`      | `error`   | The bundle could not be fetched or started, or its saved state could not be restored. The sentence ends with the one-line load error.                                 |
-| `device.state-not-stored` | `warning` | A device's parameter values could not be written to the song.                                                                                                         |
-| `effect.insert-dry`       | `warning` | A custom insert plays dry: no definition, a failing `create` or load, or an automation lane it cannot follow ([Custom effects](#custom-effects)).                     |
-| `generator.not-defined`   | `warning` | A track's generator is not in `WorkspaceOptions.generators`; the track plays its clips only.                                                                          |
-| `generator.failed`        | `warning` | A generator's `generate` threw, or returned notes that break its rules, for one window.                                                                               |
-| `latency.clamped`         | `warning` | A track needs more than the 1 second of latency compensation and is clamped.                                                                                          |
-| `stretch.varispeed`       | `warning` | Stretched clips of an opened file play varispeed: no `stretch` processor was given.                                                                                   |
-| `stretch.render-failed`   | `warning` | The stretch processor failed on one clip; it plays varispeed.                                                                                                         |
-| `stem.muted`              | `warning` | `renderStems` only: a muted track's stem is silent. Appears in a `StemsResult`, never in `cells.warningEntries`.                                                      |
-| `stem.no-instrument`      | `warning` | `renderStems` only: a MIDI track with no device, `instruments` entry or saved sampler has a silent stem. Appears in a `StemsResult`, never in `cells.warningEntries`. |
-| `file.read`               | `warning` | A sentence from the `.dawproject` reader, the audio decoder or the caller's `WorkspaceOptions.warnings`. Read `message`; these are not split further.                 |
+| Code                       | Severity  | Cause                                                                                                                                                                 |
+| -------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `device.no-bundle`         | `error`   | A WebCLAP device has no bundle URL and `resolveBundle` found none; it passes no audio.                                                                                |
+| `device.clap-id-mismatch`  | `error`   | The bundle holds a plug-in with another CLAP ID than the device names.                                                                                                |
+| `device.load-failed`       | `error`   | The bundle could not be fetched or started, or its saved state could not be restored. The sentence ends with the one-line load error.                                 |
+| `device.state-not-stored`  | `warning` | A device's parameter values could not be written to the song.                                                                                                         |
+| `effect.insert-dry`        | `warning` | A custom insert plays dry: no definition, a failing `create` or load, or an automation lane it cannot follow ([Custom effects](#custom-effects)).                     |
+| `generator.not-defined`    | `warning` | A track's generator is not in `WorkspaceOptions.generators`; the track plays its clips only.                                                                          |
+| `generator.failed`         | `warning` | A generator's `generate` threw, or returned notes that break its rules, for one window.                                                                               |
+| `sidechain.source-missing` | `warning` | A sidechain's source track is gone; the insert's input is silent.                                                                                                     |
+| `sidechain.input-missing`  | `warning` | A sidechain names an input the live insert does not have.                                                                                                             |
+| `latency.clamped`          | `warning` | A track needs more than the 1 second of latency compensation and is clamped.                                                                                          |
+| `stretch.varispeed`        | `warning` | Stretched clips of an opened file play varispeed: no `stretch` processor was given.                                                                                   |
+| `stretch.render-failed`    | `warning` | The stretch processor failed on one clip; it plays varispeed.                                                                                                         |
+| `stem.muted`               | `warning` | `renderStems` only: a muted track's stem is silent. Appears in a `StemsResult`, never in `cells.warningEntries`.                                                      |
+| `stem.no-instrument`       | `warning` | `renderStems` only: a MIDI track with no device, `instruments` entry or saved sampler has a silent stem. Appears in a `StemsResult`, never in `cells.warningEntries`. |
+| `file.read`                | `warning` | A sentence from the `.dawproject` reader, the audio decoder or the caller's `WorkspaceOptions.warnings`. Read `message`; these are not split further.                 |
 
 ### Mount playback controls
 
@@ -1738,6 +1740,25 @@ A WebCLAP device or an effect can delay its own signal (plug-in lookahead, a con
 - **Limit.** One edge compensates up to 1 second. A track that would need more is clamped and adds one line to `cells.warnings`: `Track "…" needs … samples of latency compensation, more than the 1 second limit: its compensation is clamped to 1 second.` An offline render stops on that warning like any other.
 - **Not compensated.** The live playhead and widgets, recording-take placement (`takePosition` keeps its own input-latency correction), per-clip alignment, and latency from outside the Workspace.
 
+### Sidechains between tracks
+
+An insert can take a second signal that steers it without passing through it: a `Ducker` (`sidechain`), a `Compressor` (its `external` switch makes the detector follow the key), a rack insert with a Sidechain In module, or a module effect's other audio input jacks. Feed one from another track with `project.setEffectSidechain(trackId, slotId, jack, source)`, where `source` is `{ trackId, tap }` or `null` to clear:
+
+```ts fragment: duckerDefinition is the app's own EffectDefinition of a Ducker
+const kick = project.addTrack("Kick", "audio");
+const pad = project.addTrack("Pad", "midi");
+project.setTrackEffects(pad.id, [duckerDefinition.slot({ id: "duck" })]); // an app-defined Ducker insert
+project.edit("Duck the pad", () => project.setEffectSidechain(pad.id, "duck", "sidechain", { trackId: kick.id, tap: "pre-fader" }));
+```
+
+- **Saved on the slot, by input name.** The slot carries `sidechain: { sidechain: { trackId, tap } }` and nothing else, in the song's insert state. The key follows the track's ID, so a rename changes nothing about the sound; the entry also keeps the source's name as `label` (set with the source, refreshed by `setTrackName` in the same edit) so a view can say which track a deleted source was. `project.sidechainSources(trackId, slotId, jack)` lists the tracks an input can take (`available`) and the ones it cannot with the reason (`refused`); `project.trackSidechains(trackId)` lists a track's sidechains; the `setEffectSidechain` operation does the same for an agent.
+- **Taps.** `"pre-fader"` is after the source's devices and inserts and before its volume (and volume automation), pan, mute and solo, so a muted or pulled-down kick still keys; `"post-fader"` is the strip's tap, after them, so it follows the fader and the mute. A tap before the source's inserts is not offered.
+- **Compressor key.** A built-in compressor slot detects from its key while the slot names a `sidechain` source, and from its own audio otherwise; with a source that is gone the key is silence, so it does not compress. `Limiter` takes no key.
+- **No loops.** The outputs, sends and sidechains of the tracks may not form a delay-free loop. `setEffectSidechain`, `setTrackRouting` and `setTrackEffects` refuse one and the message names the tracks in order, such as `"Pad" sends to "Bus", "Bus" keys "Pad"`; a later send cannot close a loop through an existing sidechain. `checkTrackLoops(tracks)` is the same check as a verdict (`{ ok: true }` or `{ ok: false, reason: "delay-free-loop", message, loop }`).
+- **A deleted source.** Deleting the track leaves the entry: the input goes silent, `workspace.sidechainProblems()` lists it (`reason: "source-missing"`) and one warning with the code `sidechain.source-missing` is added; Undo of the delete brings the key back. An input the live insert does not have (`"input-missing"`) is reported the same way and connects nothing. `workspace.sidechainInputs(trackId, slotId)` lists the inputs a live insert has.
+- **Latency.** The key lines up with the audio it steers and is never late. A key from a faster source than the audio at the insert (an insert before it that reports latency) is delayed to match. A key from a slower source (a kick track that reports latency) would arrive late, so the keyed track's audio is held back just enough before its inserts (a delay ahead of the chain, like the compensation delays: made only when needed), and the mix lags by that much like any latency; `cells.latency` includes it. Key delays and leads count against the 1 second limit of [Latency compensation](#latency-compensation).
+- **Live edits.** Connecting or clearing a key fades it over 15 ms; the key never reaches an output, so no click comes from the edit itself. A change that makes a track newly need compensation (a source that gains latency) steps its delay like any compensation edit. Offline renders wire the keys the same way, and a render does not refuse a song whose sidechain has no source: it renders the silent key.
+
 ### Modulators on a track's effects
 
 A track can hold modulators beside its inserts: modules of the Workspace's catalog (a synth `Lfo` or `Env`, or the Workspace's own `song-clock`) that move insert parameters. A parameter has three values: its **base** (the song's value, the knob, a macro or an automation lane), a **modulation range** (what its routes can sweep), and the **heard value** (the base plus what the routes add now, kept inside the parameter's range). A route never writes the base: it adds to the `AudioParam`'s sum on the audio thread, so automation and `setDeviceParameter` keep writing the base and Undo never has a modulated value to restore.
@@ -2014,12 +2035,12 @@ types: SaveWorkspaceOptions
 
 ```text
 values: AudioMedia, AudioMediaWriter, ClipTimeMap, DEFAULT_PATCH_VOICES, GENERATOR_MAX_NOTE_BEATS,
-  GENERATOR_WINDOW_BEATS, MAX_PATCH_VOICES, MAX_ROUTE_DEPTH, MeterMap, MidiClip, Project, ProjectSession, TempoMap,
-  audioClipTimeMap, clipGainAt, controllerExpressions, controllerMax, controllerRestValue, controllerSampleBeats,
-  defineEffect, defineExtension, defineGenerator, defineOperation, effectDeviceId, effectMacroRange, exportMidiFile,
-  generatorDeviceId, importMidiFile, mixerDeviceId, noModulation, normalizeClipEnvelope, patchDeviceId, rackSlot,
-  sessionFor, splitEffectDeviceId, splitGeneratorDeviceId, splitMixerDeviceId, splitPatchDeviceId, splitRouteTarget,
-  tuningFrequency, unityClipEnvelope
+  GENERATOR_WINDOW_BEATS, MAX_PATCH_VOICES, MAX_ROUTE_DEPTH, MeterMap, MidiClip, Project, ProjectSession,
+  SIDECHAIN_TAPS, TempoMap, audioClipTimeMap, checkTrackLoops, clipGainAt, controllerExpressions, controllerMax,
+  controllerRestValue, controllerSampleBeats, defineEffect, defineExtension, defineGenerator, defineOperation,
+  effectDeviceId, effectMacroRange, exportMidiFile, generatorDeviceId, importMidiFile, mixerDeviceId, noModulation,
+  normalizeClipEnvelope, patchDeviceId, rackSlot, sessionFor, splitEffectDeviceId, splitGeneratorDeviceId,
+  splitMixerDeviceId, splitPatchDeviceId, splitRouteTarget, tuningFrequency, unityClipEnvelope
 types: AddMidiClipEdit, AddNotesEdit, AddSceneEdit, AddTrackEdit, AudioClip, AudioClipBase, AudioClipGainAutomation,
   AudioClipOptions, AudioClipSource, AudioClipStretch, AudioClipStretchInit, AudioMediaChunk, AudioMediaSpan,
   AudioMediaStorage, AudioSourceSpan, BeatRange, BusRole, ClearSlotEdit, ClipEnvelope, ClipGainPointEdit,
@@ -2037,16 +2058,17 @@ types: AddMidiClipEdit, AddNotesEdit, AddSceneEdit, AddTrackEdit, AudioClip, Aud
   ProjectEditRejection, ProjectEditRequest, ProjectEditSongPart, ProjectExtension, ProjectMarker, ProjectMidiData,
   ProjectMidiEvent, ProjectOperation, ProjectOperations, ProjectOptions, ProjectOverview, ProjectSend,
   ProjectSlotClipSummary, ProjectTrack, ProjectVersion, RackSlot, RemoveClipEdit, RemoveDeviceEdit, RemoveNotesEdit,
-  RemoveSceneEdit, RemoveTrackEdit, RenameSceneEdit, ResizeClipEdit, ReverbSlot, RippleDeleteEdit, SamplerZone,
-  SamplerZoneInput, SecondsRange, SessionScene, SessionSlot, SetAudioClipEnvelopeEdit, SetAudioClipGainAutomationEdit,
-  SetClipLoopEdit, SetClipNameEdit, SetClipSourceRangeEdit, SetControllerLaneEdit, SetDeviceParameterEdit,
-  SetMarkersEdit, SetMasterVolumeEdit, SetMidiClipEdit, SetParameterAutomationEdit, SetTempoChangesEdit,
-  SetTimeSignatureChangesEdit, SetTitleEdit, SetTrackEffectPresetEdit, SetTrackEffectsEdit, SetTrackGeneratorEdit,
-  SetTrackMacroValueEdit, SetTrackMutedEdit, SetTrackNameEdit, SetTrackPanEdit, SetTrackRoutingEdit,
-  SetTrackSamplerEdit, SetTrackSoloEdit, SetTrackTuningEdit, SetTrackVolumeEdit, SetTuningEdit, SetVolumeAutomationEdit,
-  SplitClipEdit, TempoChange, TimeRange, TimeSignatureChange, TrackGenerator, TrackKind, TrackModulation, TrackPatch,
-  TrackPatchInput, TrackRouting, TrackSampler, TrackSamplerInput, TrackSamplerSummary, Tuning, VolumePointEdit,
-  WebClapDevice
+  RemoveSceneEdit, RemoveTrackEdit, RenameSceneEdit, ResizeClipEdit, ReverbSlot, RippleDeleteEdit, RoutingVerdict,
+  SamplerZone, SamplerZoneInput, SecondsRange, SessionScene, SessionSlot, SetAudioClipEnvelopeEdit,
+  SetAudioClipGainAutomationEdit, SetClipLoopEdit, SetClipNameEdit, SetClipSourceRangeEdit, SetControllerLaneEdit,
+  SetDeviceParameterEdit, SetEffectSidechainEdit, SetMarkersEdit, SetMasterVolumeEdit, SetMidiClipEdit,
+  SetParameterAutomationEdit, SetTempoChangesEdit, SetTimeSignatureChangesEdit, SetTitleEdit, SetTrackEffectPresetEdit,
+  SetTrackEffectsEdit, SetTrackGeneratorEdit, SetTrackMacroValueEdit, SetTrackMutedEdit, SetTrackNameEdit,
+  SetTrackPanEdit, SetTrackRoutingEdit, SetTrackSamplerEdit, SetTrackSoloEdit, SetTrackTuningEdit, SetTrackVolumeEdit,
+  SetTuningEdit, SetVolumeAutomationEdit, SidechainChoice, SidechainInputs, SidechainRefusal, SidechainSource,
+  SidechainSources, SidechainTap, SplitClipEdit, TempoChange, TimeRange, TimeSignatureChange, TrackGenerator, TrackKind,
+  TrackModulation, TrackPatch, TrackPatchInput, TrackRouting, TrackSampler, TrackSamplerInput, TrackSamplerSummary,
+  TrackSidechain, Tuning, VolumePointEdit, WebClapDevice
 ```
 
 ### `@audiorective/daw/selection`
@@ -2071,8 +2093,8 @@ values: WORKSPACE_WARNING_CODES, Workspace, WorkspaceLoop, createOpfsAudioMediaW
 types: AudioFallbackOptions, AudioFileInput, EffectModulationReading, ImportAudioFilesOptions, ImportAudioFilesResult,
   LiveNote, LiveNoteInput, MixRangeOptions, MixRangeResult, MixSeam, ModuleEffectOptions, PatchHost, PitchFilterRow,
   PitchFilters, PlaybackEditStatus, PreparedClipStretch, RangeAuditionState, RenderSessionOptions, RenderSessionResult,
-  RenderStemsOptions, StemsResult, TakeAnchor, TrackInstrument, WorkspaceLevels, WorkspaceOpenOptions, WorkspaceOptions,
-  WorkspacePlayer, WorkspaceSource, WorkspaceWarning, WorkspaceWarningCode, WorkspaceWarningSeverity
+  RenderStemsOptions, SidechainProblem, StemsResult, TakeAnchor, TrackInstrument, WorkspaceLevels, WorkspaceOpenOptions,
+  WorkspaceOptions, WorkspacePlayer, WorkspaceSource, WorkspaceWarning, WorkspaceWarningCode, WorkspaceWarningSeverity
 ```
 
 ### `@audiorective/daw/mcp`
@@ -2157,14 +2179,18 @@ types: McpTool, McpToolCategory, McpToolResult, McpToolsOptions, OpSpec
 | `Project scene slot holds content the model does not carry; remove it in the other application first.` / `Project scene is missing from the file it was opened from.`                                                                             | A Session clip was put into a slot that holds a clip the model cannot play, or into a scene that is not in the file. Use an empty slot.                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `Project audio needs a PCM or IEEE float WAV asset.`                                                                                                                                                                                              | The file is not an 8, 16, 24 or 32-bit PCM or 32 or 64-bit float WAV. Convert it, or open the clip's file in the other application.                                                                                                                                                                                                                                                                                                                                                                                                                       |
 
-| Routing message                                                                   | Fix                                                                   |
-| --------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| `Project bus roles need a bus track and a supported role.`                        | Use `busRole` on a bus with role `submix` or `effect`.                |
-| `Project track routing needs an existing track.`                                  | Add the track first; a running Workspace rewires it by itself.        |
-| `Project routes need existing buses, unique sends and non-negative send gain.`    | Use current bus IDs, one send per bus and a non-negative linear gain. |
-| `Project track routing cannot form a cycle.`                                      | Remove the feedback edge between buses.                               |
-| `Project has duplicate channel IDs.` / `Project bus tracks cannot contain clips.` | Use unique channel IDs and put clips on source tracks.                |
-| `Project has unsupported send settings.`                                          | Use post-fader sends with linear gain.                                |
+| Routing message                                                                                               | Fix                                                                                                      |
+| ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `Project bus roles need a bus track and a supported role.`                                                    | Use `busRole` on a bus with role `submix` or `effect`.                                                   |
+| `Project track routing needs an existing track.`                                                              | Add the track first; a running Workspace rewires it by itself.                                           |
+| `Project routes need existing buses, unique sends and non-negative send gain.`                                | Use current bus IDs, one send per bus and a non-negative linear gain.                                    |
+| `Project track routing cannot form a cycle: …`                                                                | Remove the feedback edge (the message names the tracks, buses, sends and sidechains on the loop).        |
+| `Project sidechain refused: it would close a delay-free loop: …`                                              | Choose a source that is not downstream of the insert's track (`project.sidechainSources` lists them).    |
+| `Project sidechain needs an existing track and insert.` / `…an existing source track.`                        | Use IDs from `project.tracks` and the insert's `id`.                                                     |
+| `Project sidechain needs a source { trackId, tap } with tap …` / `…the name of the insert's input…`           | Pass `{ trackId, tap: "pre-fader" \| "post-fader" }` or `null`, and an input name such as `"sidechain"`. |
+| `Project sidechain sources need an existing track and insert.` / `Project sidechains need an existing track.` | Read them for a track and insert that exist.                                                             |
+| `Project has duplicate channel IDs.` / `Project bus tracks cannot contain clips.`                             | Use unique channel IDs and put clips on source tracks.                                                   |
+| `Project has unsupported send settings.`                                                                      | Use post-fader sends with linear gain.                                                                   |
 
 | Effects message                                                                                                                                                                                                                                                                                                                                                                            | Fix                                                                                                                                                                                                                                                                                                                                                             |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

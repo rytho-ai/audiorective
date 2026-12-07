@@ -46,7 +46,7 @@ rack.setParam("amp.level", 0.5);
 const amp = rack.module("amp", Vca); // typed as a Vca, not a bare Module
 ```
 
-`createRack({ catalog, patch, engine })` builds on the engine's context. `output` names the module types whose first output feeds the destination (`engine.context.destination`, or `destination`); without it nothing is routed and you wire outputs yourself. `input` names the module types whose first input the host's `input` feeds ([under a host](#audio-in-and-out-of-a-hosted-rack)). `voices` is the channel count of every `voices` jack (which of them are live, `activeModule.activeVoices`, is yours to set). `newId(type, patch)` names a module added without an id (default: the type and the first free number, `vco1`). `fade` is the seconds a cable fades in or out and a removed module waits before it is disposed (default 0.008). `owner` is the processor whose latency should include the rack's internal paths.
+`createRack({ catalog, patch, engine })` builds on the engine's context. `output` names the module types whose first output feeds the destination (`engine.context.destination`, or `destination`); without it nothing is routed and you wire outputs yourself. `input` names the module types whose first input the host's `input` feeds ([under a host](#audio-in-and-out-of-a-hosted-rack)), and `sidechain` those the host's `sidechain` feeds. `voices` is the channel count of every `voices` jack (which of them are live, `activeModule.activeVoices`, is yours to set). `newId(type, patch)` names a module added without an id (default: the type and the first free number, `vco1`). `fade` is the seconds a cable fades in or out and a removed module waits before it is disposed (default 0.008). `owner` is the processor whose latency should include the rack's internal paths.
 
 - **Modules** follow `patch.modules` by id and type: a change of params keeps the module and its audio state, a new id builds one, a removed one is disposed after its cables have faded. `rack.rebuild()` builds all of them again. `rack.modules` is a tracked map by id; `rack.module(id)` and `rack.module(id, Type)` read one (the second keeps the subclass type and returns `undefined` for another type).
 - **Cables** are the patch's cable list handed to `defineGraph` (so the graph solves latency, refuses a loop that cannot sound and fades cables); a cable with a `depth` runs through a gain.
@@ -135,6 +135,8 @@ connectMcpBridge(tools, "ws://127.0.0.1:7793");
 
 `prefix` namespaces the names, `notes` goes first in `list_module_types` (state the signal convention there), `ignore` lists module types `read_patch` does not warn about, and `decorate(view)` adds an app's own fields and `hints` to `read_patch`. The tools live in `rack`, not `mcp`, so `mcp` keeps importing no other package (as `daw/mcp` does); their `McpTool` type is structurally the same as the page's, and a test keeps the two assignable.
 
+A hosted rack can take a second signal, a key, the same way. `SidechainIn` (`sidechain-in`) is a stereo pass-through with a `level` param like `AudioIn`; `host.sidechain` is the node whose signal feeds the `in` jack of every module of the `sidechain` types. A DAW rack insert uses it for the key another track sends it ([sidechains between tracks](./daw.md#sidechains-between-tracks)); patch its `out` on to an envelope follower or a control input. The key reaches the output only if you cable it there.
+
 ## Exports
 
 Every name below is exported by the entry named in its heading, and nothing else is. `pnpm check:exports` fails when a list and the package's built declarations differ; `node scripts/check-exports.mjs --write` regenerates it.
@@ -142,8 +144,8 @@ Every name below is exported by the entry named in its heading, and nothing else
 ### `@audiorective/rack`
 
 ```text
-values: AudioIn, AudioOut, PANEL_WIDTH, PATCH_VERSION, checkCable, checkPatch, createRack, emptyPatch, isModuleId,
-  layoutPatch, panelHeight, rackEdits, splitRef, validatePatch
+values: AudioIn, AudioOut, PANEL_WIDTH, PATCH_VERSION, SidechainIn, checkCable, checkPatch, createRack, emptyPatch,
+  isModuleId, layoutPatch, panelHeight, rackEdits, splitRef, validatePatch
 types: AddResult, Cable, EditResult, HostedRackOptions, JackRef, ParamRef, ParamValue, Patch, PatchModule, PatchProblem,
   Position, Rack, RackBaseOptions, RackEdit, RackEdits, RackEditsOptions, RackOptions, RackVerdict, RefusalReason,
   StandaloneRackOptions

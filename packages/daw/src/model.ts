@@ -27,6 +27,17 @@ import { normalizeTuning, type Tuning } from "./tuning";
 import { normalizeTrackPatch, replacePatch, splitPatchDeviceId, withPatchParameter, type TrackPatch, type TrackPatchInput } from "./rack-patch";
 import { isModuleId, splitRef, type ParamValue, type Patch } from "@audiorective/rack";
 import { MAX_ROUTE_DEPTH, modulationAfterEffects, modulationWithPatch, noModulation, normalizeModulation, type TrackModulation } from "./modulation";
+import {
+  checkTrackLoops,
+  SIDECHAIN_TAPS,
+  sidechainSources,
+  trackSidechains,
+  withSidechain,
+  type SidechainSource,
+  type SidechainSources,
+  type SidechainTap,
+  type TrackSidechain,
+} from "./sidechain";
 import { normalizeTrackSampler, sameTrackSampler, type TrackSampler, type TrackSamplerInput } from "./track-sampler";
 import {
   normalizeEffects,
@@ -2769,7 +2780,25 @@ export class Project {
     validateXmlText(name);
     const track = this.s.tracks.find((item) => item.id === trackId);
     if (!track || !name.trim()) throw new RangeError("Project track name needs an existing track and non-empty name.");
-    this.replace(track, { name: name.trim() });
+    const renamed = name.trim();
+    // a sidechain entry keeps its source's name (for the warning when that track is deleted): follow the rename in the same edit
+    const tracks = this.s.tracks.map((item) => {
+      if (item.id === trackId) return Object.freeze({ ...item, name: renamed });
+      if (!item.effects.some((slot) => Object.values(slot.sidechain ?? {}).some((source) => source.trackId === trackId && source.label !== renamed)))
+        return item;
+      const effects = item.effects.map((slot) => {
+        if (!slot.sidechain) return slot;
+        const sidechain = Object.fromEntries(
+          Object.entries(slot.sidechain).map(([jack, source]) => [
+            jack,
+            source.trackId === trackId ? Object.freeze({ ...source, label: renamed }) : source,
+          ]),
+        );
+        return Object.freeze({ ...slot, sidechain: Object.freeze(sidechain) }) as EffectSlot;
+      });
+      return Object.freeze({ ...item, effects: Object.freeze(effects) });
+    });
+    this.commit({ tracks: Object.freeze(tracks) });
   }
 
   /** Mute or unmute a track. Mute wins over solo. Default unmuted. Outside `project.edit` it makes no Undo step and no new `cells.version`. */
@@ -2811,17 +2840,15 @@ export class Project {
     ) {
       throw new Error("Project routes need existing buses, unique sends and non-negative send gain.");
     }
-    const visited = new Set<string>();
-    function reachesSource(id: string): boolean {
-      if (id === trackId) return true;
-      if (visited.has(id)) return false;
-      visited.add(id);
-      const { outputBusId, sends } = tracks.get(id)!.routing;
-      return (outputBusId !== null && reachesSource(outputBusId)) || sends.some(({ busId }) => reachesSource(busId));
-    }
-    if ((routing.outputBusId !== null && reachesSource(routing.outputBusId)) || targets.some(reachesSource)) {
-      throw new Error("Project track routing cannot form a cycle.");
-    }
+    const loops = checkTrackLoops(
+      this.s.tracks.map((item) =>
+        item.id === trackId
+          ? { ...item, routing: { outputBusId: routing.outputBusId, sends: routing.sends.map(({ busId, gain }) => ({ busId, gain })) } }
+          : item,
+      ),
+      trackId,
+    );
+    if (!loops.ok) throw new Error(`Project track routing cannot form a cycle: ${loops.message}`);
     const next = Object.freeze({
       outputBusId: routing.outputBusId,
       sends: Object.freeze(routing.sends.map(({ busId, gain }) => Object.freeze({ busId, gain }))),
@@ -2853,6 +2880,7 @@ export class Project {
     const track = this.s.tracks.find((item) => item.id === trackId);
     if (!track) throw new Error("Project effects need an existing track.");
     const checked = normalizeEffects(effects);
+    this.assertNoSidechainLoop(track, checked);
     const effectMacros = retainEffectMacroTargets(checked, track.effectMacros);
     const parameterAutomation = lanesAfterEffects(track, checked);
     const modulation = modulationAfterEffects(track.modulation, checked);
@@ -2876,12 +2904,64 @@ export class Project {
     );
   }
 
+  /** Throws when `effects` on `track` would close a delay-free loop through the sidechains (the tracks' buses and sends included). Costs nothing for inserts with no sidechain. */
+  private assertNoSidechainLoop(track: ProjectTrack, effects: readonly EffectSlot[]): void {
+    if (!effects.some((slot) => slot.sidechain)) return;
+    const loops = checkTrackLoops(this.s.tracks.map((item) => (item.id === track.id ? { ...item, effects } : item)));
+    if (!loops.ok) throw new Error(`Project sidechain refused: ${loops.message}`);
+  }
+
+  /**
+   * Feed the extra input `jack` of insert `slotId` (on `trackId`) from another track's signal, or clear it with `null`. `source` is `{ trackId, tap }`; `tap` is `"pre-fader"` (after the source's inserts, before its
+   * fader, pan and mute; the default) or `"post-fader"`. The key steers the insert without passing through it, and is saved on the slot by input name: `"sidechain"` on a `Ducker`, a `Compressor` (it detects from the
+   * key only while its `external` is on) and a rack insert with a Sidechain In module. The source is the track's ID, so a rename changes nothing, and deleting the track leaves the entry in place (the input goes
+   * silent and the Workspace reports it; Undo of the delete restores the sound). One Undo step and a new version, like any song edit; writing what the slot already has changes nothing. Throws for an unknown track,
+   * insert or source track, an invalid tap, and a source that would close a delay-free loop (the message names the tracks): see `sidechainSources` for the tracks that can be chosen.
+   */
+  setEffectSidechain(trackId: string, slotId: string, jack: string, source: Readonly<{ trackId: string; tap?: SidechainTap }> | null): void {
+    assertProjectActive(this);
+    const track = this.s.tracks.find((item) => item.id === trackId);
+    const slot = track?.effects.find((item) => item.id === slotId);
+    if (!track || !slot) throw new Error("Project sidechain needs an existing track and insert.");
+    if (typeof jack !== "string" || !jack) throw new RangeError('Project sidechain needs the name of the insert\'s input, such as "sidechain".');
+    let next: SidechainSource | null = null;
+    if (source !== null) {
+      const tap = source?.tap ?? "pre-fader";
+      if (!source || typeof source.trackId !== "string" || !SIDECHAIN_TAPS.includes(tap))
+        throw new RangeError(`Project sidechain needs a source { trackId, tap } with tap ${SIDECHAIN_TAPS.join(" or ")}, or null to clear.`);
+      if (!this.s.tracks.some((item) => item.id === source.trackId)) throw new Error("Project sidechain needs an existing source track.");
+      next = Object.freeze({ trackId: source.trackId, tap, label: this.s.tracks.find((item) => item.id === source.trackId)!.name });
+    }
+    if (sameJson(slot.sidechain?.[jack] ?? null, next)) return;
+    const tracks = withSidechain(this.s.tracks, trackId, slotId, jack, next);
+    const loops = checkTrackLoops(tracks, next?.trackId);
+    if (!loops.ok) throw new Error(`Project sidechain refused: ${loops.message}`);
+    const effects = normalizeEffects(tracks.find((item) => item.id === trackId)!.effects);
+    this.replace(track, { effects });
+  }
+
+  /** Every sidechain on a track's inserts, in insert order: the insert, its input name and where it is fed from. Throws for an unknown track. Tracked. */
+  trackSidechains(trackId: string): readonly TrackSidechain[] {
+    const track = this.tracks.find((item) => item.id === trackId);
+    if (!track) throw new Error("Project sidechains need an existing track.");
+    return trackSidechains(track);
+  }
+
+  /** The tracks input `jack` of insert `slotId` on `trackId` can be fed from, and the ones that would close a delay-free loop with the sentence that says why. Throws for an unknown track or insert. Tracked. */
+  sidechainSources(trackId: string, slotId: string, jack: string): SidechainSources {
+    const tracks = this.tracks;
+    const track = tracks.find((item) => item.id === trackId);
+    if (!track?.effects.some((slot) => slot.id === slotId)) throw new Error("Project sidechain sources need an existing track and insert.");
+    return sidechainSources(tracks, trackId, slotId, jack);
+  }
+
   /** Apply both the ordered inserts and their macro settings as one Project edit. */
   setTrackEffectPreset(trackId: string, preset: EffectPreset): void {
     assertProjectActive(this);
     const track = this.s.tracks.find((item) => item.id === trackId);
     if (!track) throw new Error("Project effects need an existing track.");
     const { effects, macros } = normalizeEffectPreset(preset);
+    this.assertNoSidechainLoop(track, effects);
     const parameterAutomation = lanesAfterEffects(track, effects);
     for (const macro of macros)
       for (const { slotId, parameter } of macro.targets)

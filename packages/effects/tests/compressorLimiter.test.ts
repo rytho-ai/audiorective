@@ -106,9 +106,9 @@ describe("Limiter", () => {
 });
 
 describe("Compressor", () => {
-  it("exposes all six params and reports reduction", async () => {
+  it("exposes its params, the key switch among them, and reports reduction", async () => {
     const { fx } = await renderNoise((ctx) => new Compressor(ctx, { threshold: -30, ratio: 8 }), 0.5);
-    expect(Object.keys(fx.params).sort()).toEqual(["attack", "bypass", "knee", "makeup", "ratio", "release", "threshold", "wet"]);
+    expect(Object.keys(fx.params).sort()).toEqual(["attack", "bypass", "external", "knee", "makeup", "ratio", "release", "threshold", "wet"]);
     expect(fx.cells.reduction.value).toBeLessThan(-10);
   });
   it("wet = 0 bypasses (dry aligned through the compensated graph)", async () => {
@@ -147,5 +147,58 @@ describe("Compressor output level", () => {
   it("a sine below threshold passes unchanged", async () => {
     const got = await steadyPeakDb({ threshold: -12, ratio: 4 }, 10 ** (-20 / 20));
     expect(Math.abs(got - -20)).toBeLessThan(0.05);
+  });
+});
+
+describe("Compressor external key", () => {
+  /** A 440 Hz tone at `audio` through the compressor, and a 100 Hz tone at `key` into `keyInputs.sidechain`, both for one second. */
+  async function render(options: { external: boolean; audio: number; key: number }) {
+    const ctx = new OfflineAudioContext(2, SR, SR);
+    const fx = new Compressor(ctx, { threshold: -20, ratio: 10, knee: 0, attack: 0.001, release: 0.05, external: options.external });
+    await fx.ready;
+    const audio = new OscillatorNode(ctx, { frequency: 440 });
+    audio.connect(new GainNode(ctx, { gain: options.audio })).connect(fx.input);
+    const key = new OscillatorNode(ctx, { frequency: 100 });
+    key.connect(new GainNode(ctx, { gain: options.key })).connect(fx.keyInputs.sidechain!);
+    fx.output.connect(ctx.destination);
+    audio.start();
+    key.start();
+    const out = (await ctx.startRendering()).getChannelData(0);
+    let peak = 0;
+    for (let i = Math.round(SR * 0.5); i < out.length; i++) peak = Math.max(peak, Math.abs(out[i]!));
+    return { peak, fx };
+  }
+
+  it("lists the key input by name", async () => {
+    const ctx = new OfflineAudioContext(2, 128, SR);
+    const fx = new Compressor(ctx);
+    expect(Object.keys(fx.keyInputs)).toEqual(["sidechain"]);
+    fx.dispose();
+  });
+
+  it("ignores the key while external is off: the same sound with a loud key as with none", async () => {
+    const plain = await render({ external: false, audio: 0.5, key: 0 });
+    const keyed = await render({ external: false, audio: 0.5, key: 1 });
+    expect(keyed.peak).toBeCloseTo(plain.peak, 4);
+    expect(db(plain.peak)).toBeLessThan(-6 - 3); // the audio alone is over the threshold and is compressed
+  });
+
+  it("compresses a quiet audio signal when the key is loud and external is on", async () => {
+    const quiet = 0.05; // -26 dBFS: under the -20 dBFS threshold by itself
+    const free = await render({ external: true, audio: quiet, key: 0 });
+    const keyed = await render({ external: true, audio: quiet, key: 1 });
+    expect(free.peak).toBeCloseTo(quiet, 3);
+    expect(db(keyed.peak / quiet)).toBeLessThan(-10);
+    expect(keyed.fx.cells.reduction.value).toBeLessThan(-10);
+  });
+
+  it("leaves a loud audio signal alone when the key is silent and external is on", async () => {
+    const loud = await render({ external: true, audio: 0.8, key: 0 });
+    expect(loud.peak).toBeCloseTo(0.8, 3);
+  });
+
+  it("never mixes the key into the output", async () => {
+    const quiet = await render({ external: true, audio: 0, key: 1 });
+    expect(quiet.peak).toBeLessThan(1e-4);
   });
 });
