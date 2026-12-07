@@ -57,6 +57,7 @@
   --playhead-halo: #0000008c;
   --clip-ink: #0b0b12;
   --on-clip: #ffffff;
+  --key: #4fd1c5; /* the relation of a sidechain: key source, its badge and the gain reduction it causes */
   --meter-ok: #1fb978;
   --meter-warn: #ffb224;
   --row-black: #00000052;
@@ -94,6 +95,7 @@
   --playhead-halo: #0000008c;
   --clip-ink: #10161a;
   --on-clip: #ffffff;
+  --key: #4fd1c5; /* the relation of a sidechain: key source, its badge and the gain reduction it causes */
   --meter-ok: #1fb978;
   --meter-warn: #ffb224;
   --row-black: #0000003d;
@@ -131,6 +133,7 @@
   --playhead-halo: #ffffffb3;
   --clip-ink: #1b1a17;
   --on-clip: #ffffff;
+  --key: #0e8f85; /* the relation of a sidechain: key source, its badge and the gain reduction it causes */
   --meter-ok: #13a266;
   --meter-warn: #e69a0b;
   --row-black: #2b29250f;
@@ -168,6 +171,7 @@
   --playhead-halo: #0000008c;
   --clip-ink: #120d18;
   --on-clip: #ffffff;
+  --key: #4fd1c5; /* the relation of a sidechain: key source, its badge and the gain reduction it causes */
   --meter-ok: #1fb978;
   --meter-warn: #ffb224;
   --row-black: #00000047;

@@ -376,4 +376,7 @@ export const devices: Messages<typeof zh> = {
   "devices.mod.undoRename": "Rename {name}",
   "devices.mod.undoRoute": "Route {mod} → {target}",
   "devices.mod.undoSync": "Sync {name} to tempo",
+  "devices.fx.ducker": "Ducker",
+  "devices.fx.duckerHint": "Ducked by another track",
+  "devices.param.depth": "Depth",
 };

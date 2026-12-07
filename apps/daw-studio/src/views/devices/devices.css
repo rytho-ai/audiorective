@@ -413,3 +413,183 @@ span.dv-chip {
 .dv-meter meter {
   width: 90px;
 }
+
+/* sidechain on an effect card: the read-only trigger row, its state pill and the gain-reduction meter */
+.kx {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.kx-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.kx-label {
+  font-size: 12px;
+  color: var(--muted);
+}
+.kx-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid color-mix(in srgb, var(--key) 50%, var(--border));
+  background: color-mix(in srgb, var(--key) 9%, var(--control));
+  border-radius: 13px;
+  padding: 2px 10px 2px 9px;
+  font-size: 12px;
+  cursor: default;
+}
+.kx-chip::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--key);
+  flex: none;
+}
+.kx-chip small {
+  color: var(--muted);
+  font-size: 11px;
+}
+.kx-chip.none {
+  border-style: dashed;
+  border-color: var(--border-3);
+  background: var(--control);
+  color: var(--muted);
+}
+.kx-chip.none::before {
+  background: transparent;
+  border: 1px solid var(--dim);
+}
+.kx-chip.warn {
+  border-color: color-mix(in srgb, var(--warn) 60%, var(--border));
+  background: color-mix(in srgb, var(--warn) 9%, var(--control));
+}
+.kx-chip.warn::before {
+  background: var(--warn);
+}
+.kx-go {
+  border: 1px solid color-mix(in srgb, var(--key) 55%, var(--border));
+  color: var(--key);
+  background: transparent;
+  border-radius: 6px;
+  padding: 1px 8px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.kx-go:hover {
+  background: color-mix(in srgb, var(--key) 12%, transparent);
+}
+.kx-hint {
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+.kx-warn {
+  border: 1px solid color-mix(in srgb, var(--warn) 55%, var(--border));
+  background: color-mix(in srgb, var(--warn) 8%, var(--panel));
+  border-radius: 8px;
+  padding: 7px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+}
+.kx-warn b {
+  color: var(--warn);
+  font-weight: 600;
+}
+.kx-warn span {
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+.kx-act {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.kx-stat {
+  font-weight: 500;
+  font-size: 11px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0 8px;
+  color: var(--muted);
+  line-height: 17px;
+}
+.kx-stat[hidden] {
+  display: none;
+}
+.kx-stat.ok {
+  color: var(--key);
+  border-color: color-mix(in srgb, var(--key) 45%, var(--border));
+}
+.kx-stat.warn {
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 55%, var(--border));
+}
+.kx-gr {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.kx-gr-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.kx-gr-top b {
+  font: 500 11px var(--font-mono, monospace);
+  color: var(--text);
+}
+.kx-gr-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--control);
+  overflow: hidden;
+}
+.kx-gr-bar i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--key);
+  border-radius: 3px;
+}
+.kx-hist {
+  display: block;
+  width: 100%;
+  height: 30px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--panel-2);
+}
+.kx-hist path {
+  fill: none;
+  stroke: var(--key);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.kx-gr.off .kx-gr-bar i {
+  background: var(--dim);
+}
+.kx-card {
+  width: 312px;
+  flex: none;
+}
+.kx-gr-top b {
+  min-width: 64px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}

@@ -370,4 +370,7 @@ export const devices = {
   "devices.mod.undoRename": "改名 {name}",
   "devices.mod.undoRoute": "連線 {mod} → {target}",
   "devices.mod.undoSync": "同步速度 {name}",
+  "devices.fx.ducker": "閃避器",
+  "devices.fx.duckerHint": "被別軌的聲音壓低",
+  "devices.param.depth": "深度",
 } as const;

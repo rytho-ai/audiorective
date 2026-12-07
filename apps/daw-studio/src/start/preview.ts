@@ -2,6 +2,7 @@
  * Recipe preview: the recipe is built as a real project, rendered offline with the library's own mix render (the same path as
  * export), cached per recipe for the session and played as a buffer. One preview at a time; the playhead follows the audio clock.
  */
+import { duckerEffect } from "../views/devices/ducker";
 import { Workspace } from "@audiorective/daw/runtime";
 import type { App } from "../app";
 import { renderMixChunked } from "../io/export";
@@ -59,7 +60,7 @@ export function createPreview(app: App): Preview {
     const spec = recipeById(id)!;
     const project = buildRecipe(id, spec.name, app.ctx.sampleRate);
     // a render workspace of its own: no destination, so nothing is heard while it renders and the open song is untouched
-    const ws = await Workspace.create(app.ctx, project, { ownsProject: true });
+    const ws = await Workspace.create(app.ctx, project, { ownsProject: true, effects: [duckerEffect] });
     try {
       const r = await renderMixChunked({ ws, project }, { startBeat: 0, endBeat: (spec.bars + TAIL_BARS) * 4 }, { signal, onProgress });
       if (!("audio" in r)) throw new Error("the recipe changed while it rendered");

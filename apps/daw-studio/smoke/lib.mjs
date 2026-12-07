@@ -67,6 +67,7 @@ export async function run(name, body) {
     }, 150_000);
     browser = await chromium.launch({
       headless: true,
+      executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined,
       args: ["--no-sandbox", "--autoplay-policy=no-user-gesture-required", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"],
     });
     const url = `http://127.0.0.1:${port}/`;

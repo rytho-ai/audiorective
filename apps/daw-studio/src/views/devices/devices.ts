@@ -11,8 +11,10 @@ import { mountControl } from "./controls";
 import { openMenu } from "./menu";
 import { macroCard, macroOwner, outputMonitor, responsePlot, eqFields } from "./fx-panels";
 import { pickerOpen, pluginCard, pluginPicker } from "./webclap-card";
-import { EFFECT_TYPES, addEffect, effectLabel, moveEffect, paramName, removeEffect, selectedInsert, toggleBypass } from "./effects";
-import { addPatchInstrument, addRackInsert, patchInstrumentCard, rackInsertCard } from "./patch-card";
+import { moveEffect, paramName, removeEffect, selectedInsert, slotLabel, toggleBypass } from "./effects";
+import { insertMenuItems } from "./insert-menu";
+import { keySection, reductionMeter, slotJacks } from "./sidechain";
+import { addPatchInstrument, patchInstrumentCard, rackInsertCard } from "./patch-card";
 import { mountRings } from "./modulation-knob";
 import { modulationStrip } from "./modulation-strip";
 import "./devices.css";
@@ -149,11 +151,7 @@ function buildPanel(host: HTMLElement, app: App, trackId: string, notReady: () =
   const addBtn = h("button", {
     class: "pill sm",
     text: t("devices.panel.addEffect"),
-    onclick: (e: Event) =>
-      openMenu(e.currentTarget as HTMLElement, [
-        ...EFFECT_TYPES.map((x) => ({ label: x.label, hint: x.en, run: () => addEffect(app, trackId, x.type) })),
-        { label: t("devices.fx.rack"), hint: "Rack", run: () => addRackInsert(app, trackId) },
-      ]),
+    onclick: (e: Event) => openMenu(e.currentTarget as HTMLElement, insertMenuItems(app, trackId)),
   });
   const pluginBtn = h("button", {
     class: "pill sm",
@@ -298,11 +296,7 @@ function buildPanel(host: HTMLElement, app: App, trackId: string, notReady: () =
           class: "pill sm",
           "data-role": "dv-add-first",
           text: t("devices.chain.addFirst"),
-          onclick: (e: Event) =>
-            openMenu(e.currentTarget as HTMLElement, [
-              ...EFFECT_TYPES.map((x) => ({ label: x.label, hint: x.en, run: () => addEffect(app, trackId, x.type) })),
-              { label: t("devices.fx.rack"), hint: "Rack", run: () => addRackInsert(app, trackId) },
-            ]),
+          onclick: (e: Event) => openMenu(e.currentTarget as HTMLElement, insertMenuItems(app, trackId)),
         }),
       ),
     );
@@ -339,7 +333,7 @@ function buildPanel(host: HTMLElement, app: App, trackId: string, notReady: () =
         "header",
         {},
         byp,
-        h("strong", { text: effectLabel(slot.type) }),
+        h("strong", { text: slotLabel(slot) }),
         h("span", { class: "spacer" }),
         h("button", {
           class: "mx-mini",
@@ -367,6 +361,25 @@ function buildPanel(host: HTMLElement, app: App, trackId: string, notReady: () =
       return;
     }
     const grid = h("div", { class: "dv-params" });
+    // an insert with an extra input shows who triggers it (set on the source's mixer strip) and, for a dynamics effect, its real gain reduction
+    if (slotJacks(app, trackId, slot).length) {
+      card.classList.add("kx-card");
+      const key = keySection(app, trackId, slot.id, d);
+      card.querySelector("header .spacer")?.after(key.stat);
+      card.append(key.el);
+      if (slot.type === "compressor" || slot.type === "custom")
+        card.append(
+          reductionMeter(
+            app,
+            trackId,
+            slot.id,
+            d,
+            () =>
+              slot.type === "custom" &&
+              !app.project.tracks.find((x) => x.id === trackId)?.effects.find((x) => x.id === slot.id)?.sidechain?.sidechain,
+          ),
+        );
+    }
     card.append(grid);
     const devId = effectDeviceId(trackId, slot.id);
     let rows: ReturnType<App["ws"]["deviceParameters"]> = [];
@@ -442,9 +455,9 @@ function buildPanel(host: HTMLElement, app: App, trackId: string, notReady: () =
           get: read,
           set: (v) => void project.setDeviceParameter(devId, row.id, v),
           format: (v) => formatValue(row.id, row.unit, v),
-          undoLabel: t("devices.fx.paramUndo", { effect: effectLabel(slot.type), param: paramLabel(row.id, row.name) }),
+          undoLabel: t("devices.fx.paramUndo", { effect: slotLabel(slot), param: paramLabel(row.id, row.name) }),
           reset: row.default,
-          midi: { key: `device:${devId}:${row.id}`, label: `${effectLabel(slot.type)} ${paramLabel(row.id, row.name)}` },
+          midi: { key: `device:${devId}:${row.id}`, label: `${slotLabel(slot)} ${paramLabel(row.id, row.name)}` },
         }),
       );
       // the rings of the routes that move this knob: depth arcs, the heard value and its readout
@@ -456,7 +469,7 @@ function buildPanel(host: HTMLElement, app: App, trackId: string, notReady: () =
           min: row.min,
           max: row.max,
           log,
-          label: `${effectLabel(slot.type)} ${paramLabel(row.id, row.name)}`,
+          label: `${slotLabel(slot)} ${paramLabel(row.id, row.name)}`,
           format: (v) => formatValue(row.id, row.unit, v),
           routes: track.modulation.routes.filter((r) => r.to === `${slot.id}.${row.id}`),
         }),
