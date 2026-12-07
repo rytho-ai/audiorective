@@ -12,7 +12,7 @@ import { openMenu } from "./menu";
 import { macroCard, macroOwner, outputMonitor, responsePlot, eqFields } from "./fx-panels";
 import { pickerOpen, pluginCard, pluginPicker } from "./webclap-card";
 import { EFFECT_TYPES, addEffect, effectLabel, moveEffect, paramName, removeEffect, selectedInsert, toggleBypass } from "./effects";
-import { addPatchInstrument, addRackInsert, openPatch, patchEditor, patchInstrumentCard, rackInsertCard } from "./patch-card";
+import { addPatchInstrument, addRackInsert, patchInstrumentCard, rackInsertCard } from "./patch-card";
 import "./devices.css";
 import "./patch.css";
 
@@ -171,35 +171,6 @@ function buildPanel(host: HTMLElement, app: App, trackId: string, notReady: () =
 
   const body = h("div", { class: "dv-body", "data-role": "dv-body" });
   host.append(body);
-  // the wiring view of an open patch unfolds under the devices row; the cards and the output card stay above it
-  const unfold = h("div", { class: "dv-unfold" });
-  host.append(unfold);
-  let editor: { el: HTMLElement; dispose: () => void } | null = null;
-  d.add(() => editor?.dispose());
-  d.add(
-    effect(() => {
-      const open = openPatch.value;
-      const live = project.tracks.find((x) => x.id === trackId);
-      const valid =
-        !!open &&
-        open.trackId === trackId &&
-        (open.slotId === undefined ? !!live?.patch : live?.effects.some((slot) => slot.id === open.slotId && slot.type === "rack"));
-      host.classList.toggle("has-patch", valid);
-      untracked(() => {
-        const shown = editor?.el.dataset.target;
-        const want = valid ? `${open!.trackId}/${open!.slotId ?? ""}` : "";
-        if (shown === want) return;
-        editor?.dispose();
-        editor?.el.remove();
-        editor = null;
-        if (valid) {
-          editor = patchEditor(app, open!);
-          editor.el.dataset.target = want;
-          unfold.append(editor.el);
-        }
-      });
-    }),
-  );
   // a mouse wheel scrolls the cards sideways when the row is wider than the panel (a vertical wheel over a scrollable list still scrolls the list)
   const onWheel = (e: WheelEvent) => {
     if (e.ctrlKey || body.scrollWidth <= body.clientWidth || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
@@ -379,7 +350,7 @@ function buildPanel(host: HTMLElement, app: App, trackId: string, notReady: () =
       ),
     );
     if (slot.type === "rack") {
-      // a rack patch: the exposed parameters and the open control (the wiring view unfolds under the row)
+      // a rack patch: the exposed parameters and the open control (the editor replaces the arrangement)
       const parts = Array.from(card.querySelectorAll<HTMLElement>("header > button"));
       const rackCard = rackInsertCard(app, track, slot, color, parts, d);
       chain.append(rackCard);
