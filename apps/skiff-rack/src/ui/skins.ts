@@ -1,14 +1,19 @@
+import { tk } from "../i18n";
+
+/** the skins, in menu order; their names are strings (`skin.<id>`) */
 export const SKINS = [
-  { id: "alu", name: "Aluminium" },
-  { id: "vintage", name: "Vintage" },
-  { id: "minimal", name: "Minimal" },
-  { id: "muted", name: "Muted" },
-  { id: "brass", name: "Brass" },
-  { id: "navy", name: "Navy" },
-  { id: "dmuted", name: "Muted dark" },
+  { id: "alu" },
+  { id: "vintage" },
+  { id: "minimal" },
+  { id: "muted" },
+  { id: "brass" },
+  { id: "navy" },
+  { id: "dmuted" },
 ] as const;
 export type SkinId = (typeof SKINS)[number]["id"];
 const KEY = "rack:skin";
+
+export const skinName = (id: SkinId) => tk(`skin.${id}`);
 
 export function savedSkin(): SkinId {
   try {

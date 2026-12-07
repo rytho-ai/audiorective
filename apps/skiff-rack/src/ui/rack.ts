@@ -12,6 +12,8 @@ import { closePop, openPop, popOpen } from "./menus";
 import { openModuleBrowser } from "./browser";
 import { CABLE_COLORS } from "../patch/patch";
 import type { ModuleType } from "../modules/specs";
+import { t as tr, tn } from "../i18n";
+import { esc } from "./html";
 
 const NS = "http://www.w3.org/2000/svg";
 
@@ -166,7 +168,7 @@ export class RackView {
     } catch {
       /* storage can be blocked */
     }
-    this.say(on ? "Module positions locked: panels cannot be dragged. Adding, deleting and patching still work." : "Module positions unlocked.");
+    this.say(on ? tr("rack.locked") : tr("rack.unlocked"));
     for (const el of this.stage.querySelectorAll<HTMLElement>(".panel")) el.style.cursor = on ? "" : "grab";
   }
   private applyStyle() {
@@ -242,9 +244,9 @@ export class RackView {
   }
   addModule(type: ModuleType) {
     const r = this.store.dispatch({ type: "addModule", moduleType: type });
-    if (!r.ok) return this.say(r.why ?? "That module cannot be added.", 6000);
+    if (!r.ok) return this.say(r.why ?? tr("rack.cannotAdd"), 6000);
     const m = this.store.module(r.id!)!;
-    this.say(`${SPECS[type].title} added in the first free space: row ${m.row + 1}, position ${m.slot + 1}.`);
+    this.say(tr("rack.added", { title: SPECS[type].title, row: m.row + 1, pos: m.slot + 1 }));
     this.reveal(m.id);
   }
   /** scroll the case so a module is on screen */
@@ -258,20 +260,20 @@ export class RackView {
     const cables = this.store.patch.cables.filter((c) => c.from.module === id || c.to.module === id).length;
     this.store.dispatch({ type: "removeModule", id });
     this.hover = null;
-    this.say(`${SPECS[m.type].title} deleted${cables ? ` with its ${cables} cable${cables > 1 ? "s" : ""}` : ""}.`);
+    this.say(cables ? tn("rack.deletedCables", cables, { title: SPECS[m.type].title }) : tr("rack.deleted", { title: SPECS[m.type].title }));
   }
   copyModule(id: string) {
     const m = this.store.module(id);
     if (!m) return;
     this.clipboard = { type: m.type, values: { ...m.values } };
-    this.say(`${SPECS[m.type].title} copied with its settings. Ctrl V pastes it into the first free space.`);
+    this.say(tr("rack.copied", { title: SPECS[m.type].title }));
   }
   paste() {
-    if (!this.clipboard) return this.say("Nothing to paste: hover a module and press Ctrl C first.");
+    if (!this.clipboard) return this.say(tr("rack.nothingToPaste"));
     const r = this.store.dispatch({ type: "addModule", moduleType: this.clipboard.type, values: this.clipboard.values });
-    if (!r.ok) return this.say(r.why ?? "That module cannot be pasted.", 6000);
+    if (!r.ok) return this.say(r.why ?? tr("rack.cannotPaste"), 6000);
     const m = this.store.module(r.id!)!;
-    this.say(`${SPECS[m.type].title} pasted with its settings: row ${m.row + 1}, position ${m.slot + 1}. Cables are not copied.`);
+    this.say(tr("rack.pasted", { title: SPECS[m.type].title, row: m.row + 1, pos: m.slot + 1 }));
     this.reveal(m.id);
   }
   /** the title of the CC A and CC B jacks follows the controller number chosen on them */
@@ -281,7 +283,7 @@ export class RackView {
       if (el)
         el.setAttribute(
           "aria-label",
-          `MIDI\u00b7CV ${SPECS.midicv.jacks.find((d) => d.id === j)!.label} (output): follows CC ${Math.round(this.store.value(moduleId, j))}. Right-click to choose the number.`,
+          tr("rack.ccJack", { label: SPECS.midicv.jacks.find((d) => d.id === j)!.label, cc: Math.round(this.store.value(moduleId, j)) }),
         );
     }
   }
@@ -294,15 +296,15 @@ export class RackView {
     menu.id = "cc-menu";
     menu.style.width = "236px";
     const label = SPECS.midicv.jacks.find((d) => d.id === param)!.label;
-    const HINT = "A controller number from 0 to 127. Enter sets it. The mod wheel (CC 1) has the Mod jack.";
+    const HINT = tr("cc.hint");
     menu.innerHTML = `
       <div style="padding: 6px 6px 8px; display: flex; flex-direction: column; gap: 7px;">
         <span class="cap2">MIDI&middot;CV &middot; ${label}</span>
-        <div class="field focus"><input id="cc-in" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" aria-label="${label} controller number" style="flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font: inherit; color: inherit;" /><span class="mute">CC</span></div>
+        <div class="field focus"><input id="cc-in" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" aria-label="${esc(tr("cc.aria", { label }))}" style="flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font: inherit; color: inherit;" /><span class="mute">CC</span></div>
         <span id="cc-hint" class="mute" style="font-size: 12px; font-weight: 500; line-height: 1.35;">${HINT}</span>
       </div>
       <div class="rule"></div>
-      <div class="mi${this.player ? "" : " mute"}" id="cc-learn" data-act="learn" role="menuitem"><span>MIDI learn</span><span class="kbd" id="cc-learn-k"></span></div>`;
+      <div class="mi${this.player ? "" : " mute"}" id="cc-learn" data-act="learn" role="menuitem"><span>${esc(tr("knob.learn"))}</span><span class="kbd" id="cc-learn-k"></span></div>`;
     const close = openPop(menu, { x: x + 10, y: y - 20 }, () => this.player?.cancelLearn());
     const input = menu.querySelector<HTMLInputElement>("#cc-in")!;
     const hint = menu.querySelector<HTMLElement>("#cc-hint")!;
@@ -316,25 +318,25 @@ export class RackView {
       e.preventDefault();
       const n = Number(input.value.trim());
       if (!Number.isInteger(n) || n < def.min || n > def.max) {
-        hint.textContent = "Type a whole number from 0 to 127.";
+        hint.textContent = tr("cc.invalid");
         hint.style.color = "var(--ui-acc)";
         return;
       }
       apply(n);
       close();
-      this.say(`${label} follows CC ${n}.`);
+      this.say(tr("cc.follows", { label, cc: n }));
     });
     menu.addEventListener("click", (e) => {
       if (!(e.target as HTMLElement).closest("[data-act=learn]") || !this.player) return;
       menu.querySelector<HTMLElement>("#cc-learn")!.classList.add("on");
-      menu.querySelector<HTMLElement>("#cc-learn-k")!.textContent = "move a control";
+      menu.querySelector<HTMLElement>("#cc-learn-k")!.textContent = tr("knob.moveControl");
       void this.player.learn(id, param, false).then((b) => {
         if (!b) return;
         apply(b.cc);
         input.value = String(b.cc);
         menu.querySelector<HTMLElement>("#cc-learn")!.classList.remove("on");
         menu.querySelector<HTMLElement>("#cc-learn-k")!.textContent = `CC ${b.cc}`;
-        this.say(`${label} follows CC ${b.cc}.`);
+        this.say(tr("cc.follows", { label, cc: b.cc }));
       });
     });
   }
@@ -345,12 +347,12 @@ export class RackView {
     menu.id = "module-menu";
     menu.style.width = "220px";
     menu.innerHTML = `
-      <div style="padding: 6px 10px 4px;"><span class="cap2">${SPECS[m.type].title} &middot; row ${m.row + 1}, position ${m.slot + 1}</span></div>
+      <div style="padding: 6px 10px 4px;"><span class="cap2">${SPECS[m.type].title} &middot; ${esc(tr("rack.where", { row: m.row + 1, pos: m.slot + 1 }))}</span></div>
       <div class="rule"></div>
-      <div class="mi" data-act="copy"><span>Copy</span><span class="kbd">Ctrl C</span></div>
-      <div class="mi${this.clipboard ? "" : " mute"}" data-act="paste"><span>Paste</span><span class="kbd">Ctrl V</span></div>
+      <div class="mi" data-act="copy"><span>${esc(tr("module.copy"))}</span><span class="kbd">Ctrl C</span></div>
+      <div class="mi${this.clipboard ? "" : " mute"}" data-act="paste"><span>${esc(tr("module.paste"))}</span><span class="kbd">Ctrl V</span></div>
       <div class="rule"></div>
-      <div class="mi" data-act="delete"><span>Delete</span><span class="kbd">Delete</span></div>`;
+      <div class="mi" data-act="delete"><span>${esc(tr("module.delete"))}</span><span class="kbd">Delete</span></div>`;
     menu.addEventListener("click", (e) => {
       const act = (e.target as HTMLElement).closest<HTMLElement>("[data-act]")?.dataset.act;
       if (!act) return;
@@ -371,10 +373,10 @@ export class RackView {
     menu.id = "cable-menu";
     menu.style.width = "214px";
     menu.innerHTML = `
-      <div style="padding: 6px 6px 8px; display: flex; flex-direction: column; gap: 8px;"><span class="cap2">Cable &middot; ${label(c.from)} to ${label(c.to)}</span>
+      <div style="padding: 6px 6px 8px; display: flex; flex-direction: column; gap: 8px;"><span class="cap2">${esc(tr("cable.title", { from: label(c.from), to: label(c.to) }))}</span>
         <div style="display: flex; gap: 8px;">${CABLE_COLORS.map((col) => `<i class="sw6${col === c.color ? " on" : ""}" data-color="${col}" style="background: ${col}; cursor: pointer;"></i>`).join("")}</div></div>
       <div class="rule"></div>
-      <div class="mi" data-act="unplug"><span>Unplug</span><span class="kbd">Delete</span></div>`;
+      <div class="mi" data-act="unplug"><span>${esc(tr("cable.unplug"))}</span><span class="kbd">Delete</span></div>`;
     menu.addEventListener("click", (e) => {
       const t = e.target as HTMLElement;
       const col = t.closest<HTMLElement>("[data-color]")?.dataset.color;
@@ -440,7 +442,7 @@ export class RackView {
       const def = spec.jacks.find((d) => d.id === j.dataset.j)!;
       j.dataset.dir = def.dir;
       j.dataset.m = id;
-      j.setAttribute("aria-label", `${spec.title} ${def.label} (${def.dir === "in" ? "input" : "output"})`); // the words come from the tooltip, see tooltips.ts
+      j.setAttribute("aria-label", `${spec.title} ${def.label} (${def.dir === "in" ? tr("tip.jack.input") : tr("tip.jack.output")})`); // the words come from the tooltip, see tooltips.ts
     }
     if (type === "midicv") this.refreshJackTitles(id);
     for (const l of panel.querySelectorAll<HTMLElement>("[data-led]")) this.leds.set(`${id}/${l.dataset.led}`, l);
@@ -686,12 +688,12 @@ export class RackView {
     const hiV = fromNormUnstepped(def, ring.hi),
       loV = fromNormUnstepped(def, ring.lo);
     return up && down
-      ? `CV moves it from ${f(loV)} to ${f(hiV)}`
+      ? tr("cv.both", { lo: f(loV), hi: f(hiV) })
       : up
-        ? `CV moves it up to ${f(hiV)}`
+        ? tr("cv.up", { hi: f(hiV) })
         : down
-          ? `CV moves it down to ${f(loV)}`
-          : "CV is not moving it";
+          ? tr("cv.down", { lo: f(loV) })
+          : tr("cv.none");
   }
 
   /* ---------- the scope screens ---------- */
@@ -814,8 +816,7 @@ export class RackView {
   private verdict(j: HTMLElement): { ok: boolean; why: string } {
     const d = this.drag!;
     const wantDir = d.dir === "out" ? "in" : "out";
-    if (j.dataset.dir !== wantDir)
-      return { ok: false, why: d.dir === "out" ? "Drop on an input. Outputs are dimmed." : "Drop on an output. Inputs are dimmed." };
+    if (j.dataset.dir !== wantDir) return { ok: false, why: d.dir === "out" ? tr("drag.dropIn") : tr("drag.dropOut") };
     const ref = this.refOf(j);
     const r = d.dir === "out" ? this.store.checkConnect(d.anchor, ref, d.moving?.id) : this.store.checkConnect(ref, d.anchor, d.moving?.id);
     return { ok: r.ok, why: r.why ?? "" };
@@ -842,15 +843,17 @@ export class RackView {
     for (const j of this.stage.querySelectorAll(".jack.target")) j.classList.remove("target");
     const t = this.jackAt(e);
     this.drag.over = t;
-    let text = this.drag.dir === "out" ? "Drop on an input. Outputs are dimmed." : "Drop on an output. Inputs are dimmed.";
+    let text = this.drag.dir === "out" ? tr("drag.dropIn") : tr("drag.dropOut");
     if (t && t !== this.drag.anchorEl) {
       const v = this.verdict(t);
       if (v.ok) {
         t.classList.add("target");
         text =
-          this.drag.dir === "out" ? `Release to plug into ${this.jackName(this.refOf(t))}.` : `Release to plug from ${this.jackName(this.refOf(t))}.`;
+          this.drag.dir === "out"
+            ? tr("drag.plugInto", { jack: this.jackName(this.refOf(t)) })
+            : tr("drag.plugFrom", { jack: this.jackName(this.refOf(t)) });
       } else text = v.why;
-    } else if (!t && this.drag.moving) text = "Release on empty space to unplug this cable.";
+    } else if (!t && this.drag.moving) text = tr("drag.unplug");
     this.showTip(e.clientX, e.clientY, text);
     this.drawTemp();
   }
@@ -875,7 +878,7 @@ export class RackView {
       // empty space: a plugged cable comes out, a new one is dropped
       if (d.moving && !cancelled) {
         this.store.dispatch({ type: "disconnect", id: d.moving.id });
-        this.say("Cable unplugged: it was dropped on empty space.");
+        this.say(tr("drag.unplugged"));
       } else this.drawCables();
       return;
     }
@@ -890,10 +893,10 @@ export class RackView {
     const here = this.refOf(t);
     const [from, to] = d.dir === "out" ? [d.anchor, here] : [here, d.anchor];
     const r = d.moving ? this.store.dispatch({ type: "moveCable", id: d.moving.id, from, to }) : this.store.dispatch({ type: "connect", from, to });
-    if (!r.ok) this.say(r.why ?? "That cable cannot be made.", 7000);
+    if (!r.ok) this.say(r.why ?? tr("drag.cannot"), 7000);
     else if (!d.moving) {
       const stacked = this.store.patch.cables.filter((c) => c.from.module === from.module && c.from.jack === from.jack).length;
-      if (stacked > 1) this.say(`${this.jackName(from)} now feeds ${stacked} cables.`);
+      if (stacked > 1) this.say(tr("drag.stacked", { jack: this.jackName(from), n: stacked }));
     }
     this.drawCables();
   }
@@ -921,7 +924,7 @@ export class RackView {
     if (!d.active) {
       if (Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < 6) return;
       if (this.locked) {
-        this.say("Module positions are locked. Unlock them with the lock button in the toolbar to move panels.");
+        this.say(tr("rack.lockedHint"));
         this.mdrag = null;
         return;
       }
@@ -968,9 +971,9 @@ export class RackView {
     }
     const r = this.store.dispatch({ type: "moveModule", id: d.id, row: d.target.row, slot: d.target.slot });
     if (!r.ok) {
-      this.say(r.why ?? "That module cannot go there.", 6000);
+      this.say(r.why ?? tr("rack.cannotMove"), 6000);
       this.render();
-    } else this.say(`${SPECS[m.type].title} moved to row ${d.target.row + 1}, position ${this.store.module(d.id)!.slot + 1}.`);
+    } else this.say(tr("rack.moved", { title: SPECS[m.type].title, row: d.target.row + 1, pos: this.store.module(d.id)!.slot + 1 }));
   }
 
   /* ---------- lights that follow real signals ---------- */

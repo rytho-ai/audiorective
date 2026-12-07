@@ -1,5 +1,7 @@
 import { CATEGORIES, SPECS, type ModuleType } from "../modules/specs";
 import { openPop } from "./menus";
+import { esc } from "./html";
+import { t, tk } from "../i18n";
 
 const SEARCH = `<svg viewBox="0 0 14 14"><path d="M6 1.5a4.5 4.5 0 1 0 2.7 8.1l3 3 1.3-1.3-3-3A4.5 4.5 0 0 0 6 1.5zm0 1.8a2.7 2.7 0 1 1 0 5.4 2.7 2.7 0 0 1 0-5.4z"/></svg>`;
 const norm = (s: string) => s.toLowerCase().replace(/[·\s]/g, "");
@@ -18,18 +20,18 @@ export function openModuleBrowser(add: (type: ModuleType) => void) {
   el.id = "module-browser";
   el.style.cssText = "width: 336px; padding: 12px; display: flex; flex-direction: column; gap: 10px;";
   el.innerHTML = `
-    <div style="display: flex; justify-content: space-between; align-items: center;"><span style="font-size: 15px;">Add a module</span><span class="kbd">Enter</span></div>
-    <div class="field focus">${SEARCH}<input id="mb-q" type="text" placeholder="Search modules" autocomplete="off" spellcheck="false" style="flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font: inherit; color: inherit;" /><span id="mb-n" class="mute" style="font-weight: 500; font-size: 12px;"></span></div>
+    <div style="display: flex; justify-content: space-between; align-items: center;"><span style="font-size: 15px;">${esc(t("browser.title"))}</span><span class="kbd">Enter</span></div>
+    <div class="field focus">${SEARCH}<input id="mb-q" type="text" placeholder="${esc(t("browser.search"))}" autocomplete="off" spellcheck="false" style="flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font: inherit; color: inherit;" /><span id="mb-n" class="mute" style="font-weight: 500; font-size: 12px;"></span></div>
     <div id="mb-chips" style="display: flex; flex-wrap: wrap; gap: 6px;"></div>
     <div id="mb-list" style="display: flex; flex-direction: column; gap: 1px; max-height: calc(100vh - 270px); overflow-y: auto;"></div>
-    <span class="mute" style="font-weight: 500; font-size: 12px; line-height: 1.35;">Add puts it in the first free space. Arrow keys move, Enter adds, Esc closes.</span>`;
+    <span class="mute" style="font-weight: 500; font-size: 12px; line-height: 1.35;">${esc(t("browser.hint"))}</span>`;
 
   const matches = () =>
-    types.filter((t) => {
-      const s = SPECS[t];
+    types.filter((ty) => {
+      const s = SPECS[ty];
       if (chip !== "All" && s.cat !== chip) return false;
       const q = norm(query);
-      return !q || norm(s.title).includes(q) || norm(s.blurb).includes(q) || norm(s.cat).includes(q) || t.includes(q);
+      return !q || norm(s.title).includes(q) || norm(tk(`blurb.${ty}`)).includes(q) || norm(tk(`cat.${s.cat}`)).includes(q) || ty.includes(q);
     });
 
   const close = openPop(el, { right: 14, top: 12 });
@@ -39,23 +41,26 @@ export function openModuleBrowser(add: (type: ModuleType) => void) {
   const paint = () => {
     const found = matches();
     cursor = Math.max(0, Math.min(cursor, found.length - 1));
-    el.querySelector("#mb-n")!.textContent = `${found.length} of ${types.length}`;
+    el.querySelector("#mb-n")!.textContent = t("browser.count", { n: found.length, total: types.length });
     el.querySelector("#mb-chips")!.innerHTML = ["All", ...CATEGORIES]
-      .map((c) => `<div class="chip${c === chip ? " on" : ""}" data-chip="${c}" role="button" tabindex="-1" style="cursor: pointer;">${c}</div>`)
+      .map(
+        (c) =>
+          `<div class="chip${c === chip ? " on" : ""}" data-chip="${c}" role="button" tabindex="-1" style="cursor: pointer;">${c === "All" ? esc(t("cat.All")) : esc(tk(`cat.${c}`))}</div>`,
+      )
       .join("");
     list.innerHTML = found.length
       ? found
-          .map((t, i) => {
-            const s = SPECS[t];
-            return `<div class="mi${i === cursor ? " on" : ""}" data-type="${t}" data-i="${i}" role="option" style="padding: 9px 10px;"><div style="display: flex; flex-direction: column; gap: 3px;"><span style="font-family: 'Barlow Semi Condensed', sans-serif; font-weight: 700; font-size: 16px; letter-spacing: .06em;">${s.title}</span><span class="mute" style="font-size: 12px; font-weight: 500;">${s.blurb}</span></div><div style="display: flex; align-items: center; gap: 10px;"><span class="kbd">${s.cat}</span>${i === cursor ? `<div class="tb acc" style="height: 26px;" data-add="${t}">Add</div>` : ""}</div></div>`;
+          .map((ty, i) => {
+            const s = SPECS[ty];
+            return `<div class="mi${i === cursor ? " on" : ""}" data-type="${ty}" data-i="${i}" role="option" style="padding: 9px 10px;"><div style="display: flex; flex-direction: column; gap: 3px;"><span style="font-family: 'Barlow Semi Condensed', sans-serif; font-weight: 700; font-size: 16px; letter-spacing: .06em;">${s.title}</span><span class="mute" style="font-size: 12px; font-weight: 500;">${esc(tk(`blurb.${ty}`))}</span></div><div style="display: flex; align-items: center; gap: 10px;"><span class="kbd">${esc(tk(`cat.${s.cat}`))}</span>${i === cursor ? `<div class="tb acc" style="height: 26px;" data-add="${ty}">${esc(t("browser.add"))}</div>` : ""}</div></div>`;
           })
           .join("")
-      : `<div class="mi mute" style="font-weight: 500;">No module matches &ldquo;${query.replace(/</g, "&lt;")}&rdquo;${chip === "All" ? "" : ` in ${chip}`}.</div>`;
+      : `<div class="mi mute" style="font-weight: 500;">${esc(chip === "All" ? t("browser.none", { query }) : t("browser.noneIn", { query, cat: tk(`cat.${chip}`) }))}</div>`;
   };
-  const commit = (t: ModuleType | undefined) => {
-    if (!t) return;
+  const commit = (ty: ModuleType | undefined) => {
+    if (!ty) return;
     close();
-    add(t);
+    add(ty);
   };
 
   input.addEventListener("input", () => {

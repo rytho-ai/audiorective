@@ -1,6 +1,7 @@
 import { checkCable } from "@audiorective/rack";
 import { defaultValues, DESCRIBED, SPECS, ROWS, ROW_CAPACITY, type ModuleType } from "../modules/specs";
 import { PatchHistory } from "./history";
+import { t } from "../i18n";
 import { toRackCable, toRackPatch } from "./rack-patch";
 
 /**
@@ -88,7 +89,7 @@ const jackDef = (ref: JackRef, patch: Readonly<PatchData>) => {
 };
 /** the sentence that refuses a loop with no delay in it; `titles` are the modules of the loop in order, starting at the one the cable leaves */
 export function loopMessage(titles: string[]): string {
-  return `That would make a loop (${[...titles, titles[0]!].join(" > ")}) with no delay in it. Web Audio cannot run such a loop: the spec silences it, and Chrome gives it one 3 ms step so it rings or runs away. Put an ECHO in the loop: a feedback loop needs a delay.`;
+  return t("patch.loop", { loop: [...titles, titles[0]!].join(" > ") });
 }
 
 const rowWidth = (patch: Readonly<PatchData>, row: number) => patch.modules.filter((m) => m.row === row).reduce((w, m) => w + SPECS[m.type].width, 0);
@@ -181,7 +182,7 @@ export class PatchStore {
     if (jb.dir !== "in") return { ok: false, why: `a cable ends at an input jack, and ${to.module}.${to.jack} is an output` };
     const cables = p.cables.filter((c) => c.id !== ignore);
     if (cables.some((c) => c.from.module === from.module && c.from.jack === from.jack && c.to.module === to.module && c.to.jack === to.jack))
-      return { ok: false, why: "these two jacks are already connected" };
+      return { ok: false, why: t("patch.alreadyConnected") };
     // the feedback rule and the voices rule, from the rack package over the patch data: the same answer for a cable made by hand, an agent's and a saved file's
     const moved = ignore ? p.cables.find((c) => c.id === ignore) : undefined;
     const verdict = checkCable(toRackPatch(p), DESCRIBED, toRackCable(p, from, to), moved && toRackCable(p, moved.from, moved.to));
@@ -238,7 +239,7 @@ export class PatchStore {
         if (this.module(id)) return { ok: false, why: `module ${id} already exists` };
         this.seq = Math.max(this.seq, +id.slice(1) || 0); // an id the caller chose (an agent's) must not be handed out again
         const where = cmd.row === undefined ? this.firstFreeSpace(cmd.moduleType) : { row: cmd.row, slot: cmd.slot ?? this.row(cmd.row).length };
-        if (!where) return { ok: false, why: "The rack is full: there is no room for another module in either row. Remove one first." };
+        if (!where) return { ok: false, why: t("patch.full.any") };
         const added: ModuleData = {
           id,
           type: cmd.moduleType,
@@ -251,7 +252,7 @@ export class PatchStore {
         p.modules.push(added);
         if (!this.fit(order)) {
           p.modules.pop();
-          return { ok: false, why: "The rack is full: there is no room for that module. Remove one first." };
+          return { ok: false, why: t("patch.full.that") };
         }
         return { ok: true, id };
       }
@@ -277,7 +278,7 @@ export class PatchStore {
         order[row]!.splice(Math.max(0, Math.min(cmd.slot, order[row]!.length)), 0, m.id);
         if (!this.fit(order)) {
           for (const b of before) ((b.x.row = b.row), (b.x.slot = b.slot));
-          return { ok: false, why: "The rack is full: that row has no room for the module. Make space first." };
+          return { ok: false, why: t("patch.full.row") };
         }
         return { ok: true };
       }

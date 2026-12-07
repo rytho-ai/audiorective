@@ -1,6 +1,7 @@
 import { SPECS } from "../modules/specs";
 import type { Command, PatchData, PatchStore } from "./patch";
 import { patchKey } from "./patch";
+import { t } from "../i18n";
 
 /**
  * Undo and redo for the patch. The patch is plain data, so a step is the whole patch as it was before the command
@@ -101,34 +102,34 @@ export class PatchHistory {
   private labelOf(cmd: Command): string {
     switch (cmd.type) {
       case "addModule":
-        return `add ${SPECS[cmd.moduleType].title}`;
+        return t("history.add", { title: SPECS[cmd.moduleType].title });
       case "removeModule":
-        return `delete ${this.title(cmd.id)}`;
+        return t("history.delete", { title: this.title(cmd.id) });
       case "moveModule":
-        return `move ${this.title(cmd.id)}`;
+        return t("history.move", { title: this.title(cmd.id) });
       case "connect":
-        return "plug a cable";
+        return t("history.connect");
       case "disconnect":
-        return "unplug a cable";
+        return t("history.disconnect");
       case "moveCable":
-        return "move a cable";
+        return t("history.moveCable");
       case "clearCables":
-        return "clear all cables";
+        return t("history.clearCables");
       case "setValue": {
         const m = this.store.module(cmd.module);
         const d = m && SPECS[m.type].params.find((x) => x.id === cmd.param);
-        return `${d?.label ?? cmd.param} on ${this.title(cmd.module)}`;
+        return t("history.setValue", { label: d?.label ?? cmd.param, title: this.title(cmd.module) });
       }
       case "setCableColor":
-        return "cable colour";
+        return t("history.cableColor");
       case "setSetting":
-        return cmd.key === "tempo" ? "tempo" : "clock run";
+        return cmd.key === "tempo" ? t("history.tempo") : t("history.clockRun");
       case "setMidiBinding":
-        return cmd.binding ? "MIDI learn" : "forget MIDI mapping";
+        return cmd.binding ? t("history.midiLearn") : t("history.midiForget");
       case "loadPatch":
-        return "load a patch";
+        return t("history.load");
       case "setName":
-        return "rename";
+        return t("history.rename");
     }
   }
 
