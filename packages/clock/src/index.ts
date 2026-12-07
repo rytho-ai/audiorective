@@ -39,3 +39,6 @@ export type { LinearTimePoint } from "./rulers/LinearTimeRuler";
 
 export { CycleTimeRuler } from "./rulers/CycleTimeRuler";
 export type { CycleTimeRulerOptions, CycleTimePoint } from "./rulers/CycleTimeRuler";
+
+export { createSongClock } from "./song-clock";
+export type { SongClockOptions, SongFold, SongFoldSegment } from "./song-clock";
