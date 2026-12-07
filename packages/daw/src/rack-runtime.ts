@@ -50,6 +50,8 @@ export function describeRackEdit(edit: RackEdit): string {
       return `Disconnect ${edit.cable.from} from ${edit.cable.to}`;
     case "setParam":
       return `Set ${edit.module}.${edit.param}`;
+    case "move":
+      return `Move ${edit.id}`;
   }
 }
 

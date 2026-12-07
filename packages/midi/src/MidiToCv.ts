@@ -43,10 +43,15 @@ const Base = defineModule({
     ccB: param.number({ label: "CC B number", default: 71, min: 0, max: 127, step: 1 }),
   },
   jacks: {
-    pitch: jack.controlOut({ label: "Pitch", description: "One signal per voice: 1 per octave, 0 at C4.", voices: true }),
-    gate: jack.controlOut({ label: "Gate", description: "One signal per voice: 1 while the voice's note is held, else 0.", voices: true }),
+    pitch: jack.controlOut({ kind: "pitch", label: "Pitch", description: "One signal per voice: 1 per octave, 0 at C4.", voices: true }),
+    gate: jack.controlOut({
+      kind: "gate",
+      label: "Gate",
+      description: "One signal per voice: 1 while the voice's note is held, else 0.",
+      voices: true,
+    }),
     velocity: jack.controlOut({ label: "Velocity", description: "One signal per voice: the velocity of its latest note, 0 to 1.", voices: true }),
-    trig: jack.controlOut({ label: "Trig", description: "One signal per voice: 1 for 5 ms at every new note.", voices: true }),
+    trig: jack.controlOut({ kind: "gate", label: "Trig", description: "One signal per voice: 1 for 5 ms at every new note.", voices: true }),
     bend: jack.controlOut({ label: "Bend", description: "Pitch bend in octaves: the wheel position times the bend range." }),
     mod: jack.controlOut({ label: "Mod", description: "The mod wheel (CC 1), 0 to 1." }),
     ccA: jack.controlOut({ label: "CC A", description: "The controller numbered by the CC A param, 0 to 1." }),

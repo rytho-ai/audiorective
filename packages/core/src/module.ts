@@ -128,6 +128,8 @@ export interface JackDescription {
   voices?: boolean;
   /** False for a `voices` input whose mono cable ends on voice 1 only (`copy: false`). Absent otherwise. */
   copy?: false;
+  /** `"pitch"` or `"gate"` for a control jack declared with that kind; absent for audio and for a modulation signal. */
+  kind?: "pitch" | "gate";
 }
 /** What a module type says of itself, as plain JSON: no instance and no `AudioContext` needed. */
 export interface ModuleDescription {
@@ -327,6 +329,11 @@ function normalize(def: ModuleDefinition<Record<string, ModuleParamSpec>, Record
     if (spec.voices === true) entry.voices = true;
     if (spec.copy !== undefined && !(spec.voices === true && spec.direction === "in")) fail(type, `jack "${key}" has copy but is not a voices input`);
     if (spec.copy === false) entry.copy = false;
+    if (spec.kind !== undefined) {
+      if (spec.signal !== "control" || (spec.kind !== "pitch" && spec.kind !== "gate"))
+        fail(type, `jack "${key}" has kind ${JSON.stringify(spec.kind)}; only a control jack takes kind "pitch" or "gate"`);
+      entry.kind = spec.kind;
+    }
     if (spec.moves !== undefined) {
       if (spec.direction !== "in") fail(type, `jack "${key}" is an output and cannot move a param`);
       if (spec.port !== undefined) fail(type, `jack "${key}" has both port and moves; a moves jack feeds a param, not a worklet port`);
@@ -697,6 +704,7 @@ export class Module<
         port: d.port,
         voices: spec.voices === true,
         copy: spec.copy,
+        kind: spec.kind,
         spread: spreads[key],
         node: gains[key]!,
         owner: this as unknown as Module,

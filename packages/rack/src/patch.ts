@@ -26,6 +26,14 @@ export interface PatchModule {
   params?: Record<string, ParamValue>;
 }
 
+/** Where a module sits on a canvas, in pixels from the canvas origin: the top-left corner of its panel. */
+export interface Position {
+  /** Pixels to the right of the origin. */
+  x: number;
+  /** Pixels below the origin. */
+  y: number;
+}
+
 /** A patch: the modules, their params and the cables between their jacks, as plain JSON. It is the complete saved state of a rack. */
 export interface Patch {
   /** The version of this shape. */
@@ -34,6 +42,11 @@ export interface Patch {
   modules: PatchModule[];
   /** The cables. Order does not matter for sound; it decides which of two cables that cannot both exist is the one reported. */
   cables: Cable[];
+  /**
+   * Where each module sits on an editor's canvas, by module id. Optional and never part of the sound: a patch made in code or by an agent has none, and `layoutPatch` fills the missing
+   * positions. Positions of modules the patch does not have are dropped by `validatePatch`.
+   */
+  layout?: Record<string, Position>;
 }
 
 /** The version of the patch shape that `validatePatch` reads. */
@@ -153,5 +166,17 @@ export function validatePatch(raw: unknown): { ok: true; patch: Patch } | { ok: 
         return bad(`cables[${i}].depth must be a finite number; found ${JSON.stringify(c.depth)}.`);
       cables.push({ from: c.from as JackRef, to: c.to as JackRef, ...(c.depth !== undefined ? { depth: c.depth as number } : {}) });
     });
-  return problems.length ? { ok: false, problems } : { ok: true, patch: { version: PATCH_VERSION, modules, cables } };
+  let layout: Record<string, Position> | undefined;
+  if (raw.layout !== undefined) {
+    if (!isObject(raw.layout)) bad("`layout` must be an object of module id to { x, y }.");
+    else {
+      layout = {};
+      for (const [id, at] of Object.entries(raw.layout)) {
+        if (!isObject(at) || typeof at.x !== "number" || typeof at.y !== "number" || !Number.isFinite(at.x) || !Number.isFinite(at.y))
+          bad(`layout["${id}"] must be { x, y } with finite numbers; found ${JSON.stringify(at ?? null)}.`, { module: id });
+        else if (seen.has(id)) layout[id] = { x: at.x, y: at.y };
+      }
+    }
+  }
+  return problems.length ? { ok: false, problems } : { ok: true, patch: { version: PATCH_VERSION, modules, cables, ...(layout ? { layout } : {}) } };
 }

@@ -27,6 +27,11 @@ export interface JackOptions {
    * voices into one signal (`sum`) and must not count the copies: a mono cable is then summed once and a `voices` cable once per voice.
    */
   copy?: boolean;
+  /**
+   * What a control jack carries, for a UI or an agent that colours cables: `"pitch"` (1 per octave) or `"gate"` (0 or 1, a rising edge starts something). A control jack without it carries a modulation
+   * signal (an envelope, an LFO, a level). Only a control jack may have one; it changes no sound.
+   */
+  kind?: "pitch" | "gate";
 }
 
 /** How far a control signal of +1 moves the param it feeds: a number in the param's own unit, or `{ octaves }` for an exact exponential law around the knob value. */
@@ -102,6 +107,8 @@ export class Jack {
   readonly voices: boolean;
   /** False for a `voices` input declared with `copy: false`: a mono cable ends on voice 1 only. */
   readonly copy: boolean;
+  /** `"pitch"` or `"gate"` for a control jack declared with that `kind`; undefined for audio and for a plain modulation signal. */
+  readonly kind?: "pitch" | "gate";
   /**
    * For a `voices` input of a module with more than one voice: the mono entry that copies a mono cable to every voice. The graph ends a cable that is not a
    * `voices` output here. Undefined otherwise.
@@ -124,6 +131,7 @@ export class Jack {
     port?: number;
     voices?: boolean;
     copy?: boolean;
+    kind?: "pitch" | "gate";
     spread?: GainNode;
     node: GainNode;
     owner: Module;
@@ -138,6 +146,7 @@ export class Jack {
     this.port = init.port;
     this.voices = init.voices === true;
     this.copy = init.copy !== false;
+    this.kind = init.kind;
     this.spread = init.spread;
     this.node = init.node;
     this.owner = init.owner;

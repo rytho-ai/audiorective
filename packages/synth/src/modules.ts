@@ -40,7 +40,12 @@ function vcoBase(options: SynthOptions<VcoParams>) {
       pw: tuned({ label: "PW", default: 0.5, min: 0.05, max: 0.95, unit: "normalized" }, tune.pw),
     },
     jacks: {
-      voct: jack.controlIn({ label: "V/Oct", description: "Pitch: 1 per octave, added to the frequency param's pitch.", voices: true }),
+      voct: jack.controlIn({
+        kind: "pitch",
+        label: "V/Oct",
+        description: "Pitch: 1 per octave, added to the frequency param's pitch.",
+        voices: true,
+      }),
       fm: jack.controlIn({ label: "FM", description: "Exponential frequency modulation; audio rate works.", voices: true }),
       pwm: jack.controlIn({ label: "PWM", description: "Pulse-width modulation of the square output.", voices: true }),
       sin: jack.audioOut({ label: "Sin", voices: true }),
@@ -133,8 +138,8 @@ export function createLfo(options: SynthOptions<LfoParams> = {}) {
     },
     jacks: {
       rate: jack.controlIn({ label: "Rate", description: "1 octave per unit on the rate param (free-running only)." }),
-      reset: jack.controlIn({ label: "Reset", description: "A rising gate restarts the cycle." }),
-      clock: jack.controlIn({ label: "Clock", description: "Gate pulses to follow when sync is 1." }),
+      reset: jack.controlIn({ kind: "gate", label: "Reset", description: "A rising gate restarts the cycle." }),
+      clock: jack.controlIn({ kind: "gate", label: "Clock", description: "Gate pulses to follow when sync is 1." }),
       sin: jack.controlOut({ label: "Sin", description: "Sine, -level to +level." }),
       tri: jack.controlOut({ label: "Tri", description: "Triangle, -level to +level." }),
       saw: jack.controlOut({ label: "Saw", description: "Rising saw, -level to +level." }),
@@ -169,8 +174,13 @@ export function createEnv(options: SynthOptions<EnvParams> = {}) {
       release: tuned({ label: "Release", default: 0.35, min: 0.02, max: 2, unit: "s", scale: "log" }, tune.release),
     },
     jacks: {
-      gate: jack.controlIn({ label: "Gate", description: "A rising edge starts the envelope; a falling edge releases it.", voices: true }),
-      retrig: jack.controlIn({ label: "Retrig", description: "A rising edge restarts the attack.", voices: true }),
+      gate: jack.controlIn({
+        kind: "gate",
+        label: "Gate",
+        description: "A rising edge starts the envelope; a falling edge releases it.",
+        voices: true,
+      }),
+      retrig: jack.controlIn({ kind: "gate", label: "Retrig", description: "A rising edge restarts the attack.", voices: true }),
       env: jack.controlOut({ label: "Env", description: "The envelope, 0 to 1.", voices: true }),
       inv: jack.controlOut({ label: "Inv", description: "The envelope, negated.", voices: true }),
     },

@@ -95,7 +95,7 @@ export interface Rack {
   /** The live module with this id when it is an instance of `Type`, typed as the subclass; undefined when there is none or it is another type. */
   module<T extends AnyModuleClass>(id: string, type: T): InstanceType<T> | undefined;
   /** Adds a module and answers its id. Standalone, the module exists when this returns; hosted, once the host has applied the edit. */
-  add(type: string, options?: { id?: string; params?: Record<string, ParamValue> }): AddResult;
+  add(type: string, options?: { id?: string; params?: Record<string, ParamValue>; x?: number; y?: number }): AddResult;
   /** Removes a module and its cables in one edit; the cables fade out before the module is disposed. */
   remove(id: string): RackVerdict;
   /** Dry run of a cable: changes nothing. `without` leaves one cable out of the question (the cable being moved). */
@@ -104,6 +104,8 @@ export interface Rack {
   connect(cable: Cable): RackVerdict;
   /** Removes the cable with this `from` and `to`. */
   disconnect(cable: Pick<Cable, "from" | "to">): RackVerdict;
+  /** Puts a module at `x`, `y` on an editor's canvas (the patch's `layout`); the sound does not change. */
+  move(id: string, x: number, y: number): RackVerdict;
   /** Sets a param by `"moduleId.paramName"`; refuses a value outside the param's range (nothing is clamped). */
   setParam(ref: ParamRef, value: ParamValue): RackVerdict;
   /** Builds every module again from the patch, so none keeps its audio state (phases, delay lines, envelopes). Modules otherwise live as long as their id and type are in the patch. */
@@ -329,6 +331,7 @@ export function createRack(options: RackOptions): Rack {
     connect: (cable) => finish(edits.connect(current(), cable)),
     disconnect: (cable) => finish(edits.disconnect(current(), cable)),
     setParam: (ref, value) => finish(edits.setParam(current(), ref, value)),
+    move: (id, x, y) => finish(edits.move(current(), id, x, y)),
     rebuild() {
       generation.value++;
     },
