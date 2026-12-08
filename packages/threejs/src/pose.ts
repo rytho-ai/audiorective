@@ -3,11 +3,12 @@ import type { AudioEngine } from "@audiorective/core";
 export type EngineOrWrapper = AudioEngine | { core: AudioEngine };
 
 export interface AnchorOptions {
-  /** Time constant in seconds for gliding to each new pose, so movement does not click. Defaults to 0.02: settled within 60 ms, no audible lag even on fast head turns, so keep it for listeners too. 0 writes poses instantly, which clicks on movement; use `snap()` for a single intended jump instead. */
+  /** Time constant in seconds for gliding to each new pose, so movement does not click (settled within three of it). Defaults to 0.02 for a `PannerAnchor` and 0.01 for a `ListenerAnchor`. 0 writes poses instantly, which steps once per frame; use `snap()` for a single intended jump instead. */
   smoothing?: number;
 }
 
-export const DEFAULT_SMOOTHING = 0.02;
+export const PANNER_SMOOTHING = 0.02;
+export const LISTENER_SMOOTHING = 0.01;
 
 // A change smaller than this (metres, or a unit vector's component) is not written.
 const EPSILON = 1e-6;

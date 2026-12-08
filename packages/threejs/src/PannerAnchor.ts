@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { type AnchorOptions, checkSmoothing, DEFAULT_SMOOTHING, PoseWriter } from "./pose";
+import { type AnchorOptions, checkSmoothing, PANNER_SMOOTHING, PoseWriter } from "./pose";
 
 const _pos = new THREE.Vector3();
 const _dir = new THREE.Vector3();
@@ -18,7 +18,7 @@ export class PannerAnchor extends THREE.Object3D {
   constructor(panner: PannerNode, options: AnchorOptions = {}) {
     super();
     this.panner = panner;
-    this._smoothing = checkSmoothing(options.smoothing ?? DEFAULT_SMOOTHING);
+    this._smoothing = checkSmoothing(options.smoothing ?? PANNER_SMOOTHING);
     this._writer = new PoseWriter(panner.context, [
       panner.positionX,
       panner.positionY,

@@ -76,7 +76,7 @@ Extends `THREE.Object3D`. Takes an externally-owned `PannerNode` (typically from
 
 ```typescript fragment: signature listing, not runnable code
 interface AnchorOptions {
-  /** Time constant in seconds for gliding to each new pose; 0 writes instantly. Defaults to 0.02. */
+  /** Time constant in seconds for gliding to each new pose; 0 writes instantly. Defaults to 0.02 (PannerAnchor) and 0.01 (ListenerAnchor). */
   smoothing?: number;
 }
 
@@ -95,8 +95,19 @@ The anchor does **not** own the panner's lifetime — it never disconnects or di
 `PannerAnchor` overrides `updateMatrixWorld(force?)`, which `renderer.render` calls, so it syncs with no per-frame code of yours. Each sync follows one rule (`ListenerAnchor` uses the same):
 
 - **Only a change is written.** A sync whose world pose equals the last one written writes nothing, so a second render pass in the same frame (a CSS2D label pass, a minimap, a post-processing pass) adds no writes.
-- **A change glides.** The new values go to the AudioParams with `setTargetAtTime(value, now, smoothing)`. An instant write per frame steps the panner once per frame, which you hear as clicks or zipper noise on a moving source (a 1 kHz tone through a flying source clicked at the frame rate). With the default 0.02 s the sound is within 5 % of the new pose after 60 ms.
+- **A change glides.** The new values go to the AudioParams with `setTargetAtTime(value, now, smoothing)`. An instant write per frame steps the panner once per frame, which you hear as clicks or zipper noise on a moving source (a 1 kHz tone through a flying source clicked at the frame rate). With the default 0.02 s the AudioParam is within 5 % of the new pose after 60 ms.
 - **Some writes jump.** The first write, the write after `snap()`, every write with `smoothing: 0`, every write while the context is not running (nothing renders then), and the write after the anchor has not synced for 0.25 s of context time (it was out of the scene or not rendered) jump to the pose instead of gliding from a stale one.
+
+### What the panning model adds
+
+Smoothing removes the library's part of the noise. What is left depends on the `PannerNode`'s panning model, and `Spatial` uses `"HRTF"`. Measured in Chrome with a 1 kHz tone (peak second difference against the same source held still; a head step's heard half-way time):
+
+|                | moving source, 0.02 s                                     | 90° head step, smoothing 0 / 0.02 |
+| -------------- | --------------------------------------------------------- | --------------------------------- |
+| `"HRTF"`       | about 7× (the same from a perfectly smooth offline curve) | 23 ms / — / 62 ms                 |
+| `"equalpower"` | 1.0× (clean)                                              | 0.7 ms / — / 9 ms                 |
+
+So with HRTF a moving source or a turning head stays slightly grainy whatever you write, and the browser itself takes about 23 ms to follow a head turn; listener smoothing only adds to that, which is why `ListenerAnchor` defaults to 0.01. With `"equalpower"` (no front/back cue, see below) movement is clean and follows the smoothing closely. At a low frame rate (about 10 fps) keep at least 0.02 for both. Raise or lower `smoothing` per anchor at any time.
 
 Call `snap()` before or after moving the object for an intended jump — a teleport, a respawn, a cut to another room — so the sound arrives at once instead of gliding across the room. Walking afterwards glides again.
 
@@ -106,7 +117,7 @@ Call `snap()` before or after moving the object for an intended jump — a telep
 
 ## `ListenerAnchor`
 
-Extends `THREE.Object3D`. Drives the engine's `AudioContext.listener` from its world pose: position, forward (`-Z`, the way a three.js camera looks) and up (`+Y`). Add it to the object whose ears you hear through — an avatar's head — so the listener follows that object and not whichever camera renders. It writes by the same rule as `PannerAnchor` (change-only, gliding over `smoothing`, `snap()` for a jump).
+Extends `THREE.Object3D`. Drives the engine's `AudioContext.listener` from its world pose: position, forward (`-Z`, the way a three.js camera looks) and up (`+Y`). Add it to the object whose ears you hear through — an avatar's head — so the listener follows that object and not whichever camera renders. It writes by the same rule as `PannerAnchor` (change-only, gliding over `smoothing`, default 0.01 s, `snap()` for a jump).
 
 ```typescript fragment: signature listing, not runnable code
 class ListenerAnchor extends THREE.Object3D {
@@ -183,7 +194,7 @@ table.attach(radio); // world pose kept; the turntable no longer turns it
 ```typescript fragment: visitor carries the ListenerAnchor `ears`
 visitor.position.set(-2, 0, 0.5);
 visitor.lookAt(fountain.position);
-ears.snap(); // heard from the new place at once; walking glides again afterwards
+ears.snap(); // the AudioParams jump at once (an HRTF panner still takes ~40 ms to settle); walking glides again afterwards
 
 ````
 

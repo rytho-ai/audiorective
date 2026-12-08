@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { type AnchorOptions, checkSmoothing, DEFAULT_SMOOTHING, type EngineOrWrapper, engineCore, PoseWriter } from "./pose";
+import { type AnchorOptions, checkSmoothing, LISTENER_SMOOTHING, type EngineOrWrapper, engineCore, PoseWriter } from "./pose";
 
 const _pos = new THREE.Vector3();
 const _quat = new THREE.Quaternion();
@@ -23,7 +23,7 @@ export class ListenerAnchor extends THREE.Object3D {
     super();
     const context = engineCore(engine).context;
     this.listener = context.listener;
-    this._smoothing = checkSmoothing(options.smoothing ?? DEFAULT_SMOOTHING);
+    this._smoothing = checkSmoothing(options.smoothing ?? LISTENER_SMOOTHING);
     const l = this.listener;
     // A browser without listener AudioParams (older Firefox) gets the deprecated setters, written instantly.
     this._writer = l.positionX

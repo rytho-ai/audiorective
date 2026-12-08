@@ -51,3 +51,13 @@ describe("ListenerAnchor", () => {
     engine.dispose();
   });
 });
+
+describe("defaults", () => {
+  test("a ListenerAnchor glides over 0.01 s and a PannerAnchor over 0.02 s unless told otherwise", async () => {
+    const { PannerAnchor } = await import("../src");
+    const engine = new AudioEngine();
+    expect(new ListenerAnchor(engine).smoothing).toBe(0.01);
+    expect(new PannerAnchor(engine.context.createPanner()).smoothing).toBe(0.02);
+    engine.dispose();
+  });
+});
