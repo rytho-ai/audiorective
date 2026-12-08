@@ -75,8 +75,10 @@ export function bindScene(g: Gallery): SceneBinding {
     o.tableSpot.attach(o.radio); // keeps the world pose (the fresh scene starts it on the turntable), so then seat it on the spot
     o.radio.position.set(0, 0, 0);
     anchors.radio.snap();
+    eng.ui.radioOn.value = "table";
   }
   let pendingPresent = false;
+  if (session.radioOn !== "table") eng.ui.radioOn.value = "turntable";
   if (!session.birdPresent) g.setPresent("bird", false);
   for (const id of EXHIBIT_IDS) g.setMuted(id, eng.strips[id].params.muted.value);
   if (eng.started) g.setPlaying(true);
@@ -90,6 +92,7 @@ export function bindScene(g: Gallery): SceneBinding {
     anchors.radio.snap(); // the drop is a jump of up to ~0.9 m, so the sound arrives with the picture instead of gliding
     o.radio.getWorldPosition(b);
     session.radioOn = target;
+    eng.ui.radioOn.value = target;
     return { before: a.toArray(), after: b.toArray(), step: a.distanceTo(b) };
   };
   offs.push(g.on("drop", (target) => void moveRadio(target)));

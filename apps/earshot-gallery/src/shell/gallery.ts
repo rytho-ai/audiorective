@@ -360,6 +360,9 @@ export function createGallery(container: HTMLElement): GalleryInternal {
     const onTable = ex.radio.object.parent === tb.tableSpot;
     const tableText = onTable ? "木桌" : "空位 · 木桌";
     if (tb.placard.textContent !== tableText) tb.placard.textContent = tableText;
+    // the "8 s a lap" line is about the turntable: not on the table
+    const radioSub = ex.radio.placard.querySelector<HTMLElement>(".sg-plac-sub");
+    if (radioSub) radioSub.style.display = onTable ? "none" : "";
     const settled = view === "topDown" && blend >= 1;
     const placed: DOMRect[] = Array.from(labels.domElement.querySelectorAll<HTMLElement>(".sg-plac-table, .sg-plac-you"))
       .filter((el) => el.offsetParent)
@@ -371,7 +374,8 @@ export function createGallery(container: HTMLElement): GalleryInternal {
         const r = el.getBoundingClientRect();
         const cur = lift[id] ?? 0;
         const at = (d: number) => new DOMRect(r.left, r.top - cur + d, r.width, r.height);
-        next = DODGE.find((d) => !placed.some((o) => overlaps(at(d), o))) ?? 0;
+        const base = id === "radio" && onTable ? -34 : 0; // on the table the placard rides higher, clear of the model
+        next = DODGE.map((d) => d + base).find((d) => !placed.some((o) => overlaps(at(d), o))) ?? base;
         placed.push(at(next));
       }
       if (next !== (lift[id] ?? 0)) {

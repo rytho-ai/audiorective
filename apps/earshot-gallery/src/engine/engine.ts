@@ -65,6 +65,8 @@ function build() {
     consoleOn: new Cell<boolean>(true),
     inGallery: new Cell<boolean>(true),
     readout: new Cell<Readout | null>(null),
+    /** where the radio is parented: the console texts follow it */
+    radioOn: new Cell<"table" | "turntable">("turntable"),
   };
 
   let loaded: Promise<void> | null = null;

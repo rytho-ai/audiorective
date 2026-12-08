@@ -1,6 +1,6 @@
 import { useValue } from "@audiorective/react";
 import { ConsolePanel, ConsoleUnmounted, type ConsoleItem, type ExhibitId } from "../shell";
-import { EXHIBIT_IDS } from "../engine";
+import { EXHIBIT_IDS, session } from "../engine";
 import { useEngine } from "./context";
 
 const BASE: Record<ExhibitId, Omit<ConsoleItem, "volume" | "muted" | "selected">> = {
@@ -8,8 +8,8 @@ const BASE: Record<ExhibitId, Omit<ConsoleItem, "volume" | "muted" | "selected">
   bird: { id: "bird", no: "02", name: "飛鳥", color: "#5fd4c0", where: "空中繞圈" },
   fountain: { id: "fountain", no: "03", name: "噴泉", color: "#8fa2ff", where: "固定不動" },
 };
-const NOTES: Record<ExhibitId, string> = {
-  radio: "掛在旋轉台上：台子一轉，聲音就繞著你轉。",
+const RADIO_NOTE = { turntable: "掛在旋轉台上：台子一轉，聲音就繞著你轉。", table: "放在木桌上：它不動，聲音就留在原地。" };
+const NOTES: Record<Exclude<ExhibitId, "radio">, string> = {
   bird: "沿著空中的圈飛，聲音從頭頂掠過。",
   fountain: "固定不動，靠近才聽得清楚。",
 };
@@ -45,9 +45,11 @@ function ConsoleBody() {
   const volume = EXHIBIT_IDS.map((id) => useValue(strips[id].params.volume)); // eslint-disable-line react-hooks/rules-of-hooks
   const muted = EXHIBIT_IDS.map((id) => useValue(strips[id].params.muted)); // eslint-disable-line react-hooks/rules-of-hooks
   const selected = useValue(ui.selected);
+  const radioOn = useValue(ui.radioOn);
 
   const items: ConsoleItem[] = EXHIBIT_IDS.map((id, i) => ({
     ...BASE[id],
+    ...(id === "radio" && radioOn === "table" ? { where: "在木桌上" } : {}),
     volume: Math.round(volume[i] * 100),
     muted: muted[i],
     selected: selected === id,
@@ -57,12 +59,17 @@ function ConsoleBody() {
       <Readout />
       <ConsolePanel
         items={items}
-        note={selected ? NOTES[selected] : "點一個展品來選它。"}
+        note={selected ? (selected === "radio" ? RADIO_NOTE[radioOn] : NOTES[selected]) : "點一個展品來選它。"}
         onVolume={(id, v) => eng.setVolume(id, v / 100)}
         onMute={(id) => eng.setMuted(id, !strips[id].params.muted.value)}
         onPick={(id) => (ui.selected.value = id)}
         onUnmount={() => (ui.consoleOn.value = false)}
-        onMoveHint={() => console.info("[shell] drag the radio onto the table, or press B to carry it back")}
+        moveLabel={radioOn === "table" ? "搬回旋轉台 →" : undefined}
+        onMoveHint={() =>
+          radioOn === "table"
+            ? session.binding?.dropRadio("turntable")
+            : console.info("[shell] drag the radio onto the table, or press B to carry it back")
+        }
       />
     </>
   );

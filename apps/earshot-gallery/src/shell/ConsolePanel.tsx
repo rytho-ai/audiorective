@@ -20,10 +20,12 @@ export interface ConsolePanelProps {
   onPick: (id: ExhibitId) => void;
   onUnmount: () => void;
   onMoveHint: () => void;
+  /** label of the carry link (defaults to 搬到木桌 →) */
+  moveLabel?: string;
 }
 
 /** Presentational glass console: no state, no engine. */
-export function ConsolePanel({ items, note, onVolume, onMute, onPick, onUnmount, onMoveHint }: ConsolePanelProps) {
+export function ConsolePanel({ items, note, onVolume, onMute, onPick, onUnmount, onMoveHint, moveLabel = "搬到木桌 →" }: ConsolePanelProps) {
   return (
     <section aria-label="控制台" className="sg-glass sg-console">
       <div className="sg-console-head">
@@ -75,7 +77,7 @@ export function ConsolePanel({ items, note, onVolume, onMute, onPick, onUnmount,
       <div className="sg-console-foot">
         <p>{note}</p>
         <button className="sg-go sg-link" onClick={onMoveHint}>
-          搬到木桌 →
+          {moveLabel}
         </button>
       </div>
     </section>
