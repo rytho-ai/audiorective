@@ -43,12 +43,12 @@ export class Send extends AudioProcessor<
       params: {
         // Send level, linear. Writes ramp over 10 ms.
         gain: param({ default: gain, bind: node.gain, min: 0, smoothing: SMOOTHING }),
-        // Gate for this send alone: `false` silences it without touching `gain`. Default `true`.
+        // Gate for this send alone: `false` silences it without touching `gain`, fading over about 6 ms like `Channel.outputEnabled`. Default `true`.
         enabled: param<boolean>({
           default: true,
           bind: {
             set: (on) => {
-              gate.gain.value = on ? 1 : 0;
+              fadeTo(context, gate.gain, on ? 1 : 0, 0.006);
             },
           },
         }),

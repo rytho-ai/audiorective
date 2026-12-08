@@ -299,3 +299,51 @@ describe("Channel meter and send latency compensation", () => {
     expect(out[100]).toBeGreaterThan(1.5);
   });
 });
+
+describe("Send.params.enabled", () => {
+  // A 440 Hz tone at 0.56 (-5 dB) plays while `enabled` toggles off and on again.
+  async function toggleJump(): Promise<{ steady: number; jump: number; off: number; on: number }> {
+    const rate = 44100;
+    const ctx = new OfflineAudioContext(1, rate, rate);
+    const bus = new SendBus(ctx);
+    bus.define("fx");
+    const ch = new Channel(ctx);
+    const send = ch.send(bus, "fx", 1);
+    const src = new OscillatorNode(ctx, { frequency: 440 });
+    const level = new GainNode(ctx, { gain: 0.56 });
+    src.connect(level).connect(ch.input);
+    bus.receive("fx").connect(ctx.destination);
+    src.start();
+    const offAt = 0.2;
+    const onAt = 0.5;
+    ctx.suspend(offAt).then(() => {
+      send.params.enabled.value = false;
+      ctx.resume();
+    });
+    ctx.suspend(onAt).then(() => {
+      send.params.enabled.value = true;
+      ctx.resume();
+    });
+    const out = (await ctx.startRendering()).getChannelData(0);
+    const maxJump = (from: number, to: number) => {
+      let m = 0;
+      for (let i = Math.floor(from * rate) + 1; i < Math.floor(to * rate); i++) m = Math.max(m, Math.abs(out[i] - out[i - 1]));
+      return m;
+    };
+    return {
+      steady: maxJump(0.05, 0.15),
+      jump: Math.max(maxJump(offAt - 0.01, offAt + 0.15), maxJump(onAt - 0.01, onAt + 0.15)),
+      off: Math.abs(out[Math.floor(0.45 * rate)]),
+      on: Math.max(...Array.from(out.slice(Math.floor(0.8 * rate), Math.floor(0.8 * rate) + 200)).map(Math.abs)),
+    };
+  }
+
+  it("fades on and off without a step", async () => {
+    const r = await toggleJump();
+    console.log("send enabled toggle", JSON.stringify(r));
+    expect(r.steady).toBeGreaterThan(0.03);
+    expect(r.jump).toBeLessThan(r.steady * 1.2);
+    expect(r.off).toBeLessThan(1e-3);
+    expect(r.on).toBeGreaterThan(0.5);
+  });
+});
