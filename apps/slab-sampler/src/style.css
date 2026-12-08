@@ -1,0 +1,128 @@
+:root {
+  --stage-top: #3a3a3f;
+  --stage-bottom: #121214;
+  --ink: #ecebe7;
+  --muted: #a9a8a3;
+  --chip: rgba(255, 255, 255, 0.08);
+  --chip-on: #ff9f3a;
+  --chip-on-ink: #221404;
+  --ui: "Noto Sans TC", "Archivo", system-ui, sans-serif;
+  color-scheme: dark;
+}
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+body {
+  background: radial-gradient(120% 90% at 50% 25%, var(--stage-top), var(--stage-bottom));
+  color: var(--ink);
+  font-family: var(--ui);
+  overflow: hidden;
+}
+#stage {
+  position: fixed;
+  inset: 0;
+}
+.bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  z-index: 2;
+  padding: 14px 16px 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  align-items: center;
+  pointer-events: none;
+}
+.bar > * {
+  pointer-events: auto;
+}
+.name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.name strong {
+  font-family: "Archivo", sans-serif;
+  font-weight: 800;
+  letter-spacing: 2px;
+  font-size: 15px;
+}
+.name span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.views,
+.devices {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.devices {
+  margin-left: auto;
+  padding-right: 10px;
+  border-right: 1px solid rgba(255, 255, 255, 0.14);
+}
+.bar button {
+  font: 600 13px var(--ui);
+  color: var(--ink);
+  background: var(--chip);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  padding: 7px 14px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.bar button[aria-pressed="true"] {
+  background: var(--chip-on);
+  color: var(--chip-on-ink);
+  border-color: transparent;
+}
+.bar button:focus-visible {
+  outline: 2px solid var(--chip-on);
+  outline-offset: 2px;
+}
+.sw {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+}
+.hint {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 16px;
+  z-index: 2;
+  font-size: 12px;
+  color: var(--muted);
+  background: rgba(0, 0, 0, 0.35);
+  padding: 6px 12px;
+  border-radius: 999px;
+  max-width: calc(100% - 32px);
+  text-align: center;
+}
+.log {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  z-index: 2;
+  width: 260px;
+  max-height: 40vh;
+  overflow: hidden;
+  font:
+    12px/1.5 ui-monospace,
+    "Share Tech Mono",
+    monospace;
+  color: var(--muted);
+  background: rgba(0, 0, 0, 0.45);
+  padding: 8px 10px;
+  border-radius: 8px;
+  pointer-events: none;
+  white-space: pre;
+}
