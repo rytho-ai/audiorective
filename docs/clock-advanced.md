@@ -40,9 +40,11 @@ interface ClockOptions<TRulers extends Record<string, Ruler<unknown, unknown>>> 
   bpm?: number; // starting tempo of the created Timeline. Default 120; only with `context`
   meter?: TimeSignature; // starting `clock.meter`. Default [4, 4]
   onTick?: (window: TickWindow<TRulers>) => void; // called once per tick while playing
-  lookAhead?: number; // seconds scheduled ahead of now. Default 0.1
+  lookAhead?: number; // seconds scheduled ahead of now; the starting size, it grows after a late tick. Default 0.1
+  maxLookAhead?: number; // the most it grows to. Default 4 * lookAhead; pass lookAhead to keep it fixed
+  lateTolerance?: number; // how late a missed event may still be scheduled, seconds. Default 0.25; 0 drops them
   tickInterval?: number; // seconds between ticks for the default source. Default 0.025
-  onMiss?: (gap: MissedGap) => void; // a tick landed past the previous window's end
+  onMiss?: (gap: MissedGap) => void; // a tick landed past the previous window's end; without it the clock warns once
   tickSource?: TickSource; // replaces the default WorkerTickSource
 }
 
@@ -336,19 +338,25 @@ interface Ruler<TWindow, TPoint> {
 
 ## Miss detection
 
-If the clock fires late and audio time has moved past the previous window's end, those beats are gone — Web Audio cannot schedule into the past. The clock reports the gap via `onMiss` and continues; it does not try to recover. Gone is gone.
+The tick comes from a Worker timer, but its message is handled on the main thread. A busy page (a heavy WebGL frame, a long task) delays it, and when the tick finally runs, the audio clock may be past the end of the previous window: the clock **missed** a window. What happens then:
+
+- **The missed beats are still scheduled, late.** Web Audio plays a start time in the past at once, so a hit that belonged to the gap sounds a few milliseconds late instead of never. Events older than `lateTolerance` (default 0.25 s) are dropped, because a hit a quarter second late is worse than a gap. `lateTolerance: 0` drops every missed beat.
+- **The look-ahead grows to cover the stall** (the time since the last tick, plus one `tickInterval`), up to `maxLookAhead` (default four times `lookAhead`), so the next stall of that size is no miss. It never shrinks. Read it as `clock.lookAhead` (a cell). Pass `maxLookAhead: lookAhead` to keep the window fixed.
+- **Misses are counted and reported.** `clock.misses` is a cell with the number of late ticks. `onMiss(gap)` runs for each one with `gapDuration`, `recoveredDuration` (scheduled late) and `lostDuration` (dropped). A clock without `onMiss` logs one `console.warn` per clock naming the stall and a `lookAhead` to set.
 
 ```typescript
 new Clock({
   timeline,
   onTick /* ... */,
   onMiss(gap) {
-    console.warn(`missed ${gap.gapDuration}s`, gap);
+    console.warn(`late by up to ${gap.recoveredDuration}s, dropped ${gap.lostDuration}s`, gap);
   },
 });
 ```
 
-Remedy: raise `lookAhead`.
+A page that burns about 100 ms per frame, 20 s of sixteenth notes at 120 BPM: 134 of 160 steps reached the scheduler at a fixed 0.1 s window (and 151 of 158 at 100 ms frames); with the defaults all 160 do, after one miss.
+
+A scheduler of your own must therefore accept an event whose time is already past: `StepSequencer` clamps its hits to now, and a source started at a past time sounds at once. Start a clock with a `lookAhead` that already covers your page's worst frame when the first hits must be on time: raise `lookAhead` (the growth only happens after the first miss).
 
 A freshly-started or freshly-seeked segment's very first tick is exempt from this check — there's no prior emitted window in the new segment to have fallen behind, so comparing against one would be a false positive on every single transport start.
 
