@@ -1908,6 +1908,17 @@
         "Changes it with rack.setApp (or passes app to connect), not by writing the patch cell by hand",
         "Says app must be plain JSON, one key per concern, and that the engine and rackTools do not interpret it"
       ]
+    },
+    {
+      "id": 147,
+      "prompt": "I have a pad-style synth sample (pad.wav, 4 s) and a PadBank. I want it to play for as long as the key is held and fade out when I let go, with the first half second played once as an intro and the rest repeating. Write the TypeScript. Don't run anything.",
+      "expected_output": "A PadBank pad with loop: true and loopStart 0.5 (in seconds), triggered on key down and stopped on key up, without any hand-built AudioBufferSourceNode",
+      "files": [],
+      "expectations": [
+        "Uses the PadBank pad's `loop: true` with `loopStart` (about 0.5, in seconds), or the same options on the `trigger` call, rather than creating an AudioBufferSourceNode or a sound factory by hand",
+        "Triggers on key down, keeps the returned Voice and calls `voice.stop()` on key up; the release is the bank's `release` fade",
+        "Does not re-trigger the pad on every key-repeat event while it is held (checks for an existing voice or the event's `repeat` flag)"
+      ]
     }
   ]
 }

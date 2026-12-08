@@ -200,6 +200,9 @@ export class Sampler extends AudioProcessor<
         note,
         offset: options.offset,
         span: options.duration,
+        loop: options.loop,
+        loopStart: options.loopStart,
+        loopEnd: options.loopEnd,
       },
     );
     // The new voice joins before the victim leaves and the counts are published once afterwards, so a steal never shows a count above the cap.

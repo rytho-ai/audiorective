@@ -24,7 +24,7 @@ queued?.stop(); // removes both the hit and its future choke; manual keeps sound
 ```
 
 ```typescript fragment: signature listing, not runnable code
-type PadSpec = Readonly<{ id: string; sound: Sound; group?: string }>;
+type PadSpec = Readonly<{ id: string; sound: Sound; group?: string; loop?: boolean; loopStart?: number; loopEnd?: number }>;
 type PadBankOptions = Readonly<{ release?: number; signal?: AbortSignal }>;
 class PadBank {
   constructor(context: BaseAudioContext, pads: readonly PadSpec[], options?: PadBankOptions); // an OfflineAudioContext works
@@ -36,7 +36,24 @@ class PadBank {
 
 Pad IDs must be nonempty and unique. `group` names the choke group. `release` (default 0.005 s) is the start value of `params.release`, the fade of a cut or stopped voice; `params.release.value = seconds` changes it live and applies to voices released afterwards, and aborting `signal` calls `dispose()`.
 
-`trigger(id, { velocity, when, pitch })` returns a core `Voice` (`stop(when?)` and `playing`), or `null` for an unknown pad ID. Velocity clamps to 0..1 and is applied once; a past `when` plays now; `pitch` is semitones, which a buffer follows as playback rate and a factory reads from `hit.pitch`. A hit is held until its sound ends or the voice is stopped: a buffer plays to its end, a factory returns its own `duration` or sounds until `stop`. Non-finite values throw the `Sound hit needs ...` errors listed in [Core](./core.md#common-errors).
+`trigger(id, { velocity, when, pitch, offset, duration, loop, loopStart, loopEnd })` returns a core `Voice` (`stop(when?)` and `playing`), or `null` for an unknown pad ID. Velocity clamps to 0..1 and is applied once; a past `when` plays now; `pitch` is semitones, which a buffer follows as playback rate and a factory reads from `hit.pitch`. A hit is held until its sound ends or the voice is stopped: a buffer plays to its end, a factory returns its own `duration` or sounds until `stop`. Non-finite values throw the `Sound hit needs ...` errors listed in [Core](./core.md#common-errors).
+
+**Looping pads.** A pad with `loop: true` repeats its buffer until the voice is stopped, so it can play while a key is held. `loopStart` and `loopEnd` (seconds into the buffer, `loopEnd` default its end) pick the repeated region; what comes before `loopStart` plays once. A hit's own `loop`, `loopStart` and `loopEnd` options override the pad's, so one pad can be a one-shot from a button and a loop from a held key. `duration` is then how long the loop is held before its release, which is what a sequencer step gives a looping pad. A looping hit counts in `cells.activeVoices` and `cells.playing` from its start until it is released, and a choke, `voice.stop()`, `stopAll` or `assign` fades it over the bank's `release` like any other voice. A factory or note-name pad ignores `loop`.
+
+```typescript
+import { PadBank } from "@audiorective/pads";
+import type { Voice } from "@audiorective/core";
+
+// A pad that plays while it is held: the buffer loops under the finger; the first 0.5 s (an intro) plays once.
+const drone = new PadBank(context, [{ id: "drone", sound: loop, loop: true, loopStart: 0.5 }], { release: 0.15 });
+drone.connect(context.destination);
+let held: Voice | null = null;
+const press = () => void (held ??= drone.trigger("drone"));
+const release = () => {
+  held?.stop(); // fades out over 0.15 s, then the voice ends and cells.playing drops "drone"
+  held = null;
+};
+```
 
 **Choke.** A hit in a choke group cuts every sounding voice of the pads in the same `group`, its own pad included, with the bank's `release` fade, at its own native audio start time, even if it was scheduled first. Pads without a `group` layer freely, whatever their sound. A factory pad is choked the same way as a sample pad.
 
