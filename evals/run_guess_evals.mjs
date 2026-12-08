@@ -291,6 +291,8 @@ function countLoc(code) {
 
 // React's own types, so a solver's `import ... from "react"` and JSX type-check like in a real app.
 const reactTypes = [join(repoRoot, "packages/react/node_modules/@types/react"), join(repoRoot, "node_modules/@types/react")].find(existsSync);
+// three.js's own types, so a solver's `import * as THREE from "three"` type-checks like in a real app.
+const threeTypes = [join(repoRoot, "packages/threejs/node_modules/@types/three"), join(repoRoot, "node_modules/@types/three")].find(existsSync);
 // A JSX tag or fragment, including self-closing tags in variable assignments.
 // Valid TypeScript still returns before this hint is consulted.
 const JSX_HINT = /<\/?[A-Za-z][\w.-]*(?=[\s/>])|<>/;
@@ -310,10 +312,9 @@ function compileAs(variant, tsCode, tsx, hostDeclarations) {
   writeFileSync(join(dir, main), tsCode.trim() ? tsCode : "export {};\n");
   // Only explicit typed host bindings from the task; never infer missing names.
   if (hostDeclarations) writeFileSync(join(dir, "host.d.ts"), hostDeclarations);
-  if (reactTypes) {
-    mkdirSync(join(dir, "node_modules/@types"), { recursive: true });
-    symlinkSync(reactTypes, join(dir, "node_modules/@types/react"), "dir");
-  }
+  if (reactTypes || threeTypes) mkdirSync(join(dir, "node_modules/@types"), { recursive: true });
+  if (reactTypes) symlinkSync(reactTypes, join(dir, "node_modules/@types/react"), "dir");
+  if (threeTypes) symlinkSync(threeTypes, join(dir, "node_modules/@types/three"), "dir");
   const r = spawnSync(
     process.execPath,
     [

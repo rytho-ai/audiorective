@@ -611,7 +611,7 @@ Thrown by `engine.getPathLatency(proc)` when `proc` isn't part of the current so
 
 ### Spatial
 
-Built-in `AudioProcessor` that owns a `PannerNode` (HRTF) and exposes its seven properties as reactive `Param<T>`s. Lives in core — audio works end-to-end without any 3D renderer. `@audiorective/threejs` provides `PannerAnchor` to bind a scene `Object3D`'s world transform to the panner.
+Built-in `AudioProcessor` that owns a `PannerNode` (HRTF) and exposes its seven properties as reactive `Param<T>`s. Lives in core — audio works end-to-end without any 3D renderer. `@audiorective/threejs` provides `PannerAnchor` to bind a scene `Object3D`'s world transform to the panner (and `ListenerAnchor` for the listener).
 
 ```typescript fragment: signature listing, not runnable code
 import { Spatial, type SpatialOptions } from "@audiorective/core";
@@ -655,7 +655,7 @@ spatial.params.maxDistance.value = 500;
 spatial.params.rolloffFactor.value = 0.5;
 ```
 
-Position/orientation are plain `AudioParam`s on `spatial.panner`. Drive them directly from a render loop, or hand `spatial.panner` to `PannerAnchor` in `@audiorective/threejs` for automatic world-transform sync.
+Position/orientation are plain `AudioParam`s on `spatial.panner`. Hand `spatial.panner` to `PannerAnchor` in `@audiorective/threejs` for automatic, smoothed world-transform sync. If you drive them yourself from a render loop, glide each change (`setTargetAtTime`) rather than writing `.value`: a step per frame clicks on a moving source.
 
 ---
 

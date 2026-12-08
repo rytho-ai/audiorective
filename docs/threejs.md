@@ -2,7 +2,7 @@
 title: Three.js
 ---
 
-Three.js bindings for `@audiorective/core`. The integration layer between an audiorective engine and a three.js scene. Audio always lives in core; this package provides the scene-side glue — wiring the engine's `AudioContext` into three.js, syncing scene transforms onto audio nodes, and any other binding that needs the renderer or `Object3D` graph. Today it ships `attach` (engine ↔ renderer setup) and `PannerAnchor` (spatial transform sync).
+Three.js bindings for `@audiorective/core`. The integration layer between an audiorective engine and a three.js scene. Audio always lives in core; this package provides the scene-side glue — wiring the engine's `AudioContext` into three.js, syncing scene transforms onto audio nodes, and any other binding that needs the renderer or `Object3D` graph. Today it ships `attach` (engine ↔ renderer setup), `PannerAnchor` (a sound source follows an object) and `ListenerAnchor` (the listener follows an object).
 
 ## Dependencies
 
@@ -21,8 +21,10 @@ Three.js bindings for `@audiorective/core`. The integration layer between an aud
 
 ```
 threejs/src/
-├── attach.ts         # one-call engine ↔ renderer setup
-├── PannerAnchor.ts   # Object3D that syncs world transform → PannerNode
+├── attach.ts           # one-call engine ↔ renderer setup
+├── PannerAnchor.ts     # Object3D that syncs world transform → PannerNode
+├── ListenerAnchor.ts   # Object3D that syncs world transform → AudioContext.listener
+├── pose.ts             # shared write rule: change-only, smoothed, snap
 └── index.ts
 ```
 
@@ -33,7 +35,8 @@ Every name below is exported by the entry named in its heading, and nothing else
 ### `@audiorective/threejs`
 
 ```text
-values: PannerAnchor, attach
+values: ListenerAnchor, PannerAnchor, attach
+types: AnchorOptions
 ```
 
 ---
@@ -67,38 +70,67 @@ const detach = attach(engine, renderer);
 
 ## `PannerAnchor`
 
-Extends `THREE.Object3D`. Takes an externally-owned `PannerNode` (typically from a `Spatial` in `@audiorective/core`) and keeps its `positionX/Y/Z` and `orientationX/Y/Z` AudioParams in sync with the object's world transform.
+Extends `THREE.Object3D`. Takes an externally-owned `PannerNode` (typically from a `Spatial` in `@audiorective/core`) and keeps its `positionX/Y/Z` and `orientationX/Y/Z` AudioParams at the object's world position and forward vector.
 
 ### Constructor
 
 ```typescript fragment: signature listing, not runnable code
+interface AnchorOptions {
+  /** Time constant in seconds for gliding to each new pose; 0 writes instantly. Defaults to 0.02. */
+  smoothing?: number;
+}
+
 class PannerAnchor extends THREE.Object3D {
   readonly panner: PannerNode;
-
-  constructor(panner: PannerNode);
+  smoothing: number; // seconds, may be changed at any time; a negative or non-finite value throws RangeError
+  constructor(panner: PannerNode, options?: AnchorOptions);
+  snap(): void; // the next sync jumps to the current pose instead of gliding
 }
 ```
 
-The anchor does **not** own the panner's lifetime — it never disconnects or disposes it. Construct the `Spatial` in your engine, pass `spatial.panner` in here, and let the engine own teardown. Removing the anchor from the scene stops position sync; the audio keeps playing at the last-written position.
+The anchor does **not** own the panner's lifetime — it never disconnects or disposes it. Construct the `Spatial` in your engine, pass `spatial.panner` in here, and let the engine own teardown. Removing the anchor (or an ancestor) from the scene stops position sync; the audio keeps playing at the last-written position.
 
-### World transform sync
+### How it writes
 
-`PannerAnchor` overrides `updateMatrixWorld(force?)` to push the object's world position and forward vector into `panner.positionX/Y/Z.value` and `panner.orientationX/Y/Z.value`. Direct `.value` assignment is used (not `setValueAtTime`) — position sync runs once per frame, no sample-accurate automation needed, and this mirrors what three.js's own `PositionalAudio` does.
+`PannerAnchor` overrides `updateMatrixWorld(force?)`, which `renderer.render` calls, so it syncs with no per-frame code of yours. Each sync follows one rule (`ListenerAnchor` uses the same):
+
+- **Only a change is written.** A sync whose world pose equals the last one written writes nothing, so a second render pass in the same frame (a CSS2D label pass, a minimap, a post-processing pass) adds no writes.
+- **A change glides.** The new values go to the AudioParams with `setTargetAtTime(value, now, smoothing)`. An instant write per frame steps the panner once per frame, which you hear as clicks or zipper noise on a moving source (a 1 kHz tone through a flying source clicked at the frame rate). With the default 0.02 s the sound is within 5 % of the new pose after 60 ms.
+- **Some writes jump.** The first write, the write after `snap()`, every write with `smoothing: 0`, every write while the context is not running (nothing renders then), and the write after the anchor has not synced for 0.25 s of context time (it was out of the scene or not rendered) jump to the pose instead of gliding from a stale one.
+
+Call `snap()` before or after moving the object for an intended jump — a teleport, a respawn, a cut to another room — so the sound arrives at once instead of gliding across the room. Walking afterwards glides again.
 
 > three.js convention: `getWorldDirection()` returns the local `+Z` axis in world space. A default `Object3D` orients the panner to `(0, 0, 1)`.
 
 ---
 
+## `ListenerAnchor`
+
+Extends `THREE.Object3D`. Drives the engine's `AudioContext.listener` from its world pose: position, forward (`-Z`, the way a three.js camera looks) and up (`+Y`). Add it to the object whose ears you hear through — an avatar's head — so the listener follows that object and not whichever camera renders. It writes by the same rule as `PannerAnchor` (change-only, gliding over `smoothing`, `snap()` for a jump).
+
+```typescript fragment: signature listing, not runnable code
+class ListenerAnchor extends THREE.Object3D {
+  readonly listener: AudioListener; // engine.core.context.listener
+  smoothing: number;
+  constructor(engine: AudioEngine | { core: AudioEngine }, options?: AnchorOptions);
+  snap(): void;
+}
+```
+
+Use one per context, **instead of** `THREE.AudioListener`: three's listener also writes `AudioContext.listener` (it ramps over each frame), so two of them fight. A browser without listener AudioParams (older Firefox) gets the deprecated `setPosition` / `setOrientation`, written instantly.
+
+---
+
 ## Usage
 
-The engine owns the audio graph (including `Spatial` → `ctx.destination`). The three.js layer is purely cosmetic: it binds each `Spatial.panner` to a scene object so moving the object pans the audio.
+The engine owns the audio graph (including `Spatial` → `ctx.destination`). The three.js layer is purely cosmetic: it binds each `Spatial.panner` to a scene object so moving the object pans the audio, and a `ListenerAnchor` puts the ears on an object.
 
 ### Basic spatial synth
 
 ```typescript
 import * as THREE from "three";
 import { createEngine, Spatial } from "@audiorective/core";
-import { attach, PannerAnchor } from "@audiorective/threejs";
+import { attach, ListenerAnchor, PannerAnchor } from "@audiorective/threejs";
 
 const engine = createEngine((ctx) => {
   const synth = new Sampler(ctx, { sound: "C4" });
@@ -113,28 +145,59 @@ attach(engine, renderer);
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera();
+scene.add(camera);
 
-// THREE.AudioListener keeps ctx.listener synced with the camera's transform.
-const listener = new THREE.AudioListener();
-camera.add(listener);
+// The ears: here on the camera; on an avatar, add it to the head instead.
+camera.add(new ListenerAnchor(engine));
 
 const anchor = new PannerAnchor(engine.spatial.panner);
 const mesh = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
 anchor.add(mesh);
 scene.add(anchor);
 
-// render loop: renderer.render(scene, camera) calls updateMatrixWorld on PannerAnchor.
+// render loop: renderer.render(scene, camera) calls updateMatrixWorld on both anchors.
 ```
+
+### The listener on an avatar, with a second camera
+
+Put the `ListenerAnchor` on the head. Switching the rendering camera (first-person to top-down) then changes nothing that is heard, because the listener never belonged to a camera.
+
+```typescript fragment: head, fpCamera, topCamera, renderer, scene come from the app
+head.add(new ListenerAnchor(engine));
+let active: THREE.Camera = fpCamera;
+renderer.setAnimationLoop(() => renderer.render(scene, active));
+// toggling `active` to topCamera moves the view, not the ears
+```
+
+### Moving a source to another parent
+
+Use three's `Object3D.attach(child)`, which keeps the child's world pose, to carry a sounding object from one parent to another (a radio from a turntable to a table). The anchor stays a child of the object, so nothing about the audio changes: no gap, no restart, no jump, and afterwards only the new parent moves it. `add()` instead keeps the _local_ transform, so the object (and its sound) jumps to the same offset under the new parent.
+
+```typescript fragment: radio, turntable, table come from the app
+table.attach(radio); // world pose kept; the turntable no longer turns it
+// back: turntable.attach(radio);
+```
+
+### Teleport
+
+```typescript fragment: visitor carries the ListenerAnchor `ears`
+visitor.position.set(-2, 0, 0.5);
+visitor.lookAt(fountain.position);
+ears.snap(); // heard from the new place at once; walking glides again afterwards
+
+````
 
 ### Audio without three.js
 
 Because the `Spatial` lives in core and already connects to `ctx.destination`, the engine produces sound with or without any scene mounted. Skip `PannerAnchor` and the panner stays at origin — mono-ish unity pan, fully audible.
 
+`Spatial` uses the HRTF panning model, so direction is heard through level and spectrum: a source behind sounds about 3 dB quieter than the same source ahead, and 135° to one side reads about like 45°. For a plain left/right balance with no front/back cue, set `spatial.panner.panningModel = "equalpower"`.
+
 ---
 
 ## Sync directions
 
-**Visual → Audio** — `PannerAnchor.updateMatrixWorld` (world pos + forward → `PannerNode` AudioParams).
+**Visual → Audio** — `PannerAnchor.updateMatrixWorld` (world pos + forward → `PannerNode` AudioParams) and `ListenerAnchor.updateMatrixWorld` (world pos + forward + up → `AudioContext.listener`).
 
 **Audio → Visual** — read `ComputedAccessor<T>` / `Param<T>` values from your render loop or React component to drive visuals (e.g. analyser amplitude → emissive intensity).
 
@@ -150,6 +213,6 @@ function SpatialSynth({ spatial }: { spatial: Spatial }) {
   if (!ref.current) ref.current = new PannerAnchor(spatial.panner);
   return <primitive object={ref.current} />;
 }
-```
+````
 
-No `useFrame` needed for position sync — `updateMatrixWorld` runs as part of `renderer.render`. Cleanup is a no-op since the anchor doesn't own the panner.
+No `useFrame` needed for position sync — `updateMatrixWorld` runs as part of `renderer.render`. Cleanup is a no-op since the anchor doesn't own the panner. A `ListenerAnchor` works the same way, as a `<primitive>` inside the head's group.

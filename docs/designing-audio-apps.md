@@ -55,7 +55,7 @@ Any `{ output }` — `FilePlayer`, `BufferPlayer`, `Sampler`, a synth — slots 
 
 ### 4. Integrate renderers via the binding packages
 
-One `AudioContext` for everything. `attach(engine, app)` shares it (and arms autostart). `bindPanner` (PlayCanvas) / `PannerAnchor` (three.js) drive a `Spatial`'s panner from a scene transform. Keep **control-only views audio-free**: a widget that only edits parameters (an EQ curve, a pan pad) creates no audio nodes and no `THREE.AudioListener` (which would hijack the shared context) — it reads/writes engine cells and nothing more.
+One `AudioContext` for everything. `attach(engine, app)` shares it (and arms autostart). `bindPanner` (PlayCanvas) / `PannerAnchor` (three.js) drive a `Spatial`'s panner from a scene transform; `ListenerAnchor` (three.js) puts the listener on an object such as an avatar's head. Keep **control-only views audio-free**: a widget that only edits parameters (an EQ curve, a pan pad) creates no audio nodes and no listener (`THREE.AudioListener` or `ListenerAnchor`, which would take over the shared context's listener) — it reads/writes engine cells and nothing more.
 
 ### 5. Route spatial sends by distance (pre-panner)
 
