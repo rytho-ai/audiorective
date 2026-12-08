@@ -99,6 +99,29 @@ describe("PadBank readers are tracked", () => {
       () => bank.cells.pads.value,
       () => bank.assign("kick", tone(context, 8000)),
     );
+    await expectTracked(
+      () => bank.cells.pads.value,
+      () => bank.configure("kick", { group: "drums" }),
+    );
+  });
+  test("cells.stolen and cells.activeVoices follow a steal; params.voices follows assignment", async () => {
+    const context = new AudioContext();
+    const bank = watch(new PadBank(context, [{ id: "kick", sound: tone(context) }], { voices: 1 }), touched.padBank);
+    disposers.push(
+      () => context.close(),
+      () => bank.dispose(),
+    );
+    bank.trigger("kick");
+    await expectTracked(
+      () => bank.cells.stolen.value,
+      () => void bank.trigger("kick"),
+    );
+    await expectTracked(
+      () => bank.params.voices.value,
+      () => {
+        bank.params.voices.value = 2;
+      },
+    );
   });
 });
 
@@ -117,6 +140,7 @@ describe("command methods called inside an effect do not subscribe it", () => {
       bank.trigger("kick", { when: context.currentTime + 5 });
       bank.routePad("kick", destination);
       bank.assign("kick", tone(context, 8000));
+      bank.configure("kick", { group: "drums" });
       bank.stopAll();
     });
     bank.assign("kick", tone(context, 4000));

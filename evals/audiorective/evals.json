@@ -1931,6 +1931,18 @@
         "Mentions `clock.misses` or `onMiss` to see the late ticks",
         "Does not claim the clock recovers nothing: missed beats are scheduled late up to `lateTolerance`"
       ]
+    },
+    {
+      "id": 149,
+      "prompt": "My drum app builds on a PadBank. Players can put any pad into a mute group at run time (hats cut each other, say), and the app must never sound more than 16 hits at once, taking the oldest when a new one starts. Write the TypeScript for the bank and the two settings. Don't run anything.",
+      "expected_output": "A PadBank built with `voices: 16`, a `configure(id, { group })` call for the mute group, and no hand-written list of live voices",
+      "files": [],
+      "expectations": [
+        "Creates the bank with the `voices` option (16), or sets `bank.params.voices.value`, instead of keeping its own array of live voices and stopping the oldest",
+        "Moves a pad between mute groups with `bank.configure(id, { group })` (`group: null` to leave), not by rebuilding the bank or cutting voices by hand",
+        "May read `bank.cells.activeVoices` or `bank.cells.stolen` for a display; does not poll",
+        "Does not claim a hit keeps following the pad's new group: a hit keeps the group it had when it was triggered"
+      ]
     }
   ]
 }
