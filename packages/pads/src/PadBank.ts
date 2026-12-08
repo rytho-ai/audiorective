@@ -29,7 +29,18 @@ export type PadSpec = Readonly<{
   loopEnd?: number;
 }>;
 
+/** What `configure` changes on a pad. A key left out keeps the pad's value; a key set to `undefined` (or `null` for `group`) clears it. */
+export type PadSettings = Readonly<{
+  /** The choke group, or `null`/`undefined` to take the pad out of its group. */
+  group?: string | null;
+  loop?: boolean;
+  loopStart?: number;
+  loopEnd?: number;
+}>;
+
 export type PadBankOptions = Readonly<{
+  /** Start value of `params.voices`: at most this many hits sound at once (a positive integer). A hit beyond it fades out the oldest one at its own start time over `params.release`. Default unlimited. */
+  voices?: number;
   /** Start value of `params.release`: seconds of fade-out applied when a voice is released; changes apply to voices released afterwards. Default 0.005. */
   release?: number;
   /** Aborting the signal calls `dispose()`. */
@@ -38,6 +49,8 @@ export type PadBankOptions = Readonly<{
 
 type Hit = {
   pad: PadSpec;
+  /** The pad's choke group when the hit was triggered; `configure` does not change it. */
+  group: string | undefined;
   when: number;
   order: number;
   gate: GainNode;
@@ -51,6 +64,10 @@ type Hit = {
   chokeEnd: number;
   /** Scheduled stop time from `voice.stop(when)`; Infinity when the hit has none. */
   stopAt: number;
+  /** Time a later hit takes this voice under the `voices` cap; Infinity when none. */
+  stealAt: number;
+  /** True once the steal has been added to `cells.stolen`. */
+  counted: boolean;
   done: boolean;
 };
 
@@ -61,14 +78,20 @@ type Hit = {
  * Each pad feeds the bank `output` through its own gain; `routePad` redirects that gain, so pads in one choke group can have separate effects.
  */
 export class PadBank extends AudioProcessor<
-  { volume: SchedulableParam; release: Param<number> },
-  { activeVoices: ReadonlyCell<number>; pads: ReadonlyCell<readonly PadSpec[]>; playing: ReadonlyCell<readonly string[]> }
+  { volume: SchedulableParam; release: Param<number>; voices: Param<number> },
+  {
+    activeVoices: ReadonlyCell<number>;
+    pads: ReadonlyCell<readonly PadSpec[]>;
+    playing: ReadonlyCell<readonly string[]>;
+    stolen: ReadonlyCell<number>;
+  }
 > {
   private readonly outputNode: GainNode;
   /** One bank-owned gain per pad: every hit of the pad feeds it, and it feeds `output` unless routed elsewhere. */
   private readonly padNodes = new Map<string, GainNode>();
   private readonly activeStore: Cell<number>;
   private readonly playingStore: Cell<readonly string[]>;
+  private readonly stolenStore: Cell<number>;
   /** The only store of pad specs; `cells.pads` is its read-only view. */
   private readonly padStore: Cell<readonly PadSpec[]>;
   private readonly hits = new Set<Hit>();
@@ -79,6 +102,8 @@ export class PadBank extends AudioProcessor<
   private disposed = false;
 
   constructor(context: BaseAudioContext, pads: readonly PadSpec[], options: PadBankOptions = {}) {
+    if (options.voices !== undefined && !(Number.isInteger(options.voices) && options.voices >= 1))
+      throw new TypeError("Pad Bank voices must be a positive integer.");
     const ids = new Set<string>();
     for (const pad of pads) {
       if (!pad.id || ids.has(pad.id)) throw new TypeError("Pad Bank pad IDs must be nonempty and unique.");
@@ -88,10 +113,15 @@ export class PadBank extends AudioProcessor<
     const output = new GainNode(context);
     const active = cell(0);
     const playing = cell<readonly string[]>([]);
+    const stolen = cell(0);
     const store = cell<readonly PadSpec[]>(Object.freeze(pads.map((pad) => Object.freeze({ ...pad }))));
     super(context, ({ param }) => ({
-      params: { volume: param({ default: 1, bind: output.gain }), release: param({ default: Math.max(0, options.release ?? 0.005), min: 0 }) },
-      cells: { activeVoices: readonlyCell(active), pads: readonlyCell(store), playing: readonlyCell(playing) },
+      params: {
+        volume: param({ default: 1, bind: output.gain }),
+        release: param({ default: Math.max(0, options.release ?? 0.005), min: 0 }),
+        voices: param({ default: options.voices ?? Infinity, min: 1 }),
+      },
+      cells: { activeVoices: readonlyCell(active), pads: readonlyCell(store), playing: readonlyCell(playing), stolen: readonlyCell(stolen) },
     }));
     this.outputNode = output;
     for (const pad of pads) {
@@ -101,12 +131,25 @@ export class PadBank extends AudioProcessor<
     }
     this.activeStore = active;
     this.playingStore = playing;
+    this.stolenStore = stolen;
     this.padStore = store;
     this.abortSignal = options.signal;
     if (this.abortSignal) {
       if (this.abortSignal.aborted) this.dispose();
       else this.abortSignal.addEventListener("abort", this.onAbort, { once: true });
     }
+    // A new cap applies to voices already sounding: the oldest beyond it fade out now.
+    let first = true;
+    this.effect(() => {
+      void this.params.voices.value;
+      if (first || this.disposed) return;
+      untracked(() => {
+        this.settle();
+        this.rebuild();
+        this.publish();
+      });
+    });
+    first = false;
   }
 
   override get output(): GainNode {
@@ -129,9 +172,30 @@ export class PadBank extends AudioProcessor<
     );
   }
 
-  /** Commit the sounding-hit count and pad ids together; a hit scheduled ahead counts from its start time. */
+  /** The `voices` cap in force: a positive integer, or Infinity. */
+  private get cap(): number {
+    const value = untracked(() => this.params.voices.value);
+    return Number.isNaN(value) ? Infinity : Math.max(1, Math.floor(value));
+  }
+
+  /** Add a steal that has taken effect to `cells.stolen`, once. */
+  private countSteal(hit: Hit, now: number): void {
+    if (hit.counted || hit.stealAt > now) return;
+    hit.counted = true;
+    this.stolenStore.value = untracked(() => this.stolenStore.value) + 1;
+  }
+
+  /**
+   * Commit the sounding-hit count and pad ids together; a hit scheduled ahead counts from its start time.
+   * Under a `voices` cap a hit that has begun to fade out (cut, stolen or stopped) no longer counts, so the count never exceeds the cap.
+   */
   private publish(): void {
-    const sounding = [...this.hits].filter((hit) => untracked(() => hit.begun.value));
+    const now = this.context.currentTime;
+    const capped = Number.isFinite(this.cap);
+    batch(() => {
+      for (const hit of this.hits) this.countSteal(hit, now);
+    });
+    const sounding = [...this.hits].filter((hit) => untracked(() => hit.begun.value) && !(capped && hit.chokeAt <= now));
     const ids = new Set(sounding.map((hit) => hit.pad.id));
     const playing = untracked(() => this.padStore.value)
       .map((pad) => pad.id)
@@ -149,6 +213,7 @@ export class PadBank extends AudioProcessor<
     this.hits.delete(hit);
     hit.voice.stop();
     batch(() => {
+      this.countSteal(hit, this.context.currentTime);
       hit.state.value = false;
       hit.begun.value = false;
       this.publish();
@@ -161,26 +226,51 @@ export class PadBank extends AudioProcessor<
     for (const hit of [...this.hits]) if (hit.chokeEnd <= now) this.finish(hit);
   }
 
+  /**
+   * Recompute every uncommitted hit's cut time (its own stop, a later same-group hit, a steal under the `voices` cap) and rewrite the gates.
+   * A hit whose cut time has passed is committed and keeps it.
+   */
   private rebuild(): void {
     if (this.cleanupTimer !== undefined) clearTimeout(this.cleanupTimer);
     this.cleanupTimer = undefined;
     const now = this.context.currentTime;
-    let nextRetire = Infinity;
-    for (const hit of this.hits) {
-      if (hit.chokeAt <= now) {
-        nextRetire = Math.min(nextRetire, hit.chokeEnd);
-        continue;
-      }
+    const open = new Set([...this.hits].filter((hit) => hit.chokeAt > now));
+    for (const hit of open) {
       let chokeAt = hit.stopAt;
-      if (hit.pad.group !== undefined) {
+      if (hit.group !== undefined) {
         for (const incoming of this.hits) {
-          if (incoming.pad.group !== hit.pad.group) continue;
+          if (incoming.group !== hit.group) continue;
           if (incoming.when > hit.when || (incoming.when === hit.when && incoming.order > hit.order)) {
             chokeAt = Math.min(chokeAt, incoming.when);
           }
         }
       }
       hit.chokeAt = chokeAt;
+      hit.stealAt = Infinity;
+    }
+    // Voice cap: walking hits in start order, one that starts above the cap takes the oldest voice still sounding at its start time.
+    // A hit counts as sounding until its cut time, so a hit choked or stopped before then is never stolen, and a steal retracts with its taker.
+    const cap = this.cap;
+    if (Number.isFinite(cap)) {
+      const order = [...this.hits].sort((a, b) => a.when - b.when || a.order - b.order);
+      for (const [index, taker] of order.entries()) {
+        if (taker.chokeAt <= taker.when) continue;
+        const sounding = order.slice(0, index).filter((hit) => hit.chokeAt > taker.when);
+        // A voice that already began to fade keeps its fade: it counts as sounding but is not taken again.
+        for (const victim of sounding.filter((hit) => open.has(hit)).slice(0, Math.max(0, sounding.length + 1 - cap))) {
+          victim.chokeAt = taker.when;
+          victim.stealAt = taker.when;
+        }
+      }
+    }
+    let nextRetire = Infinity;
+    let nextCut = Infinity;
+    for (const hit of this.hits) {
+      const chokeAt = hit.chokeAt;
+      if (chokeAt <= now && !open.has(hit)) {
+        nextRetire = Math.min(nextRetire, hit.chokeEnd);
+        continue;
+      }
       hit.chokeEnd = Number.isFinite(chokeAt) ? Math.max(now, chokeAt) + this.release : Infinity;
       const gain = hit.gate.gain;
       gain.cancelScheduledValues(now);
@@ -190,17 +280,20 @@ export class PadBank extends AudioProcessor<
         gain.setValueAtTime(1, start);
         gain.linearRampToValueAtTime(0, hit.chokeEnd);
         nextRetire = Math.min(nextRetire, hit.chokeEnd);
+        if (chokeAt > now) nextCut = Math.min(nextCut, chokeAt);
       }
     }
-    // The timer only retires silent nodes. The gain events above schedule the actual fade.
-    if (Number.isFinite(nextRetire)) {
+    // The timer only retires silent nodes and, under a cap, updates the count when a voice starts to fade. The gain events above schedule the actual fade.
+    const next = Number.isFinite(cap) ? Math.min(nextRetire, nextCut) : nextRetire;
+    if (Number.isFinite(next)) {
       this.cleanupTimer = setTimeout(
         () => {
           this.cleanupTimer = undefined;
           this.settle();
           this.rebuild();
+          this.publish();
         },
-        Math.max(1, Math.ceil((nextRetire - now) * 1000) + 1),
+        Math.max(1, Math.ceil((next - now) * 1000) + 1),
       );
     }
   }
@@ -256,6 +349,7 @@ export class PadBank extends AudioProcessor<
     const begun = cell(untracked(() => voice.started.value));
     const created: Hit = {
       pad,
+      group: pad.group,
       when: at,
       order: ++this.nextOrder,
       gate,
@@ -265,6 +359,8 @@ export class PadBank extends AudioProcessor<
       chokeAt: Infinity,
       chokeEnd: Infinity,
       stopAt: Infinity,
+      stealAt: Infinity,
+      counted: false,
       done: false,
     };
     this.hits.add(created);
@@ -306,6 +402,26 @@ export class PadBank extends AudioProcessor<
     node.connect(destination ?? this.outputNode);
   }
 
+  /**
+   * Change a pad's choke group or loop settings for the hits triggered from now on; a key left out keeps its value,
+   * and `group: null` or `undefined` (also `loop`, `loopStart`, `loopEnd` set to `undefined`) clears it.
+   * A hit already triggered keeps the group it had, so a choke compares each hit's own group. Updates `cells.pads`. Unknown pad IDs throw.
+   */
+  configure(id: string, settings: PadSettings): void {
+    this.assertAlive();
+    const pad = this.pad(id);
+    if (!pad) throw new RangeError("Unknown pad.");
+    const next: Record<string, unknown> = { ...pad };
+    for (const key of ["group", "loop", "loopStart", "loopEnd"] as const) {
+      if (!(key in settings)) continue;
+      const value = settings[key];
+      if (value === undefined || value === null) delete next[key];
+      else next[key] = value;
+    }
+    if (typeof next.group === "string" ? !next.group : next.group !== undefined) throw new TypeError("Pad Bank group must be a nonempty string.");
+    this.padStore.value = Object.freeze(untracked(() => this.padStore.value).map((item) => (item === pad ? Object.freeze(next as PadSpec) : item)));
+  }
+
   /** Replace a pad's sound; its sounding voices are released. */
   assign(id: string, sound: Sound): void {
     this.assertAlive();
@@ -321,6 +437,7 @@ export class PadBank extends AudioProcessor<
   /** Release every voice at `when` (default now). */
   stopAll(when?: number): void {
     for (const hit of [...this.hits]) this.stopHit(hit, when);
+    this.publish();
   }
 
   override dispose(): void {
