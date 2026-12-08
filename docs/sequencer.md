@@ -134,6 +134,8 @@ The same wiring runs in `packages/sequencer/tests/drum-machine-doc.browser.test.
 
 `StepSequencer` fits lanes of steps with per-step velocity, offset, length, repeat, pitch and chance. For per-lane state machines, polyrhythm rules of your own or note logic that is not a step edit, schedule directly: iterate `window.rulers.<name>.grid(division)` in a `Clock` `onTick`, trigger the sound at each point's `when`, and register the handle with `window.own(hit, when)` so transport edits cut it. See [Clock](./clock-advanced.md#own-cancellable-events-when-transport-edits-must-cut-queued-sound).
 
+For several patterns switched on a bar line, or chained one after another, do not write the switching yourself: give each pattern to a `ClipLauncher` as a `scheduler` clip (`{ scheduler: new StepSequencer(...), loop: true, length: "1m" }`). A launch lands on the next boundary of its `quantize` (`"4n"`, `"8n"`, `"1m"`, `"2m"`) with no doubled or missing hit, and `launcher.playChain([...])` runs scenes in order. See [Pattern clips](./launcher-advanced.md#pattern-clips) and [Song chains](./launcher.md#song-chains). What it does not cover: a clip's beat 0 is its launch instant, so `quantize: "none"` (switch now) starts the new pattern at its first step at that moment, not at the bar's current phase; and each clip holds its own `StepSequencer`, whose lanes are fixed when it is built. A switch that must keep the bar phase mid-bar needs your own scheduler.
+
 ## Exports
 
 Every name below is exported by the entry named in its heading, and nothing else is. `pnpm check:exports` fails when a list and the package's built declarations differ; `node scripts/check-exports.mjs --write` regenerates it.
