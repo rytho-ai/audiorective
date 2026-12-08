@@ -21,6 +21,12 @@ export type PadSpec = Readonly<{
   sound: Sound;
   /** A hit cuts every sounding voice of the pads in the same group (its own pad included) with the bank's `release` fade. Pads without a group layer freely. */
   group?: string;
+  /** Buffers only: the pad's hits repeat the buffer (or `loopStart`..`loopEnd`) until stopped, choked or `duration` is over, and count in `cells.playing` the whole time. A hit's own `loop` option overrides it. Default false. */
+  loop?: boolean;
+  /** Seconds into the buffer where each repeat begins, with `loop`. Default 0. */
+  loopStart?: number;
+  /** Seconds into the buffer where each repeat ends, with `loop`. Default the end of the buffer. */
+  loopEnd?: number;
 }>;
 
 export type PadBankOptions = Readonly<{
@@ -232,7 +238,15 @@ export class PadBank extends AudioProcessor<
         pad.sound,
         gate,
         { when: at, velocity: options.velocity ?? 1, pitch: options.pitch ?? 0, duration: options.duration ?? Infinity },
-        { release: () => this.release, offset: options.offset, span: options.duration, onFree: () => gate.disconnect() },
+        {
+          release: () => this.release,
+          offset: options.offset,
+          span: options.duration,
+          loop: options.loop ?? pad.loop,
+          loopStart: options.loopStart ?? pad.loopStart,
+          loopEnd: options.loopEnd ?? pad.loopEnd,
+          onFree: () => gate.disconnect(),
+        },
       );
     } catch (error) {
       gate.disconnect();

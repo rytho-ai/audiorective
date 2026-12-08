@@ -90,7 +90,7 @@ describe("Clock — windows while playing", () => {
 });
 
 describe("Clock — miss detection", () => {
-  test("a late tick produces exactly one onMiss and the next window starts at now-beat", () => {
+  test("a very late tick produces exactly one onMiss and the next window starts at the late tolerance before now", () => {
     const { ctx, tickSource, clock, windows, misses } = makeHarness(120, 0.1); // 2 beats/sec, 0.2 beats/window
     clock.start();
     tickSource.tick(); // window [0, 0.2); previousWindowEndBeat = 0.2
@@ -104,7 +104,7 @@ describe("Clock — miss detection", () => {
     expect(misses[0]!.gapDuration).toBeCloseTo(5 - 0.1); // now - beatToTime(gapStart)
 
     expect(windows).toHaveLength(2);
-    expect(windows[1]!.beat.start).toBeCloseTo(10); // starts at now-beat, not the stale previous end
+    expect(windows[1]!.beat.start).toBeCloseTo((5 - 0.25) * 2); // beyond the 0.25 s late tolerance the older beats are dropped
   });
 });
 

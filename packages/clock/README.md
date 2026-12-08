@@ -104,19 +104,19 @@ interface Ruler<TWindow, TPoint> {
 
 ## Miss detection
 
-If the clock fires late and audio time has moved past the previous window's end, those beats are gone — Web Audio cannot schedule into the past. The clock reports the gap via `onMiss` and continues; it does not try to recover.
+A busy main thread delays the Worker tick's handler. When it runs after the previous window ended, the clock missed a window: the missed beats are still scheduled, late (events older than `lateTolerance`, default 0.25 s, are dropped), the look-ahead grows to cover the stall (up to `maxLookAhead`, default 4 x `lookAhead`; read `clock.lookAhead`), `clock.misses` counts it, and `onMiss(gap)` reports `gapDuration`, `recoveredDuration` and `lostDuration`. Without `onMiss` the clock warns once in the console.
 
 ```typescript
 new Clock({
   timeline,
   onTick /* ... */,
   onMiss(gap) {
-    console.warn(`missed ${gap.gapDuration}s`, gap);
+    console.warn(`late by up to ${gap.recoveredDuration}s, dropped ${gap.lostDuration}s`, gap);
   },
 });
 ```
 
-Remedy: raise `lookAhead`.
+Remedy for the first hits: start with a `lookAhead` that covers your page's worst frame.
 
 ## Tick sources
 

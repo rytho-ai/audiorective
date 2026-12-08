@@ -13,8 +13,12 @@ export interface MissedGap {
   gapStart: number;
   /** Exclusive end of missed scheduling coverage, in absolute AudioContext seconds. */
   gapEnd: number;
-  /** Missed scheduling coverage in seconds, gapEnd - gapStart. */
+  /** Seconds between the end of the previous window and the audio clock when the late tick arrived. */
   gapDuration: number;
+  /** Seconds of the gap whose events are still scheduled, late: they sound as soon as the tick ran instead of at their time. At most `lateTolerance`. */
+  recoveredDuration: number;
+  /** Seconds of the gap beyond `lateTolerance`, whose events are dropped. 0 when the whole gap was recovered. */
+  lostDuration: number;
 }
 
 export type TickWindow<TRulers extends Record<string, Ruler<unknown, unknown>>> = CoreTickWindow & {
@@ -122,13 +126,24 @@ export interface ClockOptions<TRulers extends Record<string, Ruler<unknown, unkn
   bpm?: number;
   /** Time signature, `clock.meter`'s starting value. Default `[4, 4]`. */
   meter?: TimeSignature;
-  /** Scheduling horizon in seconds; defaults to 0.1. */
+  /**
+   * Scheduling horizon in seconds; defaults to 0.1. It is the starting size: after a tick arrives later than the window covers (the main thread was busy),
+   * the window grows to cover that stall, up to `maxLookAhead`, and `clock.lookAhead` shows the current size.
+   */
   lookAhead?: number;
+  /** The largest the look-ahead may grow to after a late tick, in seconds; defaults to four times `lookAhead`. Pass `lookAhead` itself to keep the window fixed. */
+  maxLookAhead?: number;
+  /**
+   * How late an event may be and still be scheduled, in seconds; defaults to 0.25. A tick that arrives after the previous window ended still schedules
+   * the beats it missed, so those events sound late (a few milliseconds to this tolerance) instead of never. Beats older than the tolerance are dropped
+   * and reported as `lostDuration`. 0 drops every missed beat.
+   */
+  lateTolerance?: number;
   /** Worker wake-up period in seconds; defaults to 0.025. */
   tickInterval?: number;
   /** Called with every window. Optional: schedulers can instead follow the clock with `attach`. */
   onTick?: (window: TickWindow<TRulers>) => void;
-  /** Optional callback for an interval missed by the scheduling loop; bounds are audio-clock seconds. */
+  /** Optional callback for an interval missed by the scheduling loop, once per late tick. Without it the clock warns once in the console. */
   onMiss?: (gap: MissedGap) => void;
   /** Borrowed tick driver; defaults to an owned WorkerTickSource. */
   tickSource?: TickSource;
@@ -154,7 +169,17 @@ export class Clock<TRulers extends Record<string, Ruler<unknown, unknown>> = Rec
   private readonly _error = new Cell<Error | null>(null);
 
   private readonly _timeline: Timeline<TRulers>;
-  private readonly _lookAhead: number;
+  /** How far ahead of the audio clock the transport schedules now, in seconds. Starts at the `lookAhead` option and grows after a late tick, up to `maxLookAhead`. */
+  readonly lookAhead: ReadonlyCell<number>;
+  /** How many late ticks (missed windows) this clock has seen: the main thread was busy for longer than the look-ahead covered. Each one is also reported to `onMiss`. */
+  readonly misses: ReadonlyCell<number>;
+  private readonly _lookAhead = new Cell(0.1);
+  private readonly _misses = new Cell(0);
+  private readonly _maxLookAhead: number;
+  private readonly _lateTolerance: number;
+  private readonly _tickInterval: number;
+  private _lastTickAt = -Infinity;
+  private _warned = false;
   private readonly _onTick: ((window: TickWindow<TRulers>) => void) | undefined;
   private readonly _schedulers = new Set<Scheduler>();
   private readonly _attachCleanups = new Map<Scheduler, () => void>();
@@ -185,7 +210,17 @@ export class Clock<TRulers extends Record<string, Ruler<unknown, unknown>> = Rec
     if (!options.timeline && !source) throw new TypeError("Clock needs a timeline or a context.");
     if (options.timeline && options.bpm !== undefined) throw new TypeError("Clock bpm only applies with context; set it on the timeline you pass.");
     this._timeline = options.timeline ?? (new Timeline({ audioContext: source!, bpm: options.bpm }) as Timeline<TRulers>);
-    this._lookAhead = options.lookAhead ?? 0.1;
+    const lookAhead = options.lookAhead ?? 0.1;
+    this._lookAhead.value = lookAhead;
+    this._maxLookAhead = options.maxLookAhead ?? lookAhead * 4;
+    this._lateTolerance = options.lateTolerance ?? 0.25;
+    if (!(this._maxLookAhead >= lookAhead)) {
+      throw new RangeError(`Clock maxLookAhead must be at least lookAhead (${lookAhead}), got ${this._maxLookAhead}.`);
+    }
+    if (!(this._lateTolerance >= 0)) throw new RangeError(`Clock lateTolerance must be zero or more seconds, got ${this._lateTolerance}.`);
+    this._tickInterval = options.tickInterval ?? 0.025;
+    this.lookAhead = readonlyCell(this._lookAhead);
+    this.misses = readonlyCell(this._misses);
     this._onTick = options.onTick;
     this._onMiss = options.onMiss;
     this._tickSource = options.tickSource ?? new WorkerTickSource((options.tickInterval ?? 0.025) * 1000);
@@ -521,6 +556,28 @@ export class Clock<TRulers extends Record<string, Ruler<unknown, unknown>> = Rec
     }
   }
 
+  /** Counts a late tick, grows the window to cover the stall it showed, reports the gap and, once, warns when nobody listens. */
+  private _noteMiss(gap: MissedGap, stall: number): void {
+    const before = this._lookAhead.value;
+    const grown = Math.min(this._maxLookAhead, Math.max(before, stall + this._tickInterval));
+    batch(() => {
+      this._misses.value += 1;
+      this._lookAhead.value = grown;
+    });
+    if (this._onMiss) {
+      this._onMiss(gap);
+    } else if (!this._warned) {
+      this._warned = true;
+      const ms = (seconds: number) => Math.round(seconds * 1000);
+      console.warn(
+        `Clock: the scheduling tick arrived ${ms(stall)} ms after the last one, later than the ${ms(before)} ms look-ahead covers (the main thread was busy). ` +
+          `Events from the gap were scheduled late${gap.lostDuration > 0 ? ` (${ms(gap.lostDuration)} ms older than lateTolerance were dropped)` : ""}, ` +
+          `and the look-ahead grew to ${ms(grown)} ms. Start there with new Clock({ lookAhead: ${(Math.ceil(grown * 20) / 20).toFixed(2)} }), ` +
+          `or free the main thread. clock.misses counts them and onMiss reports each.`,
+      );
+    }
+  }
+
   private _tick(): void {
     // a tick already in flight (posted by the worker before terminate())
     // can still arrive after dispose() -- ignore it
@@ -531,6 +588,8 @@ export class Clock<TRulers extends Record<string, Ruler<unknown, unknown>> = Rec
     if (this._refill) this._refill.queued = false;
     try {
       const now = this._timeline.now;
+      const sinceLastTick = now - this._lastTickAt;
+      this._lastTickAt = now;
 
       // reactive surfaces refresh every tick regardless of transport state
       this._timeline.bpm._refresh(now);
@@ -544,19 +603,26 @@ export class Clock<TRulers extends Record<string, Ruler<unknown, unknown>> = Rec
       let startBeat = this._previousWindowEndBeat;
       const nowBeat = this._timeline.timeToBeat(now);
       if (!freshSegment && nowBeat > startBeat) {
-        // the clock fired late; those beats are gone -- Web Audio cannot schedule into the past
-        this._onMiss?.({
+        // The tick fired late: the audio clock moved past the end of the previous window. Web Audio plays a start time in the past at once,
+        // so the beats of the gap are still scheduled (they sound late) up to the tolerance; only older ones are dropped.
+        const gapDuration = now - this._timeline.beatToTime(startBeat);
+        const recoveredDuration = Math.min(gapDuration, this._lateTolerance);
+        const gap: MissedGap = {
           gapStart: startBeat,
           gapEnd: nowBeat,
-          gapDuration: now - this._timeline.beatToTime(startBeat),
-        });
-        startBeat = nowBeat;
+          gapDuration,
+          recoveredDuration,
+          lostDuration: gapDuration - recoveredDuration,
+        };
+        if (gap.lostDuration > 0) startBeat = this._timeline.timeToBeat(now - this._lateTolerance);
+        this._noteMiss(gap, sinceLastTick);
       }
 
-      const endBeat = this._timeline.timeToBeat(now + this._lookAhead);
+      const lookAhead = this._lookAhead.value;
+      const endBeat = this._timeline.timeToBeat(now + lookAhead);
       if (endBeat > startBeat) {
         const coreWindow: CoreTickWindow = {
-          time: { started: this._startedAt, current: now, lookAheadEnd: now + this._lookAhead },
+          time: { started: this._startedAt, current: now, lookAheadEnd: now + lookAhead },
           beat: { start: startBeat, end: endBeat },
           generation,
           transport: { state: this._timeline._transportState, position: this._timeline.position },

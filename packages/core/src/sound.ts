@@ -63,8 +63,14 @@ export type PlayOptions = Readonly<{
   pitch?: number;
   /** Seconds into a buffer where playback starts, like `AudioBufferSourceNode.start`'s offset. Default 0; ignored by factories and tones. */
   offset?: number;
-  /** Seconds to play: a buffer's portion length (default to its end), or `hit.duration` for a factory or tone (default held until stop). */
+  /** Seconds to play: a buffer's portion length (default to its end), or `hit.duration` for a factory or tone (default held until stop). With `loop` it is how long the loop is held before its release. */
   duration?: number;
+  /** Buffers only: repeat the buffer (or the region `loopStart`..`loopEnd`) until the voice is stopped or `duration` is over. Default false; ignored by factories and tones. */
+  loop?: boolean;
+  /** Seconds into the buffer where each repeat begins, with `loop`. Default 0. */
+  loopStart?: number;
+  /** Seconds into the buffer where each repeat ends and jumps back to `loopStart`, with `loop`. Default the end of the buffer. A region where `loopEnd` is not after `loopStart` loops the whole buffer, like `AudioBufferSourceNode`. */
+  loopEnd?: number;
   /** Cents added to the hit's pitch, -1200..1200 for a note's `detune` (any finite value here). Default 0. */
   detune?: number;
   /** Pitch (cents) and gain (linear) curves in seconds from `when`; see `HitExpression`. A built-in tone or buffer applies them sample-accurately. */
@@ -132,8 +138,14 @@ export type PlaySoundOptions = Readonly<{
   hold?: boolean;
   /** Seconds into a buffer where playback starts. Default 0. */
   offset?: number;
-  /** Seconds of a buffer to play. Default to its end. */
+  /** Seconds of a buffer to play. Default to its end. Ignored with `loop`: a looping voice is held for `hit.duration`. */
   span?: number;
+  /** Buffers only: repeat the buffer, or the region `loopStart`..`loopEnd`, until the voice is stopped or `hit.duration` is over. Default false. */
+  loop?: boolean;
+  /** Seconds into the buffer where each repeat begins, with `loop`. Default 0. */
+  loopStart?: number;
+  /** Seconds into the buffer where each repeat ends, with `loop`. Default the end of the buffer. */
+  loopEnd?: number;
   /** Called once when every node of the voice is disconnected, after a release has rung out. */
   onFree?: () => void;
 }>;
@@ -160,7 +172,7 @@ function resolveVoice(
   context: BaseAudioContext,
   sound: Sound,
   hit: SoundHit,
-  region: { offset: number; span: number | undefined },
+  region: { offset: number; span: number | undefined; loop?: { start: number | undefined; end: number | undefined } },
 ): {
   output: AudioNode;
   sources: readonly AudioScheduledSourceNode[];
@@ -201,6 +213,13 @@ function resolveVoice(
     const rate = 2 ** (hit.pitch / 12);
     const source = new AudioBufferSourceNode(context, { buffer: sound, playbackRate: rate });
     bend(source);
+    if (region.loop) {
+      // A looping voice has no end of its own: `hit.duration` or `stop` ends it, so there is no `own` and no span.
+      source.loop = true;
+      if (region.loop.start !== undefined) source.loopStart = region.loop.start;
+      if (region.loop.end !== undefined) source.loopEnd = region.loop.end;
+      return { output: shape(source), sources: [source], own: undefined, start: [region.offset, undefined] };
+    }
     const left = Math.max(0, sound.duration - region.offset);
     const played = region.span === undefined ? left : Math.min(region.span, left);
     // A pitch curve changes the speed along the way: the source then ends by itself when its buffer does.
@@ -256,7 +275,11 @@ class PlayedVoice implements Voice {
     this.when = hit.when;
     this.release = release;
     this.velocity = hit.velocity;
-    const { output, sources, own, start } = resolveVoice(context, sound, hit, { offset: options.offset ?? 0, span: options.span });
+    const { output, sources, own, start } = resolveVoice(context, sound, hit, {
+      offset: options.offset ?? 0,
+      span: options.span,
+      loop: options.loop ? { start: options.loopStart, end: options.loopEnd } : undefined,
+    });
     this.output = output;
     this.sources = sources;
     this.limit = own === undefined ? Infinity : hit.when + own;
@@ -374,6 +397,9 @@ export function playSound(context: BaseAudioContext, sound: Sound, destination: 
   for (const seconds of [options.offset, options.span])
     if (seconds !== undefined && (!Number.isFinite(seconds) || seconds < 0))
       throw new Error("Sound hit needs finite seconds from 0 for offset and duration.");
+  for (const seconds of [options.loopStart, options.loopEnd])
+    if (seconds !== undefined && (!Number.isFinite(seconds) || seconds < 0))
+      throw new Error("Sound hit needs finite seconds from 0 for loopStart and loopEnd.");
   const setting = options.release;
   const release = typeof setting === "function" ? setting : () => setting ?? 0.005;
   const at = Math.max(hit.when, context.currentTime);
