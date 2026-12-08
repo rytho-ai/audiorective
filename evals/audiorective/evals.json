@@ -1919,6 +1919,18 @@
         "Triggers on key down, keeps the returned Voice and calls `voice.stop()` on key up; the release is the bank's `release` fade",
         "Does not re-trigger the pad on every key-repeat event while it is held (checks for an existing voice or the event's `repeat` flag)"
       ]
+    },
+    {
+      "id": 148,
+      "prompt": "My sequencer clock drops hits when the page runs a heavy WebGL animation: the pattern goes patchy with a 100 ms frame. What do I change? Explain briefly and show the code. Don't run anything.",
+      "expected_output": "Explains that the Worker tick still runs on the main thread, that the clock now schedules missed beats late and grows its look-ahead, and shows reading clock.misses or onMiss and starting with a larger lookAhead",
+      "files": [],
+      "expectations": [
+        "Says the cause is a main-thread stall longer than the look-ahead, not the audio clock",
+        "Starts the clock with a larger `lookAhead` (for example 0.2) or mentions `maxLookAhead`; does not suggest a hand-rolled setInterval scheduler",
+        "Mentions `clock.misses` or `onMiss` to see the late ticks",
+        "Does not claim the clock recovers nothing: missed beats are scheduled late up to `lateTolerance`"
+      ]
     }
   ]
 }
