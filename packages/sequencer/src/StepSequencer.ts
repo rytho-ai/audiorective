@@ -254,6 +254,8 @@ const DISPOSED_ERROR = "Step Sequencer is disposed.";
 const LANE_TARGET_ERROR = "Step Sequencer needs an existing lane.";
 const RATE_ERROR = "Step Sequencer needs a rate that is a StepRate or a Time, at least 1/128 of a beat long.";
 const MIN_RATE_BEATS = 1 / 128;
+/** The most steps a hit can sound after its own slot: swing and offset each move it up to half a step, a repeat stays inside the step. */
+const LOOKBACK_STEPS = 2;
 const DEFAULT_RATE: Time = "16n";
 
 const inRange = (value: number, min: number, max: number) => typeof value === "number" && Number.isFinite(value) && value >= min && value <= max;
@@ -367,6 +369,8 @@ export class StepSequencer extends EventTarget {
   private readonly progresses;
   private readonly events = new Set<CancellableEvent>();
   private readonly pending = new Set<{ endsAt: number; finish(): void }>();
+  /** Retractable hits by step identity. A retracted one whose sound lies ahead of a later window is queued again, see `schedule`. */
+  private readonly tracked = new Map<string, { cancelled: boolean; end: number }>();
   private readonly handles = new Set<TransportHandle>();
   private readonly outputs = new Map<string, GainNode>();
   private readonly listeners: Array<{ type: string; listener: EventListenerOrEventListenerObject; options?: boolean | AddEventListenerOptions }> = [];
@@ -603,6 +607,7 @@ export class StepSequencer extends EventTarget {
       const lanes = this.data.value;
       const now = window.time.current;
       for (const record of [...this.pending]) if (record.endsAt <= now) record.finish();
+      for (const [key, entry] of this.tracked) if (entry.cancelled && entry.end < now) this.tracked.delete(key);
       const soloed = this.names.some((name) => lanes[name]!.solo);
       const planned: StepEvent[] = [];
       for (const name of this.names) {
@@ -613,7 +618,9 @@ export class StepSequencer extends EventTarget {
         // the lane's step counter runs from beat 0, forever
         const first = Math.max(0, Math.ceil(window.beat.start / rate - EPS));
         const end = Math.ceil(window.beat.end / rate - EPS);
-        for (let k = first; k < end; k++) {
+        // A swung, offset or repeated hit sounds up to two steps after its slot, so a refresh can retract one whose slot lies behind the new window: queue it again.
+        for (let k = Math.max(0, first - LOOKBACK_STEPS); k < end; k++) {
+          const behind = k < first;
           const loop = Math.floor(k / lane.steps);
           const count = k - loop * lane.steps;
           const step = cellIndex(lane.direction, lane.steps, k);
@@ -622,6 +629,10 @@ export class StepSequencer extends EventTarget {
           const swung = count % 2 === 1 && lane.swing > 0 ? lane.swing * 0.5 * rate : 0;
           const trigger = k * rate + data.offset * rate + swung;
           for (let repeat = 0; repeat < data.repeat; repeat++) {
+            if (behind) {
+              const entry = this.tracked.get(`${name}:${loop}:${count}:${repeat}`);
+              if (!entry?.cancelled || trigger + (repeat * rate) / data.repeat < window.beat.start - EPS) continue;
+            }
             planned.push({
               laneId: name,
               step,
@@ -643,7 +654,7 @@ export class StepSequencer extends EventTarget {
       // The scheduler, not the transform, validates, converts to seconds, clamps to `now`, plays and owns every output.
       const transforms = this.userTransform ? [this.userTransform] : [];
       for (const hit of applyEventTransforms(planned, transforms, { now, timing, random: this.random, seed: this.seed, keyOf: stepKey })) {
-        const event = this.fire(hit);
+        const event = this.fire(hit, stepKey(hit as unknown as StepEvent));
         if (!event) continue;
         this.events.add(event);
         event.onEnded(() => this.events.delete(event));
@@ -658,7 +669,7 @@ export class StepSequencer extends EventTarget {
   }
 
   /** One hit's event, voice and callbacks. Returns a retractable event, or `null` when nothing could need retracting. */
-  private fire(hit: StepHit): CancellableEvent | null {
+  private fire(hit: StepHit, trackKey: string): CancellableEvent | null {
     const pub = this.publicHit(hit);
     const sound = this.data.value[hit.laneId]!.sound;
     let voice: Voice | null = null;
@@ -696,6 +707,10 @@ export class StepSequencer extends EventTarget {
       if (done) return;
       done = true;
       this.pending.delete(record);
+      if (this.tracked.get(trackKey) === entry) {
+        if (retract) entry.cancelled = true;
+        else this.tracked.delete(trackKey);
+      }
       if (retract) {
         voice?.stop();
         for (const cleanup of cleanups.reverse()) {
@@ -709,6 +724,8 @@ export class StepSequencer extends EventTarget {
       for (const listener of ended.splice(0)) listener();
     };
     const record = { endsAt: hit.when + hit.duration, finish: () => settle(false) };
+    const entry = { cancelled: false, end: record.endsAt };
+    this.tracked.set(trackKey, entry);
     this.pending.add(record);
     return {
       cancel: () => settle(true),
@@ -762,6 +779,7 @@ export class StepSequencer extends EventTarget {
     untracked(() => {
       for (const event of [...this.events]) event.cancel();
       this.events.clear();
+      this.tracked.clear();
       batch(() => {
         this.heads.value = this.stopped();
         this.progresses.value = this.stopped();

@@ -100,6 +100,8 @@ When a class stores the timeline or clock as a field, annotate it `Timeline<Rule
 
 The convention is not enforced by the clock — there's no validation API, no guard wrapper. Scheduling outside the current window is permitted, and is sometimes exactly right: a grace-note or humanize offset computed from an in-window grid point (`gridPointTime + 8ms`) may land past the window edge, and that's still safe, because ownership follows the grid point, which was handed out exactly once. What breaks the contract is deriving an event from something _other_ than data the current window gave you — recomputing a position from scratch, or reusing a beat range across ticks.
 
+**`rulers` exist on the `onTick` window only.** The window an attached scheduler's `schedule(window, timing)` receives is a `SchedulerWindow`: `beat`, `time.current` and `own`, with no `rulers`, because a scheduler is not tied to one timeline's ruler set. It derives its grid from the half-open `window.beat` span (`first = Math.ceil(window.beat.start / step - 1e-9)`, `last = Math.ceil(window.beat.end / step - 1e-9) - 1`, each point's time `timing.beatToTime(k * step)`), which gives the same exactly-once guarantee. A scheduler that wants rulers uses `onTick`, or reads `timeline.rulers.<name>.at(beat)`. A hit that sounds after its slot (swing, an offset) and was retracted by `refresh()` is not in the new span: re-emit it yourself, as `StepSequencer` does.
+
 If you're an LLM writing an `onTick` callback: always iterate `grid()`/`spans()` rather than hand-computing beat positions, and you get the non-overlap guarantee for free.
 
 ## Repeat a source-second range
@@ -188,7 +190,7 @@ clock.seek(64); // jumps to beat 64
 const clock = new Clock({ timeline, lookAhead: 0.1 }); // no onTick
 const detach = clock.attach({
   schedule(window, timing) {
-    // window.beat, window.time.current, window.own(event, when); timing.beatToTime(beat)
+    // window.beat, window.time.current, window.own(event, when); timing.beatToTime(beat); no window.rulers (that is onTick)
   },
   reset(reason) {}, // "start" | "stop" | "pause" | "seek" | "detach": owned events are already cancelled
   transport(change) {}, // { type: "start" | "stop" | "pause" | "resume" | "seek" | "tempo", when, beat }
