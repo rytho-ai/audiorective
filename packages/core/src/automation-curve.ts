@@ -18,6 +18,17 @@ export function curveProgress(u: number, curve?: number): number {
   return u ** exponent(curve);
 }
 
+/**
+ * The `curve` (-1 to 1) whose segment has covered the fraction `reached` of its range at progress `at` (default the middle), for an editor that lets a handle on the segment be dragged: 0.5 at the middle is
+ * straight (0). A `reached` past what a curve of 1 or -1 gives is clamped to that curve. Rounded to thousandths, which is far finer than a hand sets it.
+ */
+export function curveThrough(reached: number, at = 0.5): number {
+  if (!(at > 0 && at < 1) || !Number.isFinite(reached)) return 0;
+  if (reached <= at ** 8) return -1;
+  if (reached >= at ** 0.125) return 1;
+  return Math.round((-Math.log2(Math.log(reached) / Math.log(at)) / 3) * 1000) / 1000 || 0;
+}
+
 const SAMPLES = [0.05, 0.1, 0.2, 0.35, 0.5, 0.65, 0.8, 0.9, 0.95];
 const cache = new Map<number, readonly number[]>();
 

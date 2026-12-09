@@ -7,6 +7,7 @@ import {
   audioParamTarget,
   curveKnots,
   curveProgress,
+  curveThrough,
   expandCurves,
   leadPoints,
   normalizeAutomationPoint,
@@ -80,6 +81,19 @@ describe("curved segments: the maths", () => {
     expect(worst).toBeLessThan(0.01);
     expect(curveKnots(0)).toEqual([0, 1]);
     expect(curveKnots(1).length - 1).toBeGreaterThan(curveKnots(0.1).length - 1);
+  });
+});
+
+describe("curveThrough", () => {
+  test("is the curve whose middle is at the given level, 0 for the straight middle, clamped to -1 and 1", () => {
+    expect(curveThrough(0.5)).toBe(0);
+    for (const c of [-1, -0.6, -0.1, 0.2, 0.7, 1]) expect(curveThrough(curveProgress(0.5, c))).toBeCloseTo(c, 2);
+    expect(curveThrough(0.99)).toBe(1);
+    expect(curveThrough(0.001)).toBe(-1);
+    expect(curveThrough(0)).toBe(-1);
+    expect(curveThrough(1)).toBe(1);
+    expect(curveProgress(0.25, curveThrough(curveProgress(0.25, 0.4), 0.25))).toBeCloseTo(curveProgress(0.25, 0.4), 3);
+    expect(curveThrough(NaN)).toBe(0);
   });
 });
 

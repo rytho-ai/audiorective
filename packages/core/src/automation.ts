@@ -1,8 +1,8 @@
 import { effect, getActiveSub, setActiveSub, signal } from "alien-signals";
-import { CURVE_TOLERANCE, MAX_CURVE_STEPS, curveKnots, curveProgress, fitSlice } from "./automation-curve";
+import { CURVE_TOLERANCE, MAX_CURVE_STEPS, curveKnots, curveProgress, curveThrough, fitSlice } from "./automation-curve";
 import type { SignalAccessor } from "./types";
 
-export { CURVE_TOLERANCE, MAX_CURVE_STEPS, curveKnots, curveProgress };
+export { CURVE_TOLERANCE, MAX_CURVE_STEPS, curveKnots, curveProgress, curveThrough };
 
 /** Shape describes the segment leaving this point. Time is in caller-chosen units. */
 export interface AutomationPoint {
