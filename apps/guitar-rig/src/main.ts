@@ -5,6 +5,7 @@ import { examPedals } from "./engine/measure-pedals";
 import { startEngine, type LiveEngine } from "./engine/live";
 import { linToDb } from "./engine/dsp";
 import { Board } from "./engine/board";
+import { createLiveCapture } from "./engine/liveCapture";
 import type { PedalType } from "./engine/pedals";
 
 const rig = createRig(document.getElementById("root")!);
@@ -85,6 +86,11 @@ async function main(): Promise<void> {
   requestAnimationFrame(frame);
 
   // ---- shell events -> engine ------------------------------------------------------------------------------
+  const cap = createLiveCapture(e);
+  (window as unknown as { examLive: typeof cap }).examLive = cap;
+  rig.on("chain", (c) => void cap.log(`chain:${c.change.kind}:${c.change.id}`));
+  rig.on("bypass", (b) => void cap.log(`bypass:${b.id}:${b.bypassed ? "off" : "on"}`));
+
   // pedals: one EffectChain; every edit goes through a queue so an add (which awaits the pedal's worklet) lands before a later move
   const board = new Board(context, audio.pedals);
   (window as unknown as { board: Board }).board = board;

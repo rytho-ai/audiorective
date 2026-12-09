@@ -240,11 +240,13 @@ async function chainRender(
   seconds: number,
   base: PedalType[] = BASE,
   bypassedAtStart: PedalType[] = [],
+  sine = false,
 ) {
   return render({
     mode: "chain",
     seconds,
     sampleRate,
+    ...(sine ? { feedLoop: true, feed: sineFeed(220, 0.3, 1) } : {}),
     prepare: async (rig, ctx) => {
       const board = new Board(ctx, rig.pedals);
       for (let i = 0; i < base.length; i++)
@@ -257,6 +259,7 @@ async function chainRender(
           else if (op === "reorder") board.move("overdrive", 3);
           else if (op === "add") board.add("fuzz", extra!, 2);
           else if (op === "remove") board.remove("overdrive");
+          else if (op === "knob-sweep") board.knob("reverb", "reverb", "decay", 3.4);
           void ctx.resume();
         });
       }
@@ -264,7 +267,7 @@ async function chainRender(
   });
 }
 
-export async function chainEvents(sampleRate = 48000, eventAt = 3.0) {
+export async function chainEvents(sampleRate = 48000, eventAt = 3.0, sine = false, only: Op[] | null = null) {
   const seconds = 6;
   const sec = (s: number) => Math.round(s * sampleRate);
   const w0 = sec(eventAt) - sec(0.03);
@@ -278,10 +281,12 @@ export async function chainEvents(sampleRate = 48000, eventAt = 3.0) {
     ["reorder", BASE, []],
     ["add", BASE, []],
     ["remove", BASE, []],
+    ["knob-sweep", BASE, []],
   ];
   for (const [op, base, byp] of ops) {
-    const ev = await chainRender(op, sampleRate, eventAt, seconds, base, byp);
-    const untouched = await chainRender(null, sampleRate, eventAt, seconds, base, byp);
+    if (only && !only.includes(op)) continue;
+    const ev = await chainRender(op, sampleRate, eventAt, seconds, base, byp, sine);
+    const untouched = await chainRender(null, sampleRate, eventAt, seconds, base, byp, sine);
     const wholeUntouched = maxStep(untouched.y, sec(0.5), untouched.y.length);
     const a = maxStep(ev.y, w0, w1);
     const b = maxStep(untouched.y, w0, w1);
