@@ -627,3 +627,94 @@ test("a double click after the last point frees the old end's hold", () => {
     surface.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, clientX: rect.left + rect.width * fx, clientY: rect.top + rect.height / 2 }));
   expect(points.value.map((point) => point.shape)).toEqual(["linear", "linear", "hold"]);
 });
+
+/** An overlay over a 0 to 2 ramp across a 4 s waveform, and the elements it draws. */
+function bendOverlay(
+  points: readonly AutomationPoint[] = [
+    { time: 0, value: 0, shape: "linear" },
+    { time: 4, value: 2, shape: "hold" },
+  ],
+) {
+  const curve = new AutomationCurve(points);
+  const commit = vi.fn((next: readonly AutomationPoint[]) => {
+    curve.value = next;
+  });
+  const root = host();
+  const wave = mountWaveform(root, { data: { peaks: Float32Array.of(0.2, 0.8), duration: 4 } });
+  own(() => wave.dispose());
+  wave.attach(
+    createAutomationOverlay({ points: curve, fromView: (time) => time, toView: (time) => time, maxValue: 2, defaultValue: 1, onCommit: commit }),
+  );
+  const bend = () => root.querySelector<HTMLButtonElement>(".ar-automation-bend")!;
+  const centre = (item: Element) => {
+    const rect = item.getBoundingClientRect();
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  };
+  return { curve, commit, root, bend, centre };
+}
+
+test("the overlay shows one bend handle per linear segment, and dragging it bends the segment in one commit", async () => {
+  const { curve, commit, root, bend, centre } = bendOverlay();
+  expect(root.querySelectorAll(".ar-automation-bend")).toHaveLength(1);
+  expect(bend().getAttribute("aria-valuenow")).toBe("0");
+  const at = centre(bend());
+  await pointer({ action: "down", ...at });
+  await pointer({ action: "move", x: at.x, y: at.y - 25 });
+  await pointer({ action: "move", x: at.x, y: at.y - 35 });
+  expect(commit).not.toHaveBeenCalled();
+  await pointer({ action: "up" });
+  expect(commit).toHaveBeenCalledTimes(1);
+  expect(curve.value[0].curve).toBeGreaterThan(0.1);
+  expect(curve.value[1]).toEqual({ time: 4, value: 2, shape: "hold" });
+  // The handle follows the bent middle: now above where it was.
+  expect(centre(bend()).y).toBeLessThan(at.y - 10);
+  expect(Number(bend().getAttribute("aria-valuenow"))).toBeCloseTo(curve.value[0].curve!, 5);
+});
+
+test("double-clicking the handle, or Enter on it, straightens the segment instead of adding a point", () => {
+  const { curve, commit, bend } = bendOverlay([
+    { time: 0, value: 0, shape: "linear", curve: 0.6 },
+    { time: 4, value: 2, shape: "hold" },
+  ]);
+  bend().dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true }));
+  expect(commit).toHaveBeenCalledTimes(1);
+  expect(curve.value).toEqual([
+    { time: 0, value: 0, shape: "linear" },
+    { time: 4, value: 2, shape: "hold" },
+  ]);
+  curve.value = [
+    { time: 0, value: 0, shape: "linear", curve: -0.4 },
+    { time: 4, value: 2, shape: "hold" },
+  ];
+  bend().focus();
+  bend().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  expect(commit).toHaveBeenCalledTimes(2);
+  expect(curve.value[0].curve).toBeUndefined();
+});
+
+test("arrow keys bend from the handle, and Shift + arrow bends from the point the segment leaves", () => {
+  const { curve, commit, root, bend } = bendOverlay();
+  bend().focus();
+  for (let press = 0; press < 3; press++) bend().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true }));
+  expect(commit).toHaveBeenCalledTimes(3);
+  expect(curve.value[0].curve).toBeGreaterThan(0.05);
+  const up = curve.value[0].curve!;
+  const first = root.querySelector<HTMLButtonElement>(".ar-automation-point")!;
+  first.focus();
+  first.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", shiftKey: true, bubbles: true, cancelable: true }));
+  expect(commit).toHaveBeenCalledTimes(4);
+  expect(curve.value[0].curve!).toBeLessThan(up);
+  // Without Shift the same key still moves the point itself, and the bend stays.
+  first.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true }));
+  expect(curve.value[0].curve).toBeDefined();
+  expect(curve.value[0].value).toBeGreaterThan(0);
+});
+
+test("a hold segment and a flat segment have no handle", () => {
+  const held = bendOverlay([
+    { time: 0, value: 0, shape: "hold" },
+    { time: 2, value: 1, shape: "linear" },
+    { time: 3, value: 1, shape: "hold" },
+  ]);
+  expect(held.root.querySelectorAll(".ar-automation-bend")).toHaveLength(0);
+});

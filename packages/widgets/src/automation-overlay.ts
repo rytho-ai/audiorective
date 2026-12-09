@@ -1,6 +1,6 @@
 import { untracked, type Readable } from "@audiorective/core";
 import { effect } from "./detached-effect";
-import { AutomationCurve, type AutomationPoint } from "@audiorective/core/automation";
+import { AutomationCurve, curveProgress, curveThrough, expandCurves, type AutomationPoint } from "@audiorective/core/automation";
 import { automationAxis, type AutomationPointShape, type AutomationScale } from "./automation-axis";
 import type { TimeViewPlugin } from "./types";
 
@@ -36,7 +36,11 @@ export interface AutomationOverlayOptions {
   disabled?: Readable<boolean>;
 }
 
-/** Borrowed curve editor: arrow keys move, Enter toggles shape, Delete removes. Drags preview locally until release. */
+/**
+ * Borrowed curve editor: arrow keys move, Enter toggles shape, Delete removes. Drags preview locally until release. A `"linear"` segment between points that differ shows a diamond at its middle:
+ * drag it up or down to bend the segment (the leaving point's `curve`, -1 to 1), double-click it or press Enter, Delete or Backspace on it to straighten it again, Arrow Up and Down on it (or
+ * Shift + Arrow Up and Down on the point the segment leaves) to bend it by 5% of the axis. One bend, like one move, is one `onCommit`.
+ */
 export function createAutomationOverlay(options: AutomationOverlayOptions): TimeViewPlugin {
   const { maxValue, defaultValue, fromView, toView } = options;
   const minValue = options.minValue ?? 0;
@@ -68,7 +72,9 @@ export function createAutomationOverlay(options: AutomationOverlayOptions): Time
       let disabled = false;
       let interpolate: AutomationCurve | undefined;
       const handles: HTMLButtonElement[] = [];
-      let drag: { index: number; pointerId: number; point: AutomationPoint } | undefined;
+      const bendHandles: HTMLButtonElement[] = [];
+      // `bend` marks a gesture on a segment's middle handle: `point` is then the segment's leaving point with the `curve` the pointer gives.
+      let drag: { index: number; pointerId: number; point: AutomationPoint; bend?: boolean } | undefined;
       let disposed = false;
       ctx.onCleanup(() => {
         disposed = true;
@@ -82,7 +88,8 @@ export function createAutomationOverlay(options: AutomationOverlayOptions): Time
       function endDrag(): void {
         const previous = drag;
         drag = undefined;
-        const handle = previous && handles[previous.index];
+        const handle =
+          previous && (previous.bend ? bendHandles.find((item) => item.dataset.bend === String(previous.index)) : handles[previous.index]);
         if (previous && handle?.hasPointerCapture(previous.pointerId)) handle.releasePointerCapture(previous.pointerId);
       }
 
@@ -96,9 +103,27 @@ export function createAutomationOverlay(options: AutomationOverlayOptions): Time
 
       function commitPoint(index: number, point: AutomationPoint): void {
         const previous = points[index];
-        if (previous.time === point.time && previous.value === point.value && previous.shape === point.shape) return;
+        if (previous.time === point.time && previous.value === point.value && previous.shape === point.shape && previous.curve === point.curve)
+          return;
         commit(points.map((item, i) => (i === index ? point : item)));
       }
+
+      /** The point `index` with the curve that puts its segment's middle at `value` (native units), or the point as it was when the segment has no bend to set (a hold, the last point, equal ends). */
+      const straight = (point: AutomationPoint): AutomationPoint => ({ time: point.time, value: point.value, shape: point.shape });
+
+      function bentTo(index: number, value: number, from: readonly AutomationPoint[] = points): AutomationPoint {
+        const a = from[index];
+        const b = from[index + 1];
+        if (!a || !b || a.shape !== "linear" || a.value === b.value) return a;
+        const curve = Math.round(curveThrough((value - a.value) / (b.value - a.value)) * 100) / 100;
+        // Near straight is straight: a hand cannot find an exact 0.
+        const next = Math.abs(curve) < 0.03 ? undefined : curve;
+        const { curve: _old, ...rest } = a;
+        return next === undefined ? rest : { ...rest, curve: next };
+      }
+
+      /** The value a segment is at in its middle (what its handle shows). */
+      const middleValue = (a: AutomationPoint, b: AutomationPoint): number => a.value + (b.value - a.value) * curveProgress(0.5, a.curve);
 
       function commit(next: readonly AutomationPoint[]): void {
         endDrag();
@@ -122,11 +147,24 @@ export function createAutomationOverlay(options: AutomationOverlayOptions): Time
         return handle;
       }
 
+      function makeBendHandle(): HTMLButtonElement {
+        const handle = document.createElement("button");
+        handle.type = "button";
+        handle.className = "ar-automation-bend";
+        handle.setAttribute("role", "slider");
+        handle.setAttribute("aria-valuemin", "-1");
+        handle.setAttribute("aria-valuemax", "1");
+        handle.style.cssText =
+          "position:absolute;width:11px;height:11px;min-height:0;min-width:0;padding:0;border-radius:2px;border:2px solid currentColor;background:Canvas;color:inherit;transform:translate(-50%,-50%) rotate(45deg);pointer-events:auto;touch-action:none;cursor:ns-resize;opacity:0.85";
+        root.append(handle);
+        return handle;
+      }
+
       function render(): void {
         if (disposed) return;
         const { height } = ctx.getViewport();
         if (ctx.duration <= 0) {
-          for (const handle of handles) handle.hidden = true;
+          for (const handle of [...handles, ...bendHandles]) handle.hidden = true;
           path.removeAttribute("d");
           return;
         }
@@ -137,27 +175,30 @@ export function createAutomationOverlay(options: AutomationOverlayOptions): Time
         const draft = drag;
         const visible = draft ? points.map((point, i) => (i === draft.index ? draft.point : point)) : points;
         const curve = draft ? new AutomationCurve(visible) : interpolate;
-        const startValue = curve?.valueAt(sourceStart) ?? defaultValue;
+        // A bent segment is drawn as the straight pieces that follow it (within 0.5% of its range); the handles read the exact curve.
+        const dense = expandCurves(visible);
+        const drawn = dense === visible ? curve : new AutomationCurve(dense);
+        const startValue = drawn?.valueAt(sourceStart) ?? defaultValue;
         let line = `M0,${y(startValue)}`;
-        let previous = visible.findLast((point) => point.time <= sourceStart);
+        let previous = dense.findLast((point) => point.time <= sourceStart);
         const breakpoints =
-          curve && options.viewBreakpoints?.length
+          drawn && options.viewBreakpoints?.length
             ? options.viewBreakpoints.flatMap((viewTime): AutomationPoint[] => {
                 if (!(viewTime > 0 && viewTime < ctx.duration)) return [];
                 const time = fromView(viewTime);
-                if (visible.some((point) => point.time === time)) return [];
-                const shape = visible.findLast((point) => point.time < time)?.shape ?? "hold";
-                return [{ time, value: curve.valueAt(time), shape }];
+                if (dense.some((point) => point.time === time)) return [];
+                const shape = dense.findLast((point) => point.time < time)?.shape ?? "hold";
+                return [{ time, value: drawn.valueAt(time), shape }];
               })
             : [];
-        const drawingPoints = breakpoints.length ? [...visible, ...breakpoints].sort((a, b) => a.time - b.time) : visible;
+        const drawingPoints = breakpoints.length ? [...dense, ...breakpoints].sort((a, b) => a.time - b.time) : dense;
         for (const point of drawingPoints) {
           if (point.time <= sourceStart || point.time > sourceEnd) continue;
           if (previous?.shape === "hold") line += ` H${x(point.time)}`;
           line += ` L${x(point.time)},${y(point.value)}`;
           previous = point;
         }
-        const endValue = curve?.valueAt(sourceEnd) ?? defaultValue;
+        const endValue = drawn?.valueAt(sourceEnd) ?? defaultValue;
         line += ` L${ctx.timeToX(ctx.duration)},${y(endValue)}`;
         path.setAttribute("d", line);
         for (const [index, point] of visible.entries()) {
@@ -174,19 +215,56 @@ export function createAutomationOverlay(options: AutomationOverlayOptions): Time
           handle.title = point.shape;
         }
         for (const handle of handles.splice(visible.length)) handle.remove();
+        // One handle in the middle of every linear segment between points that differ: the segment's bend.
+        const segments = visible.flatMap((point, index) => {
+          const next = visible[index + 1];
+          return next && point.shape === "linear" && point.value !== next.value ? [index] : [];
+        });
+        segments.forEach((index, slot) => {
+          const point = visible[index];
+          const next = visible[index + 1];
+          const handle = bendHandles[slot] ?? (bendHandles[slot] = makeBendHandle());
+          const middle = (point.time + next.time) / 2;
+          handle.hidden = middle < sourceStart || middle > sourceEnd;
+          handle.disabled = disabled;
+          handle.style.pointerEvents = disabled ? "none" : "auto";
+          handle.dataset.bend = String(index);
+          handle.style.left = `${clamp(x(middle), inset, ctx.timeToX(ctx.duration) - inset)}px`;
+          handle.style.top = `${y(middleValue(point, next))}px`;
+          handle.setAttribute("aria-label", `${label} ${index + 1} bend`);
+          handle.setAttribute("aria-valuenow", String(point.curve ?? 0));
+          handle.setAttribute("aria-valuetext", (point.curve ?? 0).toFixed(2));
+          handle.title = `bend ${(point.curve ?? 0).toFixed(2)}`;
+        });
+        for (const handle of bendHandles.splice(segments.length)) handle.remove();
       }
 
       function listenPointer(event: Event, callback: (pointer: PointerEvent) => void): void {
         if (event instanceof PointerEvent) callback(event);
       }
       const indexOf = (target: EventTarget | null) =>
-        target instanceof HTMLButtonElement && target.parentElement === root ? Number(target.dataset.index) : -1;
+        target instanceof HTMLButtonElement && target.parentElement === root && target.dataset.index !== undefined
+          ? Number(target.dataset.index)
+          : -1;
+      const bendIndexOf = (target: EventTarget | null) =>
+        target instanceof HTMLButtonElement && target.parentElement === root && target.dataset.bend !== undefined ? Number(target.dataset.bend) : -1;
       function pointerValue(clientY: number): number {
         const view = ctx.surface.getBoundingClientRect();
         return axis.pick(1 - (clientY - view.top - inset) / Math.max(1, view.height - inset * 2));
       }
       ctx.listen(root, "pointerdown", (event) =>
         listenPointer(event, (pointer) => {
+          const bend = bendIndexOf(pointer.target);
+          if (bend >= 0 && !disabled && !pointer.defaultPrevented && pointer.button === 0) {
+            pointer.preventDefault();
+            pointer.stopPropagation();
+            endDrag();
+            const handle = bendHandles.find((item) => item === pointer.target)!;
+            handle.focus({ preventScroll: true });
+            handle.setPointerCapture(pointer.pointerId);
+            drag = { index: bend, pointerId: pointer.pointerId, point: points[bend], bend: true };
+            return;
+          }
           const index = indexOf(pointer.target);
           if (disabled || pointer.defaultPrevented || index < 0 || pointer.button !== 0) return;
           pointer.preventDefault();
@@ -201,7 +279,9 @@ export function createAutomationOverlay(options: AutomationOverlayOptions): Time
       ctx.listen(root, "pointermove", (event) =>
         listenPointer(event, (pointer) => {
           if (drag?.pointerId !== pointer.pointerId) return;
-          drag.point = movePoint(drag.index, sourceTime(pointer.clientX, pointer.altKey), pointerValue(pointer.clientY));
+          drag.point = drag.bend
+            ? bentTo(drag.index, pointerValue(pointer.clientY))
+            : movePoint(drag.index, sourceTime(pointer.clientX, pointer.altKey), pointerValue(pointer.clientY));
           render();
         }),
       );
@@ -226,6 +306,12 @@ export function createAutomationOverlay(options: AutomationOverlayOptions): Time
         if (!(event instanceof MouseEvent) || event.defaultPrevented || disabled || indexOf(event.target) >= 0 || ctx.duration <= 0) return;
         event.preventDefault();
         event.stopPropagation();
+        // A double-click on a segment's handle straightens the segment instead of adding a point.
+        const bend = bendIndexOf(event.target);
+        if (bend >= 0) {
+          commitPoint(bend, straight(points[bend]));
+          return;
+        }
         const time = sourceTime(event.clientX, event.altKey);
         if (points.some((point) => Math.abs(point.time - time) < 1e-9)) return;
         const next: AutomationPoint = { time, value: pointerValue(event.clientY), shape: newShape };
@@ -236,7 +322,26 @@ export function createAutomationOverlay(options: AutomationOverlayOptions): Time
           last && last.shape === "hold" && newShape !== "hold" && time > last.time ? [...points.slice(0, -1), { ...last, shape: newShape }] : points;
         commit((!points.length && time > start.time ? [start, next] : [...body, next]).sort((a, b) => a.time - b.time));
       });
+      /** A bend by the handle: the middle of the segment leaving `index` moves 5% of the axis up or down. */
+      function bendByKey(index: number, up: boolean): AutomationPoint {
+        const a = points[index];
+        const b = points[index + 1];
+        if (!b) return a;
+        const middle = axis.position(middleValue(a, b)) + (up ? 0.05 : -0.05);
+        return bentTo(index, axis.valueAt(middle));
+      }
       ctx.listen(root, "keydown", (event) => {
+        const bend = bendIndexOf(event.target);
+        if (event instanceof KeyboardEvent && !disabled && bend >= 0) {
+          if (!["ArrowUp", "ArrowDown", "Enter", "Delete", "Backspace", "Escape"].includes(event.key)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          endDrag();
+          render();
+          if (event.key === "ArrowUp" || event.key === "ArrowDown") commitPoint(bend, bendByKey(bend, event.key === "ArrowUp"));
+          else if (event.key !== "Escape") commitPoint(bend, straight(points[bend]));
+          return;
+        }
         const index = indexOf(event.target);
         if (!(event instanceof KeyboardEvent) || disabled || index < 0) return;
         if (!["Escape", "Delete", "Backspace", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Enter"].includes(event.key)) return;
@@ -265,11 +370,15 @@ export function createAutomationOverlay(options: AutomationOverlayOptions): Time
           }
           case "ArrowUp":
           case "ArrowDown":
-            next = movePoint(index, point.time, axis.pick(axis.position(point.value) + (event.key === "ArrowUp" ? 0.05 : -0.05)));
+            // Shift bends the segment that leaves the point instead of moving the point.
+            next = event.shiftKey
+              ? bendByKey(index, event.key === "ArrowUp")
+              : movePoint(index, point.time, axis.pick(axis.position(point.value) + (event.key === "ArrowUp" ? 0.05 : -0.05)));
             commitPoint(index, next);
             break;
           case "Enter":
-            commitPoint(index, { ...point, shape: point.shape === "linear" ? "hold" : "linear" });
+            // A step has no bend: a point that turns to "hold" drops its curve.
+            commitPoint(index, { time: point.time, value: point.value, shape: point.shape === "linear" ? "hold" : "linear" });
             break;
           default:
             return;

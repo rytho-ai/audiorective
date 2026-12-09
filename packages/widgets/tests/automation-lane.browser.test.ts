@@ -1,5 +1,5 @@
 import { cell } from "@audiorective/core";
-import { AutomationCurve, type AutomationPoint } from "@audiorective/core/automation";
+import { AutomationCurve, curveProgress, type AutomationPoint } from "@audiorective/core/automation";
 import { afterEach, expect, test, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 import { mountAutomationLane } from "../src/automation-lane";
@@ -441,4 +441,100 @@ test("the add button after the last point also frees the old end's hold", () => 
   own(() => lane.dispose());
   root.querySelector<HTMLButtonElement>('[aria-label="Add point"]')!.click();
   expect(curve.value.map((point) => point.shape)).toEqual(["linear", "linear", "hold"]);
+});
+
+/** A lane over `points` (maxValue 2, 4 s) and where its graph is: the middle of a 0 to 2 segment over the whole width is the centre. */
+function bendLane(points: readonly AutomationPoint[]) {
+  const curve = new AutomationCurve(points);
+  const commit = vi.fn((next: readonly AutomationPoint[]) => {
+    curve.value = next;
+  });
+  const root = host();
+  const lane = mountAutomationLane(root, { duration: () => 4, points: curve, maxValue: 2, defaultValue: 1, onCommit: commit });
+  own(() => lane.dispose());
+  const graph = root.querySelector("canvas")!;
+  return { curve, commit, root, graph, rect: graph.getBoundingClientRect() };
+}
+const ramp: AutomationPoint[] = [
+  { time: 0, value: 0, shape: "linear" },
+  { time: 4, value: 2, shape: "hold" },
+];
+
+test("dragging the diamond in the middle of a segment bends it, as one commit", async () => {
+  const { commit, curve, rect } = bendLane(ramp);
+  const middle = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  await pointer({ action: "down", ...middle });
+  await pointer({ action: "move", x: middle.x, y: middle.y - rect.height * 0.2 });
+  await pointer({ action: "move", x: middle.x, y: middle.y - rect.height * 0.3 });
+  expect(commit).not.toHaveBeenCalled();
+  await pointer({ action: "up" });
+  expect(commit).toHaveBeenCalledTimes(1);
+  const [first, last] = curve.value;
+  // The middle was pulled up: the segment rises fast then flattens.
+  expect(first.curve).toBeGreaterThan(0.2);
+  expect(first.curve).toBeLessThanOrEqual(1);
+  expect({ ...first, curve: undefined }).toEqual({ time: 0, value: 0, shape: "linear", curve: undefined });
+  expect(last).toEqual({ time: 4, value: 2, shape: "hold" });
+  expect(curve.valueAt(2)).toBeGreaterThan(1.3);
+});
+
+test("Alt-dragging anywhere on a segment bends it down, and a drag back to the middle leaves it straight", async () => {
+  const { commit, curve, rect } = bendLane(ramp);
+  // A quarter of the way along, 0.5 high, is on the straight segment; with Alt it bends instead of adding a point.
+  const on = { x: rect.left + rect.width / 4, y: rect.top + rect.height * 0.75 };
+  await pointer({ action: "down", ...on, alt: true });
+  await pointer({ action: "move", x: on.x, y: on.y + rect.height * 0.15, alt: true });
+  await pointer({ action: "up", alt: true });
+  expect(commit).toHaveBeenCalledTimes(1);
+  expect(curve.value).toHaveLength(2);
+  expect(curve.value[0].curve!).toBeLessThan(-0.2);
+  commit.mockClear();
+  // The diamond now sits lower; dragging it back to the straight middle (within a few pixels) leaves the segment straight, with no curve stored.
+  const lowered = 2 * curveProgress(0.5, curve.value[0].curve);
+  await pointer({ action: "down", x: rect.left + rect.width / 2, y: rect.bottom - (rect.height * lowered) / 2 });
+  await pointer({ action: "move", x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 + 2 });
+  await pointer({ action: "up" });
+  expect(curve.value[0]).toEqual({ time: 0, value: 0, shape: "linear" });
+});
+
+test("Escape cancels a bend and double-clicking the diamond straightens the segment", async () => {
+  const { commit, curve, graph, rect } = bendLane([
+    { time: 0, value: 0, shape: "linear", curve: 0.5 },
+    { time: 4, value: 2, shape: "hold" },
+  ]);
+  // The middle value of a 0 to 2 segment bent by 0.5 is 2 * 0.7827 of the 0 to 2 axis: the diamond sits 78% of the way up.
+  const at = { x: rect.left + rect.width / 2, y: rect.bottom - rect.height * 0.7826540273556802 };
+  await pointer({ action: "down", ...at });
+  await pointer({ action: "move", x: at.x, y: at.y + rect.height * 0.3 });
+  await userEvent.keyboard("{Escape}");
+  await pointer({ action: "up" });
+  expect(commit).not.toHaveBeenCalled();
+  graph.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, clientX: at.x, clientY: at.y }));
+  expect(commit).toHaveBeenCalledTimes(1);
+  expect(curve.value[0]).toEqual({ time: 0, value: 0, shape: "linear" });
+});
+
+test("moving a bent point keeps its bend, and the Bend input sets it from the keyboard", async () => {
+  const { commit, curve, root, rect } = bendLane([
+    { time: 1, value: 0.5, shape: "linear", curve: 0.4 },
+    { time: 3, value: 1.5, shape: "hold" },
+  ]);
+  await pointer({ action: "down", x: rect.left + rect.width / 4, y: rect.bottom - rect.height * 0.25 });
+  await pointer({ action: "move", x: rect.left + rect.width * 0.3, y: rect.bottom - rect.height * 0.3 });
+  await pointer({ action: "up" });
+  expect(commit).toHaveBeenCalledTimes(1);
+  expect(curve.value[0].curve).toBe(0.4);
+  const input = root.querySelector<HTMLInputElement>('[aria-label="Bend"]')!;
+  expect(input.value).toBe("0.4");
+  expect(input.disabled).toBe(false);
+  input.value = "-0.6";
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+  expect(commit).toHaveBeenCalledTimes(2);
+  expect(curve.value[0].curve).toBe(-0.6);
+  // A held point has no bend to set.
+  const shape = root.querySelector<HTMLSelectElement>('[aria-label="Shape"]')!;
+  shape.value = "hold";
+  shape.dispatchEvent(new Event("change", { bubbles: true }));
+  expect(curve.value[0]).toMatchObject({ shape: "hold" });
+  expect(curve.value[0].curve).toBeUndefined();
 });
