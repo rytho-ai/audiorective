@@ -24,6 +24,7 @@
     ".": "./dist/index.js",
     "./peaks": "./dist/peaks.js",
     "./automation": "./dist/automation.js",
+    "./internal": "./dist/internal.js",
     "./package.json": "./package.json"
   },
   "scripts": {

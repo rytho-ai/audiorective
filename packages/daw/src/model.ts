@@ -49,7 +49,8 @@ import {
 } from "./effect-preset";
 import type { PCMData } from "@audiorective/core";
 import { batch, Cell, readonlyCell, ReadonlyCell, untracked } from "@audiorective/core";
-import { AutomationCurve, normalizeAutomationPoint, type AutomationPoint } from "@audiorective/core/automation";
+import { AutomationCurve, type AutomationPoint } from "@audiorective/core/automation";
+import { normalizeAutomationPoint } from "@audiorective/core/internal";
 import { controllerLaneKey, normalizeControllerLane, type ControllerLane } from "./controller-lane";
 import { compileMidiPlaybackEvents, controllerStateKey, MidiClip as MidiNotes, sliceExpression } from "@audiorective/midi";
 import type { MidiNote, MidiPlaybackEvent, MidiTake, NoteInit } from "@audiorective/midi";

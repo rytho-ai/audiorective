@@ -36,7 +36,7 @@ Modular toolkit for web audio development. Independent, composable packages that
 └── playcanvas   # PlayCanvas bindings (engine glue, entity-to-panner transform sync)
 ```
 
-`apps/web` (site and demos), `apps/daw-studio` (the reference DAW) and `apps/skiff-rack` (a modular synth, the example that tracks the library API) `apps/slab-sampler` (a portrait performance sampler with a three.js device shell) and `apps/earshot-gallery` (a walkable night gallery with spatial audio on three.js) consume these packages; nothing in `packages/` imports from `apps/`.
+`apps/web` (site and demos), `apps/daw-studio` (the reference DAW) and `apps/skiff-rack` (a modular synth, the example that tracks the library API) `apps/slab-sampler` (a portrait performance sampler with a three.js device shell) and `apps/earshot-gallery` (a walkable night gallery with spatial audio on three.js) consume these packages; nothing in `packages/` imports from `apps/`. An `@audiorective/<pkg>/internal` entry (today `core/internal`) is for sibling `@audiorective/*` packages only, with no stability promise: apps must not import it, and `pnpm check:layers` fails when one does.
 
 ## Layering
 

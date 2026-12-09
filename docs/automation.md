@@ -158,23 +158,40 @@ across the diagonal). Endpoints are exact. A `curve` that is not a finite number
 from -1 to 1 throws `RangeError("AutomationCurve point curve must be a finite
 number from -1 to 1.")`; a `curve` on a `"hold"` point (a step has no bend) is
 **dropped**, not refused, so toggling a point's shape never throws.
-`normalizeAutomationPoint(point)` applies the rule to one point.
 
 `audioParamTarget` approximates a bent segment with consecutive
 `linearRampToValueAtTime` sub-ramps (not `setValueCurveAtTime`, so
 `cancelAndHoldAtTime` and reprogramming keep working). The joints are spaced so
 every sub-ramp has the same gap to the curve, and there are as few as keep that
-gap within 0.5% (`CURVE_TOLERANCE`) of the segment's range, at most 64
-(`MAX_CURVE_STEPS`): 27 for `curve: 1`, 12 for `-1`, 5 for `0.1`. A straight
-segment stays one ramp. Offline renders of curves 1, 0.4, -0.4 and -1 measured at
-most 0.48% of the range from `valueAt`. Helpers: `expandCurves(points, minGap?)`
-returns the polyline as plain linear points (for a writer or target that knows
-only straight segments); `windowPoints(points, from, to?)` is the slice a seek,
-loop wrap or live edit programs; `leadPoints(points, at, until?)` carries a bend
-on for an editor that cuts a segment (the closest curve for what remains, or its
-sub-ramps when no curve is within 1%); `curveThrough(reached, at?)` is the curve
-whose middle is at a dragged level. `AutomationClip` adds the joints to its 1 ms
-steps, so a bend keeps its steep end under a tempo change.
+gap within 0.5% of the segment's range, at most 64: 27 for `curve: 1`, 12 for
+`-1`, 5 for `0.1`. A straight segment stays one ramp. Offline renders of curves
+1, 0.4, -0.4 and -1 measured at most 0.48% of the range from `valueAt`.
+`AutomationClip` adds the joints to its 1 ms steps, so a bend keeps its steep end
+under a tempo change.
+
+Three helpers are for anyone who draws or edits curves:
+
+- `curveProgress(u, curve?)` returns `f(u)`, the shaped progress from 0 to 1 across a segment.
+- `expandCurves(points, minGap?)` returns the polyline as plain linear points (no `curve`), for a
+  writer or target that knows only straight segments. `minGap` drops a sub-point closer than that to
+  the one before it.
+- `curveThrough(reached, at?)` returns the `curve` whose share of the segment's range reached at progress `at` (default 0.5) is
+  `reached`, so a drag handle on the middle of a segment can set the bend.
+
+```typescript
+import { curveProgress, expandCurves, type AutomationPoint } from "@audiorective/core/automation";
+
+const points: AutomationPoint[] = [
+  { time: 0, value: 0, shape: "linear", curve: 0.5 },
+  { time: 2, value: 1, shape: "hold" },
+];
+
+// Draw the bend as a polyline: the same line the audio follows, to within 1% of the segment's range.
+const line = expandCurves(points).map((p) => [p.time, p.value]);
+
+// Or sample one point yourself: halfway across the segment.
+const half = points[0].value + (points[1].value - points[0].value) * curveProgress(0.5, points[0].curve);
+```
 
 Read `curve.value`/`curve.$()` inside an `alien-signals` effect or a framework
 binding to redraw editors and previews. An editor can attach its own stable IDs
@@ -311,15 +328,15 @@ its native targets. Macro lifetime, presets and mappings stay with that owner.
 
 ## Common errors
 
-| Message                                                                                              | Cause                                                                                                                              | Fix                                                                                                                          |
-| ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `AutomationCurve needs nonempty finite points with nonnegative unique times and linear/hold shapes.` | Invalid curve replacement                                                                                                          | Supply finite `{ time, value, shape }` points with unique times >= 0; replace `.value` instead of mutating frozen snapshots. |
-| `AutomationCurve point curve must be a finite number from -1 to 1.`                                  | A point's `curve` is not a finite number in -1..1 (also thrown by `normalizeAutomationPoint` and the `Project` automation setters) | Pass a `curve` from -1 to 1, or leave it out for a straight segment.                                                         |
-| `AutomationCurve sample time must be finite.`                                                        | Nonfinite query                                                                                                                    | Pass finite curve coordinates to `valueAt`.                                                                                  |
-| `AutomationBinding needs finite nonnegative times, to >= from, and positive secondsPerUnit.`         | Invalid start/range/scale or overflow                                                                                              | Correct start options; current run is preserved.                                                                             |
-| `AutomationClip target needs program and hold methods.`                                              | Invalid target adapter                                                                                                             | Supply an `AutomationTarget`, or wrap a native parameter with `audioParamTarget`.                                            |
-| `AutomationClip length must be positive finite beats.`                                               | Invalid explicit length                                                                                                            | Supply a finite length greater than zero, or omit it to follow the last point.                                               |
-| `AutomationClip loop needs a positive length in beats.`                                              | A looping curve has no positive endpoint or length                                                                                 | Supply a positive `length` or a curve whose last point is after beat zero.                                                   |
-| `AutomationClip is disposed.`                                                                        | Attaching a disposed clip                                                                                                          | Create a new clip.                                                                                                           |
-| `AutomationClip is already attached to a clock.`                                                     | One clip was attached to two clocks                                                                                                | Detach it from the first clock before attaching elsewhere.                                                                   |
-| `AutomationBinding is disposed.`                                                                     | Reusing disposed binding                                                                                                           | Create a new binding; dispose bindings before their borrowed targets.                                                        |
+| Message                                                                                              | Cause                                                                                               | Fix                                                                                                                          |
+| ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `AutomationCurve needs nonempty finite points with nonnegative unique times and linear/hold shapes.` | Invalid curve replacement                                                                           | Supply finite `{ time, value, shape }` points with unique times >= 0; replace `.value` instead of mutating frozen snapshots. |
+| `AutomationCurve point curve must be a finite number from -1 to 1.`                                  | A point's `curve` is not a finite number in -1..1 (also thrown by the `Project` automation setters) | Pass a `curve` from -1 to 1, or leave it out for a straight segment.                                                         |
+| `AutomationCurve sample time must be finite.`                                                        | Nonfinite query                                                                                     | Pass finite curve coordinates to `valueAt`.                                                                                  |
+| `AutomationBinding needs finite nonnegative times, to >= from, and positive secondsPerUnit.`         | Invalid start/range/scale or overflow                                                               | Correct start options; current run is preserved.                                                                             |
+| `AutomationClip target needs program and hold methods.`                                              | Invalid target adapter                                                                              | Supply an `AutomationTarget`, or wrap a native parameter with `audioParamTarget`.                                            |
+| `AutomationClip length must be positive finite beats.`                                               | Invalid explicit length                                                                             | Supply a finite length greater than zero, or omit it to follow the last point.                                               |
+| `AutomationClip loop needs a positive length in beats.`                                              | A looping curve has no positive endpoint or length                                                  | Supply a positive `length` or a curve whose last point is after beat zero.                                                   |
+| `AutomationClip is disposed.`                                                                        | Attaching a disposed clip                                                                           | Create a new clip.                                                                                                           |
+| `AutomationClip is already attached to a clock.`                                                     | One clip was attached to two clocks                                                                 | Detach it from the first clock before attaching elsewhere.                                                                   |
+| `AutomationBinding is disposed.`                                                                     | Reusing disposed binding                                                                            | Create a new binding; dispose bindings before their borrowed targets.                                                        |

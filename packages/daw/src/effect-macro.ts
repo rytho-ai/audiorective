@@ -1,6 +1,7 @@
 import { Param, SchedulableParam, batch, type SignalAccessor } from "@audiorective/core";
 import { isMacroValue, type EffectMacroMapping, type EffectMacroSettings } from "./effect-preset";
-import { AutomationCurve, expandCurves, windowPoints, type AutomationPoint, type AutomationTarget } from "@audiorective/core/automation";
+import { AutomationCurve, expandCurves, type AutomationPoint, type AutomationTarget } from "@audiorective/core/automation";
+import { windowPoints } from "@audiorective/core/internal";
 
 export interface EffectMacro {
   readonly id: string;

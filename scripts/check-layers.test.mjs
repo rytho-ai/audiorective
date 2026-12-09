@@ -35,6 +35,13 @@ const clean = {
 const run = (overrides, m = manifests) => checkLayers({ files: { ...clean, ...overrides }, manifests: m });
 const rules = (vs) => vs.map((x) => x.rule);
 
+test("an app importing an /internal entry is a violation; a sibling package may", () => {
+  const vs = run({ "apps/studio/src/main.ts": `import { leadPoints } from "@audiorective/core/internal";` });
+  assert.equal(vs.length, 1);
+  assert.match(vs[0].rule, /apps must not import an \/internal entry/);
+  assert.deepEqual(run({ "packages/widgets/src/b.ts": `import { leadPoints } from "@audiorective/core/internal";` }), []);
+});
+
 test("clean fixture passes", () => {
   assert.deepEqual(run({}), []);
 });

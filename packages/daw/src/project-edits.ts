@@ -1,4 +1,5 @@
-import { AutomationCurve, leadPoints, type AutomationPoint } from "@audiorective/core/automation";
+import { AutomationCurve, type AutomationPoint } from "@audiorective/core/automation";
+import { leadPoints } from "@audiorective/core/internal";
 import type { NoteExpression, NoteInit } from "@audiorective/midi";
 import { validateNote, sliceExpression } from "@audiorective/midi";
 import type { BusRole, Project, ProjectClip, ProjectMarker, ProjectTrack, TrackKind } from "./model";

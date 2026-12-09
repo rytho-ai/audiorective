@@ -1,4 +1,5 @@
-import { audioParamTarget, curveKnots, curveProgress, type AutomationPoint, type AutomationTarget } from "@audiorective/core/automation";
+import { audioParamTarget, curveProgress, type AutomationPoint, type AutomationTarget } from "@audiorective/core/automation";
+import { curveKnots } from "@audiorective/core/internal";
 import type { WebClapHost, WebClapParamRun } from "@audiorective/host/webclap";
 
 /**

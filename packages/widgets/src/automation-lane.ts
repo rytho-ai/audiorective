@@ -1,6 +1,7 @@
 import { untracked } from "@audiorective/core";
 import { effect } from "./detached-effect";
-import { curveProgress, curveThrough, expandCurves, leadPoints, type AutomationPoint } from "@audiorective/core/automation";
+import { curveProgress, curveThrough, expandCurves, type AutomationPoint } from "@audiorective/core/automation";
+import { leadPoints } from "@audiorective/core/internal";
 import { automationAxis, type AutomationPointShape, type AutomationScale } from "./automation-axis";
 
 type LaneLabels = Readonly<{

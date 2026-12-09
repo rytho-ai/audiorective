@@ -1,4 +1,5 @@
-import { AutomationCurve, leadPoints, type AutomationPoint } from "@audiorective/core/automation";
+import { AutomationCurve, type AutomationPoint } from "@audiorective/core/automation";
+import { leadPoints } from "@audiorective/core/internal";
 import type { AudioClip, Project, ProjectClip } from "./model";
 import type { BeatRange, SecondsRange, TimeRange } from "./project-edits";
 import { TempoMap, type TempoChange } from "./tempo-map";
