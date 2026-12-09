@@ -1,11 +1,4 @@
-import { defineExtension } from "@audiorective/daw";
 import type { Project } from "@audiorective/daw/project";
-
-/** Track colours live in the song as an extension (the DAWproject model has no colour). */
-export const trackColorsExt = defineExtension({
-  id: "studio.trackColors",
-  defaultValue: (): Record<string, string> => ({}),
-});
 
 /** Palette used for new tracks and as the demo's identity colours. */
 export const PALETTE = {
@@ -22,16 +15,14 @@ export const PALETTE = {
 
 export const FALLBACK_TRACK_COLOR = "#8a8a96";
 
-/** Tracked read: the colour of a track (identity only, never state). */
+/** Tracked read: the colour of a track (`track.color`, saved in the song file), or the grey fallback for a track with none. */
 export function trackColor(project: Project, trackId: string): string {
-  return project.extension(trackColorsExt).value[trackId] ?? FALLBACK_TRACK_COLOR;
+  return project.tracks.find((track) => track.id === trackId)?.color ?? FALLBACK_TRACK_COLOR;
 }
 
 /** One undoable step when called inside project.edit, a plain song change otherwise. */
 export function setTrackColor(project: Project, trackId: string, color: string): void {
-  project.extension(trackColorsExt).update((m) => {
-    m[trackId] = color;
-  });
+  project.setTrackColor(trackId, color);
 }
 
 /** "#rrggbb" -> "rgba(r,g,b,a)" */

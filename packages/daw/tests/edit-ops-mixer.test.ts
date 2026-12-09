@@ -19,6 +19,39 @@ describe("mixer, track and song edit operations", () => {
     expect(track(w, w.keys.id).solo).toBe(true);
   });
 
+  it("sets and clears a track's colour, and moves a track in the order", () => {
+    const w = world();
+    applyAndUndo(w.project, [
+      { type: "setTrackColor", trackId: w.drums.id, color: "#E5484D" },
+      { type: "moveTrack", trackId: w.aux.id, index: 0 },
+    ]);
+    expect(track(w, w.drums.id).color).toBe("#e5484d");
+    expect(w.project.tracks.map((item) => item.id)).toEqual([w.aux.id, w.drums.id, w.keys.id, w.bass.id, w.reverb.id]);
+    applyAndUndo(w.project, [
+      { type: "setTrackColor", trackId: w.drums.id, color: null },
+      { type: "moveTrack", trackId: w.aux.id, index: 4 },
+    ]);
+    expect(track(w, w.drums.id).color).toBeNull();
+    // a request can colour and place a track it adds
+    apply(w.project, [
+      { type: "addTrack", name: "Pad", kind: "midi", color: "#112233", as: "pad" },
+      { type: "moveTrack", trackId: { fromCopy: "pad" }, index: 0 },
+    ]);
+    expect(w.project.tracks[0]).toMatchObject({ name: "Pad", color: "#112233" });
+  });
+
+  it("refuses a colour that is not #rrggbb and a position outside the tracks", () => {
+    const w = world();
+    const t = w.drums.id;
+    for (const color of ["red", "#fff", "#12345g", "e5484d", 5, undefined])
+      expect(reject(w.project, { type: "setTrackColor", trackId: t, color })).toMatchObject({ code: "invalid-operation" });
+    expect(reject(w.project, { type: "setTrackColor", trackId: "nope", color: null })).toMatchObject({ code: "track-not-found" });
+    expect(reject(w.project, { type: "moveTrack", trackId: t, index: 5 })).toMatchObject({ code: "edit-failed" });
+    expect(reject(w.project, { type: "moveTrack", trackId: t, index: -1 })).toMatchObject({ code: "invalid-operation" });
+    expect(reject(w.project, { type: "moveTrack", trackId: t, index: 0.5 })).toMatchObject({ code: "invalid-operation" });
+    expect(reject(w.project, { type: "moveTrack", trackId: "nope", index: 0 })).toMatchObject({ code: "track-not-found" });
+  });
+
   it("sets the master level and the title", () => {
     const w = world();
     applyAndUndo(w.project, [

@@ -523,6 +523,13 @@ export function applySourcePatch({ source, index, entries, mediaEntries, preserv
     if (!baseTracks.has(trackId)) addTrack(trackId);
     else patchTrack(trackId);
   }
+  // A moved track takes its new place among the Track elements of the Structure; the master and other content stay where they are.
+  const structureElement = kid(root, "Structure");
+  if (structureElement)
+    reorderAmong(
+      structureElement,
+      curTracks.flatMap((id) => source.tracks.get(id)?.track ?? []),
+    );
   if (changed("master")) {
     if (!source.master) throw new Error("Project master volume cannot be saved: the file has no master channel.");
     const before = source.master.volume;

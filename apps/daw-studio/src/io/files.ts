@@ -10,6 +10,7 @@ import { t, type MsgId } from "../i18n";
 import { buildDemoSong } from "../demo/song";
 import { buildRecipe, type RecipeId } from "../start/recipes";
 import { coverOf } from "../start/cover";
+import { migrateLegacyTrackData } from "../legacy-track-data";
 import {
   deleteAllProjects,
   deleteProject,
@@ -215,6 +216,7 @@ export function createFileIo(app: App): FileIo {
     opts: { owns?: boolean; fresh: boolean; createdAt?: number; name?: string },
   ) {
     await app.ws.open(source as never, opts.owns ? { ownsProject: true } : undefined);
+    migrateLegacyTrackData(app.project); // colours and order an older version kept in song extensions
     resetUi();
     handle = null;
     fileName.value = null;
