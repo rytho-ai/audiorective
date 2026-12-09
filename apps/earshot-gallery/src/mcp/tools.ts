@@ -349,7 +349,7 @@ const tools: McpTool[] = [
       if (typeof m !== "boolean") return fail("mounted must be true or false.");
       getEngine().ui.consoleOn.value = m;
       await sleep(150);
-      return ok({ consoleMounted: getEngine().ui.consoleOn.value, domHasConsole: !!document.querySelector('[data-testid="readout"]') });
+      return ok({ consoleMounted: getEngine().ui.consoleOn.value, domHasConsole: !!document.querySelector('section[aria-label="控制台"]') });
     },
   },
   {

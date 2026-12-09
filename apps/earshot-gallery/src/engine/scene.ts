@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { effect } from "@audiorective/core";
 import { ListenerAnchor, PannerAnchor, attach } from "@audiorective/threejs";
-import { formatPose, type CompassItem, type DropTarget, type ExhibitId, type Gallery } from "../shell";
+import { type CompassItem, type DropTarget, type ExhibitId, type ExhibitInfo, type Gallery } from "../shell";
 import { EXHIBIT_IDS, getEngine } from "./engine";
 
 /**
@@ -46,13 +46,30 @@ export interface SceneBinding {
   dispose(): void;
 }
 
+/** The words on the in-scene labels. `radio` follows its parent. */
+const KIND: Record<ExhibitId, string> = { radio: "在旋轉台上", bird: "頭頂繞圈", fountain: "固定不動" };
+const DETAIL = {
+  radio: {
+    turntable: "放在旋轉台上，台子八秒轉一圈，聲音就繞著你轉。",
+    table: "放在木桌上，它不動，聲音就留在原地。",
+  },
+  bird: "沿著空中的圈飛，聲音從頭頂掠過。",
+  fountain: "固定不動，靠近才聽得清楚。",
+};
+
+const dirName = (a: number) => {
+  const abs = Math.abs(a);
+  if (abs < 15) return "正前方";
+  if (abs > 165) return "正後方";
+  return (a < 0 ? "左" : "右") + (abs < 90 ? "前" : "後");
+};
+
 const frac = (x: number) => Math.min(1, Math.max(0, x));
 const levelOf = (hold: number) => (hold <= 1e-5 ? 0 : frac((20 * Math.log10(hold) + 54) / 54));
 
 /** Bind one gallery (scene) to the engine: anchors on the exhibits, listener on the head, the move, the bird toggle, UI feeds. */
 export function bindScene(g: Gallery): SceneBinding {
   const eng = getEngine();
-  const ctx = eng.core.context;
   const o = g.objects;
   const offs: (() => void)[] = [];
 
@@ -172,15 +189,29 @@ export function bindScene(g: Gallery): SceneBinding {
         const cur = eng.ui.readout.value;
         if (!cur || cur.id !== next.id || cur.distance !== next.distance || cur.angle !== next.angle) eng.ui.readout.value = next;
       }
+      // labels: live distance and direction, about 10 Hz
       acc += 1;
       if (acc >= 6) {
         acc = 0;
-        const p = formatPose(g);
-        const st = eng.core.state.value;
-        g.setReadout({
-          ...p,
-          engine: `${st === "running" ? "●" : "○"} ${st} · ${(ctx.sampleRate / 1000).toFixed(1)}k · ${eng.started ? "聆聽中" : "待開始"}`,
-        });
+        const onTable = eng.ui.radioOn.value === "table";
+        for (const i of items) {
+          const id = i.id;
+          const where = `${i.distance.toFixed(1)} 公尺 · ${dirName(i.angleDeg)} ${Math.abs(Math.round(i.angleDeg))}°`;
+          const info: ExhibitInfo =
+            id === "radio"
+              ? {
+                  kind: onTable ? "在木桌上" : KIND.radio,
+                  where,
+                  detail: DETAIL.radio[onTable ? "table" : "turntable"],
+                  action: {
+                    text: onTable ? "搬回旋轉台 →" : "搬到木桌 →",
+                    onClick: () => void session.binding?.dropRadio(onTable ? "turntable" : "table"),
+                  },
+                  alt: "或直接拖過去",
+                }
+              : { kind: KIND[id], where, detail: DETAIL[id] };
+          g.setLabel(id, info);
+        }
       }
     }),
   );

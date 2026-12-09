@@ -1,10 +1,9 @@
-import type { CompassItem, ExhibitId, Readout, ViewMode } from "./types";
+import type { CompassItem, ExhibitId, ViewMode } from "./types";
 
 export interface HudState {
   view: ViewMode;
   playing: boolean;
   present: Record<ExhibitId, boolean>;
-  readout: Readout;
   compass: CompassItem[];
 }
 
@@ -14,7 +13,6 @@ export class HudStore {
     view: "firstPerson",
     playing: false,
     present: { radio: true, bird: true, fountain: true },
-    readout: { engine: "—", you: "—", facing: "—" },
     compass: [],
   };
   private listeners = new Set<() => void>();

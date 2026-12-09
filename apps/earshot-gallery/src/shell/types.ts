@@ -1,4 +1,7 @@
 import type * as THREE from "three";
+import type { ExhibitInfo } from "./models";
+
+export type { ExhibitInfo };
 
 export type ExhibitId = "radio" | "bird" | "fountain";
 export type DropTarget = "table" | "turntable";
@@ -24,12 +27,6 @@ export interface GalleryEvents {
   start: () => void;
   frame: (dt: number) => void;
   afterRender: () => void;
-}
-
-export interface Readout {
-  engine: string;
-  you: string;
-  facing: string;
 }
 
 export interface CompassItem {
@@ -68,7 +65,8 @@ export interface Gallery {
   setSelected(id: ExhibitId | null): void;
   setPresent(id: ExhibitId, present: boolean): void;
   isPresent(id: ExhibitId): boolean;
-  setReadout(r: Partial<Readout>): void;
+  /** The in-scene label of an exhibit: kind and live distance while it is not picked; the grown card (description, action) while it is. */
+  setLabel(id: ExhibitId, info: ExhibitInfo): void;
   setCompass(items: CompassItem[]): void;
   setPlaying(playing: boolean): void;
   setView(mode: ViewMode): void;

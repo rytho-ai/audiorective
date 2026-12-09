@@ -83,7 +83,11 @@ export interface Exhibit {
   id: ExhibitId;
   object: THREE.Group;
   hit: THREE.Mesh;
+  /** zero-size root of the in-scene label (CSS2D anchor) */
   placard: HTMLDivElement;
+  /** the paper card inside it */
+  card: HTMLElement;
+  setInfo(info: ExhibitInfo): void;
   setLevel(level: number): void;
   setMuted(muted: boolean): void;
   setSelected(selected: boolean): void;
@@ -95,30 +99,89 @@ interface ExhibitOpts {
   object: THREE.Group;
   model: THREE.Object3D;
   hit: THREE.Mesh;
-  no: string;
   name: string;
-  sub?: string;
   placardAt: [number, number, number];
   ring: [number, number, number]; // r0, r1, y
   light: [number, number, number];
   tick?: (t: number, dt: number, level: number) => void;
 }
 
-function makePlacard(color: string, no: string, name: string, sub?: string): HTMLDivElement {
-  const el = document.createElement("div");
-  el.className = "sg-plac";
-  el.style.setProperty("--c", color);
-  const a = document.createElement("span");
-  a.className = "sg-plac-no";
-  a.textContent = `${no} · ${name}`;
-  el.append(a);
-  if (sub) {
-    const b = document.createElement("span");
-    b.className = "sg-plac-sub";
-    b.textContent = sub;
-    el.append(b);
-  }
-  return el;
+/** What an exhibit's label says; the app feeds it, the shell only lays it out. */
+export interface ExhibitInfo {
+  /** what it is, before the distance while not picked ("固定不動") */
+  kind: string;
+  /** live distance and direction ("2.0 公尺 · 左前 40°") */
+  where: string;
+  /** one sentence, shown only while picked */
+  detail?: string;
+  /** link shown only while picked */
+  action?: { text: string; onClick: () => void };
+  /** quiet text after the action link ("或直接拖過去") */
+  alt?: string;
+}
+
+const el = (tag: string, cls: string, parent?: HTMLElement): HTMLElement => {
+  const e = document.createElement(tag);
+  e.className = cls;
+  parent?.append(e);
+  return e;
+};
+const setText = (e: HTMLElement, text: string) => {
+  if (e.textContent !== text) e.textContent = text;
+};
+
+/** A cream paper museum label: zero-size root at the anchor, the card floats above it and a thin stem runs down to the point. */
+function makePlacard(name: string) {
+  const root = el("div", "sg-plac") as HTMLDivElement;
+  const card = el("div", "sg-card", root);
+  const head = el("div", "sg-card-head", card);
+  const title = el("h3", "sg-card-name", head);
+  title.textContent = name;
+  const meta = el("span", "sg-card-meta", head);
+  const line = el("p", "sg-card-line", card);
+  const act = el("div", "sg-card-act", card);
+  const link = el("button", "sg-card-link", act) as HTMLButtonElement;
+  link.type = "button";
+  const alt = el("span", "sg-card-alt", act);
+  el("i", "sg-stem", root);
+  meta.hidden = true;
+  act.hidden = true;
+  let onClick: (() => void) | undefined;
+  link.addEventListener("click", () => onClick?.());
+  let info: ExhibitInfo | null = null;
+  let selected = false;
+  const render = () => {
+    if (!info) return;
+    root.classList.toggle("is-selected", selected);
+    if (selected) {
+      setText(meta, info.where);
+      setText(line, info.detail ?? "");
+      line.hidden = !info.detail;
+      meta.hidden = false;
+      act.hidden = !info.action;
+      setText(link, info.action?.text ?? "");
+      setText(alt, info.alt ?? "");
+      onClick = info.action?.onClick;
+    } else {
+      meta.hidden = true;
+      act.hidden = true;
+      line.hidden = false;
+      setText(line, `${info.kind} · ${info.where}`);
+    }
+  };
+  render();
+  return {
+    root,
+    card,
+    setInfo(next: ExhibitInfo) {
+      info = next;
+      render();
+    },
+    setSelected(s: boolean) {
+      selected = s;
+      render();
+    },
+  };
 }
 
 function makeExhibit(o: ExhibitOpts): Exhibit {
@@ -127,7 +190,8 @@ function makeExhibit(o: ExhibitOpts): Exhibit {
   const rings = new Rings(color, o.ring[0], o.ring[1], o.ring[2]);
   const light = new THREE.PointLight(color, 0, 4.5, 2);
   light.position.set(...o.light);
-  const placard = makePlacard(color, o.no, o.name, o.sub);
+  const plac = makePlacard(o.name);
+  const placard = plac.root;
   const label = new CSS2DObject(placard);
   label.position.set(...o.placardAt);
   o.object.add(rings.group, light, label);
@@ -141,9 +205,11 @@ function makeExhibit(o: ExhibitOpts): Exhibit {
     object: o.object,
     hit: o.hit,
     placard,
+    card: plac.card,
+    setInfo: plac.setInfo,
     setLevel: (l) => void (level = Math.max(0, Math.min(1, l))),
     setMuted: (m) => void (dimTarget = m ? 0.32 : 1),
-    setSelected: (s) => placard.classList.toggle("is-selected", s),
+    setSelected: plac.setSelected,
     update(t, dt) {
       const k = 1 - Math.exp(-dt * 8);
       shown += (level - shown) * k;
@@ -200,9 +266,7 @@ export function buildRadio(): Exhibit {
     object: g,
     model: m,
     hit,
-    no: "NO.01",
     name: "旋轉收音機",
-    sub: "8 秒一圈",
     placardAt: [0, 0.72, 0],
     ring: [0.28, 1.35, 0.012],
     light: [0, 0.4, 0.2],
@@ -254,9 +318,7 @@ export function buildBird(): Exhibit {
     object: g,
     model: m,
     hit,
-    no: "NO.02",
     name: "飛鳥",
-    sub: "6 秒一圈",
     placardAt: [0, 0.62, 0],
     ring: [0.35, 1.6, 0],
     light: [0, 0.3, 0],
@@ -318,7 +380,6 @@ export function buildFountain(): Exhibit {
     object: g,
     model: m,
     hit,
-    no: "NO.03",
     name: "噴泉",
     placardAt: [0, 1.8, 0],
     ring: [1.0, 2.5, 0.015],
@@ -388,8 +449,10 @@ export function buildTable(aniso: number): {
   tableSpot: THREE.Object3D;
   hint: THREE.Object3D;
   hintMat: THREE.LineDashedMaterial;
-  /** the label's text span */
-  placard: HTMLSpanElement;
+  /** the label's card and its one text line */
+  card: HTMLElement;
+  sub: HTMLElement;
+  label: CSS2DObject;
 } {
   const T = LAYOUT.table;
   const table = new THREE.Group();
@@ -425,17 +488,14 @@ export function buildTable(aniso: number): {
   line.position.set(0, T.topY + 0.004, 0);
   table.add(line);
 
-  const el = document.createElement("div");
-  el.className = "sg-plac sg-plac-table";
-  el.style.setProperty("--c", AMBER);
-  const sp = document.createElement("span");
-  sp.className = "sg-plac-no";
-  sp.textContent = "空位 · 木桌";
-  el.append(sp);
-  const label = new CSS2DObject(el);
-  label.position.set(0, 1.55, 0);
+  const tp = makePlacard("木桌");
+  tp.root.classList.add("sg-plac-table");
+  const sub = tp.card.querySelector<HTMLElement>(".sg-card-line")!;
+  setText(sub, "空著，可以放東西");
+  const label = new CSS2DObject(tp.root);
+  label.position.set(0, T.topY + 0.3, 0);
   table.add(label);
-  return { table, tableSpot, hint: line, hintMat, placard: sp };
+  return { table, tableSpot, hint: line, hintMat, card: tp.card, sub, label };
 }
 
 export function buildVisitor(): { visitor: THREE.Group; head: THREE.Object3D; figure: THREE.Group; headMesh: THREE.Group; label: CSS2DObject } {
@@ -489,10 +549,10 @@ export function buildVisitor(): { visitor: THREE.Group; head: THREE.Object3D; fi
   }
   head.add(headMesh);
 
-  const el = document.createElement("div");
-  el.className = "sg-plac sg-plac-you";
-  el.textContent = "你";
-  const label = new CSS2DObject(el);
+  const you = document.createElement("div");
+  you.className = "sg-plac sg-plac-you";
+  you.textContent = "你";
+  const label = new CSS2DObject(you);
   label.position.set(0, 0.42, 0);
   head.add(label);
 

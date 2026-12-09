@@ -11,7 +11,6 @@ import {
   type GalleryEvents,
   type GalleryInternal,
   type Pose,
-  type Readout,
   type ViewMode,
 } from "./types";
 
@@ -115,6 +114,7 @@ export function createGallery(container: HTMLElement): GalleryInternal {
   };
 
   const hud = new HudStore();
+  container.classList.add("is-entry"); // the entry screen (blurred scene) until setPlaying(true)
   let view: ViewMode = "firstPerson";
   let blend = 1; // 0..1 transition progress; 1 = settled
   let blendFrom: ViewMode = "firstPerson";
@@ -350,28 +350,28 @@ export function createGallery(container: HTMLElement): GalleryInternal {
   }
 
   /* ── placard declutter ──
-   * The bird flies over the other exhibits and the radio sits on the table, so from the top-down camera placards land on each other.
+   * The bird flies over the other exhibits and the radio sits on the table, so placards (the paper labels) can land on each other, most of all from the top-down camera.
    * After the labels are placed, each exhibit placard in turn (fountain, radio, bird) is lifted by CSS `translate` (which stacks on the
    * renderer's own transform) just far enough to clear everything placed before it. The table's own label stops saying "empty" when the radio is on it. */
-  const DODGE = [0, -26, -52, 26, 52, -78];
+  const DODGE = [0, -26, -52, 26, 52, -78, 78, -104, 104, -130, 130, -156, 156];
   const lift: Partial<Record<ExhibitId, number>> = {};
   const overlaps = (a: DOMRect, b: DOMRect) => a.left < b.right + 6 && a.right > b.left - 6 && a.top < b.bottom + 4 && a.bottom > b.top - 4;
+  const setLineText = (e: HTMLElement, text: string) => {
+    if (e.textContent !== text) e.textContent = text;
+  };
   function declutterPlacards() {
     const onTable = ex.radio.object.parent === tb.tableSpot;
-    const tableText = onTable ? "木桌" : "空位 · 木桌";
-    if (tb.placard.textContent !== tableText) tb.placard.textContent = tableText;
-    // the "8 s a lap" line is about the turntable: not on the table
-    const radioSub = ex.radio.placard.querySelector<HTMLElement>(".sg-plac-sub");
-    if (radioSub) radioSub.style.display = onTable ? "none" : "";
-    const settled = view === "topDown" && blend >= 1;
-    const placed: DOMRect[] = Array.from(labels.domElement.querySelectorAll<HTMLElement>(".sg-plac-table, .sg-plac-you"))
+    setLineText(tb.sub, onTable ? "收音機在上面" : "空著，可以放東西");
+    tb.label.position.x = onTable ? -0.8 : 0; // step aside so the radio's stem does not cross it
+    const settled = blend >= 1;
+    const placed: DOMRect[] = Array.from(labels.domElement.querySelectorAll<HTMLElement>(".sg-plac-table .sg-card, .sg-plac-you"))
       .filter((el) => el.offsetParent)
       .map((el) => el.getBoundingClientRect());
     for (const id of ["fountain", "radio", "bird"] as const) {
       const el = ex[id].placard;
       let next = 0;
       if (settled && el.offsetParent) {
-        const r = el.getBoundingClientRect();
+        const r = ex[id].card.getBoundingClientRect();
         const cur = lift[id] ?? 0;
         const at = (d: number) => new DOMRect(r.left, r.top - cur + d, r.width, r.height);
         const base = id === "radio" && onTable ? -34 : 0; // on the table the placard rides higher, clear of the model
@@ -517,9 +517,12 @@ export function createGallery(container: HTMLElement): GalleryInternal {
       hud.set({ present: { ...hud.get().present, [id]: present } });
     },
     isPresent: (id) => hud.get().present[id],
-    setReadout: (r: Partial<Readout>) => hud.set({ readout: { ...hud.get().readout, ...r } }),
+    setLabel: (id, info) => ex[id].setInfo(info),
     setCompass: (items: CompassItem[]) => hud.set({ compass: items }),
-    setPlaying: (p) => hud.set({ playing: p }),
+    setPlaying(p) {
+      hud.set({ playing: p });
+      container.classList.toggle("is-entry", !p);
+    },
     setView(mode) {
       if (mode === view) return;
       blendFrom = blend < 1 ? (rendered === cameras.topDown ? "topDown" : "firstPerson") : view;
