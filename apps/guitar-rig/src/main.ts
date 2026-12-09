@@ -1,19 +1,168 @@
+import { effect } from "@audiorective/core";
 import { createRig } from "./shell";
+import { startEngine, type LiveEngine } from "./engine/live";
+import { linToDb } from "./engine/dsp";
 
-// A silent app: it wires only the shell, logs every event and fakes nothing audible.
-// Implementers replace this file and add src/engine/.
 const rig = createRig(document.getElementById("root")!);
-
-for (const ev of ["chain", "bypass", "knob", "mic", "input", "pluck", "riff", "select"] as const) {
-  rig.on(ev, (payload) => {
-    console.log(`[rig] ${ev}`, payload);
-  });
-}
+(window as unknown as { rig: typeof rig }).rig = rig;
 
 rig.setMeter("in", -Infinity);
 rig.setMeter("out", -Infinity);
 rig.setLatency({ input: null, processing: null, output: null });
-rig.setInputStatus("尚未接上聲音引擎", "info");
+rig.setInputStatus("測試音源", "info");
 
-// Handy for poking the shell from the devtools console and for the browser checks.
-(window as unknown as { rig: typeof rig }).rig = rig;
+function describeError(error: unknown): string {
+  const name = error instanceof DOMException || error instanceof Error ? error.name : "";
+  switch (name) {
+    case "NotAllowedError":
+    case "SecurityError":
+      return "麥克風權限被拒絕：請在瀏覽器網址列允許麥克風後再試。測試音源仍可使用。";
+    case "NotFoundError":
+      return "找不到輸入裝置：請接上麥克風或音訊介面。測試音源仍可使用。";
+    case "NotReadableError":
+      return "輸入裝置無法使用（可能被其他程式占用）。測試音源仍可使用。";
+    case "OverconstrainedError":
+      return "找不到選定的輸入裝置（可能已拔除）。測試音源仍可使用。";
+    default:
+      return `無法開啟輸入：${error instanceof Error ? error.message : String(error)}`;
+  }
+}
+
+async function refreshDevices(): Promise<void> {
+  try {
+    const all = await navigator.mediaDevices.enumerateDevices();
+    const inputs = all.filter((d) => d.kind === "audioinput" && d.deviceId !== "default" && d.deviceId !== "communications");
+    rig.setInputDevices(inputs.map((d, i) => ({ id: d.deviceId, label: d.label || `輸入裝置 ${i + 1}` })));
+  } catch {
+    /* no mediaDevices (insecure page): the picker keeps only the system default */
+  }
+}
+
+function flag(v: boolean | undefined): string {
+  return v === true ? "開" : v === false ? "關" : "未回報";
+}
+
+async function main(): Promise<void> {
+  const e: LiveEngine = await startEngine();
+  const { context, rig: audio, app } = e;
+  const wake = () => app.core.resume();
+  app.core.autoStart(document);
+  (window as unknown as { engine: LiveEngine }).engine = e;
+
+  // ---- latency readout: each part measured or read from the platform ---------------------------------------
+  function latencyParts() {
+    const sr = context.sampleRate;
+    const live = audio.source.value === "live";
+    const s = audio.live?.settings ?? null;
+    const reported = (s as (MediaTrackSettings & { latency?: number }) | null)?.latency;
+    const input = live ? (typeof reported === "number" ? reported * 1000 : null) : 0; // test source is made inside the graph
+    const processing = (app.core.latency.value / sr) * 1000;
+    const hasOut = typeof context.outputLatency === "number";
+    const output = hasOut ? (context.baseLatency + context.outputLatency) * 1000 : null;
+    return { input, processing, output };
+  }
+  function showLatency() {
+    rig.setLatency(latencyParts());
+  }
+  effect(() => {
+    void app.core.latency.value;
+    void audio.source.value;
+    void audio.live?.cells.settings.value;
+    showLatency();
+  });
+  setInterval(showLatency, 1000);
+
+  // ---- meters ----------------------------------------------------------------------------------------------
+  const frame = () => {
+    rig.setMeter("in", linToDb(e.inMeter.peak));
+    rig.setMeter("out", linToDb(e.outMeter.peak));
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+
+  // ---- shell events -> engine ------------------------------------------------------------------------------
+  rig.on("knob", (k) => {
+    if (k.target !== "amp") return; // pedals are P2
+    const p = audio.amp.params as Record<string, { value: number } | undefined>;
+    const param = p[k.name];
+    if (param) param.value = k.value;
+  });
+  rig.on("mic", (m) => {
+    audio.cab.params.position.value = m.position;
+  });
+  rig.on("pluck", async () => {
+    await wake();
+    audio.test.pluck();
+  });
+  rig.on("riff", async (r) => {
+    await wake();
+    audio.test.setRiff(r.on);
+  });
+
+  async function openLive(deviceId: string | null): Promise<boolean> {
+    if (!audio.live) return false;
+    try {
+      const s = await audio.live.open(deviceId);
+      void refreshDevices();
+      const ok = s.echoCancellation === false && s.noiseSuppression === false && s.autoGainControl === false;
+      rig.setInputStatus(
+        `${ok ? "吉他輸入已開啟" : "輸入已開啟，但瀏覽器沒有關掉語音處理"}：回音消除 ${flag(s.echoCancellation)} · 降噪 ${flag(s.noiseSuppression)} · 自動增益 ${flag(s.autoGainControl)}`,
+        ok ? "ok" : "warn",
+      );
+      return true;
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return false;
+      rig.setInputStatus(describeError(error), "error");
+      return false;
+    }
+  }
+
+  rig.on("input", async (i) => {
+    await wake();
+    if (i.changed === "gain") {
+      audio.stage.params.gain.value = i.gain;
+    } else if (i.changed === "gate") {
+      audio.stage.params.threshold.value = i.gate;
+    } else if (i.changed === "source") {
+      if (i.source === "live") {
+        if (!(await openLive(i.deviceId))) return false;
+        audio.source.value = "live";
+      } else {
+        audio.source.value = "test";
+        audio.live?.close();
+        rig.setInputStatus("測試音源", "info");
+      }
+    } else if (i.changed === "device" && i.source === "live") {
+      if (!(await openLive(i.deviceId))) return false;
+    }
+    return true;
+  });
+
+  // an unplugged or revoked device: say so, go back to the test source, keep everything else running
+  if (audio.live) {
+    effect(() => {
+      if (audio.live!.cells.state.value === "ended") {
+        audio.source.value = "test";
+        const cur = rig.getState().input;
+        rig.setInput({ source: "test", deviceId: cur.deviceId, gain: cur.gain, gate: cur.gate });
+        rig.setInputStatus("輸入裝置已斷開（拔除或權限被收回）。已切回測試音源，其餘功能照常。", "warn");
+        audio.live!.close();
+        void refreshDevices();
+      }
+    });
+  }
+  navigator.mediaDevices?.addEventListener?.("devicechange", () => void refreshDevices());
+  void refreshDevices();
+
+  // starting values from the shell (it may restore knob positions) -> engine
+  const st = rig.getState();
+  for (const [name, k] of Object.entries(st.amp)) {
+    const param = (audio.amp.params as Record<string, { value: number } | undefined>)[name];
+    if (param) param.value = k.value;
+  }
+  audio.cab.params.position.value = st.mic.position;
+  audio.stage.params.gain.value = st.input.gain;
+  audio.stage.params.threshold.value = st.input.gate;
+}
+
+void main();

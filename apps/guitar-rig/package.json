@@ -10,7 +10,9 @@
   },
   "dependencies": {
     "@audiorective/core": "workspace:^",
-    "@audiorective/effects": "workspace:^"
+    "@audiorective/effects": "workspace:^",
+    "@audiorective/devtools": "workspace:^",
+    "@audiorective/recorder": "workspace:^"
   },
   "devDependencies": {
     "typescript": "^5.9.3",

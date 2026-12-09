@@ -179,9 +179,15 @@ importers:
       '@audiorective/core':
         specifier: workspace:^
         version: link:../../packages/core
+      '@audiorective/devtools':
+        specifier: workspace:^
+        version: link:../../packages/devtools
       '@audiorective/effects':
         specifier: workspace:^
         version: link:../../packages/effects
+      '@audiorective/recorder':
+        specifier: workspace:^
+        version: link:../../packages/recorder
     devDependencies:
       typescript:
         specifier: ^5.9.3
