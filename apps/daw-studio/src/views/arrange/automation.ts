@@ -1,4 +1,4 @@
-import type { AutomationPoint } from "@audiorective/core/automation";
+import { curveProgress, curveThrough, expandCurves, type AutomationPoint } from "@audiorective/core/automation";
 import { mixerDeviceId, effectDeviceId, type Project, type ProjectTrack } from "@audiorective/daw/project";
 import { h, disposer } from "../../dom";
 import { trackColor, withAlpha } from "../../colors";
@@ -229,6 +229,13 @@ export function renderAutomationLane(host: HTMLElement, track: ProjectTrack, spe
     return Number(v.toPrecision(4));
   };
 
+  /** The middle of every linear segment between points that differ (`pts` in time order): where its bend handle sits. `index` is the point the segment leaves. */
+  const bendHandles = (pts: AutomationPoint[]) =>
+    pts.flatMap((from, index) => {
+      const next = pts[index + 1];
+      if (!next || from.shape !== "linear" || from.value === next.value) return [];
+      return [{ from, index, time: (from.time + next.time) / 2, value: from.value + (next.value - from.value) * curveProgress(0.5, from.curve) }];
+    });
   let working: AutomationPoint[] = spec.points(track).map((p) => ({ ...p }));
   const latestTrack = () => project.tracks.find((t) => t.id === track.id) ?? track;
 
@@ -251,14 +258,16 @@ export function renderAutomationLane(host: HTMLElement, track: ProjectTrack, spe
     const pts = [...working].sort((a, b) => a.time - b.time);
     const sel = getSel();
     if (activeIdx < 0 && sel !== null) activeIdx = pts.findIndex((p) => Math.abs(p.time - sel) < 1e-6);
-    let path = `M0 ${yOf(pts[0]!.value)} L${secToX(pts[0]!.time)} ${yOf(pts[0]!.value)}`;
-    for (let i = 1; i < pts.length; i++) {
-      const prev = pts[i - 1]!;
-      const x = secToX(pts[i]!.time);
+    // A bent segment is drawn as the straight pieces that follow it (the library's own approximation, within 0.5% of the segment's range).
+    const dense = expandCurves(pts);
+    let path = `M0 ${yOf(dense[0]!.value)} L${secToX(dense[0]!.time)} ${yOf(dense[0]!.value)}`;
+    for (let i = 1; i < dense.length; i++) {
+      const prev = dense[i - 1]!;
+      const x = secToX(dense[i]!.time);
       if (prev.shape === "hold") path += ` L${x} ${yOf(prev.value)}`;
-      path += ` L${x} ${yOf(pts[i]!.value)}`;
+      path += ` L${x} ${yOf(dense[i]!.value)}`;
     }
-    path += ` L${totalPx} ${yOf(pts[pts.length - 1]!.value)}`;
+    path += ` L${totalPx} ${yOf(dense[dense.length - 1]!.value)}`;
     svg.append(el("path", { d: `${path} L${totalPx} ${AUTO_H} L0 ${AUTO_H} Z`, fill: withAlpha(color, 0.16), "pointer-events": "none" }));
     svg.append(el("path", { d: path, fill: "none", stroke: color, "stroke-width": "1.6", "stroke-linejoin": "round", "pointer-events": "none" }));
     pts.forEach((p, i) => {
@@ -275,6 +284,22 @@ export function renderAutomationLane(host: HTMLElement, track: ProjectTrack, spe
       });
       svg.append(c);
     });
+    // The bend handle: a small diamond in the middle of every linear segment between points that differ.
+    bendHandles(pts).forEach((h) => {
+      const x = secToX(h.time);
+      const y = yOf(h.value);
+      svg.append(
+        el("polygon", {
+          points: `${x},${y - 4.5} ${x + 4.5},${y} ${x},${y + 4.5} ${x - 4.5},${y}`,
+          fill: h.from.curve ? color : "var(--well)",
+          stroke: color,
+          "stroke-width": "1.5",
+          class: "bend",
+          "data-i": String(h.index),
+          "data-role": "auto-bend",
+        }),
+      );
+    });
   };
   draw();
 
@@ -288,7 +313,7 @@ export function renderAutomationLane(host: HTMLElement, track: ProjectTrack, spe
     draw();
   };
   const sorted = (pts: AutomationPoint[]) => [...pts].sort((a, b) => a.time - b.time);
-  const key = (pts: AutomationPoint[]) => JSON.stringify(sorted(pts).map((p) => [p.time, p.value, p.shape]));
+  const key = (pts: AutomationPoint[]) => JSON.stringify(sorted(pts).map((p) => [p.time, p.value, p.shape, p.curve ?? 0]));
   const local = (e: PointerEvent) => {
     const r = svg.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
@@ -351,11 +376,80 @@ export function renderAutomationLane(host: HTMLElement, track: ProjectTrack, spe
     return best;
   };
 
-  let lastDown: { t: number; i: number } | null = null;
+  /** Index (in time order) of the point whose segment's bend handle is under a pointer position, or -1. */
+  const bendNear = (clientX: number, clientY: number): number => {
+    const r = svg.getBoundingClientRect();
+    let best = -1;
+    let bd = 9;
+    for (const h of bendHandles(sorted(working))) {
+      const dd = Math.hypot(secToX(h.time) - (clientX - r.left), yOf(h.value) - (clientY - r.top));
+      if (dd < bd) {
+        bd = dd;
+        best = h.index;
+      }
+    }
+    return best;
+  };
+
+  /** Bend the segment leaving `idx` of the sorted working list: the pointer's height sets where its middle is, the curve follows; one gesture, one undo step. */
+  const dragBend = (e: PointerEvent, idx: number) => {
+    svg.setPointerCapture(e.pointerId);
+    const original = key(working);
+    const move = (ev: PointerEvent) => {
+      const pts = sorted(working);
+      const a = pts[idx]!;
+      const b = pts[idx + 1];
+      if (!b) return;
+      const mid = valueAt(local(ev).y);
+      const curve = Math.round(curveThrough((mid - a.value) / (b.value - a.value)) * 100) / 100;
+      // Near straight is straight: a hand cannot find an exact 0.
+      const { curve: _old, ...plain } = a;
+      pts[idx] = Math.abs(curve) < 0.03 ? plain : { ...plain, curve };
+      working = pts;
+      draw();
+      readout.style.display = "block";
+      readout.style.left = `${Math.min(secToX((a.time + b.time) / 2) + 8, totalPx - 80)}px`;
+      readout.style.top = `${Math.max(1, yOf(mid) - 20)}px`;
+      readout.textContent = t("arrange.auto.bendReadout", { n: (pts[idx]!.curve ?? 0).toFixed(2) });
+    };
+    const up = () => {
+      svg.removeEventListener("pointermove", move);
+      svg.removeEventListener("pointerup", up);
+      svg.removeEventListener("pointercancel", up);
+      readout.style.display = "none";
+      if (key(working) === original) return draw();
+      commit(t("arrange.auto.bend"), sorted(working));
+    };
+    svg.addEventListener("pointermove", move);
+    svg.addEventListener("pointerup", up);
+    svg.addEventListener("pointercancel", up);
+  };
+
+  const straighten = (idx: number) => {
+    const pts = sorted(working);
+    const { curve: _old, ...plain } = pts[idx]!;
+    pts[idx] = plain;
+    commit(t("arrange.auto.straighten"), pts);
+  };
+
+  let lastDown: { t: number; i: number; bend?: boolean } | null = null;
   const onDown = (e: PointerEvent) => {
     if (e.button !== 0) return;
     e.stopPropagation();
     const hit = pointNear(e.clientX, e.clientY);
+    if (hit < 0) {
+      const bend = bendNear(e.clientX, e.clientY);
+      if (bend >= 0) {
+        // double-click on a bend handle straightens the segment (detected here, as for a point: pointer capture retargets dblclick)
+        const now = performance.now();
+        if (lastDown?.bend && lastDown.i === bend && now - lastDown.t < 450) {
+          lastDown = null;
+          return straighten(bend);
+        }
+        lastDown = { t: now, i: bend, bend: true };
+        return dragBend(e, bend);
+      }
+    }
     if (hit >= 0) {
       // double-click on a point deletes it (detected here: pointer capture retargets the browser's dblclick)
       const now = performance.now();
@@ -391,7 +485,14 @@ export function renderAutomationLane(host: HTMLElement, track: ProjectTrack, spe
 
   const onDbl = (e: MouseEvent) => {
     const i = pointNear(e.clientX, e.clientY);
-    if (i < 0) return;
+    if (i < 0) {
+      const bend = bendNear(e.clientX, e.clientY);
+      if (bend >= 0 && sorted(working)[bend]?.curve) {
+        e.stopPropagation();
+        straighten(bend);
+      }
+      return;
+    }
     e.stopPropagation();
     const pts = sorted(working);
     pts.splice(i, 1);
@@ -407,11 +508,13 @@ export function renderAutomationLane(host: HTMLElement, track: ProjectTrack, spe
       const set = (shape: "linear" | "hold") =>
         commit(
           t("arrange.auto.shape"),
-          pts.map((p, k) => (k === i ? { ...p, shape } : p)),
+          // A step has no bend: a point that turns to hold drops its curve.
+          pts.map((p, k) => (k === i ? { time: p.time, value: p.value, shape, ...(shape === "linear" && p.curve ? { curve: p.curve } : {}) } : p)),
         );
       showMenu(e.clientX, e.clientY, [
         { label: t("arrange.auto.linear"), checked: pts[i]!.shape === "linear", run: () => set("linear") },
         { label: t("arrange.auto.hold"), checked: pts[i]!.shape === "hold", run: () => set("hold") },
+        { label: t("arrange.auto.straightenMenu"), disabled: !pts[i]!.curve, run: () => straighten(i) },
         "sep",
         {
           label: t("arrange.auto.deleteMenu"),

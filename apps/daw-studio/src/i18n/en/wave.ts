@@ -19,7 +19,8 @@ export const wave: Messages<typeof zh> = {
   "wave.amp.in.title": "Enlarge waveform height (display only, volume unchanged)",
   "wave.amp.in.aria": "Enlarge waveform height",
   "wave.auto": "Clip automation",
-  "wave.auto.title": "Double-click the waveform to add a point, drag to adjust. Enter toggles linear or hold, Delete removes.",
+  "wave.auto.title":
+    "Double-click the waveform to add a point, drag to adjust. Drag the diamond between two points to bend the segment. Enter toggles linear or hold, Delete removes.",
   "wave.auto.points": "Clip gain points",
   "wave.auto.edit": "Edit clip automation",
   "wave.audition.title": "Audition from the clip start; the arrangement playhead stays put",

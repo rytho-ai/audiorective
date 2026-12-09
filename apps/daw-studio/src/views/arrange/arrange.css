@@ -538,6 +538,10 @@
   cursor: grab;
   stroke-opacity: 1;
 }
+.auto-svg .bend {
+  cursor: ns-resize;
+  fill-opacity: 0.9;
+}
 .auto-readout {
   display: none;
   position: absolute;
