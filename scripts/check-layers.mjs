@@ -289,6 +289,19 @@ export function checkLayers({ files, manifests }) {
   const used = {}; // pkg -> Set of scoped package names imported
   const byPkg = {};
   for (const [file, content] of Object.entries(files)) {
+    // Apps never import an `@audiorective/<pkg>/internal` entry: those are for sibling packages only.
+    if (file.startsWith("apps/")) {
+      for (const imp of parseImports(content)) {
+        if (isScoped(imp.specifier) && imp.specifier.split("/")[2] === "internal")
+          violations.push({
+            file,
+            line: imp.line,
+            specifier: imp.specifier,
+            rule: "apps must not import an /internal entry (for sibling @audiorective packages only)",
+          });
+      }
+      continue;
+    }
     const m = file.match(/^packages\/([^/]+)\/src\/(.+)$/);
     if (!m) continue;
     (byPkg[m[1]] ??= new Map()).set(m[2], { file, content });
@@ -494,6 +507,12 @@ export function loadWorkspace(root) {
     if (!existsSync(src)) continue;
     for (const f of walk(src)) files[relative(root, f).split("\\").join("/")] = readFileSync(f, "utf8");
   }
+  const appsDir = join(root, "apps");
+  if (existsSync(appsDir))
+    for (const app of readdirSync(appsDir)) {
+      const src = join(appsDir, app, "src");
+      if (existsSync(src)) for (const f of walk(src)) files[relative(root, f).split("\\").join("/")] = readFileSync(f, "utf8");
+    }
   return { files, manifests };
 }
 

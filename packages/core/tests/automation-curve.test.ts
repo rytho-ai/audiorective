@@ -2,18 +2,14 @@ import { describe, expect, test } from "vitest";
 import {
   AutomationBinding,
   AutomationCurve,
-  CURVE_TOLERANCE,
-  MAX_CURVE_STEPS,
   audioParamTarget,
-  curveKnots,
   curveProgress,
   curveThrough,
   expandCurves,
-  leadPoints,
-  normalizeAutomationPoint,
-  windowPoints,
   type AutomationPoint,
 } from "../src/automation";
+import { CURVE_TOLERANCE, MAX_CURVE_STEPS } from "../src/automation-curve";
+import { curveKnots, leadPoints, normalizeAutomationPoint, windowPoints } from "../src/internal";
 
 const bent = (curve: number, a = 0, b = 1, length = 1): AutomationCurve =>
   new AutomationCurve([

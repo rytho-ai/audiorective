@@ -25,14 +25,8 @@ import { LiveNotes, type LiveNote, type LiveNoteInput } from "./live-notes";
 import { tuneNote, type Tuning } from "./tuning";
 import { noPitchFilters, pitchAudible, withPitch, type PitchFilters } from "./pitch-filter";
 import type { MidiNote } from "@audiorective/midi";
-import {
-  AutomationBinding,
-  AutomationCurve,
-  audioParamTarget,
-  windowPoints,
-  type AutomationPoint,
-  type AutomationTarget,
-} from "@audiorective/core/automation";
+import { AutomationBinding, AutomationCurve, audioParamTarget, type AutomationPoint, type AutomationTarget } from "@audiorective/core/automation";
+import { windowPoints } from "@audiorective/core/internal";
 import { WebClapHost } from "@audiorective/host/webclap";
 import { ClipLauncher, type Clip as SessionClip, type ClipSpec } from "@audiorective/launcher";
 import type { WaveStretchAnchor, WaveStretchProcessor } from "@audiorective/player";

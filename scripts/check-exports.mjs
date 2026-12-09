@@ -73,7 +73,8 @@ export function renderSection(packageName, names) {
     const types = g.types.filter((n) => !includedNames.has(n));
     if (values.length) body.push(wrapList("values", values));
     if (types.length) body.push(wrapList("types", types));
-    parts.push("", `### \`${specifier(packageName, entry)}\``, "", "```text", body.join("\n"), "```");
+    const note = entry === "./internal" ? ["For the toolkit's own packages only; apps do not import it. It may change without notice.", ""] : [];
+    parts.push("", `### \`${specifier(packageName, entry)}\``, "", ...note, "```text", body.join("\n"), "```");
   }
   return parts.join("\n") + "\n";
 }

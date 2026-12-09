@@ -4,7 +4,8 @@
  */
 
 import { controllerRestValue } from "@audiorective/midi";
-import { curveProgress, leadPoints, type AutomationPoint } from "@audiorective/core/automation";
+import { curveProgress, type AutomationPoint } from "@audiorective/core/automation";
+import { leadPoints } from "@audiorective/core/internal";
 
 /** The MIDI messages a lane can carry. */
 export type ControllerExpression = "channelController" | "pitchBend" | "channelPressure" | "polyPressure" | "programChange";

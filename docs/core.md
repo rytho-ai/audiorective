@@ -13,7 +13,7 @@ For data-only waveform summaries use the [`@audiorective/core/peaks`](#pcm-peak-
 To declare a processor as data (params, named input and output jacks, the paths between them) and have its description, loop check and edge fades come with it, use [`defineModule`](./modules.md).
 
 For reactive curves, transport beat loops, native parameter scheduling and domain adapters, use the optional
-[`@audiorective/core/automation`](./automation.md) entry.
+[`@audiorective/core/automation`](./automation.md) entry. The `@audiorective/core/internal` entry is for the toolkit's own packages: apps do not import it, and it may change without notice.
 
 ## Quick Start
 
@@ -1682,10 +1682,17 @@ types: PeakSummary
 ### `@audiorective/core/automation`
 
 ```text
-values: AutomationBinding, AutomationClip, AutomationCurve, CURVE_TOLERANCE, MAX_CURVE_STEPS, audioParamTarget,
-  curveKnots, curveProgress, curveThrough, expandCurves, leadPoints, normalizeAutomationPoint, windowPoints
+values: AutomationBinding, AutomationClip, AutomationCurve, audioParamTarget, curveProgress, curveThrough, expandCurves
 types: AutomationClipOptions, AutomationClipTransport, AutomationClipWindow, AutomationPoint, AutomationStartOptions,
   AutomationTarget
+```
+
+### `@audiorective/core/internal`
+
+For the toolkit's own packages only; apps do not import it. It may change without notice.
+
+```text
+values: curveKnots, leadPoints, normalizeAutomationPoint, windowPoints
 ```
 
 ## Common errors
