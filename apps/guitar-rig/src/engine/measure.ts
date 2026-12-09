@@ -73,13 +73,13 @@ function peakIndex(y: Float32Array, from: number): number {
   return best;
 }
 
-export async function latencyImpulse(sampleRate: number, mode: Mode = "chain", oversample: OverSampleType = "4x", latencyDeclared?: number) {
+export async function latencyImpulse(sampleRate: number, mode: Mode = "chain", ampOpts: AmpOptions = {}) {
   const at = 2400; // impulse at sample 2400 so nothing is cut off at the start
   const r = await render({
     mode,
     seconds: 0.4,
     sampleRate,
-    amp: { oversample, latency: latencyDeclared },
+    amp: ampOpts,
     feedAt: at / sampleRate,
     feed: (ctx) => {
       const b = ctx.createBuffer(1, 64, ctx.sampleRate);
@@ -95,7 +95,7 @@ export async function latencyImpulse(sampleRate: number, mode: Mode = "chain", o
   return {
     sampleRate,
     mode,
-    oversample,
+    amp: ampOpts,
     declaredSamples: r.declared,
     impulseAt: at,
     firstArrivalAbs1e4: first60 - at,
@@ -158,13 +158,13 @@ function spectrum(y: Float32Array, start: number, n: number): Float64Array {
   return mag;
 }
 
-export async function aliasing(sampleRate: number, oversample: OverSampleType, gain = 10, f0 = 3000, latencyDeclared?: number) {
+export async function aliasing(sampleRate: number, ampOpts: AmpOptions, gain = 10, f0 = 3000) {
   const N = 32768;
   const r = await render({
     mode: "amp",
     seconds: 1.5,
     sampleRate,
-    amp: { oversample, latency: latencyDeclared },
+    amp: ampOpts,
     feedLoop: true,
     feed: (ctx) => {
       // an exact whole number of cycles in one second, so the loop has no seam
@@ -207,7 +207,7 @@ export async function aliasing(sampleRate: number, oversample: OverSampleType, g
   }
   return {
     sampleRate,
-    oversample,
+    amp: ampOpts,
     gain,
     fundamentalPeak: fund,
     strongestNonHarmonicHz: +((worstK * sampleRate) / N).toFixed(1),
