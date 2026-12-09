@@ -781,7 +781,12 @@ function prepareDawProject(
   const manifest: HostManifest = { version: 1, devices: {} };
   let insertIndex = 0;
   for (const track of project.tracks) {
-    const element = append(structure, "Track", { id: track.id, name: track.name, contentType: track.kind === "midi" ? "notes" : "audio" });
+    const element = append(structure, "Track", {
+      id: track.id,
+      name: track.name,
+      ...(track.color === null ? {} : { color: track.color }),
+      contentType: track.kind === "midi" ? "notes" : "audio",
+    });
     index.set(`track:${track.id}`, element);
     // The channel count follows the track's first audio clip, on the timeline or else in a Session slot.
     const firstAudio = [...track.clips, ...slotClipsOf(project, track.id)].find((clip) => clip.kind === "audio");
@@ -2117,6 +2122,10 @@ function parseProjectEntries(entries: ArchiveEntries, kept: string[], browserAud
       const wanted = validProjectId(sourceId) && !usedSourceIds.has(sourceId) ? sourceId : undefined;
       usedSourceIds.add(sourceId);
       const rawName = trackElement.getAttribute("name") ?? channel.getAttribute("name") ?? "";
+      // The Track's own colour; a value that is not #rrggbb is not carried (the file keeps it) and is listed in the open warnings.
+      const rawColor = trackElement.getAttribute("color");
+      const color = rawColor !== null && /^#[0-9a-fA-F]{6}$/.test(rawColor) ? rawColor : null;
+      if (rawColor !== null && color === null) note("Track colour that is not #rrggbb");
       let track: ProjectTrack;
       try {
         track = project.addTrack(rawName.trim() ? rawName : `Track ${project.tracks.length + 1}`, modelKind, {
@@ -2126,6 +2135,7 @@ function parseProjectEntries(entries: ArchiveEntries, kept: string[], browserAud
           solo,
           pan,
           busRole,
+          color,
         });
       } catch (error) {
         if (wanted && /unique XML IDs/.test((error as Error).message))
@@ -2135,6 +2145,7 @@ function parseProjectEntries(entries: ArchiveEntries, kept: string[], browserAud
             solo,
             pan,
             busRole,
+            color,
           });
         else throw error;
       }

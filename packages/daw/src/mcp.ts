@@ -165,6 +165,10 @@ const TRACK = {
   description: "A track ID, or { fromCopy: <as name> } for a track an earlier addTrack made.",
   oneOf: [{ type: "string" }, REF_OBJECT],
 };
+const COLOR = {
+  description: 'Track colour as "#rrggbb" (such as "#e5484d"), or null for none.',
+  oneOf: [{ type: "string", pattern: "^#[0-9a-fA-F]{6}$" }, { type: "null" }],
+};
 const TUNING = {
   type: ["object", "null"],
   description: "{ reference: { key, hz }, period, degrees } as read_project shows it under tuning, or null.",
@@ -474,6 +478,7 @@ export const EDIT_OP_SPECS: Readonly<Record<ProjectEditOperation["type"], OpSpec
       solo: BOOL("Default false."),
       pan: NUM("-1 (left) to 1 (right), 0 is centre. Default 0.", { minimum: -1, maximum: 1 }),
       busRole: { enum: ["submix", "effect"], description: 'Bus tracks only. Default "submix".' },
+      color: COLOR,
       as: AS,
     },
     required: ["name", "kind"],
@@ -484,6 +489,16 @@ export const EDIT_OP_SPECS: Readonly<Record<ProjectEditOperation["type"], OpSpec
     required: ["trackId"],
   },
   setTrackName: { summary: "Rename a track.", properties: { trackId: TRACK, name: STR("Non-empty.") }, required: ["trackId", "name"] },
+  setTrackColor: {
+    summary: "Set a track's colour, or clear it with null.",
+    properties: { trackId: TRACK, color: COLOR },
+    required: ["trackId", "color"],
+  },
+  moveTrack: {
+    summary: "Put a track at a position in the track order (the master is not in it).",
+    properties: { trackId: TRACK, index: prop("integer", "0 is first; the position after the move.", { minimum: 0 }) },
+    required: ["trackId", "index"],
+  },
   setTrackVolume: { summary: "Set a track's level.", properties: { trackId: TRACK, volume: GAIN("Track level") }, required: ["trackId", "volume"] },
   setTrackMuted: {
     summary: "Mute or unmute a track (mute wins over solo).",
@@ -804,6 +819,7 @@ function projectView(workspace: Workspace, author?: string) {
       return {
         id,
         name,
+        color: track.color ?? "",
         kind,
         busRole: track.busRole ?? "",
         volume: round(track.volume, 4),

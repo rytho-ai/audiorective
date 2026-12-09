@@ -3,10 +3,9 @@ import { h } from "../../dom";
 import { PALETTE, setTrackColor, trackColor } from "../../colors";
 import type { ProjectTrack } from "@audiorective/daw/project";
 import { selectionFor } from "@audiorective/daw/selection";
-import type { ArrangeView } from "./arrange-ctx";
+import { moveLaneTrack, type ArrangeView } from "./arrange-ctx";
 import { closeMenu, showDialog, showMenu } from "./menu";
 import { bounceMidiTrack } from "./bounce";
-import { trackOrderExt } from "./track-order";
 import { clampRowH, defaultRowH, setTrackHeight, trackHeight } from "./track-height";
 import { t } from "../../i18n";
 
@@ -254,12 +253,8 @@ export function renderTrackHeader(head: HTMLElement, track: ProjectTrack, index:
       cleanup();
       if (!was) return;
       if (target === index || target === index + 1) return;
-      const ids = view.tracks.map((t) => t.id);
-      ids.splice(index, 1);
-      ids.splice(target > index ? target - 1 : target, 0, track.id);
-      project.edit(t("arrange.track.move"), () => project.extension(trackOrderExt).update((arr) => void arr.splice(0, arr.length, ...ids)), {
-        author: app.author,
-      });
+      const laneIndex = target > index ? target - 1 : target;
+      project.edit(t("arrange.track.move"), () => moveLaneTrack(project, track.id, laneIndex), { author: app.author });
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);

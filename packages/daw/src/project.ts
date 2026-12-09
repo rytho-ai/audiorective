@@ -106,6 +106,8 @@ export type {
   SetTrackMacroValueEdit,
   SetTrackMutedEdit,
   SetTrackNameEdit,
+  SetTrackColorEdit,
+  MoveTrackEdit,
   SetTrackPanEdit,
   SetTrackEffectPresetEdit,
   SetTrackRoutingEdit,

@@ -7,8 +7,6 @@ import { setTrackColor, trackColor } from "../../colors";
 import { clipSpanBeats } from "../../layout";
 import { toast } from "../../io/toast";
 import { t } from "../../i18n";
-import { orderedLaneTracks } from "./arrange-ctx";
-import { trackOrderExt } from "./track-order";
 import "./clip-audio.css";
 
 const CHUNK_BEATS = 16;
@@ -84,13 +82,12 @@ export async function bounceMidiTrack(app: App, trackId: string, clipId?: string
     project.edit(
       editLabel,
       () => {
-        const order = orderedLaneTracks(project).map((t) => t.id);
         const t = project.addTrack(name, "audio");
         newId = t.id;
         setTrackColor(project, t.id, color);
-        const idx = order.indexOf(trackId);
-        order.splice(idx < 0 ? order.length : idx + 1, 0, t.id);
-        project.extension(trackOrderExt).update((arr) => void arr.splice(0, arr.length, ...order));
+        // the bounce sits right below its source
+        const idx = project.tracks.findIndex((track) => track.id === trackId);
+        if (idx >= 0) project.moveTrack(t.id, idx + 1);
         project.addAudioClip(t.id, audio, at, { name });
         // a clip bounce replaces only that clip; a whole-track bounce mutes the source track
         if (clipId) project.removeClip(clipId);

@@ -90,7 +90,7 @@ function build(host: HTMLElement, app: App): () => void {
   const d = disposer();
   const project = app.project;
   const tracks = project.tracks;
-  const lanes = orderedLaneTracks(project); // same display order as the arrangement (studio.trackOrder)
+  const lanes = orderedLaneTracks(project); // same display order as the arrangement (project.tracks order)
   const returns = tracks.filter((t) => t.kind === "bus" && t.busRole === "effect");
   const groups = tracks.filter((t) => t.kind === "bus" && t.busRole !== "effect" && t.id !== MAIN_BUS_ID);
   const main = tracks.find((t) => t.id === MAIN_BUS_ID);

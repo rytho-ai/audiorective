@@ -58,6 +58,8 @@ const rows: Array<{ name: string; read: (ctx: Ctx) => unknown; mutate: (ctx: Ctx
   { name: "Project.tracks (addTrack)", read: (c) => c.project.tracks, mutate: (c) => void c.project.addTrack("More", "audio") },
   { name: "Project.tracks (setTrackVolume)", read: (c) => c.project.tracks[0].volume, mutate: (c) => c.project.setTrackVolume(c.trackId, 0.2) },
   { name: "Project.tracks (setTrackName)", read: (c) => c.project.tracks[0].name, mutate: (c) => c.project.setTrackName(c.trackId, "Lead") },
+  { name: "Project.tracks (setTrackColor)", read: (c) => c.project.tracks[0].color, mutate: (c) => c.project.setTrackColor(c.trackId, "#e5484d") },
+  { name: "Project.tracks (moveTrack)", read: (c) => c.project.tracks.map((track) => track.id), mutate: (c) => c.project.moveTrack(c.trackId, 1) },
   { name: "Project.tracks (setTrackMuted)", read: (c) => c.project.tracks[0].muted, mutate: (c) => c.project.setTrackMuted(c.trackId, true) },
   { name: "Project.tracks (setTrackSolo)", read: (c) => c.project.tracks[0].solo, mutate: (c) => c.project.setTrackSolo(c.trackId, true) },
   { name: "Project.tracks (setTrackPan)", read: (c) => c.project.tracks[0].pan, mutate: (c) => c.project.setTrackPan(c.trackId, 0.5) },

@@ -2,7 +2,7 @@ import { effect, untracked } from "@audiorective/core";
 import type { App } from "../../app";
 import { h, disposer } from "../../dom";
 import { GUTTER_W, ORIGIN_W, clipSpanBeats } from "../../layout";
-import { trackColor, trackColorsExt } from "../../colors";
+import { trackColor } from "../../colors";
 import { audibleBeat } from "../../audible-position";
 import { orderedLaneTracks } from "./arrange-ctx";
 import { trackHeight, trackHeightsExt } from "./track-height";
@@ -118,7 +118,6 @@ export function mountOverview(host: HTMLElement, scroll: HTMLElement, app: App):
       orderedLaneTracks(project);
       project.tracks; // tracked: any clip edit
       project.tempoMap;
-      project.extension(trackColorsExt).value;
       project.extension(trackHeightsExt).value;
       app.ui.automationOpen.value; // tracked: lanes open / close
       untracked(drawArt);
