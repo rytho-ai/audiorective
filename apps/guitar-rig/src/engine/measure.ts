@@ -8,7 +8,7 @@ import { buildRig, loadRigWorklets, wireRig, type DefineGraph, type Rig } from "
 
 type Mode = "chain" | "amp" | "cab" | "stage";
 
-interface Spec {
+export interface Spec {
   mode: Mode;
   seconds: number;
   sampleRate: number;
@@ -17,7 +17,7 @@ interface Spec {
   feed?: (ctx: BaseAudioContext) => AudioBuffer;
   feedLoop?: boolean;
   feedAt?: number;
-  prepare?: (rig: Rig, ctx: OfflineAudioContext) => void;
+  prepare?: (rig: Rig, ctx: OfflineAudioContext) => void | Promise<void>;
 }
 
 interface Result {
@@ -28,7 +28,7 @@ interface Result {
   rig: Rig;
 }
 
-async function render(spec: Spec): Promise<Result> {
+export async function render(spec: Spec): Promise<Result> {
   let declared = -1;
   let rigOut!: Rig;
   const out = await renderOffline({ seconds: spec.seconds, channels: 2, sampleRate: spec.sampleRate }, async (ctx) => {
@@ -51,7 +51,7 @@ async function render(spec: Spec): Promise<Result> {
         [target, ctx.destination],
       ]);
     }
-    spec.prepare?.(rig, ctx as OfflineAudioContext);
+    await spec.prepare?.(rig, ctx as OfflineAudioContext);
     feed?.start(spec.feedAt ?? 0);
     const snap = handle.snapshot();
     const id = handle.idOf(ctx.destination);
@@ -62,7 +62,7 @@ async function render(spec: Spec): Promise<Result> {
 
 // ---- latency ---------------------------------------------------------------------------------------------------
 
-function firstAbove(y: Float32Array, from: number, thr: number): number {
+export function firstAbove(y: Float32Array, from: number, thr: number): number {
   for (let i = from; i < y.length; i++) if (Math.abs(y[i]!) > thr) return i;
   return -1;
 }
@@ -142,7 +142,7 @@ function fft(re: Float64Array, im: Float64Array): void {
   }
 }
 
-function spectrum(y: Float32Array, start: number, n: number): Float64Array {
+export function spectrum(y: Float32Array, start: number, n: number): Float64Array {
   const re = new Float64Array(n);
   const im = new Float64Array(n);
   let cg = 0;
@@ -282,7 +282,7 @@ export async function cabAgainstConvolution(sampleRate: number, position: number
 
 // ---- changing gear while the riff plays -----------------------------------------------------------------------
 
-function maxStep(y: Float32Array, from: number, to: number): { step: number; at: number } {
+export function maxStep(y: Float32Array, from: number, to: number): { step: number; at: number } {
   let step = 0;
   let at = from;
   for (let i = Math.max(1, from); i < Math.min(y.length, to); i++) {
@@ -295,7 +295,7 @@ function maxStep(y: Float32Array, from: number, to: number): { step: number; at:
   return { step, at };
 }
 
-function longestSilence(y: Float32Array, from: number, to: number, thr = 1e-4): number {
+export function longestSilence(y: Float32Array, from: number, to: number, thr = 1e-4): number {
   let run = 0;
   let best = 0;
   for (let i = from; i < Math.min(y.length, to); i++) {

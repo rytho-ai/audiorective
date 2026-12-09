@@ -1,8 +1,11 @@
 import { effect } from "@audiorective/core";
 import { createRig } from "./shell";
 import { exam } from "./engine/measure";
+import { examPedals } from "./engine/measure-pedals";
 import { startEngine, type LiveEngine } from "./engine/live";
 import { linToDb } from "./engine/dsp";
+import { Board } from "./engine/board";
+import type { PedalType } from "./engine/pedals";
 
 const rig = createRig(document.getElementById("root")!);
 (window as unknown as { rig: typeof rig }).rig = rig;
@@ -82,8 +85,41 @@ async function main(): Promise<void> {
   requestAnimationFrame(frame);
 
   // ---- shell events -> engine ------------------------------------------------------------------------------
+  // pedals: one EffectChain; every edit goes through a queue so an add (which awaits the pedal's worklet) lands before a later move
+  const board = new Board(context, audio.pedals);
+  (window as unknown as { board: Board }).board = board;
+  let queue: Promise<unknown> = Promise.resolve();
+  const enqueue = <T>(fn: () => Promise<T> | T): Promise<T> => {
+    const run = queue.then(fn, fn);
+    queue = run.catch(() => undefined);
+    return run;
+  };
+  const knobsOf = (id: string): Record<string, number> => {
+    const p = rig.getState().pedals[id];
+    return p ? Object.fromEntries(Object.entries(p.knobs).map(([n, k]) => [n, k.value])) : {};
+  };
+  const addPedal = async (id: string, type: PedalType, at: number): Promise<void> => {
+    const fx = await board.prepare(type, knobsOf(id));
+    board.add(id, fx, at, rig.getState().pedals[id]?.on === false);
+  };
+  rig.on("chain", (c) =>
+    enqueue(async () => {
+      const ch = c.change;
+      if (ch.kind === "add") await addPedal(ch.id, ch.type as PedalType, ch.at);
+      else if (ch.kind === "remove") board.remove(ch.id);
+      else board.move(ch.id, ch.to);
+      return true;
+    }),
+  );
+  rig.on("bypass", (b) => {
+    board.bypass(b.id, b.bypassed);
+  });
   rig.on("knob", (k) => {
-    if (k.target !== "amp") return; // pedals are P2
+    if (k.target !== "amp") {
+      const type = rig.getState().pedals[k.target]?.type as PedalType | undefined;
+      if (type) board.knob(k.target, type, k.name, k.value);
+      return;
+    }
     const p = audio.amp.params as Record<string, { value: number } | undefined>;
     const param = p[k.name];
     if (param) param.value = k.value;
@@ -157,6 +193,7 @@ async function main(): Promise<void> {
 
   // starting values from the shell (it may restore knob positions) -> engine
   const st = rig.getState();
+  st.chain.forEach((c, i) => void enqueue(() => addPedal(c.id, c.type as PedalType, i)));
   for (const [name, k] of Object.entries(st.amp)) {
     const param = (audio.amp.params as Record<string, { value: number } | undefined>)[name];
     if (param) param.value = k.value;
@@ -167,4 +204,5 @@ async function main(): Promise<void> {
 }
 
 (window as unknown as { exam: typeof exam }).exam = exam;
+(window as unknown as { examPedals: typeof examPedals }).examPedals = examPedals;
 void main();
