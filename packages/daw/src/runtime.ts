@@ -25,7 +25,14 @@ import { LiveNotes, type LiveNote, type LiveNoteInput } from "./live-notes";
 import { tuneNote, type Tuning } from "./tuning";
 import { noPitchFilters, pitchAudible, withPitch, type PitchFilters } from "./pitch-filter";
 import type { MidiNote } from "@audiorective/midi";
-import { AutomationBinding, AutomationCurve, audioParamTarget, type AutomationPoint, type AutomationTarget } from "@audiorective/core/automation";
+import {
+  AutomationBinding,
+  AutomationCurve,
+  audioParamTarget,
+  windowPoints,
+  type AutomationPoint,
+  type AutomationTarget,
+} from "@audiorective/core/automation";
 import { WebClapHost } from "@audiorective/host/webclap";
 import { ClipLauncher, type Clip as SessionClip, type ClipSpec } from "@audiorective/launcher";
 import type { WaveStretchAnchor, WaveStretchProcessor } from "@audiorective/player";
@@ -689,14 +696,14 @@ export class Workspace {
     const from = map.beatToSeconds(region.startBeat);
     const to = map.beatToSeconds(region.endBeat);
     const wrap = (curve: AutomationCurve, drives: AutomationTarget) => {
-      const points = untracked(() => curve.value);
-      const shape = points.findLast((point) => point.time <= from)?.shape ?? "hold";
-      const run = [
-        { time: 0, value: curve.valueAt(from), shape },
-        ...points.filter(({ time }) => time > from && time < to).map((point) => ({ ...point, time: point.time - from })),
-        { time: to - from, value: curve.valueAt(to), shape: "hold" as const },
-      ];
-      drives.program(run, when);
+      drives.program(
+        windowPoints(
+          untracked(() => curve.value),
+          from,
+          to,
+        ),
+        when,
+      );
     };
     for (const runtime of this.tracks.values()) {
       if (runtime.automationCurve && runtime.automationBinding) wrap(runtime.automationCurve, audioParamTarget(runtime.automationGain.gain));

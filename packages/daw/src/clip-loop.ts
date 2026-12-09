@@ -1,4 +1,4 @@
-import { AutomationCurve, type AutomationPoint } from "@audiorective/core/automation";
+import { AutomationCurve, expandCurves, type AutomationPoint } from "@audiorective/core/automation";
 import type { BeatRange, SecondsRange } from "./project-edits";
 
 /** A looped audio clip's loop in whole frames of its recording, and the frame its first pass starts from. */
@@ -91,7 +91,8 @@ export function loopedGainPoints(
 ): AutomationPoint[] {
   const rate = clip.sampleRate;
   const plan = audioLoopFrames(clip);
-  const curve = new AutomationCurve(automation.points);
+  // A bent segment is read as the straight sub-ramps that follow it, so every pass repeats the same polyline.
+  const curve = new AutomationCurve(expandCurves(automation.points));
   const shift = automation.sourceStart - clip.sourceOffset;
   const valueAt = (frame: number) => curve.valueAt(frame / rate + shift);
   const total = Math.round(clip.duration * rate);

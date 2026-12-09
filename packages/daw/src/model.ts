@@ -49,7 +49,7 @@ import {
 } from "./effect-preset";
 import type { PCMData } from "@audiorective/core";
 import { batch, Cell, readonlyCell, ReadonlyCell, untracked } from "@audiorective/core";
-import { AutomationCurve, type AutomationPoint } from "@audiorective/core/automation";
+import { AutomationCurve, normalizeAutomationPoint, type AutomationPoint } from "@audiorective/core/automation";
 import { controllerLaneKey, normalizeControllerLane, type ControllerLane } from "./controller-lane";
 import { compileMidiPlaybackEvents, controllerStateKey, MidiClip as MidiNotes, sliceExpression } from "@audiorective/midi";
 import type { MidiNote, MidiPlaybackEvent, MidiTake, NoteInit } from "@audiorective/midi";
@@ -225,7 +225,10 @@ export function audioClipTimeMap(clip: AudioClip): ClipTimeMap {
 /** The curve with its last point's `shape` set to `"hold"`: nothing follows it, so it has no shape of its own (a DAWproject file cannot carry one either). Frozen. */
 function holdAtEnd(points: readonly AutomationPoint[]): readonly AutomationPoint[] {
   const last = points.at(-1);
-  return Object.freeze(last && last.shape !== "hold" ? [...points.slice(0, -1), Object.freeze({ ...last, shape: "hold" as const })] : points);
+  // A step has no bend: the point that ends the curve drops its `curve` with its shape.
+  return Object.freeze(
+    last && last.shape !== "hold" ? [...points.slice(0, -1), Object.freeze({ time: last.time, value: last.value, shape: "hold" as const })] : points,
+  );
 }
 
 export function normalizeClipGainAutomation(automation: AudioClipGainAutomation | undefined): AudioClipGainAutomation | undefined {
@@ -3491,12 +3494,12 @@ export class Project {
     this.replace(track, { devices: Object.freeze(devices) });
   }
 
-  /** Replace a track's volume automation. Each point has a `time` in project seconds (0 or more, unique), a linear-gain `value` (0 or more) and a `shape` of "linear" (ramp to the next point) or "hold" (keep the value until the next point); the last point's shape is stored as "hold". An empty list clears it. */
+  /** Replace a track's volume automation. Each point has a `time` in project seconds (0 or more, unique), a linear-gain `value` (0 or more), a `shape` of "linear" (ramp to the next point) or "hold" (keep the value until the next point) and, on a "linear" point, an optional `curve` from -1 to 1 that bends the ramp (see `AutomationPoint`; 0 is straight and is not stored, a `curve` on a "hold" point is dropped); the last point's shape is stored as "hold". An empty list clears it. */
   setVolumeAutomation(trackId: string, points: readonly AutomationPoint[]): void {
     assertProjectActive(this);
     const track = this.s.tracks.find((item) => item.id === trackId);
     if (!track) throw new Error("Project automation needs an existing track.");
-    const sorted = points.map((point) => Object.freeze({ ...point })).sort((a, b) => a.time - b.time);
+    const sorted = points.map((point) => normalizeAutomationPoint(point ?? ({} as AutomationPoint))).sort((a, b) => a.time - b.time);
     if (
       sorted.some(
         (point, i) =>
@@ -3536,7 +3539,7 @@ export class Project {
   setParameterAutomation(deviceId: string, parameterId: string, points: readonly AutomationPoint[]): void {
     assertProjectActive(this);
     const { track, min, max } = laneTargetOf(this.s.tracks, deviceId, parameterId);
-    const sorted = Array.from(points, (point) => Object.freeze({ ...point })).sort((a, b) => a.time - b.time);
+    const sorted = Array.from(points, (point) => normalizeAutomationPoint(point ?? ({} as AutomationPoint))).sort((a, b) => a.time - b.time);
     if (
       sorted.some(
         (point, i) =>
@@ -4023,7 +4026,7 @@ export class Project {
     if (previous && gainAutomation && previous.points.length === gainAutomation.points.length) {
       const unchanged = gainAutomation.points.every((point, index) => {
         const old = previous.points[index];
-        return old.time === point.time && old.value === point.value && old.shape === point.shape;
+        return old.time === point.time && old.value === point.value && old.shape === point.shape && old.curve === point.curve;
       });
       if (unchanged) return clip;
     }

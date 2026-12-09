@@ -1,4 +1,4 @@
-import { AutomationCurve, type AutomationPoint } from "@audiorective/core/automation";
+import { AutomationCurve, leadPoints, type AutomationPoint } from "@audiorective/core/automation";
 import type { NoteExpression, NoteInit } from "@audiorective/midi";
 import { validateNote, sliceExpression } from "@audiorective/midi";
 import type { BusRole, Project, ProjectClip, ProjectMarker, ProjectTrack, TrackKind } from "./model";
@@ -395,6 +395,8 @@ export type ClipGainPointEdit = Readonly<{
   value: number;
   /** Interpolation toward the next point; default linear, with the final point normalized to hold. */
   shape?: "linear" | "hold";
+  /** Bend of a "linear" segment leaving this point, from -1 to 1: 0 or omitted is straight, 1 rises fast then flattens, -1 starts slow then rises fast. Ignored on a "hold" point. */
+  curve?: number;
 }>;
 /** Replace an audio clip's gain automation; an empty list clears it. */
 export type SetAudioClipGainAutomationEdit = Readonly<{
@@ -410,6 +412,8 @@ export type VolumePointEdit = Readonly<{
   value: number;
   /** Interpolation toward the next point; default linear, with the final point normalized to hold. */
   shape?: "linear" | "hold";
+  /** Bend of a "linear" segment leaving this point, from -1 to 1: 0 or omitted is straight, 1 rises fast then flattens, -1 starts slow then rises fast. Ignored on a "hold" point. */
+  curve?: number;
 }> &
   EditPosition;
 /** Replace a track's volume automation (positions unique); an empty list clears it. */
@@ -426,6 +430,8 @@ export type ParameterPointEdit = Readonly<{
   value: number;
   /** Interpolation toward the next point; default linear, with the final point normalized to hold. */
   shape?: "linear" | "hold";
+  /** Bend of a "linear" segment leaving this point, from -1 to 1: 0 or omitted is straight, 1 rises fast then flattens, -1 starts slow then rises fast. Ignored on a "hold" point. */
+  curve?: number;
 }> &
   EditPosition;
 /**
@@ -447,6 +453,8 @@ export type ControllerPointEdit = Readonly<{
   value: number;
   /** Interpolation toward the next point; default linear, with program changes and final points forced to hold. */
   shape?: "linear" | "hold";
+  /** Bend of a "linear" segment leaving this point, from -1 to 1: 0 or omitted is straight, 1 rises fast then flattens, -1 starts slow then rises fast. Ignored on a "hold" point. */
+  curve?: number;
 }> &
   EditPosition;
 /**
@@ -1232,19 +1240,23 @@ function insertedAutomation(
   const curve = new AutomationCurve(points);
   const shapeAt = (time: number) => points.findLast((point) => point.time <= time)?.shape ?? "hold";
   const out: AutomationPoint[] = [];
-  const push = (time: number, value: number, shape: AutomationPoint["shape"]) => {
+  const push = (time: number, value: number, shape: AutomationPoint["shape"], curve?: number) => {
     if (time < 0 || (out.length && time <= out[out.length - 1].time)) return;
-    out.push({ time, value, shape });
+    out.push(curve ? { time, value, shape, curve } : { time, value, shape });
   };
-  for (const point of points) if (point.time < edges.at) push(point.time, point.value, point.shape);
+  // The point that goes on from `time` carries the bend of the segment in force there; `place` puts its first point and the sub-ramps that may follow it where the copy or the later part belongs.
+  const pushLead = (time: number, until: number, first: number, place: (seconds: number) => number) => {
+    leadPoints(points, time, until).forEach((point, i) => push(i === 0 ? first : place(point.time), point.value, point.shape, point.curve));
+  };
+  for (const point of points) if (point.time < edges.at) push(point.time, point.value, point.shape, point.curve);
   // A curve holds its first value before its first point, so a new earlier point must not redefine that stretch.
   if (!out.length && edges.at > 0) push(Math.max(0, edges.at - AUTOMATION_EDGE_SECONDS), curve.valueAt(edges.at), "hold");
   if (shapeAt(edges.at - EPSILON) === "linear") push(edges.at - AUTOMATION_EDGE_SECONDS, curve.valueAt(edges.at), "linear");
-  push(edges.at, curve.valueAt(edges.start), shapeAt(edges.start));
-  for (const point of points) if (point.time > edges.start && point.time < edges.end) push(copied(point.time), point.value, point.shape);
+  pushLead(edges.start, edges.end, edges.at, copied);
+  for (const point of points) if (point.time > edges.start && point.time < edges.end) push(copied(point.time), point.value, point.shape, point.curve);
   if (shapeAt(edges.end - EPSILON) === "linear") push(edges.atAfter - AUTOMATION_EDGE_SECONDS, curve.valueAt(edges.end), "linear");
-  push(edges.atAfter, curve.valueAt(edges.at), shapeAt(edges.at));
-  for (const point of points) if (point.time > edges.at) push(later(point.time), point.value, point.shape);
+  pushLead(edges.at, Infinity, edges.atAfter, later);
+  for (const point of points) if (point.time > edges.at) push(later(point.time), point.value, point.shape, point.curve);
   return out;
 }
 
@@ -1948,6 +1960,11 @@ function positionOf(project: Project, item: Rec, where: string): { beat: number;
 const nativeOf = (clip: ProjectClip, position: { beat: number; seconds: number }): number => (inBeats(clip) ? position.beat : position.seconds);
 
 const POINT_SHAPES = ["linear", "hold"];
+/** The optional `curve` of a point as the field to spread into the point: nothing when it is absent. */
+function curveOf(item: Rec, where: string): { curve?: number } {
+  if (item.curve === undefined) return {};
+  return { curve: numberFor(where, "curve", item.curve, { min: -1, max: 1 }) };
+}
 function shapeOf(item: Rec, where: string): "linear" | "hold" {
   if (item.shape === undefined) return "linear";
   if (!POINT_SHAPES.includes(item.shape as string)) fail("invalid-operation", `${where} shape must be "linear" or "hold".`);
@@ -2045,11 +2062,12 @@ function gainAutomationOp(ctx: Ctx, op: SetAudioClipGainAutomationEdit): void {
   const clip = resolveAnyClip(ctx.project, op.clip, ctx.copies);
   const points = listFor(op as unknown as Rec, "points").map((point, index) => {
     const where = `setAudioClipGainAutomation points[${index}]`;
-    onlyFields(point, ["atSourceSeconds", "value", "shape"], where);
+    onlyFields(point, ["atSourceSeconds", "value", "shape", "curve"], where);
     return {
       time: numberFor(where, "atSourceSeconds", point.atSourceSeconds, { min: 0 }),
       value: numberFor(where, "value", point.value, { min: 0 }),
       shape: shapeOf(point, where),
+      ...curveOf(point, where),
     };
   });
   ctx.project.setAudioClipGainAutomation(clip.id, points);
@@ -2059,11 +2077,12 @@ function volumeAutomationOp(ctx: Ctx, op: SetVolumeAutomationEdit): void {
   const trackId = trackRef(ctx, op.trackId, "setVolumeAutomation trackId");
   const points = listFor(op as unknown as Rec, "points").map((point, index) => {
     const where = `setVolumeAutomation points[${index}]`;
-    onlyFields(point, ["atBeat", "atSeconds", "value", "shape"], where);
+    onlyFields(point, ["atBeat", "atSeconds", "value", "shape", "curve"], where);
     return {
       time: positionOf(ctx.project, point, where).seconds,
       value: numberFor(where, "value", point.value, { min: 0 }),
       shape: shapeOf(point, where),
+      ...curveOf(point, where),
     };
   });
   ctx.project.setVolumeAutomation(trackId, points);
@@ -2090,11 +2109,12 @@ function parameterAutomationOp(ctx: Ctx, op: SetParameterAutomationEdit): void {
     );
   const points = listFor(rec, "points").map((point, index) => {
     const where = `setParameterAutomation points[${index}]`;
-    onlyFields(point, ["atBeat", "atSeconds", "value", "shape"], where);
+    onlyFields(point, ["atBeat", "atSeconds", "value", "shape", "curve"], where);
     return {
       time: positionOf(ctx.project, point, where).seconds,
       value: numberFor(where, "value", point.value, {}),
       shape: shapeOf(point, where),
+      ...curveOf(point, where),
     };
   });
   ctx.project.setParameterAutomation(deviceId, parameterId, points);
@@ -2114,11 +2134,12 @@ function controllerLaneOp(ctx: Ctx, op: SetControllerLaneEdit): void {
   const max = controllerMax(op.expression);
   const points = listFor(rec, "points").map((point, index) => {
     const where = `setControllerLane points[${index}]`;
-    onlyFields(point, ["atBeat", "atSeconds", "value", "shape"], where);
+    onlyFields(point, ["atBeat", "atSeconds", "value", "shape", "curve"], where);
     return {
       time: positionOf(ctx.project, point, where).beat,
       value: numberFor(where, "value", point.value, { min: 0, max, integer: true }),
       shape: shapeOf(point, where),
+      ...curveOf(point, where),
     };
   });
   ctx.project.setControllerLane(trackId, { expression: op.expression, channel, controller, points });

@@ -1,4 +1,4 @@
-import { AutomationCurve, type AutomationPoint } from "@audiorective/core/automation";
+import { AutomationCurve, leadPoints, type AutomationPoint } from "@audiorective/core/automation";
 import type { AudioClip, Project, ProjectClip } from "./model";
 import type { BeatRange, SecondsRange, TimeRange } from "./project-edits";
 import { TempoMap, type TempoChange } from "./tempo-map";
@@ -60,16 +60,17 @@ function removedAutomation(points: readonly AutomationPoint[], start: number, en
   const curve = new AutomationCurve(points);
   const shapeAt = (time: number) => points.findLast((point) => point.time <= time)?.shape ?? "hold";
   const out: AutomationPoint[] = [];
-  const push = (time: number, value: number, shape: AutomationPoint["shape"]) => {
+  const push = (time: number, value: number, shape: AutomationPoint["shape"], curve?: number) => {
     if (time < 0 || (out.length && time <= out[out.length - 1].time)) return;
-    out.push({ time, value, shape });
+    out.push(curve ? { time, value, shape, curve } : { time, value, shape });
   };
-  for (const point of points) if (point.time < start) push(point.time, point.value, point.shape);
+  for (const point of points) if (point.time < start) push(point.time, point.value, point.shape, point.curve);
   // A curve holds its first value before its first point, so a new earlier point must not redefine that stretch.
   if (!out.length && start > 0) push(Math.max(0, start - AUTOMATION_EDGE_SECONDS), curve.valueAt(start), "hold");
   if (shapeAt(start - EPSILON) === "linear") push(start - AUTOMATION_EDGE_SECONDS, curve.valueAt(start), "linear");
-  push(start, curve.valueAt(end), shapeAt(end));
-  for (const point of points) if (point.time > end) push(point.time - length, point.value, point.shape);
+  // The point that takes over from `end` carries on the bend of the segment in force there (a cut inside a bent segment leaves the closest curve for what remains, or its sub-ramps).
+  leadPoints(points, end).forEach((point, i) => push(i === 0 ? start : point.time - length, point.value, point.shape, point.curve));
+  for (const point of points) if (point.time > end) push(point.time - length, point.value, point.shape, point.curve);
   return out;
 }
 

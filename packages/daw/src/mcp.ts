@@ -229,6 +229,13 @@ const NEW_NOTES = {
   items: { type: "object", properties: NOTE_PROPS, required: ["pitch", "start", "duration"], additionalProperties: false },
 };
 const SHAPE = { enum: ["linear", "hold"], description: 'Default "linear".' };
+const CURVE = NUM(
+  'Bend of a "linear" segment leaving this point, -1 to 1: 0 (default) is straight, 1 rises fast then flattens, -1 starts slow then rises fast. Ignored on "hold".',
+  {
+    minimum: -1,
+    maximum: 1,
+  },
+);
 const GAIN = (what: string) => NUM(`${what} as linear gain: 0 or more, 1 is unity (no upper limit).`, { minimum: 0 });
 const POSITIONED = (extra: Record<string, unknown>, required: string[]) => ({
   type: "object",
@@ -368,6 +375,7 @@ export const EDIT_OP_SPECS: Readonly<Record<ProjectEditOperation["type"], OpSpec
             atSourceSeconds: NUM("Seconds of the original recording, 0 or more, unique.", { minimum: 0 }),
             value: GAIN("Gain"),
             shape: SHAPE,
+            curve: CURVE,
           },
           required: ["atSourceSeconds", "value"],
           additionalProperties: false,
@@ -381,7 +389,7 @@ export const EDIT_OP_SPECS: Readonly<Record<ProjectEditOperation["type"], OpSpec
       "Replace a track's volume automation (empty list clears it); each point is at a unique project position, atBeat or atSeconds (both must agree at the current tempo, 1e-6 s). A position in beats is converted with the tempo map as it is at this step of the request, so put tempo changes first in `ops`.",
     properties: {
       trackId: TRACK,
-      points: { type: "array", items: POSITIONED({ value: GAIN("Gain"), shape: SHAPE }, ["value"]) },
+      points: { type: "array", items: POSITIONED({ value: GAIN("Gain"), shape: SHAPE, curve: CURVE }, ["value"]) },
     },
     required: ["trackId", "points"],
   },
@@ -395,7 +403,7 @@ export const EDIT_OP_SPECS: Readonly<Record<ProjectEditOperation["type"], OpSpec
       parameterId: STR('The `id` of a read_device_params row of that device; "pan" or "send:<busId>" on a mixer.'),
       points: {
         type: "array",
-        items: POSITIONED({ value: NUM("In the parameter's own units, within its min and max."), shape: SHAPE }, ["value"]),
+        items: POSITIONED({ value: NUM("In the parameter's own units, within its min and max."), shape: SHAPE, curve: CURVE }, ["value"]),
       },
     },
     required: ["deviceId", "parameterId", "points"],
@@ -413,7 +421,9 @@ export const EDIT_OP_SPECS: Readonly<Record<ProjectEditOperation["type"], OpSpec
       }),
       points: {
         type: "array",
-        items: POSITIONED({ value: NUM("Integer in the controller's range.", { minimum: 0, maximum: 16383 }), shape: SHAPE }, ["value"]),
+        items: POSITIONED({ value: NUM("Integer in the controller's range.", { minimum: 0, maximum: 16383 }), shape: SHAPE, curve: CURVE }, [
+          "value",
+        ]),
       },
     },
     required: ["trackId", "expression", "channel", "points"],
@@ -760,18 +770,20 @@ function timelineClip(project: Project, id: string): ProjectClip | undefined {
 const AUTOMATION_SUMMARY_LIMIT = 32;
 
 /** Where a curve point sits, for the first and last of a long curve. */
-type CurvePoint = { time: number; value: number; shape: "linear" | "hold" };
+type CurvePoint = { time: number; value: number; shape: "linear" | "hold"; curve?: number };
+/** The `curve` field of a row, only for a bent segment, so a straight curve reads as before. */
+const bend = (point: CurvePoint) => (point.curve ? { curve: point.curve } : {});
 type CurveShape = { row: (point: CurvePoint) => Record<string, unknown>; position: (point: CurvePoint) => Record<string, unknown> };
 
 /** A track volume point as `setVolumeAutomation` takes it: both positions, unrounded so the row goes back unchanged. */
 const volumeCurve = (project: Project): CurveShape => {
   const position = (point: CurvePoint) => ({ atBeat: project.tempoMap.secondsToBeat(point.time), atSeconds: point.time });
-  return { position, row: (point) => ({ ...position(point), value: point.value, shape: point.shape }) };
+  return { position, row: (point) => ({ ...position(point), value: point.value, shape: point.shape, ...bend(point) }) };
 };
 /** A clip gain point as `setAudioClipGainAutomation` takes it. */
 const gainCurve: CurveShape = {
   position: (point) => ({ atSourceSeconds: point.time }),
-  row: (point) => ({ atSourceSeconds: point.time, value: point.value, shape: point.shape }),
+  row: (point) => ({ atSourceSeconds: point.time, value: point.value, shape: point.shape, ...bend(point) }),
 };
 
 /** Whether a lane of this expression has a controller number (`channelController`) or key (`polyPressure`); the other expressions have none. */
@@ -780,7 +792,7 @@ const numberedLane = (expression: ControllerExpression): boolean => expression =
 /** A controller lane point as `setControllerLane` takes it: its beat, the seconds it falls at now, the value and shape. */
 const controllerCurve = (project: Project): CurveShape => {
   const position = (point: CurvePoint) => ({ atBeat: point.time, atSeconds: project.tempoMap.beatToSeconds(point.time) });
-  return { position, row: (point) => ({ ...position(point), value: point.value, shape: point.shape }) };
+  return { position, row: (point) => ({ ...position(point), value: point.value, shape: point.shape, ...bend(point) }) };
 };
 
 /** One owner's curve as `{ <key>, points }`, or `{ <key>, count, first, last }` (positions only) when it is long. */
@@ -1210,7 +1222,7 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
       name: "read_automation",
       category: "read",
       description:
-        'List the points of one automation curve in the shape the replace ops take: `{ trackId }` returns a track\'s volume curve as rows `atBeat, atSeconds, value, shape` (send them to setVolumeAutomation); `{ trackId, expression, channel, controller? }` returns that MIDI controller lane of the track in the same rows (send them to setControllerLane); `{ clipId }` returns an audio clip\'s gain curve as rows `atSourceSeconds, value, shape` (send them to setAudioClipGainAutomation); `{ deviceId, parameterId }` returns the automation lane of one parameter (deviceId "trackId:slotId" of an effect, a WebCLAP device\'s ID, or "trackId::mixer" with parameterId pan or send:<busId>) as rows `atBeat, atSeconds, value, shape` (send them to setParameterAutomation). read_project shows only a count with the first and last position for a curve of more than 32 points. Optional `range` keeps the points inside it: for a track or a parameter lane { startBeat, endBeat } or { startSeconds, endSeconds } in project time, for a clip { startSeconds, endSeconds } in seconds of the recording (half-open). A range gives only part of the curve: replace a curve only with its full list.',
+        'List the points of one automation curve in the shape the replace ops take: a row has `curve` (-1 to 1) only when its segment is bent; `{ trackId }` returns a track\'s volume curve as rows `atBeat, atSeconds, value, shape` (send them to setVolumeAutomation); `{ trackId, expression, channel, controller? }` returns that MIDI controller lane of the track in the same rows (send them to setControllerLane); `{ clipId }` returns an audio clip\'s gain curve as rows `atSourceSeconds, value, shape` (send them to setAudioClipGainAutomation); `{ deviceId, parameterId }` returns the automation lane of one parameter (deviceId "trackId:slotId" of an effect, a WebCLAP device\'s ID, or "trackId::mixer" with parameterId pan or send:<busId>) as rows `atBeat, atSeconds, value, shape` (send them to setParameterAutomation). read_project shows only a count with the first and last position for a curve of more than 32 points. Optional `range` keeps the points inside it: for a track or a parameter lane { startBeat, endBeat } or { startSeconds, endSeconds } in project time, for a clip { startSeconds, endSeconds } in seconds of the recording (half-open). A range gives only part of the curve: replace a curve only with its full list.',
       inputSchema: {
         type: "object",
         properties: {
@@ -1386,7 +1398,7 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
         `Positions: atBeat is project beats (quarter notes from the start), atSeconds is project seconds; give atBeat or atSeconds where an operation takes a position (both are accepted when they name the same moment, within 1e-6 s, so a row from read_project goes back unchanged). resizeClip start/end are absolute project beats for every clip; note start/duration, sourceOffset and setClipLoop beats are CONTENT beats (what read_notes shows); setClipSourceRange is content beats for MIDI and seconds of the recording for audio. A seconds MIDI clip (timeBase seconds, addMidiClip) is positioned and measured in project seconds and does not move when the tempo changes; its note and window times are seconds, and it cannot loop, be linked or go in a Session slot. Volumes, sends and gains are linear gain (0 or more, 1 is unity); pan is -1 (left) to 1 (right).`,
         `Naming results: give an operation that makes clips, tracks or scenes \`as: "name"\`; later steps select clips as { fromCopy: "name", trackName? } and tracks and scenes as { fromCopy: "name" } in trackId or sceneId. The receipt lists created, changed and removed clip IDs, createdNotes, deviceParameters (the value each setDeviceParameter applied), copies, createdTracks and createdScenes, changedTracks and removedTracks, changedScenes (scenes renamed or moved in the order; a filled slot is a clip in created or changed) and removedScenes, and song (any of tempo, timeSignature, markers, title, masterVolume).`,
         `Set-style operations (setTempoChanges, setTimeSignatureChanges, setMarkers, setVolumeAutomation, setParameterAutomation, setControllerLane, setTrackEffects, ...) REPLACE the whole list: read the current one from read_project (read_automation for a curve of more than 32 points) and send the full new list; a row from read_project goes back unchanged.`,
-        `Field shapes: clip is always an object, never a bare ID string: { clipId: "<id>" } for an existing clip, or { fromCopy, trackId?, trackName?, name? } for clips an earlier step made with ` as ` (give exactly one of clipId and fromCopy), e.g. { type: "moveClip", clip: { clipId: "c1" }, position: { atBeat: 8 } }; trackId, sceneId, afterSceneId, busId, outputBusId = an ID string or { fromCopy } (outputBusId also null); slot = { sceneId, trackId }; notes = [{ pitch 0-127, start, duration, velocity? 0-1, detune? cents, expression? { pitch?: [{ time, value cents }], gain?: [{ time, value }] } }] in content beats (seconds in a seconds clip); editNotes notes = [{ id, pitch?, start?, duration?, velocity?, detune?, expression? (null clears) }]; range = { startBeat, endBeat } (rippleDelete also { startSeconds, endSeconds }); moveClip position = { atBeat } or { byBeats }; setClipLoop loop = null, { startBeat, endBeat } (MIDI) or { startSeconds, endSeconds } (audio); routing = { outputBusId, sends: [{ busId, gain }] }; tempo changes = [{ beat, bpm }]; time signature changes = [{ beat, numerator, denominator }]; markers = [{ name, atBeat and/or atSeconds }]; volume points = [{ atBeat and/or atSeconds, value, shape? "linear"|"hold" }]; parameter lane points = the same rows with value in the parameter's own units; controller lane points = [{ atBeat and/or atSeconds, value (integer), shape? }]; clip gain points = [{ atSourceSeconds, value, shape? }]; effects and preset as read_project shows trackEffects.`,
+        `Field shapes: clip is always an object, never a bare ID string: { clipId: "<id>" } for an existing clip, or { fromCopy, trackId?, trackName?, name? } for clips an earlier step made with ` as ` (give exactly one of clipId and fromCopy), e.g. { type: "moveClip", clip: { clipId: "c1" }, position: { atBeat: 8 } }; trackId, sceneId, afterSceneId, busId, outputBusId = an ID string or { fromCopy } (outputBusId also null); slot = { sceneId, trackId }; notes = [{ pitch 0-127, start, duration, velocity? 0-1, detune? cents, expression? { pitch?: [{ time, value cents }], gain?: [{ time, value }] } }] in content beats (seconds in a seconds clip); editNotes notes = [{ id, pitch?, start?, duration?, velocity?, detune?, expression? (null clears) }]; range = { startBeat, endBeat } (rippleDelete also { startSeconds, endSeconds }); moveClip position = { atBeat } or { byBeats }; setClipLoop loop = null, { startBeat, endBeat } (MIDI) or { startSeconds, endSeconds } (audio); routing = { outputBusId, sends: [{ busId, gain }] }; tempo changes = [{ beat, bpm }]; time signature changes = [{ beat, numerator, denominator }]; markers = [{ name, atBeat and/or atSeconds }]; volume points = [{ atBeat and/or atSeconds, value, shape? "linear"|"hold", curve? -1..1 (bends a linear segment; 0 is straight) }]; parameter lane points = the same rows with value in the parameter's own units; controller lane points = [{ atBeat and/or atSeconds, value (integer), shape? }]; clip gain points = [{ atSourceSeconds, value, shape? }]; effects and preset as read_project shows trackEffects.`,
         `Operations (fields ending in ? are optional):`,
         ...PROJECT_EDIT_TYPES.map((type) => opLine(type, EDIT_OP_SPECS[type])),
         `Unknown fields are rejected with the allowed list.`,

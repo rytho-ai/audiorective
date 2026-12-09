@@ -87,7 +87,42 @@ import { crc32, writeStoredZip } from "./internal/stored-zip";
 import type { StoredZipEntry } from "./internal/stored-zip";
 import { zipDirectory, zipBlobDirectory, readZipEntry, safeArchivePath } from "./internal/zip-directory";
 import { arrivalShapes, foldSteps, leavingShapes } from "./internal/point-shape";
+import { AutomationCurve, expandCurves, type AutomationPoint } from "@audiorective/core/automation";
 import { migrateLeavingToArrival, writesLeavingShapes } from "./internal/legacy-interpolation";
+
+/**
+ * DAWproject has no curved segment, so a bent segment is written as the straight points that follow it (`expandCurves`: within 0.5% of the segment's range, at most 64 points a segment, none closer than
+ * this to the one before it). The bend itself stays in the `audiorective/state.json` sidecar, and a reader uses it only while the file's points still equal what it would have written.
+ */
+const DENSE_CURVE_GAP = 1e-6;
+
+/** The points of a curve with a bent segment as the straight points a DAWproject file holds; a curve without a bend is returned as it is. */
+const densified = <P extends AutomationPoint>(points: readonly P[]): readonly P[] => expandCurves(points, DENSE_CURVE_GAP) as readonly P[];
+
+/** The sidecar's points of a bent curve when the file's points (`read`) are still exactly what writing them densified would give, else `undefined`: the file was edited elsewhere and its points stand. `round` fits a value to its field. */
+function keptBend(
+  stored: unknown,
+  read: readonly { time: number; value: number; shape: "linear" | "hold" }[],
+  round: (value: number) => number = (value) => value,
+): AutomationPoint[] | undefined {
+  if (!Array.isArray(stored) || !stored.length) return undefined;
+  try {
+    const points = new AutomationCurve(stored as AutomationPoint[]).value;
+    if (!points.some((point) => point.curve)) return undefined;
+    const dense = densified(points);
+    const same =
+      dense.length === read.length &&
+      dense.every(
+        (point, i) =>
+          Math.abs(point.time - read[i].time) <= 1e-6 &&
+          Math.abs(round(point.value) - read[i].value) <= 1e-6 * Math.max(1, Math.abs(point.value)) &&
+          point.shape === read[i].shape,
+      );
+    return same ? [...points] : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /** A gain curve's points as model points: the time in the curve's own unit, the shape how the value leaves the point. */
 type GainCurveValues = Array<{ time: number; value: number; shape: "linear" | "hold" }>;
@@ -118,6 +153,10 @@ type PrivateState = {
   effectMacros?: Record<string, readonly EffectMacroSettings[]>;
   /** The key an earlier version wrote `effectMacros` under; still read when `effectMacros` is absent. */
   rackMacros?: Record<string, readonly EffectMacroSettings[]>;
+  /** The volume curve of each track that bends a segment, by track ID, as the model holds it; the file's own points hold it densified (`DENSE_CURVE_GAP`). */
+  bentVolume?: Record<string, readonly AutomationPoint[]>;
+  /** The controller lanes' points of each MIDI track that bends a segment, by track ID and `controllerLaneKey`, as the model holds them. */
+  bentControllers?: Record<string, Record<string, readonly ControllerPoint[]>>;
   /** Automation lanes of effect, WebCLAP device and mixer parameters by track ID; their points are in project seconds. */
   parameterAutomation?: Record<string, readonly ParameterLane[]>;
   /** The generator of each MIDI track that has one, by track ID; a file without it has no generated track. */
@@ -619,7 +658,9 @@ function writeClip(
     const gainSpan = recording.frames / clip.sampleRate;
     // The standard form has one gain curve: each automation value is scaled by the clip gain, and without automation the gain is flat over the content.
     const gainPoints = clip.gainAutomation
-      ? clip.gainAutomation.points.map((point) => ({ time: point.time, value: gain * point.value, shape: point.shape }))
+      ? densified(
+          clip.gainAutomation.points.map((point) => ({ time: point.time, value: gain * point.value, shape: point.shape, curve: point.curve })),
+        ).map(({ time, value, shape }) => ({ time, value, shape }))
       : [
           { time: 0, value: gain, shape: "linear" as const },
           { time: gainSpan, value: gain, shape: "linear" as const },
@@ -947,8 +988,10 @@ function prepareDawProject(
       const points = append(lane, "Points", { id: `${track.id}-ctl-${key.replaceAll(":", "-")}`, timeUnit: "beats", unit: "normalized" });
       index.set(`ctl:${track.id}:${key}`, points);
       append(points, "Target", controllerTarget(controllerLane));
-      const arrival = arrivalShapes(controllerLane.points);
-      for (const [i, point] of controllerLane.points.entries())
+      if (controllerLane.points.some((point) => point.curve)) ((state.bentControllers ??= {})[track.id] ??= {})[key] = controllerLane.points;
+      const written = densified(controllerLane.points);
+      const arrival = arrivalShapes(written);
+      for (const [i, point] of written.entries())
         append(points, "RealPoint", {
           time: point.time,
           value: controllerToNormalized(controllerLane.expression, point.value),
@@ -959,8 +1002,10 @@ function prepareDawProject(
       const points = append(lane, "Points", { id: `${track.id}-automation`, timeUnit: inBeats ? "beats" : "seconds" });
       index.set(`auto:${track.id}`, points);
       append(points, "Target", { parameter: `${track.id}-volume` });
-      const arrival = arrivalShapes(track.volumeAutomation);
-      for (const [i, point] of track.volumeAutomation.entries())
+      if (track.volumeAutomation.some((point) => point.curve)) (state.bentVolume ??= {})[track.id] = track.volumeAutomation;
+      const written = densified(track.volumeAutomation);
+      const arrival = arrivalShapes(written);
+      for (const [i, point] of written.entries())
         append(points, "RealPoint", { time: inBeats ? exactBeat(toBeat(point.time)) : point.time, value: point.value, interpolation: arrival[i] });
     }
   }
@@ -2963,10 +3008,15 @@ function parseProjectEntries(entries: ArchiveEntries, kept: string[], browserAud
             else if (source.controllerLanes.get(trackId)?.has(controllerLaneKey(lane))) note("Controller lane that repeats another's controller");
             else {
               const map = project.tempoMap;
-              project.setControllerLane(trackId, {
-                ...lane,
-                points: lane.points.map((point) => ({ ...point, time: timeUnit === "beats" ? point.time : snap12(map.secondsToBeat(point.time)) })),
-              });
+              const read = lane.points.map((point) => ({
+                ...point,
+                time: timeUnit === "beats" ? point.time : snap12(map.secondsToBeat(point.time)),
+              }));
+              // A lane this package wrote with a bent segment: the file holds it as straight points, and the sidecar's bend is used while they are still what it would write.
+              const kept = keptBend(stored?.bentControllers?.[trackId]?.[controllerLaneKey(lane)], read, (value) =>
+                controllerFromNormalized(lane.expression, controllerToNormalized(lane.expression, value)),
+              );
+              project.setControllerLane(trackId, { ...lane, points: kept ?? read });
               const links = source.controllerLanes.get(trackId) ?? new Map();
               links.set(controllerLaneKey(lane), { points: automation, unit: timeUnit });
               source.controllerLanes.set(trackId, links);
@@ -3019,10 +3069,9 @@ function parseProjectEntries(entries: ArchiveEntries, kept: string[], browserAud
           }
           // The file's `interpolation` is how a value arrives at its point; the model's `shape` is how it leaves.
           const leaving = leavingShapes(folded.map((point) => point.shape));
-          project.setVolumeAutomation(
-            trackId,
-            folded.map((point, i) => ({ ...point, shape: leaving[i] })),
-          );
+          const read = folded.map((point, i) => ({ ...point, shape: leaving[i] }));
+          // A curve this package wrote with a bent segment: the file holds it as straight points, and the sidecar's bend is used while they are still what it would write.
+          project.setVolumeAutomation(trackId, keptBend(stored?.bentVolume?.[trackId], read) ?? read);
           source.automation.set(trackId, automation);
         }
       }
@@ -3280,6 +3329,14 @@ export function portabilityReport(project: Project, warnings: readonly string[] 
       ...(clips.some((clip) => clip.kind === "audio" && clip.gainAutomation && (clip.stretch || clip.loop))
         ? [
             "Gain automation of a stretched or looped audio clip is stored in Audiorective metadata. Use the rendered fallback to preserve it in other DAWs.",
+          ]
+        : []),
+      ...(tracks.some(
+        (track) =>
+          track.volumeAutomation.some((point) => point.curve) || track.controllerLanes.some((lane) => lane.points.some((point) => point.curve)),
+      ) || clips.some((clip) => clip.kind === "audio" && clip.gainAutomation?.points.some((point) => point.curve))
+        ? [
+            "A bent automation segment (a point's curve) is written as straight points within 0.5% of its range, so another DAW plays the same shape but shows the points; Audiorective keeps the bend in its own metadata.",
           ]
         : []),
       ...(tracks.some((track) => track.effects.length) ? ["Audiorective built-in inserts require Audiorective or the rendered audio fallback."] : []),

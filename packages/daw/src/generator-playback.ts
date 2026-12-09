@@ -1,5 +1,5 @@
 import { untracked } from "@audiorective/core";
-import { AutomationCurve } from "@audiorective/core/automation";
+import { AutomationCurve, type AutomationPoint } from "@audiorective/core/automation";
 import { midiVelocityByte } from "./midi-sink";
 import { generatorDeviceId } from "./device-parameters";
 import type { WarnFn } from "./workspace-warning";
@@ -66,7 +66,7 @@ const CACHE_LIMIT = 1024;
 const LOOKBACK = Math.ceil(GENERATOR_MAX_NOTE_BEATS / GENERATOR_WINDOW_BEATS) + 1;
 
 const curves = new WeakMap<object, AutomationCurve>();
-const curveOf = (points: readonly { time: number; value: number; shape: "linear" | "hold" }[]): AutomationCurve => {
+const curveOf = (points: readonly AutomationPoint[]): AutomationCurve => {
   let curve = curves.get(points);
   if (!curve) curves.set(points, (curve = new AutomationCurve(points)));
   return curve;

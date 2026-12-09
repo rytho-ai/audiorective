@@ -4,6 +4,7 @@
  */
 
 import { controllerRestValue } from "@audiorective/midi";
+import { curveProgress, leadPoints, type AutomationPoint } from "@audiorective/core/automation";
 
 /** The MIDI messages a lane can carry. */
 export type ControllerExpression = "channelController" | "pitchBend" | "channelPressure" | "polyPressure" | "programChange";
@@ -21,6 +22,8 @@ export type ControllerPoint = Readonly<{
   value: number;
   /** Interpolation toward the next point; the last point and program changes always hold. */
   shape: "linear" | "hold";
+  /** Bend of a `"linear"` segment, from -1 to 1 as for an `AutomationPoint`; absent or 0 is straight. A `"hold"` point has none. */
+  curve?: number;
 }>;
 
 /** The movement of one controller on one channel. `controller` is the controller number (`channelController`) or the key (`polyPressure`), else 0. */
@@ -93,6 +96,8 @@ export function controllerLaneProblem(lane: ControllerLane, allowEmpty = false):
       return `points[${i}] time must be a finite number of beats, 0 or more`;
     if (!isInt(point.value, 0, max)) return `points[${i}] value must be an integer from 0 to ${max}`;
     if (point.shape !== "linear" && point.shape !== "hold") return `points[${i}] shape must be "linear" or "hold"`;
+    if (point.curve !== undefined && (typeof point.curve !== "number" || !Number.isFinite(point.curve) || point.curve < -1 || point.curve > 1))
+      return `points[${i}] curve must be a finite number from -1 to 1`;
   }
   return undefined;
 }
@@ -103,9 +108,15 @@ export function normalizeControllerLane(lane: ControllerLane, allowEmpty = false
   if (problem) throw new RangeError(`Project controller lane: ${problem}.`);
   // Sort first (equal times keep their order), then nothing follows the last point: its shape is "hold", so the same lane has one form.
   const sorted = lane.points.map((point, index) => ({ point, index })).sort((a, b) => a.point.time - b.point.time || a.index - b.index);
-  const points = sorted.map(({ point }, i) =>
-    Object.freeze({ time: point.time, value: point.value, shape: i === sorted.length - 1 ? ("hold" as const) : point.shape }),
-  );
+  // A step has no bend: the last point (which holds) and a "hold" point store no `curve`; a `curve` of 0 is straight and is not stored either.
+  const points = sorted.map(({ point }, i) => {
+    const shape = i === sorted.length - 1 ? ("hold" as const) : point.shape;
+    return Object.freeze(
+      point.curve && shape === "linear"
+        ? { time: point.time, value: point.value, shape, curve: point.curve }
+        : { time: point.time, value: point.value, shape },
+    );
+  });
   return Object.freeze({
     expression: lane.expression,
     channel: lane.channel,
@@ -163,7 +174,11 @@ export function controllerEvents(expression: ControllerExpression, points: reado
     let last = point.value;
     for (let step = Math.floor(point.time / controllerSampleBeats) + 1; step * controllerSampleBeats < next.time; step++) {
       const beat = step * controllerSampleBeats;
-      const value = Math.round(point.value + ((next.value - point.value) * (beat - point.time)) / (next.time - point.time));
+      const value = Math.round(
+        point.curve
+          ? point.value + (next.value - point.value) * curveProgress((beat - point.time) / (next.time - point.time), point.curve)
+          : point.value + ((next.value - point.value) * (beat - point.time)) / (next.time - point.time),
+      );
       if (value === last) continue;
       out.push({ beat, value });
       last = value;
@@ -224,8 +239,14 @@ export function controllerValueAt(expression: ControllerExpression, points: read
   const point = points[at];
   const next = points[at + 1];
   if (!next || point.shape !== "linear" || expression === "programChange" || next.time <= point.time) return point.value;
+  if (point.curve)
+    return Math.round(point.value + (next.value - point.value) * curveProgress((beat - point.time) / (next.time - point.time), point.curve));
   return Math.round(point.value + ((next.value - point.value) * (beat - point.time)) / (next.time - point.time));
 }
+
+/** `leadPoints` of a lane (see core): the points that go on from `at` along a bent segment, their values whole numbers. */
+const bentLead = (points: readonly ControllerPoint[], at: number, until = Infinity): AutomationPoint[] =>
+  leadPoints(points, at, until).map((point) => ({ ...point, value: Math.round(point.value) }));
 
 const lastAt = (points: readonly ControllerPoint[], beat: number): ControllerPoint | undefined =>
   points[points.findLastIndex((p) => p.time <= beat + EPS)];
@@ -252,7 +273,17 @@ export function controllerPointsAfterDelete(
     const value = controllerValueAt(expression, points, start);
     if (value !== undefined && value !== follows) out.push({ time: start, value, shape: "hold" });
   }
-  if (state !== undefined && !atStart) out.push({ time: start, value: state, shape: kept.length ? lastAt(points, end)!.shape : "hold" });
+  if (state !== undefined && !atStart) {
+    // The point that takes over from `end` carries the segment's bend on (the closest curve for what remains of it, or its sub-ramps).
+    const [first, ...rest] = kept.length ? bentLead(points, end) : [];
+    out.push({
+      time: start,
+      value: state,
+      shape: kept.length ? lastAt(points, end)!.shape : "hold",
+      ...(first?.curve ? { curve: first.curve } : {}),
+    });
+    for (const knot of rest) out.push({ time: knot.time - length, value: knot.value, shape: "linear" });
+  }
   return [...out, ...kept];
 }
 
@@ -280,14 +311,27 @@ export function controllerPointsAfterInsert(
   const first = copyStart?.value ?? startState;
   if (before?.shape === "linear" && resume !== undefined && resume !== first) out.push({ time: at, value: resume, shape: "hold" });
   const copy: ControllerPoint[] = [];
-  if (startState !== undefined && !copyStart) copy.push({ time: at, value: startState, shape: lastAt(points, start)!.shape });
+  if (startState !== undefined && !copyStart) {
+    const [first, ...rest] = bentLead(points, start, end);
+    copy.push({ time: at, value: startState, shape: lastAt(points, start)!.shape, ...(first?.curve ? { curve: first.curve } : {}) });
+    for (const knot of rest) copy.push({ time: knot.time - start + at, value: knot.value, shape: "linear" });
+  }
   for (const point of copied) copy.push({ ...point, time: point.time - start + at });
   out.push(...copy);
   // A ramp still running at the copy's end is held where the original curve was at `end`.
   const tail = copy[copy.length - 1];
   const stateAtEnd = controllerValueAt(expression, points, end);
   if (tail?.shape === "linear" && stateAtEnd !== undefined) out.push({ time: at + length, value: stateAtEnd, shape: "hold" });
-  if (resume !== undefined && !resumes) out.push({ time: at + length, value: resume, shape: later.length ? lastAt(points, at)!.shape : "hold" });
+  if (resume !== undefined && !resumes) {
+    const [first, ...rest] = later.length ? bentLead(points, at) : [];
+    out.push({
+      time: at + length,
+      value: resume,
+      shape: later.length ? lastAt(points, at)!.shape : "hold",
+      ...(first?.curve ? { curve: first.curve } : {}),
+    });
+    for (const knot of rest) out.push({ time: knot.time + length, value: knot.value, shape: "linear" });
+  }
   for (const point of later) out.push({ ...point, time: point.time + length });
   return out;
 }
