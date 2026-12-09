@@ -227,3 +227,9 @@ function SpatialSynth({ spatial }: { spatial: Spatial }) {
 ````
 
 No `useFrame` needed for position sync — `updateMatrixWorld` runs as part of `renderer.render`. Cleanup is a no-op since the anchor doesn't own the panner. A `ListenerAnchor` works the same way, as a `<primitive>` inside the head's group.
+
+## Common errors
+
+| Message                                                                 | Cause                                                                                                              | Fix                                                                                                                       |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| `Anchor smoothing must be a finite number of seconds, 0 or more; got …` | `options.smoothing` or `anchor.smoothing` on a `PannerAnchor` or `ListenerAnchor` was negative, `NaN` or infinite. | Pass seconds, 0 or more (0 writes instantly; the defaults are 0.02 for a `PannerAnchor` and 0.01 for a `ListenerAnchor`). |

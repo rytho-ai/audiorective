@@ -28,7 +28,8 @@ The package binds almost entirely against PlayCanvas's stable public API (`Entit
 ```
 playcanvas/src/
 ├── attach.ts        # share AudioContext + autoStart on the canvas
-├── bindPanner.ts    # entity world transform → PannerNode (per frame)
+├── bindPanner.ts    # entity world transform → PannerNode (per frame, glided)
+├── pose.ts          # internal: the change-only, gliding pose write
 └── index.ts
 ```
 
@@ -40,6 +41,7 @@ Every name below is exported by the entry named in its heading, and nothing else
 
 ```text
 values: attach, bindPanner
+types: BindPannerOptions, PannerBinding
 ```
 
 ---
@@ -78,21 +80,43 @@ If the two ever diverge, `attach` throws with actionable guidance.
 
 ### Listener sync is automatic
 
-If the camera entity carries an `AudioListenerComponent` (PlayCanvas's standard idiom), PlayCanvas's `AudioListenerComponentSystem` drives `AudioContext.listener` from the camera's world transform **every frame, independent of any PlayCanvas sound instances**. Because the contexts agree, this spatializes all audiorective audio too. **The package ships nothing for listener sync** — you don't need it; just add an `audiolistener` component to the camera.
+If the camera entity carries an `AudioListenerComponent` (PlayCanvas's standard idiom), PlayCanvas's `AudioListenerComponentSystem` drives `AudioContext.listener` from the camera's world transform **every frame, independent of any PlayCanvas sound instances**. Because the contexts agree, this spatializes all audiorective audio too. **The package ships nothing for listener sync** — you don't need it; just add an `audiolistener` component to the camera. Those listener writes are PlayCanvas's and are not smoothed by this package; for the HRTF consequence see [What the panning model adds](threejs.md#what-the-panning-model-adds).
 
 ---
 
-## `bindPanner(app, entity, panner)`
+## `bindPanner(app, entity, panner, options?)`
 
-Drives an externally-owned `PannerNode` from a PlayCanvas entity's world transform, once per frame on the app's `update` event. The PlayCanvas counterpart to `@audiorective/threejs`'s `PannerAnchor`.
+Drives an externally-owned `PannerNode` from a PlayCanvas entity's world transform, on the app's `update` event. The PlayCanvas counterpart to `@audiorective/threejs`'s `PannerAnchor`.
 
 ```typescript fragment: signature listing, not runnable code
-function bindPanner(app: pc.AppBase, entity: pc.Entity, panner: PannerNode): () => void;
+function bindPanner(app: pc.AppBase, entity: pc.Entity, panner: PannerNode, options?: { smoothing?: number }): PannerBinding;
+
+interface PannerBinding {
+  (): void; // stops the sync, a plain disposer
+  snap(): void; // the next sync jumps instead of gliding
+  smoothing: number; // seconds, read/write, finite and 0 or more
+}
 ```
 
-Each frame it writes the entity's world position into `panner.positionX/Y/Z` and the entity's forward vector into `panner.orientationX/Y/Z`. It writes once eagerly at call time so the panner isn't silent-at-origin until the first frame. Returns a disposer that unhooks the per-frame sync.
+`smoothing` is a time constant in seconds (default 0.02, settled within three of it); 0 writes instantly. A value that is not a finite number 0 or more throws a `RangeError`, at the call or when set later.
+
+The returned value is a function, so `const off = bindPanner(...); off();` stops the sync as before; `binding.snap()` and `binding.smoothing` tune it.
+
+### How it writes
+
+The rule is the one `PannerAnchor` uses ([How it writes](threejs.md#how-it-writes)):
+
+- **Only a change is written.** An `update` where the entity's world position and forward equal the last written writes nothing.
+- **A change glides.** The new values go to `panner.positionX/Y/Z` and `orientationX/Y/Z` with `setTargetAtTime(value, now, smoothing)`. An instant write per frame steps the panner once per frame, which you hear as clicks on a moving source.
+- **Some writes jump.** The write at call time (so the panner isn't silent-at-origin until the first frame), the write after `snap()`, every write with `smoothing: 0`, every write while the context is not running, and the write after 0.25 s of context time without an `update` jump to the pose.
+
+Call `binding.snap()` before or after moving the entity for an intended jump (a teleport, a respawn) so the sound arrives at once instead of gliding across the room. Walking afterwards glides again.
+
+> **Behaviour change.** Before, every `update` wrote `.value` directly. Now, right after a move on a running context, `panner.positionX.value` reads the gliding value, not the target. Pass `{ smoothing: 0 }` where code reads it back at once or needs instant writes.
 
 `bindPanner` does **not** own the panner's lifetime — it never disconnects or disposes it. The `Spatial` (or whoever created the panner) owns teardown; the disposer only stops the transform sync. Pass `engine.spatial.panner` in and let the engine own teardown.
+
+There is no listener binding: PlayCanvas's `AudioListenerComponent` keeps the listener (see above). Its writes are PlayCanvas's and this package does not smooth them. With `Spatial`'s `"HRTF"` panning model a turning head stays slightly grainy whatever is written; see [What the panning model adds](threejs.md#what-the-panning-model-adds).
 
 > Convention note: three.js's `getWorldDirection()` returns `+Z`, whereas PlayCanvas's `entity.forward` is `-Z`. Both mean "the way the object faces", so the panner orientation is consistent across renderers.
 
@@ -177,7 +201,8 @@ The `Spatial Music Room (PlayCanvas)` showroom demo uses pre-panner EQ to make t
 
 ## Common errors
 
-| Message                                                                                        | Cause                                                        | Fix                                                                                                                                        |
-| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `attach: app.soundManager is unavailable. …`                                                   | The PlayCanvas app was constructed without a `SoundManager`. | Construct the app with a sound manager before calling `attach`.                                                                            |
-| `attach: AudioContext mismatch between PlayCanvas SoundManager and the audiorective engine. …` | The engine and PlayCanvas use different `AudioContext`s.     | Call `attach(engine, app)` before any sound plays, or create the engine with `createEngine(setup, { context: app.soundManager.context })`. |
+| Message                                                                                        | Cause                                                                       | Fix                                                                                                                                        |
+| ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `attach: app.soundManager is unavailable. …`                                                   | The PlayCanvas app was constructed without a `SoundManager`.                | Construct the app with a sound manager before calling `attach`.                                                                            |
+| `attach: AudioContext mismatch between PlayCanvas SoundManager and the audiorective engine. …` | The engine and PlayCanvas use different `AudioContext`s.                    | Call `attach(engine, app)` before any sound plays, or create the engine with `createEngine(setup, { context: app.soundManager.context })`. |
+| `bindPanner smoothing must be a finite number of seconds, 0 or more; got …`                    | `options.smoothing` or `binding.smoothing` was negative, `NaN` or infinite. | Pass seconds, 0 or more (0 writes instantly; the default is 0.02).                                                                         |
