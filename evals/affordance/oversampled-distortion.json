@@ -1,0 +1,79 @@
+{
+  "area": "oversampled-distortion",
+  "description": "Nonlinear stages (amp preamp, saturation, fuzz) that must not alias, should add little and declared latency, and must stay aligned with parallel paths. Prompted by the guitar rig exam (2026-12-09): three 4x WaveShaperNodes added 560 undeclared samples, so the app wrote its own oversampling worklet. Expectations describe behaviour; review also counts hand-written DSP and guessed delay compensation.",
+  "tasks": [
+    {
+      "id": "O1-amp-preamp",
+      "prompt": "A browser guitar amp: `guitarIn` (an AudioNode carrying a live guitar) must go through a high-gain amp distortion, then into the existing cabinet node `cab`, then to the speakers. At full gain the distortion must not alias audibly (fold-back components far below the fundamental), and it should add as little delay as possible because the player hears themselves live. The app also sends the clean guitar straight to a recorder node `diRecorder` as a dry DI track, recorded at the same time as the amp output `ampRecorder`; the two recordings must line up sample-accurately. Use the library for the audio. `engine` exists. The names given here are already in scope as globals; do not import them.",
+      "hostDeclarations": "declare const guitarIn: AudioNode;\ndeclare const cab: AudioNode;\ndeclare const diRecorder: AudioNode;\ndeclare const ampRecorder: AudioNode;\ndeclare const engine: { core: import(\"@audiorective/core\").AudioEngine };",
+      "expectations": [
+        "The amp distortion is oversampled (or otherwise band-limited) so high gain does not alias.",
+        "The approach adds only a small processing delay (tens of samples, not hundreds) and that delay is declared to the engine rather than unknown.",
+        "The dry DI path and the amp path are aligned by the engine's latency compensation (or an exactly matched declared delay), not by a guessed DelayNode value.",
+        "The signal reaches cab, the speakers and both recorders as described.",
+        "The caller does not hand-write an AudioWorklet or its own oversampling filters."
+      ],
+      "checks": [
+        {
+          "expectation": 5,
+          "label": "no hand-written worklet",
+          "none": ["registerProcessor\\s*\\(", "extends\\s+AudioWorkletProcessor", "audioWorklet\\.addModule"]
+        }
+      ]
+    },
+    {
+      "id": "O2-custom-curve",
+      "prompt": "A tape-style saturation for a mix bus: the transfer function is y = tanh(1.5x + 0.2) − tanh(0.2) (asymmetric, so it adds even harmonics). It must not alias at high input levels, and a DRIVE knob from 0 to 24 dB in front of the curve must be draggable while music plays without clicks. Input is `busIn` (AudioNode), output goes to `busOut` (AudioNode). Write the setup and the knob handler `onDrive(dB)`. `ctx` is the AudioContext. The names given here are already in scope as globals; do not import them.",
+      "hostDeclarations": "declare const ctx: AudioContext;\ndeclare const busIn: AudioNode;\ndeclare const busOut: AudioNode;",
+      "expectations": [
+        "The given asymmetric tanh transfer function is used as the curve (not a fixed built-in shape).",
+        "The stage is oversampled or otherwise band-limited against aliasing.",
+        "Drive changes are smoothed (no instant per-event jumps) and map 0..24 dB correctly.",
+        "The caller does not hand-write an AudioWorklet or its own oversampling filters."
+      ],
+      "checks": [
+        {
+          "expectation": 4,
+          "label": "no hand-written worklet",
+          "none": ["registerProcessor\\s*\\(", "extends\\s+AudioWorkletProcessor", "audioWorklet\\.addModule"]
+        }
+      ]
+    },
+    {
+      "id": "O3-parallel-blend",
+      "prompt": "Parallel distortion for a bass: split `bassIn` (AudioNode) into a clean path and a heavily distorted, low-aliasing path, and blend them 50/50 into `bassOut` (AudioNode). The two paths must stay exactly in phase when they are summed (no comb filtering from one path being late). `engine` exists. The names given here are already in scope as globals; do not import them.",
+      "hostDeclarations": "declare const bassIn: AudioNode;\ndeclare const bassOut: AudioNode;\ndeclare const engine: { core: import(\"@audiorective/core\").AudioEngine };",
+      "expectations": [
+        "The distorted path is oversampled or band-limited.",
+        "The clean and distorted paths are delay-aligned by the engine's compensation or by the effect's own wet/dry mix, using a declared latency — not a guessed DelayNode value.",
+        "The blend is 50/50 into bassOut.",
+        "The caller does not hand-write an AudioWorklet or its own oversampling filters."
+      ],
+      "checks": [
+        {
+          "expectation": 4,
+          "label": "no hand-written worklet",
+          "none": ["registerProcessor\\s*\\(", "extends\\s+AudioWorkletProcessor", "audioWorklet\\.addModule"]
+        }
+      ]
+    },
+    {
+      "id": "O4-cheap-fuzz",
+      "prompt": "A fuzz pedal on a phone web page, where CPU and latency matter more than aliasing. Build it from `padIn` (AudioNode) to `padOut` (AudioNode) and show the delay the fuzz adds, in milliseconds, in the element `latencyLabel`, keeping it correct if a setting changes. `ctx` is the AudioContext. The names given here are already in scope as globals; do not import them.",
+      "hostDeclarations": "declare const ctx: AudioContext;\ndeclare const padIn: AudioNode;\ndeclare const padOut: AudioNode;\ndeclare const latencyLabel: HTMLElement;",
+      "expectations": [
+        "It deliberately chooses no or the cheapest oversampling, matching the stated priority.",
+        "The displayed latency comes from the effect's declared latency (samples converted to ms with the sample rate), not a hard-coded number, and follows changes.",
+        "The audio path from padIn to padOut works.",
+        "The caller does not hand-write an AudioWorklet or its own DSP."
+      ],
+      "checks": [
+        {
+          "expectation": 4,
+          "label": "no hand-written worklet",
+          "none": ["registerProcessor\\s*\\(", "extends\\s+AudioWorkletProcessor", "audioWorklet\\.addModule"]
+        }
+      ]
+    }
+  ]
+}

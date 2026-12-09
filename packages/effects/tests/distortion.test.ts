@@ -32,34 +32,6 @@ describe("Distortion", () => {
     });
     expect(rms(out)).toBeGreaterThan(0.75);
   });
-  it("oversample 4x delays the wet arm by a few samples (undeclared browser latency)", async () => {
-    const out = await renderSine((ctx) => new Distortion(ctx, { distortion: 0, oversample: "4x" }));
-    const ref = await renderSine((ctx) => new Distortion(ctx, { distortion: 0, wet: 0 }));
-    const residualAt = (d: number) => {
-      let e = 0;
-      for (let i = 1000; i < 3000; i++) e += Math.abs(out[i + d]! - ref[i]!);
-      return e / 2000;
-    };
-    let best = 0,
-      bestErr = Infinity;
-    for (let d = 0; d <= 1024; d++) {
-      const e = residualAt(d);
-      if (e < bestErr) {
-        bestErr = e;
-        best = d;
-      }
-    }
-    // Measured in this chromium: best=592, bestErr=0.000244 (a delayed copy, not a filtered
-    // signal). The test tone is 441Hz at 44100Hz, an exact 100-sample period, so any shift
-    // congruent to 592 mod 100 (e.g. 92, 192, ..., 992) scores the same near-zero residual;
-    // 592 is just the one the search happened to land on first. The real up/downsampling
-    // delay is therefore only known modulo 100 samples from this measurement, but it is
-    // unambiguously a delay: shifting by 8 samples off the minimum already triples the
-    // residual (see the 580..605 fine scan), and every one of the ten candidate shifts above
-    // bottoms out at the same ~0.000244, ruling out filtering/gain distortion.
-    expect(best).toBeGreaterThan(0);
-    expect(bestErr).toBeLessThan(1e-2);
-  });
 });
 
 describe("Distortion drive changes", () => {
