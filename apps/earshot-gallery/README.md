@@ -13,16 +13,16 @@ Wear headphones: the left/right and front/back cues are binaural. Audio starts w
 
 ## Controls
 
-| Input                              | Does                                                                       |
-| ---------------------------------- | -------------------------------------------------------------------------- |
-| `W A S D`                          | walk                                                                       |
-| `← → ↑ ↓`, or drag the background  | turn and look                                                              |
-| `V`, or the 第一人稱 / 俯瞰 toggle | switch between first person and the top-down view                          |
-| click an exhibit                   | pick it (the console and the readout follow)                               |
-| drag the radio onto the table      | carry it there; `B` carries it back to the turntable                       |
-| 收回飛鳥 / 放回飛鳥                | take the bird out of the scene (it goes silent) or back                    |
-| 離開展廳                           | leave; coming back puts you at the door, the radio stays where you left it |
-| console sliders                    | volume; with a slider focused the arrows change it and walking keys pause  |
+| Input                               | Does                                                                       |
+| ----------------------------------- | -------------------------------------------------------------------------- |
+| `W A S D`                           | walk                                                                       |
+| `← → ↑ ↓`, or drag the background   | turn and look                                                              |
+| `V`, or the 第一人稱 / 俯瞰 buttons | switch between first person and the top-down view                          |
+| click an exhibit                    | pick it (its label grows, the console row follows)                         |
+| drag the radio onto the table       | carry it there; `B` carries it back to the turntable                       |
+| 收回飛鳥 / 放回飛鳥                 | take the bird out of the scene (it goes silent) or back                    |
+| 離開展廳                            | leave; coming back puts you at the door, the radio stays where you left it |
+| console sliders                     | volume; with a slider focused the arrows change it and walking keys pause  |
 
 ## How it uses the library
 
@@ -54,6 +54,6 @@ visitor hears (a stereo capture of the master output, returned as numbers). How 
 
 ## Layout
 
-- `src/shell/`: the three.js room, models, HUD and input. It draws and reports input and makes no sound; [SHELL.md](SHELL.md) is its contract (coordinates, events, keys).
+- `src/shell/`: the three.js room, models, labels, HUD and input. It draws and reports input and makes no sound; [SHELL.md](SHELL.md) is its contract (coordinates, events, keys).
 - `src/engine/`: the sound. `engine.ts` (graph, `ui` cells, start), `processors.ts` (exhibit strip, bird, fountain, master bus), `stems.ts` (the radio loop), `scene.ts` (the binding).
 - `src/console/`: the React console. `src/mcp/`: the agent tools and the numbers behind `measure_hearing`.

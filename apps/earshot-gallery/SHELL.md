@@ -12,7 +12,7 @@ import { GalleryView, ConsolePanel, ConsoleUnmounted, LeavePage, formatPose } fr
 
 ## What it does and does not do
 
-Does: build the scene, run the render loop, animate the turntable and the bird, walk and turn the visitor, switch views, raycast clicks, drag the radio, draw the HUD (title, start button, view toggle, readout, compass, bird and leave buttons, hint line) and the in-scene placards.
+Does: build the scene, run the render loop, animate the turntable and the bird, walk and turn the visitor, switch views, raycast clicks, drag the radio, draw the HUD (the entry screen, wordmark, compass, view / bird / leave text buttons, hint line) and the in-scene museum labels.
 
 Does not: play or analyse audio, decide volume or mute (it only dims what you tell it to), **change any object's parent** (see Drag and drop), change `radio.rotation` or `radio.scale`, or unmount itself (the leave button calls your `onLeave`).
 
@@ -39,11 +39,11 @@ The shell writes, every frame: `turntable.rotation.y`; `bird.position` and `bird
 
 `objects.head` is the ears. Its **world transform** is the listener: position = the point between the ears, **forward = -Z** (the three.js camera convention), up = +Y, right = +X. The first-person camera is placed at the same point and looks the same way, so what you see is what the listener faces. Pitch is `head.rotation.x` (positive looks up, limited to +-30 deg), yaw is `visitor.rotation.y` (positive turns left, 0 faces -Z). Read `head.matrixWorld` after the matrices are fresh (see Frame hooks).
 
-`g.pose()` returns `{ x, z, yaw, pitch, heading }`; `heading` is the compass heading in degrees (0 = N = -Z, 90 = E = +X, clockwise from above). `formatPose(g)` turns it into the readout strings (`you: "x 0.00 · z 3.00"`, `facing: "49° NE"`).
+`g.pose()` returns `{ x, z, yaw, pitch, heading }`; `heading` is the compass heading in degrees (0 = N = -Z, 90 = E = +X, clockwise from above).
 
 ## Views and keys
 
-Two cameras, both updated every frame and exposed as `g.cameras.firstPerson` (fov 62, at the head) and `g.cameras.topDown` (fov 36, high at the south-east corner, looking at the room; the two walls between it and the room are hidden while it is active). The HUD toggle and `V` switch with a 0.75 s blend. During a blend `g.activeCamera()` is an internal blend camera; otherwise it is one of the two. The visitor figure (body, head, headphones, view fan, the "你" label) is drawn only in the top-down view.
+Two cameras, both updated every frame and exposed as `g.cameras.firstPerson` (fov 62, at the head) and `g.cameras.topDown` (fov 36, high at the south-east corner, looking at the room; the two walls between it and the room are hidden while it is active). The view text buttons and `V` switch with a 0.75 s blend. During a blend `g.activeCamera()` is an internal blend camera; otherwise it is one of the two. The visitor figure (body, head, headphones, view fan, the "你" label) is drawn only in the top-down view.
 
 | input                | does                                                                                                |
 | -------------------- | --------------------------------------------------------------------------------------------------- |
@@ -67,26 +67,26 @@ Keys are read from `KeyboardEvent.code` (letters from `key` when a synthetic eve
 | --------------- | --------------------------------------------------------------------------------------------------------------- |
 | `pick(id)`      | pointer click on an exhibit (`"radio" \| "bird" \| "fountain"`). A radio press that moves is a drag, not a pick |
 | `drop(target)`  | the radio was dropped on `"table"` or `"turntable"` (or key B). See below                                       |
-| `toggle(id)`    | the HUD bird button (only `"bird"`). The shell does not change anything itself: call `setPresent`               |
+| `toggle(id)`    | the bird text button (only `"bird"`). The shell does not change anything itself: call `setPresent`              |
 | `view(mode)`    | the view changed: `"firstPerson" \| "topDown"`. Also fires for `setView`                                        |
-| `start()`       | the 「開始聆聽」 button was clicked and the HUD is not already in the playing state                             |
+| `start()`       | the 「開始聆聽」 button on the entry screen was clicked (the screen is only there while not playing)            |
 | `frame(dt)`     | every frame, after the shell moved things and before it renders. `dt` in seconds                                |
 | `afterRender()` | every frame, right after `renderer.render` and the label render                                                 |
 
 ## Setters
 
-| call                                         | effect                                                                                                                                                                                                                                                     |
-| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `setSounding(id, level)`                     | level 0..1. Above 0.01: three pulsing rings in the exhibit colour spread from it, a soft glow and a point light follow the level (eased, about 120 ms). Rings follow the object wherever it is. 0 stops them. Muting does not clear them: the app sets 0   |
-| `setMuted(id, bool)`                         | dims the exhibit (colour and glow to about a third) and its placard                                                                                                                                                                                        |
-| `setSelected(id \| null)`                    | the selected exhibit's placard is brightened and outlined; others stay faint                                                                                                                                                                               |
-| `setPresent(id, bool)`                       | `false` removes `objects[id]` from its parent (remembering it); `true` adds it back to that parent. For the bird its loop guide hides too. The HUD bird button reads 收回/放出 from this. `isPresent(id)` reads it back. No event is emitted               |
-| `setReadout({engine, you, facing})`          | the three mono lines top-right; any field may be omitted. Free text, shown upper-cased                                                                                                                                                                     |
-| `setCompass([{id, angleDeg, distance, on}])` | dots on the round 「聽覺羅盤」. `angleDeg` is relative to the facing direction, clockwise from above (0 ahead, 90 right, -90 left, 180 behind); `distance` in metres (radius saturates at 6 m); `on:false` dims the dot. Ids not in the list are not drawn |
-| `setPlaying(bool)`                           | the start button reads 開始聆聽 (false) or 聆聽中 (true, pulsing dot, no more `start` events)                                                                                                                                                              |
-| `setView(mode)` / `getView()`                | switch / read the view (emits `view`)                                                                                                                                                                                                                      |
+| call                                                  | effect                                                                                                                                                                                                                                                                                                                                                                               |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `setSounding(id, level)`                              | level 0..1. Above 0.01: three pulsing rings in the exhibit colour spread from it, a soft glow and a point light follow the level (eased, about 120 ms). Rings follow the object wherever it is. 0 stops them. Muting does not clear them: the app sets 0                                                                                                                             |
+| `setMuted(id, bool)`                                  | dims the exhibit (colour and glow to about a third) and its label                                                                                                                                                                                                                                                                                                                    |
+| `setSelected(id \| null)`                             | the selected exhibit's label grows (distance and direction, description, action link); others stay small                                                                                                                                                                                                                                                                             |
+| `setPresent(id, bool)`                                | `false` removes `objects[id]` from its parent (remembering it); `true` adds it back to that parent. For the bird its loop guide hides too. The HUD bird button reads 收回/放出 from this. `isPresent(id)` reads it back. No event is emitted                                                                                                                                         |
+| `setLabel(id, {kind, where, detail?, action?, alt?})` | the words on an exhibit's cream paper label. Unpicked it reads `kind · where` ("固定不動 · 2.0 公尺 · 左前 40°"); picked it grows to name, `where`, `detail`, and the `action` link (`{text, onClick}`) with `alt` after it. The app calls it about 10 times a second with the live distance; the shell only rewrites text that changed. The picked exhibit's details live only here |
+| `setCompass([{id, angleDeg, distance, on}])`          | dots on the small round compass. `angleDeg` is relative to the facing direction, clockwise from above (0 ahead, 90 right, -90 left, 180 behind); `distance` in metres (radius saturates at 6 m); `on:false` dims the dot. Ids not in the list are not drawn                                                                                                                          |
+| `setPlaying(bool)`                                    | false (the default) shows the entry screen: the scene blurred and darkened, the title, 開始聆聽. true removes it (only the wordmark stays) and there are no more `start` events. The app and the MCP `start_listening` tool call it                                                                                                                                                  |
+| `setView(mode)` / `getView()`                         | switch / read the view (emits `view`)                                                                                                                                                                                                                                                                                                                                                |
 
-Everything above is state of one `Gallery`: it starts at the defaults (nothing muted or selected, not playing, all three present, readout "—", empty compass, radio on the turntable, first-person). Put it back yourself in `onReady` if your app remembers any of it.
+Everything above is state of one `Gallery`: it starts at the defaults (nothing muted or selected, not playing, all three present, empty compass, radio on the turntable, first-person). Put it back yourself in `onReady` if your app remembers any of it.
 
 ## Drag and drop: the shell never reparents
 
@@ -100,9 +100,9 @@ The snap is instant and happens before the event, so inside your handler `radio.
 
 ## Frame hooks
 
-Each frame: advance the clock, move the turntable, bird, visitor and radio (drag/return), update effects and the camera, emit `frame(dt)`, `renderer.render(scene, activeCamera())`, render the placards, emit `afterRender()`.
+Each frame: advance the clock, move the turntable, bird, visitor and radio (drag/return), update effects and the camera, emit `frame(dt)`, `renderer.render(scene, activeCamera())`, render the labels, emit `afterRender()`.
 
-- `frame(dt)`: do your per-frame app work here (meters to `setSounding`, readout, compass). **World matrices are not guaranteed fresh here**: the shell does not call `scene.updateMatrixWorld()` before it. `matrixWorld` holds what the last render computed, so a reparent or a move you just made is not in it yet. Call `obj.updateWorldMatrix(true, false)` (or `scene.updateMatrixWorld()`) if you need a current value inside `frame`.
+- `frame(dt)`: do your per-frame app work here (meters to `setSounding`, labels, compass). **World matrices are not guaranteed fresh here**: the shell does not call `scene.updateMatrixWorld()` before it. `matrixWorld` holds what the last render computed, so a reparent or a move you just made is not in it yet. Call `obj.updateWorldMatrix(true, false)` (or `scene.updateMatrixWorld()`) if you need a current value inside `frame`.
 - `afterRender()`: `renderer.render` has run `updateMatrixWorld`, so every `matrixWorld` is current for this frame's pose. This is the place to read the listener and the emitters.
 
 ## StrictMode and lifecycle
@@ -119,23 +119,21 @@ Only the second gallery stays on screen. Anything you attached to `G1`'s objects
 
 ## Console components
 
-Both are presentational: no state, no engine. Style follows the design (glass panel, mono numbers, volume slider with a thumb in the exhibit colour, an amber filled pill when muted).
+Both are presentational: no state, no engine. One quiet column top right (translucent dark, blur): header 控制台 and a text 卸載 button; per exhibit a colour dot, the name, a thin slider (cream thumb) and a text 靜音 / 已靜音 button (amber while muted); the picked row has a faint fill.
 
 ```ts
 <ConsolePanel
-  items={[{ id, no, name, color, where, volume /* 0..100 */, muted, selected }]}
-  note="..."
-  onVolume={(id, v) => ...}  onMute={(id) => ...}  onPick={(id) => ...}
-  onUnmount={() => ...}      onMoveHint={() => ...}   // the "搬到木桌 →" link-button
+  items={[{ id, name, color, volume /* 0..100 */, muted, selected }]}
+  onVolume={(id, v) => ...}  onMute={(id) => ...}  onPick={(id) => ...}  onUnmount={() => ...}
 />
-<ConsoleUnmounted onMount={() => ...} />   // dashed "控制台拆掉了，聲音還在 / 重新掛上" card
+<ConsoleUnmounted onMount={() => ...} />   // dashed "控制台拆掉了，聲音還在。 / 重新掛上"
 <LeavePage onEnter={() => ...} />          // plain page for when the gallery is left
 ```
 
-Pass them as `GalleryView` children: they sit in the bottom-right slot. `<GalleryView onLeave>` shows the 「離開展廳」 button only when `onLeave` is given.
+Pass the first two as `GalleryView` children: they sit in the top-right slot. `<GalleryView onLeave>` shows the 離開展廳 text button only when `onLeave` is given. Type: Noto Sans TC / Inter for UI, Noto Serif TC for names, tabular figures; amber only for actions and the muted state.
 
 ## Files
 
-- `shell/gallery.ts` the scene loop, input, drag, API; `shell/room.ts` floor, walls, frames, spotlights, beams, dust; `shell/models.ts` radio, bird, fountain, turntable, table, visitor, rings, placards; `shell/textures.ts`; `shell/types.ts` the API types and `LAYOUT`; `shell/store.ts` the HUD state
+- `shell/gallery.ts` the scene loop, input, drag, API; `shell/room.ts` floor, walls, frames, spotlights, beams, dust; `shell/models.ts` radio, bird, fountain, turntable, table, visitor, rings, labels; `shell/textures.ts`; `shell/types.ts` the API types and `LAYOUT`; `shell/store.ts` the HUD state
 - `shell/GalleryView.tsx`, `Hud.tsx`, `ConsolePanel.tsx`, `LeavePage.tsx`, `shell.css`, `format.ts`, `index.ts`
 - `main.tsx` StrictMode root; `App.tsx` mounts the engine context, the gallery view and the console.
