@@ -54,6 +54,11 @@ jobs:
 
       - run: pnpm -r run typecheck
 
+      # Repo-wide checks: layers, documented errors, exports and declarations against the docs, JSDoc, vocabulary, doc examples
+      # and links, the MCP page. Several read the built declarations, so they run after the build. Package tests alone missed
+      # an undocumented error message on main (#89).
+      - run: pnpm run check
+
       # A pull request tests the packages it changes plus every package that depends on them. Every package is tested
       # when the PR touches a path outside packages/, apps/ and the docs-only paths (lockfile, root config, scripts,
       # .github), and on every push to main, which catches anything a scoped PR run missed.
