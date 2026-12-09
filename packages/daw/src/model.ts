@@ -658,6 +658,8 @@ export type ParameterLane = Readonly<{
 export type ProjectTrack = Readonly<{
   id: string;
   name: string;
+  /** The track's colour as lowercase `#rrggbb`, or `null` for none (the default for a new track). Set with `setTrackColor`; it is saved in the DAWproject file's `Track` `color`. Tracked. */
+  color: string | null;
   /** Track role: audio clips, MIDI clips, or a routing bus without clips. */
   kind: TrackKind;
   /** Bus purpose, submix or effect; defaults to submix for buses and is absent on other tracks. */
@@ -864,6 +866,8 @@ type EditEntry = {
   readonly tracks: readonly string[];
   /** IDs of the tracks that stay and whose routing changed. */
   readonly routing: readonly string[];
+  /** IDs of the tracks a reorder (`moveTrack`) moved, as `movedScenes` does for scenes: undo puts each back after its own neighbour and leaves the others alone. */
+  readonly order: readonly string[];
   /** For each track that stays, the mixer keys (name, volume, mute, solo, pan, inserts, macros) this edit changed; undo and redo touch only those keys. */
   readonly shells: ReadonlyMap<string, readonly TrackShellKey[]>;
   readonly title: boolean;
@@ -881,7 +885,7 @@ type EditEntry = {
  * The scenes a reorder moved: among the scenes both sides have, those whose predecessor differs (the moved scene and the two that now follow its old and new gaps),
  * so undo puts each back after its own neighbour and leaves scenes it did not touch alone. Empty when the shared scenes keep their order.
  */
-function movedScenes(before: readonly SessionScene[], after: readonly SessionScene[]): string[] {
+function movedScenes(before: readonly { id: string }[], after: readonly { id: string }[]): string[] {
   const inAfter = new Set(after.map((scene) => scene.id));
   const inBefore = new Set(before.map((scene) => scene.id));
   const was = before.filter((scene) => inAfter.has(scene.id)).map((scene) => scene.id);
@@ -891,7 +895,7 @@ function movedScenes(before: readonly SessionScene[], after: readonly SessionSce
 }
 
 /** Whether the scenes present in both lists come in the same order. */
-function sameSceneOrder(a: readonly SessionScene[], b: readonly SessionScene[]): boolean {
+function sameSceneOrder(a: readonly { id: string }[], b: readonly { id: string }[]): boolean {
   const inB = new Set(b.map((scene) => scene.id));
   const inA = new Set(a.map((scene) => scene.id));
   const left = a.filter((scene) => inB.has(scene.id));
@@ -1146,11 +1150,19 @@ function laneTargetOf(tracks: readonly ProjectTrack[], deviceId: string, paramet
     );
   return { track, min: row.min, max: row.max };
 }
+/** `color` as the stored `#rrggbb` (lowercase), `null` for none; anything else throws a `RangeError`. */
+function normalizeTrackColor(color: unknown): string | null {
+  if (color === null) return null;
+  if (typeof color !== "string" || !/^#[0-9a-fA-F]{6}$/.test(color))
+    throw new RangeError("Project track colour needs a #rrggbb string (such as #e5484d) or null.");
+  return color.toLowerCase();
+}
 /** The parameter ID of one send's level lane on the mixer device: `send:` and the bus ID. */
 const SEND_PREFIX = "send:";
 /** The mixer-facing fields of a track that an edit records for Undo (routing has its own record). */
 const trackShellKeys = [
   "name",
+  "color",
   "volume",
   "muted",
   "solo",
@@ -1945,6 +1957,7 @@ export class Project {
           const trackIds = [...new Set([...before.tracks.keys(), ...after.tracks.keys()])].filter(
             (id) => before.tracks.has(id) !== after.tracks.has(id),
           );
+          const order = movedScenes([...before.tracks.values()], [...after.tracks.values()]);
           const routing = [...after.routing.keys()].filter((id) => before.routing.has(id) && before.routing.get(id) !== after.routing.get(id));
           const automation = [...after.automation.keys()].filter(
             (id) => before.automation.has(id) && before.automation.get(id) !== after.automation.get(id),
@@ -1985,6 +1998,7 @@ export class Project {
             !devices.length &&
             !trackIds.length &&
             !routing.length &&
+            !order.length &&
             !shells.size &&
             !title &&
             !masterVolume &&
@@ -2028,6 +2042,7 @@ export class Project {
             devices,
             tracks: trackIds,
             routing,
+            order,
             shells,
             title,
             masterVolume,
@@ -2109,7 +2124,7 @@ export class Project {
     const source = side === "after" ? entry.before : entry.after;
     const removedTracks = entry.tracks.filter((id) => !target.tracks.has(id));
     const addedTracks = new Set(entry.tracks.filter((id) => target.tracks.has(id)));
-    const changedTracks = [...new Set([...entry.shells.keys(), ...entry.routing, ...entry.devices, ...entry.automation])].filter(
+    const changedTracks = [...new Set([...entry.shells.keys(), ...entry.routing, ...entry.devices, ...entry.automation, ...entry.order])].filter(
       (id) => target.tracks.has(id) && !addedTracks.has(id),
     );
     const song: ProjectEditSongPart[] = [];
@@ -2265,6 +2280,8 @@ export class Project {
       entry.scenes.every((id) => current.scenes.get(id) === side.scenes.get(id)) &&
       // A scene moved outside history leaves the order this step captured; undoing would put it back over that move.
       (!entry.scenes.length || sameSceneOrder(current.session.scenes, side.session.scenes)) &&
+      // The same for tracks: a track moved outside history leaves the order this step captured.
+      (!entry.order.length || sameSceneOrder([...current.tracks.values()], [...side.tracks.values()])) &&
       // A plug-in's saved state refreshes while it runs, so only the list of devices must match.
       entry.devices.every((id) => {
         const now = current.devices.get(id);
@@ -2381,6 +2398,26 @@ export class Project {
         next.splice(before === undefined ? 0 : next.findIndex((track) => track.id === before) + 1, 0, restored);
         this.ids.add(id);
         for (const device of devices) this.ids.add(device.id);
+      }
+      present = next;
+    }
+    if (entry.order.length) {
+      // Tracks this step did not move stay as they are; the ones it moved go after the track that precedes each in `side`.
+      const moved = new Set(entry.order);
+      const next = present.filter((track) => !moved.has(track.id));
+      const wanted = [...side.tracks.keys()];
+      for (const [index, id] of wanted.entries()) {
+        const track = present.find((item) => item.id === id);
+        if (!moved.has(id) || !track) continue;
+        let at = 0;
+        for (let back = index - 1; back >= 0; back--) {
+          const found = next.findIndex((item) => item.id === wanted[back]);
+          if (found >= 0) {
+            at = found + 1;
+            break;
+          }
+        }
+        next.splice(at, 0, track);
       }
       present = next;
     }
@@ -2698,11 +2735,11 @@ export class Project {
     return chosen;
   }
 
-  /** Add a track at the end. `volume` is linear gain, 0 or more (default 1); `pan` is -1 to 1 (default 0); `muted` and `solo` default false; `busRole` (bus tracks only) defaults to "submix"; `id` defaults to `trackN`. */
+  /** Add a track at the end. `volume` is linear gain, 0 or more (default 1); `pan` is -1 to 1 (default 0); `muted` and `solo` default false; `busRole` (bus tracks only) defaults to "submix"; `color` is `#rrggbb` or `null` (default none); `id` defaults to `trackN`. */
   addTrack(
     name: string,
     kind: TrackKind,
-    options: { id?: string; volume?: number; muted?: boolean; solo?: boolean; pan?: number; busRole?: BusRole } = {},
+    options: { id?: string; volume?: number; muted?: boolean; solo?: boolean; pan?: number; busRole?: BusRole; color?: string | null } = {},
   ): ProjectTrack {
     assertProjectActive(this);
     validateXmlText(name);
@@ -2720,6 +2757,7 @@ export class Project {
     const track: ProjectTrack = Object.freeze({
       id: this.reserve(options.id, "track"),
       name,
+      color: options.color === undefined ? null : normalizeTrackColor(options.color),
       kind,
       ...(kind === "bus" ? { busRole: options.busRole ?? "submix" } : {}),
       routing: masterRouting,
@@ -2798,6 +2836,33 @@ export class Project {
       });
       return Object.freeze({ ...item, effects: Object.freeze(effects) });
     });
+    this.commit({ tracks: Object.freeze(tracks) });
+  }
+
+  /** Set a track's colour: `#rrggbb` in either case (stored lowercase) or `null` for none. Anything else throws a `RangeError` and changes nothing. Names and colours need not be unique. */
+  setTrackColor(trackId: string, color: string | null): void {
+    assertProjectActive(this);
+    const track = this.s.tracks.find((item) => item.id === trackId);
+    if (!track) throw new RangeError("Project track colour needs an existing track.");
+    const next = normalizeTrackColor(color);
+    if (next === track.color) return;
+    this.replace(track, { color: next });
+  }
+
+  /**
+   * Move a track so it sits at position `index` of `project.tracks` once the move is done (0 is first; the other tracks shift). Audio, MIDI and bus tracks all move; the master is not in the list.
+   * The same position is no change. Throws a `RangeError` for an unknown track or an `index` that is not an integer from 0 to `tracks.length - 1`, and changes nothing.
+   * Only the order changes: routing, sends and sidechains follow track IDs, not positions.
+   */
+  moveTrack(trackId: string, index: number): void {
+    assertProjectActive(this);
+    const from = this.s.tracks.findIndex((item) => item.id === trackId);
+    if (from < 0) throw new RangeError("Project moveTrack needs an existing track.");
+    if (!Number.isInteger(index) || index < 0 || index >= this.s.tracks.length)
+      throw new RangeError(`Project moveTrack needs a position from 0 to ${this.s.tracks.length - 1}.`);
+    if (from === index) return;
+    const tracks = this.s.tracks.filter((item) => item.id !== trackId);
+    tracks.splice(index, 0, this.s.tracks[from]);
     this.commit({ tracks: Object.freeze(tracks) });
   }
 

@@ -68,6 +68,7 @@ export function fingerprint(project: Project): string {
     tracks: project.tracks.map((track) => ({
       id: track.id,
       name: track.name,
+      color: track.color,
       kind: track.kind,
       busRole: track.busRole,
       volume: track.volume,

@@ -535,6 +535,8 @@ export type AddTrackEdit = Readonly<{
   pan?: number;
   /** Bus purpose, submix or effect; default submix for a bus and invalid on other track kinds. */
   busRole?: BusRole;
+  /** Track colour as `#rrggbb` (either case), or null for none; default none. */
+  color?: string | null;
   /** Optional request-local alias for created objects so later operations can refer to them with fromCopy. */
   as?: string;
 }>;
@@ -550,6 +552,22 @@ export type SetTrackNameEdit = Readonly<{
   /** Opaque track ID or an earlier addTrack alias; the referenced track must exist. */
   trackId: EditTrackRef;
   name: string;
+}>;
+/** Set a track's colour as `#rrggbb` (either case; stored lowercase), or clear it with null. */
+export type SetTrackColorEdit = Readonly<{
+  type: "setTrackColor";
+  /** Opaque track ID or an earlier addTrack alias; the referenced track must exist. */
+  trackId: EditTrackRef;
+  /** `#rrggbb` such as `#e5484d`, or null for no colour. */
+  color: string | null;
+}>;
+/** Put a track at position `index` (an integer from 0, the first) in the track order. The master is not in the list; audio, MIDI and bus tracks all move. */
+export type MoveTrackEdit = Readonly<{
+  type: "moveTrack";
+  /** Opaque track ID or an earlier addTrack alias; the referenced track must exist. */
+  trackId: EditTrackRef;
+  /** Zero-based destination in the track order after the move; must be within the existing track list. */
+  index: number;
 }>;
 /** Set a track's level as linear gain: 0 or more, 1 is unity (no upper limit). */
 export type SetTrackVolumeEdit = Readonly<{
@@ -874,6 +892,8 @@ export type ProjectEditOperation =
   | AddTrackEdit
   | RemoveTrackEdit
   | SetTrackNameEdit
+  | SetTrackColorEdit
+  | MoveTrackEdit
   | SetTrackVolumeEdit
   | SetTrackMutedEdit
   | SetTrackSoloEdit
@@ -1594,9 +1614,11 @@ export const PROJECT_EDIT_FIELDS: Readonly<Record<ProjectEditOperation["type"], 
   editNotes: ["clip", "notes"],
   rippleDelete: ["range", "crossfade"],
   makeClipUnique: ["clip"],
-  addTrack: ["name", "kind", "volume", "muted", "solo", "pan", "busRole", "as"],
+  addTrack: ["name", "kind", "volume", "muted", "solo", "pan", "busRole", "color", "as"],
   removeTrack: ["trackId"],
   setTrackName: ["trackId", "name"],
+  setTrackColor: ["trackId", "color"],
+  moveTrack: ["trackId", "index"],
   setTrackVolume: ["trackId", "volume"],
   setTrackMuted: ["trackId", "muted"],
   setTrackSolo: ["trackId", "solo"],
@@ -1654,6 +1676,8 @@ export const EDIT_OPERATION_FOR_METHOD: Readonly<Record<string, ProjectEditOpera
   "Project.addTrack": "addTrack",
   "Project.removeTrack": "removeTrack",
   "Project.setTrackName": "setTrackName",
+  "Project.setTrackColor": "setTrackColor",
+  "Project.moveTrack": "moveTrack",
   "Project.setTrackVolume": "setTrackVolume",
   "Project.setTrackMuted": "setTrackMuted",
   "Project.setTrackSolo": "setTrackSolo",
@@ -2124,6 +2148,13 @@ function controllerLaneOp(ctx: Ctx, op: SetControllerLaneEdit): void {
   ctx.project.setControllerLane(trackId, { expression: op.expression, channel, controller, points });
 }
 
+/** The `color` of a track operation: `#rrggbb` or null; anything else (including a missing field) is refused with a sentence. */
+function colorFor(op: { type: string; color?: unknown }): string | null {
+  const color = op.color;
+  if (color === null || (typeof color === "string" && /^#[0-9a-fA-F]{6}$/.test(color))) return color;
+  return fail("invalid-operation", `${op.type} needs color as "#rrggbb" (such as "#e5484d") or null.`);
+}
+
 function addTrackOp(ctx: Ctx, op: AddTrackEdit): void {
   const as = claimName(ctx, op);
   const rec = op as unknown as Rec;
@@ -2141,6 +2172,7 @@ function addTrackOp(ctx: Ctx, op: AddTrackEdit): void {
     ...(muted === undefined ? {} : { muted }),
     ...(solo === undefined ? {} : { solo }),
     ...(op.busRole === undefined ? {} : { busRole: op.busRole }),
+    ...(op.color === undefined ? {} : { color: colorFor(op) }),
   });
   ctx.createdTracks.push({ id: track.id, ...(as === undefined ? {} : { as }) });
   if (as !== undefined) ctx.tracks.set(as, track.id);
@@ -2306,6 +2338,9 @@ const RUNNERS: Runners = {
   addTrack: addTrackOp,
   removeTrack: (ctx, op) => ctx.project.removeTrack(trackRef(ctx, op.trackId, "removeTrack trackId")),
   setTrackName: (ctx, op) => ctx.project.setTrackName(trackRef(ctx, op.trackId, "setTrackName trackId"), requiredString(op, "name")),
+  setTrackColor: (ctx, op) => ctx.project.setTrackColor(trackRef(ctx, op.trackId, "setTrackColor trackId"), colorFor(op)),
+  moveTrack: (ctx, op) =>
+    ctx.project.moveTrack(trackRef(ctx, op.trackId, "moveTrack trackId"), requiredNumber(op, "index", { integer: true, min: 0 })),
   setTrackVolume: (ctx, op) =>
     ctx.project.setTrackVolume(trackRef(ctx, op.trackId, "setTrackVolume trackId"), requiredNumber(op, "volume", { min: 0 })),
   setTrackMuted: (ctx, op) => ctx.project.setTrackMuted(trackRef(ctx, op.trackId, "setTrackMuted trackId"), booleanFor(op, "muted", true)!),
