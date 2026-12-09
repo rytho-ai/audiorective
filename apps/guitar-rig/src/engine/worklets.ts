@@ -1,7 +1,7 @@
 import { registerWorklet } from "@audiorective/core";
 
 /**
- * Noise gate: a linked peak follower with 4 dB of hysteresis and a smoothed gain (3 ms open, 40 ms close), no lookahead,
+ * Noise gate: a linked peak follower (30 ms release) with 6 dB of hysteresis and a smoothed gain (3 ms open, 25 ms close), no lookahead,
  * so it adds no latency. `threshold` is dBFS; at or below -89.5 the gate is off and the signal passes untouched.
  */
 export const GATE_SOURCE = `
@@ -25,10 +25,10 @@ class RigGate extends AudioWorkletProcessor {
     const thr = params.threshold[0];
     const off = thr <= -89.5;
     const openAt = Math.pow(10, thr / 20);
-    const closeAt = Math.pow(10, (thr - 4) / 20);
-    const rEnv = Math.exp(-1 / (0.06 * sampleRate));
+    const closeAt = Math.pow(10, (thr - 6) / 20);
+    const rEnv = Math.exp(-1 / (0.03 * sampleRate));
     const aG = 1 - Math.exp(-1 / (0.003 * sampleRate));
-    const rG = 1 - Math.exp(-1 / (0.04 * sampleRate));
+    const rG = 1 - Math.exp(-1 / (0.025 * sampleRate));
     const n = inp[0].length;
     for (let i = 0; i < n; i++) {
       let p = 0;

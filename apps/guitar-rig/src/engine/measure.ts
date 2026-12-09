@@ -6,7 +6,7 @@ import { Cab } from "./Cab";
 import { riffLoop } from "./dsp";
 import { buildRig, loadRigWorklets, wireRig, type DefineGraph, type Rig } from "./rig";
 
-type Mode = "chain" | "amp" | "cab";
+type Mode = "chain" | "amp" | "cab" | "stage";
 
 interface Spec {
   mode: Mode;
@@ -45,7 +45,7 @@ async function render(spec: Spec): Promise<Result> {
       handle = wireRig(rig, ctx.destination, dg, feed ?? undefined);
       if (!feed) rig.test.setRiff(true, 0);
     } else {
-      const target: AudioProcessor = spec.mode === "amp" ? rig.amp : rig.cab;
+      const target: AudioProcessor = spec.mode === "amp" ? rig.amp : spec.mode === "stage" ? rig.stage : rig.cab;
       handle = dg(() => [
         [feed!, target],
         [target, ctx.destination],
@@ -382,7 +382,7 @@ export async function assertAmp() {
   }
 }
 
-export const exam = { cabDebug, render, latencyImpulse, aliasing, cabAgainstConvolution, micMove, devtoolsLatency, assertAmp };
+export const exam = { stageTest, cabDebug, render, latencyImpulse, aliasing, cabAgainstConvolution, micMove, devtoolsLatency, assertAmp };
 
 export async function cabDebug(sampleRate: number, position: number) {
   const x = riffLoop(sampleRate);
@@ -438,4 +438,55 @@ export async function cabDebug(sampleRate: number, position: number) {
     out[`seg${s0}`] = +(10 * Math.log10(e / rr)).toFixed(1);
   }
   return out;
+}
+
+// ---- input stage: gain and gate --------------------------------------------------------------------------------
+
+/** 0.3 s loud (-12 dBFS) then 0.4 s quiet (-60 dBFS) tone bursts, three times; gate at `threshold` dBFS, gain in dB. */
+export async function stageTest(sampleRate: number, gainDb: number, threshold: number) {
+  const burst = 0.7;
+  const r = await render({
+    mode: "stage",
+    seconds: 2.4,
+    sampleRate,
+    feed: (ctx) => {
+      const n = Math.round(burst * 3 * ctx.sampleRate);
+      const b = ctx.createBuffer(1, n, ctx.sampleRate);
+      const d = b.getChannelData(0);
+      for (let i = 0; i < n; i++) {
+        const t = (i / ctx.sampleRate) % burst;
+        const amp = t < 0.3 ? Math.pow(10, -12 / 20) : Math.pow(10, -60 / 20);
+        d[i] = amp * Math.sin((2 * Math.PI * 220 * i) / ctx.sampleRate);
+      }
+      return b;
+    },
+    prepare: (rig) => {
+      rig.stage.params.gain.value = gainDb;
+      rig.stage.params.threshold.value = threshold;
+    },
+  });
+  const rms = (from: number, to: number) => {
+    let e = 0;
+    for (let i = from; i < to; i++) e += r.y[i]! * r.y[i]!;
+    return Math.sqrt(e / (to - from));
+  };
+  const sec = (s: number) => Math.round(s * sampleRate);
+  // second burst: loud 0.7..1.0 s, quiet 1.0..1.4 s (skip 150 ms after each edge for the gate and gain glides)
+  const loud = rms(sec(0.7 + 0.1), sec(1.0 - 0.02));
+  const quiet = rms(sec(1.0 + 0.3), sec(1.4 - 0.02));
+  const loudIn = Math.pow(10, -12 / 20) / Math.SQRT2;
+  const quietIn = Math.pow(10, -60 / 20) / Math.SQRT2;
+  const db = (x: number) => +(20 * Math.log10(x)).toFixed(2);
+  // largest step across the whole render, against the largest step of the 220 Hz loud sine itself
+  let step = 0;
+  for (let i = sec(0.2) + 1; i < r.y.length; i++) step = Math.max(step, Math.abs(r.y[i]! - r.y[i - 1]!));
+  return {
+    sampleRate,
+    gainDb,
+    threshold,
+    loudGainDb: db(loud / loudIn),
+    quietGainDb: db(quiet / quietIn),
+    maxSampleStep: +step.toFixed(5),
+    sineMaxStep: +((Math.pow(10, gainDb / 20) * Math.pow(10, -12 / 20) * 2 * Math.PI * 220) / sampleRate).toFixed(5),
+  };
 }

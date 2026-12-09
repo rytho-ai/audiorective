@@ -204,7 +204,7 @@ export type CabKind = "center" | "edge";
 /**
  * Two computed cabinet impulse responses. `center` is a mic on the cone: tight low end, a presence peak, 5.5 kHz roll-off.
  * `edge` is a mic at the grille edge: boomier, darker, 2.2 kHz roll-off. Both start at sample 0 (no propagation delay, so
- * convolution adds no processing latency) and have unit energy so blending them keeps the level.
+ * convolution adds no processing latency) and have the same energy (-8 dB re unit) so blending them keeps the level.
  */
 export function cabIr(kind: CabKind, sampleRate: number): Float32Array {
   const n = Math.round(0.045 * sampleRate);
@@ -241,7 +241,7 @@ export function cabIr(kind: CabKind, sampleRate: number): Float32Array {
   for (let i = 0; i < fade; i++) h[n - 1 - i] = h[n - 1 - i]! * (i / fade);
   let e = 0;
   for (let i = 0; i < n; i++) e += h[i]! * h[i]!;
-  const g = 1 / Math.sqrt(e);
+  const g = 0.4 / Math.sqrt(e); // unit energy, trimmed 8 dB so the rig does not clip the output at default settings
   for (let i = 0; i < n; i++) h[i] = h[i]! * g;
   return h;
 }
