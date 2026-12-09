@@ -1,4 +1,4 @@
-import { cell, defineGraph as defineRootGraph, type Cell, type GraphHandle } from "@audiorective/core";
+import { cell, defineGraph as defineRootGraph, type AudioProcessor, type Cell, type GraphHandle } from "@audiorective/core";
 import { EffectChain } from "@audiorective/effects";
 import { Amp, type AmpOptions } from "./Amp";
 import { Cab } from "./Cab";
@@ -42,11 +42,12 @@ export function buildRig(context: BaseAudioContext, options: RigOptions = {}): R
 export type DefineGraph = (fn: () => ReturnType<Parameters<typeof defineRootGraph>[0]>, opts?: { fade?: number }) => GraphHandle;
 
 /** The signal path, as one edge list, so the same wiring runs live (engine root graph) and offline (standalone graph). */
-export function wireRig(rig: Rig, destination: AudioNode, defineGraph: DefineGraph): GraphHandle {
+export function wireRig(rig: Rig, destination: AudioNode, defineGraph: DefineGraph, feed?: AudioNode | AudioProcessor): GraphHandle {
   return defineGraph(
     () => [
-      rig.source.value === "test" && [rig.test, rig.stage],
-      rig.source.value === "live" && rig.live && [rig.live, rig.stage],
+      feed && [feed, rig.stage],
+      !feed && rig.source.value === "test" && [rig.test, rig.stage],
+      !feed && rig.source.value === "live" && rig.live && [rig.live, rig.stage],
       [rig.stage, rig.pedals],
       [rig.pedals, rig.amp],
       [rig.amp, rig.cab],

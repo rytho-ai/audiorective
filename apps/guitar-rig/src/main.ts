@@ -1,5 +1,6 @@
 import { effect } from "@audiorective/core";
 import { createRig } from "./shell";
+import { exam } from "./engine/measure";
 import { startEngine, type LiveEngine } from "./engine/live";
 import { linToDb } from "./engine/dsp";
 
@@ -165,4 +166,5 @@ async function main(): Promise<void> {
   audio.stage.params.threshold.value = st.input.gate;
 }
 
+(window as unknown as { exam: typeof exam }).exam = exam;
 void main();

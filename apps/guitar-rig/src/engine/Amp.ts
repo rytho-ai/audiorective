@@ -3,6 +3,14 @@ import { Filter } from "@audiorective/effects";
 import { STAGE_DOMAIN, stageCurve } from "./dsp";
 import { glide } from "./util";
 
+/**
+ * Samples of delay the oversampling adds to the whole amp (three oversampled WaveShaperNodes in a row), as `assertLatency` measures
+ * it (first arrival of a unit impulse above 1e-4, identical at 44.1 and 48 kHz). The group delay of the same path is 3 samples
+ * higher per shaper-pair (peak 587 minus the 11-sample peak of the un-oversampled amp = 576 for 4x): the library's first-arrival
+ * rule sees the front of the linear-phase kernel's pre-ringing. The library's `Distortion` cannot declare this at all.
+ */
+export const AMP_LATENCY: Record<OverSampleType, number> = { none: 0, "2x": 368, "4x": 560 };
+
 export interface AmpOptions {
   /** WaveShaper oversampling for the three gain stages. Default "4x". */
   oversample?: OverSampleType;
@@ -28,7 +36,7 @@ export class Amp extends AudioProcessor<AmpParams, Record<never, never>> {
     const input = new GainNode(context);
     const stageGains: GainNode[] = [];
     const chain: AudioNode[] = [input];
-    const lowpass = [7500, 5800, 4800];
+    const lowpass = [6500, 5200, 4400];
     const bias = [0.25, 0.1, 0.05];
     for (let i = 0; i < 3; i++) {
       if (i === 0) chain.push(new BiquadFilterNode(context, { type: "highpass", frequency: 110, Q: 0.707 }));
@@ -55,7 +63,7 @@ export class Amp extends AudioProcessor<AmpParams, Record<never, never>> {
         treble: param({ default: 1 }),
         master: param({ default: 6 }),
       },
-      latency: options.latency ?? 0,
+      latency: options.latency ?? AMP_LATENCY[oversample],
     }));
     this._input = input;
     this._output = output;
