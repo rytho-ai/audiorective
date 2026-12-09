@@ -44,6 +44,28 @@ describe("AutomationClip with Clock", () => {
     clock.dispose();
   });
 
+  test.each([1, -1, 0.5])("follows a bent segment (curve %d) within 1% of its range, through a tempo ramp", async (c) => {
+    let clip!: AutomationClip;
+    let clock!: Clock;
+    const curve = new AutomationCurve([
+      { time: 0, value: 0, shape: "linear", curve: c },
+      { time: 4, value: 1, shape: "hold" },
+    ]);
+    const buffer = await renderTimeline({ seconds: 3, sampleRate: SR, channels: 1 }, (ctx, tickSource) => {
+      clock = new Clock({ context: ctx, tickSource, bpm: 60, lookAhead: 0.2 });
+      clock.bpm.setValueAtTime(60, 0).linearRampToValueAtTime(180, 2);
+      clip = new AutomationClip(curve, { target: gainTarget(ctx) });
+      clock.attach(clip);
+      clock.start();
+    });
+    const beatAt = (t: number) => (t <= 2 ? t + (t * t) / 2 : 4 + 3 * (t - 2));
+    let worst = 0;
+    for (let t = 0.001; t < 2.9; t += 0.0071) worst = Math.max(worst, Math.abs(sample(buffer, t) - curve.valueAt(Math.min(beatAt(t), 4))));
+    expect(worst).toBeLessThan(0.01);
+    clip.dispose();
+    clock.dispose();
+  });
+
   test("preserves hold jumps and discontinuous loop seams through a scheduled nonlinear tempo ramp", async () => {
     let clip!: AutomationClip;
     let clock!: Clock;

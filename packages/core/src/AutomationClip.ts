@@ -1,6 +1,7 @@
 import { effect } from "alien-signals";
 import { cell, readonlyCell, untracked, type ReadonlyCell } from "./Cell";
 import type { BeatTiming, CancellableEvent } from "./contracts";
+import { curveKnots, curveProgress } from "./automation-curve";
 import type { AutomationCurve, AutomationPoint, AutomationTarget } from "./automation";
 
 export interface AutomationClipOptions {
@@ -64,7 +65,7 @@ function valueAt(points: readonly AutomationPoint[], time: number): number {
   const a = points[i]!;
   const b = points[i + 1];
   if (time <= a.time || !b || a.shape === "hold") return a.value;
-  return a.value + ((time - a.time) / (b.time - a.time)) * (b.value - a.value);
+  return a.value + curveProgress((time - a.time) / (b.time - a.time), a.curve) * (b.value - a.value);
 }
 
 function shapeAt(points: readonly AutomationPoint[], time: number): AutomationPoint["shape"] {
@@ -237,8 +238,22 @@ export class AutomationClip {
       const b = timing.beatToTime(boundary);
       if (shapeAt(points, local) === "linear") {
         const steps = Math.ceil((b - a) / MAX_SEGMENT_SECONDS);
-        for (let i = 1; i < steps; i++) {
-          const time = a + ((b - a) * i) / steps;
+        const times: number[] = [];
+        for (let i = 1; i < steps; i++) times.push(a + ((b - a) * i) / steps);
+        // A bent segment also gets a knot wherever it turns fastest, so the 1 ms steps never straddle its steep end.
+        const origin = points[position(points, local)]!;
+        const target = points[position(points, local) + 1];
+        if (origin.curve && target) {
+          for (const knot of curveKnots(origin.curve)) {
+            const at = timing.beatToTime(base + origin.time + knot * (target.time - origin.time));
+            if (at > a && at < b) times.push(at);
+          }
+          times.sort((x, y) => x - y);
+        }
+        let previous = a;
+        for (const time of times) {
+          if (time <= previous) continue;
+          previous = time;
           const beat = timing.timeToBeat(time) - base;
           result.push({ time: time - start, value: valueAt(points, beat), shape: "linear" });
         }
