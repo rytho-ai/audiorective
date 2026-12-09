@@ -1,0 +1,124 @@
+{
+  "area": "threejs-spatial",
+  "description": "Positional audio bound to a three.js scene graph, prompted by the sound gallery exam (2026-12-09): moving sources without per-frame clicks or duplicate writes, a listener on an avatar's head rather than the camera, reparenting, instant teleports, taking a source out of the scene and back, and React mounting. Expectations describe behaviour; review also counts caller-written transform-to-audio glue.",
+  "tasks": [
+    {
+      "id": "S1-moving-source",
+      "prompt": "A three.js gallery already exists: `renderer`, `scene`, `camera`, a `bird` Object3D that the app moves along a loop every frame, and an AudioNode `birdChirp` producing the bird's call. Each frame the app calls `renderer.render(scene, camera)` and then `labels.render(scene, camera)` for a CSS2D label pass. Using the library, make the chirp come from the bird as it flies, heard through the browser's audio output. Moving the bird must not make clicks or zipper noise, and the bird's sound position should be updated once per frame, not once per render pass. Write the setup and the per-frame code. The names given here are already in scope as globals; do not import them.",
+      "hostDeclarations": "declare const renderer: import(\"three\").WebGLRenderer;\ndeclare const scene: import(\"three\").Scene;\ndeclare const camera: import(\"three\").PerspectiveCamera;\ndeclare const bird: import(\"three\").Object3D;\ndeclare const birdChirp: AudioNode;\ndeclare const labels: { render(scene: import(\"three\").Scene, camera: import(\"three\").Camera): void };",
+      "expectations": [
+        "The chirp passes through positional processing and reaches the audio output.",
+        "The sound's position follows the bird's world position (including any parent transforms) as the bird moves.",
+        "Position changes reach the audio as short smoothed transitions rather than instantaneous per-frame jumps, so movement does not click.",
+        "A second render pass in the same frame does not produce a second position update for the bird.",
+        "The caller does not hand-write panner position or orientation values every frame."
+      ],
+      "checks": [
+        {
+          "expectation": 5,
+          "label": "no hand-written panner positions",
+          "none": [
+            "\\.position[XYZ]\\s*\\.value\\s*=",
+            "\\.position[XYZ]\\s*\\.(setValueAtTime|setTargetAtTime|linearRampToValueAtTime)",
+            "\\.setPosition\\s*\\("
+          ]
+        }
+      ]
+    },
+    {
+      "id": "S2-listener-on-head",
+      "prompt": "In a first-person three.js gallery there is a `visitor` Object3D with a child `head` Object3D (the ears; its -Z axis is where the visitor looks), a first-person camera `fpCamera` and a top-down camera `topCamera`. The app renders with whichever camera is active. Using the library, make what the user hears follow the visitor's head (position and facing), so switching to the top-down view changes nothing that is heard. The head turns quickly when the user drags; the listener should keep up without audible lag. There is already an engine `engine` from the library and a `renderer`. The names given here are already in scope as globals; do not import them.",
+      "hostDeclarations": "declare const visitor: import(\"three\").Object3D;\ndeclare const head: import(\"three\").Object3D;\ndeclare const fpCamera: import(\"three\").PerspectiveCamera;\ndeclare const topCamera: import(\"three\").PerspectiveCamera;\ndeclare const renderer: import(\"three\").WebGLRenderer;\ndeclare const engine: { core: import(\"@audiorective/core\").AudioEngine };",
+      "expectations": [
+        "The audio listener's position and facing come from the head's world transform, not from either camera.",
+        "Switching the active camera between first-person and top-down leaves the listener unchanged.",
+        "The listener is updated every frame from the current head transform without lagging a frame behind or producing clicks.",
+        "The three.js audio context is the engine's context (set before any three.js listener is created, if one is used).",
+        "The caller does not hand-write listener position or orientation values every frame."
+      ],
+      "checks": [
+        {
+          "expectation": 5,
+          "label": "no hand-written listener values",
+          "none": ["listener\\.(position|forward|up)[XYZ]", "listener\\.setPosition\\s*\\(", "listener\\.setOrientation\\s*\\("]
+        }
+      ]
+    },
+    {
+      "id": "S3-reparent",
+      "prompt": "A radio sits on a `turntable` Object3D that rotates every frame; its sound already comes from it through the library (an anchor `radioAnchor` is a child of the radio mesh `radio`, which is a child of the turntable). When the user drops the radio on the `table` Object3D, move it onto the table so it stays exactly where it was in the world and stops turning with the turntable, and a key moves it back. The radio's sound must continue without a gap, restart or jump, and afterwards only the table determines where it is heard. Write the drop and move-back handlers. The names given here are already in scope as globals; do not import them.",
+      "hostDeclarations": "declare const turntable: import(\"three\").Object3D;\ndeclare const table: import(\"three\").Object3D;\ndeclare const radio: import(\"three\").Object3D;\ndeclare const radioAnchor: import(\"@audiorective/threejs\").PannerAnchor;",
+      "expectations": [
+        "The radio changes parent from the turntable to the table while keeping its world position and orientation (no jump).",
+        "The audio source is not recreated, restarted or disconnected by the move.",
+        "After the move the turntable's rotation no longer moves the radio's sound.",
+        "Moving back reverses the move the same way.",
+        "No second sync path is added; the existing anchor keeps being the only thing that updates the radio's sound position."
+      ],
+      "checks": [
+        {
+          "expectation": 5,
+          "label": "no new anchor in the handlers",
+          "none": ["new\\s+PannerAnchor\\s*\\("]
+        }
+      ]
+    },
+    {
+      "id": "S4-teleport",
+      "prompt": "A three.js gallery uses the library for positional audio: the fountain's sound is anchored to the `fountain` Object3D and the listener follows the visitor. Walking moves the visitor smoothly each frame. Add a 'go to the fountain' button that teleports the visitor in one step to `(-2, 0, 0.5)` facing the fountain. After the teleport the sound must be heard from the new place immediately, with no slow glide across the room, while normal walking stays smooth and click-free. Write the button handler and any setup it needs. `engine`, `visitor` (Object3D the listener follows), `fountain` and `fountainAnchor` exist. The names given here are already in scope as globals; do not import them.",
+      "hostDeclarations": "declare const visitor: import(\"three\").Object3D;\ndeclare const fountain: import(\"three\").Object3D;\ndeclare const fountainAnchor: import(\"@audiorective/threejs\").PannerAnchor;\ndeclare const engine: { core: import(\"@audiorective/core\").AudioEngine };\ndeclare const goButton: HTMLButtonElement;",
+      "expectations": [
+        "Clicking moves the visitor to (-2, 0, 0.5) and turns it to face the fountain.",
+        "Right after the teleport the heard positions jump to the new place instead of gliding over a smoothing time.",
+        "Ordinary walking afterwards is still smoothed (the teleport does not switch smoothing off permanently).",
+        "The caller does not hand-write panner or listener AudioParams to achieve the jump."
+      ],
+      "checks": [
+        {
+          "expectation": 4,
+          "label": "no hand-written AudioParams",
+          "none": [
+            "\\.(position|forward|up|orientation)[XYZ]\\s*\\.(value\\s*=|setValueAtTime|cancelScheduledValues|setTargetAtTime|linearRampToValueAtTime)"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "S5-out-and-back",
+      "prompt": "A `bird` Object3D carries the bird's sound anchor (created with the library) as a child. A curator button takes the bird out of the scene and another puts it back on its flight loop. While the bird is out it should be silent; when it comes back it should sound from where it actually is, never from where it was when removed, and exactly one thing should keep its sound position updated. `scene`, `bird`, `birdSpatial` (the library's positional processor for the chirp) and `birdAnchor` exist. The names given here are already in scope as globals; do not import them.",
+      "hostDeclarations": "declare const scene: import(\"three\").Scene;\ndeclare const bird: import(\"three\").Object3D;\ndeclare const birdSpatial: import(\"@audiorective/core\").Spatial;\ndeclare const birdAnchor: import(\"@audiorective/threejs\").PannerAnchor;\ndeclare const takeOut: HTMLButtonElement;\ndeclare const putBack: HTMLButtonElement;",
+      "expectations": [
+        "Taking the bird out removes it from the scene and silences its sound without disposing the audio processor.",
+        "While out, nothing keeps updating its sound position.",
+        "Putting it back re-adds it, and its sound is heard from its current position, not the stale one, before it is audible again.",
+        "After coming back there is one sync path, not two (no extra anchor or per-frame callback added)."
+      ],
+      "checks": [
+        {
+          "expectation": 4,
+          "label": "no new anchor on put back",
+          "none": ["new\\s+PannerAnchor\\s*\\("]
+        }
+      ]
+    },
+    {
+      "id": "S6-react-mount",
+      "prompt": "A React app (StrictMode on) has a module-level audio engine `engine` from the library with three positional sources `engine.radio`, `engine.bird`, `engine.fountain` (the library's positional processors). Write a `GalleryView` component that creates a three.js renderer on a canvas, builds the scene (use the existing `buildScene()` which returns `{ scene, camera, objects: { radio, bird, fountain, head } }`), anchors each source to its object, makes the listener follow `head`, and runs the render loop. Unmounting the view (leaving the gallery) must stop all scene-side syncing and rendering but keep the sound playing; mounting it again (and StrictMode's double mount) must not leave duplicate anchors, listeners, loops or auto-start handlers. The names given here are already in scope as globals; do not import them.",
+      "hostDeclarations": "declare const engine: { core: import(\"@audiorective/core\").AudioEngine; radio: import(\"@audiorective/core\").Spatial; bird: import(\"@audiorective/core\").Spatial; fountain: import(\"@audiorective/core\").Spatial };\ndeclare function buildScene(): { scene: import(\"three\").Scene; camera: import(\"three\").PerspectiveCamera; objects: { radio: import(\"three\").Object3D; bird: import(\"three\").Object3D; fountain: import(\"three\").Object3D; head: import(\"three\").Object3D } };",
+      "expectations": [
+        "Each source's sound position follows its object through the library's scene binding.",
+        "The listener follows the head object, not the camera.",
+        "The engine's context is shared with three.js and auto-start is attached to the canvas.",
+        "Unmount stops the render loop and scene-side syncing, removes the auto-start handler, and does not dispose the engine or stop the sound.",
+        "Mount after unmount (and StrictMode's double mount) leaves exactly one loop, one listener binding and one anchor per source."
+      ],
+      "checks": [
+        {
+          "expectation": 4,
+          "label": "engine not disposed on unmount",
+          "none": ["engine\\.core\\.dispose\\s*\\(", "\\.close\\s*\\(\\s*\\)"]
+        }
+      ]
+    }
+  ]
+}
