@@ -1,6 +1,6 @@
 import { untracked } from "@audiorective/core";
 import { effect } from "./detached-effect";
-import type { AutomationPoint } from "@audiorective/core/automation";
+import { curveProgress, curveThrough, expandCurves, leadPoints, type AutomationPoint } from "@audiorective/core/automation";
 import { automationAxis, type AutomationPointShape, type AutomationScale } from "./automation-axis";
 
 type LaneLabels = Readonly<{
@@ -18,6 +18,8 @@ type LaneLabels = Readonly<{
   add: string;
   /** Point-deletion caption; defaults to "Delete point". */
   remove: string;
+  /** Segment-bend input caption; defaults to "Bend". */
+  bend?: string;
 }>;
 
 export interface AutomationLaneOptions {
@@ -78,6 +80,7 @@ export function mountAutomationLane(root: HTMLElement, options: AutomationLaneOp
     add: "Add point",
     remove: "Delete point",
   };
+  const bendLabel = labels.bend ?? "Bend";
   const view = doc.createElement("div");
   view.className = "ar-automation-lane";
   view.setAttribute("role", "group");
@@ -100,6 +103,8 @@ export function mountAutomationLane(root: HTMLElement, options: AutomationLaneOp
   };
   const time = numberInput(labels.time, 0, duration);
   const value = numberInput(labels.value, axis.min, maxValue);
+  const bend = numberInput(bendLabel, -1, 1);
+  bend.step = "0.05";
   const shape = doc.createElement("select");
   shape.setAttribute("aria-label", labels.shape);
   const option = (text: string, value: string) => {
@@ -124,7 +129,7 @@ export function mountAutomationLane(root: HTMLElement, options: AutomationLaneOp
     label.append(name, input);
     return label;
   };
-  controls.append(picker, add, field(labels.time, time), field(labels.value, value), field(labels.shape, shape), remove);
+  controls.append(picker, add, field(labels.time, time), field(labels.value, value), field(labels.shape, shape), field(bendLabel, bend), remove);
   view.append(graph, controls);
   root.append(view);
 
@@ -134,16 +139,18 @@ export function mountAutomationLane(root: HTMLElement, options: AutomationLaneOp
   let enabled = true;
   let selectedTime: number | undefined;
   let gesture: { pointerId: number; previous?: AutomationPoint; point: AutomationPoint } | undefined;
+  // Bending a segment: its leaving point with the `curve` the pointer gives. A bend, like a move, is one commit.
+  let bending: { pointerId: number; base: AutomationPoint; point: AutomationPoint } | undefined;
   const abort = new AbortController();
   view.addEventListener(
     "keydown",
     (event) => {
-      if (event.key === "Escape" && !gesture && (event.target === time || event.target === value)) syncControls();
+      if (event.key === "Escape" && !gesture && !bending && (event.target === time || event.target === value)) syncControls();
     },
     { signal: abort.signal },
   );
   function escape(event: KeyboardEvent): void {
-    if (event.key !== "Escape" || !gesture) return;
+    if (event.key !== "Escape" || !(gesture || bending)) return;
     cancelGesture();
     syncControls();
     event.preventDefault();
@@ -151,8 +158,9 @@ export function mountAutomationLane(root: HTMLElement, options: AutomationLaneOp
   }
 
   function cancelGesture(): void {
-    const previous = gesture;
+    const previous = gesture ?? bending;
     gesture = undefined;
+    bending = undefined;
     doc.removeEventListener("keydown", escape, true);
     if (previous && graph.hasPointerCapture(previous.pointerId)) graph.releasePointerCapture(previous.pointerId);
   }
@@ -170,6 +178,24 @@ export function mountAutomationLane(root: HTMLElement, options: AutomationLaneOp
     return [...others, point].sort((a, b) => a.time - b.time);
   }
 
+  /** The middle of every linear segment between points that differ: where its bend handle sits. `from` is the leaving point. */
+  function bendHandles(list: readonly AutomationPoint[]): Array<{ from: AutomationPoint; time: number; value: number }> {
+    return list.flatMap((point, index) => {
+      const next = list[index + 1];
+      if (!next || point.shape !== "linear" || point.value === next.value) return [];
+      return [{ from: point, time: (point.time + next.time) / 2, value: point.value + (next.value - point.value) * curveProgress(0.5, point.curve) }];
+    });
+  }
+
+  /** `point` with the curve that puts its segment's middle at `value`; a curve near 0 is straight and stored as no curve. */
+  function bentTo(point: AutomationPoint, value: number): AutomationPoint {
+    const next = points.find((item) => item.time > point.time);
+    const base: AutomationPoint = { time: point.time, value: point.value, shape: point.shape };
+    if (!next || point.shape !== "linear" || point.value === next.value) return base;
+    const curve = Math.round(curveThrough((value - point.value) / (next.value - point.value)) * 100) / 100;
+    return Math.abs(curve) < 0.03 ? base : { ...base, curve };
+  }
+
   function draw(): void {
     if (disposed) return;
     const ctx = drawing!;
@@ -185,7 +211,13 @@ export function mountAutomationLane(root: HTMLElement, options: AutomationLaneOp
     const x = (seconds: number) => (seconds / duration) * width;
     const y = (value: number) => height * (1 - axis.position(value));
     const color = getComputedStyle(graph).color;
-    const preview = gesture ? replace(gesture.point, gesture.previous) : points;
+    const preview = gesture
+      ? replace(gesture.point, gesture.previous)
+      : bending
+        ? points.map((item) => (item === bending!.base ? bending!.point : item))
+        : points;
+    // A bent segment is drawn as the straight pieces that follow it (within 0.5% of its range).
+    const dense = expandCurves(preview);
     ctx.clearRect(0, 0, width, height);
     if (!enabled) return;
     ctx.strokeStyle = color;
@@ -203,18 +235,31 @@ export function mountAutomationLane(root: HTMLElement, options: AutomationLaneOp
     ctx.globalAlpha = 1;
     ctx.lineWidth = 2 * scale;
     ctx.beginPath();
-    ctx.moveTo(0, y(preview[0]?.value ?? defaultValue));
-    preview.forEach((point, index) => {
-      const previous = preview[index - 1];
+    ctx.moveTo(0, y(dense[0]?.value ?? defaultValue));
+    dense.forEach((point, index) => {
+      const previous = dense[index - 1];
       if (previous?.shape === "hold") ctx.lineTo(x(point.time), y(previous.value));
       ctx.lineTo(x(point.time), y(point.value));
     });
-    ctx.lineTo(width, y(preview.at(-1)?.value ?? defaultValue));
+    ctx.lineTo(width, y(dense.at(-1)?.value ?? defaultValue));
     ctx.stroke();
     for (const point of preview) {
       ctx.beginPath();
       ctx.arc(x(point.time), y(point.value), (point.time === selectedTime ? 5 : 3.5) * scale, 0, Math.PI * 2);
       ctx.fill();
+    }
+    // The bend handle of every linear segment between points that differ: a small diamond in its middle.
+    for (const handle of bendHandles(preview)) {
+      const [hx, hy, size] = [x(handle.time), y(handle.value), 3.5 * scale];
+      ctx.beginPath();
+      ctx.moveTo(hx, hy - size);
+      ctx.lineTo(hx + size, hy);
+      ctx.lineTo(hx, hy + size);
+      ctx.lineTo(hx - size, hy);
+      ctx.closePath();
+      ctx.globalAlpha = 0.6;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
     }
   }
 
@@ -230,10 +275,11 @@ export function mountAutomationLane(root: HTMLElement, options: AutomationLaneOp
     graph.tabIndex = enabled ? 0 : -1;
     graph.style.cursor = enabled ? "crosshair" : "default";
     time.max = String(duration);
-    time.disabled = value.disabled = shape.disabled = remove.disabled = !enabled || !selected;
+    time.disabled = value.disabled = shape.disabled = bend.disabled = remove.disabled = !enabled || !selected;
     time.value = selected ? String(selected.time) : "";
     value.value = selected ? String(selected.value) : "";
     shape.value = selected?.shape ?? "linear";
+    bend.value = selected ? String(selected.curve ?? 0) : "";
     if (selected) picker.value = String(selected.time);
     draw();
   }
@@ -243,7 +289,13 @@ export function mountAutomationLane(root: HTMLElement, options: AutomationLaneOp
       syncControls();
       return;
     }
-    if (previous && point.time === previous.time && point.value === previous.value && point.shape === previous.shape) {
+    if (
+      previous &&
+      point.time === previous.time &&
+      point.value === previous.value &&
+      point.shape === previous.shape &&
+      point.curve === previous.curve
+    ) {
       selectedTime = previous.time;
       syncControls();
       return;
@@ -263,15 +315,33 @@ export function mountAutomationLane(root: HTMLElement, options: AutomationLaneOp
     }
   }
 
-  function projectPoint(event: PointerEvent, mode: AutomationPoint["shape"]): AutomationPoint {
+  function projectPoint(event: PointerEvent, mode: AutomationPoint["shape"], curve?: number): AutomationPoint {
     const rect = graph.getBoundingClientRect();
     return {
       time: clamp(round(((event.clientX - rect.left) / rect.width) * duration), duration),
       value: axis.pick((rect.bottom - event.clientY) / rect.height),
       shape: mode,
+      ...(curve && mode === "linear" ? { curve } : {}),
     };
   }
 
+  /** The point whose segment's bend diamond is within 10 px of the pointer. */
+  function bendHandleAt(event: MouseEvent, rect: DOMRect): AutomationPoint | undefined {
+    return bendHandles(points).find(
+      (handle) =>
+        Math.hypot(
+          event.clientX - rect.left - (handle.time / duration) * rect.width,
+          event.clientY - rect.bottom + axis.position(handle.value) * rect.height,
+        ) < 10,
+    )?.from;
+  }
+  /** The point whose linear segment (between points that differ) lies under the pointer's time. */
+  function segmentAt(event: MouseEvent, rect: DOMRect): AutomationPoint | undefined {
+    const at = ((event.clientX - rect.left) / rect.width) * duration;
+    const from = points.findLast((point) => point.time <= at);
+    const next = from && points.find((point) => point.time > from.time);
+    return from && next && from.shape === "linear" && from.value !== next.value ? from : undefined;
+  }
   graph.onpointerdown = (event) => {
     if (disposed || !enabled || event.defaultPrevented || event.button !== 0 || gesture) return;
     event.preventDefault();
@@ -286,23 +356,54 @@ export function mountAutomationLane(root: HTMLElement, options: AutomationLaneOp
     );
     graph.focus({ preventScroll: true });
     graph.setPointerCapture(event.pointerId);
+    if (!previous) {
+      // The diamond in the middle of a linear segment, or any place on a linear segment with Alt held, bends that segment.
+      const bendFrom = bendHandleAt(event, rect) ?? (event.altKey ? segmentAt(event, rect) : undefined);
+      if (bendFrom) {
+        bending = { pointerId: event.pointerId, base: bendFrom, point: bendFrom };
+        selectedTime = bendFrom.time;
+        doc.addEventListener("keydown", escape, true);
+        draw();
+        return;
+      }
+    }
     gesture = { pointerId: event.pointerId, previous, point: previous ?? projectPoint(event, newShape) };
     doc.addEventListener("keydown", escape, true);
     draw();
   };
   graph.onpointermove = (event) => {
+    if (bending?.pointerId === event.pointerId) {
+      const rect = graph.getBoundingClientRect();
+      bending.point = bentTo(bending.base, axis.pick((rect.bottom - event.clientY) / rect.height));
+      draw();
+      return;
+    }
     if (gesture?.pointerId !== event.pointerId) return;
-    gesture.point = projectPoint(event, gesture.point.shape);
+    gesture.point = projectPoint(event, gesture.point.shape, gesture.point.curve);
     draw();
   };
   graph.onpointerup = (event) => {
+    if (bending?.pointerId === event.pointerId) {
+      const { point, base } = bending;
+      cancelGesture();
+      commit(point, base);
+      return;
+    }
     if (gesture?.pointerId !== event.pointerId) return;
     const { point, previous } = gesture;
     cancelGesture();
     commit(point, previous);
   };
+  // Double-clicking a segment's diamond straightens it.
+  graph.ondblclick = (event) => {
+    if (disposed || !enabled || event.button !== 0) return;
+    const rect = graph.getBoundingClientRect();
+    const target = bendHandleAt(event, rect);
+    if (!target || !target.curve) return;
+    commit({ time: target.time, value: target.value, shape: target.shape }, target);
+  };
   const cancel = (event: PointerEvent) => {
-    if (gesture?.pointerId !== event.pointerId) return;
+    if (gesture?.pointerId !== event.pointerId && bending?.pointerId !== event.pointerId) return;
     cancelGesture();
     draw();
   };
@@ -323,9 +424,12 @@ export function mountAutomationLane(root: HTMLElement, options: AutomationLaneOp
       syncControls();
       return;
     }
-    commit({ time: time.valueAsNumber, value: value.valueAsNumber, shape: shape.value === "hold" ? "hold" : "linear" }, previous);
+    const kept = shape.value === "hold" ? "hold" : "linear";
+    // The bend input sets the segment's curve; a hold has none.
+    const curve = bend.checkValidity() && Number.isFinite(bend.valueAsNumber) ? Math.round(bend.valueAsNumber * 100) / 100 : (previous.curve ?? 0);
+    commit({ time: time.valueAsNumber, value: value.valueAsNumber, shape: kept, ...(kept === "linear" && curve ? { curve } : {}) }, previous);
   };
-  time.onchange = value.onchange = shape.onchange = edit;
+  time.onchange = value.onchange = shape.onchange = bend.onchange = edit;
   add.onclick = () => {
     // Choose an unused position without changing the authored envelope's starting value.
     let index = 0;
@@ -336,9 +440,11 @@ export function mountAutomationLane(root: HTMLElement, options: AutomationLaneOp
     const right = points.find((point) => point.time > t);
     const v =
       left?.shape === "linear" && right
-        ? left.value + ((right.value - left.value) * (t - left.time)) / (right.time - left.time)
+        ? left.value + (right.value - left.value) * curveProgress((t - left.time) / (right.time - left.time), left.curve)
         : (left?.value ?? right?.value ?? defaultValue);
-    commit({ time: t, value: v, shape: newShape });
+    // A point placed on a bent segment carries on the bend of what remains of it.
+    const carried = newShape === "linear" ? leadPoints(points, t)[0]?.curve : undefined;
+    commit({ time: t, value: v, shape: newShape, ...(carried ? { curve: carried } : {}) });
   };
   remove.onclick = () => {
     if (disposed || !enabled) return;
@@ -376,7 +482,8 @@ export function mountAutomationLane(root: HTMLElement, options: AutomationLaneOp
       abort.abort();
       stop();
       graph.onpointerdown = graph.onpointermove = graph.onpointerup = graph.onpointercancel = graph.onlostpointercapture = null;
-      picker.onchange = time.onchange = value.onchange = shape.onchange = null;
+      picker.onchange = time.onchange = value.onchange = shape.onchange = bend.onchange = null;
+      graph.ondblclick = null;
       add.onclick = remove.onclick = null;
       resize.disconnect();
       view.remove();

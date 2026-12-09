@@ -1,4 +1,4 @@
-import { AutomationCurve, type AutomationPoint } from "@audiorective/core/automation";
+import { AutomationCurve, expandCurves, type AutomationPoint } from "@audiorective/core/automation";
 
 /** A warp marker mapping a source frame to a stretched output frame; structurally the same as the player's anchor. */
 export type ClipStretchAnchor = Readonly<{
@@ -82,7 +82,8 @@ export class ClipTimeMap {
 
   /** Insert a gain point at each warp slope change so linear ramps stay source-relative. */
   projectGain(points: readonly AutomationPoint[], sourceStart: number): readonly AutomationPoint[] {
-    const curve = new AutomationCurve(points);
+    // A bent segment is projected as the straight sub-ramps that follow it, so every piece between two output points is straight.
+    const curve = new AutomationCurve(expandCurves(points));
     const end = sourceStart + this.sourceDuration;
     const times = new Set(this.points.map(([time]) => time + sourceStart));
     for (const { time } of curve.value) if (time > sourceStart && time < end) times.add(time);

@@ -1,6 +1,6 @@
 import { Param, SchedulableParam, batch, type SignalAccessor } from "@audiorective/core";
 import { isMacroValue, type EffectMacroMapping, type EffectMacroSettings } from "./effect-preset";
-import { AutomationCurve, type AutomationPoint, type AutomationTarget } from "@audiorective/core/automation";
+import { AutomationCurve, expandCurves, windowPoints, type AutomationPoint, type AutomationTarget } from "@audiorective/core/automation";
 
 export interface EffectMacro {
   readonly id: string;
@@ -27,7 +27,9 @@ function project(mapping: EffectMacroMapping, value: number): number {
     : mapping.min + (mapping.max - mapping.min) * value;
 }
 
-function schedule(native: AudioParam, points: readonly AutomationPoint[], when: number, target?: MacroTarget): void {
+function schedule(native: AudioParam, source: readonly AutomationPoint[], when: number, target?: MacroTarget): void {
+  // A bent segment is a run of straight ramps; the macro value is expanded before a mapping projects it.
+  const points = expandCurves(source);
   native.cancelAndHoldAtTime(when);
   const mapping = target?.mapping;
   for (const [index, point] of points.entries()) {
@@ -125,11 +127,7 @@ export class LiveEffectMacro {
       if (this.run && !target.muted) {
         const { when, curve } = this.run;
         const from = Math.max(0, now - when);
-        const previous = curve.value.findLast((point) => point.time <= from);
-        const remaining: AutomationPoint[] = [
-          { time: 0, value: curve.valueAt(from), shape: previous?.shape ?? "hold" },
-          ...curve.value.filter((point) => point.time > from).map((point) => ({ ...point, time: point.time - from })),
-        ];
+        const remaining = windowPoints(curve.value, from);
         schedule(target.param.audioParam, remaining, Math.max(now, when), target);
       }
     }

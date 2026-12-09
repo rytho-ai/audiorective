@@ -1,4 +1,4 @@
-import { audioParamTarget, type AutomationPoint, type AutomationTarget } from "@audiorective/core/automation";
+import { audioParamTarget, curveKnots, curveProgress, type AutomationPoint, type AutomationTarget } from "@audiorective/core/automation";
 import type { WebClapHost, WebClapParamRun } from "@audiorective/host/webclap";
 
 /**
@@ -35,6 +35,8 @@ export function audioParamLane(param: AudioParam, context: Pick<BaseAudioContext
  * these steps (10 ms: finer than a control can be heard to move, 480 frames at 48 kHz); each step lands on its own sample, and a "hold" segment is one value.
  */
 export const WEBCLAP_LANE_STEP_SECONDS = 0.01;
+/** Closest two values of a bent segment's knots may be to each other in `laneEvents`: 0.1 ms, a few samples. */
+const LANE_KNOT_GAP_SECONDS = 1e-4;
 
 /**
  * The timed values that play `points` (relative seconds from zero, as `AutomationBinding` hands them to a target) from absolute audio time `when`: every point at its time, and along each linear segment
@@ -58,7 +60,20 @@ export function laneEvents(
     if (!next || point.shape !== "linear") return;
     const length = next.time - point.time;
     // Steps are counted from the segment's start, so a long lane does not accumulate a rounding drift.
-    for (let k = 1; k * step < length - 1e-9; k++) push(point.time + k * step, point.value + ((next.value - point.value) * (k * step)) / length);
+    if (!point.curve) {
+      for (let k = 1; k * step < length - 1e-9; k++) push(point.time + k * step, point.value + ((next.value - point.value) * (k * step)) / length);
+      return;
+    }
+    // A bent segment also gets a value at each knot of its approximation, so its steep end is not skipped between two steps; a knot within 0.1 ms of another value is the same event to a plug-in (a few samples).
+    const offsets: number[] = [];
+    for (let k = 1; k * step < length - 1e-9; k++) offsets.push(k * step);
+    for (const knot of curveKnots(point.curve)) if (knot > 0 && knot < 1) offsets.push(knot * length);
+    let last = 0;
+    for (const offset of offsets.sort((a, b) => a - b)) {
+      if (offset - last < LANE_KNOT_GAP_SECONDS || length - offset < LANE_KNOT_GAP_SECONDS) continue;
+      last = offset;
+      push(point.time + offset, point.value + (next.value - point.value) * curveProgress(offset / length, point.curve));
+    }
   });
   return events;
 }

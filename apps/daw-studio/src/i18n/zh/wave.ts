@@ -16,7 +16,7 @@ export const wave = {
   "wave.amp.in.title": "放大波形高度（僅顯示，不改音量）",
   "wave.amp.in.aria": "放大波形高度",
   "wave.auto": "片段自動化",
-  "wave.auto.title": "在波形上雙擊新增控制點，拖曳調整。Enter 切換線性或保持，Delete 刪除。",
+  "wave.auto.title": "在波形上雙擊新增控制點，拖曳調整。拖曳兩點之間的菱形可彎曲線段。Enter 切換線性或保持，Delete 刪除。",
   "wave.auto.points": "片段增益點",
   "wave.auto.edit": "編輯片段自動化",
   "wave.audition.title": "從片段開頭試聽，編排播放位置不動",

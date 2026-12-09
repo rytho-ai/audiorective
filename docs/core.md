@@ -1682,7 +1682,8 @@ types: PeakSummary
 ### `@audiorective/core/automation`
 
 ```text
-values: AutomationBinding, AutomationClip, AutomationCurve, audioParamTarget
+values: AutomationBinding, AutomationClip, AutomationCurve, CURVE_TOLERANCE, MAX_CURVE_STEPS, audioParamTarget,
+  curveKnots, curveProgress, curveThrough, expandCurves, leadPoints, normalizeAutomationPoint, windowPoints
 types: AutomationClipOptions, AutomationClipTransport, AutomationClipWindow, AutomationPoint, AutomationStartOptions,
   AutomationTarget
 ```
