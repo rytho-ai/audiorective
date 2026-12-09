@@ -1,6 +1,5 @@
 import type { App } from "../../app";
 import type { Project, ProjectTrack } from "@audiorective/daw/project";
-import { trackOrderExt } from "./track-order";
 
 /** UI state that must survive a rebuild of the arrangement (zoom, edits and so on rebuild the DOM). */
 export interface ArrangeShared {
@@ -38,16 +37,21 @@ export interface ArrangeView {
 /** Tracks shown as lanes (buses live in the mixer). */
 export const laneTracks = (tracks: readonly ProjectTrack[]) => tracks.filter((t) => t.kind !== "bus");
 
-/**
- * Lane tracks in display order. Project has no "move track" method, so the order lives in the
- * `studio.trackOrder` extension; tracks missing from it keep their Project order after the listed ones.
- * Tracked read (project.tracks + the extension).
- */
+/** Lane tracks in display order: the order of `project.tracks` without the buses. Tracked read. */
 export function orderedLaneTracks(project: Project): ProjectTrack[] {
-  const lanes = laneTracks(project.tracks);
-  const order = project.extension(trackOrderExt).value;
-  if (!order.length) return [...lanes];
-  const rank = new Map(order.map((id, i) => [id, i]));
-  const key = (t: ProjectTrack) => rank.get(t.id) ?? order.length + lanes.indexOf(t);
-  return [...lanes].sort((a, b) => key(a) - key(b));
+  return laneTracks(project.tracks);
+}
+
+/**
+ * Put a lane track at `laneIndex` among the lane tracks (0 is the first lane, counted with the track itself left out), keeping the buses where they are:
+ * `project.moveTrack` takes a place in the whole track list, so the lane is put right after the lane that now precedes it (or before the one that follows it).
+ * Call inside `project.edit`.
+ */
+export function moveLaneTrack(project: Project, trackId: string, laneIndex: number): void {
+  const rest = project.tracks.filter((track) => track.id !== trackId);
+  const lanes = rest.filter((track) => track.kind !== "bus");
+  const before = lanes[laneIndex - 1];
+  const after = lanes[laneIndex];
+  const at = before ? rest.indexOf(before) + 1 : after ? rest.indexOf(after) : rest.length;
+  project.moveTrack(trackId, at);
 }

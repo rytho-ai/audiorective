@@ -5,7 +5,7 @@ import type { TrackKind } from "@audiorective/daw/project";
 import type { App } from "../../app";
 import { h, disposer } from "../../dom";
 import { arrangementBeats, ORIGIN_W } from "../../layout";
-import { FALLBACK_TRACK_COLOR, PALETTE, setTrackColor, trackColorsExt } from "../../colors";
+import { PALETTE, setTrackColor, trackColor } from "../../colors";
 import { orderedLaneTracks, type ArrangeShared, type ArrangeView } from "./arrange-ctx";
 import { renderRuler } from "./ruler";
 import { renderSections } from "./sections";
@@ -13,7 +13,6 @@ import { renderTrackHeader } from "./track-headers";
 import { renderClips } from "./clips";
 import { renderPlayhead } from "./playhead";
 import { AUTO_H, openLanePicker, registerAutomationCommands, renderAutomationLane, visibleLanes } from "./automation";
-import { trackOrderExt } from "./track-order";
 import { defaultRowH, trackHeight, trackHeightsExt } from "./track-height";
 import { mountOverview } from "./overview";
 import { captureArrange, playArrangeMotion } from "./arrange-motion";
@@ -64,7 +63,6 @@ export function mountArrangement(root: HTMLElement, app: App): () => void {
     const tracks = orderedLaneTracks(project);
     const pxPerBeat = app.ui.pxPerBeat.value;
     app.ui.automationOpen.value; // tracked: lanes open / close
-    project.extension(trackColorsExt).value; // tracked: recolour
     project.markers; // tracked: redraw sections
     project.tempoMap; // tracked: tempo edits move audio clips
     project.signature;
@@ -377,15 +375,15 @@ function build(view: ArrangeView): () => void {
 }
 
 function colorOf(view: ArrangeView, trackId: string): string {
-  return view.app.project.extension(trackColorsExt).value[trackId] ?? FALLBACK_TRACK_COLOR;
+  return trackColor(view.app.project, trackId);
 }
 
 /** New track in one Undo step: name, kind and the next free palette colour; then rebuild the live graph. */
 function addTrack(app: App, kind: Extract<TrackKind, "audio" | "midi">): void {
   const project = app.project;
-  const used = project.extension(trackColorsExt).value;
+  const used = project.tracks.map((track) => track.color);
   const palette = Object.values(PALETTE).filter((c) => c !== PALETTE.grey);
-  const colour = palette.find((c) => !Object.values(used).includes(c)) ?? palette[project.tracks.length % palette.length]!;
+  const colour = palette.find((c) => !used.includes(c)) ?? palette[project.tracks.length % palette.length]!;
   const count = project.tracks.filter((t) => t.kind === kind).length + 1;
   let id = "";
   const trackName = t(kind === "audio" ? "arrange.newAudioName" : "arrange.newMidiName", { n: count });
@@ -395,10 +393,6 @@ function addTrack(app: App, kind: Extract<TrackKind, "audio" | "midi">): void {
       const created = project.addTrack(trackName, kind);
       id = created.id;
       setTrackColor(project, created.id, colour);
-      // keep the display order stable: the new track goes last
-      project.extension(trackOrderExt).update((arr) => {
-        if (arr.length) arr.push(created.id);
-      });
     },
     { author: app.author },
   );
