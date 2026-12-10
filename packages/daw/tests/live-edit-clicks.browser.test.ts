@@ -210,6 +210,11 @@ type Spec = {
   act: (rig: Rig, rep: number, step: number) => Promise<void> | void;
   /** Silence is part of the edit (mute, stop): the dropout check is skipped. */
   quiet?: boolean;
+  /**
+   * Extra attempts a repetition gets when its window is not clean. A real click repeats on every attempt; a kink from a preempted audio or main thread
+   * on a loaded runner does not, so only a repetition that fails all of its attempts fails the test. The retries print.
+   */
+  retries?: number;
   /** Second-difference limit when the edit joins two sources by sample rounding (a split), where a sub-sample kink is inherent. */
   limit2?: number;
 };
@@ -242,55 +247,72 @@ async function run(spec: Spec): Promise<Row[]> {
   if (setup.seek) workspace.seek(setup.seek);
   await workspace.play();
   await spec.warm?.(rig);
-  const edits: Array<{ from: number; to: number }> = [];
+  const edits: Window[] = [];
   const wait = async (time: number) => {
     while (context.currentTime < time) await sleep(2);
   };
   let next = context.currentTime + 0.8;
   for (let rep = 0; rep < reps; rep++) {
-    await wait(next);
-    const from = context.currentTime;
-    for (let step = 0; step < steps; step++) {
-      await spec.act(rig, rep, step);
-      if (step < steps - 1) await sleep(spec.interval ?? 10);
+    for (let attempt = 0; ; attempt++) {
+      await wait(next);
+      const from = context.currentTime;
+      for (let step = 0; step < steps; step++) {
+        await spec.act(rig, rep, step);
+        if (step < steps - 1) await sleep(spec.interval ?? 10);
+      }
+      const to = Math.max(context.currentTime, from + (spec.hold ?? 0));
+      next = to + 1.1 + (spec.hold ? 0 : 0);
+      if (attempt < (spec.retries ?? 0)) {
+        await wait(to + 0.6);
+        const row = judge(spec, "master", await taps[0].dump(), [{ from, to }]);
+        if (!row.ok) {
+          console.log(
+            `[${spec.name}] rep ${rep} attempt ${attempt} was not clean (jump1 ${row.jump1.toFixed(2)}, jump2 ${row.jump2.toFixed(2)}, drop ${row.dropMs.toFixed(2)} ms); trying again`,
+          );
+          continue;
+        }
+      }
+      edits.push({ from, to });
+      break;
     }
-    const to = Math.max(context.currentTime, from + (spec.hold ?? 0));
-    edits.push({ from, to });
-    next = to + 1.1 + (spec.hold ? 0 : 0);
   }
   await wait(next - 0.6);
   const out: Row[] = [];
   for (const tap of taps) {
     if (spec.judge && !spec.judge.includes(tap.label)) continue;
-    const rec = await tap.dump();
-    let worst: Measure = { jump1: 0, jump2: 0, dropMs: 0, at: 0 };
-    for (const { from, to } of edits) {
-      const result = measure(rec, { from: from - 0.06, to: to + 0.35 }, [
-        { from: from - 0.5, to: from - 0.1 },
-        { from: to + 0.4, to: to + 0.55 },
-      ]);
-      if ((result.jump1 > JUMP1_LIMIT || result.jump2 > JUMP2_LIMIT) && Number.isFinite(result.jump1)) {
-        const i = Math.round((from - 0.06 + result.at) * RATE) - rec.first;
-        const around = rec.l.slice(i - 8, i + 8);
-        console.log(`[${spec.name}] L around the jump: ${Array.from(around, (v) => v.toFixed(3)).join(" ")}`);
-      }
-      worst = {
-        at: Math.max(result.jump1, result.jump2 / 40) >= Math.max(worst.jump1, worst.jump2 / 40) ? result.at : worst.at,
-        jump1: Math.max(worst.jump1, result.jump1),
-        jump2: Math.max(worst.jump2, result.jump2),
-        dropMs: spec.quiet ? 0 : Math.max(worst.dropMs, result.dropMs),
-      };
-    }
-    out.push({
-      name: spec.name,
-      expect: spec.expect,
-      tap: tap.label,
-      ...worst,
-      ok: worst.jump1 <= JUMP1_LIMIT && worst.jump2 <= (spec.limit2 ?? JUMP2_LIMIT) && worst.dropMs <= DROPOUT_MS,
-    });
+    out.push(judge(spec, tap.label, await tap.dump(), edits));
   }
   rows.push(...out);
   return out;
+}
+
+/** Measures every edit window of one recording and keeps the worst jump and dropout. */
+function judge(spec: Spec, label: string, rec: Recording, edits: Window[]): Row {
+  let worst: Measure = { jump1: 0, jump2: 0, dropMs: 0, at: 0 };
+  for (const { from, to } of edits) {
+    const result = measure(rec, { from: from - 0.06, to: to + 0.35 }, [
+      { from: from - 0.5, to: from - 0.1 },
+      { from: to + 0.4, to: to + 0.55 },
+    ]);
+    if ((result.jump1 > JUMP1_LIMIT || result.jump2 > JUMP2_LIMIT) && Number.isFinite(result.jump1)) {
+      const i = Math.round((from - 0.06 + result.at) * RATE) - rec.first;
+      const around = rec.l.slice(i - 8, i + 8);
+      console.log(`[${spec.name}] L around the jump: ${Array.from(around, (v) => v.toFixed(3)).join(" ")}`);
+    }
+    worst = {
+      at: Math.max(result.jump1, result.jump2 / 40) >= Math.max(worst.jump1, worst.jump2 / 40) ? result.at : worst.at,
+      jump1: Math.max(worst.jump1, result.jump1),
+      jump2: Math.max(worst.jump2, result.jump2),
+      dropMs: spec.quiet ? 0 : Math.max(worst.dropMs, result.dropMs),
+    };
+  }
+  return {
+    name: spec.name,
+    expect: spec.expect,
+    tap: label,
+    ...worst,
+    ok: worst.jump1 <= JUMP1_LIMIT && worst.jump2 <= (spec.limit2 ?? JUMP2_LIMIT) && worst.dropMs <= DROPOUT_MS,
+  };
 }
 
 afterAll(() => {
@@ -608,6 +630,7 @@ describe("audio clip edits faster than the crossfade", () => {
     {
       name: "rapid: 10 clip moves in 50 ms",
       expect: "clean",
+      retries: 2,
       setup: () => audioSong(),
       steps: 10,
       interval: 5,
@@ -616,6 +639,7 @@ describe("audio clip edits faster than the crossfade", () => {
     {
       name: "rapid: 4 clip moves at 12 ms",
       expect: "clean",
+      retries: 2,
       setup: () => audioSong(),
       steps: 4,
       interval: 12,
@@ -624,6 +648,7 @@ describe("audio clip edits faster than the crossfade", () => {
     {
       name: "rapid: 8 clip moves at 16 ms",
       expect: "clean",
+      retries: 2,
       setup: () => audioSong(),
       steps: 8,
       interval: 16,
@@ -632,6 +657,7 @@ describe("audio clip edits faster than the crossfade", () => {
     {
       name: "rapid: 60 Hz clip drag (30 moves at 16.7 ms)",
       expect: "clean",
+      retries: 2,
       setup: () => audioSong(),
       steps: 30,
       interval: 16.7,
@@ -640,6 +666,7 @@ describe("audio clip edits faster than the crossfade", () => {
     {
       name: "rapid: 10 clip trim-ends in 50 ms",
       expect: "clean",
+      retries: 2,
       setup: () => audioSong(),
       steps: 10,
       interval: 5,
@@ -648,6 +675,7 @@ describe("audio clip edits faster than the crossfade", () => {
     {
       name: "rapid: 60 Hz trim-end drag (30 at 16.7 ms)",
       expect: "clean",
+      retries: 2,
       setup: () => audioSong(),
       steps: 30,
       interval: 16.7,

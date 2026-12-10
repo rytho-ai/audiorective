@@ -134,5 +134,7 @@ describe("a split clip in a beats file comes back where it was", () => {
       reopened.dispose();
     }
     expect(worst).toBeLessThan(1e-9);
-  });
+    // Thirteen open, split, save and reopen round trips of a 4 MB archive (inflate and deflate dominate): about 2 s locally and on one pinned CPU, 5 s beside two busy loops, and 5.6 s
+    // on a shared CI runner, over vitest's 5 s default. The timeout bounds a hang, not speed.
+  }, 60_000);
 });

@@ -39,6 +39,8 @@ async function render(
 ) {
   const ctx = new OfflineAudioContext(1, Math.round(SR * seconds), SR);
   const chain = build(ctx);
+  // Worklet-backed effects (PingPongDelay since #103) pass nothing until their module is in.
+  await Promise.all(chain.cells.effects.value.map((e) => e.ready));
   const src = source === "sine" ? new OscillatorNode(ctx, { frequency: 330 }) : new ConstantSourceNode(ctx, { offset: 0.25 });
   const amp = new GainNode(ctx, { gain: 0.25 });
   src.connect(amp).connect(chain.input);

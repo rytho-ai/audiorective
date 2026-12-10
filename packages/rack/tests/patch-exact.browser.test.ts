@@ -24,9 +24,9 @@ const Tone = defineModule({
 });
 const catalog = createCatalog([Tone]);
 
-const open: Array<() => void> = [];
-afterEach(() => {
-  while (open.length) open.pop()!();
+const open: Array<() => void | Promise<void>> = [];
+afterEach(async () => {
+  while (open.length) await open.pop()!();
 });
 
 /** Long enough for the param read-back (a rAF loop every 100 ms per context) to run several times. */
@@ -50,6 +50,7 @@ async function standalone(initial: Patch, output?: string) {
   open.push(() => {
     rack.dispose();
     engine.dispose();
+    return context.state === "closed" ? undefined : context.close();
   });
   return { rack, patch, context };
 }
@@ -105,7 +106,7 @@ describe("a hosted rack leaves the host's patch alone", () => {
     const rack: Rack = createRack({ host: { context, destination: context.destination }, catalog, patch, apply: (e) => void calls.push(e) });
     open.push(() => {
       rack.dispose();
-      void context.close();
+      return context.close();
     });
     await settle();
     expect(calls).toEqual([]);
