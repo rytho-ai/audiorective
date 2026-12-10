@@ -20,7 +20,7 @@ Audio starts on the first click or key press (a browser rule). `?mcp` (or `?mcp=
 - **Pedals**: drag a pedal along the floor to reorder it, stomp the switch to bypass, drag a knob up or down, click a pedal for the large editor (move, remove). The library
   adds the ones that are not on the floor. Edits while a note rings do not click.
 - **Amp and cab**: select the amp for gain, bass, middle, treble, master and the microphone, which you drag over the grille (cone centre is bright, the edge is dark).
-- **Tuner**: reads the dry input (before gain, gate and pedals), so pedals never confuse it. It keeps the last note on the card for a second after the string stops.
+- **Tuner**: reads the dry input (before gain, gate and pedals), so pedals never confuse it. It keeps the last note on the card for a second after the string stops (`hold: 1.2`).
 - **Presets and scenes**: the top bar has prev/next/save and a save-as-new button for presets, and four scenes, each a set of pedals that are on. The unsaved state survives a reload.
 - **Latency**: input (what the browser reports), processing (what the graph declares), output (the context's base and output latency), and the total.
 

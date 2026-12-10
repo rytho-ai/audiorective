@@ -83,23 +83,11 @@ async function main(): Promise<void> {
   requestAnimationFrame(frame);
 
   // ---- tuner: the dry input -> LivePitch -> the shell's tuner card ---------------------------------------------------------------
-  const TUNER_HOLD_MS = 1200; // the last reading stays on the card this long after the note is gone (LivePitch itself lets go after 60 ms)
-  let held: { note: string; hz: number; cents: number } | null = null;
-  let heldAt = -Infinity;
-  const tuner = audio.tuner!;
+  const tuner = audio.tuner!; // built with hold: 1.2, so the last note stays on the card for a second after the string stops
   effect(() => {
     const r = tuner.cells.reading.value;
-    // `voiced` does not narrow the other fields in the library's type, so they are checked too
-    if (r.voiced && r.note !== null && r.hz !== null && r.cents !== null) {
-      held = { note: r.note, hz: r.hz, cents: r.cents };
-      heldAt = performance.now();
-    }
+    rig.setTuner(r.voiced ? { note: r.note, hz: r.hz, cents: r.cents } : null);
   });
-  const showTuner = () => {
-    const r = performance.now() - heldAt < TUNER_HOLD_MS ? held : null;
-    rig.setTuner(r);
-  };
-  setInterval(showTuner, 25);
 
   // ---- shell events -> engine ------------------------------------------------------------------------------
   // pedals: one EffectChain; every edit goes through a queue so an add (which awaits the pedal's worklet) lands before a later move

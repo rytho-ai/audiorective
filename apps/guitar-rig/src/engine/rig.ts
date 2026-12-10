@@ -39,7 +39,7 @@ export function buildRig(context: BaseAudioContext, options: RigOptions = {}): R
     cab: new Cab(context),
     source: cell<Source>("test"),
     // a guitar's low E is 82 Hz; minHz 70 keeps the analysis window at 32 ms (drop D is 73 Hz)
-    tuner: options.live === false ? null : new LivePitch(context, { minHz: 70 }),
+    tuner: options.live === false ? null : new LivePitch(context, { minHz: 70, hold: 1.2 }),
   };
 }
 
