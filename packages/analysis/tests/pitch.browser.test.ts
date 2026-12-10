@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, expectTypeOf, test } from "vitest";
 import {
   AnalysisResultError,
   catalog,
@@ -345,6 +345,53 @@ describe("the live tracker (the code behind LivePitch)", () => {
     const ended = readings.findIndex((r, i) => i > 40 && !r.voiced);
     expect((ended + 1) * HOP - 0.5).toBeLessThan(2.25 / 30 + 0.06 + 0.03);
     expect(readings.slice(ended).every((r) => !r.voiced)).toBe(true);
+  });
+
+  test("`hold` sets how long the last reading stays after the sound stops (default 0.06 s)", () => {
+    const sound = Float32Array.from([...sine(220, 0.5, RATE), ...new Float32Array(RATE * 2)]);
+    const withHold = (hold?: number) =>
+      createLiveTracker({
+        sampleRate: RATE,
+        minHz: 30,
+        maxHz: 2000,
+        hop: HOP,
+        minClarity: 0.8,
+        a4: 440,
+        floor: 10 ** (-55 / 20),
+        ...(hold === undefined ? {} : { hold }),
+      });
+    /** Seconds after the sound stops until the first reading that is not voiced. */
+    const endedAfter = (readings: PitchReading[]) => (readings.findIndex((r, i) => i > 40 && !r.voiced) + 1) * HOP - 0.5;
+    const none = run(sound, withHold(0));
+    const normal = run(sound, withHold());
+    const same = run(sound, withHold(0.06));
+    const long = run(sound, withHold(1));
+    console.info(
+      `hold: the reading ends ${(endedAfter(none) * 1000).toFixed(0)} ms (hold 0), ${(endedAfter(normal) * 1000).toFixed(0)} ms (default), ${(endedAfter(long) * 1000).toFixed(0)} ms (hold 1) after the sound stops`,
+    );
+    expect(same.map((r) => r.hz)).toEqual(normal.map((r) => r.hz)); // the default is 0.06
+    expect(endedAfter(none)).toBeLessThan(endedAfter(normal));
+    expect(endedAfter(normal) - endedAfter(none)).toBeGreaterThan(0.04);
+    expect(endedAfter(long) - endedAfter(normal)).toBeGreaterThan(0.9);
+    expect(endedAfter(long) - endedAfter(normal)).toBeLessThan(1.1);
+    // while held, the note stays; afterwards it is silent for good
+    const heldRange = long.slice(Math.round(0.5 / HOP) + 10, Math.round(1.4 / HOP));
+    expect(heldRange.every((r) => r.voiced && r.note === "A3")).toBe(true);
+    expect(long.slice(Math.round(1.7 / HOP)).every((r) => !r.voiced)).toBe(true);
+  });
+
+  test("a reading narrows on `voiced`", () => {
+    const r: PitchReading = run(sine(220, 0.5, RATE)).at(-1)!;
+    if (r.voiced) {
+      expectTypeOf(r.note).toEqualTypeOf<string>();
+      expectTypeOf(r.hz).toEqualTypeOf<number>();
+      expectTypeOf(r.cents).toEqualTypeOf<number>();
+      expectTypeOf(r.midi).toEqualTypeOf<number>();
+    } else {
+      expectTypeOf(r.note).toEqualTypeOf<null>();
+      expectTypeOf(r.hz).toEqualTypeOf<null>();
+    }
+    expect(r.voiced).toBe(true);
   });
 
   test("a change to another note is followed after 3 agreeing frames, an octave glitch of one frame is not", () => {

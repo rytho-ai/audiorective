@@ -81,5 +81,34 @@ describe("LivePitch", () => {
     expect(() => new LivePitch(context, { maxHz: 20_000 })).toThrow(RangeError);
     expect(() => new LivePitch(context, { hop: 0 })).toThrow(RangeError);
     expect(() => new LivePitch(context, { a4: -1 })).toThrow(RangeError);
+    expect(() => new LivePitch(context, { hold: -1 })).toThrow(RangeError);
+    expect(() => new LivePitch(context, { hold: NaN })).toThrow(RangeError);
+  }, 30_000);
+
+  test("hold keeps the note after the sound stops: with 1 s a tone that ended 0.95 s before the end still reads, with the default it does not", async () => {
+    const samples = new Float32Array(RATE * 2);
+    samples.set(sine(329.628, 0.8, RATE), RATE / 4); // 0.25 s to 1.05 s
+    const short = await render(samples);
+    const long = await render(samples, { hold: 1 });
+    expect(short.last.voiced).toBe(false);
+    expect(long.last).toMatchObject({ voiced: true, note: "E4" }); // the render ends 0.95 s after the tone
+  }, 30_000);
+
+  test("built in an offline graph and rendered at once, without awaiting `ready`, it passes the audio through and reads nothing", async () => {
+    // A rig builder constructs the graph and starts the render in one go: the worklet is not in the graph yet, which is harmless.
+    const samples = sine(220, 0.5, RATE);
+    const context = new OfflineAudioContext(1, samples.length, RATE);
+    const tuner = new LivePitch(context);
+    const buffer = context.createBuffer(1, samples.length, RATE);
+    buffer.copyToChannel(samples as Float32Array<ArrayBuffer>, 0);
+    const source = new AudioBufferSourceNode(context, { buffer });
+    source.connect(tuner.input);
+    tuner.output.connect(context.destination);
+    source.start();
+    const rendered = await context.startRendering();
+    expect(rendered.getChannelData(0)[10_000]).toBeCloseTo(samples[10_000], 6);
+    await expect(tuner.ready).resolves.toBeUndefined(); // the module still loads, after the render
+    expect(tuner.cells.reading.value.voiced).toBe(false);
+    tuner.dispose();
   }, 30_000);
 });
