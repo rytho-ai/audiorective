@@ -76,3 +76,100 @@ describe("Reverb", () => {
     fx.dispose();
   });
 });
+
+describe("Reverb decay changes", () => {
+  const rate = 44100;
+
+  /** Renders a Reverb (wet 1) fed by `source`, running `writes` (time, decay) from suspend callbacks. */
+  async function render(seconds: number, source: (ctx: OfflineAudioContext) => AudioNode, writes: ReadonlyArray<readonly [number, number]>) {
+    const ctx = new OfflineAudioContext(1, Math.round(seconds * rate), rate);
+    const fx = new Reverb(ctx, { decay: 0.3, preDelay: 0, wet: 1 });
+    source(ctx).connect(fx.input);
+    fx.output.connect(ctx.destination);
+    const times = [...new Set(writes.map(([time]) => Math.round((time * rate) / 128) * 128))];
+    for (const frame of times) {
+      void ctx.suspend(frame / rate).then(() => {
+        for (const [time, decay] of writes) if (Math.round((time * rate) / 128) * 128 === frame) fx.params.decay.value = decay;
+        return ctx.resume();
+      });
+    }
+    const out = (await ctx.startRendering()).getChannelData(0);
+    fx.dispose();
+    return out;
+  }
+
+  /** Seeded white noise at 0.25, looped: a broadband signal, so the reverb's output level builds up smoothly (a pure tone's partial sums can overshoot). */
+  const noiseSource = (ctx: OfflineAudioContext) => {
+    const buffer = new AudioBuffer({ length: rate, numberOfChannels: 1, sampleRate: rate });
+    let state = 12345;
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < data.length; i++) {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      data[i] = (state / 4294967296 - 0.5) * 0.5;
+    }
+    const src = new AudioBufferSourceNode(ctx, { buffer, loop: true });
+    src.start();
+    return src;
+  };
+  const maxStep = (data: Float32Array, from: number, to: number) => {
+    let max = 0;
+    for (let i = Math.round(from * rate) + 1; i < Math.round(to * rate); i++) max = Math.max(max, Math.abs(data[i]! - data[i - 1]!));
+    return max;
+  };
+  const energy = (data: Float32Array, from: number, to: number) => {
+    let sum = 0;
+    for (let i = Math.round(from * rate); i < Math.round(to * rate); i++) sum += data[i]! * data[i]!;
+    return sum;
+  };
+
+  it("changes decay mid-signal without a step larger than the steady state's", async () => {
+    for (const to of [1.5, 0.1]) {
+      const data = await render(2.5, noiseSource, [[0.8, to]]);
+      // the largest sample-to-sample step of the same reverb held at the old and at the new decay, settled
+      const steady = Math.max(maxStep(await render(2.5, noiseSource, []), 2, 2.5), maxStep(await render(2.5, noiseSource, [[0, to]]), 2, 2.5));
+      const around = maxStep(data, 0.78, 1.2);
+      expect(steady).toBeGreaterThan(1e-4);
+      expect(around).toBeLessThanOrEqual(steady);
+    }
+  });
+
+  it("lets the old tail ring out instead of cutting it", async () => {
+    const burst = (ctx: OfflineAudioContext) => {
+      const src = new ConstantSourceNode(ctx, { offset: 1 });
+      const gate = new GainNode(ctx, { gain: 0 });
+      gate.gain.setValueAtTime(1, 0.01);
+      gate.gain.setValueAtTime(0, 0.06);
+      src.start();
+      return src.connect(gate);
+    };
+    const reference = await render(1, burst, [[0.05, 2]]);
+    const changed = await render(1, burst, [
+      [0.05, 2],
+      [0.3, 0.1],
+    ]);
+    const before = energy(reference, 0.3, 0.6);
+    const after = energy(changed, 0.3, 0.6);
+    expect(before).toBeGreaterThan(0);
+    expect(after / before).toBeGreaterThan(0.8);
+  });
+
+  it("builds a bounded number of impulse responses for a burst of writes", async () => {
+    const RealBuffer = globalThis.AudioBuffer;
+    let built = 0;
+    globalThis.AudioBuffer = class extends RealBuffer {
+      constructor(options: AudioBufferOptions) {
+        super(options);
+        built++;
+      }
+    };
+    try {
+      const writes = Array.from({ length: 60 }, (_, i): [number, number] => [0.5 + i * 0.005, 0.2 + i * 0.02]);
+      await render(1.5, noiseSource, writes);
+    } finally {
+      globalThis.AudioBuffer = RealBuffer;
+    }
+    // one at construction, then at most one swap per 100 ms of the 300 ms drag, plus the trailing one
+    expect(built).toBeLessThanOrEqual(6);
+    expect(built).toBeGreaterThan(1);
+  });
+});
