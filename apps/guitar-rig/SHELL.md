@@ -1,6 +1,6 @@
 # Guitar rig shell
 
-The UI of the guitar rig: an input plate, up to seven pedals joined by cables, a "Duo 50" amp head on a 2x12 cab, a large editor for the selected gear, a library, latency and level displays. It draws the rig, reports input and shows what it is told to show. It **makes no sound, creates no AudioContext and imports no audiorective package**. The sound lives in `src/engine/` (the app), not in `src/shell/`.
+The UI of the guitar rig: an input plate, up to ten pedals joined by cables, a "Duo 50" amp head on a 2x12 cab, a large editor for the selected gear, a library, latency and level displays. It draws the rig, reports input and shows what it is told to show. It **makes no sound, creates no AudioContext and imports no audiorective package**. The sound lives in `src/engine/` (the app), not in `src/shell/`.
 
 ```ts
 import { createRig } from "./shell";
@@ -16,7 +16,7 @@ The container gets class `rig` and is filled with the whole page. The shell's CS
 ## What the user can do
 
 - **Input** (strip under the top bar): source switch 測試音源 (`test`, default) / 吉他輸入 (`live`); device picker (enabled only for `live`); input gain and noise gate knobs; a status line. The input meter and the output meter are in the top bar.
-- **Pedals**: seven types, each at most once (id = type). Drag a knob vertically (160 px = full range; double-click = default; arrow keys nudge, Shift x10). Stomp the metal switch to bypass; the LED follows. Click a pedal or the amp to select it; the editor shows it large with the readout, move earlier/later, and remove.
+- **Pedals**: ten types, each at most once (id = type). Drag a knob vertically (160 px = full range; double-click = default; arrow keys nudge, Shift x10). Stomp the metal switch to bypass; the LED follows. Click a pedal or the amp to select it; the editor shows it large with the readout, move earlier/later, and remove.
 - **Reorder**: drag a pedal along the floor; it lands where you drop it. Drop it off the floor (more than 30 px above or below) or press Escape to cancel: nothing is emitted.
 - **Add / remove**: the library lists the types that are not on the floor; the editor has 從鏈上移除.
 - **Amp**: gain, bass, middle, treble, master. **Cab mic**: select the amp; drag the orange mic over the grille (editor only).
@@ -79,32 +79,40 @@ rig.select(id); rig.setRiff(on)
 
 Every knob maps its 0..1 position linearly to the range below. `value` in events is in the unit shown; `norm` is the position. The "default" is the position the knob starts at and double-click returns to. Ranges and defaults live in `src/shell/defs.ts` (`PEDALS`, `AMP`, `INPUT_KNOBS`); the mappings are the ones the approved mockup used for its synthesised sound, so use them as the audio mapping too.
 
-| gear (id / target) | knob    | legend  | range      | unit                          | default   |
-| ------------------ | ------- | ------- | ---------- | ----------------------------- | --------- |
-| `compressor`       | sustain | SUSTAIN | 0 .. 10    | -                             | 5.5       |
-|                    | level   | LEVEL   | 0 .. 12    | dB (make-up)                  | 5.4       |
-| `overdrive`        | drive   | DRIVE   | 0 .. 10    | -                             | 5.5       |
-|                    | tone    | TONE    | 0 .. 10    | -                             | 5.0       |
-|                    | level   | LEVEL   | 0 .. 10    | -                             | 6.0       |
-| `fuzz`             | fuzz    | FUZZ    | 0 .. 10    | -                             | 6.0       |
-|                    | volume  | VOLUME  | 0 .. 10    | -                             | 5.0       |
-| `chorus`           | rate    | RATE    | 0.1 .. 4.1 | Hz                            | 1.50      |
-|                    | depth   | DEPTH   | 0 .. 6     | ms (delay sweep)              | 3.0       |
-|                    | mix     | MIX     | 0 .. 100   | %                             | 50        |
-| `echo`             | time    | TIME    | 60 .. 800  | ms                            | 393       |
-|                    | repeats | REPEATS | 0 .. 85    | % feedback                    | 34        |
-|                    | mix     | MIX     | 0 .. 100   | %                             | 35        |
-| `reverb`           | decay   | DECAY   | 0.4 .. 4.0 | s                             | 2.20      |
-|                    | mix     | MIX     | 0 .. 100   | %                             | 30        |
-| `tremolo`          | speed   | SPEED   | 1 .. 12    | Hz                            | 6.5       |
-|                    | depth   | DEPTH   | 0 .. 100   | %                             | 50        |
-| `amp`              | gain    | GAIN    | 0 .. 10    | -                             | 4.5       |
-|                    | bass    | BASS    | -12 .. +12 | dB (low shelf)                | 0         |
-|                    | middle  | MIDDLE  | -10 .. +10 | dB                            | +1.0      |
-|                    | treble  | TREBLE  | -10 .. +10 | dB (high shelf)               | +1.0      |
-|                    | master  | MASTER  | 0 .. 10    | -                             | 6.0       |
-| `input`            | gain    | GAIN    | -12 .. +24 | dB                            | 0         |
-|                    | gate    | GATE    | -90 .. -30 | dBFS threshold, **-90 = off** | -90 (off) |
+| gear (id / target) | knob    | legend  | range      | unit                                           | default   |
+| ------------------ | ------- | ------- | ---------- | ---------------------------------------------- | --------- |
+| `compressor`       | sustain | SUSTAIN | 0 .. 10    | -                                              | 5.5       |
+|                    | level   | LEVEL   | 0 .. 12    | dB (make-up)                                   | 5.4       |
+| `overdrive`        | drive   | DRIVE   | 0 .. 10    | -                                              | 5.5       |
+|                    | tone    | TONE    | 0 .. 10    | -                                              | 5.0       |
+|                    | level   | LEVEL   | 0 .. 10    | -                                              | 6.0       |
+| `fuzz`             | fuzz    | FUZZ    | 0 .. 10    | -                                              | 6.0       |
+|                    | volume  | VOLUME  | 0 .. 10    | -                                              | 5.0       |
+| `chorus`           | rate    | RATE    | 0.1 .. 4.1 | Hz                                             | 1.50      |
+|                    | depth   | DEPTH   | 0 .. 6     | ms (delay sweep)                               | 3.0       |
+|                    | mix     | MIX     | 0 .. 100   | %                                              | 50        |
+| `echo`             | time    | TIME    | 60 .. 800  | ms                                             | 393       |
+|                    | repeats | REPEATS | 0 .. 85    | % feedback                                     | 34        |
+|                    | mix     | MIX     | 0 .. 100   | %                                              | 35        |
+| `reverb`           | decay   | DECAY   | 0.4 .. 4.0 | s                                              | 2.20      |
+|                    | mix     | MIX     | 0 .. 100   | %                                              | 30        |
+| `tremolo`          | speed   | SPEED   | 1 .. 12    | Hz                                             | 6.5       |
+|                    | depth   | DEPTH   | 0 .. 100   | %                                              | 50        |
+| `autowah`          | sens    | SENS    | 0 .. 10    | - (how far the playing level opens the filter) | 5.5       |
+|                    | range   | RANGE   | 1 .. 5     | octaves above 280 Hz                           | 3.0       |
+|                    | release | RELEASE | 0.05 .. 1  | s (how slowly the filter closes)               | 0.30      |
+| `vibrato`          | rate    | RATE    | 1 .. 10    | Hz                                             | 5.0       |
+|                    | depth   | DEPTH   | 0 .. 100   | cents (peak pitch deviation)                   | 30        |
+| `bitcrusher`       | bits    | BITS    | 1 .. 16    | bits                                           | 8         |
+|                    | down    | DOWN    | 1 .. 24    | x (each sample held this many frames)          | 4.0       |
+|                    | mix     | MIX     | 0 .. 100   | %                                              | 70        |
+| `amp`              | gain    | GAIN    | 0 .. 10    | -                                              | 4.5       |
+|                    | bass    | BASS    | -12 .. +12 | dB (low shelf)                                 | 0         |
+|                    | middle  | MIDDLE  | -10 .. +10 | dB                                             | +1.0      |
+|                    | treble  | TREBLE  | -10 .. +10 | dB (high shelf)                                | +1.0      |
+|                    | master  | MASTER  | 0 .. 10    | -                                              | 6.0       |
+| `input`            | gain    | GAIN    | -12 .. +24 | dB                                             | 0         |
+|                    | gate    | GATE    | -90 .. -30 | dBFS threshold, **-90 = off**                  | -90 (off) |
 
 Unit-less 0..10 knobs are the pedal's own scale (no physical unit); the engine decides what they do. Cab mic: `position` 0..1 from cone centre to grille edge; the mockup darkened the cab (low-pass ~7 kHz at the centre down to ~1.8 kHz at the edge) as position rose. The two cone centres are at x 0.27 and 0.73, y 0.5.
 

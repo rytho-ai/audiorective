@@ -1,8 +1,30 @@
 import type { Param, SchedulableParam } from "@audiorective/core";
-import { Compressor, Distortion, Effect, PingPongDelay, Reverb, type AnyEffect, type EffectOptions } from "@audiorective/effects";
+import {
+  AutoWah,
+  BitCrusher,
+  Compressor,
+  Distortion,
+  Effect,
+  FeedbackDelay,
+  Reverb,
+  Vibrato,
+  type AnyEffect,
+  type EffectOptions,
+} from "@audiorective/effects";
 
-export type PedalType = "compressor" | "overdrive" | "fuzz" | "chorus" | "echo" | "reverb" | "tremolo";
-export const PEDAL_TYPES: readonly PedalType[] = ["compressor", "overdrive", "fuzz", "chorus", "echo", "reverb", "tremolo"];
+export type PedalType = "compressor" | "overdrive" | "fuzz" | "chorus" | "echo" | "reverb" | "tremolo" | "autowah" | "vibrato" | "bitcrusher";
+export const PEDAL_TYPES: readonly PedalType[] = [
+  "compressor",
+  "overdrive",
+  "fuzz",
+  "chorus",
+  "echo",
+  "reverb",
+  "tremolo",
+  "autowah",
+  "vibrato",
+  "bitcrusher",
+];
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
@@ -207,10 +229,31 @@ export function applyKnob(type: PedalType, fx: AnyEffect, name: string, v: numbe
       else if (name === "mix") fx.params.wet.value = v / 100;
       return;
     case "echo": {
-      const e = fx as unknown as PingPongDelay;
+      const e = fx as unknown as FeedbackDelay;
       if (name === "time") e.params.delayTime.value = v / 1000;
       else if (name === "repeats") e.params.feedback.value = v / 100;
       else if (name === "mix") e.params.wet.value = v / 100;
+      return;
+    }
+    case "autowah": {
+      const w = fx as unknown as AutoWah;
+      // sens 0..10 -> 0..1; range in octaves above the base; release in seconds
+      if (name === "sens") w.params.sensitivity.value = knob10(v);
+      else if (name === "range") w.params.octaves.value = v;
+      else if (name === "release") w.params.release.value = v;
+      return;
+    }
+    case "vibrato": {
+      const b = fx as unknown as Vibrato;
+      if (name === "rate") b.params.rate.value = v;
+      else if (name === "depth") b.params.depth.value = v; // cents
+      return;
+    }
+    case "bitcrusher": {
+      const c = fx as unknown as BitCrusher;
+      if (name === "bits") c.params.bits.value = v;
+      else if (name === "down") c.params.downsample.value = v;
+      else if (name === "mix") c.params.wet.value = v / 100;
       return;
     }
     case "reverb":
@@ -240,13 +283,24 @@ export function constructPedal(type: PedalType, ctx: BaseAudioContext): AnyEffec
       fx = new Chorus(ctx, { wet: 0.5 }) as unknown as AnyEffect;
       break;
     case "echo":
-      fx = new PingPongDelay(ctx, { delayTime: 0.393, feedback: 0.34, wet: 0.35 }) as unknown as AnyEffect;
+      // an exact echo: repeats land delayTime apart to the sample (a native loop drifts by 128 samples a pass); each repeat a little darker than the last
+      fx = new FeedbackDelay(ctx, { delayTime: 0.393, feedback: 0.34, wet: 0.35, tone: 6000 }) as unknown as AnyEffect;
       break;
     case "reverb":
       fx = new Reverb(ctx, { decay: 2.2, wet: 0.3 }) as unknown as AnyEffect;
       break;
     case "tremolo":
       fx = new Tremolo(ctx) as unknown as AnyEffect;
+      break;
+    case "autowah":
+      // a fast attack and a few hundred ms release (the knob), a resonant band-pass from 280 Hz; fully wet, it replaces the tone
+      fx = new AutoWah(ctx, { sensitivity: 0.55, baseFrequency: 280, octaves: 3, attack: 0.008, release: 0.3, Q: 6 }) as unknown as AnyEffect;
+      break;
+    case "vibrato":
+      fx = new Vibrato(ctx, { rate: 5, depth: 30 }) as unknown as AnyEffect;
+      break;
+    case "bitcrusher":
+      fx = new BitCrusher(ctx, { bits: 8, downsample: 4, wet: 0.7 }) as unknown as AnyEffect;
       break;
   }
   return fx;

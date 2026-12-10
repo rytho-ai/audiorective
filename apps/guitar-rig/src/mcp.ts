@@ -141,7 +141,7 @@ export function rigTools({ rig, e, presets, wake }: Deps): McpTool[] {
     {
       name: "describe_gear",
       description:
-        "What can be set: the seven pedal types and their knobs (min, max, unit, default), the amp knobs, the input knobs, the cab mic, the test notes. Call once; read_rig shows the current values.",
+        "What can be set: the ten pedal types and their knobs (min, max, unit, default), the amp knobs, the input knobs, the cab mic, the test notes. Call once; read_rig shows the current values.",
       inputSchema: schema({}),
       call: async () =>
         ok({

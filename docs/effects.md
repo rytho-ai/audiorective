@@ -2,7 +2,7 @@
 title: Effects
 ---
 
-DSP effects for audiorective — the Tone.js replacement set. Ten `Effect` classes (nine effects plus `Ducker`), a `Channel` strip, a `SendBus`, an [`EffectChain`](#effectchain) that orders any of them, and dB conversion helpers are built on `@audiorective/core`. [`TimeStretch`](#timestretch) provides separate offline processing of `AudioBuffer`s.
+DSP effects for audiorective — the Tone.js replacement set. Sixteen `Effect` classes (fifteen effects plus `Ducker`), a `Channel` strip, a `SendBus`, an [`EffectChain`](#effectchain) that orders any of them, and dB conversion helpers are built on `@audiorective/core`. [`TimeStretch`](#timestretch) provides separate offline processing of `AudioBuffer`s.
 
 ## Install
 
@@ -81,7 +81,7 @@ The same class can be a track insert in a DAW `Project`: see [custom effects](./
 
 ### An effect that runs on the audio thread
 
-When the sound needs per-sample code that no built-in node provides, put it in an AudioWorklet. This bit crusher has `bits` (1 to 16) and `rate` (Hz, sample-and-hold) params. The pieces:
+When the sound needs per-sample code that no built-in node provides, put it in an AudioWorklet. The built-in [`BitCrusher`](#bitcrusher), [`FeedbackDelay`](#delays-feedbackdelay-and-pingpongdelay), [`AutoWah`](#autowah) and [`Vibrato`](#vibrato) are written this way, with the build-callback form. This bit crusher has `bits` (1 to 16) and `rate` (Hz, sample-and-hold) params. The pieces:
 
 - **Register before you construct the node.** `registerWorklet(ctx, name, source)` takes the processor as a JavaScript string, loads it once per context and works on an `OfflineAudioContext`. The module is not there yet when the constructor returns, so the `AudioWorkletNode` is created when the promise resolves.
 - **Wrap the node in an `AudioProcessor` that declares `latency: 0`.** An `AudioWorkletNode` can hide any amount of delay, so the graph cannot know it and refuses a bare one. The wrapper states the latency, and its `input` and `output` are the wet arm.
@@ -231,22 +231,63 @@ song.setTrackEffects(drums.id, [crusher.slot({ id: "crush", wet: 0.6, values: { 
 const live = await Workspace.create(audioContext, song, { effects: [crusher] });
 ```
 
+The same effect without the wrapper `AudioProcessor`, in the build-callback form (this is how the built-in `BitCrusher` is written). The callback runs before the module is loaded, so it builds the arm from gain nodes, returns `loading: true`, declares the params with `schedulableParam` (unbound until the worklet exists) and finishes the job when `registerWorklet` resolves: it makes the node through `own`, points the params at `node.parameters` with `rebind`, and wires it between the gains. A node that arrives after `dispose()` must not be made, which a flag set by an owned `{ dispose }` object handles.
+
+```typescript
+import { registerWorklet } from "@audiorective/core";
+import { Effect, type EffectOptions } from "@audiorective/effects";
+import type { SchedulableParam } from "@audiorective/core";
+
+declare const CRUSHER_SOURCE: string; // the processor source from above, registered as "crusher"
+
+class Crusher2 extends Effect<{ bits: SchedulableParam; rate: SchedulableParam }> {
+  constructor(ctx: BaseAudioContext, opts: EffectOptions = {}) {
+    let loaded!: Promise<void>; // set inside the callback, handed to `track()` once `this` exists
+    super(
+      ctx,
+      ({ schedulableParam, own }) => {
+        const gate = own(new GainNode(ctx));
+        const sink = own(new GainNode(ctx));
+        const params = { bits: schedulableParam({ default: 8, min: 1, max: 16 }), rate: schedulableParam({ default: 11025, min: 100, max: 48000 }) };
+        let gone = false;
+        own({ dispose: () => (gone = true) });
+        loaded = registerWorklet(ctx, "crusher", CRUSHER_SOURCE).then(() => {
+          if (gone) return;
+          const node = own(new AudioWorkletNode(ctx, "crusher", { outputChannelCount: [2], channelCount: 2, channelCountMode: "explicit" }));
+          const nodeParams = node.parameters as unknown as ReadonlyMap<string, AudioParam>;
+          params.bits.rebind(nodeParams.get("bits")!);
+          params.rate.rebind(nodeParams.get("rate")!);
+          gate.connect(node).connect(sink);
+        });
+        return { input: gate, output: sink, params, loading: true, latency: 0 };
+      },
+      opts,
+    );
+    this.track(loaded);
+  }
+}
+```
+
 ## Effects
 
-| Class              | Constructor options (defaults)                                                                                                | Params                                                                            | Cells                                                 | Latency                                                                                                                 |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `Filter`           | `frequency` (350), `type` (`"lowpass"`), `Q` (1), `gain` (0), `rolloff` (`-12`, one of `-12\|-24\|-48`)                       | `frequency`, `Q`, `gain`: `SchedulableParam`; `type`: `Param<BiquadFilterType>`   | —                                                     | 0                                                                                                                       |
-| `Distortion`       | `distortion` (0.4, 0..1), `curve` (a soft clip), `oversample` (`"none"`, `"2x"` or `"4x"`)                                    | `distortion`: `Param<number>`                                                     | —                                                     | 0 (`"none"`), 11 (`"2x"`), 19 (`"4x"`) samples                                                                          |
-| `Phaser`           | `frequency` (0.5 Hz), `octaves` (3), `baseFrequency` (350), `Q` (10), `stages` (10)                                           | `frequency`, `Q`: `SchedulableParam`; `octaves`, `baseFrequency`: `Param<number>` | —                                                     | 0                                                                                                                       |
-| `FrequencyShifter` | `frequency` (0 Hz)                                                                                                            | `frequency`: `SchedulableParam`                                                   | —                                                     | 0                                                                                                                       |
-| `PingPongDelay`    | `delayTime` (0.25 s), `feedback` (0.2), `maxDelay` (1 s)                                                                      | `delayTime`, `feedback`: `SchedulableParam`                                       | —                                                     | 0                                                                                                                       |
-| `Reverb`           | `decay` (1.5 s, 0.1..10), `preDelay` (0.01 s, 0..1)                                                                           | `preDelay`: `SchedulableParam`; `decay`: `Param<number>`                          | —                                                     | 0                                                                                                                       |
-| `Convolver`        | `buffer`, `url`, `normalize` (true)                                                                                           | —                                                                                 | `buffer: ReadonlyCell<AudioBuffer \| null>`           | 0                                                                                                                       |
-| `PitchShift`       | `pitch` (0 semitones), `engine` (`"granular"`), `windowSize` (0.1 s, granular only), `stretch` (stretch-engine options)       | `pitch`: `Param<number>`                                                          | —                                                     | granular: `windowSize / 2 * sampleRate` samples, fixed; stretch: reported by the engine, updated as the node reports it |
-| `Compressor`       | `threshold` (-24 dB), `ratio` (4), `knee` (6 dB), `attack` (0.003 s), `release` (0.25 s), `makeup` (0 dB), `lookAhead` (0 s)  | `threshold`, `ratio`, `knee`, `attack`, `release`, `makeup`: `SchedulableParam`   | `reduction: ReadonlyCell<number>` (dB, ≤ 0)           | `lookahead * sampleRate` samples, fixed at construction                                                                 |
-| `Limiter`          | `threshold` (-1 dB), `release` (0.05 s), `lookAhead` (0.005 s)                                                                | `threshold`, `release`: `SchedulableParam`                                        | `reduction: ReadonlyCell<number>` (dB, ≤ 0)           | `lookahead * sampleRate` samples, fixed at construction                                                                 |
-| `Ducker`           | `depth` (8 dB), `attack` (0.01 s), `release` (0.3 s), `threshold` (-30 dBFS)                                                  | `depth`, `attack`, `release`, `threshold`: `SchedulableParam`                     | `reduction: ReadonlyCell<number>` (dB, ≤ 0)           | 0                                                                                                                       |
-| `Channel`          | `gain` (1, linear), `pan` (0), `muted` (false), `outputEnabled` (true), `channelCount` (2), `channelCountMode` (`"explicit"`) | `gain`, `pan`: `SchedulableParam`; `muted`, `outputEnabled`: `Param<boolean>`     | `level: ReadonlyCell<number>` (post-fader peak, dBFS) | not an `Effect` subclass — no `wet`, no declared latency                                                                |
+| Class              | Constructor options (defaults)                                                                                                     | Params                                                                                  | Cells                                                 | Latency                                                                                                                 |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `Filter`           | `frequency` (350), `type` (`"lowpass"`), `Q` (1), `gain` (0), `rolloff` (`-12`, one of `-12\|-24\|-48`)                            | `frequency`, `Q`, `gain`: `SchedulableParam`; `type`: `Param<BiquadFilterType>`         | —                                                     | 0                                                                                                                       |
+| `Distortion`       | `distortion` (0.4, 0..1), `curve` (a soft clip), `oversample` (`"none"`, `"2x"` or `"4x"`)                                         | `distortion`: `Param<number>`                                                           | —                                                     | 0 (`"none"`), 11 (`"2x"`), 19 (`"4x"`) samples                                                                          |
+| `Phaser`           | `frequency` (0.5 Hz), `octaves` (3), `baseFrequency` (350), `Q` (10), `stages` (10)                                                | `frequency`, `Q`: `SchedulableParam`; `octaves`, `baseFrequency`: `Param<number>`       | —                                                     | 0                                                                                                                       |
+| `FrequencyShifter` | `frequency` (0 Hz)                                                                                                                 | `frequency`: `SchedulableParam`                                                         | —                                                     | 0                                                                                                                       |
+| `PingPongDelay`    | `delayTime` (0.25 s), `feedback` (0.2), `maxDelay` (1 s)                                                                           | `delayTime`, `feedback`: `SchedulableParam`                                             | —                                                     | 0                                                                                                                       |
+| `FeedbackDelay`    | `delayTime` (0.3 s), `feedback` (0.35), `tone` (20000 Hz), `maxDelay` (1 s)                                                        | `delayTime`, `feedback`, `tone`: `SchedulableParam`                                     | —                                                     | 0                                                                                                                       |
+| `BitCrusher`       | `bits` (8, 1..16), `downsample` (4, 1..256)                                                                                        | `bits`, `downsample`: `SchedulableParam`                                                | —                                                     | 0                                                                                                                       |
+| `AutoWah`          | `sensitivity` (0.5), `baseFrequency` (250 Hz), `octaves` (3), `attack` (0.01 s), `release` (0.3 s), `Q` (5), `type` (`"bandpass"`) | `sensitivity`, `baseFrequency`, `octaves`, `attack`, `release`, `Q`: `SchedulableParam` | —                                                     | 0                                                                                                                       |
+| `Vibrato`          | `rate` (5 Hz, 0.5..20), `depth` (30 cents, 0..100)                                                                                 | `rate`, `depth`: `SchedulableParam`                                                     | —                                                     | `round(0.01 * sampleRate)` samples (the resting delay)                                                                  |
+| `Reverb`           | `decay` (1.5 s, 0.1..10), `preDelay` (0.01 s, 0..1)                                                                                | `preDelay`: `SchedulableParam`; `decay`: `Param<number>`                                | —                                                     | 0                                                                                                                       |
+| `Convolver`        | `buffer`, `url`, `normalize` (true)                                                                                                | —                                                                                       | `buffer: ReadonlyCell<AudioBuffer \| null>`           | 0                                                                                                                       |
+| `PitchShift`       | `pitch` (0 semitones), `engine` (`"granular"`), `windowSize` (0.1 s, granular only), `stretch` (stretch-engine options)            | `pitch`: `Param<number>`                                                                | —                                                     | granular: `windowSize / 2 * sampleRate` samples, fixed; stretch: reported by the engine, updated as the node reports it |
+| `Compressor`       | `threshold` (-24 dB), `ratio` (4), `knee` (6 dB), `attack` (0.003 s), `release` (0.25 s), `makeup` (0 dB), `lookAhead` (0 s)       | `threshold`, `ratio`, `knee`, `attack`, `release`, `makeup`: `SchedulableParam`         | `reduction: ReadonlyCell<number>` (dB, ≤ 0)           | `lookahead * sampleRate` samples, fixed at construction                                                                 |
+| `Limiter`          | `threshold` (-1 dB), `release` (0.05 s), `lookAhead` (0.005 s)                                                                     | `threshold`, `release`: `SchedulableParam`                                              | `reduction: ReadonlyCell<number>` (dB, ≤ 0)           | `lookahead * sampleRate` samples, fixed at construction                                                                 |
+| `Ducker`           | `depth` (8 dB), `attack` (0.01 s), `release` (0.3 s), `threshold` (-30 dBFS)                                                       | `depth`, `attack`, `release`, `threshold`: `SchedulableParam`                           | `reduction: ReadonlyCell<number>` (dB, ≤ 0)           | 0                                                                                                                       |
+| `Channel`          | `gain` (1, linear), `pan` (0), `muted` (false), `outputEnabled` (true), `channelCount` (2), `channelCountMode` (`"explicit"`)      | `gain`, `pan`: `SchedulableParam`; `muted`, `outputEnabled`: `Param<boolean>`           | `level: ReadonlyCell<number>` (post-fader peak, dBFS) | not an `Effect` subclass — no `wet`, no declared latency                                                                |
 
 Every effect except `Channel` also exposes `params.wet: SchedulableParam` (default 1), `params.bypass: Param<boolean>` and the `status`/`error` cells. `Channel` is a strip (gain → pan → mute → output gate) with a post-mute `tap` for sends and per-send `enabled` flags (see [Channel and SendBus](#channel-and-sendbus)), not a wet/dry effect, and sits outside the `Effect` base class.
 
@@ -389,10 +430,91 @@ If you see `Equalizer frequency response arrays must have the same length.`, all
 
 - **Distortion.** See [Distortion: curve and oversampling](#distortion-curve-and-oversampling) below. The default curve is Tone's shape normalized to unity peak, so `distortion = 0` is exactly unity gain (no coloration).
 - **Phaser.** The wet arm sums the dry input with the phased signal at equal gain — that sum is what produces the notches, and `wet` blends between the plain dry input and that summed signal. With an even `stages` count, no notch sits exactly at `baseFrequency`.
-- **PingPongDelay.** Input is summed to mono and enters on the left delay line, then bounces through the cross-feedback path to the right and back. Echoes that have crossed that feedback path arrive one render quantum (128 samples) later than `delayTime`, since a cycle in a Web Audio graph always delays one of its nodes by a quantum.
+- **PingPongDelay.** Input is summed to mono and enters on the left delay line, then bounces through the cross-feedback path to the right and back. The line runs in an AudioWorklet, so every echo is exactly `delayTime` after the one before, to the sample (a native `DelayNode` loop adds a render quantum, 128 samples, on every pass, and the repeats drift). It is `"loading"` until the worklet is in: `await ready` before an offline render. A `delayTime` change glides the line, so the repeats bend in pitch and never click. See [Delays: FeedbackDelay and PingPongDelay](#delays-feedbackdelay-and-pingpongdelay).
+- **FeedbackDelay, BitCrusher, AutoWah, Vibrato.** Worklet effects with their own sections: [Delays](#delays-feedbackdelay-and-pingpongdelay), [BitCrusher](#bitcrusher), [AutoWah](#autowah) and [Vibrato](#vibrato).
 - **Compressor / Limiter / Ducker.** See [Compressor and Limiter](#compressor-and-limiter) and [Ducker](#ducker) below.
 - **PitchShift.** See [PitchShift engines](#pitchshift-engines) below.
 - **Convolver.load().** The latest call to `load(url)` wins — an in-flight load that's superseded by a newer one is discarded silently. While no impulse response is in place (`cells.status` is `"loading"`, or `"error"` after a failed `load()`) only its `1 − wet` dry share passes; `wet: 1` stays silent. `load(url)` returns `ready`, which rejects with the fetch or decode error that `cells.error` also holds, and each `load()` or `buffer` assignment re-arms it. `cells.buffer` is the read-only cell behind the `buffer` accessor. A `load()` that settles after `dispose()` is ignored. The `buffer` accessor is a tracked read: an effect that reads `convolver.buffer` re-runs when the buffer changes (assignment or `load`).
+
+## Delays: FeedbackDelay and PingPongDelay
+
+`FeedbackDelay` is an echo: repeats `delayTime` apart, each `feedback` times the level of the one before. `PingPongDelay` is the same line cross-fed between the channels, so the repeats alternate left and right. Both run their delay line in an AudioWorklet, because a native `DelayNode` inside a feedback loop adds at least one render quantum (128 samples) on every pass: the repeats of a 380 ms echo then land 18240, 18368, 18240, 18368 samples apart at 48 kHz instead of 18240 each time. The worklet line makes every repeat exactly `delayTime` after the one before, to the sample, at any sample rate, with no `OfflineAudioContext` or graph-cycle workaround.
+
+```typescript
+import { FeedbackDelay, PingPongDelay } from "@audiorective/effects";
+
+const echo = new FeedbackDelay(ctx, { delayTime: 0.38, feedback: 0.45, tone: 4000, wet: 0.3 });
+guitar.connect(echo.input);
+echo.output.connect(ctx.destination);
+await echo.ready; // the worklet module is loading; until then only the dry share passes
+
+echo.params.delayTime.value = 0.5; // the line glides: the repeats bend in pitch and never click
+echo.params.feedback.value = 0.7; // smooths over 10 ms
+echo.params.tone.value = 1200; // each pass through the loop gets darker
+```
+
+| Param       | Unit and range                                     | What it does                                                                                                                                                                              |
+| ----------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `delayTime` | seconds, 0..`maxDelay` (default 1, at most 60)     | Time between repeats. The line reads at a fractional position (cubic interpolation) when the time is not a whole number of samples, and glides to a new value with a 15 ms time constant. |
+| `feedback`  | linear 0..0.99                                     | Level of each repeat against the one before. Inside the loop it is capped at 0.999, so a written 1 or 1.5 still decays; near 1 the repeats last for minutes and never grow.               |
+| `tone`      | Hz, 20..20000 (`FeedbackDelay` only; 20000 is off) | A one-pole low-pass in the loop: the first repeat stays bright and later ones roll off. The loop reads that filter's low-frequency delay earlier, so the spacing holds with it in.        |
+
+`PingPongDelay` has `delayTime` and `feedback` only. Its input is summed to mono and enters the left line: the first repeat is on the left at half the mono level of a one-channel impulse, the second on the right at `feedback` times that, and so on. `FeedbackDelay` keeps the channels apart (each has its own line) and takes stereo in, stereo out.
+
+`latency` is 0 for both: the delay is the effect, and a `delayTime` of 0 with no feedback is a plain wire. `wet` is the echo level against the dry signal. A DC offset in the input cannot pile up in the loop (a 5 Hz DC blocker sits in it), and a `feedback` change, a `tone` change and a `delayTime` glide are all continuous, so none of them clicks. `maxDelay` above 60 seconds or not above 0 throws.
+
+## BitCrusher
+
+`BitCrusher` reduces bit depth and sample rate, in an AudioWorklet. `bits` rounds every sample to a grid of 2^(bits − 1) steps either side of zero: at 4 bits a sine takes 17 levels at multiples of 1/8, with no DC offset, because the grid is symmetric about zero. `downsample` samples the signal once every N frames and holds it, with no anti-alias filter (that is the sound): at 48 kHz a `downsample` of 8 behaves like 6 kHz sampling.
+
+```typescript
+import { BitCrusher } from "@audiorective/effects";
+
+const crush = new BitCrusher(ctx, { bits: 6, downsample: 3, wet: 0.7 });
+synth.connect(crush.input);
+crush.output.connect(ctx.destination);
+await crush.ready;
+crush.params.bits.value = 4; // the grid glides over about 10 ms
+crush.params.downsample.value = 8; // a whole number of frames; fractions hold for 8 or 9 frames in turn
+```
+
+`bits` is 1..16 and glides with a 10 ms time constant, so a knob turn moves the quantiser grid without a click (it passes through fractional bit depths on the way). `downsample` is 1..256, 1 being no reduction. The hold position comes from the frame number, not a counter, so two renders of the same signal are sample-identical. Silence in is silence out. `latency` is 0.
+
+## AutoWah
+
+`AutoWah` follows the loudness of what it hears and moves a filter with it: a pick opens it, and it closes again over the `release` time. A worklet follows the input level with separate `attack` and `release` time constants (a native node follows at one speed both ways, so its release is as fast as its attack) and turns the level into a cutoff, which sweeps a native band-pass (default) or low-pass `BiquadFilterNode`.
+
+```typescript
+import { AutoWah } from "@audiorective/effects";
+
+const wah = new AutoWah(ctx, { sensitivity: 0.5, baseFrequency: 250, octaves: 3, attack: 0.01, release: 0.3, Q: 5, wet: 0.8 });
+guitar.connect(wah.input);
+wah.output.connect(ctx.destination);
+await wah.ready;
+wah.params.sensitivity.value = 0.8; // plays harder, opens further
+wah.params.release.value = 0.5; // half a second to close
+```
+
+The cutoff is `baseFrequency * 2^(octaves * sweep)` with `sweep = clamp(level * sensitivity * 20, 0, 1)`, where `level` is the followed absolute level of the input (1 is full scale). Sensitivity 0 leaves the filter at `baseFrequency`; at 0.5 a level of 0.1 opens it fully. `attack` and `release` are time constants in seconds (the follower covers 63% of a step in that time): a 0.05 s attack opened to 63% in 0.050 s and a 0.4 s release closed to 37% in 0.400 s in the measurement. `Q` is linear for both types (a low-pass `BiquadFilterNode` takes decibels; the effect converts). `type` (`"bandpass"` or `"lowpass"`) is fixed at construction. Sensitivity, `baseFrequency` and `octaves` glide over 10 ms. The wet arm is quieter than the dry signal (a band-pass keeps a slice of the spectrum); blend with `wet`. `latency` is 0.
+
+## Vibrato
+
+`Vibrato` moves the pitch up and down: a short delay line whose delay a sine LFO sweeps, in an AudioWorklet. `rate` is the LFO speed in hertz and `depth` is the peak pitch deviation in cents (100 is a semitone). The sweep is sized from both on every sample, so the cents stay right when `rate` changes (a delay sweep of fixed length would double the depth when the rate doubles).
+
+```typescript
+import { Vibrato } from "@audiorective/effects";
+
+const vibrato = new Vibrato(ctx, { rate: 5, depth: 30 });
+guitar.connect(vibrato.input);
+vibrato.output.connect(ctx.destination);
+await vibrato.ready;
+vibrato.params.rate.value = 7; // the depth stays 30 cents
+vibrato.params.depth.value = 60; // glides over about 10 ms; the LFO phase never jumps
+```
+
+Measured at 44.1 and 48 kHz on a 440 Hz sine, `depth: 50` gives 50 cents of peak deviation (up and down within a cent and a half of each other) at 3 Hz and at 8 Hz, at the rate asked within 2%, centred on 440 Hz. A very low `rate` with a deep `depth` needs more sweep than the delay line has and tops out there (depth 100 reaches its full cents from 1 Hz up). Use the full `wet` of 1 for a clean vibrato: a partial `wet` mixes the pitch-moving copy with the dry one and they beat.
+
+`latency` is the line's resting delay, 10 ms (`Math.round(0.01 * sampleRate)` samples): it is declared, so the dry share of a partial `wet` is delayed to match and a graph keeps parallel paths aligned. An impulse crosses the line at exactly that delay while the sweep is at zero (`depth: 0`, or at the start of a note).
 
 ## Distortion: curve and oversampling
 
@@ -957,13 +1079,15 @@ Every name below is exported by the entry named in its heading, and nothing else
 ### `@audiorective/effects`
 
 ```text
-values: Channel, Compressor, Convolver, Distortion, Ducker, Effect, EffectChain, Equalizer, Filter, FrequencyShifter,
-  Limiter, Phaser, PingPongDelay, PitchShift, Reverb, Send, SendBus, SendReceive, reverbImpulse
-types: AnyEffect, ChannelOptions, CompressorOptions, ConvolverOptions, Disposer, DistortionOptions, DuckerOptions,
-  EffectBuildHelpers, EffectBuildResult, EffectChainFromJSONOptions, EffectChainIssue, EffectChainJSON,
-  EffectChainJSONEffect, EffectChainOptions, EffectChainRestoreOptions, EffectOptions, EffectStatus, EffectType,
-  EqualizerOptions, FilterOptions, FrequencyShifterOptions, LimiterOptions, PhaserOptions, PingPongDelayOptions,
-  PitchShiftEngine, PitchShiftOptions, ReverbOptions, StretchOptions, WetArm
+values: AutoWah, BitCrusher, Channel, Compressor, Convolver, Distortion, Ducker, Effect, EffectChain, Equalizer,
+  FeedbackDelay, Filter, FrequencyShifter, Limiter, Phaser, PingPongDelay, PitchShift, Reverb, Send, SendBus,
+  SendReceive, Vibrato, reverbImpulse
+types: AnyEffect, AutoWahOptions, BitCrusherOptions, ChannelOptions, CompressorOptions, ConvolverOptions, Disposer,
+  DistortionOptions, DuckerOptions, EffectBuildHelpers, EffectBuildResult, EffectChainFromJSONOptions, EffectChainIssue,
+  EffectChainJSON, EffectChainJSONEffect, EffectChainOptions, EffectChainRestoreOptions, EffectOptions, EffectStatus,
+  EffectType, EqualizerOptions, FeedbackDelayOptions, FilterOptions, FrequencyShifterOptions, LimiterOptions,
+  PhaserOptions, PingPongDelayOptions, PitchShiftEngine, PitchShiftOptions, ReverbOptions, StretchOptions,
+  VibratoOptions, WetArm
 ```
 
 ### `@audiorective/effects/time-stretch`
@@ -982,22 +1106,24 @@ types: EqualizerBand
 
 ## Common errors
 
-| Message                                                                                                                         | Cause                                                                                                                                                                           | Fix                                                                                                                                              |
-| ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `PitchShift stretch engine needs the optional peer dependency "signalsmith-stretch": install it (npm i signalsmith-stretch).`   | `engine: "stretch"` was requested and `signalsmith-stretch` could not be loaded; `ready` rejects                                                                                | Install `signalsmith-stretch`, or use the default `"granular"` engine                                                                            |
-| `Effect: wet arm's input processor has no input node`                                                                           | An `Effect` wet arm was given an `AudioProcessor` that exposes no `input`.                                                                                                      | Use a processor with an input node (an effect, not an instrument or player) as the arm input.                                                    |
-| `"<type>" is not one of the choices: lowpass, highpass, ….`                                                                     | A filter `type` from JavaScript or saved data is outside the filter's `params.type.choices` (core's `choices` refusal).                                                         | Use `lowpass`, `highpass`, `bandpass`, `lowshelf`, `highshelf`, `peaking`, `notch` or `allpass`; restore reports invalid saved values as issues. |
-| `Phaser needs a baseFrequency that gives a finite sweep, got ….` / `Phaser needs octaves that give a finite sweep, got ….`      | A NaN or infinite `baseFrequency` or `octaves` (or one so large that `baseFrequency * 2 ** octaves` overflows) was written. The write is refused and the param keeps its value. | Pass finite numbers; the UI range is `baseFrequency` 20–10000 Hz and `octaves` 0–10.                                                             |
-| `PitchShift needs a finite pitch in semitones, got ….`                                                                          | `pitch` was written as NaN or infinity. The write is refused and the param keeps its value.                                                                                     | Pass semitones; the UI range is -24..24.                                                                                                         |
-| `reverbImpulse decay must be a finite number of seconds above 0.` / `reverbImpulse sampleRate must be a finite number above 0.` | `reverbImpulse(decay, sampleRate)` was called with a zero, negative, NaN or infinite value. `Reverb` clamps `decay` to 0.1..10 itself, so only a direct call can throw.         | Pass seconds above 0 and the context's `sampleRate`.                                                                                             |
-| `Equalizer band count must match the constructed bank.`                                                                         | `setBands()` received a different number of bands than the Equalizer was constructed with.                                                                                      | Pass exactly one band per constructed filter; construct a new Equalizer to change the count.                                                     |
-| `Equalizer frequency response arrays must have the same length.`                                                                | `getFrequencyResponse()` received `magnitudes` or `phases` whose length differs from `frequencies`.                                                                             | Allocate all three `Float32Array`s with the same length.                                                                                         |
-| `SendBus: no receive named "<name>" — call define("<name>") first`                                                              | `receive(name)` or a send referenced a bus name that was never defined.                                                                                                         | Call `define(name)` on the `SendBus` before sending to or receiving from it.                                                                     |
-| `Distortion: curve(<x>) returned <y>; a curve must return a finite number for every input from -1 to 1.`                        | `curve` returned NaN or an infinite value for one of the 4097 inputs it is sampled at (a division by zero, `Math.log` of 0).                                                    | Make the curve finite on -1..1, for example by clamping the input of `1 / x`.                                                                    |
-| `Distortion: oversample must be "none", "2x" or "4x", got <value>.`                                                             | `oversample` from JavaScript or saved data was something else; the native `WaveShaperNode` value `"8x"` does not exist.                                                         | Use `"none"`, `"2x"` or `"4x"`.                                                                                                                  |
-| `Effect failed to load.`                                                                                                        | An effect's `ready` promise rejected with a value that is not an `Error`; `cells.error` holds this wrapper with the original as `cause`.                                        | Read `error.cause`; fix the load (URL, decode, worklet support) and call `load()` again where the effect has one.                                |
-| `EffectChain: effect is already in the chain.`                                                                                  | `add()` (or the constructor's list) received an effect instance the chain already holds.                                                                                        | Add each instance once; `move()` it instead, or construct a second effect.                                                                       |
-| `EffectChain: effect is not in this chain.`                                                                                     | `remove()` or `move()` received an effect the chain does not hold.                                                                                                              | Pass an instance from `chain.cells.effects.value`.                                                                                               |
-| `EffectChain restore was cancelled.` (`AbortError`)                                                                             | A newer restore, its job signal, or chain disposal cancelled pending preparation.                                                                                               | Ignore this cancelled load; the job signal leaves the chain alive. A newer request may still commit.                                             |
-| `EffectChain is disposed.`                                                                                                      | `add`, `remove`, `move` or `restore` ran after `dispose()` or an aborted `signal`.                                                                                              | Build a new chain.                                                                                                                               |
-| `Equalizer needs valid bands with frequency 20–20000 Hz, gain ±24 dB, and Q 0.1–20.`                                            | A band is outside the supported ranges.                                                                                                                                         | Supply one or more bands with values in the supported ranges.                                                                                    |
+| Message                                                                                                                                             | Cause                                                                                                                                                                           | Fix                                                                                                                                              |
+| --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `PitchShift stretch engine needs the optional peer dependency "signalsmith-stretch": install it (npm i signalsmith-stretch).`                       | `engine: "stretch"` was requested and `signalsmith-stretch` could not be loaded; `ready` rejects                                                                                | Install `signalsmith-stretch`, or use the default `"granular"` engine                                                                            |
+| `Effect: wet arm's input processor has no input node`                                                                                               | An `Effect` wet arm was given an `AudioProcessor` that exposes no `input`.                                                                                                      | Use a processor with an input node (an effect, not an instrument or player) as the arm input.                                                    |
+| `"<type>" is not one of the choices: lowpass, highpass, ….`                                                                                         | A filter `type` from JavaScript or saved data is outside the filter's `params.type.choices` (core's `choices` refusal).                                                         | Use `lowpass`, `highpass`, `bandpass`, `lowshelf`, `highshelf`, `peaking`, `notch` or `allpass`; restore reports invalid saved values as issues. |
+| `Phaser needs a baseFrequency that gives a finite sweep, got ….` / `Phaser needs octaves that give a finite sweep, got ….`                          | A NaN or infinite `baseFrequency` or `octaves` (or one so large that `baseFrequency * 2 ** octaves` overflows) was written. The write is refused and the param keeps its value. | Pass finite numbers; the UI range is `baseFrequency` 20–10000 Hz and `octaves` 0–10.                                                             |
+| `PitchShift needs a finite pitch in semitones, got ….`                                                                                              | `pitch` was written as NaN or infinity. The write is refused and the param keeps its value.                                                                                     | Pass semitones; the UI range is -24..24.                                                                                                         |
+| `reverbImpulse decay must be a finite number of seconds above 0.` / `reverbImpulse sampleRate must be a finite number above 0.`                     | `reverbImpulse(decay, sampleRate)` was called with a zero, negative, NaN or infinite value. `Reverb` clamps `decay` to 0.1..10 itself, so only a direct call can throw.         | Pass seconds above 0 and the context's `sampleRate`.                                                                                             |
+| `Equalizer band count must match the constructed bank.`                                                                                             | `setBands()` received a different number of bands than the Equalizer was constructed with.                                                                                      | Pass exactly one band per constructed filter; construct a new Equalizer to change the count.                                                     |
+| `Equalizer frequency response arrays must have the same length.`                                                                                    | `getFrequencyResponse()` received `magnitudes` or `phases` whose length differs from `frequencies`.                                                                             | Allocate all three `Float32Array`s with the same length.                                                                                         |
+| `SendBus: no receive named "<name>" — call define("<name>") first`                                                                                  | `receive(name)` or a send referenced a bus name that was never defined.                                                                                                         | Call `define(name)` on the `SendBus` before sending to or receiving from it.                                                                     |
+| `Distortion: curve(<x>) returned <y>; a curve must return a finite number for every input from -1 to 1.`                                            | `curve` returned NaN or an infinite value for one of the 4097 inputs it is sampled at (a division by zero, `Math.log` of 0).                                                    | Make the curve finite on -1..1, for example by clamping the input of `1 / x`.                                                                    |
+| `Distortion: oversample must be "none", "2x" or "4x", got <value>.`                                                                                 | `oversample` from JavaScript or saved data was something else; the native `WaveShaperNode` value `"8x"` does not exist.                                                         | Use `"none"`, `"2x"` or `"4x"`.                                                                                                                  |
+| `FeedbackDelay: maxDelay must be above 0 and at most 60 seconds, got ….` / `PingPongDelay: maxDelay must be above 0 and at most 60 seconds, got ….` | `maxDelay` was 0, negative, NaN or above 60: the delay line's length is fixed at construction and its `delayTime` param tops out at 60 s.                                       | Pass a `maxDelay` of 60 or less (the longest `delayTime` you will set).                                                                          |
+| `AutoWah: type must be "bandpass" or "lowpass", got ….`                                                                                             | `type` from JavaScript or saved data was another filter type.                                                                                                                   | Use `"bandpass"` (the classic wah) or `"lowpass"`.                                                                                               |
+| `Effect failed to load.`                                                                                                                            | An effect's `ready` promise rejected with a value that is not an `Error`; `cells.error` holds this wrapper with the original as `cause`.                                        | Read `error.cause`; fix the load (URL, decode, worklet support) and call `load()` again where the effect has one.                                |
+| `EffectChain: effect is already in the chain.`                                                                                                      | `add()` (or the constructor's list) received an effect instance the chain already holds.                                                                                        | Add each instance once; `move()` it instead, or construct a second effect.                                                                       |
+| `EffectChain: effect is not in this chain.`                                                                                                         | `remove()` or `move()` received an effect the chain does not hold.                                                                                                              | Pass an instance from `chain.cells.effects.value`.                                                                                               |
+| `EffectChain restore was cancelled.` (`AbortError`)                                                                                                 | A newer restore, its job signal, or chain disposal cancelled pending preparation.                                                                                               | Ignore this cancelled load; the job signal leaves the chain alive. A newer request may still commit.                                             |
+| `EffectChain is disposed.`                                                                                                                          | `add`, `remove`, `move` or `restore` ran after `dispose()` or an aborted `signal`.                                                                                              | Build a new chain.                                                                                                                               |
+| `Equalizer needs valid bands with frequency 20–20000 Hz, gain ±24 dB, and Q 0.1–20.`                                                                | A band is outside the supported ranges.                                                                                                                                         | Supply one or more bands with values in the supported ranges.                                                                                    |

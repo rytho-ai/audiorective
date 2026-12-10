@@ -111,7 +111,7 @@ export function harmonics(y: Float32Array, sampleRate: number, f0: number): Harm
 }
 
 export interface Echo {
-  /** Detected repeats after the dry stab: time since the stab, and level relative to the stab. */
+  /** Detected repeats after the dry stab: time since the stab, and level relative to the stab. Times are onsets (where each bump starts to rise), not where it peaks. */
   repeats: { tMs: number; levelDb: number }[];
   /** Median gap between successive repeats (and the stab), ms; null when no repeat stands out. */
   spacingMs: number | null;
@@ -119,17 +119,29 @@ export interface Echo {
   decayPerRepeatDb: number | null;
 }
 
-/** A short stab (decays in ~100 ms) goes in at `stabAt` seconds; repeats show as separate bumps in the 2 ms energy envelope of the stereo output. */
+/** A bump starts where its energy envelope has climbed this fraction of the way from the valley before it to its own peak. */
+const ONSET = 0.2;
+
+/**
+ * A short stab (decays in ~100 ms) goes in at `stabAt` seconds; repeats show as separate bumps in the energy envelope of the stereo output.
+ * Each bump, the stab and every repeat alike, is placed at its onset (the envelope's climb through 20% of the way from the valley before it to its own peak), not at its peak:
+ * what follows the echo (the amp's clipping, a compressor, the cab) reshapes a loud stab and a quiet repeat differently, so their peaks sit up to
+ * 15 ms apart in time while their onsets keep the delay (measured: 398 ms reported for a 380 ms echo, 380 once the onsets are compared).
+ * The envelope has a 0.5 ms hop and an 8 ms window (a low note's period is 9 ms, a shorter window ripples within one cycle); bumps are found on a 2 ms grid of it.
+ */
 export function echo(l: Float32Array, r: Float32Array, sampleRate: number, stabAt: number): Echo {
-  const hop = Math.round(0.002 * sampleRate);
-  const win = hop * 4;
-  const env: number[] = [];
+  const hop = Math.round(0.0005 * sampleRate);
+  const win = hop * 16;
+  const fine: number[] = [];
   for (let s = 0; s + win <= l.length; s += hop) {
     let e = 0;
     for (let i = 0; i < win; i++) e += l[s + i]! * l[s + i]! + r[s + i]! * r[s + i]!;
-    env.push(Math.sqrt(e / win));
+    fine.push(Math.sqrt(e / win));
   }
-  const t0 = Math.round(stabAt / (hop / sampleRate));
+  const hopMs = (hop * 1000) / sampleRate;
+  // bumps are found on a 2 ms grid (every fourth point), onsets on the full 0.5 ms envelope
+  const env = fine.filter((_, i) => i % 4 === 0);
+  const t0 = Math.round(stabAt / ((4 * hop) / sampleRate));
   const head = env.slice(t0, t0 + 40).reduce((m, v) => Math.max(m, v), 0);
   const tHead = t0 + env.slice(t0, t0 + 40).indexOf(head);
   const near = 40; // 80 ms either side must be lower for a peak
@@ -146,9 +158,23 @@ export function echo(l: Float32Array, r: Float32Array, sampleRate: number, stabA
     const dip = Math.min(...env.slice(Math.max(tHead, i - near * 3), i));
     if (env[i]! > dip * 1.8) peaks.push(i);
   }
-  const ms = (i: number) => ((i - tHead) * hop * 1000) / sampleRate;
-  const repeats = peaks.map((i) => ({ tMs: Math.round(ms(i)), levelDb: r1(db(env[i]! / head)) }));
-  const pos = [tHead, ...peaks];
+  const onsetOf = (coarsePeak: number, floor: number): number => {
+    let top = coarsePeak * 4;
+    for (let j = Math.max(0, top - 3); j <= Math.min(fine.length - 1, top + 3); j++) if (fine[j]! > fine[top]!) top = j;
+    // the valley before the bump (within 80 ms and after `floor`), then the first point that has climbed 20% of the way from it to the peak
+    let valley = top;
+    for (let j = Math.max(floor, top - Math.round(80 / hopMs)); j <= top; j++) if (fine[j]! < fine[valley]!) valley = j;
+    const level = fine[valley]! + ONSET * (fine[top]! - fine[valley]!);
+    let j = valley;
+    while (j < top && fine[j]! < level) j++;
+    return j;
+  };
+  // the stab's own onset is searched from 40 ms before it (the 8 ms window sees it a little early), so it is placed by the same rule as a repeat
+  const stabOnset = onsetOf(tHead, Math.max(0, t0 * 4 - Math.round(40 / hopMs)));
+  const onsets = peaks.map((p, k) => onsetOf(p, (k ? peaks[k - 1]! : tHead) * 4));
+  const ms = (i: number) => ((i - stabOnset) * hop * 1000) / sampleRate;
+  const repeats = peaks.map((p, k) => ({ tMs: Math.round(ms(onsets[k]!)), levelDb: r1(db(env[p]! / head)) }));
+  const pos = [stabOnset, ...onsets];
   const gaps = pos.slice(1).map((p, k) => ms(p) - ms(pos[k]!));
   const sorted = [...gaps].sort((a, b) => a - b);
   const spacing = sorted.length ? sorted[sorted.length >> 1]! : null;

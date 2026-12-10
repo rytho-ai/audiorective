@@ -59,8 +59,9 @@ out-of-range knob is refused and nothing changes.
   brighter), `rolloff85Hz`, `bandsDb` (power per band relative to the total, so loudness does not hide the shape).
 - `harmonics`: a 220 Hz sine at -12 dBFS; `harmonicsDb` h2..h6 re the fundamental, `thdPercent` (how much it distorts: a clean rig
   reads a few percent, an overdriven one tens of percent).
-- `echo`: a short A2 stab; `repeats` (time since the stab, level re the stab), `spacingMs` (matches the Echo time knob, shown as
-  `expectedMs`), `decayPerRepeatDb`. `spacingMs: null` means no echo is audible.
+- `echo`: a short A2 stab; `repeats` (onset time since the stab's onset, level re the stab), `spacingMs` (matches the Echo time knob
+  within a millisecond, shown as `expectedMs`), `decayPerRepeatDb`. Onsets, not peaks: what follows the echo reshapes a loud stab and a
+  quiet repeat differently, so their peaks sit milliseconds apart while their onsets keep the delay. `spacingMs: null` means no echo is audible.
 - `compare_rigs`: `delta` is b minus a. `waveformDiffDb` is the rms of (a - b) re a on the same riff (about -200 = identical,
   near 0 or above = unrelated waveforms). `verdict` is `DIFFERENT: <reasons>` when the waveforms differ by more than -20 dB, the
   centroid moves 100 Hz, rms moves 1.5 dB, THD moves 3 points or only one side has an echo; otherwise `SAME`.

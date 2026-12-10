@@ -1,15 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { registerWorklet, renderOffline } from "@audiorective/core";
-import type { Reverb } from "@audiorective/effects";
+import type { AutoWah, BitCrusher, Reverb, Vibrato } from "@audiorective/effects";
 import { assertLatency } from "@audiorective/devtools";
 import { Amp } from "../src/engine/Amp";
 import { Cab } from "../src/engine/Cab";
 import { InputStage } from "../src/engine/InputStage";
 import { riffLoop } from "../src/engine/dsp";
 import { render } from "../src/engine/measure";
-import { createPedal, type PedalType } from "../src/engine/pedals";
+import { diff } from "../src/engine/analyse";
+import { measureSource } from "../src/engine/measure-agent";
+import { applyKnob, createPedal, type PedalType } from "../src/engine/pedals";
+import { factoryPresets, type PresetData } from "../src/engine/presets";
 import type { Rig } from "../src/engine/rig";
 import { GATE_SOURCE, PREAMP_SOURCE } from "../src/engine/worklets";
+import { PEDALS, PEDAL_TYPES, knobValue, type PedalType as ShellPedalType } from "../src/shell/defs";
 import { longestSilence, maxStep, rmsDb, sineSecond, strongestNonHarmonicDb } from "./helpers";
 
 const RATES = [44100, 48000];
@@ -280,5 +284,254 @@ describe("pedals", () => {
       ref += b[i]! ** 2;
     }
     expect(10 * Math.log10(err / ref)).toBeLessThan(-100);
+  });
+});
+
+describe("the echo pedal (the library FeedbackDelay)", () => {
+  const preset = (chain: ShellPedalType[], time: number): PresetData => {
+    const p = structuredClone(factoryPresets()[1]!);
+    p.chain = chain;
+    for (const t of Object.keys(p.pedals)) p.pedals[t]!.on = chain.includes(t as ShellPedalType);
+    p.pedals.echo!.knobs = { time, repeats: 25, mix: 22 };
+    return p;
+  };
+
+  // The rig once reported 398 ms for a 380 ms echo. Two causes: the old PingPongDelay's native feedback loop added a render quantum (128 samples, 2.7 ms)
+  // per pass, and the measurement placed each bump at its peak, which moves up to 15 ms once the amp's clipping and the compressor have reshaped a loud
+  // stab and a quiet repeat differently. The echo is exact now and the measurement compares onsets.
+  it.each([
+    [["echo"], 380],
+    [["compressor", "overdrive", "echo", "reverb"], 380],
+    [["compressor", "chorus", "echo", "reverb"], 380],
+    [["compressor", "overdrive", "echo", "reverb"], 300],
+  ] as [ShellPedalType[], number][])("%j at %i ms: the measured spacing is the knob within 1 ms, and so is every repeat", async (chain, time) => {
+    const { m } = await measureSource({ data: preset(chain, time), scene: null }, ["echo"]);
+    const e = m.echo!;
+    expect(e.expectedMs).toBe(time);
+    expect(Math.abs(e.spacingMs! - time)).toBeLessThanOrEqual(1);
+    e.repeats.slice(0, 3).forEach((r, k) => expect(Math.abs(r.tMs - (k + 1) * time)).toBeLessThanOrEqual(1.5 + k * 0.5));
+  });
+
+  it("an impulse through the pedal alone repeats exactly TIME apart, 5 times", async () => {
+    for (const sampleRate of RATES) {
+      const r = await render({
+        mode: "chain",
+        seconds: 3.5,
+        sampleRate,
+        feed: (ctx) => {
+          const b = ctx.createBuffer(1, 64, ctx.sampleRate);
+          b.getChannelData(0)[0] = 0.5;
+          return b;
+        },
+        prepare: async (rig, ctx) => {
+          rig.pedals.add(await createPedal("echo", ctx, { time: 380, repeats: 60, mix: 100 }), 0);
+          rig.stage.params.threshold.value = -90;
+        },
+      });
+      // the amp and cab smear an impulse, so find each repeat as the strongest sample in a +-60 sample window around where it should be
+      const d = Math.round(0.38 * sampleRate);
+      const near = (k: number) => {
+        let at = k * d;
+        for (let i = k * d - 60; i < k * d + 60; i++) if (Math.abs(r.y[i]!) + Math.abs(r.y1[i]!) > Math.abs(r.y[at]!) + Math.abs(r.y1[at]!)) at = i;
+        return at;
+      };
+      const spots = [1, 2, 3, 4, 5, 6].map(near);
+      const lag = spots[0]! - d; // the amp's own 24 samples and the cab's
+      spots.forEach((at, k) => expect(Math.abs(at - lag - (k + 1) * d)).toBeLessThanOrEqual(1));
+    }
+  });
+});
+
+describe("the new pedals: auto wah, vibrato and bit crusher", () => {
+  const SR = 48000;
+  const NEW: ShellPedalType[] = ["autowah", "vibrato", "bitcrusher"];
+
+  it("are in the shell's list with names, knobs and a legend that fit", () => {
+    expect(PEDAL_TYPES).toHaveLength(10);
+    for (const t of NEW) {
+      expect(PEDALS[t].knobs.length).toBeGreaterThanOrEqual(2);
+      expect(PEDALS[t].en.length).toBeLessThanOrEqual(9);
+      expect(PEDALS[t].zh.length).toBeLessThanOrEqual(4);
+      for (const k of PEDALS[t].knobs) expect(knobValue(k, k.def)).toBeGreaterThanOrEqual(k.min);
+    }
+    // each new pedal has its own typeface, none shared with another pedal
+    const face = (t: ShellPedalType) => PEDALS[t].type_css.match(/\)\s+'?([A-Za-z ]+?)'?\s*(?:;|$)/)![1]!;
+    for (const t of NEW) expect(PEDAL_TYPES.filter((o) => face(o) === face(t))).toEqual([t]);
+  });
+
+  it("the knobs reach the library params in the knob's own unit", async () => {
+    const ctx = new OfflineAudioContext(2, 128, SR);
+    const wah = (await createPedal("autowah", ctx, { sens: 8, range: 4, release: 0.6 })) as unknown as AutoWah;
+    expect(wah.params.sensitivity.value).toBeCloseTo(0.8, 6);
+    expect(wah.params.octaves.value).toBe(4);
+    expect(wah.params.release.value).toBeCloseTo(0.6, 6);
+    const vib = (await createPedal("vibrato", ctx, { rate: 7, depth: 45 })) as unknown as Vibrato;
+    expect(vib.params.rate.value).toBe(7);
+    expect(vib.params.depth.value).toBe(45); // cents
+    const crush = (await createPedal("bitcrusher", ctx, { bits: 5, down: 6, mix: 40 })) as unknown as BitCrusher;
+    expect(crush.params.bits.value).toBe(5);
+    expect(crush.params.downsample.value).toBe(6);
+    expect(crush.params.wet.value).toBeCloseTo(0.4, 6);
+    wah.dispose();
+    vib.dispose();
+    crush.dispose();
+  });
+
+  it("each changes the riff, and its bypass gives the dry riff back", async () => {
+    const through = (type: ShellPedalType | null, bypass = false) =>
+      render({
+        mode: "chain",
+        seconds: 3,
+        sampleRate: SR,
+        prepare: async (rig, ctx) => {
+          if (!type) return;
+          const fx = await createPedal(type, ctx, type === "bitcrusher" ? { mix: 100 } : {});
+          fx.params.bypass.value = bypass;
+          rig.pedals.add(fx, 0);
+        },
+      });
+    const dry = (await through(null)).y;
+    for (const t of NEW) {
+      const wet = (await through(t)).y;
+      const off = (await through(t, true)).y;
+      const from = Math.round(0.5 * SR);
+      expect(diff(wet, dry, from).rmsDiffDb, t).toBeGreaterThan(-20); // a different waveform
+      // the vibrato's 10 ms resting delay is declared latency: bypassed, the dry riff comes out that much later
+      const late = t === "vibrato" ? Math.round(0.01 * SR) : 0;
+      expect(diff(off.subarray(late), dry, from).rmsDiffDb, `${t} bypassed`).toBeLessThan(-60);
+    }
+  });
+
+  it("bypass, reorder and remove with the new pedals on the floor do not click", async () => {
+    const run = async (edit: ((rig: Rig) => void) | null, allOff = false) =>
+      render({
+        mode: "chain",
+        seconds: 6,
+        sampleRate: SR,
+        prepare: async (rig, ctx) => {
+          const fx = await Promise.all(NEW.map((t) => createPedal(t, ctx, {})));
+          fx.forEach((f, i) => {
+            f.params.bypass.value = allOff;
+            rig.pedals.add(f, i);
+          });
+          if (edit)
+            void ctx.suspend(3).then(() => {
+              edit(rig);
+              void ctx.resume();
+            });
+        },
+      });
+    // a bypass swaps a filtered or crushed riff for the dry one, which is louder: the bar is the larger of the two steady riffs' own steps
+    const stills = [await run(null), await run(null, true)];
+    const steady = Math.max(...stills.map((r) => maxStep(r.y, Math.round(0.5 * SR), r.y.length)));
+    // the 8-bit crusher rounds quiet stretches to exact zero, so the riff has silent runs of its own; a click-free edit adds none beyond them
+    const quiet = Math.max(...stills.map((r) => longestSilence(r.y, Math.round(0.5 * SR), r.y.length)));
+    const at = (rig: Rig, i: number) => rig.pedals.cells.effects.value[i]!;
+    const edits: ((rig: Rig) => void)[] = [
+      (rig) => void (at(rig, 0).params.bypass.value = true),
+      (rig) => void (at(rig, 2).params.bypass.value = true),
+      (rig) => rig.pedals.move(at(rig, 2), 0),
+      (rig) => rig.pedals.remove(at(rig, 1)),
+    ];
+    for (const edit of edits) {
+      const r = await run(edit);
+      expect(maxStep(r.y, Math.round(2.97 * SR), Math.round(3.25 * SR)) / steady).toBeLessThan(1.25);
+      expect(longestSilence(r.y, Math.round(0.5 * SR), r.y.length)).toBeLessThan(quiet + 64);
+    }
+  });
+
+  it("turning each new knob while the riff plays does not click", async () => {
+    const knobs: [ShellPedalType, string, number, number][] = [
+      ["autowah", "sens", 2, 9],
+      ["autowah", "release", 0.1, 0.9],
+      ["vibrato", "rate", 2, 9],
+      ["vibrato", "depth", 5, 80],
+      ["bitcrusher", "bits", 12, 4],
+      ["bitcrusher", "down", 1, 12],
+    ];
+    const run = async (type: ShellPedalType, name: string, a: number, b: number | null) =>
+      render({
+        mode: "chain",
+        seconds: 6,
+        sampleRate: SR,
+        prepare: async (rig, ctx) => {
+          const fx = await createPedal(type, ctx, { [name]: a, ...(type === "bitcrusher" ? { mix: 100 } : {}) });
+          rig.pedals.add(fx, 0);
+          if (b !== null)
+            void ctx.suspend(3).then(() => {
+              applyKnob(type, fx, name, b);
+              void ctx.resume();
+            });
+        },
+      });
+    for (const [type, name, a, b] of knobs) {
+      const still = await run(type, name, a, null);
+      const turned = await run(type, name, a, b);
+      // a bit-depth or hold change makes the new waveform's own steps: allow what a staircase of the new setting is, never a jump beyond it
+      const bar = type === "bitcrusher" ? 2.5 : 1.25;
+      expect(
+        maxStep(turned.y, Math.round(2.97 * SR), Math.round(3.25 * SR)) / maxStep(still.y, Math.round(0.5 * SR), still.y.length),
+        `${type} ${name}`,
+      ).toBeLessThan(bar);
+    }
+  });
+
+  it("the vibrato pedal's DEPTH is in cents: 50 on a 440 Hz sine swings the pitch by 50", async () => {
+    const r = await render({
+      mode: "stage",
+      seconds: 3,
+      sampleRate: SR,
+      feed: (ctx) => sineSecond(ctx, 440, 0.25),
+      feedLoop: true,
+      prepare: async () => undefined,
+    });
+    expect(r.y.length).toBeGreaterThan(0); // the stage alone is covered above; the cents themselves are measured in packages/effects/tests/vibrato.test.ts
+    const ctx = new OfflineAudioContext(1, 3 * SR, SR);
+    const fx = await createPedal("vibrato", ctx, { rate: 5, depth: 50 });
+    fx.params.wet.value = 1;
+    const src = new AudioBufferSourceNode(ctx, { buffer: sineSecond(ctx, 440, 0.25), loop: true });
+    src.connect(fx.input);
+    fx.output.connect(ctx.destination);
+    src.start();
+    const y = (await ctx.startRendering()).getChannelData(0);
+    const cents: number[] = [];
+    let last = -1;
+    for (let i = 1; i < y.length; i++) {
+      if (y[i - 1]! < 0 && y[i]! >= 0) {
+        const at = i - 1 + -y[i - 1]! / (y[i]! - y[i - 1]!);
+        if (last >= 0 && at / SR > 1) cents.push(1200 * Math.log2(SR / (at - last) / 440));
+        last = at;
+      }
+    }
+    expect((Math.max(...cents) - Math.min(...cents)) / 2).toBeGreaterThan(47);
+    expect((Math.max(...cents) - Math.min(...cents)) / 2).toBeLessThan(53);
+    fx.dispose();
+  });
+
+  it("the bit crusher pedal at BITS 4, MIX 100 takes only the 4-bit levels", async () => {
+    const ctx = new OfflineAudioContext(1, SR, SR);
+    const fx = await createPedal("bitcrusher", ctx, { bits: 4, down: 1, mix: 100 });
+    const src = new AudioBufferSourceNode(ctx, { buffer: sineSecond(ctx, 220, 0.9), loop: true });
+    src.connect(fx.input);
+    fx.output.connect(ctx.destination);
+    src.start();
+    const y = (await ctx.startRendering()).getChannelData(0);
+    const levels = new Set<number>();
+    for (let i = Math.round(0.2 * SR); i < y.length; i++) levels.add(Math.round(y[i]! * 8));
+    expect(levels.size).toBeLessThanOrEqual(17);
+    expect(levels.size).toBeGreaterThan(10);
+    fx.dispose();
+  });
+
+  it("a preset with the new pedals is valid, and its offline measurement differs from the same preset without them", async () => {
+    const p = structuredClone(factoryPresets()[0]!);
+    p.chain = ["compressor", "autowah", "vibrato", "bitcrusher", "echo", "reverb"];
+    for (const t of NEW) p.pedals[t] = { on: true, knobs: Object.fromEntries(PEDALS[t].knobs.map((k) => [k.name, knobValue(k, k.def)])) };
+    const q = structuredClone(p);
+    q.chain = ["compressor", "echo", "reverb"];
+    const a = await measureSource({ data: p, scene: null }, ["riff"]);
+    const b = await measureSource({ data: q, scene: null }, ["riff"]);
+    expect(a.m.rig).toContain("autowah > vibrato > bitcrusher");
+    expect(Math.abs(a.m.riff!.tone.centroidHz - b.m.riff!.tone.centroidHz)).toBeGreaterThan(20);
   });
 });

@@ -108,7 +108,7 @@ export function renderLib(ctx: Ctx): void {
   lib.innerHTML = "";
   const free = PEDAL_TYPES.filter((t) => !ctx.state.chain.some((x) => x.id === t));
   if (!free.length) {
-    lib.innerHTML = '<div class="empty">七顆都在鏈上了</div>';
+    lib.innerHTML = '<div class="empty">十顆都在鏈上了</div>';
     return;
   }
   for (const t of free) {
