@@ -8,6 +8,7 @@ export default defineConfig({
     loudness: "src/loudness.ts",
     tags: "src/tags.ts",
     chords: "src/chords.ts",
+    pitch: "src/pitch.ts",
     live: "src/live.ts",
     dsp: "src/dsp.ts",
   },

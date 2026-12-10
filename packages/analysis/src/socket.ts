@@ -115,6 +115,28 @@ export interface ChordsResult {
   readonly vocabulary: string;
 }
 
+/** One frame of a pitch curve. */
+export interface PitchFrame {
+  /** Centre of the analysis window in seconds of the source audio: `index * hop`; at least 0 and at most the audio duration. */
+  readonly time: number;
+  /** The fundamental frequency in Hz (above 0), or `null` when the frame is unvoiced: silence, noise, or a clarity below the analyzer's threshold. */
+  readonly hz: number | null;
+  /** How periodic the frame is, from 0 (noise) to 1 (a clean tone). Also given for unvoiced frames, so a caller can apply its own threshold. */
+  readonly clarity: number;
+}
+
+/** The fundamental frequency (F0) of a monophonic sound over time: one frame every `hop` seconds. */
+export interface PitchResult {
+  /** Seconds between frames: frame `i` is at `time = i * hop`. Above 0. */
+  readonly hop: number;
+  /** The frames in time order, from time 0 to the end of the audio. Empty for audio with no samples. */
+  readonly frames: readonly PitchFrame[];
+  /** The median of the voiced frames' `hz`; `null` when no frame is voiced. */
+  readonly medianHz: number | null;
+  /** The share of frames that are voiced, from 0 to 1; 0 for no frames. */
+  readonly voicedRatio: number;
+}
+
 /**
  * Maps each analysis kind to the result an analyzer of that kind returns. Every time is in seconds of the source audio.
  * New kinds extend this interface; the socket itself does not change.
@@ -126,6 +148,7 @@ export interface AnalysisResults {
   key: KeyResult;
   tags: TagsResult;
   chords: ChordsResult;
+  pitch: PitchResult;
 }
 
 /**

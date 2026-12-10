@@ -4,6 +4,7 @@ import type { CreateAnalyzerOptions, NoncommercialAcknowledgement, OrtModule } f
 import type { DspKeyNative, MadmomKeyNative, SkeyNative } from "./key";
 import type { DdcOnsetsNative, MadmomOnsetsNative } from "./onsets";
 import type { LvChordiaNative, MadmomChordsNative } from "./chords";
+import type { DspPitchNative } from "./pitch";
 import type { EfficientAtNative } from "./tags";
 import type { AnalysisKind, DescribedAnalyzer, LoudnessResult } from "./socket";
 
@@ -17,6 +18,7 @@ interface Creatable {
   "loudness/bs1770": DescribedAnalyzer<"loudness", LoudnessResult>;
   "tags/efficientat": DescribedAnalyzer<"tags", EfficientAtNative>;
   "chords/lv-chordia": DescribedAnalyzer<"chords", LvChordiaNative>;
+  "pitch/dsp": DescribedAnalyzer<"pitch", DspPitchNative>;
   "onsets/madmom": DescribedAnalyzer<"onsets", MadmomOnsetsNative>;
   "beats/madmom": DescribedAnalyzer<"beats", MadmomBeatsNative>;
   "key/madmom": DescribedAnalyzer<"key", MadmomKeyNative>;
@@ -27,7 +29,7 @@ interface Creatable {
 export type BuiltinAnalyzerId = keyof Creatable;
 
 /** The built-in ids that need no model: `createAnalyzer` takes no options for them. */
-export type ModelFreeAnalyzerId = "key/dsp" | "loudness/bs1770";
+export type ModelFreeAnalyzerId = "key/dsp" | "loudness/bs1770" | "pitch/dsp";
 
 /** The built-in ids whose weights forbid commercial use: `createAnalyzer` takes `acceptNoncommercialLicense: true` for them, and none is ever a default. */
 export type NoncommercialAnalyzerId = "onsets/madmom" | "beats/madmom" | "key/madmom" | "chords/madmom";
@@ -43,6 +45,7 @@ export interface DefaultAnalyzerIds {
   loudness: "loudness/bs1770";
   tags: "tags/efficientat";
   chords: "chords/lv-chordia";
+  pitch: "pitch/dsp";
 }
 
 /** The type of `defaultAnalyzerId(kind)`. */
@@ -56,9 +59,9 @@ export type AnalyzerId<K extends AnalysisKind = AnalysisKind> = `${K}/${string}`
 
 /**
  * Makes the analyzer with catalog id `id`: any id `catalog(kind)` lists, a built-in or one you added with `registerAnalyzer`, with one options type
- * (`CreateAnalyzerOptions`: the `ModelOptions` with `ort` optional, plus the fields of one analyzer: Beat This!'s `postprocessing`, DDC's `threshold`, EfficientAT's `padToSeconds`, LV-Chordia's `soxr`, madmom's `assets`). `ort` is required (and typed so) for every built-in that runs an ONNX model: without it the promise rejects with `TypeError` naming the id, before anything is imported or downloaded; an analyzer that needs no model (`key/dsp`, `loudness/bs1770`, a wrapped wasm library you registered) takes none, so `createAnalyzer(id)` and `createAnalyzer(id, {})` work for it. Call it once per
+ * (`CreateAnalyzerOptions`: the `ModelOptions` with `ort` optional, plus the fields of one analyzer: Beat This!'s `postprocessing`, DDC's `threshold`, EfficientAT's `padToSeconds`, LV-Chordia's `soxr`, madmom's `assets`). `ort` is required (and typed so) for every built-in that runs an ONNX model: without it the promise rejects with `TypeError` naming the id, before anything is imported or downloaded; an analyzer that needs no model (`key/dsp`, `loudness/bs1770`, `pitch/dsp`, a wrapped wasm library you registered) takes none, so `createAnalyzer(id)` and `createAnalyzer(id, {})` work for it. Call it once per
  * analyzer and keep the result (a model analyzer loads its model on its first call). Ids are `"<kind>/<name>"`, and the type follows the prefix: a built-in id
- * returns its exact type (`createAnalyzer("key/dsp")` is a `DescribedAnalyzer<"key", DspKeyNative>`; the two ids that need no model take no options), any
+ * returns its exact type (`createAnalyzer("key/dsp")` is a `DescribedAnalyzer<"key", DspKeyNative>`; the ids that need no model take no `ort` (`pitch/dsp` reads its settings from `options.pitch`)), any
  * other id typed `AnalyzerId<K>` (`"key/mine"`, or a variable you typed `` `key/${string}` ``) returns a `DescribedAnalyzer<K>`, and a plain `string`
  * returns a `DescribedAnalyzer<AnalysisKind>`. A built-in's category entry is loaded with a dynamic `import()` on the call, so the root imports no model
  * code until you ask for one, and the promise rejects with the entry's load error if it cannot load. Rejects with `TypeError` for an id that is not in the
@@ -106,7 +109,7 @@ type KindOfId<Id extends string> = Id extends `${infer K}/${string}` ? (K extend
 /** The options argument of an id that is not a built-in: optional. A built-in id has an overload of its own; it never matches here (its options are `never`), so a built-in's options cannot be left out or relaxed. */
 type RegisteredOptions<Id extends string> = Id extends BuiltinAnalyzerId ? [options: never] : [options?: CreateAnalyzerOptions];
 
-const MODEL_FREE: ReadonlySet<string> = new Set<ModelFreeAnalyzerId>(["key/dsp", "loudness/bs1770"]);
+const MODEL_FREE: ReadonlySet<string> = new Set<ModelFreeAnalyzerId>(["key/dsp", "loudness/bs1770", "pitch/dsp"]);
 
 /** Whether `id` is a built-in that runs an ONNX model (so it needs `options.ort`). */
 const isBuiltinModelId = (id: string): boolean => Object.values(BUILTIN).some((list) => list.some((info) => info.id === id)) && !MODEL_FREE.has(id);
@@ -126,6 +129,8 @@ async function build(id: string, options: CreateAnalyzerOptions): Promise<Descri
       return (await import("./key")).dspKeyAnalyzer();
     case "loudness/bs1770":
       return (await import("./loudness")).loudnessAnalyzer;
+    case "pitch/dsp":
+      return (await import("./pitch")).dspPitchAnalyzer(options.pitch);
     case "tags/efficientat":
       return (await import("./tags")).efficientAtAnalyzer(o);
     case "chords/lv-chordia":
