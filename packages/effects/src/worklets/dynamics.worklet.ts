@@ -16,6 +16,8 @@ class DynamicsProcessor extends AudioWorkletProcessor {
       { name: "attack", defaultValue: 0.003, minValue: 0, maxValue: 1, automationRate: "k-rate" },
       { name: "release", defaultValue: 0.25, minValue: 0.001, maxValue: 5, automationRate: "k-rate" },
       { name: "makeup", defaultValue: 0, minValue: 0, maxValue: 40, automationRate: "k-rate" },
+      // 1 while the detector follows the key. A parameter, not a message: a message reaches the render thread at an unknown moment, so an offline render that starts at once can run its first blocks on the old setting.
+      { name: "external", defaultValue: 0, minValue: 0, maxValue: 1, automationRate: "k-rate" },
     ];
   }
   constructor(options) {
@@ -24,14 +26,12 @@ class DynamicsProcessor extends AudioWorkletProcessor {
     const size = this.lookahead + 128;
     this.rings = [new Float32Array(size), new Float32Array(size)];
     this.keyRings = [new Float32Array(size), new Float32Array(size)];
-    this.external = !!options.processorOptions?.external;
     this.write = 0;
     this.env = 0;
     this.maxEnv = 0;
     this.sinceReport = 0;
     this.disposed = false;
     this.port.onmessage = (e) => {
-      if (typeof e.data?.external === "boolean") this.external = e.data.external;
       if (e.data?.dispose) {
         this.disposed = true;
         this.port.close();
@@ -49,7 +49,7 @@ class DynamicsProcessor extends AudioWorkletProcessor {
     const L = this.lookahead, rings = this.rings, size = rings[0].length;
     const inL = input[0], inR = input[1] ?? input[0];
     const key = inputs[1] ?? [], kL = key[0], kR = key[1] ?? key[0];
-    const keyRings = this.keyRings, detect = this.external ? keyRings : rings;
+    const keyRings = this.keyRings, detect = p.external[0] >= 0.5 ? keyRings : rings;
     for (let i = 0; i < n; i++) {
       const w = (this.write + i) % size;
       rings[0][w] = inL ? inL[i] : 0;
