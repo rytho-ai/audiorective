@@ -20,55 +20,45 @@ export interface PingPongDelayOptions extends EffectOptions {
  */
 export class PingPongDelay extends Effect<{ delayTime: SchedulableParam; feedback: SchedulableParam }> {
   static override readonly type: string = "PingPongDelay";
-  private readonly sources: ConstantSourceNode[];
-
   constructor(ctx: BaseAudioContext, opts: PingPongDelayOptions = {}) {
     const maxDelay = opts.maxDelay ?? 1;
-    const entry = new GainNode(ctx, { channelCount: 2, channelCountMode: "explicit" });
-    const splitter = new ChannelSplitterNode(ctx, { numberOfOutputs: 2 });
-    const delayL = new DelayNode(ctx, { maxDelayTime: maxDelay });
-    const delayR = new DelayNode(ctx, { maxDelayTime: maxDelay });
-    const fbL = new GainNode(ctx, { gain: 0 });
-    const fbR = new GainNode(ctx, { gain: 0 });
-    const merger = new ChannelMergerNode(ctx, { numberOfInputs: 2 });
-    const sumL = new GainNode(ctx, { gain: 0.5 });
-    const sumR = new GainNode(ctx, { gain: 0.5 });
-    entry.connect(splitter);
-    splitter.connect(sumL, 0);
-    splitter.connect(sumR, 1);
-    sumL.connect(delayL);
-    sumR.connect(delayL);
-    delayL.connect(merger, 0, 0);
-    delayL.connect(fbL);
-    fbL.connect(delayR);
-    delayR.connect(merger, 0, 1);
-    delayR.connect(fbR);
-    fbR.connect(delayL);
-
-    const time = fanout(ctx, opts.delayTime ?? 0.25, [delayL.delayTime, delayR.delayTime]);
-    const fb = fanout(ctx, opts.feedback ?? 0.2, [fbL.gain, fbR.gain]);
-
     super(
       ctx,
-      { input: entry, output: merger },
-      ({ param }) => ({
-        params: {
-          delayTime: param({ default: opts.delayTime ?? 0.25, bind: time.offset, min: 0, max: maxDelay, smoothing: SMOOTHING }),
-          feedback: param({ default: opts.feedback ?? 0.2, bind: fb.offset, min: 0, max: 0.99, smoothing: SMOOTHING }),
-        },
-        cells: {},
-        latency: 0,
-      }),
+      ({ param, own }) => {
+        const entry = new GainNode(ctx, { channelCount: 2, channelCountMode: "explicit" });
+        const splitter = new ChannelSplitterNode(ctx, { numberOfOutputs: 2 });
+        const delayL = new DelayNode(ctx, { maxDelayTime: maxDelay });
+        const delayR = new DelayNode(ctx, { maxDelayTime: maxDelay });
+        const fbL = new GainNode(ctx, { gain: 0 });
+        const fbR = new GainNode(ctx, { gain: 0 });
+        const merger = new ChannelMergerNode(ctx, { numberOfInputs: 2 });
+        const sumL = new GainNode(ctx, { gain: 0.5 });
+        const sumR = new GainNode(ctx, { gain: 0.5 });
+        entry.connect(splitter);
+        splitter.connect(sumL, 0);
+        splitter.connect(sumR, 1);
+        sumL.connect(delayL);
+        sumR.connect(delayL);
+        delayL.connect(merger, 0, 0);
+        delayL.connect(fbL);
+        fbL.connect(delayR);
+        delayR.connect(merger, 0, 1);
+        delayR.connect(fbR);
+        fbR.connect(delayL);
+
+        const time = own(fanout(ctx, opts.delayTime ?? 0.25, [delayL.delayTime, delayR.delayTime]));
+        const fb = own(fanout(ctx, opts.feedback ?? 0.2, [fbL.gain, fbR.gain]));
+        return {
+          input: entry,
+          output: merger,
+          params: {
+            delayTime: param({ default: opts.delayTime ?? 0.25, bind: time.offset, min: 0, max: maxDelay, smoothing: SMOOTHING }),
+            feedback: param({ default: opts.feedback ?? 0.2, bind: fb.offset, min: 0, max: 0.99, smoothing: SMOOTHING }),
+          },
+          latency: 0,
+        };
+      },
       opts,
     );
-    this.sources = [time, fb];
-  }
-
-  override dispose(): void {
-    for (const s of this.sources) {
-      s.stop();
-      s.disconnect();
-    }
-    super.dispose();
   }
 }

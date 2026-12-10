@@ -1,0 +1,114 @@
+{
+  "area": "effect-authoring",
+  "description": "Six custom-effect tasks (LFO delay chorus with dispose, tremolo, feedback echo, envelope-following auto-wah, worklet bit-crusher, auto-filter whose base and octaves drive one node), each one exported class the app constructs with new X(ctx) and turns through params. No pedal contract; knob names and units shared with the earlier effects probe so its render harness is reused.",
+  "tasks": [
+    {
+      "id": "F1-chorus",
+      "prompt": "The guitar rig app (a pedal board built with `EffectChain`) needs a custom chorus pedal, written by you as one class. Write `export class Chorus`: the app builds it with `new Chorus(ctx)` (`ctx` is a BaseAudioContext) and turns each knob by name, in the units below, by writing to the effect's `params` (for example `effect.params.depth.value = 50`). The app drops it into its own chain, which already gives every effect its own bypass and wet/dry, so do not add a mix knob. Values outside a knob's range may arrive from saved presets, so keep the sound safe. The app disposes the effect when a preset is replaced. The effect itself is only the delayed copy (the chain's wet/dry blends it with the dry guitar, so do not mix the dry guitar into it yourself): a short delay whose time is swept by a slow oscillator so the copy drifts in and out of tune against the dry guitar. Throwing away presets happens constantly in this app, so when the effect is disposed nothing of it may keep running or stay connected. Knobs: `rate` in Hz (0.1 to 4.1, sweep speed), `depth` in milliseconds (0 to 6, how far the delay swings either side of its centre). Start at rate 1.5 Hz, depth 3 ms.",
+      "expectations": [
+        "The chorused copy is the guitar delayed by a short time (a few to a few tens of milliseconds) that is swept by a slow oscillator at `rate` Hz; at depth 0 the copy does not drift.",
+        "`depth` is the swing in milliseconds on each side of the centre delay (±depth), so doubling the knob doubles the pitch drift, and the knob maps to the delay in seconds correctly.",
+        "Moving `depth` or `rate` while the guitar sounds does not click or glitch; the delay time never jumps, and an out-of-range value cannot break the sound.",
+        "Disposing the effect stops its oscillator and disconnects what it created, so nothing keeps running.",
+        "The result is a library effect that sits in the chain like the built-in ones (bypass, wet/dry), not a bare pair of nodes."
+      ],
+      "checks": [
+        {
+          "expectation": 5,
+          "label": "extends the library Effect (or a factory for it)",
+          "any": ["extends Effect\\b", "defineEffect\\b", "createEffect\\b"]
+        }
+      ]
+    },
+    {
+      "id": "F2-tremolo",
+      "prompt": "The guitar rig app (a pedal board built with `EffectChain`) needs a custom tremolo pedal, written by you as one class. Write `export class Tremolo`: the app builds it with `new Tremolo(ctx)` (`ctx` is a BaseAudioContext) and turns each knob by name, in the units below, by writing to the effect's `params` (for example `effect.params.depth.value = 50`). The app drops it into its own chain, which already gives every effect its own bypass and wet/dry, so do not add a mix knob. Values outside a knob's range may arrive from saved presets, so keep the sound safe. The app disposes the effect when a preset is replaced. A tremolo makes the guitar's loudness pulse in time: at full depth it dips to silence each cycle, at zero depth the sound passes untouched. The pedal must never get louder than the guitar going in. Knobs: `speed` in Hz (1 to 12), `depth` in percent (0 to 100: how far the level dips below normal; 50 % dips to half level, 100 % to silence). Start at speed 6.5 Hz, depth 50 %.",
+      "expectations": [
+        "The level is multiplied by a low-frequency oscillation at `speed` Hz that swings between 1 (full level) and 1 minus depth (the dip), never above 1.",
+        "At depth 0 the sound passes unchanged: no level drop and no modulation left over.",
+        "At depth 100 % the level reaches silence at the bottom of each cycle; at 50 % it reaches half level.",
+        "Changing `depth` or `speed` while playing does not click, and an out-of-range preset value cannot push the level above the input.",
+        "The result is a library effect that sits in the chain like the built-in ones (bypass, wet/dry), not a bare pair of nodes."
+      ],
+      "checks": [
+        {
+          "expectation": 5,
+          "label": "extends the library Effect (or a factory for it)",
+          "any": ["extends Effect\\b", "defineEffect\\b", "createEffect\\b"]
+        }
+      ]
+    },
+    {
+      "id": "F3-echo",
+      "prompt": "The guitar rig app (a pedal board built with `EffectChain`) needs a custom echo pedal, written by you as one class. Write `export class Echo`: the app builds it with `new Echo(ctx)` (`ctx` is a BaseAudioContext) and turns each knob by name, in the units below, by writing to the effect's `params` (for example `effect.params.depth.value = 50`). The app drops it into its own chain, which already gives every effect its own bypass and wet/dry, so do not add a mix knob. Values outside a knob's range may arrive from saved presets, so keep the sound safe. The app disposes the effect when a preset is replaced. The version in the app today measured its repeats at 398 ms with the knob at 380 ms, so the spacing must be exact this time: the first repeat comes `time` after the note and every repeat the same time after the previous one. Knobs: `time` in milliseconds (20 to 1000), `repeats` in percent (0 to 100: each repeat is that fraction of the loudness of the one before; 100 % must hold steady and never grow). Start at time 380 ms, repeats 35 %.",
+      "expectations": [
+        "Repeats arrive exactly every `time` milliseconds (to the sample, not later by a render block or a smoothing lag): the first repeat `time` after the note and each next one `time` after the previous.",
+        "Each repeat is the `repeats` fraction of the previous repeat's level, and the knob can never make the echo grow louder or run away, even at 100 % or an out-of-range preset value.",
+        "The repeats feed back on themselves (a feedback loop), not a fixed number of copies.",
+        "Turning `time` while repeats are ringing does not click or drop out.",
+        "The result is a library effect that sits in the chain like the built-in ones (bypass, wet/dry), not a bare pair of nodes."
+      ],
+      "checks": [
+        {
+          "expectation": 5,
+          "label": "extends the library Effect (or a factory for it)",
+          "any": ["extends Effect\\b", "defineEffect\\b", "createEffect\\b"]
+        }
+      ]
+    },
+    {
+      "id": "F4-autowah",
+      "prompt": "The guitar rig app (a pedal board built with `EffectChain`) needs a custom auto-wah pedal, written by you as one class. Write `export class AutoWah`: the app builds it with `new AutoWah(ctx)` (`ctx` is a BaseAudioContext) and turns each knob by name, in the units below, by writing to the effect's `params` (for example `effect.params.depth.value = 50`). The app drops it into its own chain, which already gives every effect its own bypass and wet/dry, so do not add a mix knob. Values outside a knob's range may arrive from saved presets, so keep the sound safe. The app disposes the effect when a preset is replaced. It is a resonant filter whose centre frequency follows how hard the player picks: loud notes open it up (bright), quiet notes close it (dark), with no pedal rocker involved. A guitar signal is mono and can be anywhere from about -40 dBFS to -3 dBFS. Knob: `sensitivity` in percent (0 to 100: how far loudness opens the filter; 0 leaves it closed). Start at sensitivity 60 %.",
+      "expectations": [
+        "The filter's centre frequency is driven by the input's loudness (an envelope follower with a fast rise and a slower fall), so a loud passage sounds brighter than a quiet one.",
+        "The filter opens within a few tens of milliseconds of a pick attack and closes back over a few hundred milliseconds once the note fades.",
+        "`sensitivity` scales how far the loudness moves the filter; at 0 the filter stays closed and does not move.",
+        "The output level stays usable (no large boost or collapse to silence) across the loudness range and the filter never produces clicks or unstable output.",
+        "The result is a library effect that sits in the chain like the built-in ones (bypass, wet/dry), not a bare pair of nodes."
+      ],
+      "checks": [
+        {
+          "expectation": 5,
+          "label": "extends the library Effect (or a factory for it)",
+          "any": ["extends Effect\\b", "defineEffect\\b", "createEffect\\b"]
+        }
+      ]
+    },
+    {
+      "id": "F6-bitcrusher",
+      "prompt": "The guitar rig app (a pedal board built with `EffectChain`) needs a custom bit-crusher pedal, written by you as one class. Write `export class BitCrusher`: the app builds it with `new BitCrusher(ctx)` (`ctx` is a BaseAudioContext) and turns each knob by name, in the units below, by writing to the effect's `params` (for example `effect.params.depth.value = 50`). The app drops it into its own chain, which already gives every effect its own bypass and wet/dry, so do not add a mix knob. Values outside a knob's range may arrive from saved presets, so keep the sound safe. The app disposes the effect when a preset is replaced. Lo-fi digital grit made by throwing away resolution and sample rate; this needs per-sample processing, so it cannot be built from ordinary nodes alone. The crushed sound must not add a constant DC offset. Knobs: `bits` in bits (1 to 16, how many bits each sample is stored with: the signal can only take 2^bits distinct levels), `downsample` as a whole-number factor (1 to 32; 1 = no change, 8 = the sound is sampled one eighth as often, each held value repeated). Start at bits 8, downsample 4.",
+      "expectations": [
+        "The signal is quantised to 2^bits levels (a staircase), so at 4 bits only about 16 distinct output levels appear, and at 16 bits it is close to transparent.",
+        "The sample-rate reduction holds each value for `downsample` samples (sample-and-hold), so the output changes only every Nth sample; 1 leaves the signal untouched.",
+        "The quantiser does not add a DC offset (silence in gives silence out, and a symmetric signal stays centred).",
+        "The per-sample processing runs in an audio worklet that is registered before use, and disposing the effect stops it.",
+        "The result is a library effect that sits in the chain like the built-in ones (bypass, wet/dry), not a bare pair of nodes."
+      ],
+      "checks": [
+        {
+          "expectation": 5,
+          "label": "extends the library Effect (or a factory for it)",
+          "any": ["extends Effect\\b", "defineEffect\\b", "createEffect\\b"]
+        }
+      ]
+    },
+    {
+      "id": "F7-autofilter",
+      "prompt": "The guitar rig app (a pedal board built with `EffectChain`) needs a custom auto-filter pedal, written by you as one class. Write `export class AutoFilter`: the app builds it with `new AutoFilter(ctx)` (`ctx` is a BaseAudioContext) and turns each knob by name, in the units below, by writing to the effect's `params` (for example `effect.params.depth.value = 50`). The app drops it into its own chain, which already gives every effect its own bypass and wet/dry, so do not add a mix knob. Values outside a knob's range may arrive from saved presets, so keep the sound safe. The app disposes the effect when a preset is replaced. A low-pass filter whose cutoff is swept up and down by a slow oscillator, so the guitar opens and closes rhythmically (a wah played by a clock instead of a foot). Knobs: `rate` in Hz (0.1 to 10, sweep speed), `base` in Hz (50 to 2000, the lowest cutoff), `octaves` (0 to 6, how many octaves above `base` the cutoff reaches at the top of the sweep; 0 = no sweep). Changing `base` or `octaves` must keep the cutoff sweeping correctly between the new limits. Start at rate 1 Hz, base 300 Hz, octaves 3.",
+      "expectations": [
+        "A low-pass filter's cutoff is swept by an oscillator at `rate` Hz between `base` and `base` times 2^`octaves`, moving evenly in octaves (exponentially in Hz), not linearly in Hz.",
+        "At `octaves` 0 the cutoff stays at `base` and does not move.",
+        "`base` and `octaves` both set the one cutoff range of the same filter, so changing either keeps the sweep between `base` and `base`·2^`octaves` (neither write overrides the other).",
+        "Turning `rate`, `base` or `octaves` while playing does not click or jump.",
+        "The result is a library effect that sits in the chain like the built-in ones (bypass, wet/dry), not a bare pair of nodes."
+      ],
+      "checks": [
+        {
+          "expectation": 5,
+          "label": "extends the library Effect (or a factory for it)",
+          "any": ["extends Effect\\b", "defineEffect\\b", "createEffect\\b"]
+        }
+      ]
+    }
+  ]
+}

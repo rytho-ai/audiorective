@@ -16,7 +16,13 @@ Every live effect in this package is an `AudioProcessor` with a stable `input: G
 
 ## Writing your own effect
 
-A custom effect extends `Effect`, passes its wet arm's `input`/`output` pair to `super()`, and either declares `latency` (a fixed number or a `Param<number>`) or leaves it to derive from its own internal `defineGraph`. A declared latency also delays the dry path by whatever the wet arm does not already account for (the declared value minus the arm processor's own `latency`, nothing for a declared `0`), so bypass and a partial `wet` stay aligned with the wet arm even when it is plain Web Audio nodes. An arm that loads asynchronously sets `loading: true` and calls `this.track(promise)` once; the wet arm stays muted until the promise resolves (the dry share remains `1 − wet`), and `cells.status`, `cells.error` and `ready` follow it. Set `static type` to the name `EffectChain.toJSON()` should write. `Effect`, `EffectStatus`, `WetArm`, `EffectOptions`, and `WorkletUnavailableError` are exported from `@audiorective/effects` for this purpose.
+A custom effect extends `Effect` and passes `super()` one build callback. The callback creates the wet arm's nodes and returns them with the params: `{ input, output, params, cells?, latency?, loading? }`. `input` and `output` are the wet arm, what `wet` blends with the dry input; one node can be both. Create every node through `own(node)` (it returns the node): `dispose()` stops owned sources (`OscillatorNode`, `ConstantSourceNode`, `AudioBufferSourceNode`), calls `dispose()` on an owned `AudioProcessor` or any object with a `dispose()`, tells an owned `AudioWorkletNode`'s processor to stop and disconnects the rest, so the subclass needs no `dispose()` of its own. The callback gets the same helpers as `AudioProcessor`'s (`param`, `schedulableParam`, `cell`, `worklet`; a node made with `worklet(name)` is owned already), so there are no nodes to build before `super()` and no default-argument tricks. Wire the nodes with `.connect()` inside the callback; an `AudioWorkletNode` may be the arm's `input` or `output` directly (declare its `latency`; the effect puts a gain on each side because a bare worklet cannot be a graph endpoint).
+
+A `min`/`max` on a param is information for a UI and for the parameter list, not a limit: a write outside it reaches the node. To refuse a bad value (NaN, a value no node can take) give the param a `validate`; to bring a value into a safe range for a node (a delay time below its `maxDelayTime`, a frequency below Nyquist), clamp in the `bind.map` or `bind.set` that feeds it ([core](./core.md) says why `min`/`max` are not enforced).
+
+The callback may declare `latency` (a fixed number or a `Param<number>`) or leave it to derive from an `AudioProcessor` wet arm. A declared latency also delays the dry path by whatever the wet arm does not already account for (the declared value minus the arm processor's own `latency`, nothing for a declared `0`), so bypass and a partial `wet` stay aligned with the wet arm even when it is plain Web Audio nodes. An arm that loads asynchronously returns `loading: true` and calls `this.track(promise)` once; the wet arm stays muted until the promise resolves (the dry share remains `1 − wet`), and `cells.status`, `cells.error` and `ready` follow it. Set `static type` to the name `EffectChain.toJSON()` should write. `Effect`, `EffectStatus`, `WetArm`, `EffectOptions`, `EffectBuildHelpers`, `EffectBuildResult`, `Disposer` and `WorkletUnavailableError` are exported from `@audiorective/effects` for this purpose.
+
+The earlier form, `super(ctx, { input, output }, ({ param }) => ({ params, cells }), opts)` with the nodes built as locals before `super()` and a hand-written `dispose()`, still works and is how the built-in effects written before this form are authored; new code should use the build-callback form.
 
 ```typescript
 import type { SchedulableParam } from "@audiorective/core";
@@ -24,41 +30,40 @@ import { Effect, type EffectOptions } from "@audiorective/effects";
 
 /** A slow vibrato: an LFO moves a short delay. `rate` (Hz) and `depth` (seconds) are continuous params bound to native AudioParams. */
 class Wobble extends Effect<{ rate: SchedulableParam; depth: SchedulableParam }> {
-  private readonly lfo: OscillatorNode;
-
   constructor(ctx: BaseAudioContext, opts: EffectOptions = {}) {
-    // Build the nodes as locals: the build callback below closes over them, and `this` does not exist before `super()`.
-    const delay = new DelayNode(ctx, { delayTime: 0.01, maxDelayTime: 0.1 });
-    const lfo = new OscillatorNode(ctx, { frequency: 2 });
-    const depth = new GainNode(ctx, { gain: 0.003 });
-    lfo.connect(depth).connect(delay.delayTime);
-    lfo.start();
     super(
       ctx,
-      { input: delay, output: delay }, // the wet arm: what `wet` blends with the dry input
-      ({ param }) => ({
-        params: {
-          rate: param({ default: 2, bind: lfo.frequency, min: 0.1, max: 12 }),
-          depth: param({ default: 0.003, bind: depth.gain, min: 0, max: 0.009 }),
-        },
-        cells: {},
-      }),
+      ({ param, own }) => {
+        const delay = own(new DelayNode(ctx, { delayTime: 0.01, maxDelayTime: 0.1 }));
+        const lfo = own(new OscillatorNode(ctx, { frequency: 2 }));
+        const depth = own(new GainNode(ctx, { gain: 0.003 }));
+        lfo.connect(depth).connect(delay.delayTime);
+        lfo.start();
+        return {
+          input: delay, // the wet arm: what `wet` blends with the dry input
+          output: delay,
+          params: {
+            rate: param({ default: 2, bind: lfo.frequency, min: 0.1, max: 12 }),
+            depth: param({ default: 0.003, bind: depth.gain, min: 0, max: 0.009 }),
+          },
+        };
+      },
       opts, // { wet?, bypass? }
     );
-    this.lfo = lfo;
-  }
-
-  override dispose(): void {
-    this.lfo.stop();
-    super.dispose();
   }
 }
 
 /** A wet arm of plain nodes that delays by 256 frames declares it, so the dry path is delayed to match and bypass does not shift the sound. */
 class Lookahead extends Effect {
   constructor(ctx: BaseAudioContext, opts: EffectOptions = {}) {
-    const delay = new DelayNode(ctx, { delayTime: 256 / ctx.sampleRate, maxDelayTime: 1 });
-    super(ctx, { input: delay, output: delay }, () => ({ params: {}, cells: {}, latency: 256 }), opts);
+    super(
+      ctx,
+      ({ own }) => {
+        const delay = own(new DelayNode(ctx, { delayTime: 256 / ctx.sampleRate, maxDelayTime: 1 }));
+        return { input: delay, output: delay, latency: 256 };
+      },
+      opts,
+    );
   }
 }
 
@@ -67,6 +72,7 @@ const wobble = new Wobble(audioContext, { wet: 0.5 });
 wobble.params.rate.value = 5; // smoothed over 10 ms like the built-in effects
 wobble.params.bypass.value = true; // fades to the dry input; settings stay
 const lookahead = new Lookahead(audioContext);
+wobble.dispose(); // stops the LFO and disconnects every node the callback passed to own()
 ```
 
 The same class can be a track insert in a DAW `Project`: see [custom effects](./daw.md#custom-effects).
@@ -953,11 +959,11 @@ Every name below is exported by the entry named in its heading, and nothing else
 ```text
 values: Channel, Compressor, Convolver, Distortion, Ducker, Effect, EffectChain, Equalizer, Filter, FrequencyShifter,
   Limiter, Phaser, PingPongDelay, PitchShift, Reverb, Send, SendBus, SendReceive, reverbImpulse
-types: AnyEffect, ChannelOptions, CompressorOptions, ConvolverOptions, DistortionOptions, DuckerOptions,
-  EffectChainFromJSONOptions, EffectChainIssue, EffectChainJSON, EffectChainJSONEffect, EffectChainOptions,
-  EffectChainRestoreOptions, EffectOptions, EffectStatus, EffectType, EqualizerOptions, FilterOptions,
-  FrequencyShifterOptions, LimiterOptions, PhaserOptions, PingPongDelayOptions, PitchShiftEngine, PitchShiftOptions,
-  ReverbOptions, StretchOptions, WetArm
+types: AnyEffect, ChannelOptions, CompressorOptions, ConvolverOptions, Disposer, DistortionOptions, DuckerOptions,
+  EffectBuildHelpers, EffectBuildResult, EffectChainFromJSONOptions, EffectChainIssue, EffectChainJSON,
+  EffectChainJSONEffect, EffectChainOptions, EffectChainRestoreOptions, EffectOptions, EffectStatus, EffectType,
+  EqualizerOptions, FilterOptions, FrequencyShifterOptions, LimiterOptions, PhaserOptions, PingPongDelayOptions,
+  PitchShiftEngine, PitchShiftOptions, ReverbOptions, StretchOptions, WetArm
 ```
 
 ### `@audiorective/effects/time-stretch`
