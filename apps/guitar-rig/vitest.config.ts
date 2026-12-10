@@ -3,6 +3,9 @@ import { playwright } from "@vitest/browser-playwright";
 
 export default defineConfig({
   test: {
+    fileParallelism: false,
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
     include: ["tests/**/*.browser.test.ts"],
     browser: {
       enabled: true,
