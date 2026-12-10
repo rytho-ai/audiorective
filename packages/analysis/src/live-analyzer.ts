@@ -73,14 +73,14 @@ export class LiveAnalyzer extends AudioProcessor {
     return new Uint8Array(this.node.fftSize);
   }
 
-  /** Fill `out` with per-bin frequency magnitudes (0–255). Poll once per frame. */
-  readFrequencies(out: Uint8Array<ArrayBuffer>): void {
-    this.node.getByteFrequencyData(out);
+  /** Fill `out` with per-bin frequency magnitudes (0–255). `out` may be typed `Uint8Array` (a field, a parameter); a view of a `SharedArrayBuffer` is refused by the browser. Poll once per frame. */
+  readFrequencies(out: Uint8Array<ArrayBufferLike>): void {
+    this.node.getByteFrequencyData(out as Uint8Array<ArrayBuffer>);
   }
 
   /** Fill `out` with the time-domain waveform (0–255, 128 = silence). Poll once per frame. */
-  readWaveform(out: Uint8Array<ArrayBuffer>): void {
-    this.node.getByteTimeDomainData(out);
+  readWaveform(out: Uint8Array<ArrayBufferLike>): void {
+    this.node.getByteTimeDomainData(out as Uint8Array<ArrayBuffer>);
   }
 
   /** Allocate a float buffer sized for {@link readFrequenciesDb}. */
@@ -92,8 +92,8 @@ export class LiveAnalyzer extends AudioProcessor {
    * Fill `out` with the per-bin magnitudes in decibels (`getFloatFrequencyData`): unclamped, so a silent bin reads `-Infinity` and `minDecibels` /
    * `maxDecibels` do not apply, the form for a spectrum plot or a peak search. Smoothed over time by `smoothingTimeConstant`. Poll once per frame.
    */
-  readFrequenciesDb(out: Float32Array<ArrayBuffer>): void {
-    this.node.getFloatFrequencyData(out);
+  readFrequenciesDb(out: Float32Array<ArrayBufferLike>): void {
+    this.node.getFloatFrequencyData(out as Float32Array<ArrayBuffer>);
   }
 
   /** Allocate a float buffer sized for {@link readFloatWaveform}. */
@@ -102,8 +102,8 @@ export class LiveAnalyzer extends AudioProcessor {
   }
 
   /** Fill `out` with the time-domain waveform as floats (-1..1 for in-range audio, 0 = silence), the form level meters and peak readouts need. Poll once per frame. */
-  readFloatWaveform(out: Float32Array<ArrayBuffer>): void {
-    this.node.getFloatTimeDomainData(out);
+  readFloatWaveform(out: Float32Array<ArrayBufferLike>): void {
+    this.node.getFloatTimeDomainData(out as Float32Array<ArrayBuffer>);
   }
 
   override dispose(): void {

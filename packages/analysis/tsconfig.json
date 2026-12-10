@@ -17,5 +17,5 @@
     "verbatimModuleSyntax": true,
     "skipLibCheck": true
   },
-  "include": ["src", "tests/compose.browser.test.ts", "tests/wrap-library.browser.test.ts"]
+  "include": ["src", "tests/live-analyzer.typecheck.ts", "tests/compose.browser.test.ts", "tests/wrap-library.browser.test.ts"]
 }
