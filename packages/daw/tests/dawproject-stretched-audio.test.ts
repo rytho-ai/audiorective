@@ -22,6 +22,10 @@ const file = (name: string) => new Uint8Array(readFileSync(fileURLToPath(new URL
 const B = file("b-bitwig-native.dawproject");
 const RATE = 44_100;
 
+/** Sample-for-sample equality without `toEqual`: its deep comparison of a 200k-sample array takes hundreds of milliseconds, which a slow CI runner multiplies past the test timeout. */
+const sameSamples = (a: ArrayLike<number> | undefined, b: ArrayLike<number> | undefined) =>
+  a !== undefined && b !== undefined && a.length === b.length && Array.prototype.every.call(a, (value, i) => value === b[i]);
+
 const audioClips = (project: Project) => project.tracks.flatMap((track) => track.clips).filter((clip): clip is AudioClip => clip.kind === "audio");
 const only = (project: Project) => {
   const clips = audioClips(project);
@@ -549,13 +553,15 @@ describe("the render of a clip stretched in the app travels in the file's own fo
     const saved = saveDawProject(first.project);
     const [was, now] = [unzipSync(B), unzipSync(saved)];
     expect(treeDifferences(parseTree(projectXmlOf(B)), parseTree(projectXmlOf(saved)))).toEqual([]);
-    for (const path of Object.keys(was)) if (path !== "metadata.xml" && path !== "project.xml") expect(now[path], path).toEqual(was[path]);
+    for (const path of Object.keys(was))
+      if (path !== "metadata.xml" && path !== "project.xml") expect(sameSamples(now[path], was[path]), path).toBe(true);
     expect(Object.keys(now).filter((path) => !(path in was) && !path.startsWith("audiorective/"))).toEqual([]);
     expect(renderWavs(saved)).toHaveLength(1);
     const reopened = waiting(saved);
     expect(reopened.queued).toBe(0);
     expect(reopened.warnings.join()).not.toMatch(/Audio clip/);
-    expect(reopened.clip.channels).toEqual(rendered.channels);
+    expect(reopened.clip.channels).toHaveLength(rendered.channels.length);
+    rendered.channels.forEach((channel, i) => expect(sameSamples(reopened.clip.channels[i], channel), `channel ${i}`).toBe(true));
     reopened.project.dispose();
     first.project.dispose();
   });
