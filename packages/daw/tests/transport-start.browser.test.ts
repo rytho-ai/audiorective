@@ -352,7 +352,9 @@ test("seek while playing into slow media keeps the transport playing and resumes
   expect(r.ws.transport.state.value).toBe("playing");
   expect(r.ws.player.isPlaying.value).toBe(true);
   expect(r.ws.position).toBeCloseTo(5.5, 3);
-  await sleep(800);
+  // Let it play past the 6 s chunk edge by 0.3 s of the song, however slow the runner is: a fixed sleep cut the run at 6 s minus one frame on CI, because the 250 ms read plus a late resume left it under 0.5 s of audio before stop().
+  const give = performance.now() + 8000;
+  while (r.ws.position < 6.3 && performance.now() < give) await sleep(20);
   r.ws.stop();
   await sleep(40);
   expect(r.states).toEqual(["stopped"]);
