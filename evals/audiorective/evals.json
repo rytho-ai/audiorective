@@ -1943,6 +1943,19 @@
         "May read `bank.cells.activeVoices` or `bank.cells.stolen` for a display; does not poll",
         "Does not claim a hit keeps following the pad's new group: a hit keeps the group it had when it was triggered"
       ]
+    },
+    {
+      "id": 150,
+      "prompt": "I'm building a guitar pedalboard on an EffectChain. I need an echo whose repeats land exactly on the knob's time (380 ms, 40% repeats, with a tone knob that darkens each repeat), a lo-fi bit crusher with bits and sample-rate-reduction knobs, an auto-wah that opens when I dig in and closes slowly, and a vibrato with the depth in cents. Write the TypeScript that makes the four pedals. Don't run anything.",
+      "expected_output": "Uses the built-in FeedbackDelay, BitCrusher, AutoWah and Vibrato from @audiorective/effects, awaits ready, and does not hand-write delay-line, crusher or envelope-follower worklets or a native DelayNode feedback loop",
+      "files": [],
+      "expectations": [
+        "Makes the echo with `new FeedbackDelay(ctx, { delayTime: 0.38, feedback: 0.4, tone })`, not with a native `DelayNode` and a feedback `GainNode` (which adds 128 samples on every pass) and not with a hand-written worklet delay line",
+        "Makes the crusher with `new BitCrusher(ctx, { bits, downsample })` and the wah with `new AutoWah(ctx, { sensitivity, attack, release, ... })`, using `release` (seconds) for the slow close instead of a one-speed native follower",
+        "Makes the vibrato with `new Vibrato(ctx, { rate, depth })` where `depth` is in cents, not by wiring an LFO into a `DelayNode.delayTime` by hand",
+        "Awaits each pedal's `ready` (or the chain's) before the first sound or an offline render, because all four load a worklet",
+        "Sets knobs through `effect.params.<name>.value` and leaves click-free changes to the effects; does not add its own ramps"
+      ]
     }
   ]
 }
