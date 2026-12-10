@@ -1,15 +1,25 @@
 import type { Param } from "@audiorective/core";
-import { Effect, type EffectOptions } from "./Effect";
-import { LEAD, SMOOTHING } from "./internal/smoothing";
+import { OversampledShaperCore } from "./dynamics/OversampledShaperCore";
+import { Effect, type EffectOptions, type WetArm } from "./Effect";
+import { oversampleLatency } from "./internal/oversampling";
+import { fadeTo, LEAD, SMOOTHING } from "./internal/smoothing";
 
 export interface DistortionOptions extends EffectOptions {
-  /** 0..1 drive. Default 0.4. */
+  /** 0..1 drive (pre-gain into the curve). Default 0.4; writes glide, so a drag never clicks. */
   distortion?: number;
-  /** WaveShaper oversampling. Default "none"; "2x"/"4x" reduce aliasing but add browser-defined latency that this effect cannot declare. */
-  oversample?: OverSampleType;
+  /** The transfer function, input -1..1 → output; default a soft clip that approaches a square as drive grows. Sampled once at construction. */
+  curve?: (x: number) => number;
+  /** Oversampling inside the effect, to keep high drive from aliasing. Default "none". "2x" and "4x" run in the effect's own AudioWorklet with short polyphase filters and declare their latency in `latency` (exact sample counts), so a graph keeps parallel paths aligned. Await `ready` before the first sound when oversampling. */
+  oversample?: "none" | "2x" | "4x";
 }
 
 const CURVE_LENGTH = 4096;
+/** Points a custom `curve` is sampled at over -1..1, both ends included; the native shaper and the worklet both interpolate linearly between them. */
+const TABLE_POINTS = 4097;
+/** Gain, dB, that `distortion = 1` applies in front of a custom `curve`. */
+const CURVE_DRIVE_DB = 24;
+/** Time constant, seconds, of a custom curve's pre-gain glide on the native path (the worklet glides with the same one). */
+const DRIVE_GLIDE = 0.003;
 
 type GainPoint = Readonly<{ time: number; value: number }>;
 function gainAt(points: readonly GainPoint[], time: number): number {
@@ -38,88 +48,139 @@ export function distortionCurve(amount: number): Float32Array<ArrayBuffer> {
   return curve as Float32Array<ArrayBuffer>;
 }
 
-/** WaveShaper distortion. Changing `distortion` crossfades prebuilt, silent shaper arms over 10 ms, so a drag never clicks. */
+/** Samples a custom curve at `TABLE_POINTS` points over -1..1. */
+function sampleCurve(curve: (x: number) => number): Float32Array<ArrayBuffer> {
+  const table = new Float32Array(TABLE_POINTS);
+  for (let i = 0; i < TABLE_POINTS; i++) {
+    const x = (i * 2) / (TABLE_POINTS - 1) - 1;
+    const y = curve(x);
+    if (!Number.isFinite(y))
+      throw new Error(`Distortion: curve(${x}) returned ${y}; a curve must return a finite number for every input from -1 to 1.`);
+    table[i] = y;
+  }
+  return table as Float32Array<ArrayBuffer>;
+}
+
+type Arm = { arm: WetArm; set: (value: number) => void; latency: number; core?: OversampledShaperCore };
+
+/** The default curve on the native shaper: prebuilt arms crossfade over 10 ms on a `distortion` change. */
+function defaultNativeArm(ctx: BaseAudioContext, initial: number): Arm {
+  const entry = new GainNode(ctx);
+  const exit = new GainNode(ctx);
+  const quantum = 128 / ctx.sampleRate;
+  const lead = Math.max(LEAD, 3 * quantum);
+  // Edits coalesce while an incoming arm is safely silent. Preallocate enough
+  // arms to cover every handover before the oldest native gate reaches zero.
+  const count = Math.ceil((lead + SMOOTHING) / (lead - quantum)) + 1;
+  const shapers = Array.from({ length: count }, () => new WaveShaperNode(ctx, { oversample: "none", curve: distortionCurve(initial) }));
+  const gates = shapers.map((_, i) => new GainNode(ctx, { gain: i === 0 ? 1 : 0 }));
+  const envelopes: GainPoint[][] = gates.map((_, i) => [{ time: 0, value: i === 0 ? 1 : 0 }]);
+  shapers.forEach((shaper, i) => {
+    entry.connect(shaper);
+    shaper.connect(gates[i]!);
+    gates[i]!.connect(exit);
+  });
+  let live = 0;
+  let first = true;
+  let startsAt = 0;
+  const set = (v: number) => {
+    if (first) {
+      first = false;
+      return;
+    }
+    const now = ctx.currentTime;
+    if (now === 0 || now + quantum < startsAt) {
+      shapers[live]!.curve = distortionCurve(v);
+      return;
+    }
+    const next = (live + 1) % count;
+    shapers[next]!.curve = distortionCurve(v);
+    const start = now + lead;
+    const end = start + SMOOTHING;
+    const held = gainAt(envelopes[live]!, start);
+    gates[live]!.gain.cancelAndHoldAtTime(start);
+    gates[live]!.gain.setValueAtTime(held, start);
+    gates[live]!.gain.linearRampToValueAtTime(0, end);
+    envelopes[live] = [...envelopes[live]!.filter((point) => point.time < start), { time: start, value: held }, { time: end, value: 0 }];
+    // Preserve older outgoing fades. The incoming gate is their exact
+    // piecewise-linear complement, so overlapping handovers keep unity gain.
+    const times = [
+      ...new Set([
+        start,
+        end,
+        ...envelopes.flatMap((points, i) => (i === next ? [] : points.map((point) => point.time).filter((time) => time > start && time < end))),
+      ]),
+    ].sort((a, b) => a - b);
+    const incoming = times.map((time) => ({
+      time,
+      value: Math.max(0, Math.min(1, 1 - envelopes.reduce((sum, points, i) => sum + (i === next ? 0 : gainAt(points, time)), 0))),
+    }));
+    const gain = gates[next]!.gain;
+    gain.cancelScheduledValues(now);
+    gain.setValueAtTime(0, start);
+    for (const point of incoming.slice(1)) gain.linearRampToValueAtTime(point.value, point.time);
+    envelopes[next] = incoming;
+    startsAt = start;
+    live = next;
+  };
+  return { arm: { input: entry, output: exit }, set, latency: 0 };
+}
+
+/** The pre-gain a custom curve gets for a `distortion` value: unity at 0, `CURVE_DRIVE_DB` at 1. */
+const curveGain = (distortion: number) => 10 ** ((CURVE_DRIVE_DB * distortion) / 20);
+
+/** A custom curve on the native shaper: the curve never changes, so `distortion` only glides a pre-gain. */
+function curveNativeArm(ctx: BaseAudioContext, table: Float32Array<ArrayBuffer>, initial: number): Arm {
+  const pre = new GainNode(ctx, { gain: curveGain(initial) });
+  const shaper = new WaveShaperNode(ctx, { oversample: "none", curve: table });
+  pre.connect(shaper);
+  return { arm: { input: pre, output: shaper }, set: (v) => fadeTo(ctx, pre.gain, curveGain(v), DRIVE_GLIDE), latency: 0 };
+}
+
+/** Either curve in the worklet, oversampled; the worklet glides `distortion` itself. */
+function workletArm(ctx: BaseAudioContext, oversample: "2x" | "4x", table: Float32Array<ArrayBuffer> | null, initial: number): Arm {
+  const core = new OversampledShaperCore(ctx, oversample, table, initial);
+  return { arm: { input: core, output: core, loading: true }, set: (v) => core.setDrive(v), latency: oversampleLatency(oversample), core };
+}
+
+/**
+ * Waveshaper distortion. `distortion` is the drive: with the default curve it sets the curve's hardness (0 is unity),
+ * with a custom `curve` it is a pre-gain from 0 dB to +24 dB. Writes glide, so a drag never clicks.
+ * `oversample: "2x" | "4x"` runs the shaper in the effect's own worklet at 2 or 4 times the sample rate with linear-phase
+ * half-band filters; `latency` is then 11 (2x) or 19 (4x) samples at any sample rate, and `ready` resolves when the worklet is loaded.
+ */
 export class Distortion extends Effect<{ distortion: Param<number> }> {
   static override readonly type: string = "Distortion";
+  private readonly core: OversampledShaperCore | undefined;
   constructor(ctx: BaseAudioContext, opts: DistortionOptions = {}) {
     const oversample = opts.oversample ?? "none";
-    const entry = new GainNode(ctx);
-    const exit = new GainNode(ctx);
-    const quantum = 128 / ctx.sampleRate;
-    const lead = Math.max(LEAD, 3 * quantum);
-    // Edits coalesce while an incoming arm is safely silent. Preallocate enough
-    // arms to cover every handover before the oldest native gate reaches zero.
-    const count = Math.ceil((lead + SMOOTHING) / (lead - quantum)) + 1;
-    const shapers = Array.from({ length: count }, () => new WaveShaperNode(ctx, { oversample, curve: distortionCurve(opts.distortion ?? 0.4) }));
-    const gates = shapers.map((_, i) => new GainNode(ctx, { gain: i === 0 ? 1 : 0 }));
-    const envelopes: GainPoint[][] = gates.map((_, i) => [{ time: 0, value: i === 0 ? 1 : 0 }]);
-    shapers.forEach((shaper, i) => {
-      entry.connect(shaper);
-      shaper.connect(gates[i]!);
-      gates[i]!.connect(exit);
-    });
-    let live = 0;
-    let first = true;
-    let startsAt = 0;
+    if (oversample !== "none" && oversample !== "2x" && oversample !== "4x") {
+      throw new Error(`Distortion: oversample must be "none", "2x" or "4x", got ${JSON.stringify(oversample)}.`);
+    }
+    const initial = opts.distortion ?? 0.4;
+    const table = opts.curve ? sampleCurve(opts.curve) : null;
+    const built =
+      oversample !== "none"
+        ? workletArm(ctx, oversample, table, initial)
+        : table
+          ? curveNativeArm(ctx, table, initial)
+          : defaultNativeArm(ctx, initial);
     super(
       ctx,
-      { input: entry, output: exit },
+      built.arm,
       ({ param }) => ({
-        params: {
-          distortion: param<number>({
-            default: opts.distortion ?? 0.4,
-            min: 0,
-            max: 1,
-            bind: {
-              set: (v) => {
-                if (first) {
-                  first = false;
-                  return;
-                }
-                const now = ctx.currentTime;
-                if (now === 0 || now + quantum < startsAt) {
-                  shapers[live]!.curve = distortionCurve(v);
-                  return;
-                }
-                const next = (live + 1) % count;
-                shapers[next]!.curve = distortionCurve(v);
-                const start = now + lead;
-                const end = start + SMOOTHING;
-                const held = gainAt(envelopes[live]!, start);
-                gates[live]!.gain.cancelAndHoldAtTime(start);
-                gates[live]!.gain.setValueAtTime(held, start);
-                gates[live]!.gain.linearRampToValueAtTime(0, end);
-                envelopes[live] = [...envelopes[live]!.filter((point) => point.time < start), { time: start, value: held }, { time: end, value: 0 }];
-                // Preserve older outgoing fades. The incoming gate is their exact
-                // piecewise-linear complement, so overlapping handovers keep unity gain.
-                const times = [
-                  ...new Set([
-                    start,
-                    end,
-                    ...envelopes.flatMap((points, i) =>
-                      i === next ? [] : points.map((point) => point.time).filter((time) => time > start && time < end),
-                    ),
-                  ]),
-                ].sort((a, b) => a - b);
-                const incoming = times.map((time) => ({
-                  time,
-                  value: Math.max(0, Math.min(1, 1 - envelopes.reduce((sum, points, i) => sum + (i === next ? 0 : gainAt(points, time)), 0))),
-                }));
-                const gain = gates[next]!.gain;
-                gain.cancelScheduledValues(now);
-                gain.setValueAtTime(0, start);
-                for (const point of incoming.slice(1)) gain.linearRampToValueAtTime(point.value, point.time);
-                envelopes[next] = incoming;
-                startsAt = start;
-                live = next;
-              },
-            },
-          }),
-        },
+        params: { distortion: param<number>({ default: initial, min: 0, max: 1, bind: { set: built.set } }) },
         cells: {},
-        latency: 0,
+        latency: built.latency,
       }),
       opts,
     );
+    this.core = built.core;
+    if (built.core) this.track(built.core.ready);
+  }
+
+  override dispose(): void {
+    this.core?.dispose();
+    super.dispose();
   }
 }
