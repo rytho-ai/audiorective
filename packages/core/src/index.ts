@@ -13,7 +13,7 @@ export { Spatial } from "./Spatial";
 export type { SpatialOptions } from "./Spatial";
 export type { ValueRange, ParamRange, ParamSpec, ParamScale, NormalizedSpec } from "./range";
 export { toNormalized, fromNormalized, formatParamValue } from "./range";
-export type { ParamBind, ParamOptions, SignalAccessor, ComputedAccessor, Readable } from "./types";
+export type { MappedAudioParam, ParamBind, ParamOptions, SignalAccessor, ComputedAccessor, Readable } from "./types";
 export type { BuildHelpers, BuildResult } from "./AudioProcessor";
 export { loadAudioBuffer, AudioBufferCache } from "./loadAudioBuffer";
 export { playSound, assertSound, noteNumber } from "./sound";

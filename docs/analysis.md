@@ -231,13 +231,13 @@ class LiveAnalyzer extends AudioProcessor {
   get binCount(): number; // fftSize / 2 — length of a frequency buffer
   get fftSize(): number; // length of a waveform buffer
 
-  createFrequencyBuffer(): Uint8Array; // sized to binCount
-  createWaveformBuffer(): Uint8Array; // sized to fftSize
+  createFrequencyBuffer(): Uint8Array<ArrayBuffer>; // sized to binCount
+  createWaveformBuffer(): Uint8Array<ArrayBuffer>; // sized to fftSize
   readFrequencies(out: Uint8Array): void; // 0–255 per bin (getByteFrequencyData)
   readWaveform(out: Uint8Array): void; // 0–255, 128 = silence (getByteTimeDomainData)
-  createFloatWaveformBuffer(): Float32Array; // sized to fftSize
+  createFloatWaveformBuffer(): Float32Array<ArrayBuffer>; // sized to fftSize
   readFloatWaveform(out: Float32Array): void; // -1..1, 0 = silence (getFloatTimeDomainData), what a level meter reads
-  createFloatFrequencyBuffer(): Float32Array; // sized to binCount
+  createFloatFrequencyBuffer(): Float32Array<ArrayBuffer>; // sized to binCount
   readFrequenciesDb(out: Float32Array): void; // decibels per bin, unclamped, -Infinity when silent (getFloatFrequencyData)
 
   constructor(context: BaseAudioContext, options?: LiveAnalyzerOptions);

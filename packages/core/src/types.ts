@@ -7,6 +7,16 @@ export interface ParamBind<T> {
   set?: (value: T) => void;
 }
 
+/** A native `AudioParam` whose unit differs from the param's own (dB to linear gain, a knob taper to hertz): `map` takes the param's value to the native one and `unmap` takes it back. */
+export interface MappedAudioParam {
+  /** The native automation target; it keeps its own unit. */
+  param: AudioParam;
+  /** Param value to the native `AudioParam` unit, for every write and every scheduled value. Must be pure and finite for the param's range. */
+  map: (value: number) => number;
+  /** Native `AudioParam` value back to the param's value, for the read-back of a running automation and for `read()`; should invert `map`. */
+  unmap: (native: number) => number;
+}
+
 export interface ParamOptions<T> extends Partial<Pick<ParamSpec, "label" | "min" | "max" | "step" | "unit" | "scale">> {
   /** Initial unformatted value; numeric values use the parameter's native units. */
   default: T;

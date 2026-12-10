@@ -69,13 +69,33 @@ Two param types, opt-in scheduling:
 
 ### When does a param become schedulable?
 
-| Helper call                                      | Result             | Why                                                               |
-| ------------------------------------------------ | ------------------ | ----------------------------------------------------------------- |
-| `param({ default: 120 })`                        | `Param<number>`    | Just a reactive number, no scheduling                             |
-| `param({ default: 0.5, bind: gain.gain })`       | `SchedulableParam` | Bind is an AudioParam instance                                    |
-| `schedulableParam({ default: 440 })`             | `SchedulableParam` | No AudioParam bound; uses a phantom ConstantSourceNode internally |
-| `param({ default: "sine" })`                     | `Param<string>`    | Non-numeric, always plain Param                                   |
-| `param({ default: "sine", bind: { get, set } })` | `Param<string>`    | Object bind — reactive sync via effect, not scheduling            |
+| Helper call                                           | Result             | Why                                                                               |
+| ----------------------------------------------------- | ------------------ | --------------------------------------------------------------------------------- |
+| `param({ default: 120 })`                             | `Param<number>`    | Just a reactive number, no scheduling                                             |
+| `param({ default: 0.5, bind: gain.gain })`            | `SchedulableParam` | Bind is an AudioParam instance                                                    |
+| `schedulableParam({ default: 440 })`                  | `SchedulableParam` | No AudioParam bound; uses a phantom ConstantSourceNode internally                 |
+| `param({ default: -6, bind: { param, map, unmap } })` | `SchedulableParam` | AudioParam in another unit; see [Params in another unit](#params-in-another-unit) |
+| `param({ default: "sine" })`                          | `Param<string>`    | Non-numeric, always plain Param                                                   |
+| `param({ default: "sine", bind: { get, set } })`      | `Param<string>`    | Object bind — reactive sync via effect, not scheduling                            |
+
+### Params in another unit
+
+A param is often not in its `AudioParam`'s unit: a gain in dB over a `GainNode.gain` that takes a linear number, a knob 0..1 over a frequency. Bind it with `{ param, map, unmap }` instead of the bare `AudioParam` and it stays a `SchedulableParam` with its `smoothing` and scheduling:
+
+```typescript fragment: build callback excerpt
+const gain = new GainNode(ctx);
+// inside the build callback:
+level: param({
+  default: -6,
+  min: -60,
+  max: 12,
+  unit: "dB",
+  bind: { param: gain.gain, map: (dB) => 10 ** (dB / 20), unmap: (g) => 20 * Math.log10(g) },
+  smoothing: 0.05,
+}),
+```
+
+`.value`, `default`, `min`/`max`, `read()` and every scheduling argument are in the param's unit (dB here); `map` converts each value on its way to the `AudioParam` and `unmap` converts what the audio thread holds on its way back (`read()` and the `ParamSync` read-back of a running ramp). A `.value` write glides in the native unit: `setTargetAtTime(map(value), …)`, so a dB drag is an exponential approach in gain, and it does not step. A scheduled call maps its **endpoint** and the browser draws the curve between mapped endpoints in the native unit: `linearRampToValueAtTime` is a straight line in gain (not in dB), `exponentialRampToValueAtTime` is a straight line in dB for a gain (use it for a dB fade), and `setTargetAtTime` approaches the mapped target with the time constant in seconds. `map` must be pure and defined over the param's range; for an exponential ramp it must return a non-zero value of one sign. The old forms (`bind: audioParam`, `bind: { get, set }`) are unchanged. `param.audioParam` stays native: `audioParamTarget(param.audioParam)` and a graph edge into the param work in the native unit and are not converted.
 
 ### ParamSync
 
@@ -107,6 +127,18 @@ interface ParamBind<T> {
   set?: (value: T) => void; // push to external state (via effect)
 }
 ```
+
+### MappedAudioParam
+
+```typescript
+interface MappedAudioParam {
+  param: AudioParam; // native target, keeps its own unit
+  map: (value: number) => number; // param value -> native, for writes and scheduled values
+  unmap: (native: number) => number; // native -> param value, for read() and the read-back of a ramp
+}
+```
+
+See [Params in another unit](#params-in-another-unit).
 
 ### ParamOptions\<T\>
 
@@ -192,6 +224,7 @@ interface SchedulableParamOptions extends ParamOptions<number> {
   audioContext: AudioContext;
   syncInterval?: number; // ms, default 100 (~10Hz)
   smoothing?: number; // seconds a .value write takes to settle; default 0 (jump)
+  map?: { to(value: number): number; from(native: number): number }; // param unit <-> AudioParam unit; the `param` helper builds it from `bind: { param, map, unmap }`
 }
 ```
 
@@ -426,6 +459,7 @@ abstract class AudioProcessor<
 interface BuildHelpers {
   // overloads — `bind: AudioParam` upgrades to SchedulableParam
   param<T extends number>(opts: Omit<ParamOptions<T>, "bind"> & { bind: AudioParam }): SchedulableParam;
+  param<T extends number>(opts: Omit<ParamOptions<T>, "bind"> & { bind: MappedAudioParam; smoothing?: number }): SchedulableParam; // param: AudioParam, map: value -> native, unmap: native -> value
   param<T>(opts: ParamOptions<T> & { bind: ParamBind<T> }): Param<T>;
   param<T>(opts: ParamOptions<T>): Param<T>;
   schedulableParam(opts: Omit<ParamOptions<number>, "bind"> & { bind?: AudioParam }): SchedulableParam;
@@ -1662,14 +1696,14 @@ types: AudioEngineOptions, BeatEvent, BeatTiming, BufferPlayerOptions, BuildHelp
   ControlInOptions, DspIo, DspKernel, EdgeList, EdgeOptions, EdgeVerdict, EncodeWavOptions, EngineResources,
   EventTransform, EventTransformContext, EventTransformInput, EventTransformUnit, FilePlayerOptions, GraphEdge,
   GraphHandle, GraphOptions, GraphSink, GraphSnapshot, GraphSource, HitExpression, HitPoint, HitTiming, JackDescription,
-  JackDirection, JackOptions, JackSignal, JackSpec, Keyed, MeterOptions, MeterTarget, ModDepth, ModuleBuildEnv,
-  ModuleBuilt, ModuleDefinition, ModuleDescription, ModuleInstanceDescription, ModuleOf, ModuleOptions, ModuleParamSpec,
-  ModulePath, ModulePathSpec, ModuleType, ModuleWorklet, NormalizedSpec, NoteName, NumberParamSpec, OctaveDepth,
-  PCMData, ParamBind, ParamCheck, ParamDescription, ParamKind, ParamOptions, ParamRange, ParamScale, ParamSpec,
-  ParamValueDescription, ParamsOf, PcmFromAudioBufferOptions, PlayOptions, PlaySoundOptions, Random, Readable,
-  RefusedEdge, RenderOfflineOptions, ReportValue, ResamplePCMOptions, ResampleQuality, SamplerOptions, ScheduledEvent,
-  SecondsOf, SignalAccessor, Sound, SoundFactory, SoundHit, SoundVoice, SpatialOptions, TimedBeatEvent, TimedEvent,
-  ToggleParamSpec, ValueRange, ValuesOf, Voice, WavFormat
+  JackDirection, JackOptions, JackSignal, JackSpec, Keyed, MappedAudioParam, MeterOptions, MeterTarget, ModDepth,
+  ModuleBuildEnv, ModuleBuilt, ModuleDefinition, ModuleDescription, ModuleInstanceDescription, ModuleOf, ModuleOptions,
+  ModuleParamSpec, ModulePath, ModulePathSpec, ModuleType, ModuleWorklet, NormalizedSpec, NoteName, NumberParamSpec,
+  OctaveDepth, PCMData, ParamBind, ParamCheck, ParamDescription, ParamKind, ParamOptions, ParamRange, ParamScale,
+  ParamSpec, ParamValueDescription, ParamsOf, PcmFromAudioBufferOptions, PlayOptions, PlaySoundOptions, Random,
+  Readable, RefusedEdge, RenderOfflineOptions, ReportValue, ResamplePCMOptions, ResampleQuality, SamplerOptions,
+  ScheduledEvent, SecondsOf, SignalAccessor, Sound, SoundFactory, SoundHit, SoundVoice, SpatialOptions, TimedBeatEvent,
+  TimedEvent, ToggleParamSpec, ValueRange, ValuesOf, Voice, WavFormat
 ```
 
 ### `@audiorective/core/peaks`

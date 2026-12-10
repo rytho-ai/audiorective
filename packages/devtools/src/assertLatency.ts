@@ -1,6 +1,5 @@
-import type { AudioProcessor } from "@audiorective/core";
 import { measureLatencyDetailed } from "./measureLatency";
-import type { LatencyRun, MeasureOptions } from "./measureLatency";
+import type { BuildProcessor, LatencyRun, MeasureOptions } from "./measureLatency";
 
 function allPairsConstant(runs: LatencyRun[], tolerance: number): boolean {
   if (runs.length < 2) return false;
@@ -66,12 +65,9 @@ function formatMismatch(name: string, declared: number, runs: LatencyRun[], tole
  * its declared latency (within `tolerance`) at every sample rate tested, and the
  * measured runs themselves agree on either a samples or a time model.
  */
-export async function assertLatency(
-  build: (ctx: BaseAudioContext) => AudioProcessor,
-  opts: MeasureOptions & { tolerance?: number } = {},
-): Promise<void> {
+export async function assertLatency(build: BuildProcessor, opts: MeasureOptions & { tolerance?: number } = {}): Promise<void> {
   const { tolerance = 1, ...measureOpts } = opts;
-  const { declared, runs } = await measureLatencyDetailed(build, measureOpts);
+  const { name, declared, runs } = await measureLatencyDetailed(build, measureOpts);
 
   // Each run is checked against its own declared value: a time-based declaration
   // resolves to a different sample count per rate, so the last run's declared
@@ -79,12 +75,6 @@ export async function assertLatency(
   const eachOk = runs.every((r) => Math.abs(r.firstArrival - r.declaredAtRate) <= tolerance);
   const modelOk = runs.length < 2 || allPairsConstant(runs, tolerance) || allPairsScale(runs, tolerance);
   if (eachOk && modelOk) return;
-
-  const sampleRates = measureOpts.sampleRates ?? [44100, 48000];
-  const nameCtx = new OfflineAudioContext(measureOpts.channels ?? 2, 1, sampleRates[0]);
-  const namedProc = build(nameCtx);
-  const name = namedProc.constructor.name;
-  namedProc.dispose();
 
   throw new Error(formatMismatch(name, declared, runs, tolerance));
 }

@@ -11,6 +11,8 @@ export interface SchedulableParamOptions extends ParamOptions<number> {
   audioContext: BaseAudioContext;
   /** Seconds a `.value` write takes to settle, like `setTargetAtTime`; 0 (default) jumps like a native AudioParam. */
   smoothing?: number;
+  /** Conversion between this param's unit and the `AudioParam`'s: `to` for every value sent, `from` for every value read back. Omitted when both share a unit. */
+  map?: { to: (value: number) => number; from: (native: number) => number };
 }
 
 /**
@@ -28,6 +30,9 @@ export class SchedulableParam extends Param<number> {
   private _ready = false;
   // Context time before which a smoothed write is still travelling to the audio thread; ParamSync readback must not overwrite it with the stale AudioParam.value.
   private _settleAt = 0;
+  // Param unit to AudioParam unit and back; the identity unless the param was bound with a map.
+  private readonly _to: (value: number) => number;
+  private readonly _from: (native: number) => number;
 
   /** Fires on every change, including while a scheduled ramp moves the value. */
   declare readonly subscribe: Param<number>["subscribe"];
@@ -35,13 +40,16 @@ export class SchedulableParam extends Param<number> {
   /** Seconds a `.value` write takes to settle; 0 jumps. Scheduled ramps, the initial value and writes before the context clock first runs are never smoothed. */
   smoothing = 0;
 
-  /** Backing AudioParam, for graph param sinks. */
+  /** Backing AudioParam, for graph param sinks. It keeps its native unit: with a `map`, values written to it directly are not converted. */
   get audioParam(): AudioParam {
     return this._audioParam;
   }
 
   constructor(options: SchedulableParamOptions) {
     super(options);
+    const to = options.map?.to ?? ((value: number) => value);
+    this._to = to;
+    this._from = options.map?.from ?? ((native: number) => native);
     // Every write path (`.value` and raw `$(x)`) pushes to the AudioParam, so the two cannot diverge.
     const raw = this.$;
     this._signal = raw;
@@ -50,10 +58,10 @@ export class SchedulableParam extends Param<number> {
       raw(args[0]);
       // Nothing has been heard before the clock first runs, so a write at time 0 jumps (an offline render starts at the value you set).
       if (this.smoothing > 0 && this._ready && this._audioContext.currentTime > 0) {
-        this._audioParam.setTargetAtTime(args[0], this._audioContext.currentTime + SMOOTHING_LEAD, this.smoothing / 5);
+        this._audioParam.setTargetAtTime(to(args[0]), this._audioContext.currentTime + SMOOTHING_LEAD, this.smoothing / 5);
         this._settleAt = this._audioContext.currentTime + SMOOTHING_LEAD + this.smoothing;
       } else {
-        this._audioParam.value = args[0];
+        this._audioParam.value = to(args[0]);
         this._settleAt = 0;
       }
     }) as SignalAccessor<number>;
@@ -83,7 +91,7 @@ export class SchedulableParam extends Param<number> {
   rebind(audioParam: AudioParam, opts?: { reassert?: boolean }): void {
     this._audioParam = audioParam;
     if (opts?.reassert ?? true) {
-      this._audioParam.value = this.value;
+      this._audioParam.value = this._to(this.value);
     }
   }
 
@@ -91,7 +99,7 @@ export class SchedulableParam extends Param<number> {
    * read realtime value from AudioParam directly
    */
   read(): number {
-    return this._audioParam.value;
+    return this._from(this._audioParam.value);
   }
 
   /**
@@ -102,35 +110,35 @@ export class SchedulableParam extends Param<number> {
     const heard = this._audioParam.value;
     // An AudioParam holds 32 bits: reading back a value this param wrote itself (1234.5678 comes back as 1234.5677490234375) is no change, and
     // storing it would swap the number the caller chose for its float32 neighbour and tell every subscriber it moved.
-    if (Math.fround(this._signal()) === heard) return;
-    this._signal(heard);
+    if (Math.fround(this._to(this._signal())) === heard) return;
+    this._signal(this._from(heard));
   }
 
-  /** Sets the value to `value` at AudioContext time `time` (seconds); returns this. */
+  /** Sets the value to `value` (this param's unit) at AudioContext time `time` (seconds); returns this. */
   setValueAtTime(value: number, time: number): this {
     this._settleAt = 0;
-    this._audioParam.setValueAtTime(value, time);
+    this._audioParam.setValueAtTime(this._to(value), time);
     return this;
   }
 
   /** Ramps linearly to `value`, arriving at AudioContext time `endTime` (seconds); returns this. */
   linearRampToValueAtTime(value: number, endTime: number): this {
     this._settleAt = 0;
-    this._audioParam.linearRampToValueAtTime(value, endTime);
+    this._audioParam.linearRampToValueAtTime(this._to(value), endTime);
     return this;
   }
 
   /** Ramps exponentially to `value`, arriving at `endTime` (AudioContext seconds); `value` must be non-zero and share the current value's sign; returns this. */
   exponentialRampToValueAtTime(value: number, endTime: number): this {
     this._settleAt = 0;
-    this._audioParam.exponentialRampToValueAtTime(value, endTime);
+    this._audioParam.exponentialRampToValueAtTime(this._to(value), endTime);
     return this;
   }
 
   /** From `startTime` (AudioContext seconds) the value approaches `target` exponentially with `timeConstant` seconds; returns this. */
   setTargetAtTime(target: number, startTime: number, timeConstant: number): this {
     this._settleAt = 0;
-    this._audioParam.setTargetAtTime(target, startTime, timeConstant);
+    this._audioParam.setTargetAtTime(this._to(target), startTime, timeConstant);
     return this;
   }
 

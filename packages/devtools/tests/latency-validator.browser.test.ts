@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AudioProcessor } from "@audiorective/core";
+import { AudioProcessor, registerWorklet } from "@audiorective/core";
 import { assertLatency, measureLatency } from "../src";
 
 const latent = (samples: number | ((rate: number) => number), declare: number | ((rate: number) => number)) => (ctx: BaseAudioContext) => {
@@ -173,5 +173,69 @@ describe("assertLatency", () => {
     const uneven = latent((rate) => (rate === 48000 ? 700 : 100), 100);
     await expect(assertLatency(uneven)).rejects.toThrow(/fits neither a samples nor a time model/);
     await expect(assertLatency(uneven)).rejects.not.toThrow(/latency:/);
+  });
+});
+
+// A processor that owns a worklet(): the module must be registered on the measuring context before the constructor runs.
+const DELAY_SRC = `class LatencyDelay extends AudioWorkletProcessor {
+  constructor(options) {
+    super();
+    this.alive = true;
+    this.delay = options.processorOptions.samples;
+    this.ring = new Float32Array(this.delay + 128);
+    this.at = 0;
+    this.port.onmessage = (e) => { if (e.data && e.data.dispose) this.alive = false; };
+  }
+  process(inputs, outputs) {
+    const input = inputs[0][0];
+    const output = outputs[0][0];
+    for (let i = 0; i < output.length; i++) {
+      output[i] = this.ring[this.at];
+      this.ring[this.at] = input ? input[i] : 0;
+      this.at = (this.at + 1) % this.delay;
+    }
+    return this.alive;
+  }
+}
+registerProcessor("latency-delay", LatencyDelay);`;
+
+class WorkletDelay extends AudioProcessor {
+  private readonly node: AudioWorkletNode;
+  constructor(ctx: BaseAudioContext, samples: number, declared: number) {
+    let node!: AudioWorkletNode;
+    super(ctx, ({ worklet }) => {
+      node = worklet("latency-delay", { processorOptions: { samples }, outputChannelCount: [1] });
+      return { latency: declared };
+    });
+    this.node = node;
+  }
+  override get input() {
+    return this.node;
+  }
+  get output() {
+    return this.node;
+  }
+}
+
+const workletDelay = (samples: number, declared: number) => async (ctx: BaseAudioContext) => {
+  await registerWorklet(ctx, "latency-delay", DELAY_SRC);
+  return new WorkletDelay(ctx, samples, declared);
+};
+
+describe("a processor that owns a worklet", () => {
+  it("measures when the build registers the module first and returns a promise", async () => {
+    const report = await measureLatency(workletDelay(32, 32));
+    expect(report.declared).toBe(32);
+    expect(report.runs.map((run) => run.firstArrival)).toEqual([32, 32]);
+  });
+
+  it("passes a correct declaration and names the class in a wrong one", async () => {
+    await assertLatency(workletDelay(32, 32));
+    await expect(assertLatency(workletDelay(32, 0))).rejects.toThrow(/WorkletDelay latency mismatch[\s\S]*latency: 32/);
+  });
+
+  it("still measures a synchronous build", async () => {
+    const report = await measureLatency(latent(40, 40));
+    expect(report.runs.map((run) => run.firstArrival)).toEqual([40, 40]);
   });
 });
