@@ -13,6 +13,20 @@ predates that API. See the "Version mismatches" note in the skill.
 
 ## [Unreleased]
 
+### Changed
+
+- **analysis:** `PitchReading` is a union on `voiced`. `if (reading.voiced)` now narrows `hz`, `midi`, `note` and `cents` to `number` / `string`, and the other branch has them `null`, so a tuner no longer null-checks each field (the guitar rig promotion). Runtime values are the same. **Type-level change:** code that wrote a `PitchReading` with a `voiced: true` and a `null` field, or an object typed `PitchReading` built by hand with mixed fields, no longer compiles. Docs: [Live pitch](docs/analysis.md#live-pitch).
+
+### Added
+
+- **analysis:** `LivePitch` option `hold` (seconds, default 0.06, so behaviour is unchanged): how long the last reading is kept after the sound stops or loses its pitch before it goes `voiced: false`. A tuner display wants about 1. `0` drops the reading at the first frame that is not voiced; a negative or non-finite value throws `RangeError`. On a 220 Hz tone that stops, the reading went unvoiced 70 ms (`hold: 0`), 130 ms (default) and 1070 ms (`hold: 1`) later. Docs: [Live pitch](docs/analysis.md#live-pitch).
+
+### Documented
+
+- **analysis:** `LivePitch` in an offline graph. It needed no code change: built in an `OfflineAudioContext` graph and rendered at once without awaiting `ready`, the tap passes the audio through unchanged, `ready` still resolves after the render and the reading stays `voiced: false` (the worklet is attached after the render). To measure pitch in an offline render, `await tuner.ready` before `startRendering()`. A test now pins this. Docs: [Live pitch](docs/analysis.md#live-pitch).
+
+- **effects:** `Distortion` docs say that a custom `curve` has a pre-gain of at least 0 dB (a stage that needs input gain below unity needs its own `GainNode`), and that stacking oversampled `Distortion` stages adds each one's latency and resamples per stage (three 4x stages: 57 samples, and -65.9 against -72.0 dB aliasing at 3 kHz full gain at 44.1 kHz, -79.4 against -134.7 dB at 48 kHz, compared with one worklet that oversamples once around all stages); one custom worklet is recommended for a multi-stage nonlinearity where latency matters. Docs: [Distortion: curve and oversampling](docs/effects.md#distortion-curve-and-oversampling).
+
 ### Fixed
 
 - **docs, mcp:** `McpToolResult.data` is not sent to the agent, and the docs now say so. The server forwards only `content` (and `audio` as an audio block), so a tool that put its numbers in `data` showed the agent nothing (hit in the guitar rig exam and an earlier one). [MCP](docs/mcp.md) and the `McpToolResult` comments say that numbers an agent must see go in `content` as JSON text and that `data` is for in-page callers only.

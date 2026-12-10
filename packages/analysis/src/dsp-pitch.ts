@@ -148,21 +148,35 @@ export function createPitchDetector(sampleRate: number, minHz: number, maxHz: nu
 
 // ---------------------------------------------------------------- the live tracker
 
-/** What a tuner shows right now. */
-export interface PitchReading {
-  /** Whether a steady pitch is heard. When `false`, `hz`, `midi`, `note` and `cents` are `null`. */
-  readonly voiced: boolean;
-  /** The pitch in Hz, smoothed over a few updates; `null` when not voiced. */
-  readonly hz: number | null;
-  /** The nearest MIDI note number (A4 is 69); `null` when not voiced. */
-  readonly midi: number | null;
-  /** The nearest note's name with a sharp spelling and its octave (`"E2"`, `"A#3"`); `null` when not voiced. */
-  readonly note: string | null;
-  /** How far `hz` is from that note in cents (a hundredth of a semitone), about -50 to 50 (a held note stays at its name up to 60); `null` when not voiced. */
-  readonly cents: number | null;
-  /** How periodic the latest frame was, 0 to 1 (see `PitchEstimate.clarity`); also while not voiced. */
-  readonly clarity: number;
-}
+/**
+ * What a tuner shows right now: a union on `voiced`, so `if (reading.voiced)` narrows `hz`, `midi`, `note` and `cents` to non-null values.
+ * A reading that is not voiced has `null` in all four.
+ */
+export type PitchReading =
+  | {
+      /** A steady pitch is heard. */
+      readonly voiced: true;
+      /** The pitch in Hz, smoothed over a few updates. */
+      readonly hz: number;
+      /** The nearest MIDI note number (A4 is 69, middle C is 60). */
+      readonly midi: number;
+      /** The nearest note's name with a sharp spelling and its octave (`"E2"`, `"A#3"`). */
+      readonly note: string;
+      /** How far `hz` is from that note in cents (a hundredth of a semitone), about -50 to 50 (a held note stays at its name up to 60). */
+      readonly cents: number;
+      /** How periodic the latest frame was, 0 to 1 (see `PitchEstimate.clarity`). */
+      readonly clarity: number;
+    }
+  | {
+      /** No steady pitch is heard. */
+      readonly voiced: false;
+      readonly hz: null;
+      readonly midi: null;
+      readonly note: null;
+      readonly cents: null;
+      /** How periodic the latest frame was, 0 to 1; given also while not voiced. */
+      readonly clarity: number;
+    };
 
 const SILENT: PitchReading = Object.freeze({ voiced: false, hz: null, midi: null, note: null, cents: null, clarity: 0 });
 
@@ -181,6 +195,8 @@ export interface LiveTrackerOptions {
   readonly a4: number;
   /** Frames quieter than this RMS (linear) are not voiced. */
   readonly floor: number;
+  /** Seconds the last reading is kept through frames that are not voiced. Default 0.06. */
+  readonly hold?: number;
 }
 
 /** A tracker fed with consecutive audio: `push` returns one reading per hop. */
@@ -200,7 +216,7 @@ const MEDIAN = 5;
 const JUMP_CENTS = 80;
 /** Consecutive frames that must agree on a jump before the reading follows it. */
 const JUMP_FRAMES = 3;
-/** Seconds a reading is held through frames that are not voiced (a dip in the clarity of a decaying string). */
+/** Default seconds a reading is held through frames that are not voiced (a dip in the clarity of a decaying string). */
 const HOLD_SECONDS = 0.06;
 /** A held note keeps its name up to this far from it (cents): the tuner does not flicker between two names at the half-way point. */
 const STICKY_CENTS = 60;
@@ -214,7 +230,7 @@ const median = (values: readonly number[]): number => {
 /**
  * The state machine behind `LivePitch`, free of Web Audio so it can be tested and reused. It keeps the last `frameSize` samples, estimates the pitch every
  * `hop` seconds and turns the estimates into a steady reading: the median of the last 5 voiced frames (cents), a jump of 80 cents or more is followed only
- * after 3 frames agree on it (an octave error of one frame is ignored), frames that are not voiced are bridged for 60 ms before the reading goes silent, and
+ * after 3 frames agree on it (an octave error of one frame is ignored), frames that are not voiced are bridged for `hold` seconds (default 60 ms) before the reading goes silent, and
  * the note name sticks while the pitch stays within 60 cents of it.
  */
 export function createLiveTracker(options: LiveTrackerOptions): LiveTracker {
@@ -222,7 +238,7 @@ export function createLiveTracker(options: LiveTrackerOptions): LiveTracker {
   const detector = createPitchDetector(sampleRate, options.minHz, options.maxHz);
   const frameSize = detector.frameSize;
   const hopSamples = Math.max(1, Math.round(options.hop * sampleRate));
-  const holdFrames = Math.max(1, Math.round(HOLD_SECONDS / options.hop));
+  const holdFrames = Math.round((options.hold ?? HOLD_SECONDS) / options.hop);
   const ring = new Float64Array(frameSize);
   const frame = new Float64Array(frameSize);
   let written = 0; // the ring position of the next sample, which is also where the oldest one sits
