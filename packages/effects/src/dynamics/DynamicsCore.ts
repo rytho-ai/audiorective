@@ -73,7 +73,8 @@ export class DynamicsCore extends AudioProcessor<P, { reduction: ReadonlyCell<nu
         numberOfInputs: 2,
         numberOfOutputs: 1,
         outputChannelCount: [2],
-        processorOptions: { lookaheadSamples, external: this.external },
+        processorOptions: { lookaheadSamples },
+        parameterData: { external: this.external ? 1 : 0 },
       });
       // TypeScript's AudioParamMap only declares forEach; it is a ReadonlyMap at runtime.
       const nodeParams = node.parameters as unknown as ReadonlyMap<string, AudioParam>;
@@ -101,7 +102,9 @@ export class DynamicsCore extends AudioProcessor<P, { reduction: ReadonlyCell<nu
   /** Makes the detector follow the key input (`true`) or the audio (`false`). Takes effect within a render quantum. */
   setExternal(on: boolean): void {
     this.external = on;
-    this.node?.port.postMessage({ external: on });
+    // A parameter value is applied before the next block is rendered, also in an offline render that starts right after.
+    const param = (this.node?.parameters as unknown as ReadonlyMap<string, AudioParam> | undefined)?.get("external");
+    if (param) param.value = on ? 1 : 0;
   }
 
   get output(): GainNode {
