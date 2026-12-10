@@ -1,6 +1,6 @@
-/** Static design data: the seven pedals, the amp, the input section. Ranges and units are documented in SHELL.md. */
+/** Static design data: the ten pedals, the amp, the input section. Ranges and units are documented in SHELL.md. */
 
-export type PedalType = "compressor" | "overdrive" | "fuzz" | "chorus" | "echo" | "reverb" | "tremolo";
+export type PedalType = "compressor" | "overdrive" | "fuzz" | "chorus" | "echo" | "reverb" | "tremolo" | "autowah" | "vibrato" | "bitcrusher";
 export type KnobTarget = string; // a pedal id, "amp" or "input"
 
 export interface KnobSpec {
@@ -129,6 +129,47 @@ export const PEDALS: Record<PedalType, PedalDef> = {
     type_css: "font: italic 700 calc(var(--w) * .2) 'Bodoni Moda'",
     knobs: [k("speed", "SPEED", "速度", "Hz", 1, 12, 0.5), k("depth", "DEPTH", "深度", "%", 0, 100, 0.5, 0)],
     about: "音量規律地起伏，像老音箱的顫音電路。",
+  },
+  autowah: {
+    type: "autowah",
+    zh: "自動哇音",
+    en: "Auto Wah",
+    color: "#a6bd3f",
+    ink: "#1d2a08",
+    knobStyle: "blk",
+    type_css: "font: 400 calc(var(--w) * .135) Shrikhand; letter-spacing: .01em",
+    knobs: [
+      k("sens", "SENS", "靈敏", "", 0, 10, 0.55),
+      k("range", "RANGE", "範圍", "oct", 1, 5, 0.5),
+      k("release", "RELEASE", "釋放", "s", 0.05, 1, 0.26, 2),
+    ],
+    about: "彈得越用力，濾波越往高處掃開；放鬆後慢慢收回，像腳踩哇音踏板。",
+  },
+  vibrato: {
+    type: "vibrato",
+    zh: "揉音",
+    en: "Vibrato",
+    color: "#e68fa6",
+    ink: "#4a1630",
+    knobStyle: "blk",
+    type_css: "font: 400 calc(var(--w) * .21) Pacifico; letter-spacing: 0",
+    knobs: [k("rate", "RATE", "速度", "Hz", 1, 10, 0.45, 1), k("depth", "DEPTH", "深度", "¢", 0, 100, 0.3, 0)],
+    about: "音高規律地上下搖擺（深度以音分計），像手指揉弦。",
+  },
+  bitcrusher: {
+    type: "bitcrusher",
+    zh: "位元破碎",
+    en: "BIT CRUSH",
+    color: "#22262e",
+    ink: "#7ff0b4",
+    knobStyle: "chrome",
+    type_css: "font: 700 calc(var(--w) * .105) Silkscreen; letter-spacing: .02em",
+    knobs: [
+      k("bits", "BITS", "位元", "bit", 1, 16, 0.4667, 0),
+      k("down", "DOWN", "降頻", "×", 1, 24, 0.13, 1),
+      k("mix", "MIX", "混合", "%", 0, 100, 0.7, 0),
+    ],
+    about: "砍掉音量的解析度和取樣率，變成老遊戲機的顆粒感。",
   },
 };
 

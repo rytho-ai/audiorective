@@ -1,6 +1,7 @@
 import { chainText, movePedal } from "./chain";
 import type { Ctx } from "./ctx";
 import { $, el } from "./dom";
+import { PEDAL_TYPES } from "./defs";
 import { ampEl, pedalEl } from "./gear";
 
 export function renderRow(ctx: Ctx): void {
@@ -15,7 +16,7 @@ export function renderRow(ctx: Ctx): void {
     g.classList.add("gear");
     row.append(g);
   }
-  if (ctx.state.chain.length < 7) {
+  if (ctx.state.chain.length < PEDAL_TYPES.length) {
     const add = el("button", "gear addslot", "<b>＋</b>加效果器");
     add.addEventListener("click", () => $("#rig-lib", ctx.root).scrollIntoView({ behavior: "smooth", block: "center" }));
     row.append(add);

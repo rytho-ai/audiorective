@@ -1,6 +1,6 @@
 # guitar-rig: a guitar pedalboard and amp in the browser
 
-Plug a guitar or microphone into the page and play through a pedalboard (compressor, overdrive, fuzz, chorus, echo, reverb, tremolo), a three-stage
+Plug a guitar or microphone into the page and play through a pedalboard (compressor, overdrive, fuzz, chorus, echo, reverb, tremolo, auto wah, vibrato, bit crusher), a three-stage
 valve-style amp and a 2x12 cabinet with a movable microphone. The page has its own test guitar (a plucked string and a riff loop), a tuner, a noise gate,
 a live latency readout, four presets with scenes, and agent tools over MCP. The sound is the `@audiorective/*` packages; the page is plain DOM.
 
@@ -34,6 +34,7 @@ The shell (the DOM, its events and units) is documented in [SHELL.md](SHELL.md).
   units, the overdrive tone and level, the fuzz drive and volume and the chorus depth (ms) in the shell's units, over `AudioParam`s that take linear gain,
   Hz or seconds, with `smoothing` for the glide.
 - **The cab** is two `Convolver`s, the cone-centre IR and the difference to the grille-edge IR, so the microphone position is one gain (a bound param).
+- **The echo** is the library `FeedbackDelay`, so its repeats land exactly on the TIME knob (a native `DelayNode` loop, and the library's earlier `PingPongDelay`, add 128 samples per pass); **auto wah**, **vibrato** and **bit crusher** are the library `AutoWah`, `Vibrato` and `BitCrusher`, each an AudioWorklet that the pedal awaits before it is added.
 - **The fuzz** is the library `Distortion` with its own `curve`; the overdrive is `Distortion` behind a pre-gain and a tone filter.
 - **The amp** is the app's own worklet: three stages of gain, tanh, coupling high-pass and low-pass, run 4x oversampled once for all three, with a declared
   latency of 24 samples. Three library `Distortion({ oversample: "4x" })` in a row measure 57 samples and about 6 to 55 dB more aliasing in the same test, because
