@@ -13,11 +13,11 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 
 /** What a tool hands back: text the agent reads, whether it failed, and optional sound. */
 export type McpToolResult = Readonly<{
-  /** The text the agent reads. */
+  /** The only text the agent receives. Put every number or fact the agent must see here, as JSON text; `data` does not reach it. */
   content: string;
   /** `true` when the call did nothing useful: bad input, a conflict, a rejection or a failure. `content` says why. */
   isError?: boolean;
-  /** The same facts as `content`, as a plain value, for code that calls the tool directly. Not sent to the agent. */
+  /** The same facts as `content`, as a plain value, for in-page code that calls the tool directly (a test, a UI). Never sent to the agent: the server drops it, so a number only here is invisible to the agent. */
   data?: unknown;
   /** Sound for the agent to hear, sent next to `content` as an MCP audio block. */
   audio?: Readonly<{

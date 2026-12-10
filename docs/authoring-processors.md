@@ -66,11 +66,12 @@ Three primitives cover a processor's reactive surface:
   local before `super()`, register `readonlyCell(local)`, and keep the local on a private field.
   See `core.md` → ReadonlyCell.
 
-| Shape          | When to use                     | Result                                       |
-| -------------- | ------------------------------- | -------------------------------------------- |
-| No `bind`      | Pure JS state (flags, arrays)   | `Param<T>`                                   |
-| `AudioParam`   | Controls a Web Audio node param | `SchedulableParam` (native, sample-accurate) |
-| `{ get, set }` | Sync to non-AudioParam property | `Param<T>` with reactive effect              |
+| Shape                   | When to use                                           | Result                                                                                 |
+| ----------------------- | ----------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| No `bind`               | Pure JS state (flags, arrays)                         | `Param<T>`                                                                             |
+| `AudioParam`            | Controls a Web Audio node param                       | `SchedulableParam` (native, sample-accurate)                                           |
+| `{ get, set }`          | Sync to non-AudioParam property                       | `Param<T>` with reactive effect                                                        |
+| `{ param, map, unmap }` | An AudioParam in another unit (dB over a linear gain) | `SchedulableParam`, values in the param's unit (see core.md, "Params in another unit") |
 
 A class that only holds structured state and owns no `AudioNode`s should not extend
 `AudioProcessor` at all — use a plain `Cell` class instead, per `architecture.md`.

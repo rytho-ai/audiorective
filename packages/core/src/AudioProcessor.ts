@@ -1,5 +1,5 @@
 import { computed as alienComputed, effect as alienEffect } from "alien-signals";
-import type { ParamBind, ParamOptions, ComputedAccessor } from "./types";
+import type { MappedAudioParam, ParamBind, ParamOptions, ComputedAccessor } from "./types";
 import { Param } from "./Param";
 import { SchedulableParam } from "./SchedulableParam";
 import { Cell, untracked, type CellOptions, type ReadonlyCell } from "./Cell";
@@ -23,6 +23,15 @@ export interface BuildHelpers {
     options: Omit<ParamOptions<T>, "bind"> & {
       /** Native automation target; its AudioParam enables sample-accurate scheduling. */
       bind: AudioParam;
+      /** Value-write settling time in seconds; defaults to 0 for immediate changes. */
+      smoothing?: number;
+    },
+  ): SchedulableParam;
+  /** Creates a sample-accurate parameter whose value is in another unit than the native `AudioParam`'s (`bind: { param: gain.gain, map: (dB) => 10 ** (dB / 20), unmap: (g) => 20 * Math.log10(g) }`); `.value`, `min`/`max`, `smoothing` and the scheduling methods use the param's own unit and are converted to the native one. */
+  param<T extends number>(
+    options: Omit<ParamOptions<T>, "bind"> & {
+      /** Native automation target with the conversion between its unit and the param's. */
+      bind: MappedAudioParam;
       /** Value-write settling time in seconds; defaults to 0 for immediate changes. */
       smoothing?: number;
     },
@@ -114,8 +123,19 @@ export abstract class AudioProcessor<P extends ParamRegistry = ParamRegistry, C 
     this._silencer.connect(context.destination);
 
     const helpers: BuildHelpers = {
-      param: (<T>(options: ParamOptions<T> & { bind?: ParamBind<T> | AudioParam; smoothing?: number }): Param<T> | SchedulableParam => {
+      param: (<T>(
+        options: ParamOptions<T> & { bind?: ParamBind<T> | AudioParam | MappedAudioParam; smoothing?: number },
+      ): Param<T> | SchedulableParam => {
         const { bind } = options;
+        if (bind && "param" in bind && bind.param instanceof AudioParam) {
+          const { bind: _mapped, ...rest } = options;
+          return new SchedulableParam({
+            ...(rest as ParamOptions<number> & { smoothing?: number }),
+            audioContext: context,
+            audioParam: bind.param,
+            map: { to: bind.map, from: bind.unmap },
+          });
+        }
         if (bind instanceof AudioParam) {
           // every option goes through, so the live param carries the same meta (unit, scale, step, label, display …) it was declared with
           const { bind: _bind, ...rest } = options;

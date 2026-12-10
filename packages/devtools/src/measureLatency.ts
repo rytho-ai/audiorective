@@ -4,6 +4,7 @@ export interface MeasureOptions {
   sampleRates?: number[];
   channels?: number;
   windowSeconds?: number;
+  /** Absolute amplitude an output sample must exceed to count as the impulse arriving, for an input impulse of 1. Default 1e-4 (-80 dB). */
   threshold?: number;
   /** Awaited after `build` and before rendering, for a processor that is silent until its worklet is ready. */
   ready?: (proc: AudioProcessor) => Promise<void>;
@@ -29,19 +30,26 @@ interface DetailedRun extends LatencyRun {
 }
 
 interface DetailedLatencyReport {
+  /** Class name of the measured processor, for a mismatch message. */
+  name: string;
   declared: number;
   runs: DetailedRun[];
 }
 
-async function measureLatencyDetailed(build: (ctx: BaseAudioContext) => AudioProcessor, opts: MeasureOptions = {}): Promise<DetailedLatencyReport> {
+/** Builds the processor under test; may be async, so it can `await registerWorklet(ctx, …)` first when the processor owns a `worklet()`. */
+type BuildProcessor = (ctx: BaseAudioContext) => AudioProcessor | Promise<AudioProcessor>;
+
+async function measureLatencyDetailed(build: BuildProcessor, opts: MeasureOptions = {}): Promise<DetailedLatencyReport> {
   const { sampleRates = [44100, 48000], channels = 2, windowSeconds = 1, threshold = 1e-4, ready } = opts;
 
   const runs: DetailedRun[] = [];
   let declared = 0;
+  let name = "AudioProcessor";
 
   for (const sampleRate of sampleRates) {
     const ctx = new OfflineAudioContext(channels, Math.ceil(windowSeconds * sampleRate), sampleRate);
-    const proc = build(ctx);
+    const proc = await build(ctx);
+    name = proc.constructor.name;
 
     try {
       if (!proc.input || !proc.output) {
@@ -90,17 +98,20 @@ async function measureLatencyDetailed(build: (ctx: BaseAudioContext) => AudioPro
     }
   }
 
-  return { declared, runs };
+  return { name, declared, runs };
 }
 
 /**
  * Feeds a single-sample impulse into `proc.input` and measures where it
  * arrives at `proc.output`, at each sample rate in `opts.sampleRates`.
+ * `firstArrival` is the first output sample whose absolute value exceeds
+ * `opts.threshold` (default 1e-4, absolute, for an impulse of 1) in any channel;
+ * `peak` is the sample of the largest absolute value. `build` may return a promise.
  */
-export async function measureLatency(build: (ctx: BaseAudioContext) => AudioProcessor, opts: MeasureOptions = {}): Promise<LatencyReport> {
+export async function measureLatency(build: BuildProcessor, opts: MeasureOptions = {}): Promise<LatencyReport> {
   const { declared, runs } = await measureLatencyDetailed(build, opts);
   return { declared, runs: runs.map((run) => ({ sampleRate: run.sampleRate, firstArrival: run.firstArrival, peak: run.peak })) };
 }
 
 export { measureLatencyDetailed };
-export type { DetailedLatencyReport, DetailedRun };
+export type { BuildProcessor, DetailedLatencyReport, DetailedRun };
