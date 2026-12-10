@@ -38,6 +38,25 @@ export interface EffectOptions {
   bypass?: boolean;
 }
 
+/** Anything with a `dispose()`: an `AudioProcessor`, or a helper class that owns nodes. */
+export interface Disposer {
+  dispose(): void;
+}
+
+/** What a build callback that creates its own nodes returns: the usual `params`, `cells` and `latency` plus the wet arm (`input`, `output`, `loading`). */
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+export type EffectBuildResult<P extends ParamRegistry = {}, C extends CellRegistry = {}> = BuildResult<P, C> & WetArm;
+
+/** The build helpers of `AudioProcessor` plus `own`, so the callback can create nodes itself. */
+export interface EffectBuildHelpers extends BuildHelpers {
+  /**
+   * Hands a node (or anything with a `dispose()`, such as an `AudioProcessor`) to the effect and returns it. `dispose()` then stops it when it is a source (oscillator, constant or buffer source),
+   * tells an `AudioWorkletNode`'s processor to stop (`{ dispose: true }` on its port, like `worklet`), calls `dispose()` on a processor or helper, and disconnects everything it owns.
+   * Create every node you wire into the wet arm through `own`; nodes made with `worklet` are already owned.
+   */
+  own<T extends AudioNode | Disposer>(node: T): T;
+}
+
 type EffectParams<P> = P & {
   /** Linear wet/dry mix 0..1, default 1; writes smooth over 10 ms automatically, scheduled ramps stay exact. */
   wet: SchedulableParam;
@@ -51,6 +70,31 @@ const GATE = 0.003;
 
 /** Longest dry-path delay, seconds, for a declared latency that is a `Param` (its value may grow later; larger values clamp). */
 const DRY_DELAY_MAX = 1;
+
+/** Stops, disconnects and releases one node an effect owns; every step tolerates a node that is already stopped or gone. */
+function releaseOwned(node: AudioNode | Disposer): void {
+  if ("dispose" in node) {
+    node.dispose();
+    return;
+  }
+  if ("stop" in node && typeof node.stop === "function") {
+    try {
+      (node as AudioScheduledSourceNode).stop();
+    } catch {
+      /* never started, or already stopped */
+    }
+  }
+  if (typeof AudioWorkletNode !== "undefined" && node instanceof AudioWorkletNode) {
+    node.port.onmessage = null;
+    node.port.postMessage({ dispose: true });
+    node.port.close();
+  }
+  try {
+    node.disconnect();
+  } catch {
+    /* already disconnected */
+  }
+}
 
 const detachedInitializers = new WeakMap<object, () => void>();
 
@@ -80,6 +124,7 @@ export abstract class Effect<P extends ParamRegistry = {}, C extends CellRegistr
   private readonly _sources: ConstantSourceNode[];
   private readonly _mixControl: { dry: readonly AudioNode[]; wet: AudioNode; wetValue: AudioParam; enabled: AudioParam };
   private readonly _mixCleanups: Array<() => void> = [];
+  private readonly _owned: Array<AudioNode | Disposer>;
   private readonly _dryDelay: DelayNode | undefined;
   private readonly _status: Cell<EffectStatus>;
   private readonly _error: Cell<Error | null>;
@@ -89,12 +134,28 @@ export abstract class Effect<P extends ParamRegistry = {}, C extends CellRegistr
   private _token = 0;
   private _gone = false;
 
+  /**
+   * Preferred form: the callback creates the wet arm's nodes (through `own`, so `dispose()` stops and disconnects them) and returns the arm with the params.
+   * `this` does not exist yet inside it; node-valued fields go on `this` after `super()` returns, or stay in closures.
+   */
+  protected constructor(ctx: BaseAudioContext, build: (h: EffectBuildHelpers) => EffectBuildResult<P, C>, opts?: EffectOptions);
+  /** Earlier form, still supported: the wet arm's nodes are locals built before `super()` and `dispose()` is the subclass's job. */
   protected constructor(
     ctx: BaseAudioContext,
     arm: WetArm,
     build: (h: BuildHelpers) => { params: P; cells: C; latency?: number | Param<number> },
-    opts: EffectOptions = {},
+    opts?: EffectOptions,
+  );
+  protected constructor(
+    ctx: BaseAudioContext,
+    first: WetArm | ((h: EffectBuildHelpers) => EffectBuildResult<P, C>),
+    second?: ((h: BuildHelpers) => { params: P; cells: C; latency?: number | Param<number> }) | EffectOptions,
+    third?: EffectOptions,
   ) {
+    const owning = typeof first === "function";
+    const opts: EffectOptions = (owning ? (second as EffectOptions | undefined) : third) ?? {};
+    let arm: WetArm | undefined = owning ? undefined : first;
+    const owned: Array<AudioNode | Disposer> = [];
     const input = new GainNode(ctx);
     const output = new GainNode(ctx);
     const dry = new GainNode(ctx, { gain: 0 }); // driven by 1 − wet·enabled
@@ -103,41 +164,77 @@ export abstract class Effect<P extends ParamRegistry = {}, C extends CellRegistr
     const negate = new GainNode(ctx, { gain: -1 });
     const wetSignal = new ConstantSourceNode(ctx, { offset: opts.wet ?? 1 });
     const enabled = new ConstantSourceNode(ctx, { offset: opts.bypass ? 0 : 1 });
-    const ready = new ConstantSourceNode(ctx, { offset: arm.loading ? 0 : 1 });
+    const ready = new ConstantSourceNode(ctx, { offset: arm?.loading ? 0 : 1 });
     const wetScaled = new GainNode(ctx, { gain: 0 });
     const wetReady = new GainNode(ctx, { gain: 0 });
     one.start();
     wetSignal.start();
     enabled.start();
     ready.start();
-    const armProcessor = arm.output instanceof AudioProcessor ? arm.output : undefined;
     let declared: number | Param<number> | undefined;
-    const status = cell<EffectStatus>(arm.loading ? "loading" : "ready");
+    const status = cell<EffectStatus>(arm?.loading ? "loading" : "ready");
     const error = cell<Error | null>(null);
 
     super(ctx, (h) => {
-      const built = build(h);
-      declared = built.latency;
+      const built = owning
+        ? first({
+            ...h,
+            own: <T extends AudioNode | Disposer>(node: T): T => {
+              owned.push(node);
+              return node;
+            },
+          })
+        : (second as (h: BuildHelpers) => { params: P; cells: C; latency?: number | Param<number> })(h);
+      if (owning) {
+        const made = built as EffectBuildResult<P, C>;
+        arm = { input: made.input, output: made.output, loading: made.loading ?? false };
+      }
+      declared = (built as { latency?: number | Param<number> }).latency;
       const wet = h.param({ default: opts.wet ?? 1, bind: wetSignal.offset, min: 0, max: 1, smoothing: SMOOTHING });
       const bypass = h.param<boolean>({ default: opts.bypass ?? false });
       const result: { params: EffectParams<P>; cells: EffectCells<C>; latency?: number | Param<number> } = {
-        params: { ...built.params, wet, bypass },
-        cells: { ...built.cells, status: readonlyCell(status), error: readonlyCell(error) },
+        params: { ...(built.params ?? {}), wet, bypass } as EffectParams<P>,
+        cells: { ...(built.cells ?? {}), status: readonlyCell(status), error: readonlyCell(error) } as EffectCells<C>,
       };
-      if (built.latency !== undefined) result.latency = built.latency;
+      if (declared !== undefined) result.latency = declared;
       return result as unknown as BuildResult<EffectParams<P>, EffectCells<C>>;
     });
+
+    const wetArm = arm as WetArm;
+    if (owning && wetArm.loading) {
+      ready.offset.value = 0;
+      status.value = "loading";
+    }
+    this._owned = owned;
+    const armProcessor = wetArm.output instanceof AudioProcessor ? wetArm.output : undefined;
+    // A bare AudioWorkletNode cannot be a graph endpoint (its latency is unknowable): meet it through a gain on each side.
+    const worklet = (n: AudioNode | AudioProcessor) => typeof AudioWorkletNode !== "undefined" && n instanceof AudioWorkletNode;
+    let armIn: AudioNode | AudioProcessor = wetArm.input;
+    let armOut: AudioNode | AudioProcessor = wetArm.output;
+    if (worklet(armIn)) {
+      const gate = new GainNode(ctx);
+      gate.connect(armIn as AudioNode);
+      this._owned.push(gate);
+      armIn = gate;
+    }
+    if (worklet(armOut)) {
+      const gate = new GainNode(ctx);
+      (armOut as AudioNode).connect(gate);
+      this._owned.push(gate);
+      armOut = gate;
+    }
+    const arm2 = { input: armIn, output: armOut, loading: wetArm.loading };
 
     this._input = input;
     this._output = output;
     this._status = status;
     this._error = error;
-    if (arm.loading) this.setReady(false);
+    if (wetArm.loading) this.setReady(false);
 
     // `arm.input` may be an AudioProcessor; as a sink it must resolve to a concrete
     // node here (the processor itself still appears as the `arm.output` source below,
     // so its latency still flows into the graph).
-    const armInput = arm.input instanceof AudioProcessor ? arm.input.input : arm.input;
+    const armInput = arm2.input instanceof AudioProcessor ? arm2.input.input : arm2.input;
     if (!armInput) throw new Error("Effect: wet arm's input processor has no input node");
 
     // A declared latency the graph cannot see (a bare-node wet arm) must still reach the dry arm,
@@ -168,7 +265,7 @@ export abstract class Effect<P extends ParamRegistry = {}, C extends CellRegistr
         ...dryEdges,
         [dry, output],
         [input, armInput],
-        [arm.output, wetGain],
+        [arm2.output, wetGain],
         [wetGain, output],
         [wetSignal, wetScaled],
         [enabled, wetScaled.gain],
@@ -282,6 +379,7 @@ export abstract class Effect<P extends ParamRegistry = {}, C extends CellRegistr
     detachedInitializers.delete(this);
     for (const cleanup of this._mixCleanups.splice(0)) cleanup();
     this._dryDelay?.disconnect();
+    for (const node of this._owned.splice(0)) releaseOwned(node);
     for (const s of this._sources) {
       s.stop();
       s.disconnect();

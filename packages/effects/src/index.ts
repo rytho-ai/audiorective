@@ -1,5 +1,5 @@
 export { Effect } from "./Effect";
-export type { WetArm, EffectOptions, EffectStatus } from "./Effect";
+export type { WetArm, EffectOptions, EffectStatus, EffectBuildHelpers, EffectBuildResult, Disposer } from "./Effect";
 export { EffectChain } from "./EffectChain";
 export type {
   AnyEffect,

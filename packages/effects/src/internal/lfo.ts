@@ -88,6 +88,11 @@ export class Lfo {
     }
   }
 
+  /** Stops and disconnects the oscillator and its helpers; same as `disconnect`, so an effect can `own` an `Lfo`. */
+  dispose(): void {
+    this.disconnect();
+  }
+
   disconnect(): void {
     this.stop();
     this.osc.disconnect();
