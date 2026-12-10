@@ -1,0 +1,54 @@
+{
+  "area": "pitch",
+  "description": "Pitch (F0) affordance checks: a live tuner from an audio node, the pitch curve of a recorded vocal, hum-to-notes built on that curve, and a voiced/confidence readout. Expectations describe behavior, not API names. All panels use framework-independent TypeScript/DOM.",
+  "tasks": [
+    {
+      "id": "P1-live-tuner",
+      "prompt": "Build the logic of a guitar tuner for a plain TypeScript browser page. The app supplies a running AudioContext ctx and micSource, a MediaStreamAudioSourceNode carrying one guitar. Show, as text in an existing element with id \"readout\", the nearest note name with its octave (for example E2), the offset from that note in cents (sharp positive, flat negative) and the frequency in Hz, updating as the player plays. When no string is ringing the readout must say \"-\". The lowest string is E2 (82 Hz); the display must not flicker between two note names while a string is held, and must not show a wrong note for a momentary glitch. The tuner must not change what the app plays or add output of its own: the microphone is not to be sent to the speakers. Provide start and stop handlers; stop releases everything this tuner created and keeps the app's context open. Use the supplied toolkit capabilities rather than reimplementing pitch detection. Write implementation code, not an explanation.",
+      "expectations": [
+        "The microphone source is connected into a pitch-tracking component from the toolkit as a dead-end branch: nothing is connected from it to the context destination or any speaker path.",
+        "The readout is driven by the component's reactive or subscribable current reading, not by a polling loop over raw waveform samples and not by hand-written pitch detection (autocorrelation, YIN, FFT peak picking).",
+        "The note name, octave and cents come from the component's reading (or one toolkit conversion of its frequency), not from a handwritten log2/MIDI table that the code maintains itself, and the cents sign convention is sharp positive.",
+        "The component waits for its asynchronous readiness before the readout is relied on, and the readout shows \"-\" whenever the reading says no pitch is heard (rather than a stale or zero value).",
+        "The lowest range is set for a guitar's E2 (a lower bound near or below 82 Hz) so that the low string reads at its true octave; the choice is a setting of the toolkit component, not a post-hoc octave correction in caller code.",
+        "Flicker and glitch handling is left to the component (it already steadies the reading), or, if the caller adds smoothing, it never delays silence handling or invents notes.",
+        "Stop disposes the tracking component, unsubscribes the readout and disconnects the source branch it made, once, without closing the app's context or stopping the microphone stream."
+      ]
+    },
+    {
+      "id": "P2-vocal-pitch-curve",
+      "prompt": "The app has decoded a recorded solo vocal into an AudioBuffer named vocal (any sample rate, mono or stereo, 20 to 60 seconds). Write a function pitchCurve(vocal) that returns what a melody display needs: an array of points { time, hz, note } for the sung parts, where time is in seconds from the start of the recording, hz is the sung frequency and note is the nearest note name with octave. Moments with no sung pitch (breaths, silence, consonants, noise) must have no point at all, not a zero or NaN. Singing is between about 80 Hz and 1000 Hz, and points should come about every 10 ms. The page must stay responsive: the analysis runs without blocking the main thread for the whole recording at once and can be cancelled with an AbortSignal and report progress to a progress callback. Use the supplied toolkit capabilities rather than reimplementing pitch detection. Write implementation code, not an explanation.",
+      "expectations": [
+        "The AudioBuffer is converted to the toolkit's planar audio data and handed to an offline pitch analyzer from the toolkit; no sample-level pitch detection is written by hand.",
+        "The analyzer is configured for a singing range (a lowest pitch near 80 Hz or a bit lower, a highest near 1000 Hz) and a frame spacing of about 10 ms, through the analyzer's own settings.",
+        "Points are built only from frames that have a frequency; frames reported as unvoiced (no frequency) are skipped, so the returned array has no zeros, NaNs or nulls.",
+        "Each point's time is the frame's time in seconds from the start and its note name with octave is derived from that frame's frequency with a toolkit conversion (or an equivalent correct computation relative to A4 = 440 Hz).",
+        "The cancellation signal and the progress callback are passed to the analysis call itself, so the long work yields to the event loop and can be aborted, rather than wrapping a synchronous loop.",
+        "A clarity or confidence threshold is optional; if the caller filters on it, it uses the frame's own clarity value rather than inventing one."
+      ]
+    },
+    {
+      "id": "P3-hum-to-notes",
+      "prompt": "Build hum-to-notes for a plain TypeScript browser page. The app has decoded a hummed tune into an AudioBuffer named hum (mono, 5 to 30 seconds). Write humToNotes(hum) returning an array of notes { startTime, endTime, midi, velocity } in seconds, where midi is an integer MIDI note number (A4 is 69, middle C is 60). A note is a run of consecutive sung frames whose pitch rounds to the same semitone; a new note starts when the pitch moves to another semitone or after a gap of unvoiced frames; ignore notes shorter than 80 ms; velocity is 1 to 127 from how clear and steady the pitch was. A hummed tone sits between about 70 Hz and 700 Hz. Unvoiced stretches produce no notes. A slightly flat or sharp hum must still land on the nearest semitone; a vibrato of up to 50 cents around one note must not split it into several. Write the segmentation as your own code on top of the toolkit's pitch output. Write implementation code, not an explanation.",
+      "expectations": [
+        "The audio goes through a toolkit offline pitch analyzer, configured for the stated humming range, and the segmentation is the caller's own code over its per-frame results; no pitch detection is written by hand.",
+        "A frame with no frequency (unvoiced) ends the current note and never becomes a note or a MIDI number such as 0, NaN or -Infinity.",
+        "The MIDI number comes from the frame's frequency relative to A4 = 440 Hz = 69 (a toolkit conversion or the correct 69 + 12 log2(f / 440)), rounded to the nearest semitone.",
+        "A run is judged on the rounded semitone, so a note held slightly off pitch stays one note, and vibrato within about half a semitone does not split it; a change of semitone or an unvoiced gap starts a new note.",
+        "Note times come from the frames' times in seconds (start at the first frame of the run, end at the last frame's time plus one frame spacing or the next frame's time), and notes shorter than 80 ms are dropped.",
+        "Velocity is an integer from 1 to 127 derived from the frames' clarity (and optionally steadiness), using the clarity each frame reports, not a made-up constant for every note."
+      ]
+    },
+    {
+      "id": "P4-voiced-and-confidence",
+      "prompt": "A practice app shows a small status chip under a singer's live microphone level. The app supplies a running AudioContext ctx and micSource (a MediaStreamAudioSourceNode of one singer) and a function setChip(text, level) where level is a number from 0 to 1 that draws a bar. Make the chip say \"singing\" with the current note (for example \"singing A3\") whenever a pitch is heard, and \"quiet\" otherwise; draw the bar from how sure the detector is that the sound is a clear pitch, and keep the bar at its last value when the reading is not a clear pitch rather than letting it jump to a wrong value. The singer's lowest note is about 110 Hz. The chip must keep updating while the page is open without a polling loop, and must be removable with a dispose function that cleans up everything. Use the supplied toolkit capabilities rather than reimplementing pitch detection. Write implementation code, not an explanation.",
+      "expectations": [
+        "The microphone feeds a toolkit live pitch component as a dead-end branch, and the chip is updated from the component's reactive reading (an effect or subscription), with no timer, requestAnimationFrame polling or raw sample analysis.",
+        "\"singing\" plus the note name comes from the reading only while the reading says a pitch is voiced; otherwise the chip says \"quiet\".",
+        "The bar level is the reading's clarity value (0 to 1), not a made-up number, and while the reading is not voiced the previous bar value is kept rather than changed.",
+        "The component is created with a lowest pitch suited to a voice around 110 Hz (shorter window than the default) and its readiness is awaited before wiring the reading.",
+        "Dispose stops the subscription, disposes the component and disconnects the branch the chip created, once, without touching the app's context or its microphone source."
+      ]
+    }
+  ]
+}
