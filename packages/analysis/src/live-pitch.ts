@@ -19,6 +19,12 @@ export interface LivePitchOptions {
   minClarity?: number;
   /** Frames quieter than this level in dBFS are not voiced. Default -55. */
   minLevelDb?: number;
+  /**
+   * Seconds the last reading is kept after the sound stops or loses its pitch, before the reading goes `voiced: false`. Default 0.06: a dip in clarity (a
+   * decaying string, a pluck) shorter than that changes nothing. A tuner display wants about 1, so the note stays readable while a string dies away. 0 drops
+   * the reading at the first frame that is not voiced. While held, the reading is the last one, with the clarity of the latest frame.
+   */
+  hold?: number;
   /** Frequency of A4 in Hz, for the note names and cents. Default 440. */
   a4?: number;
 }
@@ -32,7 +38,7 @@ export interface LivePitchOptions {
  * **Rate and latency.** A reading comes every `hop` seconds (default 10 ms), and a change shows `2.25 / minHz` seconds after the sound starts (75 ms at the
  * default 30 Hz, 32 ms with `minHz: 70`) plus a few readings to settle. The analysis is the code of `dspPitchAnalyzer` (McLeod pitch method), run on the page
  * thread: about 0.25 ms per reading, 2.5 % of a core at the default settings. The reading is steady: it is the median of the last 5 frames, a jump of 80 cents or more is followed only
- * after 3 frames agree (a one-frame octave error never shows), a dip in clarity shorter than 60 ms keeps the last reading, and the note name stays until the pitch is
+ * after 3 frames agree (a one-frame octave error never shows), a dip in clarity shorter than `hold` (60 ms by default) keeps the last reading, and the note name stays until the pitch is
  * 60 cents from it (so `cents` can read up to ±60 and a note on the edge between two names does not flicker). Silence and noise give `voiced: false`.
  *
  * ```ts
@@ -60,12 +66,13 @@ export class LivePitch extends AudioProcessor<{}, { reading: ReadonlyCell<PitchR
     const reading = cell<PitchReading>(SILENT_READING);
     super(context, () => ({ cells: { reading: readonlyCell(reading) } }));
     this._reading = reading;
-    const { minHz = 30, maxHz = 2000, hop = 0.01, minClarity = 0.8, minLevelDb = -55, a4 = 440 } = options;
+    const { minHz = 30, maxHz = 2000, hop = 0.01, minClarity = 0.8, minLevelDb = -55, hold = 0.06, a4 = 440 } = options;
     if (!(Number.isFinite(minHz) && minHz > 0)) throw new RangeError(`minHz must be a positive number, got ${minHz}.`);
     if (!(Number.isFinite(maxHz) && maxHz > minHz && maxHz <= context.sampleRate / 4))
       throw new RangeError(`maxHz must be above minHz and at most a quarter of the sample rate (${context.sampleRate / 4}), got ${maxHz}.`);
     if (!(Number.isFinite(hop) && hop > 0)) throw new RangeError(`hop must be a positive number of seconds, got ${hop}.`);
     if (!(minClarity >= 0 && minClarity <= 1)) throw new RangeError(`minClarity must be from 0 to 1, got ${minClarity}.`);
+    if (!(Number.isFinite(hold) && hold >= 0)) throw new RangeError(`hold must be a non-negative number of seconds, got ${hold}.`);
     if (!(Number.isFinite(a4) && a4 > 0)) throw new RangeError(`a4 must be a positive frequency in Hz, got ${a4}.`);
     this.tracker = createLiveTracker({
       sampleRate: context.sampleRate,
@@ -74,6 +81,7 @@ export class LivePitch extends AudioProcessor<{}, { reading: ReadonlyCell<PitchR
       hop,
       minClarity,
       a4,
+      hold,
       floor: 10 ** (minLevelDb / 20),
     });
     this._input = new GainNode(context);
