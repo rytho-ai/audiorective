@@ -6,6 +6,7 @@ import {
   normalizeEffects,
   retainEffectMacroTargets,
   type CompressorSlot,
+  type DelaySlot,
   type CustomSlot,
   type EffectSlot,
   type EffectDefinition,
@@ -89,11 +90,13 @@ const compressorParameters = ["threshold", "ratio", "knee", "attack", "release"]
 const limiterParameters = ["threshold", "release"] as const;
 const isOneOf = <T extends string>(list: readonly T[], value: string): value is T => (list as readonly string[]).includes(value);
 
-/** Whether `prepare` builds this kind ahead: a custom effect, or a dynamics effect whose worklet loads asynchronously. */
-const buildsAhead = (slot: EffectSlot): slot is CustomSlot | CompressorSlot | LimiterSlot =>
-  slot.type === "custom" || slot.type === "compressor" || slot.type === "limiter";
+/** The slots `prepare` builds ahead: a custom effect, or a built-in whose worklet loads asynchronously (compressor, limiter and the delay's line). */
+type AheadSlot = CustomSlot | CompressorSlot | LimiterSlot | DelaySlot;
+/** Whether `prepare` builds this kind ahead: a custom effect, or a built-in effect whose worklet loads asynchronously. */
+const buildsAhead = (slot: EffectSlot): slot is AheadSlot =>
+  slot.type === "custom" || slot.type === "compressor" || slot.type === "limiter" || slot.type === "delay";
 /** What a prepared effect was built for: a custom slot's effect ID, or a built-in kind; the prefix keeps an effect ID from standing for a kind. */
-const preparedKind = (slot: CustomSlot | CompressorSlot | LimiterSlot) => (slot.type === "custom" ? `custom:${slot.effect}` : `builtin:${slot.type}`);
+const preparedKind = (slot: AheadSlot) => (slot.type === "custom" ? `custom:${slot.effect}` : `builtin:${slot.type}`);
 /** Whether any slot of `effects` is one `prepare` builds ahead, so a caller knows to await it before applying the settings. */
 export const effectsNeedPrepare = (effects: readonly EffectSlot[]): boolean => effects.some(buildsAhead);
 
@@ -332,13 +335,13 @@ export class TrackEffects {
   }
 
   /**
-   * Builds the custom effects `effects` names that the effects does not hold yet, and the compressor and limiter slots (whose worklet loads asynchronously), and waits for each one's `ready`, so the next `setEffects`
+   * Builds the custom effects `effects` names that the effects does not hold yet, and the compressor, limiter and delay slots (whose worklet loads asynchronously), and waits for each one's `ready`, so the next `setEffects`
    * or `setPreset` can place them in one synchronous step even when a definition's `create` is asynchronous. It never rejects: a missing definition or a failing `create` or an effect that fails to load
-   * becomes a dry slot with a warning when the settings are applied (a compressor or limiter that cannot load keeps the dry share only, with the same warning).
+   * becomes a dry slot with a warning when the settings are applied (a compressor, limiter or delay that cannot load keeps the dry share only, with the same warning).
    */
   async prepare(effects: readonly EffectSlot[]): Promise<void> {
     this.assertAlive();
-    const wanted = effects.filter((slot): slot is CustomSlot | CompressorSlot | LimiterSlot => {
+    const wanted = effects.filter((slot): slot is AheadSlot => {
       if (!buildsAhead(slot)) return false;
       const node = this.nodes.get(slot.id);
       const kind = preparedKind(slot);
@@ -348,7 +351,7 @@ export class TrackEffects {
     await Promise.all(
       wanted.map(async (slot) => {
         const kind = preparedKind(slot);
-        const outcome = slot.type === "custom" ? await this.resolveCustom(slot) : await this.resolveDynamics(slot);
+        const outcome = slot.type === "custom" ? await this.resolveCustom(slot) : await this.resolveBuiltin(slot);
         if (this.disposed) {
           if ("effect" in outcome) outcome.effect.dispose();
           return;
@@ -360,9 +363,9 @@ export class TrackEffects {
     );
   }
 
-  /** Builds a compressor or limiter with the slot's settings and waits for its worklet. */
-  private async resolveDynamics(slot: CompressorSlot | LimiterSlot): Promise<CustomOutcome> {
-    const effect = this.buildDynamics(slot);
+  /** Builds a compressor, limiter or delay with the slot's settings and waits for its worklet. */
+  private async resolveBuiltin(slot: CompressorSlot | LimiterSlot | DelaySlot): Promise<CustomOutcome> {
+    const effect = this.buildBuiltin(slot);
     try {
       await effect.ready;
       return { effect };
@@ -372,8 +375,10 @@ export class TrackEffects {
     }
   }
 
-  private buildDynamics(slot: CompressorSlot | LimiterSlot): AnyEffect {
+  private buildBuiltin(slot: CompressorSlot | LimiterSlot | DelaySlot): AnyEffect {
     const wet = slot.enabled ? slot.wet : 0;
+    if (slot.type === "delay")
+      return new PingPongDelay(this.context, { delayTime: slot.delayTime, feedback: slot.feedback, wet }) as unknown as AnyEffect;
     if (slot.type === "compressor")
       return new Compressor(this.context, {
         threshold: slot.threshold,
@@ -491,22 +496,22 @@ export class TrackEffects {
         }
         const wet = slot.enabled ? slot.wet : 0;
         let node: EffectNode;
-        if (slot.type === "compressor" || slot.type === "limiter") {
+        if (slot.type === "compressor" || slot.type === "limiter" || slot.type === "delay") {
           const ready = this.prepared.get(slot.id);
           const taken = ready?.effectId === preparedKind(slot) ? ready : undefined;
           if (taken) this.prepared.delete(slot.id);
           if (taken && "problem" in taken.outcome) warnings.push([slot.id, slot.type, taken.outcome.problem]);
-          const effect = taken && "effect" in taken.outcome ? taken.outcome.effect : this.buildDynamics(slot);
+          const effect = taken && "effect" in taken.outcome ? taken.outcome.effect : this.buildBuiltin(slot);
           node =
             slot.type === "compressor"
               ? { type: "compressor", processor: effect as unknown as Compressor }
-              : { type: "limiter", processor: effect as unknown as Limiter };
+              : slot.type === "delay"
+                ? { type: "delay", processor: effect as unknown as PingPongDelay }
+                : { type: "limiter", processor: effect as unknown as Limiter };
         } else if (slot.type === "reverb")
           node = { type: "reverb", processor: new Reverb(this.context, { decay: slot.decay, preDelay: slot.preDelay, wet }) };
         else if (slot.type === "filter")
           node = { type: "filter", processor: new Filter(this.context, { frequency: slot.frequency, Q: slot.q, type: slot.mode, wet }) };
-        else if (slot.type === "delay")
-          node = { type: "delay", processor: new PingPongDelay(this.context, { delayTime: slot.delayTime, feedback: slot.feedback, wet }) };
         else node = { type: "eq", processor: new Equalizer(this.context, { wet, bands: slot.bands }) };
         created.push(node);
         next.set(slot.id, node);
