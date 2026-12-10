@@ -1,0 +1,14 @@
+/* App-side styling for the preset and scene controls the shell ships disabled (it has no API for them). */
+.preset .name small .dirty {
+  color: var(--act);
+  margin-left: 4px;
+}
+.preset button.add {
+  min-width: 28px;
+}
+.scenes button[aria-pressed="true"] {
+  background: var(--act);
+  border-color: var(--act);
+  color: #16120a;
+  font-weight: 700;
+}
