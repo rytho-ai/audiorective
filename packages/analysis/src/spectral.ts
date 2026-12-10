@@ -50,7 +50,7 @@ export function windowFunction(kind: WindowKind, length: number, periodic = true
 }
 
 /** Twiddle factors and bit reversal of one transform size. */
-interface FftPlan {
+export interface FftPlan {
   readonly size: number;
   readonly reverse: Uint32Array;
   readonly cos: Float64Array;
@@ -59,7 +59,7 @@ interface FftPlan {
 
 const plans = new Map<number, FftPlan>();
 
-function planFor(size: number): FftPlan {
+export function planFor(size: number): FftPlan {
   let plan = plans.get(size);
   if (plan) return plan;
   const reverse = new Uint32Array(size);
@@ -81,7 +81,7 @@ function planFor(size: number): FftPlan {
 }
 
 /** In-place radix-2 transform of `re + i im`; both arrays have `plan.size` entries. */
-function transform(plan: FftPlan, re: Float64Array, im: Float64Array): void {
+export function transform(plan: FftPlan, re: Float64Array, im: Float64Array): void {
   const n = plan.size;
   for (let i = 0; i < n; i++) {
     const j = plan.reverse[i];

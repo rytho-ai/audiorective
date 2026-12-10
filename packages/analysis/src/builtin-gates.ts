@@ -9,6 +9,8 @@ import type {
   KeyTonic,
   LoudnessResult,
   OnsetsResult,
+  PitchFrame,
+  PitchResult,
   Tag,
   TagsResult,
   TempoCandidate,
@@ -163,6 +165,27 @@ function normalizeChords(raw: unknown, { fail, spans, string }: GateContext): Ch
   return { segments, vocabulary };
 }
 
+function normalizePitch(raw: unknown, { fail, number, duration }: GateContext): PitchResult {
+  if (!isRecord(raw)) return fail("result", "must be an object");
+  const hop = number("hop", raw.hop);
+  if (hop <= 0) return fail("hop", "must be above 0");
+  if (!Array.isArray(raw.frames)) return fail("frames", "must be an array of { time, hz, clarity }");
+  const frames: PitchFrame[] = [];
+  for (let i = 0; i < raw.frames.length; i++) {
+    const item: unknown = raw.frames[i];
+    const at = `frames[${i}]`;
+    if (!isRecord(item)) return fail(at, "must be an object { time, hz, clarity }");
+    const time = number(`${at}.time`, item.time, { min: 0, max: duration });
+    if (i > 0 && time <= frames[i - 1].time) return fail(`${at}.time`, "must be after the frame before it");
+    const hz = item.hz === null || item.hz === undefined ? null : number(`${at}.hz`, item.hz);
+    if (hz !== null && hz <= 0) return fail(`${at}.hz`, "must be null or above 0");
+    frames.push({ time, hz, clarity: number(`${at}.clarity`, item.clarity, { min: 0, max: 1 }) });
+  }
+  const medianHz = raw.medianHz === null || raw.medianHz === undefined ? null : number("medianHz", raw.medianHz);
+  if (medianHz !== null && medianHz <= 0) return fail("medianHz", "must be null or above 0");
+  return { hop, frames, medianHz, voicedRatio: number("voicedRatio", raw.voicedRatio, { min: 0, max: 1 }) };
+}
+
 export const BUILTIN_GATES = {
   onsets: (raw: unknown, { duration }: GateContext) => normalizeOnsets(raw, duration),
   beats: (raw: unknown, { duration }: GateContext) => normalizeBeats(raw, duration),
@@ -170,4 +193,5 @@ export const BUILTIN_GATES = {
   key: (raw: unknown) => normalizeKey(raw),
   tags: normalizeTags,
   chords: normalizeChords,
+  pitch: normalizePitch,
 };

@@ -1,5 +1,6 @@
 import { addRegistered } from "./catalog";
 import { resolveKind, type KindRef } from "./kinds";
+import type { DspPitchOptions } from "./pitch";
 import { preparePCM } from "./prepare";
 import { serialQueue } from "./queue";
 import {
@@ -76,6 +77,8 @@ export interface CreateAnalyzerOptions extends Omit<ModelOptions, "ort"> {
   readonly padToSeconds?: number;
   /** `chords/lv-chordia` only: where its Soxr resampler comes from instead of the copy the package ships (see `SoxrOptions`). */
   readonly soxr?: SoxrOptions;
+  /** `pitch/dsp` only: its range, hop and thresholds (see `DspPitchOptions`). */
+  readonly pitch?: DspPitchOptions;
   /** The madmom ids only: every file of the task as `{ url, sha256 }`, in place of the pinned Hugging Face files (see `MadmomAssets`). */
   readonly assets?: MadmomAssets;
   /**

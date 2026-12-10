@@ -2,13 +2,13 @@
 title: Analysis
 ---
 
-`@audiorective/analysis` turns a piece of audio into facts about it: where sounds start, the beat grid, the key, how loud it is, what it sounds like and which chord sounds when. It has three layers, and each layer is its own import path.
+`@audiorective/analysis` turns a piece of audio into facts about it: where sounds start, the beat grid, the key, how loud it is, what it sounds like, which chord sounds when and the pitch of one voice or instrument. It has three layers, and each layer is its own import path.
 
-| Layer       | What it is                                                                                                | Import from                                             |
-| ----------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| Categories  | A whole piece of audio in, one result out. Each category is a kind with one result shape: its socket.     | `/onsets` `/beats` `/key` `/loudness` `/tags` `/chords` |
-| Live meters | Measure while audio plays: an `AudioNode` in, levels out. Not analyzers: no socket, no catalog.           | `/live`                                                 |
-| Parts       | What analyzers are made of: FFT, STFT, mel filters, windows, PCM preparation, verified download, a queue. | `/dsp`                                                  |
+| Layer       | What it is                                                                                                         | Import from                                                      |
+| ----------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------- |
+| Categories  | A whole piece of audio in, one result out. Each category is a kind with one result shape: its socket.              | `/onsets` `/beats` `/key` `/loudness` `/tags` `/chords` `/pitch` |
+| Live meters | Measure while audio plays: an `AudioNode` in, levels or a tuner reading out. Not analyzers: no socket, no catalog. | `/live`                                                          |
+| Parts       | What analyzers are made of: FFT, STFT, mel filters, windows, PCM preparation, verified download, a queue.          | `/dsp`                                                           |
 
 The root (`@audiorective/analysis`) holds the socket: the result types, `Analyzer`, `normalizeAnalysis`, `httpAnalyzer`, `staticAnalyzer`, the errors, the `catalog` of analyzers, `createAnalyzer` to make any listed one by id, `registerAnalyzer` to list your own, `defineAnalyzer` and `defineModelAnalyzer` to write one, `defineAnalysisKind` to add a category of your own, and `withOptions` and `fallbackAnalyzer` to combine them. Importing the root, `/dsp`, `/loudness` or a catalog loads no model code and no `onnxruntime-web`: that optional peer is imported by your app and passed in, so an app that never runs a model never loads it. Every source of a kind (a built-in, your own, an HTTP server or a precomputed result) is a `DescribedAnalyzer<K>`: one shape, so code written against one analyzer of a kind works with any other, and your own is indistinguishable from a built-in.
 
@@ -24,9 +24,9 @@ for (const info of catalog("key")) console.log(info.id, info.license, info.comme
 console.log(defaultAnalyzerId("beats"), beatsCatalog.length); // "beats/beat-this-small0", 2
 ```
 
-`catalog(kind)` lists the built-ins (the recommended default first), then the analyzers added with `registerAnalyzer`, in registration order; the built-ins of every category (`onsets`, `beats`, `key`, `loudness`, `tags`) are plain data in the root, so they are listed without importing any category entry; only an analyzer you add with `registerAnalyzer` appears once the module that registers it has run. Each category entry also exports its own `<category>Catalog` (the built-ins only). Sizes are decimal MB everywhere (`downloadBytes / 1e6`: 10 557 237 bytes is 10.6 MB).
+`catalog(kind)` lists the built-ins (the recommended default first), then the analyzers added with `registerAnalyzer`, in registration order; the built-ins of every category (`onsets`, `beats`, `key`, `loudness`, `tags`, `chords`, `pitch`) are plain data in the root, so they are listed without importing any category entry; only an analyzer you add with `registerAnalyzer` appears once the module that registers it has run. Each category entry also exports its own `<category>Catalog` (the built-ins only). Sizes are decimal MB everywhere (`downloadBytes / 1e6`: 10 557 237 bytes is 10.6 MB).
 
-`createAnalyzer(id, options)` turns any id `catalog()` lists into the analyzer, with **one options type** for every id: `CreateAnalyzerOptions`, the `ModelOptions` (`{ ort?, fetch?, executionProviders?, modelUrl?, modelSha256? }`, `ort` optional here) plus the field of one analyzer: Beat This!'s `postprocessing`, DDC's `threshold`, EfficientAT's `padToSeconds`, LV-Chordia's `soxr`, madmom's `assets` and `acceptNoncommercialLicense`. `ort` is required by the type, and checked at runtime, for every built-in that runs an ONNX model: `createAnalyzer("beats/beat-this-small0")` does not compile, and called without `ort` anyway (through a `string`) it rejects with a `TypeError` naming the id, before anything is imported or downloaded. An analyzer that needs no model (`"key/dsp"`, `"loudness/bs1770"`, and your own registered ids that wrap no ONNX model, such as a [wasm library](#3-wrap-a-third-party-wasm-library)) takes no `ort`: `createAnalyzer("key/dsp")` and `createAnalyzer("key/mine", {})` both work, and a factory you register that does need `ort` checks it itself. It loads a built-in's category entry with a dynamic `import()` when you call it, so the root still holds no model code, and returns a promise. A built-in id is typed exactly (`createAnalyzer("key/dsp")` is a `DescribedAnalyzer<"key", DspKeyNative>`); any other id is typed by its prefix. **An id is `"<kind>/<name>"`** (`"key/mine"`; `registerAnalyzer` throws `TypeError` for any other shape), so a literal `"key/mine"` or a variable typed `AnalyzerId<"key">` (that is `` `key/${string}` ``) returns a `DescribedAnalyzer<"key">`, and a plain `string` (an id read from a setting) returns a `DescribedAnalyzer<AnalysisKind>`. An id nobody listed rejects with `TypeError`, and so does one whose analyzer turns out to be of another kind than its prefix. `defaultAnalyzerId(kind)` returns the literal id of the recommended built-in (`"onsets/ddc"`, `"beats/beat-this-small0"`, `"key/s-key"`, `"loudness/bs1770"`, `"tags/efficientat"`, `"chords/lv-chordia"`), so it goes into `createAnalyzer` without a cast.
+`createAnalyzer(id, options)` turns any id `catalog()` lists into the analyzer, with **one options type** for every id: `CreateAnalyzerOptions`, the `ModelOptions` (`{ ort?, fetch?, executionProviders?, modelUrl?, modelSha256? }`, `ort` optional here) plus the field of one analyzer: Beat This!'s `postprocessing`, DDC's `threshold`, EfficientAT's `padToSeconds`, LV-Chordia's `soxr`, madmom's `assets`, `pitch/dsp`'s `pitch` and `acceptNoncommercialLicense`. `ort` is required by the type, and checked at runtime, for every built-in that runs an ONNX model: `createAnalyzer("beats/beat-this-small0")` does not compile, and called without `ort` anyway (through a `string`) it rejects with a `TypeError` naming the id, before anything is imported or downloaded. An analyzer that needs no model (`"key/dsp"`, `"loudness/bs1770"`, `"pitch/dsp"`, and your own registered ids that wrap no ONNX model, such as a [wasm library](#3-wrap-a-third-party-wasm-library)) takes no `ort`: `createAnalyzer("key/dsp")` and `createAnalyzer("key/mine", {})` both work, and a factory you register that does need `ort` checks it itself. It loads a built-in's category entry with a dynamic `import()` when you call it, so the root still holds no model code, and returns a promise. A built-in id is typed exactly (`createAnalyzer("key/dsp")` is a `DescribedAnalyzer<"key", DspKeyNative>`); any other id is typed by its prefix. **An id is `"<kind>/<name>"`** (`"key/mine"`; `registerAnalyzer` throws `TypeError` for any other shape), so a literal `"key/mine"` or a variable typed `AnalyzerId<"key">` (that is `` `key/${string}` ``) returns a `DescribedAnalyzer<"key">`, and a plain `string` (an id read from a setting) returns a `DescribedAnalyzer<AnalysisKind>`. An id nobody listed rejects with `TypeError`, and so does one whose analyzer turns out to be of another kind than its prefix. `defaultAnalyzerId(kind)` returns the literal id of the recommended built-in (`"onsets/ddc"`, `"beats/beat-this-small0"`, `"key/s-key"`, `"loudness/bs1770"`, `"tags/efficientat"`, `"chords/lv-chordia"`, `"pitch/dsp"`), so it goes into `createAnalyzer` without a cast.
 
 ```typescript fragment: needs onnxruntime-web and a model download, which the doc check does not install
 import * as ort from "onnxruntime-web/wasm";
@@ -85,6 +85,7 @@ const mine = await createAnalyzer("key/mine", { ort }); // a DescribedAnalyzer<"
 | `loudness` | `loudnessAnalyzer`, plus the synchronous `measureLoudness`                                                     | `/loudness` |
 | `tags`     | `efficientAtAnalyzer` (MIT)                                                                                    | `/tags`     |
 | `chords`   | `lvChordiaAnalyzer` (MIT), plus `chordLabel`; opt-in `madmomChordsAnalyzer` (CC BY-NC-SA)                      | `/chords`   |
+| `pitch`    | `dspPitchAnalyzer` (no model), plus `noteFromHz`; live: `LivePitch` in `/live`                                 | `/pitch`    |
 
 Every analyzer is the same thing, a `DescribedAnalyzer<K, Native>`: a function from audio to the result of kind `K`, with `info` (what the catalog lists), `native()`, `analyzeWithNative()` and `dispose()`. `Native` is what the analyzer produced before the gate: a model's output arrays, the DSP key finder's pitch-class profile (`{ profile, ranked }`), the loudness measurement, an HTTP server's raw `result`. Model-backed analyzers take the same options: `{ ort, fetch?, executionProviders?, modelUrl?, modelSha256? }` (`ModelOptions`) plus their own fields (Beat This!: `model`, `postprocessing`; DDC: `threshold`; EfficientAT: `padToSeconds`), and every call takes the same options, `{ signal?, onProgress?(fraction, stage?) }`. **Create it once and reuse it**: the model downloads and loads on the first call, so an analyzer made per call reloads the model every time. Keep one for the life of the page (or Worker) and call `dispose()` when you are done; a later call loads it again. An analyzer that holds nothing (the DSP key finder, loudness, the HTTP and static plugs) resolves `dispose()` at once.
 
@@ -125,6 +126,12 @@ interface AnalysisResults {
   };
   tags: { readonly tags: readonly { readonly label: string; readonly id: string; readonly score: number }[]; readonly vocabulary: string };
   chords: { readonly segments: readonly { readonly start: number; readonly end: number; readonly label: string }[]; readonly vocabulary: string };
+  pitch: {
+    readonly hop: number;
+    readonly frames: readonly { readonly time: number; readonly hz: number | null; readonly clarity: number }[];
+    readonly medianHz: number | null;
+    readonly voicedRatio: number;
+  };
 }
 type AnalysisKind = keyof AnalysisResults;
 type AnalyzeOptions = { signal?: AbortSignal; onProgress?: (fraction: number, stage?: string) => void };
@@ -172,6 +179,7 @@ console.log(beats.length, bpm, times.length);
 | Key `scores`               | Each entry a valid `tonic`, `mode` and finite `score`; no key twice; scores not increasing (best first); the first entry is the `tonic` and `mode` above.                                                                                                                       |
 | Tags                       | Each tag has a non-empty `label` and `id`, `id`s are unique and `score` is a number from 0 to 1; the list comes back sorted by score, high to low (ties keep the order given). `vocabulary` is a non-empty string.                                                              |
 | Chords                     | `segments` are `{ start, end, label }` with `0 <= start < end <= duration` and a non-blank `label` (Harte syntax; kept as given, never flattened); they come back sorted by `start` and must not overlap (touching is fine, gaps are fine). `vocabulary` is a non-empty string. |
+| Pitch                      | `hop` is above 0; `frames` are `{ time, hz, clarity }` with `time` inside the audio and strictly increasing, `hz` `null` or above 0 and `clarity` from 0 to 1; `medianHz` is `null` or above 0 and `voicedRatio` from 0 to 1.                                                   |
 | Unknown fields             | Dropped from the result.                                                                                                                                                                                                                                                        |
 
 ```typescript
@@ -252,6 +260,8 @@ const bins = analyser.createFrequencyBuffer();
 // each render frame (ticker / requestAnimationFrame / useFrame):
 analyser.readFrequencies(bins); // bins[i] = 0–255
 ```
+
+`LivePitch` (a tuner reading) and `LiveLoudness` are the other taps; see [Live pitch](#live-pitch) and [Live loudness](#live-loudness).
 
 **Live analyzer data is not reactive** — it changes every audio frame with no signal to subscribe to. Poll it from your render loop, **not** from an `effect()` or `useValue()`. See [pixijs.md](./pixijs.md) for the `effect`-vs-render-loop decision in a full app.
 
@@ -912,6 +922,119 @@ const chords = lvChordiaAnalyzer({
 
 **An opt-in alternative.** `madmomChordsAnalyzer` (`chords/madmom`, CC BY-NC-SA 4.0) labels major, minor and no-chord (vocabulary `"majmin-25"`) on a 100 ms grid for comparison, when those 25 labels are enough: at least 6 s of audio, 44 100 Hz. `chordLabel` shows its labels (`A:min` is `Am`). See [madmom](#madmom-opt-in-non-commercial).
 
+## Pitch
+
+The pitch of a sound is its fundamental frequency, F0: 110 Hz for an A2 string, 440 Hz for A4. `dspPitchAnalyzer` (id `"pitch/dsp"`, entry `@audiorective/analysis/pitch`) follows it over time and returns a `PitchResult`: one frame every `hop` seconds with the frequency in Hz (`null` when nothing is pitched), and how clear the pitch was. It needs no model and no download, runs in a Worker, and works at the audio's own sample rate. `LivePitch` (entry `/live`) is the same detector as a tuner on a live `AudioNode`. Both are for **one voice or instrument at a time** (a guitar, a bass, a singer, a hummed tune): a chord or a full mix has no single pitch, and no setting makes them read one.
+
+| You want                                                | Use                                                                          |
+| ------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| A tuner or a pitch readout from a microphone or a node  | `LivePitch`: `cells.reading` is `{ voiced, hz, note, midi, cents, clarity }` |
+| The pitch curve of a recording (a melody line, a vocal) | `dspPitchAnalyzer()`: `frames` of `{ time, hz, clarity }`                    |
+| A hummed tune as MIDI notes                             | the curve, then `noteFromHz` per frame and your own segmentation             |
+
+```typescript fragment: signature listing, not runnable code
+interface PitchResult {
+  readonly hop: number; // seconds between frames; frame i is at time i * hop, from 0 to the end of the audio
+  readonly frames: readonly { readonly time: number; readonly hz: number | null; readonly clarity: number }[];
+  readonly medianHz: number | null; // median of the voiced frames; null when none
+  readonly voicedRatio: number; // the share of frames that are voiced, 0 to 1
+}
+```
+
+`hz` is `null` for an unvoiced frame (silence, noise, speech consonants, a clarity below `minClarity`); `clarity` is given for every frame, 0 for noise and about 1 for a clean tone, so you can apply your own threshold. Each frame's window is centred on its `time` (a frame near either end is moved inside the audio), and every time is in seconds of the source.
+
+```typescript
+import { dspPitchAnalyzer, noteFromHz } from "@audiorective/analysis/pitch";
+
+declare const take: import("@audiorective/core").PCMData; // a mono vocal, any sample rate
+
+const analyze = dspPitchAnalyzer({ minHz: 70, maxHz: 1200 }); // a voice: a shorter window, no need to look above D6
+const { frames, medianHz, voicedRatio } = await analyze(take);
+const sung = frames.filter((frame) => frame.hz !== null && frame.clarity > 0.9);
+console.log(medianHz, voicedRatio, sung[0] && noteFromHz(sung[0].hz!)); // e.g. 220.4 0.62 { midi: 57, note: "A3", cents: 3.1 }
+```
+
+`dspPitchAnalyzer(options?)` takes `{ minHz = 30, maxHz = 2000, hop = 0.01, minClarity = 0.8, minLevelDb = -60, smoothing = 5 }` and has `native()` (the raw per-frame `hz` (0 where no peak was found), `clarity` and `rms`, before the thresholds and the smoothing), `analyzeWithNative()` and `dispose()` like every analyzer. `createAnalyzer("pitch/dsp", { pitch: { minHz: 70 } })` makes it from the catalog. `noteFromHz(hz, a4 = 440)` returns `{ midi, note, cents }` (`noteFromHz(82.41)` is `{ midi: 40, note: "E2", cents: 0.0 }`, sharps only, middle C is `"C4"`); `hzFromMidi(midi, a4)` and `noteName(midi)` are the other two directions.
+
+### How it works, and the window you pay for
+
+The detector is the McLeod pitch method (McLeod and Wyvill, "A smarter way to find pitch", ICMC 2005), written from the paper. A frame is `2.25 / minHz` seconds long. Its normalised square difference function (the autocorrelation divided by the energy of the two overlapping parts, computed through an FFT) is 1 at a lag of one period for a periodic sound; the first peak within 7 % of the highest one is the period, and a parabola through the three points around it gives the fractional lag. `clarity` is the height of that peak. A frame is voiced when its clarity is at least `minClarity` and its level at least `minLevelDb`; a median over `smoothing` frames then removes isolated octave jumps. McLeod's method was chosen over YIN because its clarity is a natural 0 to 1, it is independent of level, and its first-peak rule avoids the sub-octave errors a deep-trough rule can make on harmonic-rich plucked tones; pYIN (a probabilistic YIN with a Viterbi pass) was measured against and not needed: the curve was already free of octave errors on the tones below, and a Viterbi pass would add latency.
+
+**Low notes need a long window.** To hear a period the frame must hold a couple of them, so the window is set by the lowest pitch you ask for, and it is also the latency of the live reading:
+
+| `minHz`      | Window | Reads down to                | Use                                               |
+| ------------ | ------ | ---------------------------- | ------------------------------------------------- |
+| 30 (default) | 75 ms  | B0 (30.9 Hz), 5-string bass  | everything                                        |
+| 70           | 32 ms  | guitar low E (82 Hz), voices | guitar, voice (a 4-string bass at 41 Hz needs 35) |
+| 160          | 14 ms  | violin, flute, soprano       | quick, high instruments                           |
+
+A pitch below `minHz` has no full period in the window and reads an octave or more too high; a pitch above `maxHz` is not looked for. The upper limit is 2 kHz by default (C7 is 2093 Hz) and at most a quarter of the sample rate.
+
+### Accuracy
+
+Measured in Chromium on synthetic tones at 44.1 and 48 kHz, 100 frames (hop 10 ms) per note: a sine, and a Karplus-Strong plucked string (harmonic-rich, decaying, with the loop delay tuned so its true fundamental is exact). The error is `1200 log2(measured / true)` in cents.
+
+| Note | Hz      | Sine: median error (max) | Plucked string: median error (max) | Octave errors |
+| ---- | ------- | ------------------------ | ---------------------------------- | ------------- |
+| B0   | 30.868  | 0.000 c (0.000)          | 0.006 to 0.010 c (0.026)           | 0             |
+| E1   | 41.203  | 0.000 c (0.000)          | 0.003 to 0.041 c (0.100)           | 0             |
+| E2   | 82.407  | 0.000 c (0.000)          | 0.000 to 0.007 c (0.024)           | 0             |
+| A2   | 110     | 0.000 c (0.000)          | 0.001 to 0.034 c (0.126)           | 0             |
+| E4   | 329.628 | 0.000 c (0.001)          | 0.003 to 0.013 c (0.052)           | 0             |
+| A4   | 440     | 0.000 c (0.001)          | 0.002 to 0.005 c (0.026)           | 0             |
+| C6   | 1046.5  | 0.007 to 0.010 c (0.020) | 0.007 to 0.009 c (0.023)           | 0             |
+
+Every note is within 0.15 c of the truth in every frame (the ranges are the two sample rates), so a clean synthetic tone is far inside the 1 cent a tuner needs. More tests, same method: a weak fundamental, a sawtooth, odd harmonics only and a missing fundamental at 41, 110, 440 and 1047 Hz read the right pitch with no octave errors and within 3 cents; a glide from 110 to 220 Hz in 2 s is followed within 0.45 c of the instantaneous frequency; a 50 cent vibrato at 5.5 Hz stays inside its range and averages 440 Hz; silence, white noise and noise low-passed by a one-pole filter (0.9 and 0.98) are 0 % voiced (clarity at most 0.09, 0.26 and 0.46); a 2 kHz sine is within 1 c. **These are synthetic tones.** A real instrument adds noise, inharmonicity, a pick attack and room sound, so expect cents of scatter on a real string, and judge a tuner with your own recordings.
+
+Cost: about 42 ms of computing per second of audio at the default `minHz` (24x faster than real time) and 18 ms at `minHz: 70`, hop 10 ms, one thread of Chromium on this development machine; `hop: 0.02` halves it.
+
+### Limits
+
+- **One sound at a time.** A chord gives whichever period dominates, a mix gives the bass or the loudest voice; there is no polyphonic mode and no model for it in this package. Separate the source first.
+- **A louder layer an octave below wins.** A voice doubled an octave down, or a bass line under a melody, reads the lower pitch with a high `clarity`: clarity says how periodic the sound is, not that it is the pitch you meant. A weak or missing fundamental is the opposite case and is read correctly (the audible pitch, the period of the harmonics).
+- **Octave errors on real voices** show as a frame an octave off in a run of correct ones; `smoothing` (default 5 frames) removes isolated ones, and keeping frames with `clarity > 0.9` removes most of the rest. Breathy voices, creaky voice and the first 30 ms of a pluck have low clarity: expect `null` there.
+- **A note change can read an octave low for a few frames.** With a low `minHz` the window is long (75 ms at 30 Hz), so at a note change it holds the end of one note and the start of the next, and their mix can look most periodic at twice the period. On a real bass line compared against librosa's pYIN, about 7 % of voiced frames were an octave low this way, in runs of 1 to 3 frames at note changes (pYIN itself read an octave low on more frames, in the held notes). Set `minHz` just below the lowest note you expect, which shortens the window, and drop short runs that jump an octave and back. On a real vocal the same comparison found octave errors on 0.7 % of frames.
+- **Below `minHz` and above `maxHz` is not looked for**; very low rumble (hum, wind) with a high level can read as a low pitch. Remove it with a high-pass filter first.
+- The sound is judged by its period alone: a vibrato of 50 cents is smoothed by the 32 to 75 ms window, so the curve is a slightly blurred copy of the true one.
+
+### Live pitch
+
+`LivePitch(context, options?)` is a pass-through tap like `LiveLoudness`: `source → tuner.input`, then `tuner.output → destination`, or **nothing** (a dead-end branch keeps measuring, which is the usual way to add a tuner to a microphone you already play). `cells.reading` is a tracked `ReadonlyCell<PitchReading>`.
+
+```typescript
+import { effect } from "@audiorective/core";
+import { LivePitch } from "@audiorective/analysis/live";
+
+declare const ctx: AudioContext;
+declare const guitar: MediaStreamAudioSourceNode; // the microphone or the instrument input
+
+const tuner = new LivePitch(ctx, { minHz: 70 }); // a guitar's low E is 82 Hz: a 32 ms window
+await tuner.ready; // the worklet loads asynchronously; nothing is read until then
+guitar.connect(tuner.input); // a dead end: no output needed
+
+effect(() => {
+  const { voiced, note, cents, hz, clarity } = tuner.cells.reading.value; // reactive, up to 100 times a second
+  console.log(voiced ? `${note} ${cents!.toFixed(0)} c (${hz!.toFixed(1)} Hz, clarity ${clarity.toFixed(2)})` : "no pitch");
+});
+```
+
+| Field     | Meaning                                                                                                 |
+| --------- | ------------------------------------------------------------------------------------------------------- |
+| `voiced`  | A steady pitch is heard. When `false`, `hz`, `midi`, `note` and `cents` are `null`.                     |
+| `hz`      | The pitch in Hz, smoothed.                                                                              |
+| `note`    | The nearest note: `"E2"`, `"A#3"` (sharps only).                                                        |
+| `midi`    | Its MIDI number (A4 is 69).                                                                             |
+| `cents`   | How far `hz` is from that note, about -50 to 50 (up to 60 on a held note, see below); negative is flat. |
+| `clarity` | 0 to 1, how periodic the latest frame was; also given while not voiced.                                 |
+
+`LivePitch` options (all optional): `minHz` (30), `maxHz` (2000), `hop` (0.01 s), `minClarity` (0.8), `minLevelDb` (-55 dBFS) and `a4` (440 Hz, the tuning of `note` and `cents`).
+
+**Rate and latency.** A reading comes every `hop` (100 a second by default; the cell changes only when a field changes). A new note shows after about the window of the table above plus a few readings: measured on plucked strings with the live tracker, the reading was on the right note within 2 cents **70 ms** after the start of an E1 (window 75 ms, `minHz` 30), **30 ms** after an E2 and **20 ms** after an A4 (window 32 ms, `minHz` 70), and **60 ms** after a C6. The audio thread only copies samples; the detector runs on the page thread at about 0.25 ms per reading (2.5 % of a core at the defaults).
+
+**Steady on a held note.** The reading is the median of the last 5 frames, so noise of a few cents does not move it (over 40 readings of a held string the cents moved by at most 0.7 c, and the note name never changed). A frame that disagrees with the held note by 80 cents or more is only followed when 3 in a row agree, so a one-frame octave error never shows. A dip in clarity shorter than 60 ms (a decaying string, a pluck) keeps the last reading; longer than that, or silence, gives `voiced: false`. The note name sticks until the pitch is 60 cents away from it, so a note on the boundary between two names does not flicker (this is why `cents` can read up to ±60).
+
+`dispose()` ends the worklet. The tuner cannot read a pitch from a mix: connect it to one instrument.
+
 ## madmom (opt-in, non-commercial)
 
 [madmom](https://github.com/CPJKU/madmom) (Böck, Korzeniowski, Schlüter, Krebs and Widmer; Johannes Kepler University Linz and OFAI) is a music-information-retrieval toolbox whose networks cover four of the categories above. The package offers each as an alternative analyzer in its own category, next to the defaults and never instead of them:
@@ -1502,6 +1625,23 @@ Registering a kind again **replaces** its gate (a module that runs twice, HMR an
 | `Analysis server response for "<kind>" has no result.`                                                                                                    | The envelope has no `result` field                                                                                                                                                                                             | Put the kind's result under `result`.                                                                                                                                            |
 | ----------------------------------------------------------------------------------------------------------------------------------------                  | ------------------------------------------------------------------------------------------------------------------------------------------------                                                                               | -------------------------------------------------------------------------------------------                                                                                      |
 | `Analysis result for "<kind>" is invalid: <field> must not overlap <field>[j] (it ends at … s, this one starts at … s).`                                  | A span starts before an earlier span ends (touching is fine)                                                                                                                                                                   | Return spans that do not overlap.                                                                                                                                                |
+| `Analysis result for "<kind>" is invalid: frames must be an array of { time, hz, clarity }.`                                                              | A pitch result's `frames` is not an array                                                                                                                                                                                      | Return one `{ time, hz, clarity }` per frame                                                                                                                                     |
+| `Analysis result for "<kind>" is invalid: frames[<i>] must be an object { time, hz, clarity }.`                                                           | A frame is not an object                                                                                                                                                                                                       | Return `{ time, hz, clarity }`, with `hz: null` for an unvoiced frame                                                                                                            |
+| `Analysis result for "<kind>" is invalid: frames[<i>].time must be after the frame before it.`                                                            | Frame times are not strictly increasing                                                                                                                                                                                        | Sort the frames and drop duplicates                                                                                                                                              |
+| `Analysis result for "<kind>" is invalid: frames[<i>].hz must be null or above 0.`                                                                        | An unvoiced frame says `0` (or a negative number) instead of `null`                                                                                                                                                            | Use `null` for no pitch                                                                                                                                                          |
+| `Analysis result for "<kind>" is invalid: hop must be above 0.`                                                                                           | A pitch result's `hop` is 0 or negative                                                                                                                                                                                        | Give the seconds between frames                                                                                                                                                  |
+| `Analysis result for "<kind>" is invalid: medianHz must be null or above 0.`                                                                              | `medianHz` is 0 or negative                                                                                                                                                                                                    | Use `null` when no frame is voiced                                                                                                                                               |
+| `minHz must be a positive number, got <n>.`                                                                                                               | `dspPitchAnalyzer` or `LivePitch` got a `minHz` of 0, negative or `NaN` (a `RangeError` at creation)                                                                                                                           | Pass the lowest pitch to look for, in Hz (30 or more)                                                                                                                            |
+| `maxHz must be a number above minHz, got <n>.`                                                                                                            | `dspPitchAnalyzer`'s `maxHz` is not above `minHz`                                                                                                                                                                              | Raise `maxHz` or lower `minHz`                                                                                                                                                   |
+| `maxHz (<n>) must be at most a quarter of the sample rate (<m>).`                                                                                         | The audio's sample rate is too low for `maxHz` (a `RangeError` from the call)                                                                                                                                                  | Lower `maxHz`, or analyze audio at a higher rate                                                                                                                                 |
+| `maxHz must be above minHz and at most a quarter of the sample rate (<m>), got <n>.`                                                                      | `LivePitch`'s `maxHz` is out of range for the context                                                                                                                                                                          | Pass a `maxHz` between `minHz` and a quarter of `context.sampleRate`                                                                                                             |
+| `hop must be a positive number of seconds, got <n>.`                                                                                                      | `hop` of `dspPitchAnalyzer` or `LivePitch` is 0, negative or `NaN`                                                                                                                                                             | Pass seconds, such as `0.01`                                                                                                                                                     |
+| `minClarity must be from 0 to 1, got <n>.`                                                                                                                | `minClarity` is outside 0 to 1                                                                                                                                                                                                 | Pass a value such as `0.8`                                                                                                                                                       |
+| `minLevelDb must be a number in dBFS, got <n>.`                                                                                                           | `dspPitchAnalyzer`'s `minLevelDb` is `NaN` or infinite                                                                                                                                                                         | Pass a level such as `-60`                                                                                                                                                       |
+| `smoothing must be an odd whole number of frames, got <n>.`                                                                                               | `smoothing` is even, fractional or below 1                                                                                                                                                                                     | Pass 1 (off), 3, 5, ...                                                                                                                                                          |
+| `a4 must be a positive frequency in Hz, got <n>.`                                                                                                         | `LivePitch`'s `a4` is 0, negative or `NaN`                                                                                                                                                                                     | Pass the tuning, such as `440`                                                                                                                                                   |
+| `noteFromHz needs a positive frequency in Hz, got <n>.`                                                                                                   | `noteFromHz` got 0, a negative number or `NaN` (an unvoiced frame's `null` must be skipped first)                                                                                                                              | Check `frame.hz !== null` before calling                                                                                                                                         |
+| `noteFromHz needs a positive a4 in Hz, got <n>.`                                                                                                          | `noteFromHz`'s second argument is not a positive number                                                                                                                                                                        | Pass the tuning, such as `440`                                                                                                                                                   |
 
 ## Exports
 
@@ -1518,8 +1658,8 @@ types: AnalysisKind, AnalysisKindHandle, AnalysisResults, AnalyzeOptions, Analyz
   CreatedAnalyzer, DefaultAnalyzerId, DefaultAnalyzerIds, DescribedAnalyzer, GateContext, HttpAnalyzerOptions,
   KeyCandidate, KeyMode, KeyResult, KeyTonic, KindGate, KindRef, LoadContext, LoudnessResult, MadmomAssets,
   MadmomOptions, ModelFreeAnalyzerId, ModelOptions, ModelSpec, NativeArray, NoncommercialAcknowledgement,
-  NoncommercialAnalyzerId, NumberRange, OnsetsResult, OrtModule, OrtSession, OrtTensor, PCMData, PreparedAudio,
-  RegisterInfo, RunOptions, SoxrOptions, Span, Tag, TagsResult, TempoCandidate
+  NoncommercialAnalyzerId, NumberRange, OnsetsResult, OrtModule, OrtSession, OrtTensor, PCMData, PitchFrame,
+  PitchResult, PreparedAudio, RegisterInfo, RunOptions, SoxrOptions, Span, Tag, TagsResult, TempoCandidate
 ```
 
 ### `@audiorective/analysis/onsets`
@@ -1565,11 +1705,18 @@ types: LvChordiaAnalyzer, LvChordiaNative, LvChordiaOptions, LvChordiaProbabilit
   MadmomChordsAnalyzer, MadmomChordsNative
 ```
 
+### `@audiorective/analysis/pitch`
+
+```text
+values: dspPitchAnalyzer, hzFromMidi, noteFromHz, noteName, pitchCatalog
+types: DspPitchNative, DspPitchOptions, PitchNote
+```
+
 ### `@audiorective/analysis/live`
 
 ```text
-values: LiveAnalyzer, LiveLoudness
-types: LiveAnalyzerOptions, LiveLoudnessLevels
+values: LiveAnalyzer, LiveLoudness, LivePitch
+types: LiveAnalyzerOptions, LiveLoudnessLevels, LivePitchOptions, PitchReading
 ```
 
 ### `@audiorective/analysis/dsp`

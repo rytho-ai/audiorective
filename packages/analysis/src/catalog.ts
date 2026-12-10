@@ -18,6 +18,7 @@ export const BUILTIN: {
   readonly loudness: readonly AnalyzerInfo[];
   readonly tags: readonly AnalyzerInfo[];
   readonly chords: readonly AnalyzerInfo[];
+  readonly pitch: readonly AnalyzerInfo[];
 } = {
   onsets: [
     {
@@ -166,6 +167,19 @@ export const BUILTIN: {
         MADMOM_LICENSE,
     },
   ],
+  pitch: [
+    {
+      id: "pitch/dsp",
+      kind: "pitch",
+      name: "McLeod pitch method",
+      license: "MIT",
+      commercialUse: true,
+      sampleRate: "native",
+      downloadBytes: 0,
+      notes:
+        "The fundamental frequency of one voice or instrument, 30 Hz to 2 kHz, as a curve every 10 ms. No model, no download. Monophonic only: a chord or a full mix has no single pitch.",
+    },
+  ],
 };
 
 /** The built-in analyzers of `kind`; none for a kind of your own. */
@@ -206,7 +220,7 @@ export function catalog<K extends AnalysisKind>(kindRef: KindRef<K>): readonly A
 
 /**
  * The id of the recommended built-in analyzer of a kind: the first entry of its built-in catalog, typed as that literal (`"onsets/ddc"`, `"beats/beat-this-small0"`,
- * `"key/s-key"`, `"loudness/bs1770"`, `"tags/efficientat"`, `"chords/lv-chordia"`) so `createAnalyzer(defaultAnalyzerId(kind), options)` needs no cast. Throws `RangeError` when the category has no
+ * `"key/s-key"`, `"loudness/bs1770"`, `"tags/efficientat"`, `"chords/lv-chordia"`, `"pitch/dsp"`) so `createAnalyzer(defaultAnalyzerId(kind), options)` needs no cast. Throws `RangeError` when the category has no
  * built-in analyzer (a type of `never`), and `TypeError` for an unknown kind.
  */
 export function defaultAnalyzerId<K extends AnalysisKind>(kindRef: KindRef<K>): DefaultAnalyzerId<K> {
