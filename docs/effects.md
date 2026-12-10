@@ -230,7 +230,7 @@ const live = await Workspace.create(audioContext, song, { effects: [crusher] });
 | Class              | Constructor options (defaults)                                                                                                | Params                                                                            | Cells                                                 | Latency                                                                                                                 |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | `Filter`           | `frequency` (350), `type` (`"lowpass"`), `Q` (1), `gain` (0), `rolloff` (`-12`, one of `-12\|-24\|-48`)                       | `frequency`, `Q`, `gain`: `SchedulableParam`; `type`: `Param<BiquadFilterType>`   | —                                                     | 0                                                                                                                       |
-| `Distortion`       | `distortion` (0.4, 0..1), `oversample` (`"none"`)                                                                             | `distortion`: `Param<number>`                                                     | —                                                     | 0                                                                                                                       |
+| `Distortion`       | `distortion` (0.4, 0..1), `curve` (a soft clip), `oversample` (`"none"`, `"2x"` or `"4x"`)                                    | `distortion`: `Param<number>`                                                     | —                                                     | 0 (`"none"`), 11 (`"2x"`), 19 (`"4x"`) samples                                                                          |
 | `Phaser`           | `frequency` (0.5 Hz), `octaves` (3), `baseFrequency` (350), `Q` (10), `stages` (10)                                           | `frequency`, `Q`: `SchedulableParam`; `octaves`, `baseFrequency`: `Param<number>` | —                                                     | 0                                                                                                                       |
 | `FrequencyShifter` | `frequency` (0 Hz)                                                                                                            | `frequency`: `SchedulableParam`                                                   | —                                                     | 0                                                                                                                       |
 | `PingPongDelay`    | `delayTime` (0.25 s), `feedback` (0.2), `maxDelay` (1 s)                                                                      | `delayTime`, `feedback`: `SchedulableParam`                                       | —                                                     | 0                                                                                                                       |
@@ -381,12 +381,72 @@ If you see `Equalizer frequency response arrays must have the same length.`, all
 
 ### Notes on individual effects
 
-- **Distortion.** The waveshaper curve is Tone's shape normalized to unity peak, so `distortion = 0` is exactly unity gain (no coloration). A `distortion` change crossfades prebuilt shaper arms over 10 ms; a curve is replaced only on a silent arm, so rapid drive edits stay continuous. These native handovers do not reserve or resume caller-owned offline suspend points. `oversample` defaults to `"none"` because `"2x"`/`"4x"` add browser-defined latency the effect has no way to declare.
+- **Distortion.** See [Distortion: curve and oversampling](#distortion-curve-and-oversampling) below. The default curve is Tone's shape normalized to unity peak, so `distortion = 0` is exactly unity gain (no coloration).
 - **Phaser.** The wet arm sums the dry input with the phased signal at equal gain — that sum is what produces the notches, and `wet` blends between the plain dry input and that summed signal. With an even `stages` count, no notch sits exactly at `baseFrequency`.
 - **PingPongDelay.** Input is summed to mono and enters on the left delay line, then bounces through the cross-feedback path to the right and back. Echoes that have crossed that feedback path arrive one render quantum (128 samples) later than `delayTime`, since a cycle in a Web Audio graph always delays one of its nodes by a quantum.
 - **Compressor / Limiter / Ducker.** See [Compressor and Limiter](#compressor-and-limiter) and [Ducker](#ducker) below.
 - **PitchShift.** See [PitchShift engines](#pitchshift-engines) below.
 - **Convolver.load().** The latest call to `load(url)` wins — an in-flight load that's superseded by a newer one is discarded silently. While no impulse response is in place (`cells.status` is `"loading"`, or `"error"` after a failed `load()`) only its `1 − wet` dry share passes; `wet: 1` stays silent. `load(url)` returns `ready`, which rejects with the fetch or decode error that `cells.error` also holds, and each `load()` or `buffer` assignment re-arms it. `cells.buffer` is the read-only cell behind the `buffer` accessor. A `load()` that settles after `dispose()` is ignored. The `buffer` accessor is a tracked read: an effect that reads `convolver.buffer` re-runs when the buffer changes (assignment or `load`).
+
+## Distortion: curve and oversampling
+
+`Distortion` is a waveshaper: `distortion` (0..1, default 0.4) is the drive, `curve` the transfer function, `oversample` how much it is band-limited against aliasing. Writes to `params.distortion` glide on every path, so a dragged knob never clicks.
+
+```typescript
+import { Distortion } from "@audiorective/effects";
+
+// A tape-style asymmetric saturation: the offset adds even harmonics.
+const tape = new Distortion(ctx, {
+  distortion: 0.5,
+  curve: (x) => Math.tanh(1.5 * x + 0.2) - Math.tanh(0.2),
+  oversample: "4x",
+});
+await tape.ready; // the oversampled shaper loads an AudioWorklet module
+```
+
+- **`curve`** maps an input from -1 to 1 to an output. It is sampled once at construction, at 4097 points over -1..1 (both ends included), and read back with linear interpolation by the native `WaveShaperNode` and by the oversampled worklet alike, so `"none"` and `"2x"`/`"4x"` play the same shape apart from aliasing. An input beyond ±1 is clamped to the ends of the table. A curve that returns a non-finite number for any sampled input throws.
+- **`distortion` with the default curve** sets how hard it clips (Tone's shape; `0` is unity, `1` is close to a square). **With a custom `curve`** it is a pre-gain in front of the curve, from 0 dB at `0` to +24 dB at `1` (`10 ** (24 * distortion / 20)`), so the default `0.4` pushes the curve with +9.6 dB; the curve itself never changes. Pass `distortion: 0` to hear the curve alone.
+- **How a drive change stays click-free.** The default curve on `"none"` crossfades between prebuilt shaper arms over 10 ms (a curve is replaced only on a silent arm). A custom curve on `"none"` glides the pre-gain (time constant 3 ms). The oversampled worklet glides the drive itself, per sample, with the same 3 ms time constant, so the curve is never swapped.
+- **`oversample`** is `"none"` (default), `"2x"` or `"4x"`. `"none"` is the native `WaveShaperNode` with no worklet: latency 0, `ready` already resolved. `"2x"` and `"4x"` run in the effect's own worklet with linear-phase half-band filters (23 taps at 2x; 35 and 9 taps at 4x) and declare their exact latency, so a graph that sums a parallel dry path stays in phase. `cells.status` is `"loading"` until the module is in, then `"ready"` (or `"error"` with `ready` rejecting, as for every worklet effect); only the dry share passes meanwhile, so `await ready` before the first sound. The worklet follows the input's channel count.
+
+Measured on a 3 kHz sine through the default curve at `distortion = 1` at 44.1 kHz (the strongest component that is not a harmonic of the tone, relative to the fundamental; offline render in Chromium). The native shaper's own `oversample` (no longer used) is listed for comparison:
+
+| `oversample` | Latency, samples (any sample rate) | Alias, default curve at drive 1 | Alias, `tanh(3x)` at drive 0.5 | Native `WaveShaperNode` oversample (before) |
+| ------------ | ---------------------------------- | ------------------------------- | ------------------------------ | ------------------------------------------- |
+| `"none"`     | 0                                  | -21.7 dB                        | -20.9 dB                       | 0 samples, -21.7 dB                         |
+| `"2x"`       | 11 (0.25 ms at 44.1 kHz)           | -34.6 dB                        | -40.0 dB                       | 128 samples, -33.7 dB                       |
+| `"4x"`       | 19 (0.43 ms at 44.1 kHz)           | -47.0 dB                        | -61.9 dB                       | 192 samples, -46.5 dB                       |
+
+The latency is the peak of the impulse response, which is also its first arrival above half the peak (the linear-phase filters ring a few samples before it at a level far below audibility); `assertLatency(build, { threshold: 0.5, tolerance: 0, ready })` from `@audiorective/devtools` confirms it at 44.1 and 48 kHz. How low the aliasing goes depends on the curve: a near-square shape (the default at full drive, or a hard `tanh` at +24 dB) puts energy far above the oversampled band that no 4x stage can remove, so it stops improving near -47 to -59 dB; a smoother curve or a lower drive reaches -60 dB and beyond at `"4x"`. Pick `"none"` when CPU and latency matter more than aliasing, `"2x"` as the cheap middle, `"4x"` for a high-gain preamp.
+
+A guitar preamp: a custom curve at 4x, a dry DI track in parallel, and the engine lining the two up with the preamp's declared latency instead of a guessed delay:
+
+```typescript
+import { defineGraph } from "@audiorective/core";
+import { Distortion, Filter } from "@audiorective/effects";
+
+declare const guitar: AudioNode; // the live guitar input
+declare const diRecorder: AudioNode; // the clean DI track
+declare const ampRecorder: AudioNode; // the amp track
+
+const preamp = new Distortion(ctx, {
+  distortion: 0.8,
+  curve: (x) => Math.tanh(3 * x + 0.1) - Math.tanh(0.1),
+  oversample: "4x",
+});
+const cabinet = new Filter(ctx, { type: "lowpass", frequency: 5000 });
+await preamp.ready;
+
+defineGraph(
+  () => [
+    [guitar, preamp],
+    [preamp, cabinet],
+    [cabinet, ampRecorder],
+    [guitar, diRecorder], // parallel dry path: delayed by preamp.latency.value (19) samples so both recordings line up
+  ],
+  { context: ctx },
+);
+```
 
 ## PitchShift engines
 
@@ -925,6 +985,8 @@ types: EqualizerBand
 | `Equalizer band count must match the constructed bank.`                                                                         | `setBands()` received a different number of bands than the Equalizer was constructed with.                                                                                      | Pass exactly one band per constructed filter; construct a new Equalizer to change the count.                                                     |
 | `Equalizer frequency response arrays must have the same length.`                                                                | `getFrequencyResponse()` received `magnitudes` or `phases` whose length differs from `frequencies`.                                                                             | Allocate all three `Float32Array`s with the same length.                                                                                         |
 | `SendBus: no receive named "<name>" — call define("<name>") first`                                                              | `receive(name)` or a send referenced a bus name that was never defined.                                                                                                         | Call `define(name)` on the `SendBus` before sending to or receiving from it.                                                                     |
+| `Distortion: curve(<x>) returned <y>; a curve must return a finite number for every input from -1 to 1.`                        | `curve` returned NaN or an infinite value for one of the 4097 inputs it is sampled at (a division by zero, `Math.log` of 0).                                                    | Make the curve finite on -1..1, for example by clamping the input of `1 / x`.                                                                    |
+| `Distortion: oversample must be "none", "2x" or "4x", got <value>.`                                                             | `oversample` from JavaScript or saved data was something else; the native `WaveShaperNode` value `"8x"` does not exist.                                                         | Use `"none"`, `"2x"` or `"4x"`.                                                                                                                  |
 | `Effect failed to load.`                                                                                                        | An effect's `ready` promise rejected with a value that is not an `Error`; `cells.error` holds this wrapper with the original as `cause`.                                        | Read `error.cause`; fix the load (URL, decode, worklet support) and call `load()` again where the effect has one.                                |
 | `EffectChain: effect is already in the chain.`                                                                                  | `add()` (or the constructor's list) received an effect instance the chain already holds.                                                                                        | Add each instance once; `move()` it instead, or construct a second effect.                                                                       |
 | `EffectChain: effect is not in this chain.`                                                                                     | `remove()` or `move()` received an effect the chain does not hold.                                                                                                              | Pass an instance from `chain.cells.effects.value`.                                                                                               |

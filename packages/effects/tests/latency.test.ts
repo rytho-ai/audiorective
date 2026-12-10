@@ -7,7 +7,7 @@ const rates = { sampleRates: [44100, 48000] };
 describe("declared latency matches measured", () => {
   it("native effects are zero-latency", async () => {
     await assertLatency((ctx) => new Filter(ctx), rates);
-    // Measured at the default oversample "none" — "4x" adds undeclared browser latency by design.
+    // Measured at the default oversample "none"; "2x" and "4x" run a worklet and are checked in distortion-oversample.test.ts.
     await assertLatency((ctx) => new Distortion(ctx), rates);
     await assertLatency((ctx) => new Phaser(ctx, { frequency: 0 }), rates);
     await assertLatency((ctx) => new FrequencyShifter(ctx), rates);
