@@ -16,6 +16,7 @@
     "@audiorective/core": "workspace:*",
     "@audiorective/analysis": "workspace:*",
     "@audiorective/effects": "workspace:*",
+    "@audiorective/mcp": "workspace:*",
     "@audiorective/recorder": "workspace:*"
   }
 }

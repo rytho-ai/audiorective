@@ -45,6 +45,33 @@ function micFailure(e: unknown): { kind: MessageKind; text: string } {
   }
 }
 
+/** What a source switch came to: the same message the shell shows the person when it fails. */
+export type SourceResult = { ok: true } | { ok: false; kind: MessageKind; text: string };
+
+/** One part of the latency readout: its value and where the value comes from. */
+export interface LatencyPart {
+  ms: number | null;
+  label: "measured" | "reported" | "not-applicable" | "unknown";
+  basis: string;
+}
+
+export interface LatencyReport {
+  input: LatencyPart;
+  /** What the pitch shifter delays every sample (0 in bypass). */
+  shifter: LatencyPart;
+  /** Time from a new note starting to the detector reading it; delays when the correction starts, not the sound. */
+  detection: LatencyPart;
+  output: LatencyPart;
+  /** input + shifter + output: how late the singer hears their own voice. null while a part is unknown. */
+  audioPathMs: number | null;
+  /** The shell's total: audioPathMs + detection. */
+  shellTotalMs: number | null;
+  source: Source | null;
+  bypass: boolean;
+  blockMs: number | null;
+  sampleRate: number;
+}
+
 export class LiveTuneApp {
   settings: AppSettings = { key: 0, scale: "major", speedMs: 25, mix: 1, bypass: false };
   /** Every distinct detector reading, for checks (bounded). */
@@ -127,11 +154,45 @@ export class LiveTuneApp {
     return this.current;
   }
 
-  private enqueue(job: () => Promise<void>): void {
-    this.chain = this.chain.then(job).catch((e) => {
+  private enqueue(job: () => Promise<unknown>): void {
+    this.chain = this.chain.then(job).then(
+      () => undefined,
+      (e) => {
+        console.error("live-tune job failed", e);
+        this.shell.showMessage("error", `發生錯誤：${e instanceof Error ? e.message : String(e)}`);
+      },
+    );
+  }
+
+  /** Same queue as the shell's events, but the caller learns how the job ended (the MCP tools need that). */
+  private enqueueResult<T>(job: () => Promise<T>, onError: (e: unknown) => T): Promise<T> {
+    const done = this.chain.then(job).catch((e) => {
       console.error("live-tune job failed", e);
-      this.shell.showMessage("error", `發生錯誤：${e instanceof Error ? e.message : String(e)}`);
+      return onError(e);
     });
+    this.chain = done.then(() => undefined);
+    return done;
+  }
+
+  /** Create the audio engine without starting an input, so a caller can look at the context (it stays suspended until a gesture). */
+  prepare(): Promise<LiveTuneAudio> {
+    return this.ensureAudio();
+  }
+
+  /** Press a source button from code: resolves when the switch has finished, with the message the person would have seen on failure. */
+  requestSource(src: Source): Promise<SourceResult> {
+    return this.enqueueResult(
+      () => this.select(src),
+      (e): SourceResult => ({ ok: false, kind: "error", text: e instanceof Error ? e.message : String(e) }),
+    );
+  }
+
+  /** Press 停止 from code. */
+  requestStop(): Promise<void> {
+    return this.enqueueResult(
+      () => this.stop(),
+      () => undefined,
+    );
   }
 
   private async ensureAudio(): Promise<LiveTuneAudio> {
@@ -191,14 +252,14 @@ export class LiveTuneApp {
     );
   }
 
-  private async select(src: Source): Promise<void> {
+  private async select(src: Source): Promise<SourceResult> {
     const myToken = ++this.token;
     this.shell.clearMessage();
     const audio = await this.ensureAudio();
     await audio.resume();
     this.calibrate(audio);
     if (src === "mic") {
-      if (this.current === "mic" && audio.mic?.cells.state.value === "live") return; // already live
+      if (this.current === "mic" && audio.mic?.cells.state.value === "live") return { ok: true }; // already live
       let mic: MicrophoneInput;
       try {
         mic = await audio.openMic();
@@ -206,11 +267,11 @@ export class LiveTuneApp {
         const f = micFailure(e);
         this.shell.showMessage(f.kind, f.text);
         this.shell.setSource(this.current); // the other inputs keep working: the previous source stays
-        return;
+        return { ok: false, ...f };
       }
       if (myToken !== this.token) {
         mic.dispose();
-        return;
+        return { ok: false, kind: "info", text: "superseded by a newer source request" };
       }
       const previousMic = audio.mic;
       audio.useMic(mic);
@@ -233,6 +294,7 @@ export class LiveTuneApp {
     this.outErrors.length = 0;
     this.latencyReads = [];
     this.updateFootnote();
+    return { ok: true };
   }
 
   private async stop(): Promise<void> {
@@ -326,6 +388,69 @@ export class LiveTuneApp {
         }`
       : "處理：量測中";
     return { inputMs, outputMs, processingMs, detail: `${inputNote}。${procNote}。${outputNote}。` };
+  }
+
+  /**
+   * The latency readout as data, each part labelled by where it comes from (what the shell shows as three numbers):
+   *   measured = the app measured it (offline impulse through the same path; silent note-onset run of the detector);
+   *   reported = the platform said so (AudioContext baseLatency / outputLatency, the mic track's `latency` setting);
+   *   not-applicable = the input is generated in the page; unknown = the platform does not tell.
+   */
+  latencyReport(): LatencyReport | null {
+    const audio = this.audio;
+    if (!audio) return null;
+    const ctx = audio.ctx;
+    const outLat = (ctx as AudioContext & { outputLatency?: number }).outputLatency ?? 0;
+    let input: LatencyPart;
+    if (this.current === "mic" && audio.mic) {
+      const r = audio.micReport();
+      input =
+        r.latency !== undefined
+          ? { ms: r.latency * 1000, label: "reported", basis: "the microphone track's getSettings().latency" }
+          : { ms: null, label: "unknown", basis: "the browser reports no input latency for this microphone track" };
+    } else {
+      input = { ms: 0, label: "not-applicable", basis: "the test voice and vox.mp3 are generated inside the page: no capture device" };
+    }
+    const imp = this.shifterImpulse;
+    const shifter: LatencyPart = this.settings.bypass
+      ? { ms: 0, label: "measured", basis: "bypass is on: the audio does not pass through the shifter" }
+      : imp
+        ? {
+            ms: (imp.peakSamples / imp.sampleRate) * 1000,
+            label: "measured",
+            basis: `an impulse rendered offline through the same path peaks ${imp.peakSamples} samples later (the shifter declares ${imp.declaredSamples})`,
+          }
+        : { ms: null, label: "unknown", basis: "not measured yet" };
+    const detection: LatencyPart =
+      this.detectLagMs === null
+        ? { ms: null, label: "unknown", basis: "the silent calibration run has not finished yet" }
+        : {
+            ms: this.detectLagMs,
+            label: "measured",
+            basis: "a silent run of the test voice: median time from a note start to the detector's first reading within 25 cents",
+          };
+    const output: LatencyPart =
+      outLat > 0
+        ? {
+            ms: ((ctx.baseLatency ?? 0) + outLat) * 1000,
+            label: "reported",
+            basis: `AudioContext.baseLatency ${((ctx.baseLatency ?? 0) * 1000).toFixed(1)} ms + outputLatency ${(outLat * 1000).toFixed(1)} ms`,
+          }
+        : { ms: null, label: "unknown", basis: "AudioContext.outputLatency is not reported by this browser or device" };
+    const known = (p: LatencyPart) => p.ms !== null;
+    const audioPath = known(input) && known(shifter) && known(output) ? input.ms! + shifter.ms! + output.ms! : null;
+    return {
+      input,
+      shifter,
+      detection,
+      output,
+      audioPathMs: audioPath,
+      shellTotalMs: audioPath !== null && known(detection) ? audioPath + detection.ms! : null,
+      source: this.current,
+      bypass: this.settings.bypass,
+      blockMs: audio.shifterOptions?.engine === "stretch" ? (audio.shifterOptions.blockMs ?? 40) : null,
+      sampleRate: ctx.sampleRate,
+    };
   }
 
   // ---- per-frame loops --------------------------------------------------------------------------------
