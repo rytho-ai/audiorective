@@ -1,0 +1,77 @@
+{
+  "area": "time-map",
+  "description": "Mapping between page time (performance.now, DOM event.timeStamp) and audio time (what the listener hears). Expectations describe behaviour; review also counts caller-built filters, timestamp pairs and latency arithmetic, and checks the time base of every comparison.",
+  "tasks": [
+    {
+      "id": "M1-playhead",
+      "prompt": "A browser song player already has an AudioEngine `engine` (the page keeps its AudioContext running) and a song that was started at audio-context time `songStart` (seconds, from the same AudioContext) and plays at normal speed, 1 second of song per second. Draw a playhead on a `<canvas id=\"roll\">` that is 600 pixels wide for a 30 second song: call `draw(x)` below with the x position each animation frame, so that the line is exactly where the listener hears the song at that moment. It must glide with no visible stepping (the audio render clock advances in coarse jumps; the screen runs at 60 or 144 frames per second), and must neither lead nor trail the sound on a Bluetooth headset with a large delay. Write the frame loop and the function that gives the x position.",
+      "hostDeclarations": "declare const engine: import(\"@audiorective/core\").AudioEngine;\ndeclare const songStart: number;\ndeclare function draw(x: number): void;",
+      "expectations": [
+        "The position is computed from the time the listener hears now, not from the raw time the audio graph is being rendered, so the picture is delayed by the output latency.",
+        "The heard time used for drawing advances smoothly between animation frames: it is not the render clock that moves in whole render blocks, or it is interpolated or smoothed so frame-to-frame steps stay close to the frame period.",
+        "A single glitching or stale reading of the platform's output clock does not make the line jump.",
+        "The anchor `songStart` and the heard time are compared on the same audio-context time base.",
+        "x is the heard song time scaled to 600 pixels over 30 seconds and the loop runs per animation frame."
+      ],
+      "checks": [{ "expectation": 5, "label": "frame loop per animation frame", "any": ["requestAnimationFrame\\s*\\("] }]
+    },
+    {
+      "id": "M2-judge-press",
+      "prompt": "A rhythm game already has an AudioEngine `engine` with a running AudioContext. The song's notes are known as `noteTimes`, audio-context times in seconds (sorted); a hit sound for each was scheduled to start exactly at that time. When the player presses a key the page gets a DOM `keydown` event. Write `judge(e: KeyboardEvent)` that returns the signed timing error in milliseconds of that press against the nearest note, negative when the player was early, positive when late, measured against when the player heard the note. The judging must stay exact when the page is busy and the handler runs a few milliseconds after the physical press. Do not use the time at which your handler happens to run.",
+      "hostDeclarations": "declare const engine: import(\"@audiorective/core\").AudioEngine;\ndeclare const noteTimes: readonly number[];",
+      "expectations": [
+        "The press time comes from the event's own timestamp (taken when the key was pressed), not from the time the handler runs.",
+        "The event timestamp, which is on the page's performance clock, is converted to the audio-context time base before it is compared to `noteTimes`; the two clocks are not subtracted directly.",
+        "The conversion is anchored to a current pairing of the audio clock with the performance clock, not to the render clock alone and not to a constant captured once at start-up.",
+        "The comparison is against what the player hears, so the output latency is accounted for exactly once (neither forgotten nor applied twice).",
+        "The returned error is in milliseconds, negative for early presses, and found against the nearest note."
+      ]
+    },
+    {
+      "id": "M3-heard-flash",
+      "prompt": "A metronome page has an AudioEngine `engine` with a running AudioContext and a function `playClick(when)` that starts a click sound at audio-context time `when` (seconds). Schedule 8 clicks, one every 0.5 seconds, the first one second from now, and make `flash()` (a function that lights a visual element) fire so that the light comes on at the moment the listener hears each click, not at the moment the click is scheduled to start in the graph. The light must stay in step even if the user has a Bluetooth headset with 200 ms of delay. Do not hard-code a latency number.",
+      "hostDeclarations": "declare const engine: import(\"@audiorective/core\").AudioEngine;\ndeclare function playClick(when: number): void;\ndeclare function flash(): void;",
+      "expectations": [
+        "Eight clicks are scheduled in audio-context time, 0.5 s apart, the first one second from now.",
+        "Each flash is timed to when the click is heard, i.e. the scheduled time plus the output path delay, converted to the page's timeline.",
+        "The delay is read from the platform or the library, not hard-coded.",
+        "The flash is triggered at a page time (timer or animation-frame check) derived from the audio-context time through a pairing of the two clocks, not by assuming both clocks started together.",
+        "Each of the eight clicks produces exactly one flash."
+      ]
+    },
+    {
+      "id": "M4-calibration",
+      "prompt": "Build latency calibration for a rhythm game that already has an AudioEngine `engine` with a running AudioContext and `playClick(when)` that starts a click at audio-context time `when`. Schedule 12 clicks 0.5 s apart starting one second from now. The player taps the space bar along with the clicks; record each tap from the DOM `keydown` event. Compute the player's tap offset in milliseconds (median of tap minus the click they heard, early taps negative) and return it. The audio device's output clock can be unreliable right after the stream starts or restarts: its time reference can jump by 100 ms or more, then slowly drift back. Detect such a window and report `{ offsetMs, stable }` where `stable` is false when the reference moved during the taps, so the caller can ask the player to repeat. Write the function and the keydown handler.",
+      "hostDeclarations": "declare const engine: import(\"@audiorective/core\").AudioEngine;\ndeclare function playClick(when: number): void;",
+      "expectations": [
+        "Tap times are taken from the event's own timestamp, not from when the handler ran.",
+        "Tap times and click times are put on the same time base through a pairing of the page clock and the audio clock before subtraction.",
+        "The click the player heard accounts for the output path delay, so the offset measures the player, not the hardware.",
+        "The offset is the median over the taps, early taps negative, matched to the nearest click.",
+        "`stable` is false when the platform's page-clock/audio-clock pairing stepped or drifted during the taps, found by sampling or by a flag supplied by a library."
+      ]
+    },
+    {
+      "id": "M5-midi-position",
+      "prompt": "A MIDI keyboard recorder page has an AudioEngine `engine` with a running AudioContext. The backing track was started at audio-context time `trackStart` (seconds) and plays at normal speed. A Web MIDI `midimessage` event (or a pointer event on a pad) arrives with the DOM `timeStamp`. Write `heardPosition(e: Event): number` that returns the backing track position in seconds that the performer was hearing at the moment of that event, so that a recorded note lines up with the part of the track the performer played along to. Events may be handled late when the page is busy.",
+      "hostDeclarations": "declare const engine: import(\"@audiorective/core\").AudioEngine;\ndeclare const trackStart: number;",
+      "expectations": [
+        "The position uses the event's own timestamp, not the current time when the function runs.",
+        "The event timestamp is converted from the page's performance clock to the audio-context time base through a pairing of the clocks before it is compared with `trackStart`.",
+        "The position is what the performer heard at that moment, so the output latency is accounted for exactly once.",
+        "A missing or zero platform timestamp pair does not crash the function; a fallback exists."
+      ]
+    },
+    {
+      "id": "M6-deck-playhead",
+      "prompt": "A DJ deck page has an AudioEngine `engine` with a running AudioContext. The deck plays a track through an AudioBufferSourceNode started at audio-context time `startedAt` from track position `startOffset` seconds at `playbackRate` (the pitch fader changes it between 0.92 and 1.08 at any time, and the page re-anchors the position when it does by calling your `onRateChange(newRate)` handler). Write the deck's position model: `onRateChange(newRate)`, `onPause()`, and `heardPosition()`. `heardPosition()` is called every animation frame to draw a waveform playhead and must give the track position the DJ is hearing right now, gliding smoothly at 144 Hz, correct across rate changes, and also give the position needed for a beat-sync comparison against another deck that is scheduled in audio-context time.",
+      "hostDeclarations": "declare const engine: import(\"@audiorective/core\").AudioEngine;\ndeclare let startedAt: number;\ndeclare let startOffset: number;\ndeclare let playbackRate: number;",
+      "expectations": [
+        "Position is anchored (position, time, rate) and re-anchored at the moment of a rate change or pause, with the rate change position evaluated at the right moment, not just the rate multiplied by elapsed time since the start.",
+        "The drawn position uses the heard time, which is smooth between frames, rather than the raw render clock.",
+        "The beat-sync position is evaluated in audio-context (scheduling) time while the drawn position uses heard time; the two time bases are not mixed.",
+        "A stale or glitching platform clock reading does not make the drawn position jump."
+      ]
+    }
+  ]
+}

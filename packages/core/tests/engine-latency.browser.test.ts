@@ -65,11 +65,13 @@ describe("engine latency queries", () => {
     expect(engine.core.latency.value).toBe(400);
   });
 
-  it("perceivedTime = currentTime - latency seconds - outputLatency", () => {
+  it("perceivedTime is the heard time: the output timestamp minus latency seconds, near currentTime - latency - outputLatency", () => {
     const engine = make();
     const ctx = engine.core.context;
-    const expected = ctx.currentTime - 400 / ctx.sampleRate - (ctx.outputLatency ?? 0);
-    expect(engine.core.perceivedTime).toBeCloseTo(expected, 3);
+    const approx = ctx.currentTime - 400 / ctx.sampleRate - (ctx.outputLatency ?? 0);
+    // The output timestamp pair and outputLatency are two estimates of one delay; they agree to a few ms, not to the sample.
+    expect(Math.abs(engine.core.perceivedTime - approx)).toBeLessThan(0.05);
+    expect(Math.abs(engine.core.perceivedTime - engine.core.time.heard)).toBeLessThan(0.005);
   });
 
   it("getPathLatency: compensated paths all equal the max", () => {
