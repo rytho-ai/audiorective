@@ -16,11 +16,12 @@ export interface TimeMapOptions {
 // median of recent offsets: a stale pair (about 1 frame in 100, 17-24 ms off in Chromium) is one outlier and the median ignores it,
 // where a mean or a latest-wins read would show it as a jump.
 const WINDOW_MS = 500; // offsets younger than this make the median...
-const MIN_SAMPLES = 5; // ...but never fewer than this many, so sparse readers (one key press a second) still get a median
+const MIN_SAMPLES = 5; // ...when there are at least this many; fewer means an isolated read, which gets the newest pair
 const KEEP_MS = 4000; // history kept for slew detection
 const MAX_KEEP = 400;
 const STEP_S = 0.006; // a sample this far from the median is a candidate step...
 const STEP_RUN = 3; // ...a step when this many in a row agree (a lone stale pair never gets there)
+const BIG_STEP_S = 0.05; // beyond any stale pair seen (up to 25 ms): one sample is a step, as after a stream restart
 const UNSTABLE_FOR_MS = 3000; // after a step the map reads unstable for this long
 const SLEW_S_PER_S = 0.0015; // a median moving faster than this (1.5 ms per second) is a slew
 const SLEW_MIN_SPAN_MS = 1000;
@@ -166,7 +167,8 @@ export class TimeMap {
       typeof pair.performanceTime === "number" &&
       Number.isFinite(pair.contextTime) &&
       Number.isFinite(pair.performanceTime) &&
-      (pair.contextTime > 0 || pair.performanceTime > 0) &&
+      pair.contextTime > 0 &&
+      pair.performanceTime > 0 &&
       (pair.contextTime !== this.lastContextTime || pair.performanceTime !== this.lastPerformanceTime)
     ) {
       this.lastContextTime = pair.contextTime;
@@ -175,7 +177,9 @@ export class TimeMap {
     }
     if (this.samples.length === 0) return undefined;
     const recent = this.samples.filter((s) => now - s.at <= WINDOW_MS);
-    const used = recent.length >= MIN_SAMPLES ? recent : this.samples.slice(-MIN_SAMPLES);
+    // Fewer than MIN_SAMPLES pairs in the window means nobody is reading often (no frame loop, no watch): take the newest pair as it is,
+    // which is what an isolated read has always got. A median over old pairs would lag a real step.
+    const used = recent.length >= MIN_SAMPLES ? recent : this.samples.slice(-1);
     return median(used.map((s) => s.offset));
   }
 
@@ -188,9 +192,10 @@ export class TimeMap {
       } else {
         this.deviantRun = 0;
       }
-      if (this.deviantRun >= STEP_RUN) {
-        // A persistent step, not a stale pair: follow the new level at once and read unstable for a while.
-        this.samples = this.samples.slice(-(STEP_RUN - 1));
+      const big = Math.abs(sample.offset - centre) > BIG_STEP_S;
+      if (this.deviantRun >= STEP_RUN || big) {
+        // A persistent or very large step, not a stale pair: follow the new level at once and read unstable for a while.
+        this.samples = big ? [] : this.samples.slice(-(STEP_RUN - 1));
         this.stepAt = sample.at;
         this.deviantRun = 0;
       }
