@@ -65,9 +65,14 @@ describe("engine latency queries", () => {
     expect(engine.core.latency.value).toBe(400);
   });
 
-  it("perceivedTime is the heard time: the output stage's time minus the graph latency in seconds", () => {
+  it("perceivedTime is the heard time: the output stage's time minus the graph latency in seconds", async () => {
     const engine = make();
     const ctx = engine.core.context;
+    // Let the map collect pairs first: a fresh context's output timestamp steps by 100 ms or more while the stream starts.
+    for (let i = 0; i < 40; i++) {
+      engine.core.time.heard;
+      await new Promise((r) => setTimeout(r, 16));
+    }
     const now = performance.now();
     // Same map, so the difference is exactly the graph latency. (The pair and outputLatency are two estimates of the output delay
     // that can disagree by tens of ms on a CI runner, so the absolute value is not compared with the old formula.)
