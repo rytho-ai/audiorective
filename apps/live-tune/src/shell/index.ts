@@ -101,9 +101,9 @@ const TEMPLATE = `
       <label class="wet" title="乾濕比：0% 是原聲，100% 是全修正"><span>乾濕</span><input type="range" data-r="wet" min="0" max="100" value="100" aria-label="乾濕比"><output data-r="wetOut">100%</output></label>
     </div>
     <div class="nums">
-      <div><span class="cap2">修正前誤差</span><span class="num"><b data-r="bMed">—</b><small> 音分</small></span><span class="sub" data-r="bSub">取最近 4 秒中位</span></div>
-      <div><span class="cap2">修正後誤差</span><span class="num amb"><b data-r="aMed">—</b><small> 音分</small></span><span class="sub" data-r="aSub">對輸出再偵測一次</span></div>
-      <div><span class="cap2">麥克風到耳機</span><span class="num"><b data-r="latTotal">—</b><small> ms</small></span><span class="sub" data-r="latSub">啟動後量測</span></div>
+      <div><span class="cap2">修正前誤差</span><span class="num"><b data-r="bMed">–</b><small> 音分</small></span><span class="sub" data-r="bSub">取最近 4 秒中位</span></div>
+      <div><span class="cap2">修正後誤差</span><span class="num amb"><b data-r="aMed">–</b><small> 音分</small></span><span class="sub" data-r="aSub">對輸出再偵測一次</span></div>
+      <div><span class="cap2">麥克風到耳機</span><span class="num"><b data-r="latTotal">–</b><small> ms</small></span><span class="sub" data-r="latSub">啟動後量測</span></div>
     </div>
   </section>
 
@@ -317,9 +317,9 @@ export function createShell(host: HTMLElement): Shell {
   };
   raf = requestAnimationFrame(frame);
 
-  const stat = (v: number | null | undefined) => (v === null || v === undefined || !Number.isFinite(v) ? "—" : v.toFixed(0));
+  const stat = (v: number | null | undefined) => (v === null || v === undefined || !Number.isFinite(v) ? "–" : v.toFixed(0));
   const sub = (s: ErrorStat | undefined, idle: string) => (s && s.p90 !== null && Number.isFinite(s.p90) ? `P90 ${stat(s.p90)} 音分` : idle);
-  const ms1 = (v: number | null) => (v === null || !Number.isFinite(v) ? "—" : v.toFixed(1));
+  const ms1 = (v: number | null) => (v === null || !Number.isFinite(v) ? "–" : v.toFixed(1));
 
   const shell: Shell = {
     on(event, handler) {
