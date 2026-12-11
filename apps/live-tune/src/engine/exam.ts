@@ -198,7 +198,85 @@ export function installExam(app: LiveTuneApp, shell: Shell) {
     return best;
   }
 
+  /**
+   * Run the test voice for `seconds` with everything on and report dropouts four ways: the audio thread's own underrun ratio
+   * (AudioContext.renderCapacity), the audio clock against the wall clock, the captured frame count against the asked length and
+   * runs of exact digital silence in the output while the dry input is loud, plus main-thread stalls (long tasks, timer gaps).
+   */
+  async function load(seconds: number) {
+    const audio = app.engine!;
+    const ctx = audio.ctx as AudioContext & { renderCapacity?: any };
+    await taps();
+    const caps: Array<{ avg: number; peak: number; under: number }> = [];
+    const rc = ctx.renderCapacity;
+    if (rc) {
+      rc.addEventListener("update", (e: any) => caps.push({ avg: e.averageLoad, peak: e.peakLoad, under: e.underrunRatio }));
+      rc.start({ updateInterval: 1 });
+    }
+    const longTasks: number[] = [];
+    const po = new PerformanceObserver((l) => l.getEntries().forEach((e) => longTasks.push(e.duration)));
+    try {
+      po.observe({ entryTypes: ["longtask"] });
+    } catch {
+      /* not supported */
+    }
+    const gaps: number[] = [];
+    let last = performance.now();
+    const iv = setInterval(() => {
+      const n = performance.now();
+      gaps.push(n - last);
+      last = n;
+    }, 20);
+    const missed0 = app.missedPolls;
+    const w0 = performance.now();
+    const c0 = ctx.currentTime;
+    const cap = startCapture(seconds, ctx.currentTime + 0.3);
+    await new Promise((r) => setTimeout(r, seconds * 1000));
+    const c = await cap;
+    const wall = (performance.now() - w0) / 1000;
+    const clockSec = ctx.currentTime - c0;
+    clearInterval(iv);
+    po.disconnect();
+    rc?.stop();
+    // digital-silence holes in the output where the dry input is loud (shifted by the shifter latency)
+    const L = audio.shifter?.latency.value ?? 0;
+    let holes = 0;
+    let run = 0;
+    for (let i = L; i < c.out.length; i++) {
+      const loud = Math.abs(c.dry[i - L]!) > 0.05;
+      if (loud && c.out[i] === 0) run++;
+      else {
+        if (run > 64) holes++;
+        run = 0;
+      }
+    }
+    const loadAvg = caps.length ? caps.reduce((a, b) => a + b.avg, 0) / caps.length : null;
+    return {
+      seconds,
+      capturedFrames: c.out.length,
+      expectedFrames: Math.round(seconds * c.sr),
+      audioClockSec: clockSec,
+      wallSec: wall,
+      renderCapacity: rc
+        ? {
+            updates: caps.length,
+            meanLoad: loadAvg,
+            peakLoad: Math.max(...caps.map((x) => x.peak)),
+            maxUnderrunRatio: Math.max(...caps.map((x) => x.under)),
+          }
+        : "unsupported",
+      silenceHoles: holes,
+      longTasks: { n: longTasks.length, maxMs: Math.max(0, ...longTasks), totalMs: longTasks.reduce((a, b) => a + b, 0) },
+      timerGapsOver50ms: gaps.filter((g) => g > 50).length,
+      maxTimerGapMs: Math.max(...gaps),
+      missedScopePolls: app.missedPolls - missed0,
+      maxJumpOut: maxJump(c.out),
+      maxJumpDry: maxJump(c.dry),
+    };
+  }
+
   return {
+    load,
     impulse: (opts: ShifterOptions, pitch = 0) => measureShifterImpulse(opts, app.engine!.ctx.sampleRate, pitch),
     bestLag,
     noteAm,
