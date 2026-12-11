@@ -4,4 +4,4 @@
  */
 export { LiveAnalyzer, type LiveAnalyzerOptions } from "./live-analyzer";
 export { LiveLoudness, type LiveLoudnessLevels } from "./live-loudness";
-export { LivePitch, type LivePitchOptions, type PitchReading } from "./live-pitch";
+export { LivePitch, type LivePitchOptions, type LivePitchReading, type PitchReading } from "./live-pitch";
