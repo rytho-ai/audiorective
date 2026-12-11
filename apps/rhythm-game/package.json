@@ -10,13 +10,15 @@
   },
   "devDependencies": {
     "typescript": "^5.9.3",
-    "vite": "^8.1.3"
+    "vite": "^8.1.3",
+    "@modelcontextprotocol/sdk": "1.32.2"
   },
   "dependencies": {
     "@audiorective/core": "workspace:*",
     "@audiorective/clock": "workspace:*",
     "@audiorective/midi": "workspace:*",
     "@audiorective/sequencer": "workspace:*",
-    "@audiorective/recorder": "workspace:*"
+    "@audiorective/recorder": "workspace:*",
+    "@audiorective/mcp": "workspace:*"
   }
 }

@@ -2,6 +2,7 @@ import { createShell } from "./shell";
 import { createGameEngine } from "./engine/engine";
 import { SONG_SECONDS } from "./engine/song";
 import { createPlay } from "./engine/play";
+import { createAutoPlayer } from "./engine/autoplayer";
 
 const shell = createShell(document.getElementById("root")!);
 
@@ -10,7 +11,9 @@ if (new URLSearchParams(location.search).has("shelldemo")) {
   void import("./shell/demo").then((m) => m.startDemo(shell));
 } else {
   const engine = createGameEngine();
-  const probe = new URLSearchParams(location.search).has("probe");
+  const params = new URLSearchParams(location.search);
+  const probe = params.has("probe");
+  const mcp = params.has("mcp");
 
   // both charts from the one note list, set once; a layout switch needs no new call
   shell.setChart(engine.charts.drum, "drum");
@@ -87,5 +90,12 @@ if (new URLSearchParams(location.search).has("shelldemo")) {
   requestAnimationFrame(frame);
 
   if (probe) void import("./probe").then((m) => m.installProbe(engine, shell));
-  if (probe) void import("./play-probe").then((m) => m.installPlayProbe(engine, shell, play));
+  // the automated player: used by the ?probe helpers and by the ?mcp tools
+  const player = probe || mcp ? createAutoPlayer(engine, shell) : null;
+  if (probe && player) void import("./play-probe").then((m) => m.installPlayProbe(engine, shell, play, player));
+  // ?mcp or ?mcp=<port>: serve the agent tools (see MCP.md)
+  if (mcp && player) {
+    const port = Number(params.get("mcp")) || 7777;
+    void import("./agent").then((m) => m.installAgentTools(engine, shell, play, player, port));
+  }
 }
