@@ -139,6 +139,7 @@ export async function installProbe(engine: GameEngine, shell: Shell) {
     const dtMs: number[] = [];
     let skipped = 0;
     let overrun = 0;
+    const dbg: unknown[] = [];
     for (const e of entries.sort((a, b) => a.when - b.when)) {
       const k = key(e.channel, e.pitch);
       const r = ranks.get(k) ?? 0;
@@ -154,6 +155,8 @@ export async function installProbe(engine: GameEngine, shell: Shell) {
         continue;
       }
       dtMs.push((D - n.start * SPB) * 1000);
+      if (Math.abs(D - n.start * SPB) > 0.01 && dbg.length < 14)
+        dbg.push({ seq: e.seq, k, when: +e.when.toFixed(3), noteStartS: n.start * SPB, D: +D.toFixed(3) });
       for (const layout of ["drum", "highway"] as const) {
         if (!chartIds[layout].has(String(n.id))) continue;
         const pos = shell.debugNoteScreenPos(n.id, D, layout);
@@ -165,6 +168,7 @@ export async function installProbe(engine: GameEngine, shell: Shell) {
     const dt = dtMs.map(Math.abs);
     return {
       entries: entries.length,
+      dbg,
       skipped,
       overrun,
       drum: st(err.drum),
@@ -185,6 +189,29 @@ export async function installProbe(engine: GameEngine, shell: Shell) {
     let off = 0;
     for (const [k, v] of want) off += Math.abs((counts.get(k) ?? 0) - v);
     return { scheduled: [...counts.values()].reduce((a, b) => a + b, 0), inSong: notes.length, absDifference: off };
+  }
+
+  /** entries whose rank-matched note start disagrees with the timeline's beat for their `when` (loss or duplicate) */
+  function diag(fromSeq = 0) {
+    const out: unknown[] = [];
+    const ranks = new Map<string, number>();
+    const by = new Map<string, (typeof notes)[number][]>();
+    for (const n of notes) by.set(`${n.channel}:${n.pitch}`, [...(by.get(`${n.channel}:${n.pitch}`) ?? []), n]);
+    for (const [k, l] of by)
+      by.set(
+        k,
+        [...l].sort((a, b) => a.start - b.start),
+      );
+    for (const e of [...engine.kit.log].filter((e) => e.seq >= fromSeq && !e.cancelled).sort((a, b) => a.when - b.when)) {
+      const k = `${e.channel}:${e.pitch}`;
+      const r = ranks.get(k) ?? 0;
+      ranks.set(k, r + 1);
+      const n = by.get(k)?.[r];
+      const beatOfWhen = engine.songTimeAtContextTime(e.when) / SPB;
+      if (!n || Math.abs(beatOfWhen - n.start) > 0.01)
+        out.push({ seq: e.seq, k, when: +e.when.toFixed(3), rankNoteStart: n?.start, beatOfWhen: +beatOfWhen.toFixed(3) });
+    }
+    return out.slice(0, 12);
   }
 
   // ---- a live run: capture the output while the game plays, optionally stall the main thread ------------------
@@ -323,6 +350,7 @@ export async function installProbe(engine: GameEngine, shell: Shell) {
 
   (window as unknown as { __rg: unknown }).__rg = {
     autoTap,
+    diag,
     engine,
     shell,
     chartVsMusic,

@@ -164,6 +164,8 @@ export function createGameEngine() {
   function resume() {
     if (phase !== "paused") return;
     clock.resume();
+    // pause() cancelled the notes already queued ahead; resume() does not queue them again, refresh() does
+    void clock.refresh();
     phase = "playing";
     emit("resume");
   }
@@ -214,6 +216,10 @@ export function createGameEngine() {
         value: p.outputTimestamp
           ? `ctx ${p.outputTimestamp.contextTime.toFixed(3)} s · 領先 ${ms(p.currentTime - p.outputTimestamp.contextTime)}`
           : nr,
+      },
+      {
+        label: "聽到時間（時間戳 − perceivedTime）",
+        value: p.outputTimestamp ? `${((heardContextTime() - perceivedTime()) * 1000).toFixed(1)} ms` : nr,
       },
       { label: "圖延遲", value: `${((p.graphLatencySamples / p.sampleRate) * 1000).toFixed(1)} ms` },
       { label: "調度餘裕", value: margin.count ? `最小 ${ms(margin.min)} · 平均 ${ms(margin.mean)} (${margin.count})` : "尚無" },
