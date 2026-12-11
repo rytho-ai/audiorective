@@ -138,7 +138,7 @@ describe("transport changes", () => {
     expect(s.changes).toEqual([
       { type: "start", when: 0, beat: 2 },
       { type: "pause", when: 0.5, beat: 3 },
-      { type: "resume", when: 1, beat: 3 },
+      { type: "resume", when: 1.025, beat: 3 }, // sounds one tick interval after the call
       { type: "seek", when: 1, beat: 8 },
       { type: "stop", when: 1, beat: 0 },
     ]);

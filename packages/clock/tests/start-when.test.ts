@@ -108,7 +108,7 @@ describe("Clock.start(when, offsetBeats)", () => {
     expect(timeline.position).toBeCloseTo((3 * 60) / 120, 12);
     ctx.currentTime = 2;
     clock.resume();
-    expect(timeline.beatToTime(3)).toBe(2);
+    expect(timeline.beatToTime(3)).toBe(2.025); // the resume sounds one tick interval ahead
   });
 
   test("rejects non-finite arguments", () => {
@@ -130,7 +130,9 @@ describe("Clock.beat", () => {
     ctx.currentTime = 5;
     expect(clock.beat).toBeCloseTo(-2, 12);
     clock.resume();
-    ctx.currentTime = 6;
+    ctx.currentTime = 5.025; // the resume sounds one tick interval ahead: the beat holds until then
+    expect(clock.beat).toBeCloseTo(-2, 12);
+    ctx.currentTime = 6.025;
     expect(clock.beat).toBeCloseTo(0, 12);
     clock.stop();
     expect(clock.beat).toBe(0);

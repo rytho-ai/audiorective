@@ -175,7 +175,7 @@ const cancelOf = (result: unknown): (() => void) | undefined => {
 /**
  * MIDI notes in beats that play into an instrument in time with a clock: `clock.attach(clip)` (the clip's beat 0 is the transport's beat 0),
  * or `{ scheduler: clip }` as a ClipLauncher clip (beat 0 is the launch). The clip pairs every note-on with its note-off and cuts notes at a loop's wrap.
- * When the transport stops, pauses, seeks or the clip detaches, and when a ClipLauncher stops or replaces the clip, every note-on already sent gets a note-off at `max(that time, the note's start time)` and its pending natural note-off is cancelled, so no note hangs or rings on. A refresh never cuts a sounding note. A tempo change re-times the notes not yet played.
+ * When the transport stops, pauses, seeks or the clip detaches, and when a ClipLauncher stops or replaces the clip, every note-on already sent gets a note-off at `max(that time, the note's start time)` and its pending natural note-off is cancelled, so no note hangs or rings on, and a note cut by a pause stays cut: the resume plays the notes that start at or after the resume point, as a seek there does. A refresh never cuts a sounding note. A tempo change re-times the notes not yet played.
  */
 export class MidiClip {
   /** Where the notes play. Writable; a change applies to notes scheduled afterwards. */

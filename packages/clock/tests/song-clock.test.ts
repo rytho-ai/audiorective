@@ -167,7 +167,8 @@ describe("song clock: pulses on the transport's beats", () => {
       ],
     });
     expect(highest(channels.x1.slice(frame(1.12), frame(1.99)))).toBe(0);
-    const edges = rises(channels.x1).filter((f) => f > frame(2.0));
+    // the resume sounds one tick interval (25 ms) after the call, and the gate rises there, mid-beat: that is not a beat edge
+    const edges = rises(channels.x1).filter((f) => f > frame(2.025));
     expect(edges.length).toBeGreaterThan(2);
     const beat = (k: number) => Math.round(timeline.beatToTime(k) * SR);
     // the first whole beat after the held position (beat 2.2 at the pause) is beat 3
