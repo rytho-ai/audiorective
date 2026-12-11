@@ -209,15 +209,6 @@ export class AudioEngine {
     return (this._time ??= timeMapOf(this._context, { graphLatency: () => this._latencyCell.value / this._context.sampleRate }));
   }
 
-  /**
-   * The schedule time the listener is hearing right now; the same number as `time.heard`. Sound scheduled at `t` is still in flight
-   * through the graph and the output stage, so the ear lags the render clock by both. Smooth between render blocks, so it is safe to
-   * draw from at every animation frame.
-   */
-  get perceivedTime(): number {
-    return this.time.heard;
-  }
-
   /** Same as core's `defineGraph` with this engine's context; the engine disposes the graph with itself. */
   defineGraph(fn: () => EdgeList, opts?: Omit<GraphOptions, "context">): GraphHandle {
     const token = {};

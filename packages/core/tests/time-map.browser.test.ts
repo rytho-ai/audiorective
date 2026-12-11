@@ -224,12 +224,12 @@ describe("TimeMap.atHeard", () => {
 });
 
 describe("engine.time", () => {
-  it("is shared per context, includes the engine's graph latency, and perceivedTime is the same number", async () => {
+  it("is shared per context, includes the engine's graph latency, and there is no perceivedTime", async () => {
     const engine = new AudioEngine();
     await engine.resume();
     try {
       expect(engine.time).toBe(timeMapOf(engine.context));
-      expect(Math.abs(engine.perceivedTime - engine.time.heard)).toBeLessThan(0.005);
+      expect(engine).not.toHaveProperty("perceivedTime");
       // On a real context the pair, the render clock and outputLatency all describe the same stage within tens of ms.
       const gap = engine.context.currentTime - engine.time.heard;
       expect(gap).toBeGreaterThan(-0.02);

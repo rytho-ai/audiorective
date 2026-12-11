@@ -1473,14 +1473,14 @@
     {
       "id": 114,
       "prompt": "My DJ app draws a playhead on each deck's waveform and also syncs deck B's beat grid to deck A. On a Bluetooth speaker the drawn playhead and the beats are about 200 ms ahead of what I hear, with a perfectly constant offset, but on the laptop speakers it looks fine. I keep each deck's position as an anchor plus a rate and read the time from the engine. What is wrong and how do I fix it? Do not run anything.",
-      "expected_output": "Diagnoses a time-base mix: the anchor and the reads use different clocks (ctx.currentTime vs perceivedTime); the constant offset equals the output latency. Fix: keep anchors, scheduling, sync and maths in context time and read engine.core.perceivedTime only to draw (and for record-quantize).",
+      "expected_output": "Diagnoses a time-base mix: the anchor and the reads use different clocks (ctx.currentTime vs engine.core.time.heard); the constant offset equals the output latency. Fix: keep anchors, scheduling, sync and maths in context time and read engine.core.time.heard only to draw (and for record-quantize).",
       "files": [],
       "required_references": ["audiorective/references/core.md"],
       "expectations": [
         "Identifies the cause as two clocks mixed in the position model, with the constant offset equal to the output latency",
-        "Names `ctx.currentTime` (context time) and `engine.core.perceivedTime` (heard time) as the two time bases",
+        "Names `ctx.currentTime` (context time) and `engine.core.time.heard` (heard time) as the two time bases",
         "Keeps anchors, scheduling, seeks and sync maths in context time",
-        "Reads `perceivedTime` only when drawing the playhead (the picture follows what is heard)",
+        "Reads `time.heard` only when drawing the playhead (the picture follows what is heard)",
         "Does not fix it with a hand-tuned latency constant"
       ]
     },

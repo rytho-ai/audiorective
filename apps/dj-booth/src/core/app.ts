@@ -67,7 +67,7 @@ export class App {
 
   /** an element in the top bar where the mounted layout may put its own chips; the shell clears it when the layout changes */
   headerSlot: HTMLElement | null = null;
-  /** heard time of the current frame (engine perceivedTime) */
+  /** heard time of the current frame (engine.time.heard) */
   now = 0;
   private frameFns = new Set<() => void>();
   private lastBpm = 0;
@@ -164,7 +164,7 @@ export class App {
     requestAnimationFrame(loop);
   }
   private tick() {
-    this.now = this.engine.core.perceivedTime;
+    this.now = this.engine.core.time.heard;
     const m = this.masterDeck();
     for (const c of this.decks) if (c.sync.value && m && c !== m) this.followMaster(c, m);
     const mb = this.masterBpm();
