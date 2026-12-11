@@ -209,10 +209,10 @@ export class PatternPlayer implements Scheduler {
   }
 
   // ---- what is heard now (screens) ----
-  /** the global step whose hits have just sounded, from the perceived time; null when stopped */
+  /** the global step whose hits have just sounded, from the heard time; null when stopped */
   heardStep(): number | null {
     if (!this.playing || !this.timing || !this.segs.length) return null;
-    const beat = this.timing.timeToBeat(this.gb.core.perceivedTime);
+    const beat = this.timing.timeToBeat(this.gb.core.time.heard);
     if (beat < 0) return null;
     let g = Math.floor(beat / STEP);
     if (g % 2 && beat < g * STEP + this.swingBeats()) g--;
@@ -295,7 +295,7 @@ export class PatternPlayer implements Scheduler {
   /** Real-time entry: the pad press lands on the nearest 1/16 of the heard position, in the pattern that is playing. */
   recordHit(padId: string, vel: number): boolean {
     if (!this.armed.value || !this.playing || !this.timing || !this.segs.length) return false;
-    const beat = this.timing.timeToBeat(this.gb.core.perceivedTime);
+    const beat = this.timing.timeToBeat(this.gb.core.time.heard);
     const g = Math.round(beat / STEP);
     if (g < 0) return false;
     const { seg, step } = this.at(g);

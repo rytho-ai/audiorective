@@ -65,7 +65,7 @@ describe("engine latency queries", () => {
     expect(engine.core.latency.value).toBe(400);
   });
 
-  it("perceivedTime is the heard time: the output stage's time minus the graph latency in seconds", async () => {
+  it("time.heard is the output stage's time minus the graph latency in seconds", async () => {
     const engine = make();
     const ctx = engine.core.context;
     // Let the map collect pairs first: a fresh context's output timestamp steps by 100 ms or more while the stream starts.
@@ -77,7 +77,7 @@ describe("engine latency queries", () => {
     // Same map, so the difference is exactly the graph latency. (The pair and outputLatency are two estimates of the output delay
     // that can disagree by tens of ms on a CI runner, so the absolute value is not compared with the old formula.)
     expect(engine.core.time.outputAt(now) - engine.core.time.heardAt(now)).toBeCloseTo(400 / ctx.sampleRate, 6);
-    expect(Math.abs(engine.core.perceivedTime - engine.core.time.heard)).toBeLessThan(0.005);
+    expect(Math.abs(engine.core.time.heard - engine.core.time.heardAt(performance.now()))).toBeLessThan(0.005);
   });
 
   it("getPathLatency: compensated paths all equal the max", () => {

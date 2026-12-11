@@ -124,6 +124,7 @@ export class MidiRecorder {
       startedAt: readonlyCell(this.startedAtStore),
     });
     this.signal = options.signal;
+    timeMapOf(context); // the map reads the output timestamp from now on, so the first key of a take is smoothed too
     if (this.signal) {
       if (this.signal.aborted) this.dispose();
       else this.signal.addEventListener("abort", this.onAbort, { once: true });

@@ -129,7 +129,7 @@ function Pattern({ full = false }: { full?: boolean }) {
   const { machine, core } = useEngine();
   const state = useValue(machine.state);
   useValue(machine.currentPattern);
-  const point = state === "playing" ? machine.patternAt(core.perceivedTime) : null;
+  const point = state === "playing" ? machine.patternAt(core.time.heard) : null;
   const heardStep = point ? stepFromPattern(point, machine.patternLength) : null;
   return (
     <div className="console-pattern">
