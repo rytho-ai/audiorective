@@ -113,10 +113,19 @@ export function createGameEngine() {
   /** The audio-context time the listener hears at performance.now() time `perf`, from the platform's own
    *  (contextTime, performanceTime) pair of getOutputTimestamp(): smooth between pair updates, and the same
    *  mapping serves drawing and key events. Falls back to perceivedTime when the platform reports no pair. */
+  const ring: number[] = []; // recent (contextTime - performanceTime) offsets, one per platform pair update
+  let lastPairCtx = -1;
   function heardContextTime(perf = performance.now()): number {
     const o = ctx.getOutputTimestamp();
-    if (o.contextTime && o.performanceTime) return o.contextTime + (perf - o.performanceTime) / 1000;
-    return perceivedTime() + (perf - performance.now()) / 1000;
+    if (!o.contextTime || !o.performanceTime) return perceivedTime() + (perf - performance.now()) / 1000;
+    if (o.contextTime !== lastPairCtx) {
+      lastPairCtx = o.contextTime;
+      ring.push(o.contextTime - o.performanceTime / 1000);
+      if (ring.length > 21) ring.shift();
+    }
+    // the median of recent pair offsets: one stale or late pair (seen about 1 frame in 100) must not move the picture
+    const sorted = [...ring].sort((a, b) => a - b);
+    return sorted[sorted.length >> 1] + perf / 1000;
   }
   /** beat the listener hears right now. Never goes backwards while playing, and holds at the floor while nothing is audible. */
   function heardBeat(): number {
@@ -137,6 +146,7 @@ export function createGameEngine() {
   async function start() {
     stopCalibration();
     await audio.core.resume(); // from the click that started the game
+    ring.length = 0;
     clock.stop();
     stallMargin.reset();
     floorBeat = -LEAD_IN_BEATS;
