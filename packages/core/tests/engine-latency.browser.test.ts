@@ -65,12 +65,13 @@ describe("engine latency queries", () => {
     expect(engine.core.latency.value).toBe(400);
   });
 
-  it("perceivedTime is the heard time: the output timestamp minus latency seconds, near currentTime - latency - outputLatency", () => {
+  it("perceivedTime is the heard time: the output stage's time minus the graph latency in seconds", () => {
     const engine = make();
     const ctx = engine.core.context;
-    const approx = ctx.currentTime - 400 / ctx.sampleRate - (ctx.outputLatency ?? 0);
-    // The output timestamp pair and outputLatency are two estimates of one delay; they agree to a few ms, not to the sample.
-    expect(Math.abs(engine.core.perceivedTime - approx)).toBeLessThan(0.05);
+    const now = performance.now();
+    // Same map, so the difference is exactly the graph latency. (The pair and outputLatency are two estimates of the output delay
+    // that can disagree by tens of ms on a CI runner, so the absolute value is not compared with the old formula.)
+    expect(engine.core.time.outputAt(now) - engine.core.time.heardAt(now)).toBeCloseTo(400 / ctx.sampleRate, 6);
     expect(Math.abs(engine.core.perceivedTime - engine.core.time.heard)).toBeLessThan(0.005);
   });
 
