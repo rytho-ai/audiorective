@@ -167,10 +167,14 @@ export class Timeline<TRulers extends Record<string, Ruler<unknown, unknown>> = 
    * matching guard; this one was missing.) Resuming from stopped is likewise
    * not a transport start -- that is `_start()`, which anchors the position
    * and bumps the generation.
+   *
+   * The paused beat sounds `lead` seconds from now, like a `start(when)` still ahead: the transport is
+   * "playing" at once but beat and position hold until then, so the first window can queue the beats at
+   * the resume point before they are due.
    */
-  _resume(): void {
+  _resume(lead = 0): void {
     if (this._transport !== "paused") return;
-    this._timeAtAnchor = this._now();
+    this._timeAtAnchor = this._now() + Math.max(0, lead);
     this._stateCell.value = "playing";
   }
 
