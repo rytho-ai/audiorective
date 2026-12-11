@@ -1,4 +1,6 @@
 import { createShell } from "./shell";
+import { createGameEngine } from "./engine/engine";
+import { SONG_SECONDS } from "./engine/song";
 
 const shell = createShell(document.getElementById("root")!);
 
@@ -6,11 +8,83 @@ if (new URLSearchParams(location.search).has("shelldemo")) {
   // Dev-only look-at-the-shell mode: fake chart, performance.now() time. NOT an engine.
   void import("./shell/demo").then((m) => m.startDemo(shell));
 } else {
-  // ---------------------------------------------------------------------------
-  // ENGINE WIRING GOES HERE (implementers: everything below is yours).
-  //   - build the engine in src/engine/ (audio, clock, scheduling, judging, input mapping)
-  //   - shell.on("start", ...) etc.: see SHELL.md for the events
-  //   - every animation frame: shell.draw(timeTheListenerIsHearing)
-  // The shell itself must not be edited.
-  // ---------------------------------------------------------------------------
+  const engine = createGameEngine();
+  const probe = new URLSearchParams(location.search).has("probe");
+
+  // both charts from the one note list, set once; a layout switch needs no new call
+  shell.setChart(engine.charts.drum, "drum");
+  shell.setChart(engine.charts.highway, "highway");
+  shell.setTempo(120, 0);
+
+  // ---- shell events -> engine ------------------------------------------------------------------
+  shell.on("start", () => {
+    shell.setCountdown("準備");
+    void engine.start();
+  });
+  shell.on("pause", () => engine.pause());
+  shell.on("resume", () => engine.resume());
+  shell.on("restart", () => {
+    shell.setCountdown("準備");
+    void engine.restart();
+  });
+  shell.on("menu", () => engine.stop());
+  // the shell already switched layout/theme and keeps both charts; the music never depends on them
+  shell.on("layout", () => {});
+  shell.on("theme", () => {});
+
+  // hiding the tab pauses the game (rAF stops with it; the audio clock would not)
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && engine.phase === "playing") {
+      engine.pause();
+      shell.setPaused(true);
+    }
+  });
+
+  engine.on("ended", () => {
+    // P2 owns results; until judging exists there is nothing to count
+    shell.showResults({ perfect: 0, good: 0, miss: 0, maxCombo: 0, offsetsMs: [] });
+  });
+
+  // ---- calibration ---------------------------------------------------------------------------------
+  const audioSink = {
+    status: (t: string) => shell.setCalibrationStatus(t),
+    tap: (i: number, ms: number) => shell.calibrationTap(i, ms),
+    result: (r: { medianMs: number; spreadMs: number }) => shell.calibrationResult(r),
+  };
+  const visualSink = { ...audioSink, flashAt: (t: number) => shell.visualFlashAt(t) };
+  shell.on("calibrate:start", () => void engine.startAudioCalibration(audioSink));
+  shell.on("calibrate:retry", () => void engine.startAudioCalibration(audioSink));
+  shell.on("calibrate:cancel", () => engine.stopCalibration());
+  shell.on("calibrate:apply", (r) => engine.applyCalibration("audio", r.medianMs));
+  shell.on("visual-calibrate:start", () => engine.startVisualCalibration(visualSink));
+  shell.on("visual-calibrate:retry", () => engine.startVisualCalibration(visualSink));
+  shell.on("visual-calibrate:cancel", () => engine.stopCalibration());
+  shell.on("visual-calibrate:apply", (r) => engine.applyCalibration("visual", r.medianMs));
+
+  // ---- the frame loop: draw what the listener hears ---------------------------------------------------
+  let lastReadout = 0;
+  const frame = (t: number) => {
+    const phase = shell.getState().phase;
+    if (phase === "calibrate") {
+      engine.calibrationFrame();
+      shell.draw(engine.heardContextTime()); // flashes live on the heard axis, drawn by the same path as notes
+    } else if (phase === "play" || phase === "paused") {
+      const now = engine.drawTime();
+      shell.draw(now);
+      shell.setProgress(Math.max(0, Math.min(1, engine.heardSongTime() / SONG_SECONDS)));
+      const beat = engine.heardBeat();
+      shell.setCountdown(beat < -3 ? "準備" : beat < -2 ? "3" : beat < -1 ? "2" : beat < 0 ? "1" : null);
+    } else {
+      shell.draw(-2); // at rest: a constant
+    }
+    engine.tick();
+    if (t - lastReadout > 250) {
+      lastReadout = t;
+      shell.setReadout(engine.readoutRows());
+    }
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+
+  if (probe) void import("./probe").then((m) => m.installProbe(engine, shell));
 }
