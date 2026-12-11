@@ -2,7 +2,9 @@
 import { effect } from "@audiorective/core";
 import type { MicrophoneInput } from "@audiorective/recorder";
 import type { MessageKind, Scale, Shell, Source } from "../shell/types";
-import { LiveTuneAudio, type MicReport } from "./audio";
+import { DEFAULT_SHIFTER, LiveTuneAudio, type MicReport, type ShifterOptions } from "./audio";
+import { ShiftGlide } from "./corrector";
+import { measureDetectionLag, measureShifterImpulse, type ImpulseResult } from "./latency";
 import { hzToMidi, median, nearestScaleNote, percentile } from "./pitch-math";
 
 /** One detection reading with the audio-clock time it reached the page. */
@@ -49,6 +51,25 @@ export class LiveTuneApp {
   readonly frames: DetectedFrame[] = [];
   /** |cents off the nearest scale note| of the dry input, last voiced frames. */
   private readonly rawErrors: number[] = [];
+  /** The same for the pitch detected on the output. */
+  private readonly outErrors: number[] = [];
+  private readonly glide = new ShiftGlide();
+  private lastControl = 0;
+  private lastWritten = 0;
+  /** What the control loop last decided (for the display and the checks). */
+  applied = { shift: 0, target: null as number | null, midi: null as number | null };
+  /** Impulse measurement of the active shifter, and the silent note-onset measurement of the detector. */
+  shifterImpulse: ImpulseResult | null = null;
+  detectLagMs: number | null = null;
+  private calibrating = false;
+  /** Per-poll largest sample-to-sample jump of the dry input and of the output, ~5 s of polls. */
+  private readonly jumpIn: number[] = [];
+  private readonly jumpOut: number[] = [];
+  private lastPoll = 0;
+  missedPolls = 0;
+  /** Test hook: hold the shift at this many semitones instead of correcting (null = correct). */
+  frozenShift: number | null = null;
+  clickRatio: number | null = null;
   private audio: LiveTuneAudio | null = null;
   private starting: Promise<LiveTuneAudio> | null = null;
   private current: Source | null = null;
@@ -70,9 +91,31 @@ export class LiveTuneApp {
       shell.on("key", (k) => (this.settings.key = k)),
       shell.on("scale", (sc) => (this.settings.scale = sc)),
       shell.on("speed", (ms) => (this.settings.speedMs = ms)),
-      shell.on("mix", (v) => (this.settings.mix = v)),
-      shell.on("bypass", (b) => (this.settings.bypass = b)),
+      shell.on("mix", (v) => {
+        this.settings.mix = v;
+        this.applyMix();
+      }),
+      shell.on("bypass", (b) => {
+        this.settings.bypass = b;
+        this.audio?.setBypass(b);
+      }),
     );
+  }
+
+  /** Test hook: set several controls at once through the same state the shell events use, and show them on the shell. */
+  set(v: Partial<AppSettings>): void {
+    Object.assign(this.settings, v);
+    if (v.key !== undefined) this.shell.setKey(v.key);
+    if (v.scale !== undefined) this.shell.setScale(v.scale);
+    if (v.speedMs !== undefined) this.shell.setSpeed(v.speedMs);
+    if (v.mix !== undefined) {
+      this.shell.setMix(v.mix);
+      this.applyMix();
+    }
+    if (v.bypass !== undefined) {
+      this.shell.setBypass(v.bypass);
+      this.audio?.setBypass(v.bypass);
+    }
   }
 
   get engine(): LiveTuneAudio | null {
@@ -93,7 +136,9 @@ export class LiveTuneApp {
 
   private async ensureAudio(): Promise<LiveTuneAudio> {
     if (this.audio) return this.audio;
-    this.starting ??= LiveTuneAudio.create({ voxUrl: this.voxUrl }).then((a) => {
+    this.starting ??= LiveTuneAudio.create({ voxUrl: this.voxUrl }).then(async (a) => {
+      await this.useShifter(a, this.initialShifter(), false);
+      a.setBypass(this.settings.bypass);
       this.audio = a;
       this.startLoops(a);
       return a;
@@ -101,11 +146,57 @@ export class LiveTuneApp {
     return this.starting;
   }
 
+  /** `?shifter=granular&window=0.03` or `?shifter=stretch&block=60` picks the engine for experiments; the default is DEFAULT_SHIFTER. */
+  private initialShifter(): ShifterOptions {
+    const q = new URLSearchParams(location.search);
+    const kind = q.get("shifter");
+    if (kind === "stretch") return { engine: "stretch", blockMs: Number(q.get("block") ?? 40) };
+    if (kind === "granular") return { engine: "granular", windowSize: Number(q.get("window") ?? 0.04) };
+    return DEFAULT_SHIFTER;
+  }
+
+  /** Swap the pitch shifter and re-measure its latency with an offline impulse through the same path. */
+  async useShifter(audio: LiveTuneAudio, opts: ShifterOptions, measure = true): Promise<ImpulseResult> {
+    await audio.setShifter(opts, this.settings.mix);
+    this.glide.shift = 0;
+    this.lastWritten = 0;
+    const imp = await measureShifterImpulse(opts, audio.ctx.sampleRate);
+    this.shifterImpulse = imp;
+    void measure;
+    return imp;
+  }
+
+  async changeShifter(opts: ShifterOptions): Promise<ImpulseResult> {
+    return this.useShifter(await this.ensureAudio(), opts);
+  }
+
+  private applyMix(): void {
+    const sh = this.audio?.shifter;
+    if (sh) sh.params.wet.value = this.settings.mix;
+  }
+
+  /** One-off silent calibration of the detector's note-onset lag (after the context runs). */
+  private calibrate(audio: LiveTuneAudio): void {
+    if (this.calibrating || this.detectLagMs !== null) return;
+    this.calibrating = true;
+    void measureDetectionLag(audio.ctx, audio.testVoice).then(
+      (r) => {
+        this.detectLagMs = r.medianMs;
+        this.calibrating = false;
+      },
+      (e) => {
+        console.error("detection lag calibration failed", e);
+        this.calibrating = false;
+      },
+    );
+  }
+
   private async select(src: Source): Promise<void> {
     const myToken = ++this.token;
     this.shell.clearMessage();
     const audio = await this.ensureAudio();
     await audio.resume();
+    this.calibrate(audio);
     if (src === "mic") {
       if (this.current === "mic" && audio.mic?.cells.state.value === "live") return; // already live
       let mic: MicrophoneInput;
@@ -139,6 +230,7 @@ export class LiveTuneApp {
     this.shell.clearPitch();
     this.frames.length = 0;
     this.rawErrors.length = 0;
+    this.outErrors.length = 0;
     this.latencyReads = [];
     this.updateFootnote();
   }
@@ -192,10 +284,14 @@ export class LiveTuneApp {
   }
 
   private updateFootnote(): void {
-    this.shell.setFootnote(this.micLine || null);
+    const click =
+      this.clickRatio === null
+        ? ""
+        : `點擊比 ${this.clickRatio.toFixed(2)}（輸出最大相鄰取樣跳動 ÷ 輸入的，近 5 秒；1 左右代表沒有額外喀聲，漏看 ${this.missedPolls} 次）`;
+    this.shell.setFootnote([this.micLine, click].filter(Boolean).join(" · ") || null);
   }
 
-  /** The three parts of the latency readout; processing is P2's. */
+  /** The latency readout: input and output from the platform, processing from the impulse and the silent detector run. */
   private latencyParts(audio: LiveTuneAudio) {
     let inputMs: number | null = 0; // test voice and vox.mp3 are generated in the page: no capture device, no input latency
     let inputNote = "測試人聲與人聲錄音是在頁面內產生的，沒有輸入裝置延遲";
@@ -220,13 +316,48 @@ export class LiveTuneApp {
       (heardMedian !== null
         ? `；時間對照（currentTime − heard）中位數 ${heardMedian.toFixed(1)} ms，含 graph 延遲 ${((audio.engine.latency.value / ctx.sampleRate) * 1000).toFixed(1)} ms`
         : "");
-    return { inputMs, outputMs, detail: `${inputNote}。${outputNote}。處理延遲（偵測＋移調）尚未接上。` };
+    // processing = what the shifter delays every sample (offline impulse, to the sample) + the detector's note-onset lag
+    const imp = this.shifterImpulse;
+    const shiftMs = this.settings.bypass ? 0 : imp ? (imp.peakSamples / imp.sampleRate) * 1000 : null;
+    const processingMs = shiftMs === null ? null : shiftMs + (this.detectLagMs ?? 0);
+    const procNote = imp
+      ? `處理：${this.settings.bypass ? "略過修正，聲音不經移調（0 ms）" : `移調 ${imp.peakSamples} 個取樣（${shiftMs!.toFixed(1)} ms，離線脈衝量到，宣告值 ${imp.declaredSamples}）`}；偵測 ${
+          this.detectLagMs === null ? "校準中" : `${this.detectLagMs.toFixed(1)} ms（新音符開始到偵測器讀出的靜音校準中位數）`
+        }`
+      : "處理：量測中";
+    return { inputMs, outputMs, processingMs, detail: `${inputNote}。${procNote}。${outputNote}。` };
   }
 
   // ---- per-frame loops --------------------------------------------------------------------------------
 
+  /** The correction law, ~100 times a second: detected pitch -> glided shift -> `PitchShift.params.pitch`. */
+  private control(audio: LiveTuneAudio): void {
+    const t = audio.ctx.currentTime;
+    const dt = Math.min(0.1, Math.max(0, t - this.lastControl));
+    this.lastControl = t;
+    if (dt === 0) return;
+    const r = audio.tuner.cells.reading.value;
+    const midi = r.voiced ? hzToMidi(r.hz) : null;
+    const { shift, target } = this.glide.update(dt, midi, this.settings.key, this.settings.scale, this.settings.speedMs);
+    this.applied = { shift: this.frozenShift ?? shift, target, midi };
+    const sh = audio.shifter;
+    if (sh && !this.settings.bypass && Math.abs(this.applied.shift - this.lastWritten) > 1e-3) {
+      sh.params.pitch.value = this.applied.shift;
+      this.lastWritten = this.applied.shift;
+    }
+  }
+
+  private maxJump(scope: LiveTuneAudio["scopeIn"], buf: Float32Array<ArrayBuffer>): number {
+    scope.readFloatWaveform(buf);
+    let m = 0;
+    for (let i = 1; i < buf.length; i++) m = Math.max(m, Math.abs(buf[i]! - buf[i - 1]!));
+    return m;
+  }
+
   private startLoops(audio: LiveTuneAudio): void {
     const meter = audio.engine.meter(audio.bus);
+    const bufIn = audio.scopeIn.createFloatWaveformBuffer();
+    const bufOut = audio.scopeOut.createFloatWaveformBuffer();
     // Record every distinct reading with the audio-clock time it reached the page (for the checks).
     this.stops.push(
       effect(() => {
@@ -235,13 +366,31 @@ export class LiveTuneApp {
         if (this.frames.length > 20000) this.frames.splice(0, 5000);
       }),
     );
+    const control = setInterval(() => this.control(audio), 10);
+    this.stops.push(() => clearInterval(control));
     let lastNumbers = 0;
+    const centsOffScale = (hz: number) => {
+      const m = hzToMidi(hz);
+      return (m - nearestScaleNote(m, this.settings.key, this.settings.scale)) * 100;
+    };
     const tick = () => {
       raf = requestAnimationFrame(tick);
       if (this.current === null) return;
       // input meter
       const lv = meter.value[0];
       this.shell.setInputLevel(lv ? dbToLevel(lv.hold) : 0);
+      // click ratio: the largest sample-to-sample jump of the output against the dry input, over the last ~5 s of polls
+      const nowMs = performance.now();
+      if (this.lastPoll && nowMs - this.lastPoll > 40) this.missedPolls++; // a 2048-sample window covers ~43 ms
+      this.lastPoll = nowMs;
+      this.jumpIn.push(this.maxJump(audio.scopeIn, bufIn));
+      this.jumpOut.push(this.maxJump(audio.scopeOut, bufOut));
+      if (this.jumpIn.length > 300) {
+        this.jumpIn.shift();
+        this.jumpOut.shift();
+      }
+      const mi = Math.max(...this.jumpIn);
+      this.clickRatio = mi > 1e-4 ? Math.max(...this.jumpOut) / mi : null;
       // detection display: read the latest reading every frame (the cell only changes when a field does)
       const r = audio.tuner.cells.reading.value;
       const t = audio.ctx.currentTime;
@@ -249,33 +398,45 @@ export class LiveTuneApp {
         const detectedMidi = hzToMidi(r.hz);
         const target = nearestScaleNote(detectedMidi, this.settings.key, this.settings.scale);
         const cents = (detectedMidi - target) * 100;
-        this.shell.pushPitch({ time: t, detectedMidi, targetMidi: target });
+        // the ribbon is where the corrected voice should sit: the detected pitch plus the shift now applied (the glide)
+        this.shell.pushPitch({ time: t, detectedMidi, targetMidi: this.settings.bypass ? null : detectedMidi + this.applied.shift });
         this.shell.setNote({ detectedMidi, cents, targetMidi: target });
-        this.shell.setNeedles({ raw: cents, corrected: null });
         this.rawErrors.push(Math.abs(cents));
         if (this.rawErrors.length > 600) this.rawErrors.shift();
       } else {
         this.shell.pushPitch({ time: t, detectedMidi: null, targetMidi: null });
         this.shell.setNote(null);
-        this.shell.setNeedles({ raw: null, corrected: null });
       }
-      const now = performance.now();
-      if (now - lastNumbers > 250) {
-        lastNumbers = now;
+      // the corrected needle and the 修正後 numbers come from the pitch detected on the output
+      const o = audio.outTuner.cells.reading.value;
+      const outCents = o.voiced ? centsOffScale(o.hz) : null;
+      this.shell.setNeedles({
+        raw: r.voiced ? (hzToMidi(r.hz) - nearestScaleNote(hzToMidi(r.hz), this.settings.key, this.settings.scale)) * 100 : null,
+        corrected: outCents,
+      });
+      if (outCents !== null) {
+        this.outErrors.push(Math.abs(outCents));
+        if (this.outErrors.length > 600) this.outErrors.shift();
+      }
+      if (nowMs - lastNumbers > 250) {
+        lastNumbers = nowMs;
         const lat = this.latencyParts(audio);
-        const total = lat.inputMs !== null && lat.outputMs !== null ? lat.inputMs + lat.outputMs : null;
+        const total =
+          lat.inputMs !== null && lat.outputMs !== null && lat.processingMs !== null ? lat.inputMs + lat.processingMs + lat.outputMs : null;
         this.shell.setNumbers({
           before: { median: median(this.rawErrors), p90: percentile(this.rawErrors, 0.9) },
+          after: { median: median(this.outErrors), p90: percentile(this.outErrors, 0.9) },
           latency: {
             totalMs: total,
             parts: [
               { label: "輸入", ms: lat.inputMs },
-              { label: "處理", ms: null },
+              { label: "處理", ms: lat.processingMs },
               { label: "輸出", ms: lat.outputMs },
             ],
             detail: lat.detail,
           },
         });
+        this.updateFootnote();
       }
     };
     let raf = requestAnimationFrame(tick);

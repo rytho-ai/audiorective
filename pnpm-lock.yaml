@@ -222,6 +222,9 @@ importers:
       '@audiorective/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@audiorective/effects':
+        specifier: workspace:*
+        version: link:../../packages/effects
       '@audiorective/recorder':
         specifier: workspace:*
         version: link:../../packages/recorder

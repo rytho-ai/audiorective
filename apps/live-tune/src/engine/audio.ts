@@ -7,12 +7,13 @@
 //   - `audio.out`: the monitor stage; a second LivePitch connected to it (add an edge in `buildGraph`) is the output detector.
 //   - `audio.bus`: the dry input point; `audio.tuner` already listens to it.
 import { AudioBufferCache, AudioProcessor, BufferPlayer, cell, createEngine, type AudioEngine, type Cell } from "@audiorective/core";
-import { LivePitch } from "@audiorective/analysis/live";
+import { LiveAnalyzer, LivePitch } from "@audiorective/analysis/live";
+import { PitchShift } from "@audiorective/effects";
 import { MicrophoneInput } from "@audiorective/recorder";
 import { renderTestVoice, type TestVoice } from "./test-voice";
 
 /** A unity gain node used as a junction: sources fan in, detection and the monitor path fan out. */
-class Junction extends AudioProcessor<{}, {}> {
+export class Junction extends AudioProcessor<{}, {}> {
   private readonly _node: GainNode;
   constructor(ctx: BaseAudioContext) {
     const node = new GainNode(ctx);
@@ -29,6 +30,18 @@ class Junction extends AudioProcessor<{}, {}> {
 
 /** LivePitch keeps the last reading this long after the voice drops out. 0 = honest unvoiced (the default 0.06 s carries a stale note into the next one). */
 const HOLD_SEC = 0;
+const TUNER_OPTS = { minHz: 70, maxHz: 1000, hold: HOLD_SEC } as const;
+
+export type ShifterKind = "granular" | "stretch";
+export interface ShifterOptions {
+  engine: ShifterKind;
+  /** Granular only: grain window in seconds (latency is half of it). */
+  windowSize?: number;
+  /** Stretch only: block length in ms. */
+  blockMs?: number;
+}
+/** What the app uses unless told otherwise (see the engine comparison in the friction log). */
+export const DEFAULT_SHIFTER: ShifterOptions = { engine: "stretch", blockMs: 40 };
 
 export type SourceKind = "mic" | "test" | "vox";
 
@@ -54,6 +67,18 @@ export class LiveTuneAudio {
   readonly bus: Junction;
   readonly out: Junction;
   readonly tuner: LivePitch;
+  /** Detects the pitch of what comes out of the corrector (the monitor stage), not the target. */
+  readonly outTuner: LivePitch;
+  /** Waveform taps on the dry input and on the monitor stage, polled for the click ratio. */
+  readonly scopeIn: LiveAnalyzer;
+  readonly scopeOut: LiveAnalyzer;
+  /** Check hooks: a processor set here is fed a dead-end copy of the dry input / the monitor stage (an AudioRecorder). */
+  readonly tapDry: Cell<(AudioProcessor & { input: AudioNode }) | null>;
+  readonly tapOut: Cell<(AudioProcessor & { input: AudioNode }) | null>;
+  /** The live pitch shifter (null before the first `setShifter`). */
+  shifter: PitchShift | null = null;
+  shifterOptions: ShifterOptions | null = null;
+  private bypassed = false;
   readonly testVoice: TestVoice;
   /** P2 hook: the effect that corrects the voice; null = dry. */
   readonly corrector: Cell<(AudioProcessor & { input: AudioNode }) | null>;
@@ -75,28 +100,40 @@ export class LiveTuneAudio {
     this.testVoice = renderTestVoice(ctx.sampleRate);
     const active = cell<AudioProcessor | null>(null);
     const corrector = cell<(AudioProcessor & { input: AudioNode }) | null>(null);
+    const tapDry = cell<(AudioProcessor & { input: AudioNode }) | null>(null);
+    const tapOut = cell<(AudioProcessor & { input: AudioNode }) | null>(null);
     const parts = createEngine(
       (c, { defineGraph }) => {
         const bus = new Junction(c);
         const out = new Junction(c);
-        const tuner = new LivePitch(c, { minHz: 70, maxHz: 1000, hold: HOLD_SEC });
+        const tuner = new LivePitch(c, TUNER_OPTS);
+        const outTuner = new LivePitch(c, TUNER_OPTS);
+        const scopeIn = new LiveAnalyzer(c, { fftSize: 2048, smoothingTimeConstant: 0 });
+        const scopeOut = new LiveAnalyzer(c, { fftSize: 2048, smoothingTimeConstant: 0 });
         const testPlayer = new BufferPlayer(c, { buffer: this.testVoice.buffer, loop: true });
         const voxPlayer = new BufferPlayer(c, { loop: true });
         defineGraph(
           () => {
             const src = active.value;
             const fx = corrector.value;
+            const dryTap = tapDry.value;
+            const outTap = tapOut.value;
             return [
               src && [src, bus, { label: "input" }],
               [bus, tuner, { label: "detect" }],
               fx ? [bus, fx, { label: "to corrector" }] : [bus, out, { label: "dry monitor" }],
               fx && [fx, out, { label: "from corrector" }],
               [out, c.destination, { label: "monitor" }],
+              [out, outTuner, { label: "detect output" }],
+              [bus, scopeIn, { label: "scope dry" }],
+              [out, scopeOut, { label: "scope out" }],
+              dryTap && [bus, dryTap, { label: "tap dry" }],
+              outTap && [out, outTap, { label: "tap out" }],
             ];
           },
           { fade: 0.02 },
         );
-        return { bus, out, tuner, testPlayer, voxPlayer };
+        return { bus, out, tuner, outTuner, scopeIn, scopeOut, testPlayer, voxPlayer };
       },
       { context: ctx },
     );
@@ -105,6 +142,11 @@ export class LiveTuneAudio {
     this.bus = parts.bus;
     this.out = parts.out;
     this.tuner = parts.tuner;
+    this.outTuner = parts.outTuner;
+    this.scopeIn = parts.scopeIn;
+    this.scopeOut = parts.scopeOut;
+    this.tapDry = tapDry;
+    this.tapOut = tapOut;
     this.testPlayer = parts.testPlayer;
     this.voxPlayer = parts.voxPlayer;
     this.corrector = corrector;
@@ -114,8 +156,37 @@ export class LiveTuneAudio {
 
   static async create(opts: AudioOptions): Promise<LiveTuneAudio> {
     const a = new LiveTuneAudio(opts);
-    await a.tuner.ready;
+    await Promise.all([a.tuner.ready, a.outTuner.ready]);
     return a;
+  }
+
+  /** Build a pitch shifter, wait until it can sound, and swap it in (the old one is disposed after the cable fades). */
+  async setShifter(opts: ShifterOptions, mix = 1): Promise<PitchShift> {
+    const next = this.engine.register(
+      new PitchShift(this.ctx, {
+        engine: opts.engine,
+        pitch: 0,
+        wet: mix,
+        ...(opts.engine === "granular" ? { windowSize: opts.windowSize ?? 0.04 } : { stretch: { blockMs: opts.blockMs ?? 40 } }),
+      }),
+    );
+    await next.ready;
+    const prev = this.shifter;
+    this.shifter = next;
+    this.shifterOptions = opts;
+    this.route();
+    if (prev) setTimeout(() => prev.dispose(), 100);
+    return next;
+  }
+
+  /** Bypass takes the shifter out of the monitor path: bus -> out, exactly the input. */
+  setBypass(b: boolean): void {
+    this.bypassed = b;
+    this.route();
+  }
+
+  private route(): void {
+    this.corrector.value = this.bypassed ? null : this.shifter;
   }
 
   /** Resume the context; call inside a user gesture the first time. */
@@ -124,9 +195,9 @@ export class LiveTuneAudio {
   }
 
   /** Switch the bus to the test voice, restarting the phrase. */
-  useTest(): void {
+  useTest(when = this.ctx.currentTime): void {
     this.testPlayer.stop();
-    this.testStartedAt = this.ctx.currentTime;
+    this.testStartedAt = when;
     this.testPlayer.start(this.testStartedAt);
     this.active.value = this.testPlayer;
   }

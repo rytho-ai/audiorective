@@ -2,6 +2,7 @@
 import { createShell } from "./shell";
 import { LiveTuneApp } from "./engine";
 import { compareVox } from "./engine/checks";
+import { installExam } from "./engine/exam";
 // vox.mp3 is served straight from apps/web/public/stems/ (inside the workspace, which Vite may serve): no copy.
 import voxUrl from "../../web/public/stems/vox.mp3?url";
 
@@ -12,7 +13,7 @@ if (new URLSearchParams(location.search).has("shelldemo")) {
   void import("./shell/demo").then((m) => m.startDemo(shell));
 } else {
   const app = new LiveTuneApp(shell, voxUrl);
-  Object.assign(window, { app, checks: { compareVox: (s?: number) => compareVox(app, s) } });
+  Object.assign(window, { exam: installExam(app, shell), app, checks: { compareVox: (s?: number) => compareVox(app, s) } });
 }
 
 (window as unknown as { shell: typeof shell }).shell = shell;
