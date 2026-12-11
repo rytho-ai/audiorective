@@ -5,6 +5,8 @@ export { ParamSync, DEFAULT_SYNC_INTERVAL_MS } from "./ParamSync";
 export { AudioProcessor } from "./AudioProcessor";
 export { AudioEngine, createEngine } from "./AudioEngine";
 export type { AudioEngineOptions, EngineResources, Keyed } from "./AudioEngine";
+export { TimeMap, timeMapOf } from "./TimeMap";
+export type { TimeMapOptions, TimeWatch } from "./TimeMap";
 export { EngineEnvironmentError, LatencyUnknownError } from "./errors";
 export { Cell, cell, ReadonlyCell, readonlyCell, batch, untracked } from "./Cell";
 export type { CellOptions } from "./Cell";

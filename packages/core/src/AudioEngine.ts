@@ -7,6 +7,7 @@ import { cell, readonlyCell, untracked, type ReadonlyCell } from "./Cell";
 import { connectionCount, watchConnections } from "./connections";
 import { _holders } from "./holders";
 import { createMeter, type Meter, type MeterOptions, type MeterTarget } from "./meter";
+import { timeMapOf, type TimeMap } from "./TimeMap";
 
 /** A set of disposable values kept equal to a list of data, by key: the node counterpart of `defineGraph`'s edge diff. Made by `AudioEngine.keyed`. */
 export interface Keyed<V> {
@@ -122,6 +123,7 @@ export class AudioEngine {
   private _graphs: GraphHandle[] = [];
   private _keyeds = new Set<{ dispose(): void }>();
   private _meters = new Set<Meter>();
+  private _time: TimeMap | undefined;
   // Each engine-owned graph's most recent destination arrival, keyed by an identity
   // token private to that graph — not the graph itself, so a graph whose own last
   // solve didn't touch the destination just keeps its prior entry (or none) instead
@@ -199,15 +201,21 @@ export class AudioEngine {
   }
 
   /**
-   * The schedule time the listener is hearing right now: `currentTime` minus
-   * the root graph's compensated latency and the context's output latency.
-   * Sound scheduled at `t` is still in flight through the graph and the output
-   * stage, so the ear lags the render clock by both.
+   * Page time <-> audio-context time on this engine's context: what the listener hears now (`time.heard`), what they heard at an event's
+   * `timeStamp` (`time.heardAt`), when a scheduled sound is heard on the page clock (`time.performanceAt`, `time.atHeard`), and whether the
+   * platform's output timestamp is steady (`time.watch()`). The graph latency (`latency`) is included in its "heard" values. See `TimeMap`.
+   */
+  get time(): TimeMap {
+    return (this._time ??= timeMapOf(this._context, { graphLatency: () => this._latencyCell.value / this._context.sampleRate }));
+  }
+
+  /**
+   * The schedule time the listener is hearing right now; the same number as `time.heard`. Sound scheduled at `t` is still in flight
+   * through the graph and the output stage, so the ear lags the render clock by both. Smooth between render blocks, so it is safe to
+   * draw from at every animation frame.
    */
   get perceivedTime(): number {
-    const ctx = this._context;
-    const outputLatency = "outputLatency" in ctx && typeof ctx.outputLatency === "number" ? ctx.outputLatency : 0;
-    return ctx.currentTime - this.latency.value / ctx.sampleRate - outputLatency;
+    return this.time.heard;
   }
 
   /** Same as core's `defineGraph` with this engine's context; the engine disposes the graph with itself. */
@@ -481,6 +489,7 @@ export class AudioEngine {
     this._keyeds.clear();
     for (const meter of [...this._meters]) meter.dispose();
     this._meters.clear();
+    this.time.dispose();
     // Copy first: each `dispose()` unregisters itself from `_processors`.
     const processors = this._processors;
     this._processors = [];
