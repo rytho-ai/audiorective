@@ -151,18 +151,16 @@ export function createPlay(engine: GameEngine, shell: Shell) {
   }
   function noteLatency(k: KeyInfo, handlerStart: number) {
     const handlerMs = handlerStart - k.timeStamp;
-    // the graph is `ahead` of what the listener hears; the voice starts at the next render quantum
+    // the graph is `ahead` of what the listener hears; a voice with no `when` starts at currentTime (measured: within 0.05 ms)
     const aheadMs = (engine.ctx.currentTime - engine.heardContextTime(handlerStart)) * 1000;
-    const quantumMs = (128 / engine.ctx.sampleRate) * 1000;
     lat.handlerMs.push(handlerMs);
     lat.aheadMs.push(aheadMs);
     if (lat.handlerMs.length > 50) (lat.handlerMs.shift(), lat.aheadMs.shift());
     lat.n++;
     lat.lastHandler = handlerMs;
     lat.lastAhead = aheadMs;
-    lat.lastTotal = handlerMs + aheadMs + quantumMs;
-    lat.meanTotal =
-      lat.handlerMs.reduce((a, b) => a + b, 0) / lat.handlerMs.length + lat.aheadMs.reduce((a, b) => a + b, 0) / lat.aheadMs.length + quantumMs;
+    lat.lastTotal = handlerMs + aheadMs;
+    lat.meanTotal = lat.handlerMs.reduce((a, b) => a + b, 0) / lat.handlerMs.length + lat.aheadMs.reduce((a, b) => a + b, 0) / lat.aheadMs.length;
   }
 
   // ---- key down ------------------------------------------------------------------------------------------------
@@ -355,7 +353,7 @@ export function createPlay(engine: GameEngine, shell: Shell) {
       {
         label: "按鍵→出聲（估）",
         value: lat.n
-          ? `${f(lat.meanTotal)}（事件→處理 ${f(lat.handlerMs.reduce((a, b) => a + b, 0) / lat.handlerMs.length)} + 領先聽到 ${f(lat.aheadMs.reduce((a, b) => a + b, 0) / lat.aheadMs.length)} + 一個 render 區塊）`
+          ? `${f(lat.meanTotal)}（事件→處理 ${f(lat.handlerMs.reduce((a, b) => a + b, 0) / lat.handlerMs.length)} + 圖領先聽到 ${f(lat.aheadMs.reduce((a, b) => a + b, 0) / lat.aheadMs.length)}）`
           : "尚無",
       },
       { label: "判定（完美／好／漏）", value: `${r.perfect} / ${r.good} / ${r.miss}` },
