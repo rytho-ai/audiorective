@@ -146,6 +146,7 @@ export class AudioEngine {
     const connectionToken = {};
     this._stopWatchingConnections = watchConnections(this._context, (h) => this._recordSolve(connectionToken, h));
     this._abortSignal = options?.signal;
+    void this.time; // starts the map sampling, so `time.heardAt` is smooth before anything reads it
     if (this._abortSignal?.aborted) this.dispose();
     else this._abortSignal?.addEventListener("abort", this._onAbort, { once: true });
   }
@@ -203,7 +204,7 @@ export class AudioEngine {
   /**
    * Page time <-> audio-context time on this engine's context: what the listener hears now (`time.heard`), what they heard at an event's
    * `timeStamp` (`time.heardAt`), when a scheduled sound is heard on the page clock (`time.performanceAt`, `time.atHeard`), and whether the
-   * platform's output timestamp is steady (`time.watch()`). The graph latency (`latency`) is included in its "heard" values. See `TimeMap`.
+   * platform's output timestamp is steady (`time.watch()`). It samples that timestamp on its own while the context runs, so `heardAt` is smooth without a frame loop. The graph latency (`latency`) is included in its "heard" values. See `TimeMap`.
    */
   get time(): TimeMap {
     return (this._time ??= timeMapOf(this._context, { graphLatency: () => this._latencyCell.value / this._context.sampleRate }));

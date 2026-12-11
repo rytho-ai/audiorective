@@ -1,8 +1,34 @@
-/** A window on a `TimeMap` that reports whether the output timestamp stayed steady while it was open. Made by `TimeMap.watch()`. */
+/** What a `TimeWatch` measured over its window, as numbers. Seconds throughout, so `0.0042` is 4.2 ms. */
+export interface TimeWatchStats {
+  /** Output-timestamp pairs read in the window (kept at 10 a second, so about 10 per second watched). */
+  readonly pairs: number;
+  /** Seconds the window covers so far (0 before the second pair). */
+  readonly duration: number;
+  /** Seconds between the 10th and 90th percentile of the pair offsets in the window. A stale pair does not count; a sound platform reads under 0.001. */
+  readonly spread: number;
+  /** Seconds, the largest jump of the output timestamp in the window (0 if none). A stream restart steps it by 0.1 to 0.2. */
+  readonly step: number;
+  /** Seconds the output timestamp drifted per second across the window, absolute (0 until the window covers 1 s). Above 0.0015 the watch reads unstable. */
+  readonly slew: number;
+  /** Seconds since the last step in the window (`Infinity` if none). */
+  readonly sinceStep: number;
+}
+
+/** Options of `TimeMap.watch()`. */
+export interface TimeWatchOptions {
+  /** Page time, ms (`event.timeStamp` or `performance.now()`), where the window starts. Default: now. A calibration that starts at its first tap passes that tap's `timeStamp`. At most 30 s back. */
+  since?: number;
+}
+
+/** A window on a `TimeMap` that reports whether the output timestamp stayed steady inside it. Made by `TimeMap.watch()`; it holds no timer, the map samples on its own. */
 export interface TimeWatch {
-  /** True while the output timestamp has stayed steady since the watch began (and for the 3 s before it, so a calibration that starts just after a stream restart reads false). It never goes back to true. */
+  /** True when, since the window began, the output timestamp did not step, did not slew, and the context ran. */
   readonly stable: boolean;
-  /** Stops sampling. Safe to call twice; `stable` keeps its last value. */
+  /** A sentence with the numbers behind `stable`, for a message or a log: `steady: spread 0.3 ms over 2.1 s`, `stepped 170.2 ms, 0.4 s ago`, `slewing 3.9 ms per second`, `context is not running`. */
+  readonly reason: string;
+  /** The numbers of the window, read fresh each time. */
+  readonly stats: TimeWatchStats;
+  /** Freezes `stable`, `reason` and `stats` at their current values. Safe to call twice. */
   dispose(): void;
 }
 
@@ -15,17 +41,19 @@ export interface TimeMapOptions {
 // Output-timestamp pairs are offsets `contextTime - performanceTime / 1000`. The offset is nearly constant, so the map keeps the
 // median of recent offsets: a stale pair (about 1 frame in 100, 17-24 ms off in Chromium) is one outlier and the median ignores it,
 // where a mean or a latest-wins read would show it as a jump.
+const SAMPLE_MS = 50; // the map reads the pair this often while the context runs, so no reader has to arrange sampling
 const WINDOW_MS = 500; // offsets younger than this make the median...
-const MIN_SAMPLES = 5; // ...when there are at least this many; fewer means an isolated read, which gets the newest pair
-const KEEP_MS = 4000; // history kept for slew detection
+const MIN_SAMPLES = 5; // ...when there are at least this many; fewer means a map that was just made, which gets the newest pair
+const KEEP_MS = 4000; // raw offsets kept for the step detector and the median
 const MAX_KEEP = 400;
+const HISTORY_EVERY_MS = 100; // a watch reads this coarser record...
+const HISTORY_MS = 30000; // ...and a window reaches back this far (steps are logged for as long)
+const MAX_HISTORY = 320;
 const STEP_S = 0.006; // a sample this far from the median is a candidate step...
 const STEP_RUN = 3; // ...a step when this many in a row agree (a lone stale pair never gets there)
 const BIG_STEP_S = 0.05; // beyond any stale pair seen (up to 25 ms): one sample is a step, as after a stream restart
-const UNSTABLE_FOR_MS = 3000; // after a step the map reads unstable for this long
 const SLEW_S_PER_S = 0.0015; // a median moving faster than this (1.5 ms per second) is a slew
 const SLEW_MIN_SPAN_MS = 1000;
-const WATCH_INTERVAL_MS = 50;
 const SETTLE_MS = 1.5; // a timer that fires this close to its target is on time
 
 interface Sample {
@@ -54,15 +82,22 @@ export class TimeMap {
   private readonly context: AudioContext;
   private graphLatency: () => number;
   private samples: Sample[] = [];
+  private history: Sample[] = [];
+  private steps: { at: number; size: number }[] = [];
   private lastContextTime = Number.NaN;
   private lastPerformanceTime = Number.NaN;
   private deviantRun = 0;
-  private stepAt = Number.NEGATIVE_INFINITY;
+  private sampler: ReturnType<typeof setInterval> | undefined;
   private readonly pending = new Set<() => void>();
 
   constructor(context: AudioContext, options: TimeMapOptions = {}) {
     this.context = context;
     this.graphLatency = options.graphLatency ?? (() => 0);
+    // The map reads the pair on its own while the context runs, so `heardAt` gets the smoothed answer with nobody else reading.
+    // A context that cannot tell its state (a bare test double) is taken as running.
+    const follow = (): void => (this.context.state === "running" ? this.startSampling() : this.stopSampling());
+    context.addEventListener?.("statechange", follow);
+    follow();
   }
 
   /** Context time, seconds, that the listener is hearing now: the output stage's time minus the graph latency. Smooth between render blocks, so it does not step like `currentTime`; read it once per animation frame. */
@@ -115,46 +150,105 @@ export class TimeMap {
     return cancel;
   }
 
-  /** Starts sampling the output timestamp until `dispose()`. `stable` turns false if it stepped (a persistent jump of 6 ms or more, as 100-200 ms after a stream restart) or slewed (more than 1.5 ms per second) at any time since the watch began or in the 3 s before. */
-  watch(): TimeWatch {
-    let stable = this.isStable();
-    const timer = setInterval(() => {
-      this.offset();
-      if (!this.isStable()) stable = false;
-    }, WATCH_INTERVAL_MS);
+  /**
+   * Opens a window on the output timestamp and reports whether it stayed steady inside it: no step (a persistent jump of 6 ms or more, as
+   * 100-200 ms after a stream restart), no slew (more than 1.5 ms per second over at least 1 s) and a running context. The window starts at
+   * `options.since` (default now), so a calibration that starts after a stream restart has settled reads steady, and one that starts in
+   * the middle of it reads the step with its size and age in `reason` and `stats`. The window reaches back at most 30 s.
+   */
+  watch(options: TimeWatchOptions = {}): TimeWatch {
+    const since = options.since ?? performance.now();
+    let frozen: { stable: boolean; reason: string; stats: TimeWatchStats } | undefined;
+    const read = () => frozen ?? this.report(since);
     const dispose = (): void => {
-      clearInterval(timer);
+      frozen ??= this.report(since);
       this.pending.delete(dispose);
     };
     this.pending.add(dispose);
     return {
       get stable() {
-        return stable;
+        return read().stable;
+      },
+      get reason() {
+        return read().reason;
+      },
+      get stats() {
+        return read().stats;
       },
       dispose,
     };
   }
 
-  /** Cancels every pending `atHeard` and open `watch`. The engine calls it on its own `dispose()`; the map stays readable. */
+  /** Cancels every pending `atHeard` and freezes every open `watch`. The engine calls it on its own `dispose()`; the map stays readable and keeps sampling while its context runs. */
   dispose(): void {
     for (const stop of [...this.pending]) stop();
   }
 
-  // True when no step happened in the last 3 s and the offset is not slewing. False while the context is not running.
-  private isStable(): boolean {
-    if (this.context.state !== "running") return false;
+  private startSampling(): void {
+    if (this.sampler !== undefined) return;
+    // The timer holds the map weakly, so a map whose context is gone (a test double) is not kept alive by it.
+    const ref = new WeakRef(this);
+    const timer = setInterval(() => {
+      const map = ref.deref();
+      if (map) map.offset();
+      else clearInterval(timer);
+    }, SAMPLE_MS);
+    (timer as { unref?: () => void }).unref?.();
+    this.sampler = timer;
+  }
+
+  private stopSampling(): void {
+    if (this.sampler !== undefined) clearInterval(this.sampler);
+    this.sampler = undefined;
+  }
+
+  // The report of the window that began at page time `since`.
+  private report(since: number): { stable: boolean; reason: string; stats: TimeWatchStats } {
+    this.offset();
     const now = performance.now();
-    if (now - this.stepAt < UNSTABLE_FOR_MS) return false;
-    const history = this.samples.filter((s) => now - s.at <= KEEP_MS);
-    const first = history[0];
-    const last = history[history.length - 1];
-    if (!first || !last || last.at - first.at < SLEW_MIN_SPAN_MS) return true;
-    const half = Math.max(1, Math.min(8, history.length >> 1));
-    const early = history.slice(0, half);
-    const late = history.slice(-half);
-    const dt = (mean(late.map((s) => s.at)) - mean(early.map((s) => s.at))) / 1000;
-    if (dt <= 0) return true;
-    return Math.abs(median(late.map((s) => s.offset)) - median(early.map((s) => s.offset))) / dt <= SLEW_S_PER_S;
+    const window = this.history.filter((s) => s.at >= since);
+    const steps = this.steps.filter((s) => s.at >= since);
+    const first = window[0];
+    const last = window[window.length - 1];
+    const span = first && last ? last.at - first.at : 0;
+    let slew = 0;
+    if (span >= SLEW_MIN_SPAN_MS) {
+      const half = Math.max(1, Math.min(8, window.length >> 1));
+      const early = window.slice(0, half);
+      const late = window.slice(-half);
+      const dt = (mean(late.map((s) => s.at)) - mean(early.map((s) => s.at))) / 1000;
+      if (dt > 0) slew = Math.abs(median(late.map((s) => s.offset)) - median(early.map((s) => s.offset))) / dt;
+    }
+    let spread = 0;
+    if (window.length >= MIN_SAMPLES) {
+      const sorted = window.map((s) => s.offset).sort((a, b) => a - b);
+      spread = sorted[Math.floor(0.9 * (sorted.length - 1))]! - sorted[Math.floor(0.1 * (sorted.length - 1))]!;
+    }
+    const lastStep = steps[steps.length - 1];
+    const stats: TimeWatchStats = {
+      pairs: window.length,
+      duration: span / 1000,
+      spread,
+      step: steps.reduce((max, s) => Math.max(max, s.size), 0),
+      slew,
+      sinceStep: lastStep ? (now - lastStep.at) / 1000 : Number.POSITIVE_INFINITY,
+    };
+    const ms = (seconds: number): string => (seconds * 1000).toFixed(1);
+    let stable = false;
+    let reason: string;
+    if (this.context.state !== "running") reason = `context is not running (${this.context.state})`;
+    else if (lastStep) reason = `stepped ${ms(stats.step)} ms, ${stats.sinceStep.toFixed(1)} s ago`;
+    else if (slew > SLEW_S_PER_S) reason = `slewing ${ms(slew)} ms per second`;
+    else {
+      stable = true;
+      reason =
+        this.samples.length === 0
+          ? "no output timestamp pair (the map reads currentTime minus outputLatency)"
+          : span < SLEW_MIN_SPAN_MS
+            ? `steady so far: no step in ${stats.duration.toFixed(1)} s (a slew needs 1 s to show)`
+            : `steady: spread ${ms(spread)} ms, slew ${ms(slew)} ms per second over ${stats.duration.toFixed(1)} s`;
+    }
+    return { stable, reason, stats };
   }
 
   // Reads the current pair (once per distinct pair), updates the history and the step detector, and returns the smoothed offset.
@@ -192,15 +286,21 @@ export class TimeMap {
       } else {
         this.deviantRun = 0;
       }
-      const big = Math.abs(sample.offset - centre) > BIG_STEP_S;
+      const size = Math.abs(sample.offset - centre);
+      const big = size > BIG_STEP_S;
       if (this.deviantRun >= STEP_RUN || big) {
-        // A persistent or very large step, not a stale pair: follow the new level at once and read unstable for a while.
+        // A persistent or very large step, not a stale pair: follow the new level at once and log it for the watches.
         this.samples = big ? [] : this.samples.slice(-(STEP_RUN - 1));
-        this.stepAt = sample.at;
+        this.steps.push({ at: sample.at, size });
         this.deviantRun = 0;
       }
     }
     this.samples.push(sample);
+    const lastKept = this.history[this.history.length - 1];
+    if (!lastKept || sample.at - lastKept.at >= HISTORY_EVERY_MS) this.history.push(sample);
+    const horizon = sample.at - HISTORY_MS;
+    while (this.history.length > MAX_HISTORY || (this.history.length > 0 && this.history[0]!.at < horizon)) this.history.shift();
+    while (this.steps.length > 0 && this.steps[0]!.at < horizon) this.steps.shift();
     const cutoff = sample.at - KEEP_MS;
     while (this.samples.length > MAX_KEEP || (this.samples.length > MIN_SAMPLES && this.samples[0]!.at < cutoff)) this.samples.shift();
   }

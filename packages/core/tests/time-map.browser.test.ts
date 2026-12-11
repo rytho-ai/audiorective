@@ -12,6 +12,10 @@ interface Fake {
   outputLatency: number | undefined;
   none: boolean; // getOutputTimestamp absent
   zero: boolean; // getOutputTimestamp returns zeros
+  state: "running" | "suspended";
+  calls: number; // getOutputTimestamp calls so far
+  /** Sets `state` and fires `statechange`. */
+  setState(state: "running" | "suspended"): void;
 }
 
 const BLOCK_MS = (128 / 48000) * 1000;
@@ -28,13 +32,24 @@ function fake(): Fake {
     outputLatency: 0.03 as number | undefined,
     none: false,
     zero: false,
+    state: "running" as "running" | "suspended",
+    calls: 0,
+    setState: (state: "running" | "suspended") => {
+      f.state = state;
+      for (const h of handlers) h();
+    },
     step: (s: number) => {
       extra += s;
     },
   } as Fake;
   const block = () => Math.floor(performance.now() / BLOCK_MS);
+  const handlers = new Set<() => void>();
   const ctx = {
-    state: "running",
+    get state() {
+      return f.state;
+    },
+    addEventListener: (_type: string, h: () => void) => handlers.add(h),
+    removeEventListener: (_type: string, h: () => void) => handlers.delete(h),
     sampleRate: 48000,
     get currentTime() {
       return BASE + (block() * BLOCK_MS) / 1000 + extra;
@@ -43,6 +58,7 @@ function fake(): Fake {
       return f.outputLatency;
     },
     getOutputTimestamp() {
+      f.calls++;
       if (f.zero) return { contextTime: 0, performanceTime: 0 };
       const b = block();
       if (b !== lastBlock) {
@@ -59,6 +75,8 @@ function fake(): Fake {
   f.ctx = ctx as AudioContext;
   return f;
 }
+
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 const frames = (ms: number, each: (now: number) => void) =>
   new Promise<void>((resolve) => {
@@ -132,6 +150,53 @@ describe("TimeMap smoothing", () => {
   });
 });
 
+describe("TimeMap without another reader", () => {
+  it("heardAt is accurate for a keys-only app: a key every 0.6 s, no frame loop, no watch, every other read a stale pair", async () => {
+    const f = fake();
+    let reading = false;
+    f.stale = () => reading; // the pair a key press reads is stale; a timer's read is not
+    const map = new TimeMap(f.ctx);
+    await wait(700);
+    const errors: number[] = [];
+    for (let i = 0; i < 8; i++) {
+      await wait(600);
+      const t = performance.now() - 12;
+      reading = i % 2 === 0;
+      const heard = map.heardAt(t);
+      reading = false;
+      errors.push(Math.abs(heard - (BASE + t / 1000)) * 1000);
+    }
+    expect(Math.max(...errors)).toBeLessThan(0.5);
+    map.dispose();
+  });
+
+  it("samples while the context runs, and stops when it is not running", async () => {
+    const f = fake();
+    f.state = "suspended";
+    const map = new TimeMap(f.ctx);
+    await wait(250);
+    expect(f.calls).toBe(0);
+    f.setState("running");
+    await wait(300);
+    const running = f.calls;
+    expect(running).toBeGreaterThanOrEqual(4);
+    expect(running).toBeLessThanOrEqual(10); // about 20 reads a second, not a busy loop
+    f.setState("suspended");
+    const calls = f.calls;
+    await wait(250);
+    expect(f.calls).toBe(calls);
+    f.setState("running");
+    await wait(150);
+    expect(f.calls).toBeGreaterThan(calls);
+    // dispose cancels what is pending but leaves the shared map sampling, like a borrowed context that keeps running
+    map.dispose();
+    const after = f.calls;
+    await wait(150);
+    expect(f.calls).toBeGreaterThan(after);
+    f.setState("suspended");
+  });
+});
+
 describe("TimeMap fallback", () => {
   it("falls back to currentTime minus outputLatency when the pair is zeros", () => {
     const f = fake();
@@ -187,6 +252,81 @@ describe("TimeMap stability", () => {
   });
 });
 
+describe("TimeWatch report", () => {
+  it("gives the reason and the numbers of a step, and how long ago it was", async () => {
+    const f = fake();
+    const map = new TimeMap(f.ctx);
+    await frames(700, () => map.heard);
+    const before = performance.now() - 100;
+    f.step(0.17);
+    await frames(600, () => map.heard);
+    const watch = map.watch({ since: before });
+    expect(watch.stable).toBe(false);
+    expect(watch.reason).toMatch(/stepped 1[67]\d(\.\d)? ms/);
+    expect(watch.stats.step).toBeGreaterThan(0.16);
+    expect(watch.stats.step).toBeLessThan(0.18);
+    expect(watch.stats.sinceStep).toBeGreaterThan(0.3);
+    expect(watch.stats.sinceStep).toBeLessThan(1.2);
+    expect(watch.stats.pairs).toBeGreaterThan(5);
+    expect(watch.stats.duration).toBeGreaterThan(0.5);
+    watch.dispose();
+    map.dispose();
+  });
+
+  it("is not stuck unstable after a short step that has settled: a watch opened 0.7 s later reads steady", async () => {
+    const f = fake();
+    const map = new TimeMap(f.ctx);
+    await frames(700, () => map.heard);
+    f.step(0.17);
+    await frames(700, () => map.heard);
+    const watch = map.watch();
+    await frames(1300, () => map.heard);
+    expect(watch.stable).toBe(true);
+    expect(watch.reason).toMatch(/^steady/);
+    expect(watch.stats.step).toBe(0);
+    expect(watch.stats.slew).toBeLessThan(0.0015);
+    expect(watch.stats.spread).toBeLessThan(0.001);
+    watch.dispose();
+    map.dispose();
+  });
+
+  it("names a slew and its rate, and a suspended context", async () => {
+    const f = fake();
+    f.slew = 0.004;
+    const map = new TimeMap(f.ctx);
+    const watch = map.watch();
+    await frames(1800, () => map.heard);
+    expect(watch.stable).toBe(false);
+    expect(watch.reason).toMatch(/slewing 3\.\d ms per second|slewing 4\.\d ms per second/);
+    expect(watch.stats.slew).toBeGreaterThan(0.003);
+    expect(watch.stats.slew).toBeLessThan(0.005);
+    watch.dispose();
+
+    f.slew = 0;
+    f.setState("suspended");
+    const idle = map.watch();
+    expect(idle.stable).toBe(false);
+    expect(idle.reason).toMatch(/not running/);
+    idle.dispose();
+    map.dispose();
+  });
+
+  it("dispose freezes the report", async () => {
+    const f = fake();
+    const map = new TimeMap(f.ctx);
+    const watch = map.watch();
+    await frames(300, () => map.heard);
+    watch.dispose();
+    const { reason, stats } = watch;
+    f.step(0.2);
+    await frames(300, () => map.heard);
+    expect(watch.stable).toBe(true);
+    expect(watch.reason).toBe(reason);
+    expect(watch.stats).toEqual(stats);
+    map.dispose();
+  });
+});
+
 describe("TimeMap.atHeard", () => {
   it("fires near the heard moment, once, and can be cancelled", async () => {
     const f = fake();
@@ -224,7 +364,7 @@ describe("TimeMap.atHeard", () => {
 });
 
 describe("engine.time", () => {
-  it("is shared per context, includes the engine's graph latency, and there is no perceivedTime", async () => {
+  it("is shared per context, samples from construction, and includes the engine's graph latency", async () => {
     const engine = new AudioEngine();
     await engine.resume();
     try {
@@ -237,6 +377,26 @@ describe("engine.time", () => {
     } finally {
       engine.dispose();
     }
+  });
+
+  it("the engine's map reads the output timestamp by itself once the context runs, with nobody asking", async () => {
+    const engine = new AudioEngine();
+    let calls = 0;
+    const read = engine.context.getOutputTimestamp.bind(engine.context);
+    engine.context.getOutputTimestamp = () => {
+      calls++;
+      return read();
+    };
+    await engine.resume();
+    const before = calls;
+    await wait(400);
+    expect(calls - before).toBeGreaterThanOrEqual(4);
+    expect(calls - before).toBeLessThanOrEqual(14);
+    engine.dispose();
+    await wait(100);
+    const after = calls;
+    await wait(300);
+    expect(calls).toBe(after); // a closed context stops the sampler
   });
 
   it("engine.dispose cancels pending atHeard callbacks", async () => {

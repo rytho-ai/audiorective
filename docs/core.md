@@ -647,7 +647,7 @@ engine.time.heardAt(performanceTime: number): number;        // seconds heard at
 engine.time.performanceAt(contextTime: number): number;      // ms on the performance.now() scale when a sound scheduled at contextTime is heard
 engine.time.outputAt(performanceTime: number): number;       // like heardAt, without the graph latency (no engine needed)
 engine.time.atHeard(contextTime: number, fn: () => void): () => void; // run fn on the page when that sound is heard; returns cancel
-engine.time.watch(): TimeWatch;                              // { stable: boolean; dispose() }
+engine.time.watch(options?: { since?: number }): TimeWatch;  // { stable, reason, stats, dispose() }
 ```
 
 ```typescript
@@ -671,17 +671,19 @@ playClick(when);
 engine.time.atHeard(when, flash);
 
 // A calibration window: ask the map whether the platform's clock reference moved while taps were recorded.
-const watch = engine.time.watch();
+const watch = engine.time.watch(); // the window starts now; pass { since: firstTap.timeStamp } to start it at a past event
 // ... record taps with heardAt(e.timeStamp), then:
 const usable = watch.stable; // false: ask the player to repeat
-watch.dispose();
+const why = watch.reason; // "stepped 170.2 ms, 0.4 s ago", "slewing 3.9 ms per second", "steady: spread 0.3 ms ..."
+const { step, slew, spread, duration } = watch.stats; // the numbers behind it, in seconds
+watch.dispose(); // freezes stable, reason and stats
 ```
 
 **Which latency it trusts.** The platform's output timestamp pair (`getOutputTimestamp()`) is a measurement of where the output is now in both clocks; the map smooths it and trusts it. `ctx.outputLatency` is an estimate that moves between readings (32, 40 and 48 ms in one session) and read 3 to 5 ms away from the pair; it is used only when no usable pair exists (no `getOutputTimestamp`, an `OfflineAudioContext`, a zeroed pair), as `currentTime - outputLatency`. The graph latency (`engine.latency / sampleRate`) is subtracted for `heard`, `heardAt` and added back by `performanceAt` and `atHeard`; `outputAt` leaves it out. The speaker, DAC or Bluetooth delay beyond what the browser reports is not known to anyone.
 
-**Smoothing.** About 1 pair in 100 read is stale (17 to 24 ms off). The map keeps the median of the offsets read in the last 500 ms, so a lone stale pair never shows (an isolated read, with fewer than 5 pairs in that window, gets the newest pair as it is, so read `heard` every frame or open a `watch()` to get the smoothing): in headless Chromium the frame-to-frame error of a drawn playhead was p99 0.35 ms (against 9.0 ms from the old `currentTime`-based formula and 5.7 ms from an unfiltered pair). A step of 6 ms or more that 3 samples in a row agree on, or any single jump over 50 ms (the 100 to 200 ms step after a stream restart), is followed at once.
+**Smoothing.** About 1 pair in 100 read is stale (17 to 24 ms off). The map keeps the median of the offsets read in the last 500 ms, so a lone stale pair never shows (the map reads the pair itself every 50 ms while the context runs, a timer that costs about 0.1 percent of one core, so a keys-only app with no frame loop gets the same smoothing; only a map less than a quarter of a second old, with fewer than 5 pairs in that window, answers with the newest pair as it is): in headless Chromium the frame-to-frame error of a drawn playhead was p99 0.35 ms (against 9.0 ms from the old `currentTime`-based formula and 5.7 ms from an unfiltered pair). A step of 6 ms or more that 3 samples in a row agree on, or any single jump over 50 ms (the 100 to 200 ms step after a stream restart), is followed at once.
 
-**Stability.** The pair steps 100 to 200 ms right after a stream starts or restarts and then slews. `engine.time.watch()` samples every 50 ms until `dispose()`; its `stable` is false once the pair stepped or slewed faster than 1.5 ms per second during the watch or in the 3 s before it. Open a watch around a calibration and discard the run, and repeat it, when `stable` is false. `atHeard` re-reads the map while it waits, so a step moves the target rather than firing early; it fires within a few ms (timer resolution), so use it to start a drawn effect, not to schedule audio.
+**Stability.** The pair steps 100 to 200 ms right after a stream starts or restarts and then slews. `engine.time.watch({ since? })` opens a window that starts at `since` (page time in ms, default now, at most 30 s back) and reads it from the map's own record, so it holds no timer. Its `stable` is false when, inside the window, the pair stepped by 6 ms or more, slewed faster than 1.5 ms per second over at least a second, or the context was not running. `reason` says which in a sentence (`stepped 170.2 ms, 0.4 s ago`, `slewing 3.9 ms per second`, `context is not running (suspended)`, or `steady: spread 0.3 ms ...`), and `stats` has the numbers in seconds: `pairs`, `duration`, `spread` (10th to 90th percentile of the offsets), `step` (largest jump), `slew` (drift per second) and `sinceStep` (`Infinity` with none). A step that settled before the window began does not count, so a calibration started 0.5 s after a stream restart reads steady while one started in the middle of it names the step. Open a watch around a calibration, show `reason` when `stable` is false, and repeat the run. `dispose()` freezes the three readouts. `atHeard` re-reads the map while it waits, so a step moves the target rather than firing early; it fires within a few ms (timer resolution), so use it to start a drawn effect, not to schedule audio.
 
 Never write an anchor from `heard`: anchors and maths stay in context time (below).
 
@@ -1753,7 +1755,7 @@ types: AudioEngineOptions, BeatEvent, BeatTiming, BufferPlayerOptions, BuildHelp
   ParamSpec, ParamValueDescription, ParamsOf, PcmFromAudioBufferOptions, PlayOptions, PlaySoundOptions, Random,
   Readable, RefusedEdge, RenderOfflineOptions, ReportValue, ResamplePCMOptions, ResampleQuality, SamplerOptions,
   ScheduledEvent, SecondsOf, SignalAccessor, Sound, SoundFactory, SoundHit, SoundVoice, SpatialOptions, TimeMapOptions,
-  TimeWatch, TimedBeatEvent, TimedEvent, ToggleParamSpec, ValueRange, ValuesOf, Voice, WavFormat
+  TimeWatch, TimeWatchOptions, TimeWatchStats, TimedBeatEvent, TimedEvent, ToggleParamSpec, ValueRange, ValuesOf, Voice, WavFormat
 ```
 
 ### `@audiorective/core/peaks`
