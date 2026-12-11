@@ -69,7 +69,7 @@ await context.resume(); // from a user gesture
 clock.play(); // Already playing: leave its position and queued work alone.
 ```
 
-The context belongs to its creator. `new Clock({ context, bpm })` creates its own timeline; pass `{ timeline }` to share an existing one. Both expose `clock.timeline` for beat/time conversion. A future start holds the start position until `when`; pauses hold musical position and seconds position. Tempo changes preserve the current beat. For live tempo curves, custom tick input, count-in and start boundaries, see [advanced](./clock-advanced.md#transport).
+The context belongs to its creator. `new Clock({ context, bpm })` creates its own timeline; pass `{ timeline }` to share an existing one. Both expose `clock.timeline` for beat/time conversion. A future start holds the start position until `when`; pauses hold musical position and seconds position. `resume()` queues the look-ahead again from the paused beat, which sounds one `tickInterval` later (25 ms by default): nothing queued before the pause is lost, and no `refresh()` is needed. Tempo changes preserve the current beat. For live tempo curves, custom tick input, count-in and start boundaries, see [advanced](./clock-advanced.md#transport).
 
 ## Pattern edits and completion
 

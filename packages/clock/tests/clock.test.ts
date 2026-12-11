@@ -122,7 +122,7 @@ describe("Clock — pause/resume", () => {
     expect(clock.state.value).toBe("paused");
   });
 
-  test("resume continues from the frozen beat with no generation bump, and no re-scheduling", () => {
+  test("resume continues from the frozen beat with no generation bump, and re-queues the window from it", async () => {
     const { ctx, timeline, tickSource, clock, windows, misses } = makeHarness(120, 0.1);
     clock.start();
     tickSource.tick(); // window [0, 0.2); previousWindowEndBeat = 0.2 (scheduled 0.1s ahead of now=0)
@@ -133,15 +133,18 @@ describe("Clock — pause/resume", () => {
     clock.resume();
     expect(timeline.generation).toBe(genBeforeResume); // continuous, not a jump
 
-    ctx.currentTime = 100.1; // 0.1s of playing after resume -> 0.2 beats past the frozen 0
+    await Promise.resolve(); // the resume queued its window in one microtask
+    const first = windows[windows.length - 1]!;
+    // pause() cancelled the owned events of [0, 0.2), so the window after the resume starts at the frozen beat, not where that one ended
+    expect(first.beat.start).toBe(0);
+    expect(first.time.current).toBe(100);
+
+    ctx.currentTime = 100.1;
     tickSource.tick();
 
     expect(misses).toHaveLength(0); // no false miss from the pause/resume round-trip
     const last = windows[windows.length - 1]!;
-    // continues exactly from previousWindowEndBeat (0.2) -- the already-scheduled-ahead
-    // portion is never re-emitted, and the new window picks up right where it left off
-    expect(last.beat.start).toBeCloseTo(0.2);
-    expect(last.beat.end).toBeCloseTo(0.4);
+    expect(last.beat.start).toBeCloseTo(first.beat.end); // and the windows after it are contiguous
   });
 
   test("stop -> pause -> resume cannot start playback, so beat 0 is never skipped", () => {

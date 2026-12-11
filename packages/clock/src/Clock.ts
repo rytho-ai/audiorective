@@ -21,6 +21,9 @@ export interface MissedGap {
   lostDuration: number;
 }
 
+/** A pending or running refill of the look-ahead: `refresh()`'s waiter, and the one a resume queues. */
+type Refill = { queued: boolean; promise: Promise<void>; resolve: () => void };
+
 export type TickWindow<TRulers extends Record<string, Ruler<unknown, unknown>>> = CoreTickWindow & {
   /** Readings for each configured ruler over this half-open scheduling window. */
   rulers: { [K in keyof TRulers]: TRulers[K] extends Ruler<infer TWin, unknown> ? TWin : never };
@@ -52,7 +55,7 @@ export type ResetReason = "start" | "stop" | "pause" | "seek" | "detach";
 export type TransportChangeType = "start" | "stop" | "pause" | "resume" | "seek" | "tempo";
 
 /**
- * One change of the transport, reported after it is applied. `when` is the audio-context time it takes effect (`start(when)` reports that time,
+ * One change of the transport, reported after it is applied. `when` is the audio-context time it takes effect (`start(when)` and `resume()` report the time the transport sounds,
  * the others now; a tempo edit reports the time from which the curve may differ, never earlier than now). `beat` is the transport's beat position at
  * `when`: where it starts, resumes, pauses or jumps to, `0` for a stop, and for a tempo change the beat the changed curve passes at `when`.
  */
@@ -201,7 +204,7 @@ export class Clock<TRulers extends Record<string, Ruler<unknown, unknown>> = Rec
   // which scheduler's window registered an owned event; onTick events have no entry
   private readonly _owners = new Map<CancellableEvent, Scheduler>();
   private _ticking = false;
-  private _refill: { queued: boolean; promise: Promise<void>; resolve: () => void } | undefined;
+  private _refill: Refill | undefined;
   private _cancelling = 0;
 
   constructor(options: ClockOptions<TRulers>) {
@@ -397,11 +400,26 @@ export class Clock<TRulers extends Record<string, Ruler<unknown, unknown>> = Rec
    * Continues from the frozen position — not a position jump, `generation`
    * unchanged. A no-op unless the transport is paused, so a stray resume can't
    * rewind a running clock or start a stopped one (see `Timeline._resume`).
+   *
+   * `pause()` cancelled the owned events of the look-ahead window, so the first window after a resume starts at
+   * the paused beat (not where the pre-pause window ended) and is queued at once, in one microtask like `refresh()`.
+   * The paused beat sounds one `tickInterval` from now, like a `start(when)` still ahead: every beat from the resume
+   * point on is queued before it is due, and `change.when` of the "resume" report is that time.
    */
   resume(): void {
     if (this._timeline._transportState !== "paused") return;
-    this._timeline._resume();
-    this._notify({ type: "resume", when: this._timeline.now, beat: this._timeline.timeToBeat(this._timeline.now) });
+    const beat = this._timeline.timeToBeat(this._timeline.now);
+    const lead = this._tickInterval;
+    this._timeline._resume(lead);
+    this._previousWindowEndBeat = beat;
+    // like start() and seek(): stale on purpose, so the first tick is a fresh segment and reports no miss for the time spent paused
+    this._previousWindowEndGeneration = -1;
+    // queued before the report, so a scheduler that calls `refresh()` from its "resume" hook shares this refill
+    const refill = this._queueRefill();
+    queueMicrotask(() => {
+      if (this._refill === refill && refill.queued) this._tick();
+    });
+    this._notify({ type: "resume", when: this._timeline.now + lead, beat });
   }
 
   /** Stops and resets position to beat 0. */
@@ -444,16 +462,7 @@ export class Clock<TRulers extends Record<string, Ruler<unknown, unknown>> = Rec
     if (this._disposed || this._timeline._transportState !== "playing") return Promise.resolve();
     if (this._refill?.queued) return this._refill.promise;
     const now = this._timeline.now;
-    let refill = this._refill;
-    if (!refill) {
-      let resolve!: () => void;
-      const promise = new Promise<void>((done) => {
-        resolve = done;
-      });
-      refill = { queued: false, promise, resolve };
-      this._refill = refill;
-    }
-    refill.queued = true;
+    const refill = this._queueRefill();
     this._cancelOwned(true, now);
     if (this._refill !== refill) return refill.promise;
     // Before the first dispatch, start/seek still owns the exact fill boundary.
@@ -466,6 +475,21 @@ export class Clock<TRulers extends Record<string, Ruler<unknown, unknown>> = Rec
       if (this._refill === refill && refill.queued) this._tick();
     });
     return refill.promise;
+  }
+
+  /** Marks a refill queued (creating its waiter on the first request) and returns it; the caller schedules the microtask that ticks. */
+  private _queueRefill(): Refill {
+    let refill = this._refill;
+    if (!refill) {
+      let resolve!: () => void;
+      const promise = new Promise<void>((done) => {
+        resolve = done;
+      });
+      refill = { queued: false, promise, resolve };
+      this._refill = refill;
+    }
+    refill.queued = true;
+    return refill;
   }
 
   private _finishRefill(): void {

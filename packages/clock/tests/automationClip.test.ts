@@ -152,7 +152,7 @@ describe("AutomationClip with Clock", () => {
     );
     expect(sample(buffer, 0.4)).toBeCloseTo(0.2, 5);
     expect(sample(buffer, 0.8)).toBeCloseTo(0.256, 5);
-    expect(sample(buffer, 1.2)).toBeCloseTo((1.2 - 0.512) / 2, 5);
+    expect(sample(buffer, 1.2)).toBeCloseTo((1.2 - 0.512 - 0.025) / 2, 5); // the resume sounds one tick interval after the call
     clip.dispose();
     clock.dispose();
   });

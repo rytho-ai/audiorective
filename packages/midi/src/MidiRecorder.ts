@@ -1,7 +1,7 @@
 /** Records one Web MIDI input as a clock-aligned take. Mirrors AudioRecorder: a clock scheduler whose `record()` resolves a take.
  * Reads: ./midi-data for take and note types and note-value lengths.
  */
-import { batch, cell, readonlyCell, untracked, type BeatTiming, type Cell, type ReadonlyCell } from "@audiorective/core";
+import { batch, cell, readonlyCell, timeMapOf, untracked, type BeatTiming, type Cell, type ReadonlyCell } from "@audiorective/core";
 import { noteBeats, type MidiNote, type MidiTake, type MidiTakeEvent } from "./midi-data";
 import type { MidiSource } from "./MidiKeyboard";
 
@@ -179,13 +179,9 @@ export class MidiRecorder {
     };
   }
 
-  /** Map the Web MIDI performance timestamp to the audible AudioContext output position. */
+  /** Map a page timestamp (ms) to the audible AudioContext output position, through the context's shared `TimeMap`. */
   private audioTime(performanceTime: number): number {
-    const pair = this.context.getOutputTimestamp?.();
-    if (typeof pair?.contextTime === "number" && typeof pair.performanceTime === "number" && (pair.contextTime > 0 || pair.performanceTime > 0)) {
-      return Math.max(0, pair.contextTime + (performanceTime - pair.performanceTime) / 1000);
-    }
-    return Math.max(0, this.context.currentTime + (performanceTime - performance.now()) / 1000);
+    return Math.max(0, timeMapOf(this.context).outputAt(performanceTime));
   }
 
   private barBeats(clock: RecorderTransport): number {
