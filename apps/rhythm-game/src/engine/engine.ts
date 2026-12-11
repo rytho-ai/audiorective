@@ -68,6 +68,9 @@ const lsSet = (k: string, v: number) => {
   }
 };
 
+/** Events that count as a user gesture for the browser's autoplay rule (a key, a mouse button, a finger lifting) */
+export const GESTURE_EVENTS = ["pointerdown", "pointerup", "click", "keydown", "touchend"] as const;
+
 export function createGameEngine() {
   const audio = createAudioEngine((ctx, { defineGraph }) => {
     const samplers = { ...createSamplers(ctx), ...createHitSamplers(ctx) };
@@ -75,6 +78,9 @@ export function createGameEngine() {
     return { ...samplers };
   });
   const ctx = audio.core.context;
+  // The first gesture anywhere on the page resumes the audio (not only the 開始 button), so a person or an agent that
+  // clicks the page once has working sound. The library re-arms it if the context suspends again.
+  const stopAutoStart = audio.core.autoStart(window, { events: GESTURE_EVENTS });
   const samplers = { kick: audio.kick, snare: audio.snare, hat: audio.hat, crash: audio.crash, clap: audio.clap, bass: audio.bass, lead: audio.lead };
   const hitSamplers = { hitCentre: audio.hitCentre, hitRim: audio.hitRim };
 
@@ -321,6 +327,7 @@ export function createGameEngine() {
     clock.dispose();
     window.removeEventListener("keydown", onKeyDown, true);
     window.removeEventListener("keyup", onKeyUp, true);
+    stopAutoStart();
     audio.core.dispose();
     phase = "idle";
   }

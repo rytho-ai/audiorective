@@ -111,18 +111,28 @@ export function createScreens(host: HTMLElement, S: State, ctl: Ctl): Screens {
     const taps = cal.taps
       .map((v, i) => `<div class="tap ${v != null ? "on" : ""}"><small>${i + 1}</small><b>${v != null ? sgn(v) : "·"}</b></div>`)
       .join("");
+    const unstable = cal.state === "result" && cal.result?.stable === false;
     const res =
       cal.state === "result" && cal.result
-        ? `<div class="calres"><div><span>中位數</span><b>${sgn(cal.result.medianMs, 1)} ms</b></div><div><span>離散</span><b>±${cal.result.spreadMs.toFixed(1)} ms</b></div></div><p class="hint sub">正值代表你按得比聽到／看到的時間晚。</p>`
+        ? `<div class="calres"><div><span>中位數</span><b>${sgn(cal.result.medianMs, 1)} ms</b></div><div><span>離散</span><b>±${cal.result.spreadMs.toFixed(1)} ms</b></div></div>${
+            unstable
+              ? `<div class="warn" role="alert"><b>平台時鐘不穩，這次結果不可靠，請重試。</b><span>${esc(cal.result.reason ?? "")}</span></div>`
+              : `<p class="hint sub">正值代表你按得比聽到／看到的時間晚。</p>`
+          }`
         : "";
     const done = cal.applied[cal.mode];
-    const applied = cal.state === "idle" && done ? `<div class="applied">已套用：中位數 ${sgn(done.medianMs, 1)} ms</div>` : "";
+    const applied =
+      cal.state === "idle" && done
+        ? `<div class="applied">已套用：中位數 ${sgn(done.medianMs, 1)} ms${done.stable === false ? "（不穩，已強制）" : ""}</div>`
+        : "";
     const buttons =
       cal.state === "idle"
         ? btn(a ? "cal-start" : "vcal-start", a ? "開始校準" : "開始視覺校準") + btn("cal-back", "返回", true)
         : running
           ? btn("cal-cancel", "取消", true)
-          : btn("cal-apply", "套用") + btn("cal-retry", "重試", true);
+          : unstable
+            ? btn("cal-retry", "重試") + btn("cal-force", "仍要套用", true)
+            : btn("cal-apply", "套用") + btn("cal-retry", "重試", true);
     return `<h3>校準</h3>${tabs}<p>${intro}</p>${cal.state === "idle" ? "" : `<div class="taps">${taps}</div>`}<div class="status">${esc(cal.status)}</div>${res}${applied}<div class="btns">${buttons}</div>`;
   }
   function resultsCard() {
@@ -314,13 +324,15 @@ export function createScreens(host: HTMLElement, S: State, ctl: Ctl): Screens {
         ctl.emit(`${pre}:retry` as EventName, {} as never);
         break;
       case "cal-apply":
-        if (cal.result) {
+      case "cal-force":
+        // an unstable result is applied only through 仍要套用 (cal-force); the card does not offer 套用 for it
+        if (cal.result && (b.dataset.act === "cal-force" || cal.result.stable !== false)) {
           cal.applied[cal.mode] = cal.result;
           const r = cal.result;
           cal.state = "idle";
           cal.status = "";
           render();
-          ctl.emit(`${pre}:apply` as EventName, { ...r } as never);
+          ctl.emit(`${pre}:apply` as EventName, { ...r, ...(r.stable === false ? { forced: true } : {}) } as never);
         }
         break;
       case "cal-back":
@@ -374,7 +386,7 @@ export function createScreens(host: HTMLElement, S: State, ctl: Ctl): Screens {
     calResult(r) {
       cal.result = r;
       cal.state = "result";
-      cal.status = "完成";
+      cal.status = r.stable === false ? "不穩，建議重試" : "完成";
       if (S.phase === "calibrate") render();
     },
     destroy() {

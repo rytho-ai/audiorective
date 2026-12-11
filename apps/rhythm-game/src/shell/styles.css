@@ -695,6 +695,27 @@ body {
   border-radius: 8px;
   box-shadow: 3px 5px 0 rgba(90, 58, 40, 0.28);
 }
+.rg .warn {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  font-size: 14px;
+  line-height: 1.5;
+  border: 2px solid #e5735c;
+  color: var(--ink);
+}
+.rg .warn b {
+  display: block;
+  color: #e5735c;
+}
+.rg .warn span {
+  display: block;
+  opacity: 0.85;
+  font-family: var(--hand);
+  font-size: 13px;
+}
+.rg[data-theme="paper"] .warn {
+  border-radius: 8px;
+}
 .rg .applied {
   font-size: 14px;
   opacity: 0.9;

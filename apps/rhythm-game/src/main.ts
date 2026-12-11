@@ -49,11 +49,8 @@ if (new URLSearchParams(location.search).has("shelldemo")) {
   const audioSink = {
     status: (t: string) => shell.setCalibrationStatus(t),
     tap: (i: number, ms: number) => shell.calibrationTap(i, ms),
-    result: (r: CalResult) => {
-      shell.calibrationResult(r);
-      // the card says 完成; when the platform clock moved during the taps, say why instead
-      if (!r.stable) shell.setCalibrationStatus(`平台時鐘不穩，建議重試（${r.reason}）`);
-    },
+    // an unstable run (`r.stable` false) carries its reason; the card asks for a retry and applies only on an explicit override
+    result: (r: CalResult) => shell.calibrationResult(r),
   };
   const visualSink = { ...audioSink, flashAt: (t: number) => shell.visualFlashAt(t) };
   shell.on("calibrate:start", () => void engine.startAudioCalibration(audioSink));

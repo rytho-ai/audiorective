@@ -58,6 +58,12 @@ export interface Results {
 export interface CalibrationResult {
   medianMs: number;
   spreadMs: number;
+  /** `false` when the platform clock moved while the taps were made: the card then asks for a retry and applies only on an explicit override. Omitted = no verdict (treated as stable). */
+  stable?: boolean;
+  /** Why the run was called unstable, shown on the card. */
+  reason?: string;
+  /** Only on `calibrate:apply` / `visual-calibrate:apply`: the player applied an unstable result with 仍要套用. */
+  forced?: boolean;
 }
 
 export interface ReadoutRow {

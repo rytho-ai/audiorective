@@ -3,7 +3,11 @@
 // Rules (the one place they are written; the README summarises them):
 //  - A press is judged at its event.timeStamp: KeyInfo.songTime (heard axis) minus the audio calibration.
 //    offset = pressSongTime - audioMs/1000 - note.time; |offset| <= 40 ms Perfect, <= 90 ms Good.
-//  - The note judged is the nearest unjudged note of that lane (highway) or hit type (drum) inside the Good window.
+//  - Matching: a press is credited to the EARLIEST unjudged note of its lane (highway) or hit type (drum) whose Good
+//    window contains the press. Not the nearest: in a dense passage (the drum rim burst at 23.5 to 23.875 s has notes
+//    125 ms apart) windows overlap, and "nearest" gave a press more than about 62 ms off to the neighbouring note, so a
+//    late press scored on the next note and left the one it meant as a Miss. A note stays matchable until its own
+//    window ends, so the press that was meant for it always lands on it first.
 //    A press with no note in reach is a stray: it plays its sound, lights the key, and costs nothing.
 //    A drum press of the wrong type while the other type is in reach shows "wrong" and costs nothing either.
 //  - A note not hit by 90 ms + 50 ms of grace after its time is a Miss (the grace lets a key event that was
@@ -15,8 +19,15 @@
 //    tail - 90 ms completes it (+HOLD_BONUS); an earlier release drops it: markNote(id, "miss"), one Miss, combo 0.
 //    A key that is still down at the tail completes it. Releases while paused are ignored; a hold whose key was
 //    let go during the pause is dropped on resume.
-//  - Only the active layout's chart is judged (the other layout's notes are not "being played"). A layout switch
-//    mid-song therefore judges drum notes before the switch and highway notes after it.
+//  - Only the active layout's chart is judged (the other layout's notes are not "being played"): they pass by
+//    unjudged and are counted as `skipped`.
+//  - Layout switch mid-song (an interactive switch, or set_view from an agent): a note is judged only if the layout
+//    showing it was active before its window opened (note.time - GOOD_S). At the switch, every note whose window is
+//    already open and not yet settled, on either layout, is dropped: neither judged nor counted (it goes to
+//    `skipped`), and a hold in progress is closed without the +100 and without a Miss (its head keeps the score it
+//    got). A big drum note waiting for its second key is dropped with it. Notes whose window opens after the
+//    switch are judged normally on the new layout. Score, combo and everything already judged are untouched.
+//    The switch is noticed once per frame (and on every key event), so the line falls on that frame's time.
 //  - Score: Perfect 300, Good 100, x2 on a big note judged with both keys, +100 per completed hold.
 import type { DrumNote, HighwayNote, Layout, Shell } from "../shell";
 import type { GameEngine, KeyInfo } from "./engine";
@@ -70,6 +81,8 @@ export function createPlay(engine: GameEngine, shell: Shell) {
     highway: engine.charts.highway.map((note) => ({ note, done: false })),
   };
   const down = new Set<string>();
+  /** the layout the items were last settled for (the switch rule runs when it differs from the shell's) */
+  let current: Layout = "drum";
   let s: PlayStats;
   const lat = { handlerMs: [] as number[], aheadMs: [] as number[], n: 0, lastTotal: NaN, meanTotal: NaN, lastHandler: NaN, lastAhead: NaN };
 
@@ -82,6 +95,7 @@ export function createPlay(engine: GameEngine, shell: Shell) {
       }
     }
     down.clear();
+    current = shell.getState().layout;
     s = {
       perfect: 0,
       good: 0,
@@ -172,10 +186,37 @@ export function createPlay(engine: GameEngine, shell: Shell) {
     lat.meanTotal = lat.handlerMs.reduce((a, b) => a + b, 0) / lat.handlerMs.length + lat.aheadMs.reduce((a, b) => a + b, 0) / lat.aheadMs.length;
   }
 
+  // ---- layout switch ----------------------------------------------------------------------------------------------
+  /** drop a note from judging without a verdict: it was in flight when the layout changed */
+  function drop(it: Item) {
+    it.done = true;
+    it.pending = undefined;
+    it.holdKey = undefined;
+    s.skipped++;
+  }
+  /** run the switch rule once when the shell's layout differs from the one the items were settled for */
+  function syncLayout() {
+    const lay = layout();
+    if (lay === current) return;
+    const left = current;
+    current = lay;
+    if (engine.phase !== "playing" && engine.phase !== "paused") return;
+    const ts = nowCorrected();
+    // the layout being left: notes whose window is open or a hold in progress are not judged any more
+    for (const it of items[left]) {
+      if (it.done) continue;
+      const n = it.note;
+      if (it.holdKey || it.pending || ts >= n.time - GOOD_S) drop(it);
+    }
+    // the layout being shown: notes it had no chance to show before their window opened are not judged either
+    for (const it of items[lay]) if (!it.done && ts > it.note.time - GOOD_S) drop(it);
+  }
+
   // ---- key down ------------------------------------------------------------------------------------------------
   function onKeyDown(k: KeyInfo) {
     const handlerStart = performance.now();
     if (k.repeat) return;
+    syncLayout();
     const lay = layout();
     const L = letter(k.code);
     const drumType = DRUM_KEYS[k.code];
@@ -203,16 +244,14 @@ export function createPlay(engine: GameEngine, shell: Shell) {
         hit(waiting, g, off, drumType, true);
         return;
       }
-      // 2. nearest unjudged note of this type in reach
+      // 2. the earliest unjudged note of this type whose window holds the press (the list is in time order)
       let best: Item | null = null;
       let other = false;
       for (const it of list) {
         if (it.done || it.pending) continue;
-        const d = Math.abs(tc - it.note.time);
-        if (d > GOOD_S) continue;
-        if ((it.note as DrumNote).type === drumType) {
-          if (!best || d < Math.abs(tc - best.note.time)) best = it;
-        } else other = true;
+        if (Math.abs(tc - it.note.time) > GOOD_S) continue;
+        if ((it.note as DrumNote).type === drumType) best ??= it;
+        else other = true;
       }
       if (best) {
         const dn = best.note as DrumNote;
@@ -233,14 +272,14 @@ export function createPlay(engine: GameEngine, shell: Shell) {
       return;
     }
 
-    // highway
+    // highway: the earliest unjudged note of this lane whose window holds the press
     let best: Item | null = null;
     for (const it of items.highway) {
       if (it.done || it.holdKey) continue;
       if ((it.note as HighwayNote).lane !== lane) continue;
-      const d = Math.abs(tc - it.note.time);
-      if (d > GOOD_S) continue;
-      if (!best || d < Math.abs(tc - best.note.time)) best = it;
+      if (Math.abs(tc - it.note.time) > GOOD_S) continue;
+      best = it;
+      break;
     }
     shell.keyDown(L);
     if (!best) {
@@ -270,6 +309,7 @@ export function createPlay(engine: GameEngine, shell: Shell) {
     addScore(POINTS.hold);
   }
   function onKeyUp(k: KeyInfo) {
+    syncLayout();
     const L = letter(k.code);
     down.delete(L);
     shell.keyUp(L);
@@ -287,6 +327,7 @@ export function createPlay(engine: GameEngine, shell: Shell) {
   // ---- once per frame: verdicts for notes nobody pressed, pairing windows, finished holds -----------------------
   function tick() {
     if (engine.phase !== "playing") return;
+    syncLayout();
     const now = nowCorrected();
     const lay = layout();
     // notes of the layout nobody is playing pass by without a verdict
@@ -326,6 +367,7 @@ export function createPlay(engine: GameEngine, shell: Shell) {
   // ---- play control ---------------------------------------------------------------------------------------------
   engine.on("start", reset);
   engine.on("resume", () => {
+    syncLayout();
     // a key let go during the pause never reached the hold: drop it now
     for (const it of items[layout()]) if (!it.done && it.holdKey && !down.has(it.holdKey)) dropHold(it);
   });
