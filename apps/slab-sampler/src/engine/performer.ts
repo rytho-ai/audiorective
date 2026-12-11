@@ -185,7 +185,7 @@ export class Performer {
   playhead(pad: Pad): number | null {
     const h = this.hits.get(pad.index);
     if (!h || !h.voice.playing.value) return null;
-    const t = this.gb.core.perceivedTime - h.when;
+    const t = this.gb.core.time.heard - h.when;
     if (t < 0) return null;
     let p = t * h.rate;
     if (h.loop) p %= h.duration;

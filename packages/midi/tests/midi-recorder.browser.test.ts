@@ -338,3 +338,24 @@ describe("MidiRecorder output latency", () => {
     expect(result.startTime).toBeCloseTo(9.95, 6);
   });
 });
+
+describe("MidiRecorder time map", () => {
+  test("the shared map samples the output timestamp from construction, so a keys-only take is smoothed from its first note", async () => {
+    vi.useRealTimers();
+    let calls = 0;
+    let t = 0;
+    const ctx = {
+      state: "running",
+      currentTime: 10,
+      getOutputTimestamp: () => {
+        calls++;
+        t += 2.7; // a pair that moves on at every read, like a running stream
+        return { contextTime: 10 + t / 1000, performanceTime: t };
+      },
+    };
+    const recorder = new MidiRecorder(ctx as unknown as AudioContext, new EventTarget() as MIDIInput);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(calls).toBeGreaterThanOrEqual(5); // no record(), no frame loop
+    recorder.dispose();
+  });
+});

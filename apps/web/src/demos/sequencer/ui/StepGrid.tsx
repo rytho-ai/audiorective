@@ -9,7 +9,7 @@ import { stepFromPattern } from "../audio/stepFromPattern";
  *
  * `currentPattern` is the clock's reactive reading at the render clock,
  * refreshed every tick — subscribing to it is what re-runs this on every
- * tick. The reading itself is taken at `core.perceivedTime`: the same ruler,
+ * tick. The reading itself is taken at `core.time.heard`: the same ruler,
  * at the render clock minus the graph's compensated latency and the output latency.
  * With the limiter's lookahead at 100 ms that gap is most of a sixteenth, so
  * reading at the render clock would light each step before it sounds.
@@ -19,7 +19,7 @@ function useHeardStep(): number | null {
   const state = useValue(machine.state);
   useValue(machine.currentPattern);
   if (state !== "playing") return null;
-  const point = machine.patternAt(core.perceivedTime);
+  const point = machine.patternAt(core.time.heard);
   return point && stepFromPattern(point, machine.patternLength);
 }
 

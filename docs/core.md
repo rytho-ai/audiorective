@@ -578,14 +578,13 @@ Compensation runs on every re-solve of a `defineGraph`: at any join with two or 
 
 ```typescript fragment: signature listing, not runnable code
 engine.latency: ReadonlyCell<number>;       // samples — longest path into ctx.destination across every engine-owned graph
-engine.perceivedTime: number;                // seconds the listener hears now, smooth between render blocks; same number as engine.time.heard
 engine.time: TimeMap;                        // page time <-> audio time: see "Page time and audio time"
 engine.getPathLatency(proc: AudioProcessor): number; // samples from proc's output to ctx.destination
 ```
 
-`perceivedTime` is the schedule time the listener is hearing right now — sound scheduled at `t` is still travelling the graph and the output stage, so the ear lags `ctx.currentTime` by both. It is `engine.time.heard` (below): the platform's output timestamp pair, smoothed, minus the graph latency, so it does not step with the render clock and is safe to draw from at every animation frame. It is what a visualizer or a record-quantize step should compare against instead of `ctx.currentTime`. `getPathLatency(proc)` throws [`LatencyUnknownError`](#latencyunknownerror) when `proc` isn't part of the current solve — built but never wired into a `defineGraph`, dropped from the edge list, its graph disposed, or wired only to an `AudioParam` — a processor with no path to measure.
+`engine.time.heard` (below) is the schedule time the listener is hearing right now — sound scheduled at `t` is still travelling the graph and the output stage, so the ear lags `ctx.currentTime` by both. It is the platform's output timestamp pair, smoothed, minus the graph latency, so it does not step with the render clock and is safe to draw from at every animation frame. It is what a visualizer or a record-quantize step should compare against instead of `ctx.currentTime`. `getPathLatency(proc)` throws [`LatencyUnknownError`](#latencyunknownerror) when `proc` isn't part of the current solve — built but never wired into a `defineGraph`, dropped from the edge list, its graph disposed, or wired only to an `AudioParam` — a processor with no path to measure.
 
-See the [Step Sequencer demo](../apps/web/src/demos/sequencer)'s latency lab for compensation, bypass, a runtime-adjustable worklet latency, and a playhead that reads the clock's ruler at `perceivedTime` rather than at `ctx.currentTime`.
+See the [Step Sequencer demo](../apps/web/src/demos/sequencer)'s latency lab for compensation, bypass, a runtime-adjustable worklet latency, and a playhead that reads the clock's ruler at `time.heard` rather than at `ctx.currentTime`.
 
 ### Which time base for a position model
 
@@ -593,7 +592,7 @@ An app that tracks where a player is (a playhead, a deck position, a beat counte
 
 | Question                                                        | Time base                                                      | Why                                                                                                            |
 | --------------------------------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| What should the screen show now (playhead, meters)?             | `engine.perceivedTime`                                         | It is the time the listener hears, so a drawn playhead lands on the sound                                      |
+| What should the screen show now (playhead, meters)?             | `engine.time.heard`                                            | It is the time the listener hears, so a drawn playhead lands on the sound                                      |
 | Which note did that key press hit? When did the player hear it? | `engine.time.heardAt(event.timeStamp)`                         | An event stamps page time; this converts it to the context time the player was hearing, comparable with `when` |
 | When on the page do I flash for a sound I scheduled at `t`?     | `engine.time.atHeard(t, fn)` or `engine.time.performanceAt(t)` | The reverse: context time to the page clock, with output and graph latency in it                               |
 | When do I start, seek, schedule or sync something?              | `ctx.currentTime`                                              | Every `start(when)`, `setValueAtTime` and look-ahead window is in context time                                 |
@@ -620,7 +619,7 @@ class PositionModel {
 
   /** Drawing: the position the listener is hearing right now. */
   heardPosition(): number {
-    return this.position(engine.perceivedTime);
+    return this.position(engine.time.heard);
   }
 
   play(when = ctx.currentTime): void {
@@ -636,7 +635,7 @@ requestAnimationFrame(() => drawPlayhead(deck.heardPosition())); // the picture 
 declare function drawPlayhead(seconds: number): void;
 ```
 
-Rule: anchors and arithmetic stay in context time; only the last step before pixels (and a record-quantize comparison) moves to `perceivedTime`. Never write an anchor from `perceivedTime`, and never draw from `ctx.currentTime` on a device with latency.
+Rule: anchors and arithmetic stay in context time; only the last step before pixels (and a record-quantize comparison) moves to `time.heard`. Never write an anchor from `time.heard`, and never draw from `ctx.currentTime` on a device with latency.
 
 ### Page time and audio time (`engine.time`)
 
@@ -648,7 +647,7 @@ engine.time.heardAt(performanceTime: number): number;        // seconds heard at
 engine.time.performanceAt(contextTime: number): number;      // ms on the performance.now() scale when a sound scheduled at contextTime is heard
 engine.time.outputAt(performanceTime: number): number;       // like heardAt, without the graph latency (no engine needed)
 engine.time.atHeard(contextTime: number, fn: () => void): () => void; // run fn on the page when that sound is heard; returns cancel
-engine.time.watch(): TimeWatch;                              // { stable: boolean; dispose() }
+engine.time.watch(options?: { since?: number }): TimeWatch;  // { stable, reason, stats, dispose() }
 ```
 
 ```typescript
@@ -672,17 +671,19 @@ playClick(when);
 engine.time.atHeard(when, flash);
 
 // A calibration window: ask the map whether the platform's clock reference moved while taps were recorded.
-const watch = engine.time.watch();
+const watch = engine.time.watch(); // the window starts now; pass { since: firstTap.timeStamp } to start it at a past event
 // ... record taps with heardAt(e.timeStamp), then:
 const usable = watch.stable; // false: ask the player to repeat
-watch.dispose();
+const why = watch.reason; // "stepped 170.2 ms, 0.4 s ago", "slewing 3.9 ms per second", "steady: spread 0.3 ms ..."
+const { step, slew, spread, duration } = watch.stats; // the numbers behind it, in seconds
+watch.dispose(); // freezes stable, reason and stats
 ```
 
 **Which latency it trusts.** The platform's output timestamp pair (`getOutputTimestamp()`) is a measurement of where the output is now in both clocks; the map smooths it and trusts it. `ctx.outputLatency` is an estimate that moves between readings (32, 40 and 48 ms in one session) and read 3 to 5 ms away from the pair; it is used only when no usable pair exists (no `getOutputTimestamp`, an `OfflineAudioContext`, a zeroed pair), as `currentTime - outputLatency`. The graph latency (`engine.latency / sampleRate`) is subtracted for `heard`, `heardAt` and added back by `performanceAt` and `atHeard`; `outputAt` leaves it out. The speaker, DAC or Bluetooth delay beyond what the browser reports is not known to anyone.
 
-**Smoothing.** About 1 pair in 100 read is stale (17 to 24 ms off). The map keeps the median of the offsets read in the last 500 ms, so a lone stale pair never shows (an isolated read, with fewer than 5 pairs in that window, gets the newest pair as it is, so read `heard` every frame or open a `watch()` to get the smoothing): in headless Chromium the frame-to-frame error of a drawn playhead was p99 0.35 ms (against 9.0 ms from the old `currentTime`-based formula and 5.7 ms from an unfiltered pair). A step of 6 ms or more that 3 samples in a row agree on, or any single jump over 50 ms (the 100 to 200 ms step after a stream restart), is followed at once.
+**Smoothing.** About 1 pair in 100 read is stale (17 to 24 ms off). The map keeps the median of the offsets read in the last 500 ms, so a lone stale pair never shows (the map reads the pair itself every 50 ms while the context runs, a timer that costs about 0.1 percent of one core, so a keys-only app with no frame loop gets the same smoothing; only a map less than a quarter of a second old, with fewer than 5 pairs in that window, answers with the newest pair as it is): in headless Chromium the frame-to-frame error of a drawn playhead was p99 0.35 ms (against 9.0 ms from the old `currentTime`-based formula and 5.7 ms from an unfiltered pair). A step of 6 ms or more that 3 samples in a row agree on, or any single jump over 50 ms (the 100 to 200 ms step after a stream restart), is followed at once.
 
-**Stability.** The pair steps 100 to 200 ms right after a stream starts or restarts and then slews. `engine.time.watch()` samples every 50 ms until `dispose()`; its `stable` is false once the pair stepped or slewed faster than 1.5 ms per second during the watch or in the 3 s before it. Open a watch around a calibration and discard the run, and repeat it, when `stable` is false. `atHeard` re-reads the map while it waits, so a step moves the target rather than firing early; it fires within a few ms (timer resolution), so use it to start a drawn effect, not to schedule audio.
+**Stability.** The pair steps 100 to 200 ms right after a stream starts or restarts and then slews. `engine.time.watch({ since? })` opens a window that starts at `since` (page time in ms, default now, at most 30 s back) and reads it from the map's own record, so it holds no timer. Its `stable` is false when, inside the window, the pair stepped by 6 ms or more, slewed faster than 1.5 ms per second over at least a second, or the context was not running. `reason` says which in a sentence (`stepped 170.2 ms, 0.4 s ago`, `slewing 3.9 ms per second`, `context is not running (suspended)`, or `steady: spread 0.3 ms ...`), and `stats` has the numbers in seconds: `pairs`, `duration`, `spread` (10th to 90th percentile of the offsets), `step` (largest jump), `slew` (drift per second) and `sinceStep` (`Infinity` with none). A step that settled before the window began does not count, so a calibration started 0.5 s after a stream restart reads steady while one started in the middle of it names the step. Open a watch around a calibration, show `reason` when `stable` is false, and repeat the run. `dispose()` freezes the three readouts. `atHeard` re-reads the map while it waits, so a step moves the target rather than firing early; it fires within a few ms (timer resolution), so use it to start a drawn effect, not to schedule audio.
 
 Never write an anchor from `heard`: anchors and maths stay in context time (below).
 
@@ -1436,7 +1437,6 @@ class AudioEngine {
   /** Mirrors AudioContext.state: "suspended" until resume() runs, then "running"; "closed" after dispose(). */
   readonly state: ReadonlyCell<AudioContextState>;
   readonly latency: ReadonlyCell<number>; // samples — see Latency (PDC)
-  get perceivedTime(): number; // same number as time.heard
   get time(): TimeMap; // page time <-> audio time, shared per context
   untilReady(): Promise<void>; // resolves when state becomes 'running'; rejects if the engine is disposed first
 
@@ -1625,7 +1625,7 @@ engine.sequencer; // Sequencer
 engine.core.resume(); // resume AudioContext
 engine.core.state.value; // AudioContextState
 engine.core.latency.value; // samples — longest path into ctx.destination
-engine.core.perceivedTime; // what the listener hears now (smooth); engine.core.time maps event.timeStamp to audio time
+engine.core.time.heard; // what the listener hears now (smooth); engine.core.time.heardAt(event.timeStamp) maps an event to audio time
 engine.core.getPathLatency(engine.synth); // samples from synth.output to ctx.destination
 engine.core.dispose(); // cleanup
 engine.core.context; // AudioContext
@@ -1755,7 +1755,7 @@ types: AudioEngineOptions, BeatEvent, BeatTiming, BufferPlayerOptions, BuildHelp
   ParamSpec, ParamValueDescription, ParamsOf, PcmFromAudioBufferOptions, PlayOptions, PlaySoundOptions, Random,
   Readable, RefusedEdge, RenderOfflineOptions, ReportValue, ResamplePCMOptions, ResampleQuality, SamplerOptions,
   ScheduledEvent, SecondsOf, SignalAccessor, Sound, SoundFactory, SoundHit, SoundVoice, SpatialOptions, TimeMapOptions,
-  TimeWatch, TimedBeatEvent, TimedEvent, ToggleParamSpec, ValueRange, ValuesOf, Voice, WavFormat
+  TimeWatch, TimeWatchOptions, TimeWatchStats, TimedBeatEvent, TimedEvent, ToggleParamSpec, ValueRange, ValuesOf, Voice, WavFormat
 ```
 
 ### `@audiorective/core/peaks`
