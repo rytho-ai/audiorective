@@ -1029,8 +1029,8 @@ export function createHighway(cv: HTMLCanvasElement, g: CanvasRenderingContext2D
       play = S.phase === "play" || S.phase === "paused";
     const V: V = { now, perf, T: now, pulse, bl: S.bloom, play, N: N(), dt };
     V.N ? sceneNight(V) : scenePaper(V);
+    drawStrike(V); // the strike bar first, so a note sitting on the line stays visible
     drawNotes(V);
-    drawStrike(V);
     drawKeys(V);
     drawFx(V);
     visualPad(V);

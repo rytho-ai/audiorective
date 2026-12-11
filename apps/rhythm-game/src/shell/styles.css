@@ -123,7 +123,7 @@ body {
 .rg[data-theme="paper"] .rg-veil {
   background: radial-gradient(ellipse at 50% 55%, #f7e9d744, #f7e9d7aa);
 }
-.rg-veil.visual {
+.rg[data-theme] .rg-veil.visual {
   background: none;
   place-items: end center;
   pointer-events: none;
@@ -746,15 +746,4 @@ body {
   background: #fbf6ec;
   border-radius: 10px;
   box-shadow: 3px 4px 0 rgba(90, 58, 40, 0.22);
-}
-.rg-demo-tag {
-  position: absolute;
-  z-index: 7;
-  right: 12px;
-  top: 12px;
-  font: 700 11px var(--hand);
-  letter-spacing: 0.12em;
-  padding: 3px 8px;
-  border: 1.5px dashed currentColor;
-  color: var(--dim);
 }

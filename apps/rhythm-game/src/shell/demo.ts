@@ -105,7 +105,7 @@ export function startDemo(shell: Shell) {
   tag.className = "rg-demo-tag";
   tag.textContent = "示範模式 · 非引擎 · 假時間";
   tag.style.cssText =
-    "position:fixed;left:50%;bottom:3px;transform:translateX(-50%);right:auto;top:auto;z-index:9;pointer-events:none;font:700 11px monospace;letter-spacing:.12em;padding:2px 8px;border:1px dashed #888;color:#888";
+    "position:fixed;left:50%;top:50px;transform:translateX(-50%);z-index:9;pointer-events:none;font:700 11px monospace;letter-spacing:.12em;padding:2px 8px;border:1px dashed #888;color:#888";
   document.body.append(tag);
 
   function tick() {
