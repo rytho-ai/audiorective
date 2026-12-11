@@ -1,6 +1,7 @@
 import { createShell } from "./shell";
 import { createGameEngine } from "./engine/engine";
 import { SONG_SECONDS } from "./engine/song";
+import { createPlay } from "./engine/play";
 
 const shell = createShell(document.getElementById("root")!);
 
@@ -40,10 +41,8 @@ if (new URLSearchParams(location.search).has("shelldemo")) {
     }
   });
 
-  engine.on("ended", () => {
-    // P2 owns results; until judging exists there is nothing to count
-    shell.showResults({ perfect: 0, good: 0, miss: 0, maxCombo: 0, offsetsMs: [] });
-  });
+  // P2: key mapping, judging, hit sounds, score, results (listens to the engine's "start", "resume" and "ended")
+  const play = createPlay(engine, shell);
 
   // ---- calibration ---------------------------------------------------------------------------------
   const audioSink = {
@@ -78,13 +77,15 @@ if (new URLSearchParams(location.search).has("shelldemo")) {
       shell.draw(-2); // at rest: a constant
     }
     engine.tick();
+    play.tick();
     if (t - lastReadout > 250) {
       lastReadout = t;
-      shell.setReadout(engine.readoutRows());
+      shell.setReadout([...engine.readoutRows(), ...play.readoutRows()]);
     }
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
 
   if (probe) void import("./probe").then((m) => m.installProbe(engine, shell));
+  if (probe) void import("./play-probe").then((m) => m.installPlayProbe(engine, shell, play));
 }

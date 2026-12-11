@@ -9,6 +9,7 @@ import { deriveCharts, type Charts } from "./chart";
 import { Kit, createSamplers, type ScheduleEntry } from "./kit";
 import { buildSong, BPM, LEAD_IN_BEATS, SONG_BEATS, SPB } from "./song";
 import { click } from "./voices";
+import { createHitSamplers } from "./hits";
 
 export type Phase = "idle" | "playing" | "paused" | "ended";
 export type KeyInfo = {
@@ -67,12 +68,13 @@ const lsSet = (k: string, v: number) => {
 
 export function createGameEngine() {
   const audio = createAudioEngine((ctx, { defineGraph }) => {
-    const samplers = createSamplers(ctx);
+    const samplers = { ...createSamplers(ctx), ...createHitSamplers(ctx) };
     defineGraph(() => Object.values(samplers).map((s) => [s, ctx.destination] as [typeof s, AudioDestinationNode]));
     return { ...samplers };
   });
   const ctx = audio.core.context;
   const samplers = { kick: audio.kick, snare: audio.snare, hat: audio.hat, crash: audio.crash, clap: audio.clap, bass: audio.bass, lead: audio.lead };
+  const hitSamplers = { hitCentre: audio.hitCentre, hitRim: audio.hitRim };
 
   // ---- the song: one note list, played by the clock, charted from the same list ------------------
   const kit = new Kit(ctx, samplers);
@@ -384,6 +386,7 @@ export function createGameEngine() {
     clip,
     kit,
     samplers,
+    hitSamplers,
     charts,
     margin,
     stallMargin,
