@@ -341,7 +341,7 @@ export async function installProbe(engine: GameEngine, shell: Shell) {
           taps.push({ target, fired: ev.timeStamp });
           window.dispatchEvent(ev);
         };
-        setTimeout(fire, Math.max(0, target - performance.now() - 5));
+        setTimeout(fire, Math.max(0, target - performance.now() - 14));
       });
       if (scheduled.size >= count) clearInterval(iv);
     }, 40);

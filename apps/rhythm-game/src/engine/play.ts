@@ -60,6 +60,8 @@ export type PlayStats = {
   holdsCompleted: number;
   bigPaired: number;
   bigLone: number;
+  /** notes of the layout that was not active when they passed */
+  skipped: number;
 };
 
 export function createPlay(engine: GameEngine, shell: Shell) {
@@ -90,6 +92,7 @@ export function createPlay(engine: GameEngine, shell: Shell) {
       holdsCompleted: 0,
       bigPaired: 0,
       bigLone: 0,
+      skipped: 0,
     };
     shell.setCombo(0);
     shell.setScore(0);
@@ -279,6 +282,17 @@ export function createPlay(engine: GameEngine, shell: Shell) {
     if (engine.phase !== "playing") return;
     const now = nowCorrected();
     const lay = layout();
+    // notes of the layout nobody is playing pass by without a verdict
+    const away = lay === "drum" ? "highway" : "drum";
+    for (const it of items[away]) {
+      if (it.done) continue;
+      if (now > it.note.time + ((it.note as HighwayNote).duration ?? 0) + GOOD_S + MISS_GRACE_S) {
+        it.done = true;
+        it.pending = undefined;
+        it.holdKey = undefined;
+        s.skipped++;
+      }
+    }
     for (const it of items[lay]) {
       if (it.done) continue;
       const n = it.note;

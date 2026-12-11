@@ -82,7 +82,7 @@ export function installPlayProbe(engine: GameEngine, shell: Shell, play: Play) {
               fire(ev.type, ev.code);
               log.push({ id: plan.id, at: target, fired: before, type: ev.type, code: ev.code });
             },
-            Math.max(0, target - performance.now() - 4),
+            Math.max(0, target - performance.now() - 25),
           );
         });
       }
@@ -95,7 +95,17 @@ export function installPlayProbe(engine: GameEngine, shell: Shell, play: Play) {
   }
   engine.on("ended", stopPlayer);
 
+  const click = (label: string) => {
+    const b = [...document.querySelectorAll("button")].find(
+      (x) => x.textContent?.replace(/\s+/g, " ").includes(label) && x.getClientRects().length > 0,
+    );
+    b?.click();
+    return !!b;
+  };
+  engine.on("start", () => sent.clear());
+
   const api = {
+    click,
     fire,
     startPlayer,
     stopPlayer,
@@ -109,15 +119,16 @@ export function installPlayProbe(engine: GameEngine, shell: Shell, play: Play) {
         if (st.do === "resume")
           await new Promise((r) => setTimeout(r, 400)); // real time: the song is frozen
         else while (engine.heardSongTime() < st.at || engine.phase === "idle") await new Promise((r) => setTimeout(r, 10));
-        if (st.do === "pause") {
-          engine.pause();
-          shell.setPaused(true);
-        } else if (st.do === "resume") {
-          shell.setPaused(false);
-          engine.resume();
-        } else if (st.do === "restart") await engine.restart();
-        else if (st.do === "layout") shell.setLayout(st.arg as "drum" | "highway");
-        else if (st.do === "theme") shell.setTheme(st.arg as "night" | "paper");
+        // the same events a user's clicks make: the shell's own buttons
+        if (st.do === "pause") click("暫停");
+        else if (st.do === "resume") click("繼續");
+        else if (st.do === "restart") {
+          click("暫停");
+          await new Promise((r) => setTimeout(r, 300));
+          click("重新開始");
+          await new Promise((r) => setTimeout(r, 300));
+        } else if (st.do === "layout") click(st.arg === "highway" ? "版面 鼓線" : "版面 公路");
+        else if (st.do === "theme") click("主題");
         done.push(`${st.do}@${engine.heardSongTime().toFixed(2)}`);
       }
       return done;
