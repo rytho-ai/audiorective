@@ -1,7 +1,8 @@
 // In-page measurement the agent tools need: an audio calibration run driven by synthetic Space taps.
-// Whether the platform's output timestamp held still during the run is the library's `engine.time.watch().stable`,
-// reported by the engine's own calibration; nothing here samples or judges the timestamp.
-import type { GameEngine } from "../engine/engine";
+// Whether the platform's output timestamp held still during the run is the library's `engine.time.watch({ since })`,
+// read by the engine's own calibration; nothing here samples or judges the timestamp.
+import type { TimeWatchStats } from "@audiorective/core";
+import type { CalResult, GameEngine } from "../engine/engine";
 
 export type CalibrationAttempt = {
   tapOffsetMs: number;
@@ -11,8 +12,12 @@ export type CalibrationAttempt = {
   tapsMs: number[];
   /** median minus the requested tap offset: what the game's own clock mapping got wrong */
   errorMs: number;
-  /** the library said the platform timestamp stayed steady during the run and in the 3 s before it (`TimeWatch.stable`) */
+  /** the library said the platform timestamp stayed steady from the first counted tap to the last (`TimeWatch.stable`) */
   stable: boolean;
+  /** the library's sentence for it: `steady: spread 0.3 ms ...` or `stepped 170.2 ms, 0.4 s ago` */
+  reason: string;
+  /** the numbers behind it (`TimeWatch.stats`, seconds) */
+  stats: TimeWatchStats;
 };
 
 /**
@@ -35,7 +40,7 @@ export function runSyntheticCalibration(engine: GameEngine, tapOffsetMs: number,
     const sink = {
       status: () => {},
       tap: (_i: number, ms: number) => tapsMs.push(ms),
-      result: (r: { medianMs: number; spreadMs: number; stable: boolean }) =>
+      result: (r: CalResult) =>
         finish(() => {
           resolve({
             tapOffsetMs,
@@ -44,6 +49,8 @@ export function runSyntheticCalibration(engine: GameEngine, tapOffsetMs: number,
             tapsMs: tapsMs.map((x) => +x.toFixed(2)),
             errorMs: +(r.medianMs - tapOffsetMs).toFixed(3),
             stable: r.stable,
+            reason: r.reason,
+            stats: r.stats,
           });
         }),
     };

@@ -331,14 +331,13 @@ export function gameTools(engine: GameEngine, shell: Shell, play: Play, player: 
     {
       name: "read_timing",
       description:
-        "The timing readout: platform latencies (base, output, graph), the output-timestamp lead of the audio clock, scheduler margin and misses, and the measured input-to-sound delay (only after key presses this page; run the autoplayer first). Also watches the platform timestamp for stabilityMs (default 600) and says whether it is stable (engine.time.watch: false if it stepped or slewed during the watch or in the 3 s before): an unstable timestamp makes calibration unreliable.",
-      inputSchema: schema({ stabilityMs: { type: "number", description: "sampling window in ms, 200..5000 (default 600)" } }),
+        "The timing readout: platform latencies (base, output, graph), the output-timestamp lead of the audio clock, scheduler margin and misses, and the measured input-to-sound delay (only after key presses this page; run the autoplayer first). Also says whether the platform timestamp was steady over the last stabilityMs (default 600; engine.time.watch({ since }): false if it stepped or slewed in that window), with the library's reason and numbers: an unstable timestamp makes calibration unreliable.",
+      inputSchema: schema({ stabilityMs: { type: "number", description: "look-back window in ms, 200..5000 (default 600)" } }),
       call: async (args: Args) => {
         const win = args.stabilityMs === undefined ? 600 : num(args.stabilityMs, "stabilityMs", 200, 5000);
         if (typeof win === "string") return fail(win);
-        const watch = engine.time.watch();
-        await sleep(win);
-        const stable = watch.stable;
+        const watch = engine.time.watch({ since: performance.now() - win }); // the map has been sampling by itself
+        const { stable, reason, stats } = watch;
         watch.dispose();
         const p = engine.platform();
         const lat = play.latency();
@@ -373,6 +372,8 @@ export function gameTools(engine: GameEngine, shell: Shell, play: Play, player: 
               }
             : "no key presses yet this page",
           timestampStable: stable,
+          timestampReason: reason,
+          timestampStats: stats,
           calibration: { audioMs: engine.offsets.audioMs, visualMs: engine.offsets.visualMs },
         });
       },
@@ -380,7 +381,7 @@ export function gameTools(engine: GameEngine, shell: Shell, play: Play, player: 
     {
       name: "run_calibration",
       description:
-        "Run the audio calibration with synthetic Space taps tapOffsetMs after each click (positive = late) and return the measured median and spread (8 taps), the error against the requested offset, and whether the platform output timestamp was stable during the run. An unstable run (right after the audio stream restarted) can read wildly wrong values: it is repeated up to attempts times and the answer says 'trust: false' if no attempt was stable. Takes about 7 s per attempt. Not while a game is running. apply:true applies the median only when the run was stable. Needs audio allowed.",
+        "Run the audio calibration with synthetic Space taps tapOffsetMs after each click (positive = late) and return the measured median and spread (8 taps), the error against the requested offset, and whether the platform output timestamp was stable from the first counted tap to the last, with the library's reason and numbers. An unstable run (right after the audio stream restarted) can read wildly wrong values: it is repeated up to attempts times and the answer says 'trust: false' if no attempt was stable. Takes about 7 s per attempt. Not while a game is running. apply:true applies the median only when the run was stable. Needs audio allowed.",
       inputSchema: schema({
         tapOffsetMs: { type: "number", description: "how late the synthetic taps are, -150..150 ms (default 0)" },
         attempts: { type: "number", description: "max runs while the timestamp is unstable, 1..4 (default 3)" },
@@ -418,11 +419,13 @@ export function gameTools(engine: GameEngine, shell: Shell, play: Play, player: 
           trust: !!stableOne,
           verdict: stableOne
             ? `stable: median ${final.medianMs} ms, spread ${final.spreadMs} ms for taps ${tap} ms late`
-            : `NOT stable in ${attempts.length} attempt(s): the platform timestamp stepped or slewed during or just before the run. The numbers below are not a calibration; try again in a few seconds.`,
+            : `NOT stable in ${attempts.length} attempt(s): the platform timestamp stepped or slewed during the counted taps (${final.reason}). The numbers below are not a calibration; try again in a few seconds.`,
           tapOffsetMs: tap,
           final,
           attempts: attempts.length,
-          earlierAttempts: attempts.slice(0, attempts.indexOf(final)).map((a) => ({ medianMs: a.medianMs, spreadMs: a.spreadMs, stable: a.stable })),
+          earlierAttempts: attempts
+            .slice(0, attempts.indexOf(final))
+            .map((a) => ({ medianMs: a.medianMs, spreadMs: a.spreadMs, stable: a.stable, reason: a.reason })),
           applied,
           audioCalibrationNowMs: engine.offsets.audioMs,
         });

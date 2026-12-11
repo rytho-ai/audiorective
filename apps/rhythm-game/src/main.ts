@@ -1,5 +1,5 @@
 import { createShell } from "./shell";
-import { createGameEngine } from "./engine/engine";
+import { createGameEngine, type CalResult } from "./engine/engine";
 import { SONG_SECONDS } from "./engine/song";
 import { createPlay } from "./engine/play";
 import { createAutoPlayer } from "./engine/autoplayer";
@@ -51,7 +51,11 @@ if (new URLSearchParams(location.search).has("shelldemo")) {
   const audioSink = {
     status: (t: string) => shell.setCalibrationStatus(t),
     tap: (i: number, ms: number) => shell.calibrationTap(i, ms),
-    result: (r: { medianMs: number; spreadMs: number }) => shell.calibrationResult(r),
+    result: (r: CalResult) => {
+      shell.calibrationResult(r);
+      // the card says 完成; when the platform clock moved during the taps, say why instead
+      if (!r.stable) shell.setCalibrationStatus(`平台時鐘不穩，建議重試（${r.reason}）`);
+    },
   };
   const visualSink = { ...audioSink, flashAt: (t: number) => shell.visualFlashAt(t) };
   shell.on("calibrate:start", () => void engine.startAudioCalibration(audioSink));

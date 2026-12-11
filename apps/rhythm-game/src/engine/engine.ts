@@ -2,7 +2,7 @@
 // P2 hooks in through `engine.input` (key events with context-time stamps) and reads
 // `engine.songTimeAtContextTime`, `engine.heardSongTime`, `engine.calibration`.
 // Page time <-> audio time is the library's `engine.time` (TimeMap); nothing here maps clocks by hand.
-import { createEngine as createAudioEngine, type TimeWatch } from "@audiorective/core";
+import { createEngine as createAudioEngine, type TimeWatchStats } from "@audiorective/core";
 import { Clock } from "@audiorective/clock";
 import { MidiClip } from "@audiorective/midi";
 import { StepSequencer } from "@audiorective/sequencer";
@@ -25,6 +25,8 @@ export type KeyInfo = {
   songTime: number;
 };
 export type Offsets = { audioMs: number; visualMs: number };
+/** what a calibration run found: the offsets, and whether the platform timestamp held still while the counted taps were made */
+export type CalResult = { medianMs: number; spreadMs: number; stable: boolean; reason: string; stats: TimeWatchStats };
 
 /** min / mean over a stream of numbers (seconds) */
 export class Stat {
@@ -216,14 +218,14 @@ export function createGameEngine() {
     times: number[]; // click or flash times (ctx time, heard axis), ascending
     offsets: number[]; // ms, one per counted tap
     sink: CalSink;
-    watch?: TimeWatch;
+    firstTapAt?: number; // page time of the first counted tap: the stability window starts here
     stop: () => void;
     nextFlash?: number;
   };
   type CalSink = {
     status(text: string): void;
     tap(index: number, offsetMs: number): void;
-    result(r: { medianMs: number; spreadMs: number; stable: boolean }): void;
+    result(r: CalResult): void;
     flashAt?(t: number): void;
   };
   const COUNT_IN = 4; // clicks (or flashes) the player only listens to
@@ -266,7 +268,6 @@ export function createGameEngine() {
     );
     seq.lanes.click.steps[0].pitch = 7;
     seq.lanes.click.output.connect(ctx.destination);
-    const watch = time.watch(); // was the platform's timestamp steady while the player tapped?
     const cclock = new Clock({ context: ctx, bpm: BPM, lookAhead: 0.3 });
     cclock.attach(seq);
     cclock.start(ctx.currentTime + 0.4);
@@ -275,9 +276,7 @@ export function createGameEngine() {
       times,
       offsets: [],
       sink,
-      watch,
       stop: () => {
-        watch.dispose();
         cclock.stop();
         cclock.dispose();
         seq.dispose();
@@ -291,18 +290,13 @@ export function createGameEngine() {
   function startVisualCalibration(sink: CalSink) {
     stopCalibration();
     const first = time.heard + 1.2;
-    const watch = time.watch();
     let cancel = () => {};
     const c: Cal = {
       kind: "visual",
       times: [first],
       offsets: [],
       sink,
-      watch,
-      stop: () => {
-        cancel();
-        watch.dispose();
-      },
+      stop: () => cancel(),
     };
     const armNext = (flash: number) => {
       cancel = time.atHeard(flash + 0.2, () => {
@@ -326,11 +320,16 @@ export function createGameEngine() {
     if (best < 0 || Math.abs(cal.times[best] - t) > 0.25) return cal.sink.status("離拍點太遠，再試一次");
     if (best < COUNT_IN) return cal.sink.status(`先聽 ${COUNT_IN} 下，再跟著敲空白鍵`);
     const off = (t - cal.times[best]) * 1000;
+    cal.firstTapAt ??= ts;
     cal.offsets.push(off);
     cal.sink.tap(cal.offsets.length - 1, off);
     cal.sink.status(`第 ${cal.offsets.length} / ${TAPS} 下`);
     if (cal.offsets.length === TAPS) {
-      const result = { medianMs: median(cal.offsets), spreadMs: spread(cal.offsets), stable: cal.watch?.stable ?? true };
+      // Steady since the first counted tap? A step before it (the stream restart) is over and does not count.
+      const watch = time.watch({ since: cal.firstTapAt });
+      const { stable, reason, stats } = watch;
+      watch.dispose();
+      const result = { medianMs: median(cal.offsets), spreadMs: spread(cal.offsets), stable, reason, stats };
       cal.stop();
       cal.sink.result(result);
     }
