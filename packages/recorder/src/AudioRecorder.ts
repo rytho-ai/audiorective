@@ -52,7 +52,11 @@ function noteBeats(value: string, barBeats: number): number {
 
 export type AudioRecorderState = "idle" | "armed" | "recording" | "stopping" | "disposed";
 export interface AudioRecorderOptions {
-  /** Captured channel count, with discrete up/down-mixing by Web Audio. Default: 2. */
+  /**
+   * Captured channel count. Default: 2. With `channels: 1` the input is **mixed down to mono** by Web Audio's speaker rules: a stereo source is recorded as
+   * (L + R) / 2, a mono source as it is, and 4, 5.1 and other layouts by the standard downmix. With 2 or more channels the mix is discrete: channel *n* of the
+   * source is channel *n* of the take, extra source channels are dropped and missing ones are silent.
+   */
   channels?: number;
   /** Aborting the signal calls `dispose()`. */
   signal?: AbortSignal;
@@ -204,7 +208,13 @@ export class AudioRecorder extends AudioProcessor<{}, AudioRecorderCells> {
   constructor(context: BaseAudioContext, options: AudioRecorderOptions = {}) {
     const channels = options.channels ?? 2;
     if (!Number.isInteger(channels) || channels < 1 || channels > 32) throw new RangeError("AudioRecorder channels must be an integer from 1 to 32.");
-    const source = new GainNode(context, { channelCount: channels, channelCountMode: "explicit", channelInterpretation: "discrete" });
+    // One channel is a mono mix of whatever arrives (the speaker rules: stereo is (L + R) / 2), the way a mono output of the same graph would sound; more
+    // channels are taken as they are, channel n to channel n.
+    const source = new GainNode(context, {
+      channelCount: channels,
+      channelCountMode: "explicit",
+      channelInterpretation: channels === 1 ? "speakers" : "discrete",
+    });
     // A silent pull path keeps everything wired to `input` processed even while no take is armed: sources and automation upstream then run on the
     // audio clock from the start, so a take holds what played at that time and not material that began late. It sends nothing to the destination.
     source.connect(new GainNode(context, { gain: 0 })).connect(context.destination);

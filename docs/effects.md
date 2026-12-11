@@ -583,7 +583,7 @@ defineGraph(
 `PitchShift` has one param surface — `pitch` in semitones (-24..24) — over two interchangeable engines, chosen with `engine`. `pitch` is a JS-rate `Param<number>`, not a `SchedulableParam`: the stretch engine applies it through an asynchronous worklet message, and the granular engine switches its delay-sweep direction and range at 0 semitones, so neither can follow a sample-accurate ramp. Set `pitch.value` from the main thread; do not expect `setValueAtTime` or ramps on it. This is a deliberate exception to the schedulable-by-default rule for audio-rate params.
 
 - **`"granular"` (default).** Two delay lines swept by out-of-phase sawtooth LFOs and crossfaded — native nodes, no worklet, works everywhere including `OfflineAudioContext` with no setup. Latency is half of `windowSize` (default 0.1 s, so 50 ms) converted to samples, fixed for the processor's lifetime: the grains sweep the whole window with the crossfade centred on it. A short window (`windowSize` at or below ~0.02 s) keeps latency low for pad chains that must stay tight against a beat, at the cost of an audible warble; the default 0.1 s window is smoother but smears pitch by roughly ±15 Hz. `cells.status` is `"ready"` immediately and `ready` resolves right away — there's nothing to load.
-- **`"stretch"`.** Backed by [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch), a polyphonic WASM AudioWorklet with real formant handling. Construct with `engine: "stretch"`; it needs the optional peer dependency `signalsmith-stretch` (`npm i signalsmith-stretch`), loaded lazily when the engine is created, so the root entry, the other effects and the granular engine never touch it. The node is silent until its worklet module loads and starts — only the `1 − wet` dry share passes until `cells.status` is `"ready"` (`wet: 1` is silent; await `ready` to know when). `stretch.blockMs` trades latency for quality: a smaller block lowers latency and stresses quality more, a larger one (the useful range runs roughly 40–120 ms) gets closer to offline-quality pitch shifting. `latency` is read back from the node in samples once it starts and is exposed as a `Param<number>` that updates live, so the graph re-solves compensation when it changes. Every stretch-node method (`configure`, `schedule`, `start`, `latency`) is an async round-trip to the worklet thread; `PitchShift` awaits each of them internally before resolving `ready`. If `signalsmith-stretch` cannot be loaded, `ready` rejects with the install error below and `cells.status` becomes `"error"`.
+- **`"stretch"`.** Backed by [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch), a polyphonic WASM AudioWorklet with real formant handling. Construct with `engine: "stretch"`; it needs the optional peer dependency `signalsmith-stretch` (`npm i signalsmith-stretch`), loaded lazily when the engine is created, so the root entry, the other effects and the granular engine never touch it. The node is silent until its worklet module loads and starts — only the `1 − wet` dry share passes until `cells.status` is `"ready"` (`wet: 1` is silent; await `ready` to know when). `stretch.blockMs` trades latency for quality: a smaller block lowers latency and stresses quality more, a larger one (the useful range runs roughly 40–120 ms) gets closer to offline-quality pitch shifting; [Stretch accuracy](#stretch-accuracy) has the measured pitch error per block size. `latency` is read back from the node in samples once it starts and is exposed as a `Param<number>` that updates live, so the graph re-solves compensation when it changes. Every stretch-node method (`configure`, `schedule`, `start`, `latency`) is an async round-trip to the worklet thread; `PitchShift` awaits each of them internally before resolving `ready`. If `signalsmith-stretch` cannot be loaded, `ready` rejects with the install error below and `cells.status` becomes `"error"`.
 
 ```typescript
 import { PitchShift } from "@audiorective/effects";
@@ -596,6 +596,35 @@ const stretch = new PitchShift(ctx, { engine: "stretch", pitch: -5, stretch: { b
 await stretch.ready;
 console.log(stretch.latency.value); // samples, known only after `ready`
 ```
+
+### Stretch accuracy
+
+The stretch engine realises the requested `pitch` only to within a fraction of its analysis bin, which is `1 / blockMs` wide (25 Hz at 40 ms, 12.5 Hz at 80 ms), and the error is not a constant offset: it depends on where the shifted partial lands between bins. It is zero when the shifted frequency sits on a bin centre and largest in between, so it repeats every bin width as the shift changes, and a held tone is pulled back toward the nearest bin centre. The error shrinks with a longer block; it does not depend on the amount requested, on `tonalityHz` or on the sample rate. The detected pitch and the requested ratio are not at fault: `pitch` reaches the worklet unrounded, and the latency stays exactly `blockMs`.
+
+Error in cents (realised minus requested, so positive means the shift came out sharp of the request) of a 266 Hz tone shifted through `PitchShift`, offline at 48 kHz, FFT peak with interpolation over a steady 5 s stretch:
+
+| `blockMs` | latency | sine +30 c | sine -50 c | harmonic +30 c | harmonic -50 c |
+| --------- | ------- | ---------- | ---------- | -------------- | -------------- |
+| 20        | 20 ms   | -1.8       | +35.0      | -0.7           | +26.0          |
+| 40        | 40 ms   | +0.5       | +26.2      | +0.9           | +25.9          |
+| 80        | 80 ms   | +6.6       | +5.2       | +6.7           | +5.0           |
+
+"Harmonic" is 24 partials at 1/h. A -50 cent request at 40 ms lands near -24 cents: half corrected. The table is one fundamental; the same sweep over fundamentals of 130, 196, 266, 330 and 440 Hz and eight shifts from 0.3 to 3.4 semitones, up and down, gives the typical and worst error per block:
+
+| `blockMs` | sine, mean / max | harmonic, mean / max |
+| --------- | ---------------- | -------------------- |
+| 20        | 27.9 / 102.3     | 33.8 / 127.0         |
+| 30        | 19.5 / 74.2      | 24.2 / 121.7         |
+| 40        | 14.9 / 54.0      | 16.2 / 57.0          |
+| 60        | 9.9 / 34.8       | 9.6 / 30.9           |
+| 80        | 6.8 / 27.0       | 6.8 / 26.7           |
+| 120       | 5.6 / 19.4       | 5.6 / 18.6           |
+
+Absolute cents, mean / max. The lowest fundamentals are the worst, because their harmonics sit only a few bins apart. A real voice does better than the sweep on steady voiced frames: `apps/web/public/stems/vox.mp3`, first 27 s of singing, constant shifts of +30, -50, +100, -170, +70 and -90 cents, pitch tracked on input and output by YIN, median error 1.3 cents (p90 3.1) at 40 ms and 0.6 cents (p90 2.0) at 80 ms. A closed loop that corrects toward a target note while the pitch moves adds the lag of its own detection to this; measure it in the app, not from these tables.
+
+Choosing `blockMs`: 40 ms is enough when a few tens of cents of tolerance is fine, and each extra 40 ms of block is 40 ms more delay in a live monitor. A held, nearly pure tone (a whistle, a soft vowel, a sine) at 40 ms can come out with half of a small correction missing; use 80 ms, or let the app detect its own output and trim the request, since the error is steady for a steady tone.
+
+What was tried, at the same latency (`blockMs` 40, 266 Hz and the sweep above): `tonalityHz` (2000, 16000, 22000), `formantBaseHz` (300) and `splitComputation` left the error unchanged (`splitComputation` also added 10 ms of latency), and 44.1 kHz gave the same size of error (sine mean 11.8, max 40.5 over the sweep). Signalsmith's `intervalMs` (the hop between blocks, `blockMs / 4` by default) is the one knob that moves the error: at `blockMs / 16` the sine sweep falls from a mean of 14.9 to 4.5 cents (max 54.0 to 14.5), but the harmonic sweep stays at 18.0 (max 46.4) and the cost is about 2.3 times the CPU (an 8 s mono render took 283 ms against 124 ms). It is therefore not exposed: it helps only tones that are nearly pure. The bound is the algorithm's frequency resolution, not a setting here, and `blockMs` is the lever. `tests/pitchShiftStretchAccuracy.browser.test.ts` pins the 266 Hz table, and `VITE_ACCURACY_SWEEP=<blockMs>:<sine|harmonic>` runs the sweep.
 
 ## TimeStretch
 
