@@ -341,3 +341,45 @@ test("an oscillator wired only to the recorder keeps its phase when the take is 
   expect(take.channels[0][0]).toBeCloseTo(0, 3);
   expect(take.channels[0][20]).toBeCloseTo(Math.sin((2 * Math.PI * 50 * 20) / sampleRate), 3);
 });
+
+/** Records `left` and `right` (constant levels) through a recorder of `channels` channels for 0.1 s and returns the take. */
+async function recordStereo(channels: number, left: number, right: number) {
+  const sampleRate = 48_000;
+  const context = new OfflineAudioContext(2, sampleRate / 2, sampleRate);
+  const recorder = new AudioRecorder(context, { channels });
+  disposers.push(() => recorder.dispose());
+  const merger = new ChannelMergerNode(context, { numberOfInputs: 2 });
+  const sources = [left, right].map((offset, side) => {
+    const source = new ConstantSourceNode(context, { offset });
+    source.connect(merger, 0, side);
+    source.start(0);
+    return source;
+  });
+  merger.connect(recorder.input);
+  const recording = recorder.record({ when: 0.1 });
+  await vi.waitFor(() => expect(recorder.cells.startsAt.value).toBe(0.1));
+  const stopped = recorder.stop({ when: 0.2 });
+  await context.startRendering();
+  const take = await stopped;
+  expect(await recording).toBe(take);
+  sources.forEach((source) => source.stop());
+  return take;
+}
+
+test("channels: 1 on a stereo source mixes down to (L + R) / 2, not channel 0 alone", async () => {
+  const take = await recordStereo(1, 0.6, -0.2); // the channels differ, and have opposite signs, so a pick of one channel cannot read as the mix
+  expect(take.channels).toHaveLength(1);
+  const mono = take.channels[0];
+  expect(mono).toHaveLength(4800);
+  expect(mono[0]).toBeCloseTo(0.2, 6); // (0.6 + -0.2) / 2
+  expect(mono[4799]).toBeCloseTo(0.2, 6);
+});
+
+test("channels: 1 on a mono source records it unchanged, and a stereo recorder still keeps each channel as it is", async () => {
+  const mono = await recordStereo(1, 0.4, 0.4); // identical channels mix to the same level
+  expect(mono.channels[0][100]).toBeCloseTo(0.4, 6);
+  const stereo = await recordStereo(2, 0.6, -0.2);
+  expect(stereo.channels).toHaveLength(2);
+  expect(stereo.channels[0][100]).toBeCloseTo(0.6, 6);
+  expect(stereo.channels[1][100]).toBeCloseTo(-0.2, 6);
+});

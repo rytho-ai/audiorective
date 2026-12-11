@@ -1031,16 +1031,43 @@ effect(() => {
 | `midi`    | Its MIDI number (A4 is 69).                                                                             |
 | `cents`   | How far `hz` is from that note, about -50 to 50 (up to 60 on a held note, see below); negative is flat. |
 | `clarity` | 0 to 1, how periodic the latest frame was; also given while not voiced.                                 |
+| `time`    | The audio time the reading describes: context seconds at the centre of its analysis window (see below). |
 
-`PitchReading` is a union on `voiced`: after `if (reading.voiced)`, `hz`, `midi`, `note` and `cents` are `number` / `string`, with no null checks; in the other branch they are `null`. A `const { voiced, note } = reading` destructuring narrows too (TypeScript 4.6 and later), but only while the fields come from one `const` destructuring of the whole reading.
+`cells.reading` holds a `LivePitchReading`, a `PitchReading` plus `time`. `PitchReading` is a union on `voiced`: after `if (reading.voiced)`, `hz`, `midi`, `note` and `cents` are `number` / `string`, with no null checks; in the other branch they are `null`. A `const { voiced, note } = reading` destructuring narrows too (TypeScript 4.6 and later), but only while the fields come from one `const` destructuring of the whole reading.
 
 `LivePitch` options (all optional): `minHz` (30), `maxHz` (2000), `hop` (0.01 s), `minClarity` (0.8), `minLevelDb` (-55 dBFS), `hold` (0.06 s, see below) and `a4` (440 Hz, the tuning of `note` and `cents`).
 
-**Rate and latency.** A reading comes every `hop` (100 a second by default; the cell changes only when a field changes). A new note shows after about the window of the table above plus a few readings: measured on plucked strings with the live tracker, the reading was on the right note within 2 cents **70 ms** after the start of an E1 (window 75 ms, `minHz` 30), **30 ms** after an E2 and **20 ms** after an A4 (window 32 ms, `minHz` 70), and **60 ms** after a C6. The audio thread only copies samples; the detector runs on the page thread at about 0.25 ms per reading (2.5 % of a core at the defaults).
+**Which audio a reading describes (`time`).** `reading.time` is in **context time**: seconds on the clock of `ctx.currentTime`, the base of `start(when)` and of every anchor. It is the centre of the analysis window of the frame that produced the reading, which is also how a frame of `dspPitchAnalyzer` is timed, so a live reading lines up with the offline frame of the same `time` with no fitted lag (measured on a three-note melody: the starts and ends of every voiced run within 6.1 ms of the offline run, hop 10 ms, and the pitch at the same time within 0.12 cents). It is when the sound **entered the tap**, not when it is heard: it leaves out a microphone's input latency and the output delay. To draw a reading where it is heard, or to compare it with something scheduled, keep it in context time and convert only at the end with the shared map (`engine.time` or `timeMapOf(ctx)`, see [Page time and audio time](./core.md#page-time-and-audio-time-enginetime)); never read it against `performance.now()`. It is 0 before the first reading.
+
+```typescript
+import { effect } from "@audiorective/core";
+import { LivePitch } from "@audiorective/analysis/live";
+
+declare const ctx: AudioContext;
+declare const voice: MediaStreamAudioSourceNode;
+
+const tuner = new LivePitch(ctx, { minHz: 70, hold: 0 }); // a corrector or a measurement wants hold: 0, a display a longer one
+await tuner.ready;
+voice.connect(tuner.input);
+
+const curve: { time: number; hz: number | null }[] = []; // the pitch curve of the take, on the audio clock
+effect(() => {
+  const reading = tuner.cells.reading.value;
+  curve.push({ time: reading.time, hz: reading.hz });
+});
+// The readout of "how late is this": the longest delay from a sound to its reading, in seconds. No calibration run needed.
+console.log(`detection ${(tuner.detectionLatency * 1000).toFixed(0)} ms (window ${tuner.window * 1000} ms, hop ${tuner.hop * 1000} ms)`);
+```
+
+**Declared latency.** `tuner.window` (seconds of audio per reading, `2.25 / minHz` rounded to whole samples), `tuner.hop` (seconds between readings) and `tuner.detectionLatency` are numbers fixed by the options, readable at once. `detectionLatency` is `window + hop`: the longest a sound waits before a reading reports it, because a reading needs a window that holds the new sound and readings come once per hop (42 ms with `minHz: 70`, 76 ms with the default 30 Hz). It is a bound, not a typical delay: a note well above `minHz` is reported sooner, after about four periods (measured, onset to first reading with `minHz: 70`: 10 ms for 440 Hz, 20 ms for 220 Hz, 30 ms for 110 Hz and for 72 Hz; the bound is 42.2 ms). It leaves out the hand-off from the audio thread to the page and the input device's own latency. It is not the `latency` param of the processor, which is the delay the tap adds to the audio passing through, and that is 0.
+
+**Rate and latency.** A reading comes every `hop` (100 a second by default; the cell changes only when a field changes, see below). A new note shows after about the window of the table above plus a few readings: measured on plucked strings with the live tracker, the reading was on the right note within 2 cents **70 ms** after the start of an E1 (window 75 ms, `minHz` 30), **30 ms** after an E2 and **20 ms** after an A4 (window 32 ms, `minHz` 70), and **60 ms** after a C6. The audio thread only copies samples; the detector runs on the page thread at about 0.25 ms per reading (2.5 % of a core at the defaults).
 
 **Steady on a held note.** The reading is the median of the last 5 frames, so noise of a few cents does not move it (over 40 readings of a held string the cents moved by at most 0.7 c, and the note name never changed). A frame that disagrees with the held note by 80 cents or more is only followed when 3 in a row agree, so a one-frame octave error never shows. A dip in clarity shorter than `hold` (a decaying string, a pluck) keeps the last reading; longer than that, or silence, gives `voiced: false`. The note name sticks until the pitch is 60 cents away from it, so a note on the boundary between two names does not flicker (this is why `cents` can read up to ±60).
 
-**How long a note is held.** `hold` is the number of seconds the last reading stays after the sound stops or loses its pitch (default 0.06). The held reading is the last one, with the `clarity` of the latest frame, and a new note during the hold replaces it as usual. A tuner display wants a longer hold so the note stays readable while a string dies away: `new LivePitch(ctx, { minHz: 70, hold: 1 })`. `hold: 0` drops the reading at the first frame that is not voiced. It must be a finite number of at least 0 (`RangeError` otherwise). Measured on a 220 Hz tone that stops, the reading went unvoiced 70 ms (`hold: 0`), 130 ms (default) and 1070 ms (`hold: 1`) after the sound stopped.
+**When the cell changes.** `cells.reading` is replaced only when a field of the reading changes (`voiced`, `hz`, `note`, `cents` or `clarity`), not at every hop, and a change of `time` alone does not count. A perfectly steady note with a steady `clarity` (a synthesised tone) therefore pushes no new reading, and `reading.time` stays at the window of the latest change. Read the cell as "the latest value and when it was reached": a reading holds until the next one, so a curve built from the readings is a step function over `time`. A real voice or string changes `clarity` nearly every hop, so a new reading comes about every hop. An app that wants a frame on every tick polls `cells.reading.value` itself, on its own clock.
+
+**How long a note is held.** `hold` is the number of seconds the last reading stays after the sound stops or loses its pitch (default 0.06). The held reading is the last one, with the `clarity` of the latest frame, and a new note during the hold replaces it as usual. A tuner display wants a longer hold so the note stays readable while a string dies away: `new LivePitch(ctx, { minHz: 70, hold: 1 })`. `hold: 0` drops the reading at the first frame that is not voiced. It must be a finite number of at least 0 (`RangeError` otherwise). **Pick `hold` for the job.** The default suits a display: a short dip in clarity does not blank the note. A pitch corrector, a pitch curve or a measurement wants `hold: 0`: the held reading keeps the old note for the first 60 ms of the next sound or silence, and that stale pitch is then read as the pitch of the new one (against `dspPitchAnalyzer` on a sung line, the 90th-percentile error was 12 cents with the default and 1.6 with `hold: 0`, and 0.81 against 0.87 of the frames agreed on voiced or not). Measured on a 220 Hz tone that stops, the reading went unvoiced 70 ms (`hold: 0`), 130 ms (default) and 1070 ms (`hold: 1`) after the sound stopped.
 
 **In an offline graph.** `LivePitch` is safe to construct in a graph that is rendered with an `OfflineAudioContext`, also when the render starts at once. The audio passes through input to output unchanged. The worklet loads asynchronously, so a render that starts before `ready` has resolved does not run the tuner: the reading stays `voiced: false` and `ready` resolves after the render. To measure pitch in an offline render, `await tuner.ready` before `startRendering()`; to analyze a finished buffer, `dspPitchAnalyzer` needs no worklet. A context without AudioWorklet rejects `ready` (`WorkletUnavailableError`) and the tap still passes the audio.
 
@@ -1728,7 +1755,7 @@ types: DspPitchNative, DspPitchOptions, PitchNote
 
 ```text
 values: LiveAnalyzer, LiveLoudness, LivePitch
-types: LiveAnalyzerOptions, LiveLoudnessLevels, LivePitchOptions, PitchReading
+types: LiveAnalyzerOptions, LiveLoudnessLevels, LivePitchOptions, LivePitchReading, PitchReading
 ```
 
 ### `@audiorective/analysis/dsp`

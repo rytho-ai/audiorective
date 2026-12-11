@@ -4,6 +4,18 @@ import { LIVE_PITCH_WORKLET, LIVE_PITCH_WORKLET_NAME } from "./live-pitch.workle
 
 export type { PitchReading } from "./dsp-pitch";
 
+/**
+ * A {@link PitchReading} with the audio time it describes. `time` is in **context time**, seconds on the clock of `ctx.currentTime` (the same base as `start(when)`
+ * and the anchors of `engine.time`): the centre of the analysis window of the frame that produced this reading, so it lines up with a frame of `dspPitchAnalyzer`
+ * run on the same audio (those are centred on their `time` too). It is when the sound **entered the tap**, not when it is heard: for a microphone it leaves out the
+ * input device's latency, and for a signal that goes on to the speakers, `engine.time` (`timeMapOf(ctx)`) turns it into the moment it is heard. The reading is
+ * published about `detectionLatency` seconds after `time`. Before the first reading it is 0.
+ */
+export type LivePitchReading = PitchReading & {
+  /** Context seconds at the centre of the analysis window. */
+  readonly time: number;
+};
+
 /** Options of {@link LivePitch}; every field is optional. */
 export interface LivePitchOptions {
   /**
@@ -21,7 +33,7 @@ export interface LivePitchOptions {
   minLevelDb?: number;
   /**
    * Seconds the last reading is kept after the sound stops or loses its pitch, before the reading goes `voiced: false`. Default 0.06: a dip in clarity (a
-   * decaying string, a pluck) shorter than that changes nothing. A tuner display wants about 1, so the note stays readable while a string dies away. 0 drops
+   * decaying string, a pluck) shorter than that changes nothing. A tuner display wants about 1, so the note stays readable while a string dies away; a corrector or a measurement wants 0, because the held note is stale pitch carried into the next sound. 0 drops
    * the reading at the first frame that is not voiced. While held, the reading is the last one, with the clarity of the latest frame.
    */
   hold?: number;
@@ -32,7 +44,7 @@ export interface LivePitchOptions {
 /**
  * A realtime tuner reading: the pitch of the monophonic sound flowing through it (a guitar, a bass, a voice), as a note and the cents off it. A pass-through
  * tap like `LiveLoudness`: wire `source → tuner.input`, and either `tuner.output → destination` or nothing (a dead-end branch keeps measuring).
- * `cells.reading` is a tracked read-only cell, a {@link PitchReading}: `voiced`, `hz`, `note`, `midi`, `cents` and `clarity`. The worklet loads when
+ * `cells.reading` is a tracked read-only cell, a {@link LivePitchReading}: `voiced`, `hz`, `note`, `midi`, `cents`, `clarity` and `time` (the context time of the window the reading describes). The cell is replaced only when a pitch field changes, not at every hop. `window`, `hop` and `detectionLatency` are the declared timings in seconds. The worklet loads when
  * `ready` resolves; audio passes through unmetered until then.
  *
  * **Rate and latency.** A reading comes every `hop` seconds (default 10 ms), and a change shows `2.25 / minHz` seconds after the sound starts (75 ms at the
@@ -51,19 +63,30 @@ export interface LivePitchOptions {
  * });
  * ```
  */
-export class LivePitch extends AudioProcessor<{}, { reading: ReadonlyCell<PitchReading> }> {
+export class LivePitch extends AudioProcessor<{}, { reading: ReadonlyCell<LivePitchReading> }> {
   /** Resolves when the worklet is loaded and listening; rejects (`WorkletUnavailableError`) when the context has no AudioWorklet. */
   readonly ready: Promise<void>;
   private readonly _input: GainNode;
   private readonly _output: GainNode;
   private readonly _sink: GainNode;
-  private readonly _reading: Cell<PitchReading>;
+  private readonly _reading: Cell<LivePitchReading>;
   private readonly tracker: LiveTracker;
+  /** Seconds of audio each reading analyses (`2.25 / minHz`, rounded to whole samples). */
+  readonly window: number;
+  /** Seconds between readings (`hop`, rounded to whole samples). */
+  readonly hop: number;
+  /**
+   * The longest it takes, in seconds, from the start of a sound to the reading that reports it: one analysis window (a reading needs a window that holds the
+   * new sound) plus one hop (readings are computed once per hop). A note well above `minHz` is reported sooner (about four periods: 10 ms for 440 Hz, 20 ms for 220 Hz, with the 32 ms window of `minHz: 70`), so this is the figure for a worst-case latency readout. It is declared from the options, not measured, and leaves out the hand-off from the
+   * audio thread to the page and the input device. `reading.time` is the window centre, so a reading is published about `window / 2` after its `time`. Not the
+   * `latency` param, which is the delay this tap adds to the audio passing through (0).
+   */
+  readonly detectionLatency: number;
   private node: AudioWorkletNode | null = null;
   private disposed = false;
 
   constructor(context: BaseAudioContext, options: LivePitchOptions = {}) {
-    const reading = cell<PitchReading>(SILENT_READING);
+    const reading = cell<LivePitchReading>({ ...SILENT_READING, time: 0 });
     super(context, () => ({ cells: { reading: readonlyCell(reading) } }));
     this._reading = reading;
     const { minHz = 30, maxHz = 2000, hop = 0.01, minClarity = 0.8, minLevelDb = -55, hold = 0.06, a4 = 440 } = options;
@@ -84,6 +107,9 @@ export class LivePitch extends AudioProcessor<{}, { reading: ReadonlyCell<PitchR
       hold,
       floor: 10 ** (minLevelDb / 20),
     });
+    this.window = this.tracker.frameSize / context.sampleRate;
+    this.hop = this.tracker.hopSamples / context.sampleRate;
+    this.detectionLatency = this.window + this.hop;
     this._input = new GainNode(context);
     this._output = new GainNode(context);
     this._sink = new GainNode(context, { gain: 0 });
@@ -99,9 +125,11 @@ export class LivePitch extends AudioProcessor<{}, { reading: ReadonlyCell<PitchR
         outputChannelCount: [1],
         processorOptions: { hop: this.tracker.hopSamples },
       });
-      node.port.onmessage = (event: MessageEvent<{ type: string; samples: Float32Array }>) => {
+      node.port.onmessage = (event: MessageEvent<{ type: string; samples: Float32Array; endFrame: number }>) => {
         if (event.data.type !== "samples") return;
-        for (const next of this.tracker.push(event.data.samples)) this.publish(next);
+        // A block is exactly one hop, so it completes one reading; its window ends at `endFrame` and is centred half a window earlier.
+        const time = (event.data.endFrame - this.tracker.frameSize / 2) / context.sampleRate;
+        for (const next of this.tracker.push(event.data.samples)) this.publish({ ...next, time });
       };
       this._input.connect(node);
       node.connect(this._sink);
@@ -121,7 +149,7 @@ export class LivePitch extends AudioProcessor<{}, { reading: ReadonlyCell<PitchR
     return this._output;
   }
 
-  private publish(next: PitchReading): void {
+  private publish(next: LivePitchReading): void {
     const previous = this._reading.value;
     if (
       previous.voiced !== next.voiced ||
