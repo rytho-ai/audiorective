@@ -47,7 +47,7 @@ export function installPlayProbe(engine: GameEngine, shell: Shell, play: Play, p
       const l = play.latency();
       presses.push({
         ts: ev.timeStamp,
-        heard: engine.heardContextTime(ev.timeStamp),
+        heard: engine.time.heardAt(ev.timeStamp),
         handlerMs: l.lastHandler,
         aheadMs: l.lastAhead,
         ctxAtHandler: engine.ctx.currentTime,

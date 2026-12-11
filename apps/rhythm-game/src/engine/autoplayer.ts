@@ -12,9 +12,8 @@ type Plan = { id: string; evs: Ev[] };
 export function createAutoPlayer(engine: GameEngine, shell: Shell) {
   const fire = (type: "keydown" | "keyup", code: string) =>
     window.dispatchEvent(new KeyboardEvent(type, { code, key: code.slice(3).toLowerCase(), bubbles: true, cancelable: true }));
-  const hc0 = () => engine.heardContextTime(0);
   /** performance.now() time at which the listener hears song time t */
-  const perfOf = (songSeconds: number) => (engine.clock.timeline.beatToTime(songSeconds / SPB) - hc0()) * 1000;
+  const perfOf = (songSeconds: number) => engine.time.performanceAt(engine.clock.timeline.beatToTime(songSeconds / SPB));
 
   let timer: ReturnType<typeof setInterval> | null = null;
   const sent = new Set<string>();

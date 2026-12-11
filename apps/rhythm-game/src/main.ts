@@ -68,8 +68,7 @@ if (new URLSearchParams(location.search).has("shelldemo")) {
   const frame = (t: number) => {
     const phase = shell.getState().phase;
     if (phase === "calibrate") {
-      engine.calibrationFrame();
-      shell.draw(engine.heardContextTime()); // flashes live on the heard axis, drawn by the same path as notes
+      shell.draw(engine.time.heard); // flashes live on the heard axis, drawn by the same path as notes
     } else if (phase === "play" || phase === "paused") {
       const now = engine.drawTime();
       shell.draw(now);

@@ -1,7 +1,8 @@
 // The game engine, P1: music (one MidiClip on one Clock), the time the listener hears, calibration.
 // P2 hooks in through `engine.input` (key events with context-time stamps) and reads
 // `engine.songTimeAtContextTime`, `engine.heardSongTime`, `engine.calibration`.
-import { createEngine as createAudioEngine } from "@audiorective/core";
+// Page time <-> audio time is the library's `engine.time` (TimeMap); nothing here maps clocks by hand.
+import { createEngine as createAudioEngine, type TimeWatch } from "@audiorective/core";
 import { Clock } from "@audiorective/clock";
 import { MidiClip } from "@audiorective/midi";
 import { StepSequencer } from "@audiorective/sequencer";
@@ -18,7 +19,7 @@ export type KeyInfo = {
   repeat: boolean;
   /** the DOM event's own timeStamp (performance.now timebase), when the key was pressed */
   timeStamp: number;
-  /** the same instant on the audio clock, in the time the listener hears (see contextTimeOfTimeStamp) */
+  /** the same instant on the audio clock, in the time the listener hears (`engine.time.heardAt(timeStamp)`) */
   contextTime: number;
   /** the same instant in song seconds (beat 0 = 0 s; negative in the lead-in), no calibration applied */
   songTime: number;
@@ -108,30 +109,11 @@ export function createGameEngine() {
     for (const h of [...(listeners.get(name) ?? [])]) (h as (p: unknown) => void)(p);
   };
 
-  // ---- the time the listener hears ------------------------------------------------------------------
-  /** engine.core.perceivedTime as the library reports it: currentTime minus latencies. It moves in steps of one
-   *  render callback (about 10 ms here), so on its own it makes a 60 Hz picture stutter. */
-  const perceivedTime = () => audio.core.perceivedTime;
-  /** The audio-context time the listener hears at performance.now() time `perf`, from the platform's own
-   *  (contextTime, performanceTime) pair of getOutputTimestamp(): smooth between pair updates, and the same
-   *  mapping serves drawing and key events. Falls back to perceivedTime when the platform reports no pair. */
-  const ring: number[] = []; // recent (contextTime - performanceTime) offsets, one per platform pair update
-  let lastPairCtx = -1;
-  function heardContextTime(perf = performance.now()): number {
-    const o = ctx.getOutputTimestamp();
-    if (!o.contextTime || !o.performanceTime) return perceivedTime() + (perf - performance.now()) / 1000;
-    if (o.contextTime !== lastPairCtx) {
-      lastPairCtx = o.contextTime;
-      ring.push(o.contextTime - o.performanceTime / 1000);
-      if (ring.length > 21) ring.shift();
-    }
-    // the median of recent pair offsets: one stale or late pair (seen about 1 frame in 100) must not move the picture
-    const sorted = [...ring].sort((a, b) => a - b);
-    return sorted[sorted.length >> 1] + perf / 1000;
-  }
+  // ---- the time the listener hears: the library's TimeMap ------------------------------------------------
+  const time = audio.core.time;
   /** beat the listener hears right now. Never goes backwards while playing, and holds at the floor while nothing is audible. */
   function heardBeat(): number {
-    if (phase === "playing") floorBeat = Math.max(floorBeat, timeline.timeToBeat(heardContextTime()));
+    if (phase === "playing") floorBeat = Math.max(floorBeat, timeline.timeToBeat(time.heard));
     return floorBeat;
   }
   const heardSongTime = () => heardBeat() * SPB;
@@ -140,15 +122,10 @@ export function createGameEngine() {
   /** song seconds at an audio-context time (playing only; pass the time a note was scheduled for) */
   const songTimeAtContextTime = (t: number) => timeline.timeToBeat(t) * SPB;
 
-  /** event.timeStamp (performance.now timebase) -> audio-context time on the heard axis */
-  const contextTimeOfTimeStamp = (ts: number) => heardContextTime(ts);
-  const songTimeOfTimeStamp = (ts: number) => songTimeAtContextTime(contextTimeOfTimeStamp(ts));
-
   // ---- transport ---------------------------------------------------------------------------------------
   async function start() {
     stopCalibration();
     await audio.core.resume(); // from the click that started the game
-    ring.length = 0;
     clock.stop();
     stallMargin.reset();
     floorBeat = -LEAD_IN_BEATS;
@@ -165,9 +142,7 @@ export function createGameEngine() {
   }
   function resume() {
     if (phase !== "paused") return;
-    clock.resume();
-    // pause() cancelled the notes already queued ahead; resume() does not queue them again, refresh() does
-    void clock.refresh();
+    clock.resume(); // queues the look-ahead again from the paused beat; the paused beat sounds one tickInterval later
     phase = "playing";
     emit("resume");
   }
@@ -203,7 +178,7 @@ export function createGameEngine() {
       outputTimestamp: o.contextTime || o.performanceTime ? { contextTime: o.contextTime ?? 0, performanceTime: o.performanceTime ?? 0 } : null,
       currentTime: ctx.currentTime,
       graphLatencySamples: audio.core.latency.value,
-      perceivedTime: perceivedTime(),
+      heard: time.heard,
     };
   }
   function readoutRows() {
@@ -220,8 +195,8 @@ export function createGameEngine() {
           : nr,
       },
       {
-        label: "聽到時間（時間戳 − perceivedTime）",
-        value: p.outputTimestamp ? `${((heardContextTime() - perceivedTime()) * 1000).toFixed(1)} ms` : nr,
+        label: "聽到時間（時間映射 − (currentTime − 輸出延遲)）",
+        value: p.outputLatency === null ? nr : `${((p.heard - (p.currentTime - p.outputLatency)) * 1000).toFixed(1)} ms`,
       },
       { label: "圖延遲", value: `${((p.graphLatencySamples / p.sampleRate) * 1000).toFixed(1)} ms` },
       { label: "調度餘裕", value: margin.count ? `最小 ${ms(margin.min)} · 平均 ${ms(margin.mean)} (${margin.count})` : "尚無" },
@@ -241,13 +216,14 @@ export function createGameEngine() {
     times: number[]; // click or flash times (ctx time, heard axis), ascending
     offsets: number[]; // ms, one per counted tap
     sink: CalSink;
+    watch?: TimeWatch;
     stop: () => void;
     nextFlash?: number;
   };
   type CalSink = {
     status(text: string): void;
     tap(index: number, offsetMs: number): void;
-    result(r: { medianMs: number; spreadMs: number }): void;
+    result(r: { medianMs: number; spreadMs: number; stable: boolean }): void;
     flashAt?(t: number): void;
   };
   const COUNT_IN = 4; // clicks (or flashes) the player only listens to
@@ -290,6 +266,7 @@ export function createGameEngine() {
     );
     seq.lanes.click.steps[0].pitch = 7;
     seq.lanes.click.output.connect(ctx.destination);
+    const watch = time.watch(); // was the platform's timestamp steady while the player tapped?
     const cclock = new Clock({ context: ctx, bpm: BPM, lookAhead: 0.3 });
     cclock.attach(seq);
     cclock.start(ctx.currentTime + 0.4);
@@ -298,7 +275,9 @@ export function createGameEngine() {
       times,
       offsets: [],
       sink,
+      watch,
       stop: () => {
+        watch.dispose();
         cclock.stop();
         cclock.dispose();
         seq.dispose();
@@ -308,28 +287,40 @@ export function createGameEngine() {
     sink.status(`先聽 ${COUNT_IN} 下，再跟著敲空白鍵`);
   }
 
-  /** a flash every 0.5 s, on the same axis and path as the notes */
+  /** a flash every 0.5 s, on the same axis and path as the notes; each next flash is armed when the last one is heard to end */
   function startVisualCalibration(sink: CalSink) {
     stopCalibration();
-    const first = heardContextTime() + 1.2;
-    const c: Cal = { kind: "visual", times: [first], offsets: [], sink, stop: () => {}, nextFlash: first };
+    const first = time.heard + 1.2;
+    const watch = time.watch();
+    let cancel = () => {};
+    const c: Cal = {
+      kind: "visual",
+      times: [first],
+      offsets: [],
+      sink,
+      watch,
+      stop: () => {
+        cancel();
+        watch.dispose();
+      },
+    };
+    const armNext = (flash: number) => {
+      cancel = time.atHeard(flash + 0.2, () => {
+        if (cal !== c || c.offsets.length >= TAPS) return;
+        c.times.push(flash + 0.5);
+        sink.flashAt?.(flash + 0.5);
+        armNext(flash + 0.5);
+      });
+    };
     cal = c;
     sink.flashAt?.(first);
+    armNext(first);
     sink.status(`先看 ${COUNT_IN} 下，再跟著敲空白鍵`);
-  }
-  /** per frame during visual calibration: arm the next flash once the current one has finished */
-  function calibrationFrame() {
-    if (!cal || cal.kind !== "visual" || cal.nextFlash === undefined || cal.offsets.length >= TAPS) return;
-    if (heardContextTime() > cal.nextFlash + 0.2) {
-      cal.nextFlash += 0.5;
-      cal.times.push(cal.nextFlash);
-      cal.sink.flashAt?.(cal.nextFlash);
-    }
   }
 
   function calibrationTap(ts: number) {
     if (!cal || cal.offsets.length >= TAPS) return;
-    const t = contextTimeOfTimeStamp(ts);
+    const t = time.heardAt(ts);
     let best = -1;
     for (let i = 0; i < cal.times.length; i++) if (best < 0 || Math.abs(cal.times[i] - t) < Math.abs(cal.times[best] - t)) best = i;
     if (best < 0 || Math.abs(cal.times[best] - t) > 0.25) return cal.sink.status("離拍點太遠，再試一次");
@@ -339,7 +330,7 @@ export function createGameEngine() {
     cal.sink.tap(cal.offsets.length - 1, off);
     cal.sink.status(`第 ${cal.offsets.length} / ${TAPS} 下`);
     if (cal.offsets.length === TAPS) {
-      const result = { medianMs: median(cal.offsets), spreadMs: spread(cal.offsets) };
+      const result = { medianMs: median(cal.offsets), spreadMs: spread(cal.offsets), stable: cal.watch?.stable ?? true };
       cal.stop();
       cal.sink.result(result);
     }
@@ -361,7 +352,7 @@ export function createGameEngine() {
   const keyDown = new Set<(k: KeyInfo) => void>();
   const keyUp = new Set<(k: KeyInfo) => void>();
   const info = (e: KeyboardEvent): KeyInfo => {
-    const contextTime = contextTimeOfTimeStamp(e.timeStamp);
+    const contextTime = time.heardAt(e.timeStamp);
     return { code: e.code, key: e.key, repeat: e.repeat, timeStamp: e.timeStamp, contextTime, songTime: songTimeAtContextTime(contextTime) };
   };
   function onKeyDown(e: KeyboardEvent) {
@@ -381,6 +372,7 @@ export function createGameEngine() {
 
   return {
     ctx,
+    time,
     audio,
     clock,
     clip,
@@ -403,16 +395,11 @@ export function createGameEngine() {
     heardBeat,
     heardSongTime,
     drawTime,
-    perceivedTime,
-    heardContextTime,
     songTimeAtContextTime,
-    contextTimeOfTimeStamp,
-    songTimeOfTimeStamp,
     platform,
     readoutRows,
     startAudioCalibration,
     startVisualCalibration,
-    calibrationFrame,
     stopCalibration,
     applyCalibration,
     get calibrating() {

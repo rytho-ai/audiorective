@@ -6,7 +6,7 @@ import type { Play, PlayStats } from "../engine/play";
 import type { AutoPlayer } from "../engine/autoplayer";
 import { BPM, LEAD_IN_BEATS, SONG_SECONDS, SPB } from "../engine/song";
 import type { DrumNote, HighwayNote, Layout, Shell, Theme } from "../shell";
-import { runSyntheticCalibration, TimestampSampler, STABLE_LIMITS, type CalibrationAttempt } from "./measure";
+import { runSyntheticCalibration, type CalibrationAttempt } from "./measure";
 
 type Args = Record<string, unknown>;
 const ok = (o: unknown): McpToolResult => ({ content: JSON.stringify(o), data: o });
@@ -331,14 +331,15 @@ export function gameTools(engine: GameEngine, shell: Shell, play: Play, player: 
     {
       name: "read_timing",
       description:
-        "The timing readout: platform latencies (base, output, graph), the output-timestamp lead of the audio clock, scheduler margin and misses, and the measured input-to-sound delay (only after key presses this page; run the autoplayer first). Also samples the platform timestamp for stabilityMs (default 600) and says whether it is stable: a timestamp that steps or drifts makes calibration unreliable.",
+        "The timing readout: platform latencies (base, output, graph), the output-timestamp lead of the audio clock, scheduler margin and misses, and the measured input-to-sound delay (only after key presses this page; run the autoplayer first). Also watches the platform timestamp for stabilityMs (default 600) and says whether it is stable (engine.time.watch: false if it stepped or slewed during the watch or in the 3 s before): an unstable timestamp makes calibration unreliable.",
       inputSchema: schema({ stabilityMs: { type: "number", description: "sampling window in ms, 200..5000 (default 600)" } }),
       call: async (args: Args) => {
         const win = args.stabilityMs === undefined ? 600 : num(args.stabilityMs, "stabilityMs", 200, 5000);
         if (typeof win === "string") return fail(win);
-        const sampler = new TimestampSampler(engine).start();
+        const watch = engine.time.watch();
         await sleep(win);
-        const stability = sampler.stop();
+        const stable = watch.stable;
+        watch.dispose();
         const p = engine.platform();
         const lat = play.latency();
         const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : NaN);
@@ -355,7 +356,7 @@ export function gameTools(engine: GameEngine, shell: Shell, play: Play, player: 
           outputTimestamp: p.outputTimestamp
             ? { contextTime: r1(p.outputTimestamp.contextTime), currentTimeLeadMs: r1((p.currentTime - p.outputTimestamp.contextTime) * 1000) }
             : "not reported",
-          heardMinusPerceivedMs: p.outputTimestamp ? r1((engine.heardContextTime() - p.perceivedTime) * 1000) : null,
+          heardMinusOutputLatencyMs: p.outputLatency === null ? null : r1((p.heard - (p.currentTime - p.outputLatency)) * 1000),
           scheduler: {
             marginMinMs: engine.margin.count ? r1(engine.margin.min * 1000) : null,
             marginMeanMs: engine.margin.count ? r1(engine.margin.mean * 1000) : null,
@@ -371,7 +372,7 @@ export function gameTools(engine: GameEngine, shell: Shell, play: Play, player: 
                 note: "estimate: event to handler plus how far the graph time runs ahead of the heard time; nothing is measured at a speaker",
               }
             : "no key presses yet this page",
-          timestampStability: { ...stability, limits: STABLE_LIMITS },
+          timestampStable: stable,
           calibration: { audioMs: engine.offsets.audioMs, visualMs: engine.offsets.visualMs },
         });
       },
@@ -401,12 +402,12 @@ export function gameTools(engine: GameEngine, shell: Shell, play: Play, player: 
           } catch (e) {
             return fail((e as Error).message, { attempts });
           }
-          if (attempts[attempts.length - 1].stability.stable) break;
+          if (attempts[attempts.length - 1].stable) break;
           engine.stopCalibration();
           await sleep(1500); // let the platform mapping settle before the next run
         }
         engine.stopCalibration();
-        const stableOne = attempts.find((a) => a.stability.stable);
+        const stableOne = attempts.find((a) => a.stable);
         const final = stableOne ?? attempts[attempts.length - 1];
         let applied = false;
         if (args.apply === true && stableOne) {
@@ -417,13 +418,11 @@ export function gameTools(engine: GameEngine, shell: Shell, play: Play, player: 
           trust: !!stableOne,
           verdict: stableOne
             ? `stable: median ${final.medianMs} ms, spread ${final.spreadMs} ms for taps ${tap} ms late`
-            : `NOT stable in ${attempts.length} attempt(s): the platform timestamp moved (${final.stability.reasons.join("; ")}). The numbers below are not a calibration; try again in a few seconds.`,
+            : `NOT stable in ${attempts.length} attempt(s): the platform timestamp stepped or slewed during or just before the run. The numbers below are not a calibration; try again in a few seconds.`,
           tapOffsetMs: tap,
           final,
           attempts: attempts.length,
-          earlierAttempts: attempts
-            .slice(0, attempts.indexOf(final))
-            .map((a) => ({ medianMs: a.medianMs, spreadMs: a.spreadMs, stable: a.stability.stable, reasons: a.stability.reasons })),
+          earlierAttempts: attempts.slice(0, attempts.indexOf(final)).map((a) => ({ medianMs: a.medianMs, spreadMs: a.spreadMs, stable: a.stable })),
           applied,
           audioCalibrationNowMs: engine.offsets.audioMs,
         });

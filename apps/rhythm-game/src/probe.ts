@@ -100,7 +100,7 @@ export async function installProbe(engine: GameEngine, shell: Shell) {
   let capture = false;
   const origDraw = shell.draw.bind(shell);
   shell.draw = (now: number) => {
-    if (capture) frames.push({ perf: performance.now(), hc: engine.heardContextTime(), now });
+    if (capture) frames.push({ perf: performance.now(), hc: engine.time.heard, now });
     origDraw(now);
   };
   const interp = (hc: number): number | null => {
@@ -245,7 +245,7 @@ export async function installProbe(engine: GameEngine, shell: Shell) {
         stallDone = true;
         engine.stallMargin.reset();
         const before = frames.length;
-        const hc0 = engine.heardContextTime();
+        const hc0 = engine.time.heard;
         const p0 = performance.now();
         while (performance.now() - p0 < (opts.stallMs ?? 200));
         stallInfo.startedAtHeardCtx = hc0;
@@ -259,10 +259,6 @@ export async function installProbe(engine: GameEngine, shell: Shell) {
             i,
             gapMs: i === 0 && before > 0 ? +(f.perf - frames[before - 1].perf).toFixed(1) : null,
             drawnMinusExpectedMs: +((f.now - engine.songTimeAtContextTime(f.hc)) * 1000).toFixed(3),
-            drawnMinusLibraryPerceivedMs: +(
-              (f.now - engine.songTimeAtContextTime(f.hc - (engine.heardContextTime() - engine.perceivedTime()))) *
-              1000
-            ).toFixed(3),
           }));
           stallInfo.marginDuringAndAfter = { min: engine.stallMargin.min, mean: engine.stallMargin.mean, count: engine.stallMargin.count };
           live.stall = stallInfo;
@@ -334,7 +330,7 @@ export async function installProbe(engine: GameEngine, shell: Shell) {
       times.forEach((c, i) => {
         if (i < 4 || scheduled.size >= count || scheduled.has(i)) return;
         scheduled.add(i);
-        const target = (c + lateMs / 1000 - engine.heardContextTime(0)) * 1000; // performance.now() timebase
+        const target = engine.time.performanceAt(c + lateMs / 1000); // performance.now() timebase
         const fire = () => {
           while (performance.now() < target);
           const ev = new KeyboardEvent("keydown", { code: "Space", key: " ", bubbles: true, cancelable: true });

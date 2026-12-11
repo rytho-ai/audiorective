@@ -152,7 +152,7 @@ export function createPlay(engine: GameEngine, shell: Shell) {
   function noteLatency(k: KeyInfo, handlerStart: number) {
     const handlerMs = handlerStart - k.timeStamp;
     // the graph is `ahead` of what the listener hears; a voice with no `when` starts at currentTime (measured: within 0.05 ms)
-    const aheadMs = (engine.ctx.currentTime - engine.heardContextTime(handlerStart)) * 1000;
+    const aheadMs = (engine.ctx.currentTime - engine.time.heardAt(handlerStart)) * 1000;
     lat.handlerMs.push(handlerMs);
     lat.aheadMs.push(aheadMs);
     if (lat.handlerMs.length > 50) (lat.handlerMs.shift(), lat.aheadMs.shift());
