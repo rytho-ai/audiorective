@@ -657,6 +657,41 @@ export function installExam(app: DrawSynth) {
         glideProductMedianAllEvents: quantile(prod, 0.5),
       };
     },
+    /** Live: the jump measure around every FM change (marker bit 4) in the captured voices bus (what the speakers were given), spans up to 6000 frames. */
+    async fmLive() {
+      const d = await app.dump();
+      const marks: number[] = [];
+      for (let i = 0; i < d.m.length; i++) if (d.m[i]! & 4) marks.push(i);
+      const W = 3000;
+      const rows = marks.map((F, k) => {
+        const prevEnd = k ? Math.max(marks[k - 1]! + W, F - 6000) : Math.max(0, F - 6000);
+        const nextStart = k + 1 < marks.length ? marks[k + 1]! : F + W + 6000;
+        const around = maxJump(d.a, F, F + W);
+        const before = maxJump(d.a, prevEnd, F);
+        const after = maxJump(d.a, F + W, Math.min(nextStart, F + W + 6000));
+        const base = Math.max(before, after);
+        let noteStart = false; // a note starting inside the measured frames would add its own attack to the jump: leave those events out
+        for (let i = prevEnd; i < Math.min(nextStart, F + W + 6000) && !noteStart; i++) noteStart = (d.m[i]! & 2) !== 0;
+        return {
+          F,
+          around,
+          ratio: base > 1e-6 && !noteStart ? around / base : -1,
+          spanB: F - prevEnd,
+          spanA: Math.min(nextStart, F + W + 6000) - F - W,
+        };
+      });
+      const ok = rows.filter((r) => r.ratio >= 0 && r.spanB > 1500 && r.spanA > 1500);
+      return {
+        events: marks.length,
+        usable: ok.length,
+        worst: ok.length ? Math.max(...ok.map((r) => r.ratio)) : null,
+        median: quantile(
+          ok.map((r) => r.ratio),
+          0.5,
+        ),
+        over1_25: ok.filter((r) => r.ratio > 1.25).length,
+      };
+    },
     TL,
     _render: render,
     _tabOf: tabOf,
