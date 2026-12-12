@@ -3,7 +3,9 @@ import { playwright } from "@vitest/browser-playwright";
 
 export default defineConfig({
   // The Emscripten bundle builds its worklet module from its own script location; pre-bundling breaks that.
-  optimizeDeps: { exclude: ["signalsmith-stretch"] },
+  // react/jsx-dev-runtime is pre-bundled up front: found mid-run, Vite re-optimizes and reloads the test page ("Vite unexpectedly
+  // reloaded a test"), and on CI that reload landed while packages/rack's browser tests ran beside it, which then never finished (#117).
+  optimizeDeps: { exclude: ["signalsmith-stretch"], include: ["react/jsx-dev-runtime"] },
   test: {
     // Audio tests assert against the AudioContext wall-clock; running test files in
     // parallel browser contexts starves those timers and makes them flaky. Serialize.
