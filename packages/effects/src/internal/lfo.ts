@@ -17,9 +17,11 @@ function coefficient(shape: LfoShape, n: number): number {
 /**
  * PeriodicWave for `shape` shifted by `phaseDeg`, `partials` harmonics.
  * Normalized the same way the built-in oscillator types are, so a phase-0 wave matches the
- * corresponding built-in shape and `Lfo`'s depth scaling can assume a ±1 peak.
+ * corresponding built-in shape and `Lfo`'s depth scaling can assume a ±1 peak. A band-limited sawtooth overshoots
+ * its jump by about 18 percent (Gibbs), so normalising squeezes its ramp to about 0.85 of full height;
+ * `normalize: false` keeps the ramp exactly ±1 (the overshoot sits at the jump) for a caller that needs the true slope.
  */
-export function phasedWave(ctx: BaseAudioContext, shape: LfoShape, phaseDeg: number, partials = 1024): PeriodicWave {
+export function phasedWave(ctx: BaseAudioContext, shape: LfoShape, phaseDeg: number, partials = 1024, normalize = true): PeriodicWave {
   const phi = (phaseDeg * Math.PI) / 180;
   const real = new Float32Array(partials + 1);
   const imag = new Float32Array(partials + 1);
@@ -29,13 +31,15 @@ export function phasedWave(ctx: BaseAudioContext, shape: LfoShape, phaseDeg: num
     real[n] = b * Math.sin(n * phi);
     imag[n] = b * Math.cos(n * phi);
   }
-  return ctx.createPeriodicWave(real, imag);
+  return ctx.createPeriodicWave(real, imag, { disableNormalization: !normalize });
 }
 
 export interface LfoOptions extends ValueRange {
   shape: LfoShape;
   phaseDeg?: number;
   frequency: number;
+  /** Default true. False keeps the wave's ramp at exactly its nominal height instead of scaling the Gibbs overshoot down to ±1. */
+  normalize?: boolean;
 }
 
 /** osc(−1..1) → depth gain → target, plus a constant centre → target. `setRange` retunes min/max. */
@@ -48,7 +52,7 @@ export class Lfo {
   constructor(ctx: BaseAudioContext, opts: LfoOptions) {
     this.osc = new OscillatorNode(ctx, {
       frequency: opts.frequency,
-      periodicWave: phasedWave(ctx, opts.shape, opts.phaseDeg ?? 0),
+      periodicWave: phasedWave(ctx, opts.shape, opts.phaseDeg ?? 0, 1024, opts.normalize ?? true),
     });
     this.depth = new GainNode(ctx, { gain: 0 });
     this.centre = new ConstantSourceNode(ctx, { offset: 0 });
