@@ -353,7 +353,9 @@ export class DrawSynth {
   // ------------------------------------------------------------------ pattern
   private onStep(step: number, secondary: boolean) {
     const cur = this.pattern.latest[step]!;
-    const next = secondary ? 0 : (cur + 1) % (NOTES.length + 1);
+    this.setStepSlot(step, secondary ? 0 : (cur + 1) % (NOTES.length + 1));
+  }
+  private setStepSlot(step: number, next: number) {
     const effective = this.effectiveCycle();
     this.editLog.push({ step, slot: next, ctxTime: this.ctx.currentTime, effective });
     this.pattern.set(step, next, effective);
@@ -463,6 +465,90 @@ export class DrawSynth {
     if (!s) return;
     const period = this.playedPeriod > 1 ? " · 白線 2 週期" : "";
     this.shell.setStatus(`替換 ${this.replTimes.length}/秒 · 爆音 ${k}/${last20.length} · 發聲 ${s.sounding} / 已建立 ${s.created}${period}`);
+  }
+
+  // ------------------------------------------------------------------ agent API (src/engine/mcp.ts)
+  // The same state changes as the shell's events, made from code: they update the shell's display (setters do not emit), then act as the
+  // event handler does, then flush so a hidden tab (no animation frames) still sends the new tables.
+  get isPlaying() {
+    return this.playing;
+  }
+  get spectrumNow(): Spectrum {
+    if (this.specStale) {
+      this.spectrum = spectrumOf(this.wave);
+      this.specStale = false;
+    }
+    return this.spectrum;
+  }
+  get smoothNow() {
+    return this.shell.getState().knobs.smooth;
+  }
+  get presetNow() {
+    return { index: this.preset, name: PRESETS[this.preset]!.name, edited: this.edited };
+  }
+  get shellState() {
+    return this.shell.getState();
+  }
+  get ratioNow() {
+    return RATIOS[this.ratioIdx]!;
+  }
+  /** pending (latest) pattern: 16 slots, 0 = off, 1..6 = C D E G A Ċ */
+  get patternNow() {
+    return Array.from(this.pattern.latest);
+  }
+  /** Set the whole cycle (256 values, any size: the wave is kept unclipped). One undo step. */
+  agentSetWave(points: ArrayLike<number>) {
+    this.history.push(this.snapshot());
+    this.wave = Float32Array.from(points);
+    this.edited = true;
+    this.last = null;
+    this.afterAgentWave();
+  }
+  agentSetPreset(i: number) {
+    this.setPreset(i);
+    this.frame();
+  }
+  /** Harmonic amplitudes (index 0 = harmonic 1) as sine-phase partials. */
+  agentSetHarmonics(amps: ArrayLike<number>) {
+    const w = new Float32Array(NP);
+    for (let k = 1; k <= Math.min(amps.length, 32); k++) {
+      const a = amps[k - 1]!;
+      if (a) for (let n = 0; n < NP; n++) w[n] = w[n]! + a * Math.sin((2 * Math.PI * k * n) / NP);
+    }
+    this.agentSetWave(w);
+  }
+  private afterAgentWave() {
+    this.shell.setPreset(this.presetLabel());
+    this.shell.setUndoRedo(this.history.canUndo, this.history.canRedo);
+    this.markDirty();
+    this.frame();
+  }
+  agentKnob(name: "fuzz" | "smooth" | "morph" | "release", v: number) {
+    this.shell.setKnob(name, v);
+    this.onKnob(name, v);
+    this.frame();
+  }
+  agentFader(name: "drive" | "volume" | "tempo", v: number) {
+    this.shell.setFader(name, v);
+    this.onFader(name, v);
+  }
+  agentFm(ratio: number | undefined, depth: number | undefined) {
+    if (ratio !== undefined) this.ratioIdx = RATIOS.indexOf(ratio);
+    if (depth !== undefined) {
+      this.depth = depth;
+      this.shell.setFmDepth(depth);
+    }
+    this.sendFm();
+    this.frame();
+  }
+  agentStep(step: number, slot: number) {
+    this.setStepSlot(step, slot);
+  }
+  get tempoBpm() {
+    return BPM(this.shell.getState().faders.tempo);
+  }
+  get releaseSeconds() {
+    return RELEASE_S(this.shell.getState().knobs.release);
   }
 
   // ------------------------------------------------------------------ for checks (window.__exam)

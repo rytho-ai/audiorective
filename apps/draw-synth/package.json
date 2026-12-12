@@ -14,9 +14,10 @@
   },
   "dependencies": {
     "@audiorective/analysis": "workspace:*",
-    "@audiorective/core": "workspace:*",
     "@audiorective/clock": "workspace:*",
-    "@audiorective/sequencer": "workspace:*",
-    "@audiorective/effects": "workspace:*"
+    "@audiorective/core": "workspace:*",
+    "@audiorective/effects": "workspace:*",
+    "@audiorective/mcp": "workspace:*",
+    "@audiorective/sequencer": "workspace:*"
   }
 }

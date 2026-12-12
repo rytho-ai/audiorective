@@ -145,6 +145,9 @@ importers:
       '@audiorective/effects':
         specifier: workspace:*
         version: link:../../packages/effects
+      '@audiorective/mcp':
+        specifier: workspace:*
+        version: link:../../packages/mcp
       '@audiorective/sequencer':
         specifier: workspace:*
         version: link:../../packages/sequencer

@@ -1,7 +1,7 @@
 // window.__exam: measurement helpers for the interface exam. Everything here is analysis of rendered or captured audio;
 // none of it runs unless called from the console / agent-browser.
 import type { DrawSynth } from "./app";
-import { Chain, VoiceBank, isClick, loadVoiceWorklets, type ClickResult, type MeterResult } from "./bank";
+import { Chain, VoiceBank, isClick, loadVoiceWorklets, type BankStats, type ClickResult, type MeterResult } from "./bank";
 import {
   NOTES,
   NP,
@@ -25,7 +25,7 @@ const maxJump = (x: Float32Array, a: number, b: number) => {
   for (let i = Math.max(1, a); i < Math.min(x.length, b); i++) m = Math.max(m, Math.abs(x[i]! - x[i - 1]!));
   return m;
 };
-const quantile = (v: number[], q: number) => {
+export const quantile = (v: number[], q: number) => {
   const s = [...v].sort((a, b) => a - b);
   return s.length ? s[Math.min(s.length - 1, Math.floor(q * s.length))]! : NaN;
 };
@@ -40,11 +40,11 @@ function ratioAt(x: Float32Array, F: number, prevEnd: number, nextStart: number,
 }
 
 /** Render a list of notes and replacements offline through the real classes; tap = the voices bus alone, or the master after drive, delay and volume. */
-async function render(opts: {
+export async function render(opts: {
   seconds: number;
   tap: "voices" | "master";
   notes: { at: number; pc: number; dec: number; step?: number }[];
-  repl: { at: number; tab: Float32Array }[];
+  repl: { at: number; tab: Float32Array; gain?: number }[];
   stops?: number[];
   wet?: number;
   chain?: { drive?: number; volume?: number };
@@ -52,6 +52,7 @@ async function render(opts: {
   fm?: { at: number; idx: number; ratio: number; snap?: boolean }[];
   xfade?: number; // crossfade length in frames (1 = hard switch, the click metric's positive control)
   gain?: number; // level guard sent with every replacement
+  morph?: number; // the 變形 knob (0..1)
 }) {
   const ctx = new OfflineAudioContext(2, Math.ceil(opts.seconds * SR), SR);
   await loadVoiceWorklets(ctx);
@@ -68,6 +69,9 @@ async function render(opts: {
   const meterResults: MeterResult[] = [];
   bank.onResult = (r) => meterResults.push(r);
   const clicks: ClickResult[] = [];
+  const stats: BankStats[] = [];
+  bank.onStats = (st) => stats.push(st);
+  if (opts.morph) bank.setMorph(opts.morph);
   bank.onClick = (r) => clicks.push(r);
   if (opts.xfade) bank.setCrossfade(opts.xfade);
   let id = 0;
@@ -75,15 +79,15 @@ async function render(opts: {
   for (const d of opts.drums ?? []) bank.drum(d.kind, ++id, d.at);
   for (const s of opts.stops ?? []) bank.stopVoices(s);
   for (const f of opts.fm ?? []) bank.fm(f.idx, f.ratio, f.at, f.snap);
-  for (const r of opts.repl) bank.replace(++id, Float32Array.from(r.tab), r.at, opts.gain ?? 1);
+  for (const r of opts.repl) bank.replace(++id, Float32Array.from(r.tab), r.at, r.gain ?? opts.gain ?? 1);
   await bank.ping(); // an offline render does not wait for port messages: be sure every event is queued before it starts
   const buf = await ctx.startRendering();
   await new Promise((r) => setTimeout(r, 50)); // let the meter's last messages arrive
-  return { pcm: buf.getChannelData(0), meterResults, clicks };
+  return { pcm: buf.getChannelData(0), meterResults, clicks, stats };
 }
 
 /** Amplitude (of a sine of that amplitude) at exactly f of x[a .. a+len) through a Hann window. */
-function hann(x: Float32Array, a: number, len: number, f: number) {
+export function hann(x: Float32Array, a: number, len: number, f: number) {
   let re = 0;
   let im = 0;
   for (let n = 0; n < len; n++) {
@@ -95,7 +99,7 @@ function hann(x: Float32Array, a: number, len: number, f: number) {
   return (4 * Math.hypot(re, im)) / len;
 }
 /** Bessel function of the first kind, integer order (the integral formula; spectrally accurate for these arguments). */
-function besselJ(n: number, x: number) {
+export function besselJ(n: number, x: number) {
   const M = 4096;
   let s = 0;
   for (let i = 0; i < M; i++) {
@@ -105,8 +109,59 @@ function besselJ(n: number, x: number) {
   return s / M;
 }
 
-const decFor = (T: number) => Math.exp(-6.9 / (T * SR));
-const tabOf = (w: ArrayLike<number>, smooth = 0) => tablesFromSpectrum(spectrumOf(w), smooth, SR);
+export const decFor = (T: number) => Math.exp(-6.9 / (T * SR));
+export const tabOf = (w: ArrayLike<number>, smooth = 0) => tablesFromSpectrum(spectrumOf(w), smooth, SR);
+
+/**
+ * Offline: one sustained note per trial, a replacement tabA -> tabB at each of `phases` phase offsets per note (the notes in `pcs`, default
+ * all 6), all in one render. Measures every trial's replacement with the bank's own click metric (worklets.ts). `hard` = a 1-frame crossfade
+ * (the positive control: it must be flagged); tabA == tabB is the negative control. `fm` is applied (snapped) before the notes start.
+ */
+export async function swapTrials(
+  tabA: Float32Array,
+  tabB: Float32Array,
+  o: { phases?: number; hard?: boolean; fm?: { idx: number; ratio: number }; pcs?: number[]; gains?: [number, number] } = {},
+) {
+  const phases = o.phases ?? 64;
+  const pcs = o.pcs ?? [0, 1, 2, 3, 4, 5];
+  const slot = Math.round(0.5 * SR);
+  const notes: { at: number; pc: number; dec: number }[] = [];
+  const repl: { at: number; tab: Float32Array; gain?: number }[] = [];
+  const stops: number[] = [];
+  const trials: { pc: number; k: number; F: number }[] = [];
+  let s = 0;
+  for (const pc of pcs)
+    for (let k = 0; k < phases; k++) {
+      const base = s * slot + 2000;
+      stops.push(base - 3000);
+      notes.push({ at: base, pc, dec: 1 });
+      repl.push({ at: base + 10, tab: tabA, gain: o.gains?.[0] });
+      const inc = NOTES[pc]! / SR;
+      // the voice's phase at frame base + d is (0.125 + (d + 1) * inc) mod 1 (see the bank): pick d so that it is k / phases; 6000 frames = A fully faded in
+      const d = Math.ceil(((((k / phases - 0.125) % 1) + 1) % 1) / inc) + 6000;
+      repl.push({ at: base + d, tab: tabB, gain: o.gains?.[1] });
+      trials.push({ pc, k, F: base + d });
+      s++;
+    }
+  const fm = o.fm ? [{ at: 1, idx: o.fm.idx, ratio: o.fm.ratio, snap: true }] : undefined;
+  const { clicks } = await render({ seconds: (s * slot + 4000) / SR, tap: "voices", notes, repl, stops, fm, xfade: o.hard ? 1 : undefined });
+  const byFrame = new Map(clicks.map((c) => [c.frame, c]));
+  const rs = trials.map((t) => byFrame.get(t.F)).filter((c): c is ClickResult => !!c);
+  const worstEx = rs.reduce((m, c) => Math.max(m, c.excess), 0);
+  return {
+    trials: trials.length,
+    measured: rs.length,
+    flagged: rs.filter(isClick).length,
+    worstExcess: worstEx,
+    worstExcessDb: worstEx > 0 ? 20 * Math.log10(worstEx) : -Infinity,
+    worstRatio: rs.reduce((m, c) => Math.max(m, c.ratio), 0),
+    medianRatio: quantile(
+      rs.map((c) => c.ratio),
+      0.5,
+    ),
+    meanChange: rs.reduce((m, c) => m + c.change, 0) / Math.max(1, rs.length),
+  };
+}
 
 export function installExam(app: DrawSynth) {
   const exam = {
@@ -282,49 +337,8 @@ export function installExam(app: DrawSynth) {
         fm?: { idx: number; ratio: number };
       } = {},
     ) {
-      const from = o.from ?? sinePoints();
-      const to = o.to ?? presetPoints(2);
-      const phases = o.phases ?? 64;
-      const slot = Math.round(0.5 * SR);
-      const notes: { at: number; pc: number; dec: number }[] = [];
-      const repl: { at: number; tab: Float32Array }[] = [];
-      const stops: number[] = [];
-      const trials: { pc: number; k: number; F: number }[] = [];
-      const tabA = tabOf(from);
-      const tabB = tabOf(to);
-      let s = 0;
-      for (let pc = 0; pc < NOTES.length; pc++)
-        for (let k = 0; k < phases; k++) {
-          const base = s * slot + 2000;
-          stops.push(base - 3000);
-          notes.push({ at: base, pc, dec: 1 });
-          repl.push({ at: base + 10, tab: tabA });
-          const inc = NOTES[pc]! / SR;
-          let d = Math.ceil(((((k / phases - 0.125) % 1) + 1) % 1) / inc);
-          d += 6000;
-          repl.push({ at: base + d, tab: tabB });
-          trials.push({ pc, k, F: base + d });
-          s++;
-        }
-      const fm = o.fm ? [{ at: 1, idx: o.fm.idx, ratio: o.fm.ratio, snap: true }] : undefined;
-      const { clicks } = await render({ seconds: (s * slot + 4000) / SR, tap: "voices", notes, repl, stops, fm, xfade: o.hard ? 1 : undefined });
-      const byFrame = new Map(clicks.map((c) => [c.frame, c]));
-      const rs = trials.map((t) => byFrame.get(t.F)).filter((c): c is ClickResult => !!c);
-      const worstEx = rs.reduce((m, c) => Math.max(m, c.excess), 0);
-      return {
-        label: o.label ?? (o.hard ? "hard switch" : "crossfade"),
-        trials: trials.length,
-        measured: rs.length,
-        flagged: rs.filter(isClick).length,
-        worstExcess: worstEx,
-        worstExcessDb: worstEx > 0 ? 20 * Math.log10(worstEx) : -Infinity,
-        worstRatio: rs.reduce((m, c) => Math.max(m, c.ratio), 0),
-        medianRatio: quantile(
-          rs.map((c) => c.ratio),
-          0.5,
-        ),
-        meanChange: rs.reduce((m, c) => m + c.change, 0) / Math.max(1, rs.length),
-      };
+      const r = await swapTrials(tabOf(o.from ?? sinePoints()), tabOf(o.to ?? presetPoints(2)), o);
+      return { label: o.label ?? (o.hard ? "hard switch" : "crossfade"), ...r };
     },
 
     /** Live: summarise what the in-app meter and the bank measured since page load. */
