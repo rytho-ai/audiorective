@@ -399,7 +399,7 @@ export function installMcp(app: LiveTuneApp, shell: Shell, exam: Exam, url: stri
   const readLatency: McpTool = {
     name: "read_latency",
     description:
-      'Read the latency readout, each part labelled: "measured" (the app measured it: an impulse through the same shifter path, to the sample; a silent run of the pitch detector on known notes), "reported" (the browser or device said so: AudioContext base/output latency, the microphone track\'s latency) or "not-applicable"/"unknown" (the test voice and vox.mp3 have no capture device; some platforms do not tell). audio_path_ms (input + shifter + output) is how late the singer hears their own voice; detection delays when the correction starts. Start an input first.',
+      'Read the latency readout, each part labelled: "measured" (the app measured it: an impulse through the same shifter path, to the sample), "reported" (the browser, device or library said so: AudioContext base/output latency, the microphone track\'s latency, the pitch detector\'s declared window plus hop) or "not-applicable"/"unknown" (the test voice and vox.mp3 have no capture device; some platforms do not tell). audio_path_ms (input + shifter + output) is how late the singer hears their own voice; detection delays when the correction starts. Start an input first.',
     inputSchema: { type: "object", properties: {} },
     call: async () => {
       const r = app.latencyReport();

@@ -31,6 +31,11 @@ export class Junction extends AudioProcessor<{}, {}> {
 /** LivePitch keeps the last reading this long after the voice drops out. 0 = honest unvoiced (the default 0.06 s carries a stale note into the next one). */
 const HOLD_SEC = 0;
 const TUNER_OPTS = { minHz: 70, maxHz: 1000, hold: HOLD_SEC } as const;
+/**
+ * The detector the correction loop reads: a 5 ms hop (the default is 10). The reading is the median of the last 5 frames, so its delay is
+ * 2 hops: halving the hop takes 10 ms of lag out of the loop (vox.mp3, instant, 40 ms block: median 7.7 to 5.5 cents) for about 5 % of a core.
+ */
+const LOOP_TUNER_OPTS = { ...TUNER_OPTS, hop: 0.005 } as const;
 
 export type ShifterKind = "granular" | "stretch";
 export interface ShifterOptions {
@@ -106,7 +111,7 @@ export class LiveTuneAudio {
       (c, { defineGraph }) => {
         const bus = new Junction(c);
         const out = new Junction(c);
-        const tuner = new LivePitch(c, TUNER_OPTS);
+        const tuner = new LivePitch(c, LOOP_TUNER_OPTS);
         const outTuner = new LivePitch(c, TUNER_OPTS);
         const scopeIn = new LiveAnalyzer(c, { fftSize: 2048, smoothingTimeConstant: 0 });
         const scopeOut = new LiveAnalyzer(c, { fftSize: 2048, smoothingTimeConstant: 0 });

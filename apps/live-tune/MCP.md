@@ -54,13 +54,13 @@ measure {"source":"test","seconds":9}
 
 ## What an agent should know (from the independent P3 verification and the runs above)
 
-- **Block size is a latency/accuracy trade.** The stretch shifter's block (`block_ms`) is its delay. On `vox.mp3` at instant speed 40 ms improves the median about 3x and 80 ms about 12x; the test voice 9x and 19x. 80 ms adds 40 ms to what the singer hears. Try both with `measure`.
+- **Block size is a latency/accuracy trade.** The stretch shifter's block (`block_ms`) is its delay. On `vox.mp3` at instant speed 40 ms improves the median about 7x (27.5 to 3.7 to 4.1 cents) and 80 ms about 10 to 12x (to 2.3 to 2.7); the test voice about 8.5x at 40 ms. 80 ms adds 40 ms to what the singer hears. Try both with `measure`.
 - **Speed.** 0 is instant (lands the notes, robotic); larger values glide: on the test voice 25 ms is still about 9x, 73 ms about 7x, 480 ms about 2.6x. `click_ratio` stays about 1 at every speed; the statistics do not judge how natural it sounds, they show how well the notes land.
 - **Held pure tones** are the shifter's weak case: a steady near-sinusoid can stay 15 cents off the note at block 40.
 - **`bypass` is not `mix 0`.** Bypass takes the shifter out of the path (output equals input, 0 ms); mix 0 is the dry signal through the shifter's 40 ms delay.
 - **Stereo.** The recorders are mono and record channel 0: `vox.mp3` (stereo) is measured on its left channel. Its right channel and the mix of both land slightly differently (median 3.1 / 3.0 against 3.3 cents on the left at block 80).
 - **Medians on the test voice move by a couple of cents with the capture window** (the phrase loop is 8.16 s and the 20 to 25 cent notes sit at the median); compare `after` and the ratio, or use equal windows.
-- **Latency.** `input` is `not-applicable` for the test voice and `vox.mp3` (generated in the page), `reported` for a microphone (the track's `latency` setting, often absent). `shifter` is measured with an offline impulse through the same path. `detection` is the silent calibration of the live detector; it delays when correction starts, not the sound. `output` is the browser's own `baseLatency + outputLatency`, which can change between reads by a few ms.
+- **Latency.** `input` is `not-applicable` for the test voice and `vox.mp3` (generated in the page), `reported` for a microphone (the track's `latency` setting, often absent). `shifter` is measured with an offline impulse through the same path. `detection` is `reported`: the detector's own `detectionLatency` (analysis window plus hop, 32 + 5 ms: the worst case from a new sound to its reading); it delays when correction starts, not the sound, and the loop partly makes up for it by predicting the pitch forward. `output` is the browser's own `baseLatency + outputLatency`, which can change between reads by a few ms.
 
 ## Checks that were run (real MCP path)
 

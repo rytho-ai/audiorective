@@ -3,8 +3,8 @@ import { effect } from "@audiorective/core";
 import type { MicrophoneInput } from "@audiorective/recorder";
 import type { MessageKind, Scale, Shell, Source } from "../shell/types";
 import { DEFAULT_SHIFTER, LiveTuneAudio, type MicReport, type ShifterOptions } from "./audio";
-import { ShiftGlide } from "./corrector";
-import { measureDetectionLag, measureShifterImpulse, type ImpulseResult } from "./latency";
+import { loopLagMs, pitchAt, ShiftGlide, type TimedPitch } from "./corrector";
+import { measureShifterImpulse, type ImpulseResult } from "./latency";
 import { hzToMidi, median, nearestScaleNote, percentile } from "./pitch-math";
 
 /** One detection reading with the audio-clock time it reached the page. */
@@ -81,14 +81,14 @@ export class LiveTuneApp {
   /** The same for the pitch detected on the output. */
   private readonly outErrors: number[] = [];
   private readonly glide = new ShiftGlide();
+  /** Every reading of the dry-input detector with the context time of the audio it describes (`reading.time`), ~2 s. */
+  private readonly history: TimedPitch[] = [];
   private lastControl = 0;
   private lastWritten = 0;
   /** What the control loop last decided (for the display and the checks). */
   applied = { shift: 0, target: null as number | null, midi: null as number | null };
-  /** Impulse measurement of the active shifter, and the silent note-onset measurement of the detector. */
+  /** Impulse measurement of the active shifter. */
   shifterImpulse: ImpulseResult | null = null;
-  detectLagMs: number | null = null;
-  private calibrating = false;
   /** Per-poll largest sample-to-sample jump of the dry input and of the output, ~5 s of polls. */
   private readonly jumpIn: number[] = [];
   private readonly jumpOut: number[] = [];
@@ -236,28 +236,11 @@ export class LiveTuneApp {
     if (sh) sh.params.wet.value = this.settings.mix;
   }
 
-  /** One-off silent calibration of the detector's note-onset lag (after the context runs). */
-  private calibrate(audio: LiveTuneAudio): void {
-    if (this.calibrating || this.detectLagMs !== null) return;
-    this.calibrating = true;
-    void measureDetectionLag(audio.ctx, audio.testVoice).then(
-      (r) => {
-        this.detectLagMs = r.medianMs;
-        this.calibrating = false;
-      },
-      (e) => {
-        console.error("detection lag calibration failed", e);
-        this.calibrating = false;
-      },
-    );
-  }
-
   private async select(src: Source): Promise<SourceResult> {
     const myToken = ++this.token;
     this.shell.clearMessage();
     const audio = await this.ensureAudio();
     await audio.resume();
-    this.calibrate(audio);
     if (src === "mic") {
       if (this.current === "mic" && audio.mic?.cells.state.value === "live") return { ok: true }; // already live
       let mic: MicrophoneInput;
@@ -353,7 +336,7 @@ export class LiveTuneApp {
     this.shell.setFootnote([this.micLine, click].filter(Boolean).join(" · ") || null);
   }
 
-  /** The latency readout: input and output from the platform, processing from the impulse and the silent detector run. */
+  /** The latency readout: input and output from the platform, processing from the impulse and the detector's declared window and hop. */
   private latencyParts(audio: LiveTuneAudio) {
     let inputMs: number | null = 0; // test voice and vox.mp3 are generated in the page: no capture device, no input latency
     let inputNote = "測試人聲與人聲錄音是在頁面內產生的，沒有輸入裝置延遲";
@@ -381,19 +364,18 @@ export class LiveTuneApp {
     // processing = what the shifter delays every sample (offline impulse, to the sample) + the detector's note-onset lag
     const imp = this.shifterImpulse;
     const shiftMs = this.settings.bypass ? 0 : imp ? (imp.peakSamples / imp.sampleRate) * 1000 : null;
-    const processingMs = shiftMs === null ? null : shiftMs + (this.detectLagMs ?? 0);
+    const detectMs = audio.tuner.detectionLatency * 1000;
+    const processingMs = shiftMs === null ? null : shiftMs + detectMs;
     const procNote = imp
-      ? `處理：${this.settings.bypass ? "略過修正，聲音不經移調（0 ms）" : `移調 ${imp.peakSamples} 個取樣（${shiftMs!.toFixed(1)} ms，離線脈衝量到，宣告值 ${imp.declaredSamples}）`}；偵測 ${
-          this.detectLagMs === null ? "校準中" : `${this.detectLagMs.toFixed(1)} ms（新音符開始到偵測器讀出的靜音校準中位數）`
-        }`
+      ? `處理：${this.settings.bypass ? "略過修正，聲音不經移調（0 ms）" : `移調 ${imp.peakSamples} 個取樣（${shiftMs!.toFixed(1)} ms，離線脈衝量到，宣告值 ${imp.declaredSamples}）`}；偵測 ${detectMs.toFixed(1)} ms（偵測器宣告：視窗 ${(audio.tuner.window * 1000).toFixed(1)} + 間隔 ${(audio.tuner.hop * 1000).toFixed(1)}，最壞情況；修正迴路另外往前預測補償）`
       : "處理：量測中";
     return { inputMs, outputMs, processingMs, detail: `${inputNote}。${procNote}。${outputNote}。` };
   }
 
   /**
    * The latency readout as data, each part labelled by where it comes from (what the shell shows as three numbers):
-   *   measured = the app measured it (offline impulse through the same path; silent note-onset run of the detector);
-   *   reported = the platform said so (AudioContext baseLatency / outputLatency, the mic track's `latency` setting);
+   *   measured = the app measured it (offline impulse through the same path);
+   *   reported = the platform or the library said so (AudioContext baseLatency / outputLatency, the mic track's `latency` setting, LivePitch.detectionLatency);
    *   not-applicable = the input is generated in the page; unknown = the platform does not tell.
    */
   latencyReport(): LatencyReport | null {
@@ -421,14 +403,12 @@ export class LiveTuneApp {
             basis: `an impulse rendered offline through the same path peaks ${imp.peakSamples} samples later (the shifter declares ${imp.declaredSamples})`,
           }
         : { ms: null, label: "unknown", basis: "not measured yet" };
-    const detection: LatencyPart =
-      this.detectLagMs === null
-        ? { ms: null, label: "unknown", basis: "the silent calibration run has not finished yet" }
-        : {
-            ms: this.detectLagMs,
-            label: "measured",
-            basis: "a silent run of the test voice: median time from a note start to the detector's first reading within 25 cents",
-          };
+    const tuner = audio.tuner;
+    const detection: LatencyPart = {
+      ms: tuner.detectionLatency * 1000,
+      label: "reported",
+      basis: `LivePitch.detectionLatency: one analysis window (${(tuner.window * 1000).toFixed(1)} ms) plus one hop (${(tuner.hop * 1000).toFixed(1)} ms), the worst case from a new sound to the reading that reports it; it leaves out the hand-off to the page`,
+    };
     const output: LatencyPart =
       outLat > 0
         ? {
@@ -461,8 +441,8 @@ export class LiveTuneApp {
     const dt = Math.min(0.1, Math.max(0, t - this.lastControl));
     this.lastControl = t;
     if (dt === 0) return;
-    const r = audio.tuner.cells.reading.value;
-    const midi = r.voiced ? hzToMidi(r.hz) : null;
+    const latencyMs = ((audio.shifter?.latency.value ?? 0) / audio.ctx.sampleRate) * 1000;
+    const midi = pitchAt(this.history, t - loopLagMs(latencyMs) / 1000);
     const { shift, target } = this.glide.update(dt, midi, this.settings.key, this.settings.scale, this.settings.speedMs);
     this.applied = { shift: this.frozenShift ?? shift, target, midi };
     const sh = audio.shifter;
@@ -488,6 +468,8 @@ export class LiveTuneApp {
       effect(() => {
         const r = audio.tuner.cells.reading.value;
         this.frames.push({ t: audio.ctx.currentTime, voiced: r.voiced, hz: r.hz, clarity: r.clarity });
+        this.history.push({ time: r.time, midi: r.voiced ? hzToMidi(r.hz) : null });
+        while (this.history.length > 400) this.history.shift();
         if (this.frames.length > 20000) this.frames.splice(0, 5000);
       }),
     );
