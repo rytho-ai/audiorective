@@ -317,3 +317,165 @@ describe("MidiToCv state", () => {
     expect(() => m.noteOn(60)).not.toThrow();
   });
 });
+
+describe("MidiToCv scheduled voices", () => {
+  /** The gates of every voice at each probe time: `rows[time][voice]`. */
+  const gates = (gate: Float32Array[], times: number[]) => times.map((t) => gate.map((g) => at(g, t)));
+
+  it("puts a chord scheduled ahead on one voice per note", async () => {
+    const script = (m: ModuleOf<typeof MidiToCv>) => {
+      for (const n of [60, 64, 67]) {
+        m.noteOn(n, { when: 0.1 });
+        m.noteOff(n, 0.3); // the look-ahead pattern: the note-off goes with the note-on
+      }
+    };
+    const gate = await read("gate", 4, script);
+    const pitch = await read("pitch", 4, script);
+    expect(gates(gate, [0.2])).toEqual([[1, 1, 1, 0]]);
+    expect([at(pitch[0]!, 0.2), at(pitch[1]!, 0.2), at(pitch[2]!, 0.2)].map((p) => Math.round(p * 12))).toEqual([0, 4, 7]);
+    expect(gates(gate, [0.35])).toEqual([[0, 0, 0, 0]]);
+  });
+
+  it("gives overlapping notes their own voices and lets a voice in its release tail take the next note", async () => {
+    const script = (m: ModuleOf<typeof MidiToCv>) => {
+      m.noteOn(60, { when: 0.05 });
+      m.noteOff(60, 0.15);
+      m.noteOn(62, { when: 0.1 });
+      m.noteOff(62, 0.2);
+      m.noteOn(64, { when: 0.12 });
+      m.noteOff(64, 0.3);
+      m.noteOn(65, { when: 0.16 }); // voice 0 is free again at 0.16, so it takes the note
+    };
+    const gate = await read("gate", 3, script);
+    const pitch = await read("pitch", 3, script);
+    expect(gates(gate, [0.07, 0.11, 0.13, 0.155, 0.17, 0.25])).toEqual([
+      [1, 0, 0],
+      [1, 1, 0],
+      [1, 1, 1],
+      [0, 1, 1],
+      [1, 1, 1],
+      [1, 0, 1],
+    ]);
+    expect(Math.round(at(pitch[0]!, 0.18) * 12)).toBe(5);
+  });
+
+  it("allocates against the voices as they are at `when`, not as they are now", async () => {
+    // 2 voices: a long note on voice 0 and a short one on voice 1 that ends before a third note starts
+    const script = (m: ModuleOf<typeof MidiToCv>) => {
+      m.noteOn(60, { when: 0.05 });
+      m.noteOff(60, 0.4);
+      m.noteOn(62, { when: 0.1 });
+      m.noteOff(62, 0.15);
+      m.noteOn(64, { when: 0.2 }); // voice 1 is free at 0.2: nothing is stolen
+    };
+    const gate = await read("gate", 2, script);
+    expect(gates(gate, [0.12, 0.17, 0.25, 0.3])).toEqual([
+      [1, 1],
+      [1, 0],
+      [1, 1],
+      [1, 1],
+    ]);
+  });
+
+  it("with one voice, keeps the stack for notes scheduled ahead", async () => {
+    const script = (m: ModuleOf<typeof MidiToCv>) => {
+      m.noteOn(60, { when: 0.05 });
+      m.noteOff(60, 0.3);
+      m.noteOn(64, { when: 0.1 });
+      m.noteOff(64, 0.2);
+    };
+    const pitch = await read("pitch", 1, script);
+    const gate = await read("gate", 1, script);
+    expect(Math.round(at(pitch[0]!, 0.15) * 12)).toBe(4);
+    expect(Math.round(at(pitch[0]!, 0.25) * 12)).toBe(0); // back to the note below
+    expect(gates(gate, [0.25, 0.35])).toEqual([[1], [0]]);
+  });
+
+  it("returns the voice the note went to with the note event", async () => {
+    const ctx = new OfflineAudioContext(1, 128, RATE);
+    await MidiToCv.load(ctx);
+    const m = new MidiToCv(ctx, { voices: 3 });
+    expect(m.noteOn(60, { when: 0.1 }).voice).toBe(0);
+    expect(m.noteOn(64, { when: 0.1 }).voice).toBe(1);
+    m.dispose();
+  });
+});
+
+describe("MidiToCv cancel", () => {
+  it("retracts a note that has not started, with its pending note-off, and frees its voice", async () => {
+    const script = (m: ModuleOf<typeof MidiToCv>) => {
+      const note = m.noteOn(60, { when: 0.2 });
+      m.noteOff(60, 0.3);
+      note.cancel();
+      m.noteOn(62, { when: 0.2 }); // takes voice 0, the voice the retracted note had
+    };
+    const gate = await read("gate", 2, script);
+    const trig = await read("trig", 2, script);
+    const pitch = await read("pitch", 2, script);
+    expect([at(gate[0]!, 0.25), at(gate[0]!, 0.35), at(gate[1]!, 0.25)]).toEqual([1, 1, 0]);
+    expect(Math.round(at(pitch[0]!, 0.25) * 12)).toBe(2);
+    expect(at(trig[1]!, 0.201)).toBe(0);
+  });
+
+  it("makes no sound at all when the only note is retracted", async () => {
+    const script = (m: ModuleOf<typeof MidiToCv>) => {
+      const note = m.noteOn(60, { when: 0.2 });
+      note.cancel();
+    };
+    const gate = await read("gate", 1, script);
+    const trig = await read("trig", 1, script);
+    const velocity = await read("velocity", 1, script);
+    expect(Math.max(...gate[0]!, ...trig[0]!, ...velocity[0]!)).toBe(0);
+  });
+
+  it("hands a stolen voice back: the retracted note's steal never happens", async () => {
+    const script = (m: ModuleOf<typeof MidiToCv>) => {
+      m.noteOn(60, { when: 0.05 });
+      m.noteOn(62, { when: 0.1 });
+      m.noteOn(64, { when: 0.2 }).cancel(); // would steal voice 0
+    };
+    const gate = await read("gate", 2, script);
+    const pitch = await read("pitch", 2, script);
+    expect([at(gate[0]!, 0.202), at(gate[0]!, 0.25)]).toEqual([1, 1]);
+    expect(Math.round(at(pitch[0]!, 0.25) * 12)).toBe(0);
+  });
+
+  it("retracts a note in the stack of a single voice", async () => {
+    const script = (m: ModuleOf<typeof MidiToCv>) => {
+      m.noteOn(60, { when: 0.05 });
+      m.noteOn(64, { when: 0.2 }).cancel();
+    };
+    const gate = await read("gate", 1, script);
+    const pitch = await read("pitch", 1, script);
+    expect(at(gate[0]!, 0.202)).toBe(1);
+    expect(at(pitch[0]!, 0.25)).toBeCloseTo(0, 6);
+  });
+
+  it("does nothing to a note that has started, or when called twice", async () => {
+    const ctx = new OfflineAudioContext(1, 128, RATE);
+    await MidiToCv.load(ctx);
+    const m = new MidiToCv(ctx, { voices: 2 });
+    const note = m.noteOn(60); // now: already sounding
+    note.cancel();
+    note.cancel();
+    expect([...m.voiceNotes.value]).toEqual([60, -1]);
+    const ahead = m.noteOn(62, { when: 1 });
+    ahead.cancel(2); // a cut after its start: the note started before the cut
+    expect([...m.voiceNotes.value]).toEqual([60, 62]);
+    ahead.cancel(0.5);
+    expect([...m.voiceNotes.value]).toEqual([60, -1]);
+    m.dispose();
+  });
+
+  it("tells onEnded listeners when the note is retracted", async () => {
+    const ctx = new OfflineAudioContext(1, 128, RATE);
+    await MidiToCv.load(ctx);
+    const m = new MidiToCv(ctx, { voices: 2 });
+    const note = m.noteOn(60, { when: 1 });
+    let ended = 0;
+    note.onEnded(() => ended++);
+    note.cancel();
+    expect(ended).toBe(1);
+    m.dispose();
+  });
+});

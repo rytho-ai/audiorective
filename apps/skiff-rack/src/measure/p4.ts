@@ -108,7 +108,7 @@ export async function steal() {
   for (let v = 0; v < 8; v++) taps.push(tap("kb", "voct", v), tap("kb", "gate", v));
   const r = await renderPatch(voiceChain(8), 1.2, taps, {
     before: (e) => {
-      order = notes.map((n, k) => kb(e).noteOn(n, { when: 0.1 + k * 0.05 }));
+      order = notes.map((n, k) => kb(e).noteOn(n, { when: 0.1 + k * 0.05 }).voice);
     },
   });
   const fs = r.sampleRate;

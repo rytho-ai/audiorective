@@ -261,8 +261,8 @@ export class RackEffect extends Effect {
 const done: CancellableEvent = { cancel() {}, onEnded: (listener) => listener() };
 
 /**
- * Plays MIDI into the `midi-to-cv` modules of a rack, as a `MidiSink` a track plays into. Every `midi-to-cv` module of the patch hears the notes. A note withdrawn before it starts ends at once: its gate rises and falls at the same
- * instant, so it makes no sound; one that is sounding is released at the time given. The notes carry no detune or expression of their own (the keys module has pitch bend and controllers through `scheduleMidi`, and the sink sends those as they come).
+ * Plays MIDI into the `midi-to-cv` modules of a rack, as a `MidiSink` a track plays into. Every `midi-to-cv` module of the patch hears the notes. A note withdrawn before it starts is retracted from the voices (see `MidiToCvNote`), so it makes no
+ * sound and its voice is free for the notes around it; one that is sounding is released at the time given. The notes carry no detune or expression of their own (the keys module has pitch bend and controllers through `scheduleMidi`, and the sink sends those as they come).
  */
 export class PatchSink implements MidiSink {
   constructor(
@@ -280,11 +280,13 @@ export class PatchSink implements MidiSink {
   ): CancellableEvent {
     const when = options.when ?? this.context.currentTime;
     const started = this.keys();
-    for (const keys of started) keys.noteOn(note, { velocity: options.velocity, when, channel: options.channel });
+    const events = started.map((keys) => keys.noteOn(note, { velocity: options.velocity, when, channel: options.channel }));
     if (!started.length) return done;
     return {
       cancel: (time) => {
-        for (const keys of started) keys.noteOff(note, Math.max(time ?? this.context.currentTime, when), when);
+        const at = time ?? this.context.currentTime;
+        if (when > this.context.currentTime && at <= when) for (const event of events) event.cancel(time);
+        else for (const keys of started) keys.noteOff(note, Math.max(at, when), when);
       },
       onEnded: (listener) => listener(),
     };
