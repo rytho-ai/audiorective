@@ -49,6 +49,8 @@ export class DrawEngine {
   private phaseMem = new Float32Array(32);
   private pendingSince: number | null = null;
   drums = true;
+  late = 0; // steps scheduled after their time (the note would sound late)
+  misses = 0; // clock ticks that landed past the previous window (a scheduling dropout)
   private lastSet: Promise<unknown> = Promise.resolve();
   /** Resolves when every replacement asked for so far has been taken by the worklet (offline renders wait on this). */
   async idle(): Promise<void> {
@@ -243,6 +245,7 @@ export class DrawEngine {
       timeline,
       tickSource: this.tickSource,
       tickInterval: 0.01,
+      onMiss: () => this.misses++,
       onTick: (w) => {
         const now = this.ctx.currentTime;
         this.synth.flushOffs(now + 0.1);
@@ -269,6 +272,7 @@ export class DrawEngine {
     this.stepLog.length = 0;
   }
   private scheduleStep(when: number, step: number, dur: number) {
+    if (when < this.ctx.currentTime) this.late++;
     if (step === 0) {
       this.heard = [...this.pending]; // the bar line: pending edits become heard here, on the scheduled sample
       this.firstBar ??= { when };

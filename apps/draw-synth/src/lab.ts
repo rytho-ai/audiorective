@@ -197,6 +197,7 @@ export const families: Record<string, (k: number) => Trial> = {
     base: (e) => {
       e.drawn = sineWave();
       e.setKnob("smooth", 0);
+      e.synth.env.params.sustain.value = 1;
       e.setDepth(0.1);
     },
     apply: (e) => e.setDepth(0.3 + 0.06 * (k % 7)),
@@ -207,6 +208,7 @@ export const families: Record<string, (k: number) => Trial> = {
     base: (e) => {
       e.drawn = sineWave();
       e.setKnob("smooth", 0);
+      e.synth.env.params.sustain.value = 1;
       e.setDepth(0.5);
     },
     apply: (e) => e.stepRatio(k % 2 ? 1 : -1),
@@ -221,12 +223,14 @@ export async function sineToSquare(nPhase = 32, clean = false) {
   const note = (e: DrawEngine) => {
     e.drawn = new Float32Array(sine);
     e.setKnob("smooth", 0);
+    e.synth.env.params.sustain.value = 1;
     e.synth.note(3, 0.05, 1.5);
     e.synth.flushOffs(Infinity);
   };
   const noteN = (e: DrawEngine) => {
     e.drawn = new Float32Array(sq);
     e.setKnob("smooth", 0);
+    e.synth.env.params.sustain.value = 1;
     e.synth.note(3, 0.05, 1.5);
     e.synth.flushOffs(Infinity);
   };
@@ -282,6 +286,7 @@ export async function smoothControls(nPhase = 24) {
   const base = (e: DrawEngine) => {
     e.drawn = new Float32Array(sine);
     e.setKnob("smooth", 0);
+    e.synth.env.params.sustain.value = 1;
     e.synth.note(3, 0.05, 1.5);
     e.synth.flushOffs(Infinity);
   };
@@ -531,3 +536,44 @@ Object.assign(window, {
     ready: true,
   },
 });
+
+/** 抹平 and 變形 measured on the output: harmonic 3 against harmonic 1 of a saw, smoothing 0 vs 0.9, and per step across a bar with 變形 = 1. */
+export async function shaping() {
+  const out: Record<string, unknown> = {};
+  const h31 = (y: Float32Array, f0: number, i0: number, i1: number) => toneAmp(y, 3 * f0, i0, i1) / toneAmp(y, f0, i0, i1);
+  for (const sm of [0, 0.5, 0.9]) {
+    const r = await render(
+      2.7,
+      (e) => {
+        e.drawn = PRESETS[2].make();
+        sustain(e);
+        e.setKnob("smooth", sm);
+      },
+      [],
+      { clean: true },
+    );
+    out[`smooth ${sm}: h3/h1 (saw = 0.333)`] = h31(r.y, F0, Math.round(0.8 * SR), Math.round(2.4 * SR));
+  }
+  const bar = 16 * (60 / 120 / 4);
+  const r = await render(
+    bar + 0.2,
+    (e) => {
+      e.drawn = PRESETS[2].make();
+      e.setKnob("smooth", 0);
+      e.setKnob("morph", 1);
+      e.setFader("tempo", (120 - 70) / 90);
+      e.synth.env.params.sustain.value = 1;
+      e.pending = Array(16).fill(1);
+      e.heard = [...e.pending];
+      e.start(0);
+    },
+    [],
+    { clean: true },
+  );
+  const step = 60 / 120 / 4;
+  const prof: number[] = [];
+  for (let k = 0; k < 16; k++) prof.push(+h31(r.y, F0, Math.round((k * step + 0.03) * SR), Math.round((k * step + step - 0.005) * SR)).toFixed(3));
+  out["morph 1: h3/h1 per step of the bar (0 = sine)"] = prof;
+  return out;
+}
+(window as any).__lab.shaping = shaping;
