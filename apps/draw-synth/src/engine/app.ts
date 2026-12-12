@@ -1,20 +1,27 @@
 // DrawSynth: wires the shell (UI events in, display setters out) to the audio engine.
 // P1: drawing, brushes, undo/redo, presets, 16-step loop with bar-line edits, drums, release, drive, volume, delay,
-// 抹平, 變形 and the measured status line. P2 (harmonics view, FM) is left to log-and-ignore; see `Engine hooks for P2`.
+// 抹平, 變形 and the measured status line. P2: the harmonics view (spokes edit the cycle) and FM (a sine modulator on the drawn wave's phase).
 import { createEngine } from "@audiorective/core";
 import { Clock, CycleBarRuler, Timeline, type TickWindow } from "@audiorective/clock";
-import type { Shell, Tool, WaveStroke } from "../shell";
+import type { HarmStroke, Shell, Tool, WaveStroke } from "../shell";
 import { Chain, loadVoiceWorklets, type BankStats, type Dump, type MeterResult } from "./bank";
 import { STEPS, PatternStore } from "./pattern";
 import {
   History,
   NOTES,
   NP,
+  TL,
   PRESETS,
+  RATIOS,
   applyBrush,
+  brushHarmonics,
+  fmCycle,
+  fmIndex,
+  fmSpokes,
   morphWeight,
   presetPoints,
   spectrumOf,
+  spokesOf,
   tablesFromSpectrum,
   type Brush,
   type Spectrum,
@@ -46,6 +53,13 @@ export class DrawSynth {
   private dirty = true;
   private strokePerf: number | null = null; // performance.now() of the first stroke event not yet sent
   private spectrum: Spectrum = spectrumOf(this.wave);
+  private specStale = false; // the wave changed by a point brush since `spectrum` was computed (harmonic edits keep both in step)
+  private viewsDirty = true;
+  private harmLast: { h: number; a: number } | null = null;
+  /** harmonics 1..32 as last sent to the shell (what the spokes show) */
+  readonly spokes = new Float32Array(32);
+  private ratioIdx = 1;
+  private depth = 0;
 
   // transport / measurement
   private playing = false;
@@ -129,17 +143,28 @@ export class DrawSynth {
     d.push(shell.on("step", (p) => this.onStep(p.step, p.secondary)));
     d.push(shell.on("knob", (k) => this.onKnob(k.name, k.value)));
     d.push(shell.on("fader", (f) => this.onFader(f.name, f.value)));
-    // P2: the harmonics view and FM are not built yet; their events are logged and ignored.
-    d.push(shell.on("mode", (m) => (console.debug("[engine] mode ignored (P2):", m), shell.setMode("wave"))));
-    d.push(shell.on("harmStroke", () => {}));
-    d.push(shell.on("fmRatio", (v) => console.debug("[engine] fmRatio ignored (P2):", v)));
-    d.push(shell.on("fmDepth", (v) => console.debug("[engine] fmDepth ignored (P2):", v)));
+    d.push(shell.on("mode", (m) => shell.setMode(m)));
+    d.push(shell.on("harmStroke", (s) => this.onHarmStroke(s)));
+    d.push(
+      shell.on("fmRatio", (dir) => {
+        this.ratioIdx = (this.ratioIdx + dir + RATIOS.length) % RATIOS.length;
+        this.sendFm();
+      }),
+    );
+    d.push(
+      shell.on("fmDepth", (v) => {
+        this.depth = v;
+        this.sendFm();
+      }),
+    );
   }
 
   private publishAll() {
     const { shell } = this;
     const st = shell.getState();
     shell.setWave(this.wave);
+    shell.setFmRatio(this.ratioLabel());
+    shell.setFmDepth(this.depth);
     shell.setPreset(this.presetLabel());
     shell.setUndoRedo(false, false);
     shell.setFader("tempo", st.faders.tempo, `速度 ${BPM(st.faders.tempo)}`);
@@ -163,6 +188,7 @@ export class DrawSynth {
   }
   private markDirty() {
     this.dirty = true;
+    this.specStale = true;
     if (this.strokePerf === null) this.strokePerf = performance.now();
   }
   private onStroke(s: WaveStroke) {
@@ -179,6 +205,36 @@ export class DrawSynth {
       this.last = { index: s.index, value: s.value };
       this.markDirty();
     } else this.last = null;
+  }
+  private onHarmStroke(s: HarmStroke) {
+    if (s.phase === "begin") {
+      this.history.push(this.snapshot());
+      this.harmLast = null;
+      this.edited = true;
+      this.shell.setPreset(this.presetLabel());
+      this.shell.setUndoRedo(true, false);
+    }
+    if (s.phase === "end") {
+      this.harmLast = null;
+      return;
+    }
+    if (this.specStale) {
+      this.spectrum = spectrumOf(this.wave);
+      this.specStale = false;
+    }
+    const to = { h: s.harmonic, a: s.amplitude };
+    brushHarmonics(this.wave, this.spectrum, this.tool as Brush, { fuzz: this.shell.getState().knobs.fuzz }, this.harmLast, to);
+    this.harmLast = to;
+    this.dirty = true; // new tables for the voices; the spectrum is already in step with the wave
+    if (this.strokePerf === null) this.strokePerf = performance.now();
+  }
+  private ratioLabel() {
+    return "×" + RATIOS[this.ratioIdx];
+  }
+  private sendFm() {
+    this.shell.setFmRatio(this.ratioLabel());
+    this.chain.voices.fm(fmIndex(this.depth), RATIOS[this.ratioIdx]!);
+    this.viewsDirty = true;
   }
   private doHistory(kind: "undo" | "redo") {
     const s = kind === "undo" ? this.history.undo(this.snapshot()) : this.history.redo(this.snapshot());
@@ -200,14 +256,36 @@ export class DrawSynth {
     if (this.dirty) {
       this.dirty = false;
       const smooth = this.shell.getState().knobs.smooth;
-      this.spectrum = spectrumOf(this.wave);
-      this.shell.setWave(this.wave);
+      if (this.specStale) {
+        this.spectrum = spectrumOf(this.wave);
+        this.specStale = false;
+      }
+      this.viewsDirty = true;
       const id = ++this.replSeq;
       this.replInfo.set(id, { strokePerf: this.strokePerf ?? performance.now() });
       this.strokePerf = null;
       this.chain.voices.replace(id, tablesFromSpectrum(this.spectrum, smooth, this.ctx.sampleRate));
     }
+    if (this.viewsDirty) this.publishViews();
     this.updateRing();
+  }
+  /** The wave, the spokes, the played line and the sidebands: everything that follows from the wave, smoothing and FM. */
+  private publishViews() {
+    this.viewsDirty = false;
+    const { shell } = this;
+    shell.setWave(Float32Array.from(this.wave, (v) => Math.max(-1, Math.min(1, v)))); // a harmonic edit may take points past +-1
+    shell.setHarmonics(spokesOf(this.spectrum, this.spokes));
+    const smooth = shell.getState().knobs.smooth;
+    const idx = fmIndex(this.depth);
+    if (idx > 0.001) {
+      const t = tablesFromSpectrum(this.spectrum, smooth, 1e6).subarray(0, TL); // the cycle as drawn and smoothed, no band limit
+      const ratio = RATIOS[this.ratioIdx]!;
+      shell.setPlayedWave(fmCycle(t, idx, ratio));
+      shell.setSidebands(fmSpokes(t, idx, ratio));
+    } else {
+      shell.setSidebands(null);
+      shell.setPlayedWave(smooth > 0.001 ? this.smoothedPoints(smooth) : null);
+    }
   }
   /** Engine hook for P2: play any spectrum (e.g. harmonic amplitudes drawn in the spoke view). */
   setSpectrum(sp: Spectrum) {
@@ -228,11 +306,9 @@ export class DrawSynth {
 
   // ------------------------------------------------------------------ knobs, faders
   private onKnob(name: "fuzz" | "smooth" | "morph" | "release", v: number) {
-    if (name === "smooth") {
-      this.markDirty();
-      // the strip's second line shows what is actually played
-      this.shell.setPlayedWave(v > 0.001 ? this.smoothedPoints(v) : null);
-    } else if (name === "morph") this.chain.voices.setMorph(v);
+    if (name === "smooth")
+      this.markDirty(); // frame() sends the new tables and refreshes the played line
+    else if (name === "morph") this.chain.voices.setMorph(v);
     // fuzz is read by the brush; release is read when each note is scheduled
   }
   private smoothedPoints(s: number): Float32Array {
@@ -368,6 +444,16 @@ export class DrawSynth {
   // ------------------------------------------------------------------ for checks (window.__exam)
   dump(): Promise<Dump> {
     return this.chain.voices.dump();
+  }
+  /** for checks: the drawn cycle and what a harmonic stroke does to it */
+  get drawn() {
+    return Float32Array.from(this.wave);
+  }
+  harmStroke(s: HarmStroke) {
+    this.onHarmStroke(s);
+  }
+  get fm() {
+    return { depth: this.depth, index: fmIndex(this.depth), ratio: RATIOS[this.ratioIdx]! };
   }
   get processors() {
     return this.chain;

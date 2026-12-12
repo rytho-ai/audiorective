@@ -2,7 +2,20 @@
 // none of it runs unless called from the console / agent-browser.
 import type { DrawSynth } from "./app";
 import { Chain, VoiceBank, loadVoiceWorklets, type MeterResult } from "./bank";
-import { NOTES, NP, TL, applyBrush, presetPoints, sinePoints, spectrumOf, tablesFromSpectrum, type Brush } from "./wave";
+import {
+  NOTES,
+  NP,
+  RATIOS,
+  TL,
+  applyBrush,
+  brushHarmonics,
+  fmIndex,
+  presetPoints,
+  sinePoints,
+  spectrumOf,
+  tablesFromSpectrum,
+  type Brush,
+} from "./wave";
 
 const SR = 48000;
 const XFW = 96 + 16; // the replacement window the meter and this analysis both use
@@ -36,6 +49,7 @@ async function render(opts: {
   wet?: number;
   chain?: { drive?: number; volume?: number };
   drums?: { kind: "k" | "h"; at: number }[];
+  fm?: { at: number; idx: number; ratio: number; snap?: boolean }[];
 }) {
   const ctx = new OfflineAudioContext(2, Math.ceil(opts.seconds * SR), SR);
   await loadVoiceWorklets(ctx);
@@ -55,11 +69,35 @@ async function render(opts: {
   for (const n of opts.notes) bank.note(++id, n.at, n.pc, NOTES[n.pc]!, 0.9, n.dec, n.step ?? 0);
   for (const d of opts.drums ?? []) bank.drum(d.kind, ++id, d.at);
   for (const s of opts.stops ?? []) bank.stopVoices(s);
+  for (const f of opts.fm ?? []) bank.fm(f.idx, f.ratio, f.at, f.snap);
   for (const r of opts.repl) bank.replace(++id, Float32Array.from(r.tab), r.at);
   await bank.ping(); // an offline render does not wait for port messages: be sure every event is queued before it starts
   const buf = await ctx.startRendering();
   await new Promise((r) => setTimeout(r, 50)); // let the meter's last messages arrive
   return { pcm: buf.getChannelData(0), meterResults };
+}
+
+/** Amplitude (of a sine of that amplitude) at exactly f of x[a .. a+len) through a Hann window. */
+function hann(x: Float32Array, a: number, len: number, f: number) {
+  let re = 0;
+  let im = 0;
+  for (let n = 0; n < len; n++) {
+    const w = 0.5 - 0.5 * Math.cos((2 * Math.PI * n) / len);
+    const ph = (2 * Math.PI * f * n) / SR;
+    re += x[a + n]! * w * Math.cos(ph);
+    im -= x[a + n]! * w * Math.sin(ph);
+  }
+  return (4 * Math.hypot(re, im)) / len;
+}
+/** Bessel function of the first kind, integer order (the integral formula; spectrally accurate for these arguments). */
+function besselJ(n: number, x: number) {
+  const M = 4096;
+  let s = 0;
+  for (let i = 0; i < M; i++) {
+    const t = (Math.PI * (i + 0.5)) / M;
+    s += Math.cos(n * t - x * Math.sin(t));
+  }
+  return s / M;
 }
 
 const decFor = (T: number) => Math.exp(-6.9 / (T * SR));
@@ -79,6 +117,7 @@ export function installExam(app: DrawSynth) {
         scenario?: "draw" | "preset" | "smooth" | "flip";
         sustain?: boolean;
         wet?: number;
+        fm?: { idx: number; ratio: number };
       } = {},
     ) {
       const n = o.n ?? 240;
@@ -117,7 +156,8 @@ export function installExam(app: DrawSynth) {
         repl.push({ at: t0 + k * gap, tab: tabOf(wave, smooth) });
       }
       const wet = o.wet;
-      const { pcm, meterResults } = await render({ seconds, tap, notes, repl, wet });
+      const fm = o.fm ? [{ at: 1, idx: o.fm.idx, ratio: o.fm.ratio, snap: true }] : undefined;
+      const { pcm, meterResults } = await render({ seconds, tap, notes, repl, wet, fm });
       const rs = repl.map((r, k) =>
         ratioAt(pcm, r.at, k ? repl[k - 1]!.at + XFW : 0, k + 1 < repl.length ? repl[k + 1]!.at : r.at + 4000, Math.min(gap, 24000)),
       );
@@ -132,7 +172,7 @@ export function installExam(app: DrawSynth) {
         const wavesUsed = [...new Set(ids)];
         const ctl = new Map<number, Float32Array>();
         for (const wi of wavesUsed)
-          ctl.set(wi, (await render({ seconds, tap, notes, wet, repl: [{ at: 1, tab: tabOf(presetPoints(wi), 0.25) }] })).pcm);
+          ctl.set(wi, (await render({ seconds, tap, notes, wet, fm, repl: [{ at: 1, tab: tabOf(presetPoints(wi), 0.25) }] })).pcm);
         ctrl = repl
           .map((r, k) => {
             const around = maxJump(pcm, r.at, r.at + XFW);
@@ -161,7 +201,17 @@ export function installExam(app: DrawSynth) {
     },
 
     /** One note, one replacement A -> B at every phase offset (64 per note x 6 notes = 384 trials), in one render each of 0.5 s slots. */
-    async worstCase(o: { from?: Float32Array; to?: Float32Array; tap?: "voices" | "master"; phases?: number; label?: string; span?: number } = {}) {
+    async worstCase(
+      o: {
+        from?: Float32Array;
+        to?: Float32Array;
+        tap?: "voices" | "master";
+        phases?: number;
+        label?: string;
+        span?: number;
+        fm?: { idx: number; ratio: number };
+      } = {},
+    ) {
       const from = o.from ?? sinePoints();
       const to = o.to ?? presetPoints(2); // square
       const phases = o.phases ?? 64;
@@ -189,7 +239,8 @@ export function installExam(app: DrawSynth) {
           trials.push({ pc, k, F });
           s++;
         }
-      const { pcm } = await render({ seconds: (s * slot + 4000) / SR, tap: o.tap ?? "voices", notes, repl, stops });
+      const fm = o.fm ? [{ at: 1, idx: o.fm.idx, ratio: o.fm.ratio, snap: true }] : undefined;
+      const { pcm } = await render({ seconds: (s * slot + 4000) / SR, tap: o.tap ?? "voices", notes, repl, stops, fm });
       const span = o.span ?? 2400;
       const rs = trials.map((t) => ratioAt(pcm, t.F, t.F - 5000, t.F + XFW + span + 10, span));
       const ok = rs.map((r, i) => ({ ...r, ...trials[i]! })).filter((r) => r.ratio >= 0);
@@ -387,6 +438,224 @@ export function installExam(app: DrawSynth) {
         high_above5k: +(band(a, 2048, 5000, 20000) / (band(a, 2048, 20, 300) + band(a, 2048, 300, 5000) + band(a, 2048, 5000, 20000))).toFixed(3),
       });
       return { kick: win(4800), hat: win(4800 + 24000) };
+    },
+    // ------------------------------------------------------------------ P2: harmonics view and FM
+
+    /**
+     * Two views agree. Renders one sustained note (C3 by default) of the drawn cycle offline through the real bank, measures the amplitude of
+     * harmonics 1..32 in the rendered audio (Hann-windowed DFT at exactly k x f0), and compares with the spokes the shell was given
+     * (app.spokes) and with the cycle's own spectrum. Then changes ONE spoke with the harmonic pencil (the app's own brush code) and renders again:
+     * every other harmonic must stay put. 抹平 and 變形 are off in the render (smooth 0, step 0); the voice scale is 0.5 x velocity 0.9 = 0.45.
+     */
+    async twoViews(o: { h?: number; amp?: number; pc?: number; floorDb?: number } = {}) {
+      const pc = o.pc ?? 0;
+      const f0 = NOTES[pc]!;
+      const h = o.h ?? 5;
+      const wave = app.drawn;
+      const shown = Float32Array.from(app.spokes);
+      const sp = spectrumOf(wave);
+      const measure = async (w: Float32Array) => {
+        const { pcm } = await render({
+          seconds: 1.0,
+          tap: "voices",
+          notes: [{ at: 2000, pc, dec: 1 }],
+          repl: [{ at: 1, tab: tabOf(w, 0) }],
+        });
+        return Array.from({ length: 32 }, (_, k) => hann(pcm, 24000, 16384, (k + 1) * f0));
+      };
+      const SCALE = 0.45;
+      const m1 = await measure(wave);
+      const rows = m1.map((m, k) => {
+        const drawn = Math.hypot(sp.re[k + 1]!, sp.im[k + 1]!);
+        return {
+          h: k + 1,
+          shown: +shown[k]!.toFixed(4),
+          drawn: +drawn.toFixed(4),
+          measured: +(m / SCALE).toFixed(4),
+          dB: drawn > 2e-3 ? +(20 * Math.log10(m / SCALE / drawn)).toFixed(3) : null,
+        };
+      });
+      const used = rows.filter((r) => r.dB !== null);
+      const w2 = Float32Array.from(wave);
+      const sp2 = spectrumOf(w2);
+      const newAmp = o.amp ?? (Math.hypot(sp.re[h]!, sp.im[h]!) > 0.1 ? 0.0 : 0.6);
+      brushHarmonics(w2, sp2, "pencil", { fuzz: 0 }, null, { h, a: newAmp });
+      const m2 = await measure(w2);
+      const others = m1
+        .map((m, k) => ({ h: k + 1, db: 20 * Math.log10((m2[k]! + 1e-12) / (m + 1e-12)), a: m / SCALE }))
+        .filter((r) => r.h !== h && r.a > (o.floorDb !== undefined ? 10 ** (o.floorDb / 20) : 2e-3));
+      return {
+        note: NOTES[pc],
+        peak: Math.max(...Array.from(wave, Math.abs)),
+        harmonics1to16: {
+          n: used.filter((r) => r.h <= 16).length,
+          maxAbsDb: Math.max(0, ...used.filter((r) => r.h <= 16).map((r) => Math.abs(r.dB!))),
+        },
+        harmonics1to32: { n: used.length, maxAbsDb: Math.max(0, ...used.map((r) => Math.abs(r.dB!))) },
+        shownVsDrawnMaxAbs: Math.max(...rows.map((r) => Math.abs(r.shown - Math.min(1, r.drawn)))),
+        rows: rows.slice(0, 16),
+        edit: {
+          h,
+          to: newAmp,
+          measuredBefore: +(m1[h - 1]! / SCALE).toFixed(4),
+          measuredAfter: +(m2[h - 1]! / SCALE).toFixed(4),
+          othersChecked: others.length,
+          othersMaxAbsDb: +Math.max(0, ...others.map((r) => Math.abs(r.db))).toFixed(4),
+        },
+      };
+    },
+
+    /** Drive the app's own harmonic-stroke handler (tool: pencil) with spoke amplitudes, as a drag from spoke 1 to 32 would. */
+    drawSpokes(amps: number[], tool: "pencil" | "fuzz" | "smooth" | "eraser" = "pencil") {
+      (app as unknown as { tool: string }).tool = tool;
+      amps.forEach((a, i) => app.harmStroke({ id: 9000, phase: i === 0 ? "begin" : "move", harmonic: i + 1, amplitude: a }));
+      app.harmStroke({ id: 9000, phase: "end", harmonic: amps.length, amplitude: amps[amps.length - 1]! });
+    },
+
+    /**
+     * FM is right. Pure sine drawn (0.85), FM at ratio r and three depths (index I = fmIndex(depth)), one sustained note, no 抹平 / 變形.
+     * y = 0.85 sin(2 pi (p + I/(2 pi) sin(2 pi r p))) = 0.85 sum_n J_n(I) sin(2 pi (1 + r n) p). Components with the same |1 + r n| (folding at
+     * ratio 1, 2, ...) add with their signs; the table groups them. Measured from the rendered audio at exactly |1 + r n| x f0 and compared in dB
+     * with 0.45 x 0.85 x |sum J_n|.
+     */
+    async fmBessel(o: { ratio?: number; depths?: number[]; pc?: number; orders?: number } = {}) {
+      const ratio = o.ratio ?? 3.5;
+      const pc = o.pc ?? 0;
+      const f0 = NOTES[pc]!;
+      const N = o.orders ?? 14;
+      const out: Record<string, unknown>[] = [];
+      for (const depth of o.depths ?? [0.125, 0.25, 0.5]) {
+        const I = fmIndex(depth);
+        const { pcm } = await render({
+          seconds: 1.0,
+          tap: "voices",
+          notes: [{ at: 2000, pc, dec: 1 }],
+          repl: [{ at: 1, tab: tabOf(sinePoints(), 0) }],
+          fm: [{ at: 1, idx: I, ratio, snap: true }],
+        });
+        // group the orders by the frequency they land on
+        const groups = new Map<number, { f: number; sum: number; orders: number[] }>();
+        for (let n = -N; n <= N; n++) {
+          const f = 1 + ratio * n;
+          if (Math.abs(f) < 1e-9) continue;
+          const key = Math.round(Math.abs(f) * 1000);
+          const g = groups.get(key) ?? { f: Math.abs(f), sum: 0, orders: [] };
+          g.sum += Math.sign(f) * besselJ(n, I);
+          g.orders.push(n);
+          groups.set(key, g);
+        }
+        const rows = [...groups.values()]
+          .map((g) => {
+            const expected = 0.45 * 0.85 * Math.abs(g.sum);
+            const measured = hann(pcm, 24000, 16384, g.f * f0);
+            return {
+              orders: g.orders.join("&"),
+              f: g.f,
+              expected: +expected.toFixed(5),
+              measured: +measured.toFixed(5),
+              dB: expected > 0.45 * 0.85 * 0.01 ? +(20 * Math.log10(measured / expected)).toFixed(3) : null,
+            };
+          })
+          .sort((a, b) => a.f - b.f);
+        const used = rows.filter((r) => r.dB !== null);
+        out.push({
+          depth,
+          index: I,
+          ratio,
+          sidebandsCompared: used.length,
+          maxAbsDb: Math.max(...used.map((r) => Math.abs(r.dB!))),
+          folded: rows.filter((r) => r.orders.includes("&")).length,
+          rows,
+        });
+      }
+      return out;
+    },
+
+    /**
+     * Do FM depth and ratio changes click? Six sustained voices of one wave, an FM change every `spacingMs`: the app's smoothed change (snap false) or a hard
+     * step (snap true, the negative control). Measure: the largest sample-to-sample jump over the 3000 frames from the change, divided by the larger of
+     * the untouched spans before and after it (the same measure P1 uses for replacements).
+     */
+    async fmClicks(
+      o: {
+        kind?: "depth" | "ratio" | "mixed";
+        n?: number;
+        spacingMs?: number;
+        snap?: boolean;
+        preset?: number;
+        fixedDepth?: number;
+        fixedRatio?: number;
+        voices?: number;
+        control?: boolean;
+      } = {},
+    ) {
+      const kind = o.kind ?? "mixed";
+      const n = o.n ?? 120;
+      const gap = Math.round(((o.spacingMs ?? 200) / 1000) * SR);
+      const W = 3000;
+      const t0 = Math.round(0.5 * SR);
+      const notes = Array.from({ length: o.voices ?? 6 }, (_, pc) => ({ at: 2400 + pc * 97, pc, dec: 1 }));
+      const fm: { at: number; idx: number; ratio: number; snap: boolean }[] = [];
+      let depth = o.fixedDepth ?? 0.5;
+      let ri = 3;
+      for (let k = 0; k < n; k++) {
+        if (kind !== "ratio") depth = Math.random();
+        if (kind !== "depth") {
+          let nr = Math.floor(Math.random() * RATIOS.length);
+          if (nr === ri) nr = (nr + 1) % RATIOS.length;
+          ri = nr;
+        }
+        // control: the same events carrying the setting that is already in place (nothing changes): what the measure reads on a silent change
+        if (o.control) fm.push({ at: t0 + k * gap, idx: fmIndex(o.fixedDepth ?? 0.5), ratio: o.fixedRatio ?? 2, snap: false });
+        else fm.push({ at: t0 + k * gap, idx: fmIndex(depth), ratio: o.fixedRatio ?? RATIOS[ri]!, snap: !!o.snap });
+      }
+      const first = { at: 1, idx: fmIndex(o.fixedDepth ?? 0.5), ratio: o.fixedRatio ?? 2, snap: true };
+      const { pcm } = await render({
+        seconds: (t0 + n * gap) / SR + 0.3,
+        tap: "voices",
+        notes,
+        repl: [{ at: 1, tab: tabOf(presetPoints(o.preset ?? 5), 0) }],
+        fm: [first, ...fm],
+      });
+      const span = gap - W;
+      const rs = fm.map((f) => {
+        const around = maxJump(pcm, f.at, f.at + W);
+        const before = maxJump(pcm, f.at - span, f.at);
+        const after = maxJump(pcm, f.at + W, f.at + W + span);
+        return around / Math.max(before, after, 1e-9);
+      });
+      // what the glide itself does: the product index x ratio (the waveform's steepest slope is ~ proportional to 1 + index x ratio) along the
+      // two smoothing paths, against its two end values. Above 1 = the sweep passes through a steeper sound than either end (a sweep, not a step).
+      const prod = fm.map((f, k) => {
+        const p0 = k ? fm[k - 1]! : first;
+        let mx = 0;
+        for (let t = 0; t <= 1; t += 0.01) {
+          const i = p0.idx + (f.idx - p0.idx) * (1 - Math.exp(-t * 6));
+          const r = p0.ratio + (f.ratio - p0.ratio) * (1 - Math.exp(-t * 6 * (0.002 / 0.0015)));
+          mx = Math.max(mx, 1 + i * r);
+        }
+        return mx / Math.max(1 + p0.idx * p0.ratio, 1 + f.idx * f.ratio);
+      });
+      const glideExcess = (v: number) =>
+        rs
+          .map((r, k) => ({ r, k }))
+          .filter((x) => x.r > v)
+          .map((x) => +prod[x.k]!.toFixed(2));
+      return {
+        kind,
+        snap: !!o.snap,
+        control: !!o.control,
+        voices: o.voices ?? 6,
+        n,
+        spacingMs: (gap / SR) * 1000,
+        worst: Math.max(...rs),
+        p99: quantile(rs, 0.99),
+        median: quantile(rs, 0.5),
+        over1: rs.filter((v) => v > 1).length,
+        over1_25: rs.filter((v) => v > 1.25).length,
+        glideProductAtEventsOver1_25: glideExcess(1.25),
+        glideProductMedianAllEvents: quantile(prod, 0.5),
+      };
     },
     TL,
     _render: render,

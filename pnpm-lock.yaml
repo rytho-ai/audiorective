@@ -133,6 +133,9 @@ importers:
 
   apps/draw-synth:
     dependencies:
+      '@audiorective/analysis':
+        specifier: workspace:*
+        version: link:../../packages/analysis
       '@audiorective/clock':
         specifier: workspace:*
         version: link:../../packages/clock

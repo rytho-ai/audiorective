@@ -8,7 +8,7 @@ export const METER_NAME = "draw-meter";
  * draw-bank: 3 outputs, no inputs.
  *   out 0  the voices (mono): wavetable voices with a 2 ms attack and an exponential decay
  *   out 1  the drums (mono): kick and quiet hat
- *   out 2  markers (mono): bit 1 = a waveform replacement took effect on this frame, bit 2 = a note started on this frame
+ *   out 2  markers (mono): bit 1 = a waveform replacement took effect on this frame, bit 2 = a note started on this frame, bit 4 = an FM change took effect
  * Messages carry the context frame they take effect on (`at`), so edits and notes are sample accurate; an event whose
  * frame has passed runs at once and is counted in `late`.
  * The wave is 6 band-limited tables (one per note) of TL points. A replacement crossfades old -> new over XF frames,
@@ -26,6 +26,7 @@ class DrawBank extends AudioWorkletProcessor {
     this.nxt = null; this.t = 1; this.nxtId = 0;
     this.ev = []; this.voices = []; this.kicks = []; this.hats = [];
     this.m = 0; this.mT = 0;
+    this.fi = 0; this.fiT = 0; this.fr = 1; this.frT = 1; this.fmEv = 0;
     this.created = 0; this.freed = 0; this.late = 0; this.recv = 0; this.dropped = 0; this.applied = 0; this.stolen = 0;
     this.lastPost = 0; this.seed = 12345;
     this.hatX = 0;
@@ -34,7 +35,7 @@ class DrawBank extends AudioWorkletProcessor {
   onMsg(d) {
     if (d.dispose) { this.alive = false; return; }
     if (d.t === 'w') this.recv++;
-    if (d.t === 'w' || d.t === 'n' || d.t === 'k' || d.t === 'h' || d.t === 's') {
+    if (d.t === 'w' || d.t === 'n' || d.t === 'k' || d.t === 'h' || d.t === 's' || d.t === 'f') {
       const at = d.at || 0; let i = this.ev.length;
       while (i > 0 && this.ev[i - 1].at > at) i--;
       this.ev.splice(i, 0, d);
@@ -54,10 +55,14 @@ class DrawBank extends AudioWorkletProcessor {
       this.nxt = e.tab; this.t = 0; this.nxtId = e.id; this.applied++;
       mk[i] += 1;
       this.port.postMessage({ t: 'a', id: e.id, frame: currentFrame + i });
+    } else if (e.t === 'f') { // FM: modulation index (radians) and modulator ratio; smoothed per sample unless snap
+      this.fiT = e.idx; this.frT = e.ratio; this.fmEv++;
+      if (e.snap) { this.fi = e.idx; this.fr = e.ratio; }
+      mk[i] += 4;
     } else if (e.t === 'n') {
       if (this.voices.length >= MAXV) { const o = this.voices[0]; o.dec = 0.97; o.kill = true; this.stolen++; }
       this.created++;
-      this.voices.push({ id: e.id, pc: e.pc, inc: e.f / sampleRate, ph: 0.125, env: 0, k: 0, dec: e.dec, vel: e.vel, wm: weight(e.step), kill: false });
+      this.voices.push({ id: e.id, pc: e.pc, inc: e.f / sampleRate, ph: 0.125, mp: (0.125 * this.fr) % 1, env: 0, k: 0, dec: e.dec, vel: e.vel, wm: weight(e.step), kill: false });
       mk[i] += 2;
     } else if (e.t === 'k') this.kicks.push({ ph: 0, tt: 0, k: 0 });
     else if (e.t === 'h') this.hats.push({ tt: 0, k: 0 });
@@ -81,17 +86,23 @@ class DrawBank extends AudioWorkletProcessor {
         let xf = this.t * this.t * (3 - 2 * this.t); // smoothstep: the fade starts and ends with zero slope
         if (this.nxt) { this.t += 1 / XF; if (this.t >= 1) { this.cur.set(this.nxt); this.nxt = null; this.t = 1; this.dropped++; xf = 1; } }
         this.m += (this.mT - this.m) * 0.004;
+        this.fi += (this.fiT - this.fi) * 0.002; this.fr += (this.frT - this.fr) * 0.0015; // ~10 ms and ~14 ms
+        const fi = this.fi * 0.15915494309189535, fmr = this.fr, fmOn = this.fi > 1e-6;
         const cur = this.cur, nxt = this.nxt, m = this.m;
         let s = 0;
         for (let v = this.voices.length - 1; v >= 0; v--) {
           const vo = this.voices[v];
           if (vo.k < AN) { vo.k++; vo.env = vo.k / AN; } else vo.env *= vo.dec;
           vo.ph += vo.inc; if (vo.ph >= 1) vo.ph -= 1;
-          const pos = vo.ph * TL, i0 = pos | 0, fr = pos - i0, i1 = (i0 + 1) & (TL - 1), b = vo.pc * TL;
+          vo.mp += fmr * vo.inc; if (vo.mp >= 1) vo.mp -= 1;
+          // phase modulation: the wave is read at ph + (index / 2pi) sin(2 pi mp); mp runs at ratio x the note's frequency and never jumps
+          let pp = vo.ph;
+          if (fmOn) { pp += fi * Math.sin(6.283185307179586 * vo.mp); pp -= Math.floor(pp); }
+          const pos = pp * TL, i0 = pos | 0, fr = pos - i0, i1 = (i0 + 1) & (TL - 1), b = vo.pc * TL;
           let w = cur[b + i0] + (cur[b + i1] - cur[b + i0]) * fr;
           if (nxt) { const w2 = nxt[b + i0] + (nxt[b + i1] - nxt[b + i0]) * fr; w += (w2 - w) * xf; }
           const a = m * vo.wm;
-          const sn = 0.85 * Math.sin(6.283185307179586 * vo.ph);
+          const sn = 0.85 * Math.sin(6.283185307179586 * pp);
           s += (w + (sn - w) * a) * vo.env * vo.vel;
           if (vo.env < 0.0005 && vo.k >= AN) {
             this.voices.splice(v, 1); this.freed++;
@@ -123,7 +134,7 @@ class DrawBank extends AudioWorkletProcessor {
     if (base - this.lastPost > sr * 0.1) {
       this.lastPost = base;
       this.port.postMessage({ t: 'st', frame: base, sounding: this.voices.length, created: this.created, freed: this.freed, late: this.late,
-        recv: this.recv, dropped: this.dropped, applied: this.applied, stolen: this.stolen, pending: this.ev.length, stored: this.recv - this.dropped });
+        fm: this.fmEv, recv: this.recv, dropped: this.dropped, applied: this.applied, stolen: this.stolen, pending: this.ev.length, stored: this.recv - this.dropped });
     }
     return true;
   }

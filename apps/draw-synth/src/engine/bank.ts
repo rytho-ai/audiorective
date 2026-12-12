@@ -101,6 +101,10 @@ export class VoiceBank extends AudioProcessor<{}, {}> {
   cancel(id: number) {
     this.post({ t: "c", id });
   }
+  /** FM: modulation index in radians and the modulator's ratio to the note; both glide (~10 / ~14 ms) unless `snap`. */
+  fm(idx: number, ratio: number, at = 0, snap = false) {
+    this.post({ t: "f", id: 0, at, idx, ratio, snap });
+  }
   setMorph(v: number) {
     this.post({ t: "m", v });
   }

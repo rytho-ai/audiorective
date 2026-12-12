@@ -3,10 +3,13 @@
 // The drawn wave is 256 points of one cycle. Playing it goes through a Spectrum (harmonic cosine/sine coefficients),
 // so a later phase can set the wave from harmonic amplitudes and add a phase modulator without touching the brushes
 // or the voice bank: anything that can produce a Spectrum can be played (see tablesFromSpectrum).
+// P2 adds the harmonic brushes (edit one harmonic of the cycle, leave the rest) and the FM view maths (fmCycle, fmSpokes).
+import { fft } from "@audiorective/analysis/dsp";
 
 export const NP = 256; // points in the drawn cycle (the shell's resolution)
 export const TL = 1024; // points per playback table
 export const NH = 128; // harmonics kept (the 256-point cycle has no more)
+export const PEAK_GUARD = 3;
 export const SINE_AMP = 0.85; // the reference sine (the shell draws its faint ring at 0.85)
 export const NOTES = [130.8128, 146.8324, 164.8138, 195.9977, 220.0, 261.6256]; // C3 D3 E3 G3 A3 C4 (slots 1..6)
 export const NOTE_NAMES = ["C", "D", "E", "G", "A", "Ċ"];
@@ -51,11 +54,11 @@ export interface BrushKnobs {
 const REF = sinePoints();
 
 /** The cyclic points from (i0) to (i1) by the shorter way round, each with the interpolated value. */
-function* along(i0: number, v0: number, i1: number, v1: number): Generator<[number, number]> {
-  let d = mod(i1 - i0, NP);
-  if (d > NP / 2) d -= NP;
+function* along(i0: number, v0: number, i1: number, v1: number, N = NP): Generator<[number, number]> {
+  let d = mod(i1 - i0, N);
+  if (d > N / 2) d -= N;
   const n = Math.abs(d);
-  for (let s = 0; s <= n; s++) yield [mod(i0 + Math.sign(d) * s, NP), n === 0 ? v1 : v0 + ((v1 - v0) * s) / n];
+  for (let s = 0; s <= n; s++) yield [mod(i0 + Math.sign(d) * s, N), n === 0 ? v1 : v0 + ((v1 - v0) * s) / n];
 }
 
 export function applyBrush(
@@ -196,7 +199,11 @@ export function tablesFromSpectrum(sp: Spectrum, smooth: number, sampleRate: num
       for (let n = 0; n < TL; n++) t[n] = acc[n]!;
       cache.set(kmax, t);
     }
-    out.set(t, p * TL);
+    // a guard against absurd levels (all 32 spokes up is an impulse of height 32): only a table peaking above 3 is scaled down
+    let pk = 0;
+    for (let n = 0; n < TL; n++) pk = Math.max(pk, Math.abs(t[n]!));
+    const gain = pk > PEAK_GUARD ? PEAK_GUARD / pk : 1;
+    for (let n = 0; n < TL; n++) out[p * TL + n] = t[n]! * gain;
   });
   return out;
 }
@@ -207,3 +214,120 @@ export function tablesFromWave(w: ArrayLike<number>, smooth: number, sampleRate:
 
 /** 變形 weight of a step: 0 at the bar line (the drawn wave), 1 in the middle (toward the sine), 0 again at the end. */
 export const morphWeight = (step: number) => 0.5 - 0.5 * Math.cos((2 * Math.PI * step) / 16);
+
+// ---------------------------------------------------------------- harmonics view (P2)
+export const NSPOKE = 32; // spokes in the harmonics view = harmonics 1..32
+/** The amplitude of harmonics 1..32 (0..1, clipped) of a spectrum: what the spokes show. */
+export function spokesOf(sp: Spectrum, out = new Float32Array(NSPOKE)): Float32Array {
+  for (let k = 1; k <= NSPOKE; k++) out[k - 1] = Math.min(1, Math.hypot(sp.re[k]!, sp.im[k]!));
+  return out;
+}
+/** Set harmonic k of the cycle to (re, im) by adding the difference to the points: nothing else in the cycle moves. */
+function setCoef(w: Float32Array, sp: Spectrum, k: number, re: number, im: number) {
+  const dr = re - sp.re[k]!;
+  const di = im - sp.im[k]!;
+  if (dr === 0 && di === 0) return;
+  for (let n = 0; n < NP; n++) {
+    const idx = (k * n) & (NP - 1);
+    w[n] = w[n]! + dr * COS[idx]! + di * SIN[idx]!;
+  }
+  sp.re[k] = re;
+  sp.im[k] = im;
+}
+/** Give harmonic k the amplitude a and keep its phase; a harmonic that was (almost) silent gets a sine phase. */
+function setMag(w: Float32Array, sp: Spectrum, k: number, a: number) {
+  const re = sp.re[k]!;
+  const im = sp.im[k]!;
+  const m = Math.hypot(re, im);
+  if (m < 1e-3) setCoef(w, sp, k, 0, a);
+  else setCoef(w, sp, k, (re * a) / m, (im * a) / m);
+}
+/**
+ * The brushes on the spokes. `w` (the 256 points) and `sp` (its spectrum) are edited together, in place; only the harmonics a brush
+ * touches change. Harmonic numbers are 1..32. pencil: set, interpolated across the spokes between two events (the shorter way round the
+ * dish); fuzz: random, scaled by the 毛邊 knob; smooth: toward the mean of the neighbours; eraser: toward a pure sine (H1 at SINE_AMP, the rest 0).
+ */
+export function brushHarmonics(
+  w: Float32Array,
+  sp: Spectrum,
+  brush: Brush,
+  knobs: BrushKnobs,
+  from: { h: number; a: number } | null,
+  to: { h: number; a: number },
+) {
+  const f = from ?? to;
+  const spokes = along(f.h - 1, f.a, to.h - 1, to.a, NSPOKE);
+  for (const [i, a] of spokes) {
+    const k = i + 1;
+    if (brush === "pencil") setMag(w, sp, k, clamp(a, 0, 1));
+    else if (brush === "fuzz") {
+      for (let j = -1; j <= 1; j++) {
+        const q = k + j;
+        if (q < 1 || q > NSPOKE) continue;
+        const cur = Math.hypot(sp.re[q]!, sp.im[q]!);
+        setMag(w, sp, q, clamp(cur + (Math.random() * 2 - 1) * (0.04 + knobs.fuzz * 0.3) * (1 - Math.abs(j) / 2), 0, 1));
+      }
+    } else if (brush === "smooth") {
+      const mags = Array.from({ length: NSPOKE + 2 }, (_, q) => (q >= 1 && q <= NSPOKE ? Math.hypot(sp.re[q]!, sp.im[q]!) : NaN));
+      for (let j = -1; j <= 1; j++) {
+        const q = k + j;
+        if (q < 1 || q > NSPOKE) continue;
+        const near = [mags[q - 1]!, mags[q]!, mags[q + 1]!].filter((v) => !Number.isNaN(v));
+        const mean = near.reduce((x, y) => x + y, 0) / near.length;
+        setMag(w, sp, q, mags[q]! + (mean - mags[q]!) * 0.6);
+      }
+    } else {
+      for (let j = -2; j <= 2; j++) {
+        const q = k + j;
+        if (q < 1 || q > NSPOKE) continue;
+        const t = 0.55 * (1 - Math.abs(j) / 3);
+        const tr = 0;
+        const ti = q === 1 ? SINE_AMP : 0; // the target is the reference sine, phase included
+        setCoef(w, sp, q, sp.re[q]! + (tr - sp.re[q]!) * t, sp.im[q]! + (ti - sp.im[q]!) * t);
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------- FM view (P2)
+export const RATIOS = [0.5, 1, 1.5, 2, 3, 3.5, 4, 7];
+/** depth 0..1 -> modulation index in radians (peak phase deviation of the drawn wave, in radians of the carrier cycle) */
+export const fmIndex = (depth: number) => 8 * depth;
+const wrap1 = (p: number) => p - Math.floor(p);
+/** A TL-point cycle (e.g. tablesFromSpectrum(..., 1e6)'s first table, unlimited bandwidth) read at fractional phase p, linear interpolation. */
+function readCycle(t: Float32Array, p: number): number {
+  const pos = wrap1(p) * TL;
+  const i0 = Math.floor(pos);
+  const fr = pos - i0;
+  return t[i0]! + (t[(i0 + 1) & (TL - 1)]! - t[i0]!) * fr;
+}
+/** `cycles` carrier cycles of y(p) = W(p + (idx / 2 pi) sin(2 pi ratio p)) in n points per cycle (p in cycles; the modulator starts in phase with the carrier). */
+export function fmCycle(t: Float32Array, idx: number, ratio: number, n = NP, cycles = 1): Float32Array {
+  const y = new Float32Array(n * cycles);
+  for (let i = 0; i < y.length; i++) {
+    const p = i / n;
+    y[i] = readCycle(t, p + (idx / TAU) * Math.sin(TAU * ratio * p));
+  }
+  return y;
+}
+/**
+ * The FM result's spectrum folded onto the 32 spokes: every spoke k shows the root-sum-square of the components with frequency in
+ * [k - 1/2, k + 1/2) x f0 (a fractional ratio puts sidebands between the harmonics; the shell has spokes only on the integers).
+ * Computed with `fft` from @audiorective/analysis/dsp over the exact period (1 carrier cycle, or 2 when ratio x 2 is odd).
+ */
+export function fmSpokes(t: Float32Array, idx: number, ratio: number, out = new Float32Array(NSPOKE)): Float32Array {
+  const cycles = Number.isInteger(ratio) ? 1 : 2;
+  const n = 1024;
+  const y = fmCycle(t, idx, ratio, n, cycles);
+  const { magnitude } = fft(y);
+  const size = y.length;
+  out.fill(0);
+  for (let m = 1; m <= (NSPOKE + 1) * cycles; m++) {
+    const f = m / cycles; // in carrier harmonics
+    const k = Math.floor(f + 0.5);
+    if (k < 1 || k > NSPOKE) continue;
+    const a = (2 * magnitude[m]!) / size;
+    out[k - 1] = Math.min(1, Math.hypot(out[k - 1]!, a));
+  }
+  return out;
+}
