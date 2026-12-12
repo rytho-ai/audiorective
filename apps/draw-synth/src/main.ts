@@ -38,6 +38,7 @@ if (params.has("demo")) {
   void import("./shell/demo").then((m) => m.startDemo(shell));
 }
 
+if (params.has("lab")) void import("./lab");
 if (!params.has("demo") && !params.has("lab")) (window as unknown as { __app: DrawSynthApp }).__app = new DrawSynthApp(shell);
 
 (window as unknown as { shell: typeof shell }).shell = shell;

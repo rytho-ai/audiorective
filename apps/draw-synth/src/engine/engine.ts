@@ -14,6 +14,7 @@ export const releaseOf = (v: number) => 0.06 + v * 1.1;
 export interface Replacement {
   perf: number; // performance.now() at the stroke / request
   ctx: number; // context time of the request
+  delayMs?: number; // stroke -> first output frame of the new wave, from the library's frame and the platform's output clock
   frame?: number; // first output frame of the new wave (from the library)
   clicks0: number; // click meter count when it started
   flagged?: boolean;
@@ -44,6 +45,14 @@ export class DrawEngine {
   private brush = new Brush("pencil", 0.7);
   private gesture: { id: number; harmLast?: number } | null = null;
   private phaseMem = new Float32Array(32);
+  private pendingSince: number | null = null;
+  drums = true;
+  private lastSet: Promise<unknown> = Promise.resolve();
+  /** Resolves when every replacement asked for so far has been taken by the worklet (offline renders wait on this). */
+  async idle(): Promise<void> {
+    do await this.lastSet;
+    while (this.inflight || this.dirty);
+  }
   private inflight = false;
   private dirty = false;
   private clock: Clock<any> | null = null;
@@ -93,18 +102,21 @@ export class DrawEngine {
   /** Ask the sounding notes to follow the drawn wave. Requests made while one is in flight are merged into the next. */
   requestReplace(): void {
     this.version++;
+    this.pendingSince ??= performance.now();
     if (this.inflight) {
       this.dirty = true;
       return;
     }
     this.inflight = true;
     this.dirty = false;
-    const rec: Replacement = { perf: performance.now(), ctx: this.ctx.currentTime, clicks0: this.synth.clickCount };
+    const rec: Replacement = { perf: this.pendingSince, ctx: this.ctx.currentTime, clicks0: this.synth.clickCount };
     this.replacements.push(rec);
     if (this.replacements.length > 400) this.replacements.shift();
     this.replaceCount++;
-    void this.synth.setWave(this.effective()).then((r) => {
+    this.pendingSince = null;
+    this.lastSet = this.synth.setWave(this.effective()).then((r) => {
       rec.frame = r.frame;
+      if (this.core && this.ctx instanceof AudioContext) rec.delayMs = this.core.time.performanceAt(r.frame / this.ctx.sampleRate) - rec.perf;
       this.inflight = false;
       if (this.dirty) this.requestReplace();
     });
@@ -249,8 +261,10 @@ export class DrawEngine {
     this.stepLog.push({ when, step, heard: [...this.heard] });
     if (this.stepLog.length > 64) this.stepLog.shift();
     const s = this.synth;
-    if (step % 4 === 0) s.playKick(when);
-    else if (step % 4 === 2) s.playHat(when);
+    if (this.drums) {
+      if (step % 4 === 0) s.playKick(when);
+      else if (step % 4 === 2) s.playHat(when);
+    }
     s.note(this.heard[step], when, dur * 0.9);
     // 變形: drawn wave toward a sine and back across the bar, one linear ramp per step, scheduled on the audio clock
     const m = (k: number) => this.knobs.morph * (1 - Math.cos((2 * Math.PI * k) / 16)) * 0.5;
