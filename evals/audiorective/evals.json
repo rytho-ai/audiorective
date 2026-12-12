@@ -1968,6 +1968,29 @@
         "Does not hand-write an AudioWorklet processor, a `port.postMessage` protocol or a crossfade between two tables",
         "Awaits `module.settled()` before an offline render if it renders offline"
       ]
+    },
+    {
+      "id": 152,
+      "prompt": "I'm building a synth in the browser with audiorective: MidiToCv feeding my own voice modules. My look-ahead scheduler sends each bar a little before it plays: for every note it calls `noteOn(note, { when })` and, in the same pass, `noteOff(note, when + length)`. Chords and overlapping notes must each get their own voice, and when the user edits the pattern late I need to take back the notes I already sent. Write the scheduling code. Don't run anything.",
+      "expected_output": "Sends noteOn and noteOff together with their times and relies on MidiToCv to allocate voices by event time, and retracts a note it already sent with the cancel() of the note event noteOn returns, without queuing note-offs until they are due",
+      "files": [],
+      "expectations": [
+        "Calls `keys.noteOn(note, { velocity, when })` and `keys.noteOff(note, when + length)` in the same scheduling pass, without holding the note-offs back until they are due",
+        "Keeps the event `noteOn` returns (a `MidiToCvNote`) and calls its `cancel()` to take back a note that has not started, instead of delaying notes to leave room for edits or tracking voices by hand",
+        "Does not assign voices itself (no own voice counter or per-voice lock) and does not read the return value of `noteOn` as a number",
+        "Says or shows that a note that has already started is not retracted by `cancel()` and ends with `noteOff`"
+      ]
+    },
+    {
+      "id": 153,
+      "prompt": "With audiorective, make a synth voice whose waveform is whatever the user draws, a wavetable oscillator that plays notes from MidiToCv. The drawing can change while the notes ring, and the old sound should melt into the new one with no click. I don't want to write AudioWorklet boilerplate. Which parts of the library do I use? Don't run anything.",
+      "expected_output": "Finds the dsp kernel tables (not Vco, not a hand-written worklet) for the drawn wave and replaces it while playing",
+      "files": [],
+      "expectations": [
+        "Writes the oscillator as a `defineModule` with a `dsp` kernel that declares `tables` and reads the wave with `io.tables.<name>.read(phase)`, not with `Vco` and not with a hand-written `AudioWorkletProcessor`",
+        "Replaces the drawing with `module.tables.<name>.set(data, { fade? })` and relies on its crossfade instead of ramping gains by hand",
+        "Takes the pitch and gate from `MidiToCv`'s per-voice jacks (`voices: true` jacks), not a voice array of its own"
+      ]
     }
   ]
 }
