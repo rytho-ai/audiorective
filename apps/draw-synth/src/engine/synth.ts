@@ -145,13 +145,30 @@ export class Synth {
     return this.vco.tables.wave.set(toTable(cycle), { at, fade, transfer: true });
   }
 
+  private offs: { n: number; at: number }[] = [];
+  /**
+   * One note. MidiToCv allocates a voice when noteOn/noteOff are *called*, in call order, not at their `when`: a note-off
+   * called right after its note-on frees the voice for the next call even though it is seconds away. So the note-off is
+   * queued and called by flushOffs() when it is about to be due; overlapping notes then get their own voices.
+   */
   note(slot: number, when: number, dur: number, velocity = 0.9): void {
     const n = NOTES[slot];
     if (!n) return;
     this.keys.noteOn(n, { when, velocity });
-    this.keys.noteOff(n, when + dur);
+    this.offs.push({ n, at: when + dur });
     this.notesOn++;
-    this.notesOff++;
+  }
+  /** Call the note-offs due before `horizon` (context seconds). */
+  flushOffs(horizon: number): void {
+    this.offs.sort((a, b) => a.at - b.at);
+    while (this.offs.length && this.offs[0].at <= horizon) {
+      const o = this.offs.shift()!;
+      this.keys.noteOff(o.n, o.at);
+      this.notesOff++;
+    }
+  }
+  get offsPending() {
+    return this.offs.length;
   }
   playKick(when: number) {
     this.kick.trigger({ when, velocity: 0.9 });

@@ -245,6 +245,7 @@ export class DrawEngine {
       tickInterval: 0.01,
       onTick: (w) => {
         const now = this.ctx.currentTime;
+        this.synth.flushOffs(now + 0.1);
         // a bar's first step is held back until the last moment (the synth's note-on cannot be revoked), so an edit made
         // up to FLUSH seconds before the bar line still lands on it
         while (this.deferred.length && this.deferred[0] - now <= FLUSH) this.scheduleStep(this.deferred.shift()!, 0, this.stepDur());
@@ -258,6 +259,7 @@ export class DrawEngine {
     this.clock.start(when);
   }
   stop() {
+    this.synth.flushOffs(Infinity);
     this.clock?.stop();
     this.clock?.dispose();
     this.clock = null;

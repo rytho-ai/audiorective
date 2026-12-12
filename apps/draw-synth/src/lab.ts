@@ -25,7 +25,10 @@ export async function render(seconds: number, setup: Setup, hooks: Hook[] = [], 
   return { y: buf.getChannelData(0), e: eng };
 }
 
-const chord = (e: DrawEngine, t = 0.05, dur = 1.5) => [1, 3, 4].forEach((s) => e.synth.note(s, t, dur));
+const chord = (e: DrawEngine, t = 0.05, dur = 1.5) => {
+  [1, 3, 4].forEach((s) => e.synth.note(s, t, dur));
+  e.synth.flushOffs(Infinity);
+};
 
 // ---- click metrics -----------------------------------------------------------------------------------------------
 const maxJump = (a: Float32Array, i0: number, i1: number) => {
@@ -219,11 +222,13 @@ export async function sineToSquare(nPhase = 32, clean = false) {
     e.drawn = new Float32Array(sine);
     e.setKnob("smooth", 0);
     e.synth.note(3, 0.05, 1.5);
+    e.synth.flushOffs(Infinity);
   };
   const noteN = (e: DrawEngine) => {
     e.drawn = new Float32Array(sq);
     e.setKnob("smooth", 0);
     e.synth.note(3, 0.05, 1.5);
+    e.synth.flushOffs(Infinity);
   };
   const O = await render(0.8, note, [], { clean });
   const Nn = await render(0.8, noteN, [], { clean });
@@ -278,6 +283,7 @@ export async function smoothControls(nPhase = 24) {
     e.drawn = new Float32Array(sine);
     e.setKnob("smooth", 0);
     e.synth.note(3, 0.05, 1.5);
+    e.synth.flushOffs(Infinity);
   };
   const O = await render(0.8, base, [], { clean: true });
   const res: Record<string, { worstBrief: number; flagged: number }> = {};
@@ -348,6 +354,7 @@ const sustain = (e: DrawEngine) => {
   e.synth.env.params.sustain.value = 1;
   e.setKnob("smooth", 0);
   e.synth.note(1, 0.05, 2.5);
+  e.synth.flushOffs(Infinity);
 };
 const spectrum = (y: Float32Array, kmax: number) =>
   Array.from({ length: kmax }, (_, k) => toneAmp(y, F0 * (k + 1), Math.round(0.8 * SR), Math.round(2.4 * SR)));
