@@ -59,7 +59,7 @@ function vowel(): Float32Array {
 const signals = { harmonic: harmonic(), vowel: vowel() };
 
 async function shifted(dry: Float32Array, start: number, steps: { at: number; to: number }[] = []): Promise<Float32Array> {
-  const { L } = await renderEffect((ctx) => new PitchShift(ctx, { pitch: start }), {
+  const { L } = await renderEffect<PitchShift>((ctx) => new PitchShift(ctx, { pitch: start }), {
     sampleRate: SR,
     seconds: SECONDS,
     input: [dry],
