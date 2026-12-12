@@ -2,7 +2,7 @@ import { computed as alienComputed, effect as alienEffect } from "alien-signals"
 import type { MappedAudioParam, ParamBind, ParamOptions, ComputedAccessor } from "./types";
 import { Param } from "./Param";
 import { SchedulableParam } from "./SchedulableParam";
-import { Cell, untracked, type CellOptions, type ReadonlyCell } from "./Cell";
+import { Cell, readonlyCell, untracked, type CellOptions, type ReadonlyCell } from "./Cell";
 import { defineGraph as defineGraphFn } from "./graph";
 import type { EdgeList, GraphHandle, GraphSink, ValidateEdges } from "./graph";
 import { Jack } from "./jack";
@@ -57,7 +57,35 @@ export interface BuildHelpers {
   /** Creates tracked state initialized to the supplied value; no audio scheduling. `options.validate` refuses values before they are stored. */
   cell<T>(initial: T, options?: CellOptions<T>): Cell<T>;
   /** Creates an `AudioWorkletNode` the processor owns: `dispose()` posts `{ dispose: true }` to the processor (which must then return `false` from `process()`), clears `port.onmessage`, closes the port and disconnects it. The worklet must already be registered (`await registerWorklet(...)`) before the processor is constructed. */
-  worklet(name: string, options?: AudioWorkletNodeOptions): AudioWorkletNode;
+  worklet(name: string, options?: AudioWorkletNodeOptions, watch?: WorkletWatch): AudioWorkletNode;
+}
+
+/** How a processor watches a worklet node it owns or is handed (`worklet(...)` third argument, `watchWorklet`). */
+export interface WorkletWatch {
+  /**
+   * The worklet answers `{ settle: n }` with `{ settled: n }` on its port, so `processor.settled()` (and `renderOffline`) can wait until every message posted before the call has been taken by the processor.
+   * Default `false`: a worklet that never answers would only time out.
+   */
+  settles?: boolean;
+  /** Name used in error messages; default `"worklet"`. */
+  label?: string;
+}
+
+type Watched = {
+  label: string;
+  settles: boolean;
+  handler: unknown;
+  previous: AudioWorkletNode["onprocessorerror"];
+  onMessage?: (e: MessageEvent) => void;
+};
+
+// Processors with a settling worklet, by context: `renderOffline` waits for them after `setup`.
+const settling = new WeakMap<BaseAudioContext, Set<AudioProcessor<any, any>>>();
+
+/** Resolves when every processor with a settling worklet on `context` has taken the messages posted so far. Used by `renderOffline`; a context with none resolves at once. */
+export async function settleContext(context: BaseAudioContext): Promise<void> {
+  const all = settling.get(context);
+  if (all) await Promise.all([...all].map((p) => p.settled()));
 }
 
 type Undeclared<Msg extends string> = { [K in Msg]: never };
@@ -111,6 +139,16 @@ export abstract class AudioProcessor<P extends ParamRegistry = ParamRegistry, C 
   private _graphs: GraphHandle[] = [];
   // Worklet nodes made by the `worklet` build helper; dispose tells their processors to stop and closes their ports.
   private _worklets = new Set<AudioWorkletNode>();
+  // Every worklet node the processor watches (owned or handed in) with its listeners.
+  private _watched = new Map<AudioWorkletNode, Watched>();
+  private _settleSeq = 0;
+  private _settleWaiters = new Map<number, () => void>();
+  private readonly _workletError = new Cell<Error | null>(null);
+  /**
+   * The last error a watched `AudioWorkletNode` reported through `processorerror` (a throw in the processor's `process()`, after which it stays silent), or `null`. Tracked.
+   * Covers every node made by the `worklet` build helper and every node passed to `watchWorklet`; the error is also logged with `console.error`.
+   */
+  readonly workletError: ReadonlyCell<Error | null> = readonlyCell(this._workletError);
   // Direct wires to a bare AudioWorkletNode: it has unknowable latency, so it cannot join the latency graph.
   private _nativeWires: { to: AudioNode; output: number; input: number }[] = [];
   private _disposed = false;
@@ -171,9 +209,10 @@ export abstract class AudioProcessor<P extends ParamRegistry = ParamRegistry, C 
 
       cell: <T>(initial: T, options?: CellOptions<T>) => new Cell<T>(initial, options),
 
-      worklet: (name, options) => {
+      worklet: (name, options, watch) => {
         const node = new AudioWorkletNode(context, name, options);
         this._worklets.add(node);
+        this.watchWorklet(node, { label: name, ...watch });
         return node;
       },
     };
@@ -206,6 +245,84 @@ export abstract class AudioProcessor<P extends ParamRegistry = ParamRegistry, C 
     const stop = untracked(() => alienEffect(fn));
     this._effects.push(stop);
     return stop;
+  }
+
+  /**
+   * Reports a throw in the node's `process()` (its `processorerror` event) as `workletError` and with `console.error`, and, with `{ settles: true }`, makes `settled()` wait for the node.
+   * The `worklet` build helper does this for the nodes it makes; call it for an `AudioWorkletNode` the processor builds itself. The node stays the caller's: `dispose()` only stops watching it. It takes over the node's `onprocessorerror` handler (and calls the one already set), so assign your own before this call, not after.
+   * Returns the node.
+   */
+  watchWorklet<N extends AudioWorkletNode>(node: N, watch: WorkletWatch = {}): N {
+    this.unwatch(node);
+    const label = watch.label ?? "worklet";
+    const onError = (e: Event) => {
+      const detail = (e as ErrorEvent).message ? `: ${(e as ErrorEvent).message}` : "";
+      const error = new Error(`${this.constructor.name}: AudioWorkletNode "${label}" threw in process() and is silent from now on${detail}`);
+      this._workletError.value = error;
+      console.error(error);
+    };
+    // Chromium delivers `processorerror` to the `onprocessorerror` handler only, not to `addEventListener` listeners (measured), so chain the handler already set.
+    const previous = node.onprocessorerror;
+    const handler = function (this: AudioWorkletNode, e: Event) {
+      onError(e);
+      (previous as ((this: AudioWorkletNode, e: Event) => unknown) | null)?.call(this, e);
+    };
+    node.onprocessorerror = handler as typeof node.onprocessorerror;
+    const entry: Watched = { label, settles: watch.settles === true, handler: handler as Watched["handler"], previous };
+    if (entry.settles) {
+      entry.onMessage = (e: MessageEvent) => {
+        const n = (e.data as { settled?: unknown } | null)?.settled;
+        if (typeof n === "number") this._settleWaiters.get(n)?.();
+      };
+      node.port.addEventListener("message", entry.onMessage);
+      node.port.start();
+      let set = settling.get(this.context);
+      if (!set) settling.set(this.context, (set = new Set()));
+      set.add(this);
+    }
+    this._watched.set(node, entry);
+    return node;
+  }
+
+  private unwatch(node: AudioWorkletNode): void {
+    const entry = this._watched.get(node);
+    if (!entry) return;
+    if (node.onprocessorerror === entry.handler) node.onprocessorerror = entry.previous;
+    if (entry.onMessage) node.port.removeEventListener("message", entry.onMessage);
+    this._watched.delete(node);
+    if (![...this._watched.values()].some((w) => w.settles)) settling.get(this.context)?.delete(this);
+  }
+
+  /**
+   * Resolves when every settling worklet (`{ settles: true }`) has taken all messages posted to it before this call. A port message reaches a processor at no fixed time, and an offline
+   * render does not wait for it, so a render that starts first can pass the frames the message was meant for; `renderOffline` calls this after `setup`, and a hand-made `OfflineAudioContext`
+   * awaits it before `startRendering()`. The worklet answers `{ settle: n }` with `{ settled: n }`. Resolves at once with no settling worklet. Rejects after `timeoutMs` (default 2000) naming the node that did not answer.
+   */
+  async settled(timeoutMs = 2000): Promise<void> {
+    const nodes = [...this._watched].filter(([, w]) => w.settles);
+    await Promise.all(
+      nodes.map(
+        ([node, w]) =>
+          new Promise<void>((resolve, reject) => {
+            const n = ++this._settleSeq;
+            const done = () => {
+              clearTimeout(timer);
+              this._settleWaiters.delete(n);
+              resolve();
+            };
+            const timer = setTimeout(() => {
+              this._settleWaiters.delete(n);
+              reject(
+                new Error(
+                  `${this.constructor.name}.settled: worklet "${w.label}" did not answer { settle: ${n} } with { settled: ${n} } within ${timeoutMs} ms`,
+                ),
+              );
+            }, timeoutMs);
+            this._settleWaiters.set(n, done);
+            node.port.postMessage({ settle: n });
+          }),
+      ),
+    );
   }
 
   /** Wires the reactive edge list `fn` returns and re-diffs it when what it read changes; pass `{ compensate: false }` to skip delay compensation. The graph is torn down with the processor. */
@@ -302,6 +419,8 @@ export abstract class AudioProcessor<P extends ParamRegistry = ParamRegistry, C 
     }
     this._constantSources = new Set();
 
+    for (const node of [...this._watched.keys()]) this.unwatch(node);
+    for (const done of [...this._settleWaiters.values()]) done();
     for (const node of this._worklets) {
       node.port.onmessage = null;
       // the browser keeps a processor, and runs its process() every render quantum, until it returns false: tell it to stop

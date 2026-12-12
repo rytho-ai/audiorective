@@ -107,7 +107,10 @@ see `references/core.md` → ReadonlyCell.
   `dispose()` posts `{ dispose: true }` and closes its port (the processor
   returns `false` from `process()` on that message); `registerWorklet` resolves before the
   processor is constructed. `dispose()` also leaves any engine it was
-  registered with.
+  registered with. A worklet that takes events by `port.postMessage` and is
+  rendered offline opts in with `{ settles: true }` and answers `{ settle: n }`
+  with `{ settled: n }` (`renderOffline` then waits), or the render can finish
+  before the message lands; a throw in `process()` reaches `workletError`.
 - **Testing** — headless vitest browser-mode tests; an `assertLatency` pin
   test for every processor with `input`.
 
@@ -120,6 +123,7 @@ see `references/core.md` → ReadonlyCell.
 | A data-only class extends `AudioProcessor`                                            | Owns a silencer and context it never uses; belongs in a plain `Cell` class                          | 2. State                             |
 | `param({ default })` for a value that needs ramps                                     | Plain `Param` has no scheduling; use `bind: audioParam` or `schedulableParam`                       | 2. State                             |
 | Hand-rolled `.connect()`/`.disconnect()` for bypass                                   | No diffing, no latency compensation, leaks on teardown                                              | 3. Graph                             |
+| A worklet driven by `port.postMessage` rendered offline with no `settles` handshake   | The render can pass its frames before the message lands: a short render is silent                   | 6. Worklet-backed                    |
 | A bare `AudioWorkletNode` as a `defineGraph` endpoint                                 | Rejected at runtime — its latency is unknowable                                                     | 3. Graph, 6. Worklet-backed          |
 | Declaring a delay effect's `delayTime` as `latency`                                   | Musical delay isn't processing latency; PDC would over-compensate                                   | 4. Latency                           |
 | `dispose()` override that skips `super.dispose()`                                     | Effects, params, and ConstantSources leak                                                           | 5. Lifecycle                         |
