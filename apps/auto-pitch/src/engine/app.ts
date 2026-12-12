@@ -89,14 +89,8 @@ export class AutoPitchApp {
   applied = { shift: 0, target: null as number | null, midi: null as number | null };
   /** Impulse measurement of the active shifter. */
   shifterImpulse: ImpulseResult | null = null;
-  /** Per-poll largest sample-to-sample jump of the dry input and of the output, ~5 s of polls. */
-  private readonly jumpIn: number[] = [];
-  private readonly jumpOut: number[] = [];
-  private lastPoll = 0;
-  missedPolls = 0;
   /** Test hook: hold the shift at this many semitones instead of correcting (null = correct). */
   frozenShift: number | null = null;
-  clickRatio: number | null = null;
   private audio: AutoPitchAudio | null = null;
   private starting: Promise<AutoPitchAudio> | null = null;
   private current: Source | null = null;
@@ -330,11 +324,9 @@ export class AutoPitchApp {
   }
 
   private updateFootnote(): void {
-    const click =
-      this.clickRatio === null
-        ? ""
-        : `點擊比 ${this.clickRatio.toFixed(2)}（輸出最大相鄰取樣跳動 ÷ 輸入的，近 5 秒；1 左右代表沒有額外喀聲，漏看 ${this.missedPolls} 次）`;
-    this.shell.setFootnote([this.micLine, click].filter(Boolean).join(" · ") || null);
+    // No live click readout: a click can only be told from the voice's own steep edges by comparing with the dry input over a second or more,
+    // which costs too much for the page's thread. The agent tool `measure` reports it from recorded audio (click-meter.ts).
+    this.shell.setFootnote(this.micLine || null);
   }
 
   /** The latency readout: input and output from the platform, processing from the impulse and the detector's declared window and hop. */
@@ -453,17 +445,8 @@ export class AutoPitchApp {
     }
   }
 
-  private maxJump(scope: AutoPitchAudio["scopeIn"], buf: Float32Array<ArrayBuffer>): number {
-    scope.readFloatWaveform(buf);
-    let m = 0;
-    for (let i = 1; i < buf.length; i++) m = Math.max(m, Math.abs(buf[i]! - buf[i - 1]!));
-    return m;
-  }
-
   private startLoops(audio: AutoPitchAudio): void {
     const meter = audio.engine.meter(audio.bus);
-    const bufIn = audio.scopeIn.createFloatWaveformBuffer();
-    const bufOut = audio.scopeOut.createFloatWaveformBuffer();
     // Record every distinct reading with the audio-clock time it reached the page (for the tools).
     this.stops.push(
       effect(() => {
@@ -487,18 +470,7 @@ export class AutoPitchApp {
       // input meter
       const lv = meter.value[0];
       this.shell.setInputLevel(lv ? dbToLevel(lv.hold) : 0);
-      // click ratio: the largest sample-to-sample jump of the output against the dry input, over the last ~5 s of polls
       const nowMs = performance.now();
-      if (this.lastPoll && nowMs - this.lastPoll > 40) this.missedPolls++; // a 2048-sample window covers ~43 ms
-      this.lastPoll = nowMs;
-      this.jumpIn.push(this.maxJump(audio.scopeIn, bufIn));
-      this.jumpOut.push(this.maxJump(audio.scopeOut, bufOut));
-      if (this.jumpIn.length > 300) {
-        this.jumpIn.shift();
-        this.jumpOut.shift();
-      }
-      const mi = Math.max(...this.jumpIn);
-      this.clickRatio = mi > 1e-4 ? Math.max(...this.jumpOut) / mi : null;
       // detection display: read the latest reading every frame (the cell only changes when a field does)
       const r = audio.tuner.cells.reading.value;
       const t = audio.ctx.currentTime;

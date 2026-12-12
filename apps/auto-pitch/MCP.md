@@ -38,7 +38,7 @@ Restarts the chosen source, records the dry input and the corrected output sampl
 
 - `before` and `after`: `voiced_frames`, `median_cents`, `p90_cents`, `histogram_of_distance_to_nearest_scale_note` (`bins_cents` 0-5, 5-10, 10-20, 20-30, 30-40, 40-50, 50-75, 75-100; `percent`; `frames`). Distance is at most 50 cents in `chromatic` and up to 100 across a whole-tone gap in major or minor.
 - `improvement_ratio` (before median / after median) and `improvement_ratio_p90`.
-- `click_ratio`: the largest sample-to-sample jump of the output over that of the dry input in the same capture; about 1 means no click was added.
+- `clicks`: `verdict` (`none` / `suspect` / `click`), `excess` (largest orphan edge of the corrected output beyond what the dry input has around the same moment, 1.0 = full scale), `at_s`, `frames_over_threshold`, `threshold` (0.2), `suspect_from` (0.05), `blind_share`. It replaces the old `click_ratio` (largest sample jump of the output over that of the dry input), which cannot see a click on a steep voice: see "Click metric" below.
 - `settings` it ran with, `latency_ms` {audio_path, shifter, detection}, `how_measured`, `caveats`.
 
 **Long runs.** A host's request timeout is shorter than a long capture (the bridge itself gives a call 120 s; hosts often give 60 s or less). `wait=true` (the default up to 25 s) returns the result in the call; a blocking call over 25 s is refused. With `wait=false` the call returns `run_id` at once (about 0.2 s) and the agent polls `measure_result` (each poll answers immediately). While a run is capturing, `set_input`, `set_controls` and a second `measure` are refused with a message naming the run, because changing the setup would corrupt it. A run takes about `seconds + 1` to `+ 3` s.
@@ -49,13 +49,26 @@ Restarts the chosen source, records the dry input and the corrected output sampl
 measure {"source":"test","seconds":9}
  before: median 22.02, p90 30.05   histogram percent [0, 7.8, 39.1, 26.5, 26.5, 0, 0, 0]
  after:  median 2.35,  p90 3.00    histogram percent [99.6, 0.4, 0, 0, 0, 0, 0, 0]
- improvement_ratio 9.37, click_ratio 0.76..0.81, latency audio_path 90.7 (shifter 40, detection 16.3)
+ improvement_ratio 9.37, clicks.verdict none (excess 0.006), latency audio_path 90.7 (shifter 40, detection 16.3)
 ```
+
+## Click metric
+
+`click_ratio` (the largest sample-to-sample jump of the output over that of the dry input) is gone: a sung vowel already jumps 0.3 to 0.55 between samples at every glottal edge, so a live run with eight injected steps of 0.05 to 0.4 read 1.10 on the test voice (1.13 at block 80) and (0 of 60 injected steps of 0.05 to 0.4 read above 1.5 on `vox.mp3`).
+`clicks` (`src/engine/click-meter.ts`) looks for **orphan edges**: a voice repeats its steep edges once per pitch period, so a second difference with no twin one period earlier or later is not the voice. Each 128-sample frame of the corrected output is compared with the dry input around the moment the frame was made (the shifter's delay plus or minus one block), and `excess` is the largest orphan beyond the dry input's own.
+
+Validated with controls (offline renders of the real `PitchShift` on both sources at block 40 and 80, and live captures through the running app):
+
+- Negative: untouched clean runs read at most 0.013 on the synthetic test voice (0.047 against a steady +1.5 semitone render); on `vox.mp3` 0.08 to 0.16 (breath, s and f noise and note onsets leave orphans of their own). `threshold` 0.2 sits above every clean run; between 0.05 and 0.2 the verdict is `suspect` (not distinguishable from a real recording's own variation).
+- Positive: a DC step or a one-sample spike added to the output at 60 random voiced positions, counted above 0.2. Test voice (block 40 / 80): step 0.3 58 / 57, step 0.4 60 / 60, spike 0.2 59 / 60, spike 0.1 and step 0.2 or less none to one. `vox.mp3` (block 40): step 0.3 19 to 24, step 0.4 34 to 45, step 0.6 58, spike 0.2 30 to 38, spike 0.3 57. A small click on a noisy consonant frame cannot be told from the consonant, so on a real recording only a click of about 0.3 of full scale or more is caught reliably. The old ratio flagged none of the 60 steps up to 0.4 on `vox.mp3` (and none at 0.6), on the test voice 1 to 2 at 0.4 and 34 to 36 at 0.6.
+- `blind_share` is the share of frames where the dry input is so edgy that a click under the threshold would not show.
+
+The page no longer shows a live click readout in its footer: the check needs a second or more of audio compared with the dry input, which is too heavy for the page's thread. Use `measure`.
 
 ## What an agent should know (from the independent P3 verification and the runs above)
 
 - **Block size is a latency/accuracy trade.** The stretch shifter's block (`block_ms`) is its delay. On `vox.mp3` at instant speed 40 ms improves the median about 7x (27.5 to 3.7 to 4.1 cents) and 80 ms about 10 to 12x (to 2.3 to 2.7); the test voice about 8.5x at 40 ms. 80 ms adds 40 ms to what the singer hears. Try both with `measure`.
-- **Speed.** 0 is instant (lands the notes, robotic); larger values glide: on the test voice 25 ms is still about 9x, 73 ms about 7x, 480 ms about 2.6x. `click_ratio` stays about 1 at every speed; the statistics do not judge how natural it sounds, they show how well the notes land.
+- **Speed.** 0 is instant (lands the notes, robotic); larger values glide: on the test voice 25 ms is still about 9x, 73 ms about 7x, 480 ms about 2.6x. `clicks.excess` stays under 0.02 on the test voice at every speed; the statistics do not judge how natural it sounds, they show how well the notes land.
 - **Held pure tones** are the shifter's weak case: a steady near-sinusoid can stay 15 cents off the note at block 40.
 - **`bypass` is not `mix 0`.** Bypass takes the shifter out of the path (output equals input, 0 ms); mix 0 is the dry signal through the shifter's 40 ms delay.
 - **Stereo.** The recorders are mono and record channel 0: `vox.mp3` (stereo) is measured on its left channel. Its right channel and the mix of both land slightly differently (median 3.1 / 3.0 against 3.3 cents on the left at block 80).
