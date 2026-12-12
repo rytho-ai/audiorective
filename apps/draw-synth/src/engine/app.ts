@@ -44,7 +44,7 @@ export class DrawSynth {
   private tool: Tool = "pencil";
   private last: { index: number; value: number } | null = null;
   private dirty = true;
-  private strokeCtx: number | null = null; // ctx.currentTime of the first stroke event not yet sent
+  private strokePerf: number | null = null; // performance.now() of the first stroke event not yet sent
   private spectrum: Spectrum = spectrumOf(this.wave);
 
   // transport / measurement
@@ -53,10 +53,11 @@ export class DrawSynth {
   private hitSeq = 0;
   private ended = new Map<number, () => void>();
   private replSeq = 0;
-  private replInfo = new Map<number, { strokeCtx: number; sent: number }>();
+  private replInfo = new Map<number, { strokePerf: number }>();
   stats: BankStats | null = null;
   readonly results: (MeterResult & { t: number })[] = [];
-  readonly latencies: { id: number; ms: number }[] = [];
+  readonly editLog: { step: number; slot: number; ctxTime: number; effective: number }[] = [];
+  readonly latencies: { id: number; ms: number }[] = []; // stroke -> the new wave's first rendered frame, heard (page clock, output latency included)
   readonly replTimes: number[] = []; // page times of replacements applied (for the rate)
   private disposers: (() => void)[] = [];
   ready: Promise<void>;
@@ -162,7 +163,7 @@ export class DrawSynth {
   }
   private markDirty() {
     this.dirty = true;
-    if (this.strokeCtx === null) this.strokeCtx = this.ctx.currentTime;
+    if (this.strokePerf === null) this.strokePerf = performance.now();
   }
   private onStroke(s: WaveStroke) {
     if (s.phase === "begin") {
@@ -202,8 +203,8 @@ export class DrawSynth {
       this.spectrum = spectrumOf(this.wave);
       this.shell.setWave(this.wave);
       const id = ++this.replSeq;
-      this.replInfo.set(id, { strokeCtx: this.strokeCtx ?? this.ctx.currentTime, sent: performance.now() });
-      this.strokeCtx = null;
+      this.replInfo.set(id, { strokePerf: this.strokePerf ?? performance.now() });
+      this.strokePerf = null;
       this.chain.voices.replace(id, tablesFromSpectrum(this.spectrum, smooth, this.ctx.sampleRate));
     }
     this.updateRing();
@@ -220,7 +221,7 @@ export class DrawSynth {
     this.replTimes.push(performance.now());
     if (this.replTimes.length > 4000) this.replTimes.splice(0, 1000);
     if (info) {
-      this.latencies.push({ id, ms: (frame / this.ctx.sampleRate - info.strokeCtx) * 1000 });
+      this.latencies.push({ id, ms: this.core.time.performanceAt(frame / this.ctx.sampleRate) - info.strokePerf });
       if (this.latencies.length > 20000) this.latencies.splice(0, 5000);
     }
   }
@@ -255,7 +256,9 @@ export class DrawSynth {
   private onStep(step: number, secondary: boolean) {
     const cur = this.pattern.latest[step]!;
     const next = secondary ? 0 : (cur + 1) % (NOTES.length + 1);
-    this.pattern.set(step, next, this.effectiveCycle());
+    const effective = this.effectiveCycle();
+    this.editLog.push({ step, slot: next, ctxTime: this.ctx.currentTime, effective });
+    this.pattern.set(step, next, effective);
     this.updateRing();
     if (this.playing) void this.clock.refresh(); // re-queue what the look-ahead already holds for the next bar
   }

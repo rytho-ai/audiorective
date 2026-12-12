@@ -34,13 +34,15 @@ async function render(opts: {
   repl: { at: number; tab: Float32Array }[];
   stops?: number[];
   wet?: number;
+  chain?: { drive?: number; volume?: number };
+  drums?: { kind: "k" | "h"; at: number }[];
 }) {
   const ctx = new OfflineAudioContext(2, Math.ceil(opts.seconds * SR), SR);
   await loadVoiceWorklets(ctx);
   let bank: VoiceBank;
   let chain: Chain | null = null;
   if (opts.tap === "master") {
-    chain = new Chain(ctx, { drive: 0.5, volume: 0.6, wet: opts.wet });
+    chain = new Chain(ctx, { drive: opts.chain?.drive ?? 0.5, volume: opts.chain?.volume ?? 0.6, wet: opts.wet });
     await chain.ready;
     bank = chain.voices;
   } else {
@@ -51,6 +53,7 @@ async function render(opts: {
   bank.onResult = (r) => meterResults.push(r);
   let id = 0;
   for (const n of opts.notes) bank.note(++id, n.at, n.pc, NOTES[n.pc]!, 0.9, n.dec, n.step ?? 0);
+  for (const d of opts.drums ?? []) bank.drum(d.kind, ++id, d.at);
   for (const s of opts.stops ?? []) bank.stopVoices(s);
   for (const r of opts.repl) bank.replace(++id, Float32Array.from(r.tab), r.at);
   await bank.ping(); // an offline render does not wait for port messages: be sure every event is queued before it starts
@@ -254,6 +257,136 @@ export function installExam(app: DrawSynth) {
         startWhen: app.clockStartWhen,
         sr: SR,
       };
+    },
+    /** Harmonic amplitudes (dB re the fundamental) of each note in the capture, from a 4096-frame window after its attack (single notes only). */
+    async noteSpectra(o: { from?: number; len?: number; harmonics?: number } = {}) {
+      const d = await app.dump();
+      const len = o.len ?? 4096;
+      const H = o.harmonics ?? 8;
+      const marks: number[] = [];
+      for (let i = 0; i < d.m.length; i++) if (d.m[i]! & 2) marks.push(i);
+      const out: { frame: number; f0: number; db: number[]; peak: number }[] = [];
+      for (const i of marks) {
+        const a = i + (o.from ?? 1200);
+        if (a + len > d.a.length) continue;
+        const amp = (f: number) => {
+          let re = 0;
+          let im = 0;
+          for (let n = 0; n < len; n++) {
+            const w = 0.5 - 0.5 * Math.cos((2 * Math.PI * n) / len);
+            const ph = (2 * Math.PI * f * n) / SR;
+            re += d.a[a + n]! * w * Math.cos(ph);
+            im -= d.a[a + n]! * w * Math.sin(ph);
+          }
+          return Math.hypot(re, im);
+        };
+        let best = NOTES[0]!;
+        let bestA = 0;
+        for (const f of NOTES) {
+          const v = amp(f);
+          if (v > bestA) {
+            bestA = v;
+            best = f;
+          }
+        }
+        let pk = 0;
+        for (let n = 0; n < len; n++) pk = Math.max(pk, Math.abs(d.a[a + n]!));
+        out.push({
+          frame: d.firstFrame + i,
+          f0: best,
+          db: Array.from({ length: H }, (_, k) => 20 * Math.log10((amp(best * (k + 1)) + 1e-12) / bestA)),
+          peak: pk,
+        });
+      }
+      return out;
+    },
+    /** The drive, volume and delay stages, measured from rendered master output (offline, the same Chain the app builds). */
+    async fx() {
+      const dec = 1;
+      const toneNotes = [{ at: 4800, pc: 0, dec }];
+      const rep = [{ at: 1, tab: tabOf(sinePoints(), 0) }];
+      const h = (x: Float32Array, a: number, len: number, f: number) => {
+        let re = 0;
+        let im = 0;
+        for (let n = 0; n < len; n++) {
+          const w = 0.5 - 0.5 * Math.cos((2 * Math.PI * n) / len);
+          re += x[a + n]! * w * Math.cos((2 * Math.PI * f * n) / SR);
+          im -= x[a + n]! * w * Math.sin((2 * Math.PI * f * n) / SR);
+        }
+        return Math.hypot(re, im);
+      };
+      const f0 = NOTES[0]!;
+      const out: Record<string, unknown> = {};
+      // drive: third harmonic of a sine through the chain (wet 0 so the echo does not colour it)
+      for (const d of [0, 0.27, 0.6, 1]) {
+        const { pcm } = await render({ seconds: 1.2, tap: "master", notes: toneNotes, repl: rep, wet: 0, chain: { drive: d, volume: 0.6 } });
+        const a = 20000;
+        out[`drive ${d}`] = {
+          H3_dB: +(20 * Math.log10(h(pcm, a, 16384, 3 * f0) / h(pcm, a, 16384, f0))).toFixed(1),
+          peak: +Math.max(...pcm.slice(a, a + 16384)).toFixed(3),
+        };
+      }
+      // volume: RMS at the master against the gain it was given
+      const rms: number[] = [];
+      for (const v of [0.2, 0.4, 0.8]) {
+        const { pcm } = await render({ seconds: 1.2, tap: "master", notes: toneNotes, repl: rep, wet: 0, chain: { drive: 0, volume: v } });
+        let e = 0;
+        for (let i = 20000; i < 36000; i++) e += pcm[i]! * pcm[i]!;
+        rms.push(Math.sqrt(e / 16000));
+      }
+      out["volume rms (gain .2,.4,.8)"] = rms.map((v) => +v.toFixed(4));
+      out["volume ratios (expect 2, 2)"] = [+(rms[1]! / rms[0]!).toFixed(3), +(rms[2]! / rms[1]!).toFixed(3)];
+      // delay: a 40 ms note burst, then the energy where the echo should land (190 ms later) against the gap before it
+      const burst = [{ at: 4800, pc: 2, dec: Math.exp(-6.9 / (0.04 * SR)) }];
+      const { pcm } = await render({ seconds: 1.0, tap: "master", notes: burst, repl: rep, chain: { drive: 0, volume: 0.6 } });
+      const seg = (a: number, b: number) => {
+        let e = 0;
+        for (let i = a; i < b; i++) e += pcm[i]! * pcm[i]!;
+        return Math.sqrt(e / (b - a));
+      };
+      const start = 4800;
+      const d1 = Math.round(0.19 * SR);
+      out["delay"] = {
+        direct_rms: +seg(start + 100, start + 1700).toFixed(4),
+        gap_rms: +seg(start + 4000, start + d1 - 100).toFixed(6),
+        echo1_rms: +seg(start + d1 + 100, start + d1 + 1700).toFixed(4),
+        echo2_rms: +seg(start + 2 * d1 + 100, start + 2 * d1 + 1700).toFixed(4),
+      };
+      return out;
+    },
+    /** Kick and hat through the real chain: band energies of each hit against the others. */
+    async drums() {
+      const { pcm } = await render({
+        seconds: 1.0,
+        tap: "master",
+        notes: [],
+        repl: [],
+        wet: 0,
+        chain: { drive: 0, volume: 0.44 },
+        drums: [
+          { kind: "k", at: 4800 },
+          { kind: "h", at: 4800 + 24000 },
+        ],
+      });
+      const band = (a: number, len: number, lo: number, hi: number) => {
+        let e = 0;
+        for (let f = lo; f < hi; f += 50) {
+          let re = 0;
+          let im = 0;
+          for (let n = 0; n < len; n++) {
+            re += pcm[a + n]! * Math.cos((2 * Math.PI * f * n) / SR);
+            im -= pcm[a + n]! * Math.sin((2 * Math.PI * f * n) / SR);
+          }
+          e += re * re + im * im;
+        }
+        return e;
+      };
+      const win = (a: number) => ({
+        peak: +Math.max(...pcm.slice(a, a + 6000).map(Math.abs)).toFixed(3),
+        low_below300: +(band(a, 4096, 20, 300) / (band(a, 4096, 20, 300) + band(a, 4096, 300, 20000))).toFixed(3),
+        high_above5k: +(band(a, 2048, 5000, 20000) / (band(a, 2048, 20, 300) + band(a, 2048, 300, 5000) + band(a, 2048, 5000, 20000))).toFixed(3),
+      });
+      return { kick: win(4800), hat: win(4800 + 24000) };
     },
     TL,
     _render: render,
