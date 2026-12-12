@@ -339,6 +339,27 @@ class Crusher extends AudioProcessor<{}, {}> {
 }
 ```
 
+### Messages and offline render: `settled()`
+
+A message posted with `port.postMessage` reaches the worklet's processor at no fixed time, and an offline render does not wait for it: `OfflineAudioContext.startRendering()` can run through its first frames, or the whole of a short render, before the processor has taken a message posted just before, so the render comes back silent (measured in Chromium: five 10 ms renders of a worklet told `{ level: 0.5 }` just before `startRendering()` gave peaks `[0.5, 0, 0, 0, 0]`). A long render hides it, because the message lands early in it. Built-in effects avoid it by taking their state through `AudioParam`s and `processorOptions`, which are in place at the first frame. A worklet that takes state or events by message needs the handshake:
+
+1. Opt the node in: `worklet(name, options, { settles: true })` in the build callback (or `this.watchWorklet(node, { settles: true })` for a node the processor builds itself).
+2. Have the processor answer: `this.port.onmessage = (e) => { if (e.data.settle !== undefined) this.port.postMessage({ settled: e.data.settle }); /* your own messages */ }`. Messages on a port arrive in order, so the answer proves every earlier message was handled.
+3. `renderOffline` awaits `settled()` of every such processor after `setup` returns, so nothing more is needed there. With your own `OfflineAudioContext`, `await processor.settled()` before `startRendering()`.
+
+`settled()` resolves at once for a processor with no opted-in worklet and rejects after 2 s (a `timeoutMs` argument changes it) naming the worklet that never answered, so a processor that forgot step 2 fails loudly instead of rendering silence. Messages posted after the render has started are not covered: schedule those up front, or use `renderTimeline`. A `defineModule` worklet has its own `module.settled()` for the jack-link protocol.
+
+### Errors in `process()`
+
+A throw inside `process()` silences that processor for good and tells the page nothing unless something listens for `processorerror`. A node made by the `worklet` helper, or handed to `this.watchWorklet(node, { label })`, is listened to: the error lands in `processor.workletError` (a tracked `ReadonlyCell<Error | null>`, `null` until a throw; the message names the processor class and the worklet) and in `console.error`.
+
+```typescript fragment: application sketch; app-specific classes or callbacks omitted
+const crusher = new Crusher(ctx);
+crusher.workletError.subscribe((error) => error && showToast(error.message));
+```
+
+`watchWorklet` takes over the node's `onprocessorerror` handler and calls the one that was set before it, so assign your own first. Chromium delivers `processorerror` only to that handler attribute, not to `addEventListener`. A bare `AudioWorkletNode` an app creates outside any processor has no processor to carry the cell: set `node.onprocessorerror` yourself.
+
 ### A processor with several inputs and outputs: `defineModule`
 
 When the unit has several named inputs and outputs, or its description must drive more than one class (a catalog, a saved patch, an agent's tools), declare it with `defineModule` instead of a subclass. A module is an `AudioProcessor` whose params, jacks and paths are data: every jack is a `GainNode` the module owns, a worklet module has its jacks wired to the worklet's ports and its params bound to the worklet's `AudioParam`s by the library (with the port closed on dispose), and `Type.describe()` returns plain JSON. `paths` says which input reaches which output and whether the route delays, so the graph can refuse a loop that cannot sound. Load the worklet with `await Type.load(context)`, then construct synchronously. The full guide is [Modules](./modules.md).
@@ -388,5 +409,8 @@ around.
   path declared `delays: true`.
 - **Lifecycle** — an overridden `dispose()` calls `super.dispose()` and stops/cleans up
   anything the base class doesn't own (started sources, worklet ports).
+- **Worklet messages and errors** — a worklet that takes events by `port.postMessage` opts in with
+  `{ settles: true }` and answers `{ settle: n }` with `{ settled: n }`, or an offline render can pass its
+  frames first; errors in `process()` reach `workletError`.
 - **Testing** — headless vitest browser-mode tests; an `assertLatency` pin test for every
   processor with `input`.

@@ -1756,7 +1756,7 @@ types: AudioEngineOptions, BeatEvent, BeatTiming, BufferPlayerOptions, BuildHelp
   PlaySoundOptions, Random, Readable, RefusedEdge, RenderOfflineOptions, ReportValue, ResamplePCMOptions,
   ResampleQuality, SamplerOptions, ScheduledEvent, SecondsOf, SignalAccessor, Sound, SoundFactory, SoundHit, SoundVoice,
   SpatialOptions, TableSetOptions, TableSetResult, TimeMapOptions, TimeWatch, TimeWatchOptions, TimeWatchStats,
-  TimedBeatEvent, TimedEvent, ToggleParamSpec, ValueRange, ValuesOf, Voice, WavFormat
+  TimedBeatEvent, TimedEvent, ToggleParamSpec, ValueRange, ValuesOf, Voice, WavFormat, WorkletWatch
 ```
 
 ### `@audiorective/core/peaks`

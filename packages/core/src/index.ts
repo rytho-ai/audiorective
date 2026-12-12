@@ -16,7 +16,7 @@ export type { SpatialOptions } from "./Spatial";
 export type { ValueRange, ParamRange, ParamSpec, ParamScale, NormalizedSpec } from "./range";
 export { toNormalized, fromNormalized, formatParamValue } from "./range";
 export type { MappedAudioParam, ParamBind, ParamOptions, SignalAccessor, ComputedAccessor, Readable } from "./types";
-export type { BuildHelpers, BuildResult } from "./AudioProcessor";
+export type { BuildHelpers, BuildResult, WorkletWatch } from "./AudioProcessor";
 export { loadAudioBuffer, AudioBufferCache } from "./loadAudioBuffer";
 export { playSound, assertSound, noteNumber } from "./sound";
 export type { HitExpression, HitPoint, NoteName, Sound, SoundFactory, SoundHit, SoundVoice, PlayOptions, PlaySoundOptions, Voice } from "./sound";

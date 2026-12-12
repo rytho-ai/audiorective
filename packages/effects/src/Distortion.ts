@@ -13,7 +13,8 @@ export interface DistortionOptions extends EffectOptions {
   oversample?: "none" | "2x" | "4x";
 }
 
-const CURVE_LENGTH = 4096;
+/** Points of the default curve over -1..1, both ends included. Odd, so the middle point is exactly x = 0: the native shaper maps an input of 0 to the middle of its table, and an even table would put 0 between two points and output a constant offset on silence. */
+const CURVE_LENGTH = 4097;
 /** Points a custom `curve` is sampled at over -1..1, both ends included; the native shaper and the worklet both interpolate linearly between them. */
 const TABLE_POINTS = 4097;
 /** Gain, dB, that `distortion = 1` applies in front of a custom `curve`. */
@@ -42,7 +43,7 @@ export function distortionCurve(amount: number): Float32Array<ArrayBuffer> {
   // Calculate peak value at x=1 for normalization
   const peak = ((3 + k) * 20 * deg) / (Math.PI + k);
   for (let i = 0; i < CURVE_LENGTH; i++) {
-    const x = (i * 2) / CURVE_LENGTH - 1;
+    const x = (i * 2) / (CURVE_LENGTH - 1) - 1;
     curve[i] = ((3 + k) * x * 20 * deg) / (Math.PI + k * Math.abs(x)) / peak;
   }
   return curve as Float32Array<ArrayBuffer>;
@@ -144,7 +145,7 @@ function workletArm(ctx: BaseAudioContext, oversample: "2x" | "4x", table: Float
 }
 
 /**
- * Waveshaper distortion. `distortion` is the drive: with the default curve it sets the curve's hardness (0 is unity),
+ * Waveshaper distortion. `distortion` is the drive: with the default curve it sets the curve's hardness (0 passes the signal unchanged; above 0 a quiet signal also comes out louder, up to about +13 dB at 0.23 peak, see docs/effects.md),
  * with a custom `curve` it is a pre-gain from 0 dB to +24 dB. Writes glide, so a drag never clicks.
  * `oversample: "2x" | "4x"` runs the shaper in the effect's own worklet at 2 or 4 times the sample rate with linear-phase
  * half-band filters; `latency` is then 11 (2x) or 19 (4x) samples at any sample rate, and `ready` resolves when the worklet is loaded.
