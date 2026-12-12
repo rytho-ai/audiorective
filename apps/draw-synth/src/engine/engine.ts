@@ -115,7 +115,7 @@ export class DrawEngine {
     this.dirty = false;
     const rec: Replacement = { perf: this.pendingSince, ctx: this.ctx.currentTime, clicks0: this.synth.clickCount };
     this.replacements.push(rec);
-    if (this.replacements.length > 400) this.replacements.shift();
+    if (this.replacements.length > 6000) this.replacements.shift();
     this.replaceCount++;
     this.pendingSince = null;
     this.lastSet = this.synth.setWave(this.effective()).then((r) => {
@@ -199,7 +199,7 @@ export class DrawEngine {
   // ---- knobs, faders, FM ---------------------------------------------------------------------------------------
   setKnob(name: "fuzz" | "smooth" | "morph" | "release", v: number) {
     this.knobs[name] = v;
-    if (name === "release") this.synth.env.params.release.value = releaseOf(v);
+    if (name === "release") this.synth.env.params.decay.value = releaseOf(v);
     if (name === "smooth") this.requestReplace();
   }
   setFader(name: "drive" | "volume" | "tempo", v: number) {
@@ -220,7 +220,7 @@ export class DrawEngine {
   }
   private applyAll() {
     const s = this.synth;
-    s.env.params.release.value = releaseOf(this.knobs.release);
+    s.env.params.decay.value = releaseOf(this.knobs.release);
     s.drive.params.distortion.value = this.faders.drive;
     s.channel.params.gain.value = this.faders.volume;
     s.vco.params.ratio.value = this.ratio;
@@ -278,7 +278,9 @@ export class DrawEngine {
       if (step % 4 === 0) s.playKick(when);
       else if (step % 4 === 2) s.playHat(when);
     }
-    s.note(this.heard[step], when, dur * 0.9);
+    // a pluck: the Env decays over the 釋放 time while the gate is held for it, so MidiToCv (which frees a voice the moment its gate
+    // falls, tail or not) gives each overlapping note its own voice instead of cutting the last tail
+    s.note(this.heard[step], when, releaseOf(this.knobs.release));
     // 變形: drawn wave toward a sine and back across the bar, one linear ramp per step, scheduled on the audio clock
     const m = (k: number) => this.knobs.morph * (1 - Math.cos((2 * Math.PI * k) / 16)) * 0.5;
     const p = s.vco.params.morph;

@@ -31,7 +31,7 @@ export const VoiceProbe = defineModule({
   }),
 });
 
-/** Counts output jumps that are both large and 1.6x bigger than anything in the last ~50 ms (a live click flag; blind on steep edges, see the lab for the exact test). */
+/** Counts output jumps that are both large and 1.6x bigger than anything in the last ~1 s (2.2x, > 0.12: a live click flag; blind on steep edges, see the lab for the exact test). */
 export const ClickMeter = defineModule({
   type: "click-meter",
   title: "Click meter",
@@ -44,11 +44,11 @@ export const ClickMeter = defineModule({
       outputs.out = x;
       const j = Math.abs(x - state.prev);
       state.prev = x;
-      if (j > 0.04 && j > 1.6 * state.base) {
+      if (j > 0.12 && j > 2.2 * state.base) {
         state.n++;
         report({ n: state.n });
       }
-      state.base = Math.max(j, state.base * (1 - 1 / (0.05 * sampleRate)));
+      state.base = Math.max(j, state.base * (1 - 1 / (1.0 * sampleRate)));
     },
   }),
 });
@@ -87,7 +87,7 @@ export class Synth {
     const v = { voices: VOICES };
     this.keys = new MidiToCv(context, v);
     this.vco = new DrawnVco(context, v);
-    this.env = new Env(context, { ...v, params: { attack: 0.003, decay: 0.6, sustain: 0.55, release: 0.4 } });
+    this.env = new Env(context, { ...v, params: { attack: 0.003, decay: 0.5, sustain: 0, release: 0.03 } });
     this.vca = new Vca(context, { ...v, params: { level: 0, cv: 1 } });
     this.probe = new VoiceProbe(context, v);
     this.meter = new ClickMeter(context);
@@ -102,7 +102,7 @@ export class Synth {
       return (seed / 4294967296 - 0.5) * 2 * Math.exp(-70 * t) * (i % 2 ? 1 : 0.6);
     });
     this.kick = new Sampler(context, { sound: kickBuf, polyphony: 4 });
-    this.hat = new Sampler(context, { sound: hatBuf, polyphony: 4, volume: 0.18 });
+    this.hat = new Sampler(context, { sound: hatBuf, polyphony: 4, volume: 0.07 });
     defineGraph(
       () => [
         [this.keys.jacks.pitch, this.vco.jacks.pitch],

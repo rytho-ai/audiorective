@@ -6,6 +6,7 @@ import type { EventName } from "./shell";
 import { DrawSynthApp } from "./app";
 
 const params = new URLSearchParams(location.search);
+if (params.has("count")) await import("./probe");
 const shell = createShell(document.getElementById("root")!);
 
 if (params.has("debug")) {
