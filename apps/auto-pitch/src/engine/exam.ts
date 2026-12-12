@@ -6,6 +6,7 @@ import { AudioRecorder } from "@audiorective/recorder";
 import type { Shell } from "../shell/types";
 import type { AutoPitchApp } from "./app";
 import type { ShifterOptions } from "./audio";
+import { clickReport } from "./click-meter";
 import { measureShifterImpulse } from "./latency";
 import { hzToMidi, median, nearestScaleNote, percentile } from "./pitch-math";
 import type { Scale } from "../shell/types";
@@ -113,13 +114,19 @@ export function installExam(app: AutoPitchApp, shell: Shell) {
       input: bi,
       output: bo,
       medianRatio: bi.median! / Math.max(bo.median!, 1e-9),
-      maxJumpDry: maxJump(c.dry),
-      maxJumpOut: maxJump(c.out),
-      jumpRatio: maxJump(c.out) / maxJump(c.dry),
+      click: click(c),
       outVoicedRatio: out.voicedRatio,
       inVoicedRatio: inp.voicedRatio,
       cap: c,
     };
+  }
+
+  /** The validated click report (click-meter.ts) of a capture made with the current shifter. */
+  function click(c: Capture) {
+    const audio = app.engine!;
+    const o = audio.shifterOptions;
+    const blockMs = o?.engine === "stretch" ? (o.blockMs ?? 40) : (o?.windowSize ?? 0.04) * 1000;
+    return clickReport(c.out, c.dry, c.sr, audio.shifter?.latency.value ?? 0, Math.round((blockMs / 1000) * c.sr));
   }
 
   /** Where the largest sample-to-sample jumps of a capture are (seconds), merged within 20 ms. */
@@ -227,7 +234,6 @@ export function installExam(app: AutoPitchApp, shell: Shell) {
       gaps.push(n - last);
       last = n;
     }, 20);
-    const missed0 = app.missedPolls;
     const w0 = performance.now();
     const c0 = ctx.currentTime;
     const cap = startCapture(seconds, ctx.currentTime + 0.3);
@@ -269,9 +275,7 @@ export function installExam(app: AutoPitchApp, shell: Shell) {
       longTasks: { n: longTasks.length, maxMs: Math.max(0, ...longTasks), totalMs: longTasks.reduce((a, b) => a + b, 0) },
       timerGapsOver50ms: gaps.filter((g) => g > 50).length,
       maxTimerGapMs: Math.max(...gaps),
-      missedScopePolls: app.missedPolls - missed0,
-      maxJumpOut: maxJump(c.out),
-      maxJumpDry: maxJump(c.dry),
+      click: click(c),
     };
   }
 
@@ -285,6 +289,7 @@ export function installExam(app: AutoPitchApp, shell: Shell) {
     centsOffScale,
     summary,
     maxJump,
+    click,
     steadyAm,
     correction,
     jumpPeaks,

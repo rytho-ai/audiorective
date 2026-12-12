@@ -3,6 +3,7 @@
 import { audioBlockedResult, connectMcpBridge, type McpTool, type McpToolResult } from "@audiorective/mcp/page";
 import type { Scale, Shell, Source } from "../shell/types";
 import type { AutoPitchApp } from "./app";
+import { CLICK_EXCESS, CLICK_SUSPECT } from "./click-meter";
 import type { installExam } from "./exam";
 import { median, percentile } from "./pitch-math";
 
@@ -279,8 +280,7 @@ export function installMcp(app: AutoPitchApp, shell: Shell, exam: Exam, url: str
       ]);
       const before = stats(inp.abs);
       const after = stats(out.abs);
-      const jIn = exam.maxJump(cap.dry);
-      const jOut = exam.maxJump(cap.out);
+      const click = exam.click(cap);
       const lat = app.latencyReport();
       rec.result = {
         run_id: rec.id,
@@ -292,9 +292,17 @@ export function installMcp(app: AutoPitchApp, shell: Shell, exam: Exam, url: str
         after,
         improvement_ratio: round(before.median_cents! / Math.max(after.median_cents!, 1e-9), 2),
         improvement_ratio_p90: round(before.p90_cents! / Math.max(after.p90_cents!, 1e-9), 2),
-        click_ratio: round(jIn > 0 ? jOut / jIn : null, 3),
-        click_ratio_meaning:
-          "largest sample-to-sample jump of the corrected output divided by that of the dry input over the same capture; about 1.0 means no click was added, clearly above 1 means a click",
+        clicks: {
+          verdict: click.verdict,
+          excess: round(click.excess, 3),
+          at_s: round(click.at_s, 2),
+          frames_over_threshold: click.frames_over,
+          frames: click.frames,
+          threshold: CLICK_EXCESS,
+          suspect_from: CLICK_SUSPECT,
+          blind_share: round(click.blind_share, 3),
+          meaning: `Orphan-edge excess (click-meter.ts): every 128-sample frame of the corrected output is compared with the dry input around the moment it was made; the voice repeats its edges once per pitch period, so an edge with no twin one period away is not the voice. excess is the largest orphan edge beyond what the dry input has there (1.0 = full scale). verdict "click" above ${CLICK_EXCESS}, "suspect" above ${CLICK_SUSPECT} (inside the natural variation of a real recording: clean vox.mp3 renders read up to 0.16, the synthetic test voice up to 0.05), otherwise "none". blind_share is the share of frames where the dry input is so edgy that a smaller click would not show. A step or spike below about 0.3 is often not caught on vox.mp3 (see MCP.md for the detection rates).`,
+        },
         latency_ms: lat && { audio_path: round(lat.audioPathMs, 1), shifter: round(lat.shifter.ms, 1), detection: round(lat.detection.ms, 1) },
         how_measured:
           "the dry input and the corrected output were both recorded sample-exactly (mono recorders: a stereo source such as vox.mp3 is measured on its left channel); the pitch of each recording was found offline with dspPitchAnalyzer (70-1000 Hz) and each voiced frame, after the first 0.3 s, was compared with the nearest note of the key and scale. Cents are the absolute distance to that note (0 = on it; at most 50 in chromatic, up to 100 in the middle of a whole-tone gap of major or minor).",
@@ -315,7 +323,7 @@ export function installMcp(app: AutoPitchApp, shell: Shell, exam: Exam, url: str
   const measure: McpTool = {
     name: "measure",
     description:
-      `Run the test voice or vox.mp3 through the correction for N seconds and return before/after cents statistics from recorded audio: for the dry input and for the corrected output, the median and 90th percentile of the distance to the nearest scale note (cents), a histogram of that distance, the improvement ratio (before median / after median), the click ratio and the latency. ` +
+      `Run the test voice or vox.mp3 through the correction for N seconds and return before/after cents statistics from recorded audio: for the dry input and for the corrected output, the median and 90th percentile of the distance to the nearest scale note (cents), a histogram of that distance, the improvement ratio (before median / after median), a click report (orphan-edge excess against the dry input, with a verdict) and the latency. ` +
       `Optional key/scale/speed_ms/mix/bypass/block_ms are applied first and stay set afterwards. Defaults: test 9 s (one full 8.16 s phrase), vox 20 s. ` +
       `wait=true (default for seconds <= ${MAX_BLOCKING_SECONDS}) returns the result in this call. For a longer run set wait=false: it returns a run_id at once and you poll measure_result (a blocking call longer than ${MAX_BLOCKING_SECONDS} s is refused so it cannot hit a host's request timeout). Only one run at a time; the input is switched to the chosen source (a microphone in use is released). Makes sound.`,
     inputSchema: {

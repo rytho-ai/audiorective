@@ -7,7 +7,7 @@
 //   - `audio.out`: the monitor stage; a second LivePitch connected to it (add an edge in `buildGraph`) is the output detector.
 //   - `audio.bus`: the dry input point; `audio.tuner` already listens to it.
 import { AudioBufferCache, AudioProcessor, BufferPlayer, cell, createEngine, type AudioEngine, type Cell } from "@audiorective/core";
-import { LiveAnalyzer, LivePitch } from "@audiorective/analysis/live";
+import { LivePitch } from "@audiorective/analysis/live";
 import { PitchShift } from "@audiorective/effects";
 import { MicrophoneInput } from "@audiorective/recorder";
 import { renderTestVoice, type TestVoice } from "./test-voice";
@@ -74,9 +74,6 @@ export class AutoPitchAudio {
   readonly tuner: LivePitch;
   /** Detects the pitch of what comes out of the corrector (the monitor stage), not the target. */
   readonly outTuner: LivePitch;
-  /** Waveform taps on the dry input and on the monitor stage, polled for the click ratio. */
-  readonly scopeIn: LiveAnalyzer;
-  readonly scopeOut: LiveAnalyzer;
   /** Check hooks: a processor set here is fed a dead-end copy of the dry input / the monitor stage (an AudioRecorder). */
   readonly tapDry: Cell<(AudioProcessor & { input: AudioNode }) | null>;
   readonly tapOut: Cell<(AudioProcessor & { input: AudioNode }) | null>;
@@ -113,8 +110,6 @@ export class AutoPitchAudio {
         const out = new Junction(c);
         const tuner = new LivePitch(c, LOOP_TUNER_OPTS);
         const outTuner = new LivePitch(c, TUNER_OPTS);
-        const scopeIn = new LiveAnalyzer(c, { fftSize: 2048, smoothingTimeConstant: 0 });
-        const scopeOut = new LiveAnalyzer(c, { fftSize: 2048, smoothingTimeConstant: 0 });
         const testPlayer = new BufferPlayer(c, { buffer: this.testVoice.buffer, loop: true });
         const voxPlayer = new BufferPlayer(c, { loop: true });
         defineGraph(
@@ -130,15 +125,13 @@ export class AutoPitchAudio {
               fx && [fx, out, { label: "from corrector" }],
               [out, c.destination, { label: "monitor" }],
               [out, outTuner, { label: "detect output" }],
-              [bus, scopeIn, { label: "scope dry" }],
-              [out, scopeOut, { label: "scope out" }],
               dryTap && [bus, dryTap, { label: "tap dry" }],
               outTap && [out, outTap, { label: "tap out" }],
             ];
           },
           { fade: 0.02 },
         );
-        return { bus, out, tuner, outTuner, scopeIn, scopeOut, testPlayer, voxPlayer };
+        return { bus, out, tuner, outTuner, testPlayer, voxPlayer };
       },
       { context: ctx },
     );
@@ -148,8 +141,6 @@ export class AutoPitchAudio {
     this.out = parts.out;
     this.tuner = parts.tuner;
     this.outTuner = parts.outTuner;
-    this.scopeIn = parts.scopeIn;
-    this.scopeOut = parts.scopeOut;
     this.tapDry = tapDry;
     this.tapOut = tapOut;
     this.testPlayer = parts.testPlayer;
