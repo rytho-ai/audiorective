@@ -17,7 +17,7 @@ interface Instrument {
 }
 ```
 
-`when` is absolute `AudioContext` seconds; `velocity` is 0..1. `since` is when the note-on a release answers started: an instrument that tracks its voices releases only voices that began at or before it, so a same-pitch note another clip started later keeps sounding; an adapter may ignore it. When a method returns an object with `cancel()` (a `Sampler` voice event, a `WebClapEvent`), the clip uses it to revoke a note that has not started.
+`when` is absolute `AudioContext` seconds; `velocity` is 0..1. `since` is when the note-on a release answers started: an instrument that tracks its voices releases only voices that began at or before it, so a same-pitch note another clip started later keeps sounding; an adapter may ignore it. When a method returns an object with `cancel()` (a `Sampler` voice event, a `WebClapEvent`, a `MidiToCvNote`), the clip uses it to revoke a note that has not started.
 
 `MidiClip` is the note model and the clock scheduler in one object. `clock.attach(clip)` plays it, with the clip's beat 0 at the transport's beat 0; there is no separate sequence, player or note scheduler to write.
 
@@ -305,7 +305,15 @@ The gate is 0 or 1, the plainest signal a trigger reader can threshold; a rack w
 
 **In a rack.** `MidiToCv` goes into a [rack](./rack.md) catalog as it is: `createCatalog([Vco, catalogEntry(MidiToCv, { scale: { pitch: 0.2, gate: 10 } })])` gives every `midi-to-cv` module of every patch that scale ([construction options](./modules.md#construction-options-in-a-catalog)), and the rack's `voices` option is the instance's voice count. The **`voices` param** (1 to 16, default 16) is how many of the instance's voices are live: a patch states it (`params: { voices: 1 }`), `rack.setParam("keys.voices", 4)` or a knob changes it while notes sound, and a value above the instance's voices means all of them. It sets `activeVoices`, which lowering releases the voices above it.
 
-**Allocation.** A note goes to the **lowest free voice** (a voice whose gate is low, even in its release tail). When every voice is held the voice of the **oldest** note is stolen, and its gate drops for about 4 ms before the new note, so an envelope on that voice sees a new edge. A note that is already sounding is struck again on its own voice. `module.activeVoices` limits allocation to the first voices (a Voices knob). With one active voice the notes stack, last note priority: releasing the top note returns to the note below it with the gate held, and the `glide` param (seconds) slides the pitch. `noteOff(note, when, since)` ends only a voice whose note-on began at or before `since`, as an `Instrument` must.
+**Allocation follows `when`, not the order of the calls.** `noteOn(note, { when })` and `noteOff(note, when, since)` may be called any time ahead (a note and its note-off together, a whole chord, a bar), and a note is placed against the voices as they are at its `when`, given the notes and note-offs scheduled so far:
+
+1. a voice that is **playing the same note** at `when` takes it again (struck again: its gate drops for about 4 ms, so an envelope sees a new edge);
+2. otherwise the **lowest voice whose gate is low at `when`** takes it, **even in its release tail**: a voice whose note-off is at or before `when` is free, one whose note-off is later is held. A voice that already has a note scheduled after `when` is used only when no other voice is free;
+3. when every voice is held at `when`, the voice of the **oldest note-on** (call order) is stolen, with the same 4 ms gate drop.
+
+So three notes scheduled for one instant land on three voices, and overlapping notes never cut each other while a voice is free. A note-off is applied to the note it answers: `noteOff(note, when, since)` ends a voice whose note-on began at or before `since` and at or before `when`, as an `Instrument` must, and a note-off for a note that is no longer sounding there (it was stolen) does nothing. `module.activeVoices` limits allocation to the first voices (a Voices knob). With one active voice the notes stack, last note priority, by event time: releasing the top note returns to the note below it with the gate held, and the `glide` param (seconds) slides the pitch. `voiceNotes` and the sustain pedal (controller 64) follow the order of the calls, not `when`.
+
+**Retract a scheduled note.** `noteOn` returns a `MidiToCvNote`: a `CancellableEvent` (`cancel(time?)`, `onEnded(listener)`) with the `voice` the note went to (0-based; the number the call used to return). `note.cancel()` before the note starts removes it with its pending note-off, as if it was never scheduled: its gate, trig, pitch and velocity events are taken back, the voice it would have used is free for the notes around it, and a note it would have stolen keeps sounding. `cancel(time)` retracts only a note that starts at or after `time`; a note that has already started (its `when` is now or past) is not touched, so cancelling late does nothing harmful, and `noteOff` ends it. `onEnded` listeners are called when the note is retracted. A look-ahead scheduler schedules a bar, then applies a late edit by cancelling the notes it has already sent and scheduling the new ones.
 
 `scheduleMidi(data, when)` takes raw messages: note on and off, pitch bend, controllers 1, the two chosen ones, sustain (64: released notes wait for the pedal), all sound off (120) and all notes off (123). `MidiKeyboard` holds sustained notes itself and never sends controller 64 on. `voiceNotes` is a tracked cell of the note each voice plays (-1 when free), for voice lights.
 
@@ -810,7 +818,7 @@ types: ClipLength, ClipMessage, ClipResetReason, ClipTransport, ClipTransportCha
 ```text
 values: MidiInputs, MidiKeyboard, MidiRecorder, MidiToCv
 types: MidiInputMessageEvent, MidiInputsOptions, MidiKeyboardOptions, MidiRecordOptions, MidiRecorderState, MidiSource,
-  MidiToCvOptions, MidiToCvScale, NoteLength, Quantize, RecorderResetReason, RecorderTransport
+  MidiToCvNote, MidiToCvOptions, MidiToCvScale, NoteLength, Quantize, RecorderResetReason, RecorderTransport
 ```
 
 ## Common errors
