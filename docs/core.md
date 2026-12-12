@@ -1745,18 +1745,18 @@ values: AudioBufferCache, AudioEngine, AudioProcessor, BufferPlayer, Cell, DEFAU
   renderOffline, resamplePCM, resolveHitEdit, timeMapOf, toNormalized, untracked, withCancel
 types: AudioEngineOptions, BeatEvent, BeatTiming, BufferPlayerOptions, BuildHelpers, BuildResult, CancellableEvent,
   Catalog, CatalogEntry, CellOptions, ChannelLevel, ChoiceParamSpec, ComputedAccessor, ConstructionOptions,
-  ControlInOptions, DspIo, DspKernel, EdgeList, EdgeOptions, EdgeVerdict, EncodeWavOptions, EngineResources,
-  EventTransform, EventTransformContext, EventTransformInput, EventTransformUnit, FilePlayerOptions, GraphEdge,
-  GraphHandle, GraphOptions, GraphSink, GraphSnapshot, GraphSource, HitExpression, HitPoint, HitTiming, JackDescription,
-  JackDirection, JackOptions, JackSignal, JackSpec, Keyed, MappedAudioParam, MeterOptions, MeterTarget, ModDepth,
-  ModuleBuildEnv, ModuleBuilt, ModuleDefinition, ModuleDescription, ModuleInstanceDescription, ModuleOf, ModuleOptions,
-  ModuleParamSpec, ModulePath, ModulePathSpec, ModuleType, ModuleWorklet, NormalizedSpec, NoteName, NumberParamSpec,
-  OctaveDepth, PCMData, ParamBind, ParamCheck, ParamDescription, ParamKind, ParamOptions, ParamRange, ParamScale,
-  ParamSpec, ParamValueDescription, ParamsOf, PcmFromAudioBufferOptions, PlayOptions, PlaySoundOptions, Random,
-  Readable, RefusedEdge, RenderOfflineOptions, ReportValue, ResamplePCMOptions, ResampleQuality, SamplerOptions,
-  ScheduledEvent, SecondsOf, SignalAccessor, Sound, SoundFactory, SoundHit, SoundVoice, SpatialOptions, TimeMapOptions,
-  TimeWatch, TimeWatchOptions, TimeWatchStats, TimedBeatEvent, TimedEvent, ToggleParamSpec, ValueRange, ValuesOf, Voice,
-  WavFormat, WorkletWatch
+  ControlInOptions, DspIo, DspKernel, DspTable, DspTableSpec, EdgeList, EdgeOptions, EdgeVerdict, EncodeWavOptions,
+  EngineResources, EventTransform, EventTransformContext, EventTransformInput, EventTransformUnit, FilePlayerOptions,
+  GraphEdge, GraphHandle, GraphOptions, GraphSink, GraphSnapshot, GraphSource, HitExpression, HitPoint, HitTiming,
+  JackDescription, JackDirection, JackOptions, JackSignal, JackSpec, Keyed, MappedAudioParam, MeterOptions, MeterTarget,
+  ModDepth, ModuleBuildEnv, ModuleBuilt, ModuleDefinition, ModuleDescription, ModuleInstanceDescription, ModuleOf,
+  ModuleOptions, ModuleParamSpec, ModulePath, ModulePathSpec, ModuleTable, ModuleType, ModuleWorklet, NormalizedSpec,
+  NoteName, NumberParamSpec, OctaveDepth, PCMData, ParamBind, ParamCheck, ParamDescription, ParamKind, ParamOptions,
+  ParamRange, ParamScale, ParamSpec, ParamValueDescription, ParamsOf, PcmFromAudioBufferOptions, PlayOptions,
+  PlaySoundOptions, Random, Readable, RefusedEdge, RenderOfflineOptions, ReportValue, ResamplePCMOptions,
+  ResampleQuality, SamplerOptions, ScheduledEvent, SecondsOf, SignalAccessor, Sound, SoundFactory, SoundHit, SoundVoice,
+  SpatialOptions, TableSetOptions, TableSetResult, TimeMapOptions, TimeWatch, TimeWatchOptions, TimeWatchStats,
+  TimedBeatEvent, TimedEvent, ToggleParamSpec, ValueRange, ValuesOf, Voice, WavFormat, WorkletWatch
 ```
 
 ### `@audiorective/core/peaks`

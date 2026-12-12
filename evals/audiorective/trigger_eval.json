@@ -166,5 +166,9 @@
   {
     "query": "I want a ready-made oscillator, ADSR and VCA I can wire to a MIDI keyboard in a Web Audio app, with no Tone.js",
     "should_trigger": true
+  },
+  {
+    "query": "I wrote a polyphonic oscillator as a dsp module in audiorective, but it has to play a wavetable the user draws on a canvas and swap it while notes hold, without clicks. How do I feed the table to the kernel?",
+    "should_trigger": true
   }
 ]

@@ -176,10 +176,61 @@ export const Vcf = defineModule({
 - **`connected`** is keyed by input jack name and says whether a cable reaches it now: `true` while a cable of a graph (a rack's, `defineGraph`, `connect`) ends on the jack, `false` for an unpatched one, a mono or a `voices` cable on a `voices` jack alike. A pulled cable counts as gone at once, before its fade ends. Use it to tell "unpatched" from "patched with silence", where `inputs` reads 0 for both.
 - **`voice`** is the index of the voice the call is for, 0 to `voices - 1`.
 - **`report(state)`** sends small state to the page; see [Know the inputs, report state](#know-the-inputs-report-state).
+- **`tables`** declares blocks of data the kernel reads as `io.tables.<name>`, replaced from the page with `module.tables.<name>.set`; see [Tables](#tables).
 - **`prelude`** is JavaScript that runs in the worklet before the kernel: constants, tables and helper functions the kernel calls. The kernel functions are **copied into the worklet as text**, so they cannot use variables from the code around them. A kernel that does (or that touches the page: `window`, `document`, `performance`) makes `defineModule` throw with the name it used, because the module is run once on silence when it is defined.
 - `options` adds `AudioWorkletNode` options (`processorOptions`), `latency` is in samples. Jacks are wired by order of declaration (a `dsp` module takes no `port`).
 
 The helper is named `dsp`, not for voices: a module with one voice (a sequencer, a clock) is still a kernel, and the per-voice work is the library's, not the author's. `module.worklet` is the generated `AudioWorkletNode`; its port accepts `{ reset: true }`.
+
+### Tables
+
+A kernel cannot take an array as a param, and the worklet cannot ask the page for one, so a block of data (a wavetable, an impulse response, a curve) is declared with **`tables`** and read with **`io.tables.<name>`**. Each table has a fixed `length` and an optional `init(index, size)` that fills it in the worklet (a function copied there as text, like the kernel: no outside variables). The table belongs to the module and is shared by every voice.
+
+```typescript
+import { createEngine, defineModule, dsp, jack, param } from "@audiorective/core";
+
+/** A wavetable oscillator: one cycle of 2048 samples, replaced from the page while notes sound. */
+const Wavetable = defineModule({
+  type: "wavetable",
+  title: "Wavetable",
+  params: { freq: param.number({ default: 220, min: 20, max: 4000, unit: "Hz", scale: "log" }) },
+  jacks: {
+    pitch: jack.controlIn({ moves: "freq", depth: { octaves: 1 }, kind: "pitch", voices: true }),
+    out: jack.audioOut({ voices: true }),
+  },
+  dsp: dsp({
+    tables: { wave: { length: 2048, init: (i, n) => Math.sin((2 * Math.PI * i) / n) } },
+    state: () => ({ phase: 0 }),
+    sample({ outputs, params, state, tables, sampleRate }) {
+      outputs.out = tables.wave.read(state.phase);
+      state.phase = (state.phase + params.freq / sampleRate) % 1;
+    },
+  }),
+});
+
+const app = createEngine(() => ({}));
+await Wavetable.load(app.core.context);
+const osc = new Wavetable(app.core.context, { voices: 4 });
+osc.output!.connect(app.core.context.destination);
+
+// the user draws a cycle: here, a sine with a 3rd and 5th harmonic
+const drawn = Float32Array.from({ length: osc.tables.wave.length }, (_, i) => {
+  const x = (2 * Math.PI * i) / osc.tables.wave.length;
+  return 0.6 * Math.sin(x) + 0.25 * Math.sin(3 * x) + 0.15 * Math.sin(5 * x);
+});
+await osc.tables.wave.set(drawn); // crossfades over 5 ms while the voices keep playing
+await osc.tables.wave.set(
+  drawn.map((x) => -x),
+  { at: app.core.context.currentTime + 1, fade: 0.05 },
+); // starts on that frame, 50 ms fade
+```
+
+- **`io.tables.<name>.read(phase)`** is for a wavetable: `phase` 0 to 1 is one pass, linearly interpolated between the two nearest samples and wrapping at the end (a negative phase or one above 1 wraps too; it must be finite).
+- **`io.tables.<name>.at(index)`** is the sample at a whole index, for an impulse response or a curve (a fraction is floored; an index outside the table reads 0). **`.length`** is the declared length.
+- **`module.tables.<name>.set(data, { at?, fade?, transfer? })`** replaces the content with exactly `length` finite samples (a `Float32Array` or an array of numbers) and resolves to `{ frame, late }` once the worklet has taken it. `at` is a context time: the replace starts on that exact sample frame; a time already past starts at the next render quantum and reports `late: true`. `fade` is the crossfade in seconds (default 0.005; 0 swaps on the frame). `transfer: true` hands over the array's buffer instead of copying it.
+- **While a replace fades**, `read` and `at` return `(1 - m) * old + m * new` with `m` rising linearly from 0 to 1 over the fade, the same `m` on every voice at every frame, so the kernel needs no code for a click-free swap. A replace that lands during a fade bakes the mix so far into one table and fades from it to the new content, so nothing jumps. The old table is dropped when its fade ends: a module keeps at most the table and the one it is fading to.
+- **Offline.** A `set` that the worklet has not taken yet is part of `module.settled()`, so a render that starts after `await module.settled()` hears it, even one placed with `at`. A table keeps its content through `module.reset()`, which clears voice state only.
+- **Not in this release:** a table per voice, a replace of another length, reading a table back on the page and sharing a table between modules. Send small values to the page with `report`, and give the kernel a second table for a second sound.
 
 ### Know the inputs, report state
 
@@ -410,6 +461,13 @@ engine.defineGraph(
 | `defineModule "<type>": a dsp module wires its jacks by order, so jack "<key>" cannot have a port`                                                                                             | `port` on a jack of a `dsp` module.                                                                                                                               | Remove `port`; the jacks take ports in order of declaration.                                                   |
 | `defineModule "<type>": dsp needs a kernel with a sample function (see dsp())`                                                                                                                 | `dsp` is not an object with a `sample` function.                                                                                                                  | Pass `dsp({ sample(io) { ... } })`.                                                                            |
 | `defineModule "<type>": dsp reportRate must be from 1 to 120 per second; got <n>`                                                                                                              | A `dsp` kernel's `reportRate` is outside 1 to 120 or not a number.                                                                                                | Pass the most posts per second `io.report` makes, 1 to 120, or omit it for 30.                                 |
+| `defineModule "<type>": dsp table "<name>" needs a length that is a whole number from 2 to 1048576; got <n>`                                                                                   | A table's `length` is missing, fractional, below 2 or above 1048576.                                                                                              | Declare a whole `length` from 2 to 1048576.                                                                    |
+| `defineModule "<type>": dsp table "<name>" init must be a function; got <type>`                                                                                                                | A table's `init` is not a function.                                                                                                                               | Pass `init: (index, length) => number`, or omit it for zeros.                                                  |
+| `Module "<type>" has no table "<name>"; its tables: <list>`                                                                                                                                    | `module.tables.<name>` names a table the kernel did not declare.                                                                                                  | Use one of the listed names, or declare the table in the kernel's `tables`.                                    |
+| `Module "<type>": table "<name>" takes exactly <length> samples; got <n>`                                                                                                                      | `set` got data of another length (a `RangeError`).                                                                                                                | Pass exactly the declared `length`; a table of another length is another table.                                |
+| `Module "<type>": table "<name>" has a value that is not finite at index <i>; got <v>`                                                                                                         | `set` got a `NaN` or infinite sample (a `RangeError`).                                                                                                            | Clean the data; a kernel would spread it to every voice.                                                       |
+| `Module "<type>": table "<name>" fade must be a finite number of seconds, 0 or more; got <n>`                                                                                                  | `set` got a negative or non-finite `fade` (a `RangeError`).                                                                                                       | Pass 0 or a positive number of seconds, or omit it for 0.005.                                                  |
+| `Module "<type>": table "<name>" at must be a finite context time in seconds; got <n>`                                                                                                         | `set` got a `NaN` or infinite `at` (a `RangeError`).                                                                                                              | Pass a context time such as `context.currentTime + 0.5`, or omit it.                                           |
 | `defineModule "<type>": param "<key>" starts with "__", which dsp modules reserve for the library`                                                                                             | A param of a `dsp` module is named with a leading `__`.                                                                                                           | Rename the param.                                                                                              |
 | `defineModule "<type>": dsp <sample or state> must be a function; got <type>`                                                                                                                  | `state` or `sample` is not a function.                                                                                                                            | Pass functions.                                                                                                |
 | `defineModule "<type>": dsp <sample or state> is a native or bound function and cannot be copied into the worklet; write it as a plain function`                                               | The kernel function is bound or native, so it has no source to copy.                                                                                              | Write it as a plain function or method.                                                                        |

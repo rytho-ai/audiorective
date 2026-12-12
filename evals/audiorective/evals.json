@@ -1956,6 +1956,18 @@
         "Awaits each pedal's `ready` (or the chain's) before the first sound or an offline render, because all four load a worklet",
         "Sets knobs through `effect.params.<name>.value` and leaves click-free changes to the effects; does not add its own ramps"
       ]
+    },
+    {
+      "id": 151,
+      "prompt": "My sound-design app has a draw-your-own-waveform canvas. I wrote a polyphonic oscillator as a `dsp` module, but it needs the drawn cycle (2048 samples), and the user keeps redrawing it while notes are held; it must not click. Write the TypeScript for the module and for sending a new drawing. Don't run anything.",
+      "expected_output": "Declares the cycle as a kernel table, reads it with io.tables.<name>.read(phase), replaces it with module.tables.<name>.set, and does not write a custom worklet or protocol",
+      "files": [],
+      "expectations": [
+        "Declares `tables: { wave: { length: 2048 } }` in the `dsp({ ... })` kernel and reads it in `sample` with `tables.wave.read(phase)`",
+        "Sends each new drawing with `module.tables.wave.set(data)` (a `Float32Array` of exactly 2048 samples), relying on its built-in crossfade instead of ramping a gain by hand",
+        "Does not hand-write an AudioWorklet processor, a `port.postMessage` protocol or a crossfade between two tables",
+        "Awaits `module.settled()` before an offline render if it renders offline"
+      ]
     }
   ]
 }
