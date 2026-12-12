@@ -7,7 +7,13 @@ export interface GranularShifterOptions {
   windowSize?: number;
 }
 
-/** Two delay lines swept by out-of-phase sawtooths and crossfaded — Tone.js's PitchShift core. */
+/**
+ * Two delay lines swept by out-of-phase sawtooths and crossfaded, after Tone.js's PitchShift core.
+ *
+ * A delay that moves at `d'` seconds per second reads the input at speed `1 - d'`, so a shift ratio `r` needs `d' = 1 - r`
+ * (negative for an upward shift, positive for a downward one). One signed rate drives both sweeps and the crossfade, so
+ * a change of shift (including one that crosses 0) only changes the slope: the delays stay continuous and no grain jumps.
+ */
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
 export class GranularShifter extends AudioProcessor<{}, {}> {
   private readonly _input: GainNode;
@@ -36,8 +42,9 @@ export class GranularShifter extends AudioProcessor<{}, {}> {
     gainA.connect(output);
     gainB.connect(output);
 
-    const lfoA = new Lfo(ctx, { shape: "sawtooth", frequency: 0, min: 0, max: windowSize });
-    const lfoB = new Lfo(ctx, { shape: "sawtooth", phaseDeg: 180, frequency: 0, min: 0, max: windowSize });
+    // Unnormalised: the ramp must span exactly the window, or the realised ratio is off by the Gibbs scale (about 15 percent of the sweep).
+    const lfoA = new Lfo(ctx, { shape: "sawtooth", frequency: 0, min: 0, max: windowSize, normalize: false });
+    const lfoB = new Lfo(ctx, { shape: "sawtooth", phaseDeg: 180, frequency: 0, min: 0, max: windowSize, normalize: false });
     const fade = new Lfo(ctx, { shape: "triangle", phaseDeg: 90, frequency: 0, min: 0, max: 1 });
     lfoA.connect(delayA.delayTime);
     lfoB.connect(delayB.delayTime);
@@ -75,17 +82,8 @@ export class GranularShifter extends AudioProcessor<{}, {}> {
   }
 
   setPitch(semitones: number): void {
-    let factor: number;
-    if (semitones < 0) {
-      this.lfoA.setRange(0, this.windowSize);
-      this.lfoB.setRange(0, this.windowSize);
-      factor = 2 ** ((semitones - 1) / 12) + 1;
-    } else {
-      this.lfoA.setRange(this.windowSize, 0);
-      this.lfoB.setRange(this.windowSize, 0);
-      factor = 2 ** (semitones / 12) - 1;
-    }
-    this.rate.offset.value = (factor * 1.2) / this.windowSize;
+    // Sweeps cycle at (1 - ratio) / window: a negative frequency runs the ramps backwards, which is the upward shift.
+    this.rate.offset.value = (1 - 2 ** (semitones / 12)) / this.windowSize;
   }
 
   override dispose(): void {
