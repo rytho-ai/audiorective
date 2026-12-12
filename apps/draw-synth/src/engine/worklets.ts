@@ -13,9 +13,19 @@ export const METER_NAME = "draw-meter";
  * frame has passed runs at once and is counted in `late`.
  * The wave is 6 band-limited tables (one per note) of TL points. A replacement crossfades old -> new over XF frames,
  * and every voice reads both tables at its own phase, so the swap never makes a step.
+ * Click measurement (in the worklet, so it works live and offline): while a crossfade runs the bank also computes, for the same
+ * voices (same phases, envelopes, FM, morph), the output as if the old table stayed (O) and as if the new table had always been
+ * there (N). The actual output is exactly A = (1-x) O + x N with x the smoothstep, so
+ *   A[n] - A[n-1] = (1-x) dO + x dN + dx (N[n-1] - O[n-1]).
+ * Any jump beyond max(|dO|, |dN|) therefore comes from the switch itself; "excess" is the largest such surplus in the window
+ * and the most a crossfade of XF_REF frames can add is 1.5 / XF_REF x max|N - O| (the smoothstep's top slope). A hard switch
+ * adds up to 1 x |N - O|. ratio = excess / (1.5 / XF_REF x max|N - O|): at most 1 for a real crossfade, XF_REF / 1.5 = 64 for a
+ * hard switch. The size of the change never matters for the ratio, so a steep target (square) cannot hide a click behind its own edges.
+ * Message {t:'x', v} sets the crossfade length (a hard switch is v = 1; only for the positive control).
+ * Message {t:'w'} carries \`gain\`: the level guard (see wave.ts), a smoothed output gain, not part of the tables.
  */
 export const BANK_SOURCE = /* js */ `
-const TL = 1024, NP = 6, XF = 96, AN = 96, MAXV = 24;
+const TL = 1024, NP = 6, XF_REF = 96, AN = 96, MAXV = 24;
 function weight(step) { return 0.5 - 0.5 * Math.cos(2 * Math.PI * step / 16); }
 class DrawBank extends AudioWorkletProcessor {
   constructor() {
@@ -23,7 +33,8 @@ class DrawBank extends AudioWorkletProcessor {
     this.alive = true;
     this.cur = new Float32Array(NP * TL);
     for (let p = 0; p < NP; p++) for (let n = 0; n < TL; n++) this.cur[p * TL + n] = 0.85 * Math.sin(2 * Math.PI * n / TL);
-    this.nxt = null; this.t = 1; this.nxtId = 0;
+    this.nxt = null; this.k = 0; this.nxtId = 0; this.xfl = XF_REF;
+    this.g = 1; this.gT = 1; this.pa = 0; this.ms = null;
     this.ev = []; this.voices = []; this.kicks = []; this.hats = [];
     this.m = 0; this.mT = 0;
     this.fi = 0; this.fiT = 0; this.fr = 1; this.frT = 1; this.fmEv = 0;
@@ -34,6 +45,7 @@ class DrawBank extends AudioWorkletProcessor {
   }
   onMsg(d) {
     if (d.dispose) { this.alive = false; return; }
+    if (d.t === 'x') { this.xfl = Math.max(1, d.v | 0); return; }
     if (d.t === 'w') this.recv++;
     if (d.t === 'w' || d.t === 'n' || d.t === 'k' || d.t === 'h' || d.t === 's' || d.t === 'f') {
       const at = d.at || 0; let i = this.ev.length;
@@ -48,11 +60,14 @@ class DrawBank extends AudioWorkletProcessor {
   apply(e, i, mk) {
     if (e.t === 'w') {
       if (this.nxt) { // fold a half-finished crossfade into cur so the output stays continuous
-        const t = this.t * this.t * (3 - 2 * this.t), c = this.cur, x = this.nxt;
+        const tt = Math.min(1, this.k / this.xfl), t = tt * tt * (3 - 2 * tt), c = this.cur, x = this.nxt;
         for (let k = 0; k < c.length; k++) c[k] += (x[k] - c[k]) * t;
         this.dropped++;
+        this.finishMeasure(true);
       }
-      this.nxt = e.tab; this.t = 0; this.nxtId = e.id; this.applied++;
+      this.nxt = e.tab; this.k = 0; this.nxtId = e.id; this.applied++;
+      this.gT = e.gain === undefined ? 1 : e.gain;
+      this.ms = { frame: currentFrame + i, n: 0, ex: 0, emax: 0, pO: this.pa, pN: this.pa, pA: this.pa, first: true };
       mk[i] += 1;
       this.port.postMessage({ t: 'a', id: e.id, frame: currentFrame + i });
     } else if (e.t === 'f') { // FM: modulation index (radians) and modulator ratio; smoothed per sample unless snap
@@ -67,6 +82,12 @@ class DrawBank extends AudioWorkletProcessor {
     } else if (e.t === 'k') this.kicks.push({ ph: 0, tt: 0, k: 0 });
     else if (e.t === 'h') this.hats.push({ tt: 0, k: 0 });
     else if (e.t === 's') for (const v of this.voices) { v.dec = 0.9985; v.kill = true; }
+  }
+  finishMeasure(partial) {
+    const ms = this.ms; this.ms = null;
+    if (!ms || ms.n === 0) return;
+    const allow = 1.5 / XF_REF * ms.emax;
+    this.port.postMessage({ t: 'cl', id: this.nxtId, frame: ms.frame, n: ms.n, partial, excess: ms.ex, change: ms.emax, ratio: allow > 1e-9 ? ms.ex / allow : 0, xf: this.xfl });
   }
   process(inputs, outputs) {
     if (!this.alive) return false;
@@ -83,13 +104,14 @@ class DrawBank extends AudioWorkletProcessor {
       let end = n;
       if (this.ev.length) end = Math.min(n, Math.max(i + 1, this.ev[0].at - base));
       for (let j = i; j < end; j++) {
-        let xf = this.t * this.t * (3 - 2 * this.t); // smoothstep: the fade starts and ends with zero slope
-        if (this.nxt) { this.t += 1 / XF; if (this.t >= 1) { this.cur.set(this.nxt); this.nxt = null; this.t = 1; this.dropped++; xf = 1; } }
+        let xf = 0;
+        if (this.nxt) { const tt = Math.min(1, (this.k + 1) / this.xfl); xf = tt * tt * (3 - 2 * tt); } // smoothstep: the fade starts and ends with zero slope
         this.m += (this.mT - this.m) * 0.004;
         this.fi += (this.fiT - this.fi) * 0.002; this.fr += (this.frT - this.fr) * 0.0015; // ~10 ms and ~14 ms
+        this.g += (this.gT - this.g) * 0.004;
         const fi = this.fi * 0.15915494309189535, fmr = this.fr, fmOn = this.fi > 1e-6;
         const cur = this.cur, nxt = this.nxt, m = this.m;
-        let s = 0;
+        let s = 0, sO = 0, sN = 0;
         for (let v = this.voices.length - 1; v >= 0; v--) {
           const vo = this.voices[v];
           if (vo.k < AN) { vo.k++; vo.env = vo.k / AN; } else vo.env *= vo.dec;
@@ -100,16 +122,35 @@ class DrawBank extends AudioWorkletProcessor {
           if (fmOn) { pp += fi * Math.sin(6.283185307179586 * vo.mp); pp -= Math.floor(pp); }
           const pos = pp * TL, i0 = pos | 0, fr = pos - i0, i1 = (i0 + 1) & (TL - 1), b = vo.pc * TL;
           let w = cur[b + i0] + (cur[b + i1] - cur[b + i0]) * fr;
-          if (nxt) { const w2 = nxt[b + i0] + (nxt[b + i1] - nxt[b + i0]) * fr; w += (w2 - w) * xf; }
           const a = m * vo.wm;
           const sn = 0.85 * Math.sin(6.283185307179586 * pp);
-          s += (w + (sn - w) * a) * vo.env * vo.vel;
+          const gv = vo.env * vo.vel;
+          if (nxt) {
+            const w2 = nxt[b + i0] + (nxt[b + i1] - nxt[b + i0]) * fr;
+            sO += (w + (sn - w) * a) * gv; sN += (w2 + (sn - w2) * a) * gv;
+            w += (w2 - w) * xf;
+          }
+          s += (w + (sn - w) * a) * gv;
           if (vo.env < 0.0005 && vo.k >= AN) {
             this.voices.splice(v, 1); this.freed++;
             this.port.postMessage({ t: 'e', id: vo.id });
           }
         }
-        o0[j] = s * 0.5;
+        const gg = 0.5 * this.g;
+        o0[j] = s * gg;
+        if (nxt) {
+          const ms = this.ms, O = sO * gg, N = sN * gg;
+          if (ms) {
+            const dA = Math.abs(o0[j] - ms.pA), dO = Math.abs(O - ms.pO), dN = ms.first ? 0 : Math.abs(N - ms.pN);
+            const exc = dA - Math.max(dO, dN);
+            if (exc > ms.ex) ms.ex = exc;
+            const e = Math.abs(N - O); if (e > ms.emax) ms.emax = e;
+            ms.pA = o0[j]; ms.pO = O; ms.pN = N; ms.first = false; ms.n++;
+          }
+          this.k++;
+          if (this.k >= this.xfl) { this.cur.set(nxt); this.nxt = null; this.k = 0; this.dropped++; this.finishMeasure(false); }
+        }
+        this.pa = o0[j];
         let d = 0;
         for (let q = this.kicks.length - 1; q >= 0; q--) {
           const kk = this.kicks[q]; kk.tt += 1 / sr;

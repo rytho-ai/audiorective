@@ -174,7 +174,8 @@ for (let i = 0; i < TL; i++) {
 
 /**
  * One band-limited TL-point table per note: the spectrum, smoothed by `smooth`, cut at 0.46 x the sample rate for that
- * note's pitch, so no harmonic of the drawn wave folds back. Returns NOTES.length * TL floats.
+ * note's pitch, so no harmonic of the drawn wave folds back. Returns NOTES.length * TL floats, NOT level-limited: the tables
+ * are the sound as drawn (every harmonic exactly its coefficient x the 抹平 gain); see `levelGuard` for the one gain on top.
  */
 export function tablesFromSpectrum(sp: Spectrum, smooth: number, sampleRate: number): Float32Array {
   const out = new Float32Array(NOTES.length * TL);
@@ -199,13 +200,22 @@ export function tablesFromSpectrum(sp: Spectrum, smooth: number, sampleRate: num
       for (let n = 0; n < TL; n++) t[n] = acc[n]!;
       cache.set(kmax, t);
     }
-    // a guard against absurd levels (all 32 spokes up is an impulse of height 32): only a table peaking above 3 is scaled down
-    let pk = 0;
-    for (let n = 0; n < TL; n++) pk = Math.max(pk, Math.abs(t[n]!));
-    const gain = pk > PEAK_GUARD ? PEAK_GUARD / pk : 1;
-    for (let n = 0; n < TL; n++) out[p * TL + n] = t[n]! * gain;
+    out.set(t, p * TL);
   });
   return out;
+}
+
+/**
+ * The level guard: all 32 spokes up is an impulse of height 32, far too loud. One gain for the whole sound (min(1, 3 / the highest
+ * table peak)), sent to the bank next to the tables and glided there. It is a gain, not a table edit: it never changes the shape
+ * (every harmonic keeps its ratio to the others) and it is 1 for every wave whose tables peak below 3. A harmonic edit that pushes
+ * the peak past 3 therefore moves ALL harmonics by the same dB (it must: the sound got louder than the limit), and the shell's spokes
+ * show it (they are drawn x this gain). A spoke edit below the limit moves nothing else.
+ */
+export function levelGuard(tables: Float32Array): number {
+  let pk = 0;
+  for (let i = 0; i < tables.length; i++) pk = Math.max(pk, Math.abs(tables[i]!));
+  return pk > PEAK_GUARD ? PEAK_GUARD / pk : 1;
 }
 
 export function tablesFromWave(w: ArrayLike<number>, smooth: number, sampleRate: number): Float32Array {
@@ -217,9 +227,12 @@ export const morphWeight = (step: number) => 0.5 - 0.5 * Math.cos((2 * Math.PI *
 
 // ---------------------------------------------------------------- harmonics view (P2)
 export const NSPOKE = 32; // spokes in the harmonics view = harmonics 1..32
-/** The amplitude of harmonics 1..32 (0..1, clipped) of a spectrum: what the spokes show. */
-export function spokesOf(sp: Spectrum, out = new Float32Array(NSPOKE)): Float32Array {
-  for (let k = 1; k <= NSPOKE; k++) out[k - 1] = Math.min(1, Math.hypot(sp.re[k]!, sp.im[k]!));
+/**
+ * The amplitude of harmonics 1..32 (0..1, clipped) of a spectrum: what the spokes show. With `smooth` and `guard` the spokes show what
+ * is PLAYED (the 抹平 low-pass and the level guard applied), not the drawn source: at 抹平 > 0 a spoke drawn to 0.7 reads lower.
+ */
+export function spokesOf(sp: Spectrum, out = new Float32Array(NSPOKE), smooth = 0, guard = 1): Float32Array {
+  for (let k = 1; k <= NSPOKE; k++) out[k - 1] = Math.min(1, Math.hypot(sp.re[k]!, sp.im[k]!) * smoothedGain(k, smooth) * guard);
   return out;
 }
 /** Set harmonic k of the cycle to (re, im) by adding the difference to the points: nothing else in the cycle moves. */

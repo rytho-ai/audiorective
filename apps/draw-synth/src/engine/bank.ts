@@ -27,6 +27,22 @@ export interface MeterResult {
   base: number;
   ratio: number; // -1: no usable untouched baseline (silence)
 }
+/** One waveform replacement as the bank measured it (see worklets.ts): `excess` is the jump the switch itself added (beyond what the old or the new wave does alone), `ratio` that excess over what a 96-frame crossfade can add. */
+export interface ClickResult {
+  id: number;
+  frame: number;
+  n: number; // frames measured
+  partial: boolean; // cut short by the next replacement
+  excess: number; // absolute, full scale = 1
+  change: number; // max |new - old| over the window (how different the two sounds were)
+  ratio: number;
+  xf: number; // crossfade length used
+}
+/** a click: a surplus above -60 dBFS that a 96-frame crossfade could not have made (more than twice its allowance) */
+export const CLICK_MIN_EXCESS = 1e-3;
+export const CLICK_MIN_RATIO = 2;
+export const isClick = (r: ClickResult) => r.excess > CLICK_MIN_EXCESS && r.ratio > CLICK_MIN_RATIO;
+
 export interface Dump {
   firstFrame: number;
   a: Float32Array;
@@ -45,7 +61,8 @@ export class VoiceBank extends AudioProcessor<{}, {}> {
   onStats: (s: BankStats) => void = () => {};
   onApplied: (id: number, frame: number) => void = () => {};
   onEnded: (id: number, cancelled: boolean) => void = () => {};
-  onResult: (r: MeterResult) => void = () => {};
+  onResult: (r: MeterResult) => void = () => {}; // the old jump meter (legacy, see exam.ts); the status line uses onClick
+  onClick: (r: ClickResult) => void = () => {};
   private dumps = new Map<number, (d: Dump) => void>();
   private pings = new Map<number, () => void>();
   private dumpSeq = 0;
@@ -70,6 +87,7 @@ export class VoiceBank extends AudioProcessor<{}, {}> {
     bank.port.onmessage = (e) => {
       const d = e.data;
       if (d.t === "st") this.onStats(d);
+      else if (d.t === "cl") this.onClick(d);
       else if (d.t === "a") this.onApplied(d.id, d.frame);
       else if (d.t === "e") this.onEnded(d.id, !!d.cancelled);
       else if (d.t === "pong") (this.pings.get(d.id)?.(), this.pings.delete(d.id));
@@ -89,8 +107,12 @@ export class VoiceBank extends AudioProcessor<{}, {}> {
     this.bank.port.postMessage(msg, transfer);
   }
   /** Replace the wave: 6 tables (see tablesFromSpectrum), taking effect on frame `at` (0 = the next block). */
-  replace(id: number, tab: Float32Array, at = 0) {
-    this.post({ t: "w", id, at, tab }, [tab.buffer]);
+  replace(id: number, tab: Float32Array, at = 0, gain = 1) {
+    this.post({ t: "w", id, at, tab, gain }, [tab.buffer]);
+  }
+  /** Crossfade length in frames (default 96). 1 = a hard switch: only for the click metric's positive control. */
+  setCrossfade(frames: number) {
+    this.post({ t: "x", v: frames });
   }
   note(id: number, at: number, pc: number, f: number, vel: number, dec: number, step: number) {
     this.post({ t: "n", id, at, pc, f, vel, dec, step });

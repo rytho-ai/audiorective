@@ -4,7 +4,7 @@
 import { createEngine } from "@audiorective/core";
 import { Clock, CycleBarRuler, Timeline, type TickWindow } from "@audiorective/clock";
 import type { HarmStroke, Shell, Tool, WaveStroke } from "../shell";
-import { Chain, loadVoiceWorklets, type BankStats, type Dump, type MeterResult } from "./bank";
+import { Chain, isClick, loadVoiceWorklets, type BankStats, type ClickResult, type Dump, type MeterResult } from "./bank";
 import { STEPS, PatternStore } from "./pattern";
 import {
   History,
@@ -18,6 +18,7 @@ import {
   fmCycle,
   fmIndex,
   fmSpokes,
+  levelGuard,
   morphWeight,
   presetPoints,
   spectrumOf,
@@ -32,7 +33,6 @@ const makeTimeline = (ctx: AudioContext, bpm: number) =>
 type Rulers = ReturnType<typeof makeTimeline> extends Timeline<infer R> ? R : never;
 const BPM = (v: number) => Math.round(70 + v * 90);
 const RELEASE_S = (v: number) => 0.06 + v * 1.1; // seconds for a note to fall 60 dB; same law as the shell's label
-const CLICK_RATIO = 1.25; // a replacement counts as a click when its jump exceeds the untouched output's by more than 25 % (a steep edge's sample-grid phase alone moves the natural maximum by up to ~8 %)
 const LEAD = 0.15; // seconds between pressing play and bar 0
 
 export class DrawSynth {
@@ -69,7 +69,10 @@ export class DrawSynth {
   private replSeq = 0;
   private replInfo = new Map<number, { strokePerf: number }>();
   stats: BankStats | null = null;
+  /** the old in-worklet jump meter (legacy: blind to steep targets, kept for the exam scripts; NOT shown in the status line) */
   readonly results: (MeterResult & { t: number })[] = [];
+  /** one entry per waveform replacement, measured in the bank against the same voices without the switch (see worklets.ts) */
+  readonly clicks: (ClickResult & { t: number })[] = [];
   readonly editLog: { step: number; slot: number; ctxTime: number; effective: number }[] = [];
   readonly latencies: { id: number; ms: number }[] = []; // stroke -> the new wave's first rendered frame, heard (page clock, output latency included)
   readonly replTimes: number[] = []; // page times of replacements applied (for the rate)
@@ -105,6 +108,10 @@ export class DrawSynth {
     bank.onResult = (r) => {
       this.results.push({ ...r, t: performance.now() });
       if (this.results.length > 20000) this.results.splice(0, 5000);
+    };
+    bank.onClick = (r) => {
+      this.clicks.push({ ...r, t: performance.now() });
+      if (this.clicks.length > 20000) this.clicks.splice(0, 5000);
     };
     bank.setMorph(st.knobs.morph);
 
@@ -264,33 +271,48 @@ export class DrawSynth {
       const id = ++this.replSeq;
       this.replInfo.set(id, { strokePerf: this.strokePerf ?? performance.now() });
       this.strokePerf = null;
-      this.chain.voices.replace(id, tablesFromSpectrum(this.spectrum, smooth, this.ctx.sampleRate));
+      this.pushTables(id, smooth);
     }
     if (this.viewsDirty) this.publishViews();
     this.updateRing();
+  }
+  /** guard gain of the tables last sent (1 = none) */
+  guard = 1;
+  /** Build the tables for the current spectrum and 抹平, send them with the level guard, remember the guard for the views. */
+  private pushTables(id: number, smooth: number) {
+    const tables = tablesFromSpectrum(this.spectrum, smooth, this.ctx.sampleRate);
+    this.guard = levelGuard(tables);
+    this.chain.voices.replace(id, tables, 0, this.guard);
   }
   /** The wave, the spokes, the played line and the sidebands: everything that follows from the wave, smoothing and FM. */
   private publishViews() {
     this.viewsDirty = false;
     const { shell } = this;
     shell.setWave(Float32Array.from(this.wave, (v) => Math.max(-1, Math.min(1, v)))); // a harmonic edit may take points past +-1
-    shell.setHarmonics(spokesOf(this.spectrum, this.spokes));
     const smooth = shell.getState().knobs.smooth;
+    // the spokes show what is played: the drawn harmonics x the 抹平 low-pass x the level guard (none of the three touches the drawn wave)
+    shell.setHarmonics(spokesOf(this.spectrum, this.spokes, smooth, this.guard));
     const idx = fmIndex(this.depth);
+    this.playedPeriod = 1;
     if (idx > 0.001) {
       const t = tablesFromSpectrum(this.spectrum, smooth, 1e6).subarray(0, TL); // the cycle as drawn and smoothed, no band limit
+      for (let i = 0; i < t.length; i++) t[i] = t[i]! * this.guard;
       const ratio = RATIOS[this.ratioIdx]!;
-      shell.setPlayedWave(fmCycle(t, idx, ratio));
+      // the played wave repeats every carrier cycle only when the ratio is an integer; otherwise it takes two: show the whole period
+      this.playedPeriod = Number.isInteger(ratio) ? 1 : 2;
+      shell.setPlayedWave(fmCycle(t, idx, ratio, NP / this.playedPeriod, this.playedPeriod));
       shell.setSidebands(fmSpokes(t, idx, ratio));
     } else {
       shell.setSidebands(null);
-      shell.setPlayedWave(smooth > 0.001 ? this.smoothedPoints(smooth) : null);
+      shell.setPlayedWave(smooth > 0.001 || this.guard < 1 ? this.smoothedPoints(smooth) : null);
     }
   }
+  /** carrier cycles shown on the strip's played (white) line: 2 when a fractional FM ratio makes the sound repeat only every second cycle */
+  playedPeriod = 1;
   /** Engine hook for P2: play any spectrum (e.g. harmonic amplitudes drawn in the spoke view). */
   setSpectrum(sp: Spectrum) {
     this.spectrum = sp;
-    this.chain.voices.replace(++this.replSeq, tablesFromSpectrum(sp, this.shell.getState().knobs.smooth, this.ctx.sampleRate));
+    this.pushTables(++this.replSeq, this.shell.getState().knobs.smooth);
   }
 
   private onApplied(id: number, frame: number) {
@@ -315,7 +337,7 @@ export class DrawSynth {
     const sp = this.spectrum;
     const out = new Float32Array(NP);
     const tab = tablesFromSpectrum(sp, s, 1e6); // no band limit: the cycle as drawn, only smoothed
-    for (let i = 0; i < NP; i++) out[i] = tab[(i * 4) % tab.length]!;
+    for (let i = 0; i < NP; i++) out[i] = tab[(i * 4) % tab.length]! * this.guard;
     return out;
   }
   private onFader(name: "drive" | "volume" | "tempo", v: number) {
@@ -435,10 +457,12 @@ export class DrawSynth {
     const now = performance.now();
     while (this.replTimes.length && now - this.replTimes[0]! > 1000) this.replTimes.shift();
     const s = this.stats;
-    const last20 = this.results.filter((r) => r.ratio >= 0).slice(-20);
-    const clicks = last20.filter((r) => r.ratio > CLICK_RATIO).length;
+    // the last 20 replacements; every one is measured (a replacement into silence changes nothing, so it cannot click and counts as clean)
+    const last20 = this.clicks.slice(-20);
+    const k = last20.filter(isClick).length;
     if (!s) return;
-    this.shell.setStatus(`替換 ${this.replTimes.length}/秒 · 爆音 ${clicks}/${last20.length} · 發聲 ${s.sounding} / 已建立 ${s.created}`);
+    const period = this.playedPeriod > 1 ? " · 白線 2 週期" : "";
+    this.shell.setStatus(`替換 ${this.replTimes.length}/秒 · 爆音 ${k}/${last20.length} · 發聲 ${s.sounding} / 已建立 ${s.created}${period}`);
   }
 
   // ------------------------------------------------------------------ for checks (window.__exam)
