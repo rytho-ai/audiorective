@@ -1,0 +1,32 @@
+# dj-booth: a two-deck DJ console on audiorective
+
+A browser DJ console: two decks, a mixer with a crossfader, a library of analysed tracks, beat FX and a headphone cue. One engine and one app state sit under several layouts (console, simple and platter) and skins, so switching layout, skin or language never interrupts the music. The sound is the `@audiorective/*` packages; the page is plain DOM and canvas, with an English and a Traditional Chinese UI.
+
+```
+pnpm --filter @audiorective/dj-booth dev     # http://127.0.0.1:5391
+```
+
+Build the packages the app imports once first: `pnpm --filter @audiorective/core --filter @audiorective/player --filter @audiorective/effects --filter @audiorective/analysis --filter @audiorective/midi --filter @audiorective/recorder --filter @audiorective/mcp build`.
+Audio starts on the first click or key press (a browser rule). `?mcp` (or `?mcp=<port>`, default 7777) opens the agent bridge for that tab only. The dev server sends the cross-origin isolation headers the beat model's wasm threads need, so open it through that server, not from a file.
+
+## What it shows
+
+- **Decks**: a `LivePlayer` per deck (`@audiorective/player`): seek, scrub, loops and cues without clicks, a rate fader with live keylock, and the playhead read from `LivePlayer.cells.position`.
+- **Time bases**: anchors and sync maths stay in context time; the drawn waveforms and playheads follow `engine.core.time.heard` (output-latency compensated), so the picture matches a Bluetooth speaker.
+- **Analysis in a Worker**: `createAnalyzer` from the catalog gives beats (Beat This!), key (S-KEY), tags (EfficientAT) and chords (LV-Chordia) on `onnxruntime-web`; `fitBeatGrid` (`@audiorective/analysis/beats`) fits a constant-tempo grid and its confidence; `measureLoudness` (`/loudness`) measures each track. Results are kept per track and analyzer variant in IndexedDB.
+- **Mixer**: each channel is an `@audiorective/effects` `Channel` behind a trim, a three-band isolator built from `Filter` crossovers and a colour filter; a crossfader, a `SendBus` with `PingPongDelay` and `Reverb` for beat FX, and a `Limiter` on the master.
+- **Headphone cue**: a pre-fader cue tap and a second output device, split in `engine/phones.ts`.
+- **Recording**: `AudioRecorder` streams the mix in chunks and `encodeWavData` and `encodeWavHeader` (`@audiorective/core`) write a long set to a WAV without holding it in memory.
+- **MIDI**: `MidiInputs` from `@audiorective/midi/web` maps a controller to commands.
+- **Agent tools**: `connectMcpBridge` and `paramTools` (`@audiorective/mcp/page`) expose the commands and the parameters over MCP.
+
+## Where things live
+
+[`src/README.md`](src/README.md) is the source map and the guide to adding a layout, route, Settings section, command or string through a `src/features/<name>/index.ts` file. Models are committed copies under `public/models/` (see `NOTICES.md` there); fonts have their own notices.
+
+## Checks
+
+```
+pnpm --filter @audiorective/dj-booth typecheck
+pnpm --filter @audiorective/dj-booth smoke:variants     # the IndexedDB variant store, in Chromium
+```
