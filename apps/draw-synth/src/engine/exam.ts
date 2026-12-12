@@ -33,13 +33,14 @@ async function render(opts: {
   notes: { at: number; pc: number; dec: number; step?: number }[];
   repl: { at: number; tab: Float32Array }[];
   stops?: number[];
+  wet?: number;
 }) {
   const ctx = new OfflineAudioContext(2, Math.ceil(opts.seconds * SR), SR);
   await loadVoiceWorklets(ctx);
   let bank: VoiceBank;
   let chain: Chain | null = null;
   if (opts.tap === "master") {
-    chain = new Chain(ctx, { drive: 0.5, volume: 0.6 });
+    chain = new Chain(ctx, { drive: 0.5, volume: 0.6, wet: opts.wet });
     await chain.ready;
     bank = chain.voices;
   } else {
@@ -67,7 +68,16 @@ export function installExam(app: DrawSynth) {
     sr: SR,
 
     /** n replacements into continuously sounding notes: strokes of random brushes, preset flips, smooth sweeps. */
-    async replacements(o: { n?: number; spacingMs?: number; tap?: "voices" | "master"; scenario?: "draw" | "preset" | "smooth" | "flip" } = {}) {
+    async replacements(
+      o: {
+        n?: number;
+        spacingMs?: number;
+        tap?: "voices" | "master";
+        scenario?: "draw" | "preset" | "smooth" | "flip";
+        sustain?: boolean;
+        wet?: number;
+      } = {},
+    ) {
       const n = o.n ?? 240;
       const gap = Math.round(((o.spacingMs ?? 20) / 1000) * SR);
       const tap = o.tap ?? "voices";
@@ -77,6 +87,10 @@ export function installExam(app: DrawSynth) {
       const notes = [] as { at: number; pc: number; dec: number; step: number }[];
       for (let t = 0.05; t < seconds - 0.4; t += 0.19)
         notes.push({ at: Math.round(t * SR), pc: Math.floor(Math.random() * 6), dec: decFor(1.0), step: Math.floor(Math.random() * 16) });
+      if (o.sustain) {
+        notes.length = 0; // six sustained voices (constant level): the untouched baseline does not decay
+        for (let pc = 0; pc < 6; pc++) notes.push({ at: 2400 + pc * 97, pc, dec: 1, step: 0 });
+      }
       let wave = presetPoints(0);
       const repl: { at: number; tab: Float32Array }[] = [];
       let idx = Math.floor(Math.random() * NP);
@@ -99,10 +113,32 @@ export function installExam(app: DrawSynth) {
         const smooth = sc === "smooth" ? (k % 40) / 40 : 0.25;
         repl.push({ at: t0 + k * gap, tab: tabOf(wave, smooth) });
       }
-      const { pcm, meterResults } = await render({ seconds, tap, notes, repl });
-      const rs = repl.map((r, k) => ratioAt(pcm, r.at, k ? repl[k - 1]!.at + XFW : 0, k + 1 < repl.length ? repl[k + 1]!.at : r.at + 4000));
+      const wet = o.wet;
+      const { pcm, meterResults } = await render({ seconds, tap, notes, repl, wet });
+      const rs = repl.map((r, k) =>
+        ratioAt(pcm, r.at, k ? repl[k - 1]!.at + XFW : 0, k + 1 < repl.length ? repl[k + 1]!.at : r.at + 4000, Math.min(gap, 24000)),
+      );
       const ok = rs.filter((r) => r.ratio >= 0).map((r) => r.ratio);
       const mr = meterResults.filter((r) => r.ratio >= 0).map((r) => r.ratio);
+      // Controls (flip / preset only, where the waves repeat): the same notes with each wave in place from the start. A replacement's
+      // output is a mix of the old and new wave's output, so its jump around the swap is compared with the larger of the two controls'
+      // jumps over the same frames: shared coincidences of several voices' edges cancel out of the comparison.
+      let ctrl: number[] = [];
+      if (sc === "flip" || sc === "preset") {
+        const ids = repl.map((_, k) => (sc === "flip" ? (k % 2 ? 0 : 2) : k % 6));
+        const wavesUsed = [...new Set(ids)];
+        const ctl = new Map<number, Float32Array>();
+        for (const wi of wavesUsed)
+          ctl.set(wi, (await render({ seconds, tap, notes, wet, repl: [{ at: 1, tab: tabOf(presetPoints(wi), 0.25) }] })).pcm);
+        ctrl = repl
+          .map((r, k) => {
+            const around = maxJump(pcm, r.at, r.at + XFW);
+            const prev = k ? ids[k - 1]! : 0; // before the first replacement the default sine is in place
+            const c = Math.max(maxJump(ctl.get(ids[k]!)!, r.at, r.at + XFW), k ? maxJump(ctl.get(prev)!, r.at, r.at + XFW) : 0);
+            return c > 1e-7 ? around / c : -1;
+          })
+          .filter((v) => v >= 0);
+      }
       return {
         scenario: sc,
         tap,
@@ -114,6 +150,9 @@ export function installExam(app: DrawSynth) {
         median: quantile(ok, 0.5),
         over1: ok.filter((v) => v > 1).length,
         over1_05: ok.filter((v) => v > 1.05).length,
+        control: ctrl.length
+          ? { n: ctrl.length, worst: Math.max(...ctrl), median: quantile(ctrl, 0.5), over1: ctrl.filter((v) => v > 1).length }
+          : null,
         meter: { n: mr.length, worst: mr.length ? Math.max(...mr) : null, median: quantile(mr, 0.5) },
       };
     },
