@@ -3,6 +3,8 @@
 // ?debug  logs every event to the console and keeps them in window.__events.
 import { createShell } from "./shell";
 import type { EventName } from "./shell";
+import { DrawSynth } from "./engine/app";
+import { installExam } from "./engine/exam";
 
 const params = new URLSearchParams(location.search);
 const shell = createShell(document.getElementById("root")!);
@@ -37,6 +39,11 @@ if (params.has("demo")) {
   void import("./shell/demo").then((m) => m.startDemo(shell));
 }
 
-// TODO(engine): const app = new DrawSynthApp(shell); wire shell.on(...) events and call the setters here.
+if (!params.has("demo")) {
+  // The engine: builds the audio graph and answers the shell's events.
+  const app = new DrawSynth(shell);
+  installExam(app);
+  app.ready.catch((e) => shell.showNotice("error", "聲音引擎載入失敗：" + (e as Error).message));
+}
 
 (window as unknown as { shell: typeof shell }).shell = shell;
