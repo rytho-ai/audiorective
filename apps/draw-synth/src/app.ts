@@ -1,0 +1,116 @@
+// Glue: shell events -> DrawEngine, engine state -> shell setters (every animation frame), the measured status line.
+import { DrawEngine, RATIOS, bpmOf, releaseOf } from "./engine/engine";
+import type { Shell } from "./shell";
+
+export class DrawSynthApp {
+  engine: DrawEngine | null = null;
+  private ctx: AudioContext | null = null;
+  private starting: Promise<DrawEngine> | null = null;
+  private clickLog: { perf: number; n: number }[] = [];
+  private lastN = 0;
+  private lastVersion = -1;
+  private cache: { harm: Float32Array; played: Float32Array | null; side: Float32Array | null } | null = null;
+  raf = 0;
+
+  constructor(private shell: Shell) {
+    const sh = shell;
+    // Pre-engine state lives in the shell; events before the first ▶ only change the display, the engine is built on ▶.
+    sh.on("toggle", () => void this.toggle());
+    sh.on("tool", (t) => this.with((e) => ((e.tool = t), 0)));
+    sh.on("undo", () => this.with((e) => e.undo()));
+    sh.on("redo", () => this.with((e) => e.redo()));
+    sh.on("preset", (d) => this.with((e) => e.stepPreset(d)));
+    sh.on("mode", () => {});
+    sh.on("stroke", (s) => this.with((e) => e.stroke(s)));
+    sh.on("harmStroke", (s) => this.with((e) => e.harmStroke(s)));
+    sh.on("step", (s) => this.with((e) => e.pressStep(s.step, s.secondary)));
+    sh.on("knob", ({ name, value }) => this.with((e) => e.setKnob(name, value)));
+    sh.on("fader", ({ name, value }) => {
+      this.with((e) => e.setFader(name, value));
+      if (name === "tempo") sh.setFader("tempo", value, `速度 ${Math.round(bpmOf(value))}`);
+    });
+    sh.on("fmRatio", (d) => this.with((e) => e.stepRatio(d)));
+    sh.on("fmDepth", (v) => this.with((e) => e.setDepth(v)));
+    this.raf = requestAnimationFrame(this.frame);
+  }
+
+  /** Run `fn` on the engine; before the audio context exists (nothing can sound yet) a throwaway engine is not made, so build it lazily. */
+  private with(fn: (e: DrawEngine) => unknown) {
+    if (this.engine) fn(this.engine);
+    else void this.ensure().then((e) => fn(e));
+  }
+  private async ensure(): Promise<DrawEngine> {
+    this.starting ??= (async () => {
+      this.ctx = new AudioContext({ latencyHint: "interactive" });
+      const e = await DrawEngine.create(this.ctx);
+      // adopt what the shell already shows
+      const st = this.shell.getState();
+      e.tool = st.tool;
+      for (const k of ["fuzz", "smooth", "morph", "release"] as const) e.setKnob(k, st.knobs[k]);
+      for (const k of ["drive", "volume", "tempo"] as const) e.setFader(k, st.faders[k]);
+      e.setDepth(st.fmDepth);
+      this.engine = e;
+      Object.assign(window, { __engine: e, __ctx: this.ctx });
+      return e;
+    })();
+    return this.starting;
+  }
+  async toggle() {
+    try {
+      const e = await this.ensure();
+      await this.ctx!.resume();
+      if (e.playing) e.stop();
+      else e.start();
+      this.shell.setPlaying(e.playing);
+    } catch (err) {
+      this.shell.showNotice("error", `音訊無法啟動：${String(err)}`);
+      console.error(err);
+    }
+  }
+
+  private frame = () => {
+    this.raf = requestAnimationFrame(this.frame);
+    const sh = this.shell;
+    const e = this.engine;
+    if (!e) return;
+    const st = sh.getState();
+    const heardT = e.core?.time.heard ?? this.ctx!.currentTime;
+    sh.setWave(e.drawn);
+    if (e.version !== this.lastVersion) {
+      this.lastVersion = e.version;
+      this.cache = { harm: e.harmView(), played: e.played(), side: e.sideView() };
+      sh.setPlayedWave(this.cache.played);
+      sh.setFmRatio(`×${RATIOS[e.ratioIdx]}`);
+      sh.setHarmonics(this.cache.harm);
+      sh.setSidebands(this.cache.side);
+    }
+    sh.setPreset(e.presetName());
+    sh.setUndoRedo(e.undoStack.length > 0, e.redoStack.length > 0);
+    const heard = e.heardAt(heardT);
+    sh.setRing(
+      e.pending.map((p, i) => ({ heard: heard[i], pending: p })),
+      e.currentStep(heardT),
+    );
+    if (st.playing !== e.playing) sh.setPlaying(e.playing);
+    sh.setKnob("release", e.knobs.release, `${Math.round(releaseOf(e.knobs.release) * 1000)}ms`);
+    this.status(e);
+  };
+
+  private status(e: DrawEngine) {
+    const now = performance.now();
+    const n = e.synth.clickCount;
+    if (n !== this.lastN) {
+      this.lastN = n;
+      this.clickLog.push({ perf: now, n });
+      if (this.clickLog.length > 200) this.clickLog.shift();
+    }
+    // a replacement is flagged when the output meter saw a jump within 150 ms after it started
+    for (const r of e.replacements) {
+      if (r.flagged === undefined && now - r.perf > 150) r.flagged = this.clickLog.some((c) => c.perf >= r.perf && c.perf <= r.perf + 150);
+    }
+    const perSec = e.replacements.filter((r) => now - r.perf < 1000).length;
+    const done = e.replacements.filter((r) => r.flagged !== undefined).slice(-20);
+    const clicks = done.filter((r) => r.flagged).length;
+    this.shell.setStatus(`替換 ${perSec}/秒 · 爆音 ${clicks}/${done.length} · 發聲 ${e.synth.sounding}/建立 ${e.synth.notesOn}`);
+  }
+}

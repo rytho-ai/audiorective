@@ -163,6 +163,22 @@ importers:
         version: 8.1.3(@types/node@24.10.0)(esbuild@0.28.1)(jiti@2.6.1)(yaml@2.8.1)
 
   apps/draw-synth:
+    dependencies:
+      '@audiorective/clock':
+        specifier: workspace:*
+        version: link:../../packages/clock
+      '@audiorective/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@audiorective/effects':
+        specifier: workspace:*
+        version: link:../../packages/effects
+      '@audiorective/midi':
+        specifier: workspace:*
+        version: link:../../packages/midi
+      '@audiorective/synth':
+        specifier: workspace:*
+        version: link:../../packages/synth
     devDependencies:
       typescript:
         specifier: ^5.9.3

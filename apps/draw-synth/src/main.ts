@@ -3,6 +3,7 @@
 // ?debug  logs every event to the console and keeps them in window.__events.
 import { createShell } from "./shell";
 import type { EventName } from "./shell";
+import { DrawSynthApp } from "./app";
 
 const params = new URLSearchParams(location.search);
 const shell = createShell(document.getElementById("root")!);
@@ -37,6 +38,6 @@ if (params.has("demo")) {
   void import("./shell/demo").then((m) => m.startDemo(shell));
 }
 
-// TODO(engine): const app = new DrawSynthApp(shell); wire shell.on(...) events and call the setters here.
+if (!params.has("demo") && !params.has("lab")) (window as unknown as { __app: DrawSynthApp }).__app = new DrawSynthApp(shell);
 
 (window as unknown as { shell: typeof shell }).shell = shell;
