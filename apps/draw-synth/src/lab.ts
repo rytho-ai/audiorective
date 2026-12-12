@@ -12,7 +12,7 @@ type Hook = { at: number; run: (e: DrawEngine) => unknown };
 export async function render(seconds: number, setup: Setup, hooks: Hook[] = [], opts: { clean?: boolean } = {}) {
   let eng!: DrawEngine;
   const actions: RenderAction[] = hooks.map((h) => ({ at: h.at, run: () => h.run(eng) as Promise<void> | void }));
-  const buf = await renderTimeline({ seconds, channels: 2, sampleRate: SR, actions }, async (ctx, tick) => {
+  const buf = await renderTimeline({ seconds, channels: 2, sampleRate: SR, actions, tickInterval: 0.01 }, async (ctx, tick) => {
     eng = await DrawEngine.create(ctx, tick);
     eng.drums = false;
     if (opts.clean) {
@@ -358,17 +358,17 @@ export async function twoViews() {
   const ref = await render(
     2.7,
     (e) => {
-      sustain(e);
       e.drawn = sineWave();
+      sustain(e);
     },
     [],
     { clean: true },
   );
   const G = spectrum(ref.y, 1)[0]; // output amplitude of a unit sine = the chain gain
-  const amps = Array.from({ length: 16 }, (_, k) => (0.5 / (1 + 0.3 * k)) * (k % 3 === 2 ? 0.5 : 1));
+  const amps = Array.from({ length: 16 }, (_, k) => (0.12 / (1 + 0.3 * k)) * (k % 3 === 2 ? 0.5 : 1));
   const draw = (e: DrawEngine, edit?: [number, number]) => {
-    sustain(e);
     e.drawn = sineWave();
+    sustain(e);
     amps.forEach((a, k) => {
       const id = 10 + k;
       e.harmStroke({ id, phase: "begin", harmonic: k + 1, amplitude: a });
@@ -392,7 +392,7 @@ export async function twoViews() {
   const r2 = await render(
     2.7,
     (e) => {
-      draw(e, [5, 0.45]);
+      draw(e, [5, 0.11]);
       spokes2 = e.harmView();
     },
     [],
@@ -433,8 +433,8 @@ export async function fmBessel() {
   const ref = await render(
     2.7,
     (e) => {
-      sustain(e);
       e.drawn = sineWave();
+      sustain(e);
     },
     [],
     { clean: true },
@@ -445,8 +445,8 @@ export async function fmBessel() {
     const r = await render(
       2.7,
       (e) => {
-        sustain(e);
         e.drawn = sineWave();
+        sustain(e);
         e.setDepth(depth);
         e.stepRatio(1);
         e.stepRatio(-1);
@@ -471,7 +471,7 @@ export async function barLine() {
   const bpm = 120,
     barSec = 16 * (60 / bpm / 4);
   const rows: any[] = [];
-  for (const te of [0.3, 0.9, 1.5, 1.88, 1.95, 1.99]) {
+  for (const te of [0.01, 0.3, 0.9, 1.5, 1.88, 1.95, 1.97, 1.985, 1.995]) {
     const r = await render(
       barSec * 2 + 1,
       (e) => {

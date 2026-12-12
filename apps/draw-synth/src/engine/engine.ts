@@ -7,6 +7,8 @@ import { Synth } from "./synth";
 import { Brush, N, PRESETS, type Tool, harmonics, playedWave, setHarmonic, sidebands, smoothAll, toTable } from "./wave";
 
 export const RATIOS = [0.5, 1, 1.5, 2, 3, 3.5, 4, 7];
+/** How long before a bar line the bar's first notes are committed to the audio thread (seconds). */
+export const FLUSH = 0.02;
 export const BETA_MAX = 8; // FM depth 1 = 8 rad of phase modulation
 export const bpmOf = (v: number) => 70 + v * 90;
 export const releaseOf = (v: number) => 0.06 + v * 1.1;
@@ -56,6 +58,8 @@ export class DrawEngine {
   private inflight = false;
   private dirty = false;
   private clock: Clock<any> | null = null;
+  private deferred: number[] = [];
+  private stepDur = () => 60 / this.clock!.bpm.value / 4;
 
   constructor(
     readonly ctx: BaseAudioContext,
@@ -238,8 +242,16 @@ export class DrawEngine {
     this.clock = new Clock({
       timeline,
       tickSource: this.tickSource,
+      tickInterval: 0.01,
       onTick: (w) => {
-        for (const { when: t, step } of w.rulers.loop.grid(16)) this.scheduleStep(t, step, 60 / this.clock!.bpm.value / 4);
+        const now = this.ctx.currentTime;
+        // a bar's first step is held back until the last moment (the synth's note-on cannot be revoked), so an edit made
+        // up to FLUSH seconds before the bar line still lands on it
+        while (this.deferred.length && this.deferred[0] - now <= FLUSH) this.scheduleStep(this.deferred.shift()!, 0, this.stepDur());
+        for (const { when: t, step } of w.rulers.loop.grid(16)) {
+          if (step === 0 && t - now > FLUSH) this.deferred.push(t);
+          else this.scheduleStep(t, step, this.stepDur());
+        }
       },
     });
     this.playing = true;
@@ -249,6 +261,7 @@ export class DrawEngine {
     this.clock?.stop();
     this.clock?.dispose();
     this.clock = null;
+    this.deferred.length = 0;
     this.playing = false;
     this.heard = [...this.pending];
     this.stepLog.length = 0;
