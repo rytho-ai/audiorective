@@ -17,5 +17,5 @@
     "verbatimModuleSyntax": true,
     "skipLibCheck": true
   },
-  "include": ["src", "tests/graph.types.ts", "tests/registry.types.ts"]
+  "include": ["src", "tests/graph.types.ts", "tests/registry.types.ts", "tests/dsp-tables.types.ts"]
 }

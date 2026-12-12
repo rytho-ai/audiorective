@@ -1,5 +1,31 @@
+/** One table a kernel reads in the worklet. Both readers return the crossfaded value while a `module.tables.<name>.set` fades in. */
+export interface DspTable {
+  /** The table's fixed length in samples. */
+  readonly length: number;
+  /**
+   * The value at `phase`, where 0 to 1 is one pass over the table: linear interpolation between the two nearest samples, wrapping at the end (phase 1 is phase 0). `phase` must be finite;
+   * a negative phase or one above 1 wraps. Use it for a wavetable.
+   */
+  read(phase: number): number;
+  /** The sample at the whole index `index` (a fraction is floored); an index outside 0 to `length - 1` reads 0. Use it for an impulse response or a curve. */
+  at(index: number): number;
+}
+
+/** The declaration of one table of a kernel. */
+export interface DspTableSpec {
+  /** The table's length in samples, a whole number from 2 to 1048576. Fixed: `set` replaces the content with exactly this many samples. */
+  length: number;
+  /**
+   * The starting content, `init(index, size)` with `size` the table's length in samples: called once per index in the worklet, so it is copied there as text and cannot use variables from the code around it (put helpers in the kernel's `prelude`).
+   * A result that is not finite becomes 0. Default: all zeros.
+   */
+  init?: (index: number, size: number) => number;
+}
+
 /** What a dsp kernel reads and writes for one sample frame of one voice. */
-export interface DspIo<S = undefined> {
+export interface DspIo<S = undefined, T extends string = string> {
+  /** The kernel's tables by name, shared by every voice. Each is the one value the voices all see: while a replace fades, every voice reads the same mix at the same frame. */
+  readonly tables: Readonly<Record<T, DspTable>>;
   /** The module's input jacks that move no param, by jack name: this voice's sample. A jack without a cable reads 0. A mono jack reads the same value on every voice. */
   readonly inputs: Readonly<Record<string, number>>;
   /** The module's output jacks, by jack name: write each one. A mono output takes voice 1's value. */
@@ -35,11 +61,16 @@ export interface DspIo<S = undefined> {
 export type ReportValue = number | string | boolean | null;
 
 /** Mono DSP written once, for `defineModule({ dsp })`. */
-export interface DspKernel<S = undefined> {
+export interface DspKernel<S = undefined, T extends string = string> {
+  /**
+   * Blocks of data the kernel reads, by name, shared by every voice: a wavetable, an impulse response, a curve. Read them with `io.tables.<name>`; replace one while the module plays with
+   * `module.tables.<name>.set(data)`, which crossfades. `module.reset()` leaves the content as it is.
+   */
+  tables?: Readonly<Record<T, DspTableSpec>>;
   /** Makes the state of one voice. Called once per voice when the module is built and again for a voice that is reset. Default: no state. */
   state?: () => S;
   /** Runs once per sample frame for each active voice. Read `inputs` and `params`, write every key of `outputs`. */
-  sample(io: DspIo<S>): void;
+  sample(io: DspIo<S, T>): void;
   /**
    * JavaScript source that runs in the worklet before the kernel: constants, tables and helper functions the kernel calls. The kernel functions are
    * copied into the worklet as text, so they cannot use variables from the code around them; whatever they need besides `Math` and the other
@@ -57,9 +88,9 @@ export interface DspKernel<S = undefined> {
 /**
  * Declares the DSP of a module as a mono kernel: the library generates the `AudioWorklet`, runs `sample` for every voice of every sample frame and
  * keeps one `state` per voice. Pass the result as `defineModule({ dsp })`. The name is neutral on purpose: a module with one voice (a sequencer, a
- * clock) is still written as a kernel.
+ * clock) is still written as a kernel. A kernel that reads a block of data declares it in `tables`.
  */
-export function dsp<S = undefined>(kernel: DspKernel<S>): DspKernel<S> {
+export function dsp<S = undefined, T extends string = string>(kernel: DspKernel<S, T>): DspKernel<S, T> {
   return kernel;
 }
 
@@ -100,7 +131,7 @@ export interface DspSpec {
   /** The module type, for names and messages. */
   type: string;
   /** The kernel. */
-  kernel: DspKernel<unknown>;
+  kernel: DspKernel<unknown, string>;
   /** Input ports in order, `moves` jacks included. */
   inputs: readonly DspPort[];
   /** Output ports in order. */
@@ -132,6 +163,64 @@ function expression(fn: unknown, what: string, type: string): string {
 
 const number = (n: number) => JSON.stringify(n);
 
+/** The longest table a kernel may declare, in samples. */
+export const MAX_TABLE_LENGTH = 1048576;
+/** The fade of a `set` that gives none, in seconds. */
+export const DEFAULT_TABLE_FADE = 0.005;
+
+/** The worklet code that holds the kernel's tables: one record per table, the `read` and `at` the kernel sees, and the stepping that applies a scheduled replace on its frame. */
+const TABLES_SOURCE = `let __fi = 0;
+function __tableMake(len, init) {
+  const a = new Float32Array(len);
+  if (init) for (let i = 0; i < len; i++) { const v = init(i, len); a[i] = v - v === 0 ? v : 0; }
+  const T = { a: a, b: null, len: len, k: 0, step: 0, fs: 0, end: 0, pend: [] };
+  T.api = {
+    length: len,
+    read: function (ph) {
+      const x = (ph - Math.floor(ph)) * len;
+      let i0 = x | 0;
+      const f = x - i0;
+      if (i0 >= len) i0 = 0;
+      const i1 = i0 + 1 === len ? 0 : i0 + 1;
+      const a = T.a;
+      let v = a[i0] + (a[i1] - a[i0]) * f;
+      const b = T.b;
+      if (b !== null) v += (b[i0] + (b[i1] - b[i0]) * f - v) * (T.k + T.step * __fi);
+      return v;
+    },
+    at: function (n) {
+      n = Math.floor(n);
+      if (!(n >= 0 && n < len)) return 0;
+      let v = T.a[n];
+      const b = T.b;
+      if (b !== null) v += (b[n] - v) * (T.k + T.step * __fi);
+      return v;
+    }
+  };
+  return T;
+}
+// Applies what is due at \`frame\` and returns where the table next changes (an index in the quantum): the end of a fade or the frame of a queued replace.
+function __tableStep(T, frame, frame0, s, n) {
+  if (T.b !== null && frame >= T.end) { T.a = T.b; T.b = null; }
+  while (T.pend.length > 0 && T.pend[0].at <= frame) {
+    const e = T.pend.shift();
+    if (e.fade <= 0) { T.a = e.data; T.b = null; continue; }
+    if (T.b !== null) { // a replace that lands mid-fade bakes the running mix first, so nothing jumps
+      const m = (frame - T.fs) / (T.end - T.fs), a = T.a, b = T.b;
+      for (let k = 0; k < T.len; k++) a[k] += (b[k] - a[k]) * m;
+    }
+    T.b = e.data; T.fs = frame; T.end = frame + e.fade;
+  }
+  let stop = n;
+  if (T.b !== null) {
+    T.step = 1 / (T.end - T.fs);
+    T.k = (frame - T.fs) * T.step - T.step * s;
+    if (T.end - frame0 < stop) stop = T.end - frame0;
+  }
+  if (T.pend.length > 0 && T.pend[0].at - frame0 < stop) stop = T.pend[0].at - frame0;
+  return stop > s ? stop : s + 1;
+}`;
+
 /** The JavaScript source of the worklet processor registered as `name`. */
 export function dspWorkletSource(name: string, spec: DspSpec): string {
   const { type, kernel } = spec;
@@ -143,7 +232,10 @@ export function dspWorkletSource(name: string, spec: DspSpec): string {
   const modsOf = (param: string) => spec.mods.filter((m) => m.param === param);
   const rate = kernel.reportRate ?? 30;
   const L: string[] = [];
+  const tables = Object.entries(kernel.tables ?? {});
+  const hasTables = tables.length > 0;
   L.push(kernel.prelude ?? "");
+  if (hasTables) L.push(TABLES_SOURCE);
   L.push(`const __sample = ${expression(kernel.sample, "sample", type)};`);
   L.push(`const __state = ${kernel.state ? expression(kernel.state, "state", type) : "null"};`);
   L.push(`class __Dsp extends AudioWorkletProcessor {
@@ -165,13 +257,41 @@ export function dspWorkletSource(name: string, spec: DspSpec): string {
     this.io = { inputs: {}, outputs: {}, params: {}, state: undefined, sampleRate: sampleRate, connected: this.conn, voice: 0,
       report: function (o) { const r = self.rep; for (const k in o) if (r[k] !== o[k]) { r[k] = o[k]; self.repDirty = true; } } };
     this.alive = true;
-    this.port.postMessage({ ready: true });
+${
+  hasTables
+    ? `    this.tabs = {};
+    this.io.tables = {};
+${tables
+  .map(
+    ([name, t]) =>
+      `    { const T = __tableMake(${number(t.length)}, ${t.init ? expression(t.init, `table "${name}" init`, type) : "null"}); this.tabs[${q(name)}] = T; this.io.tables[${q(name)}] = T.api; }`,
+  )
+  .join("\n")}
+`
+    : ""
+}    this.port.postMessage({ ready: true });
     this.port.onmessage = (e) => {
       const m = e.data;
       if (!m) return;
       if (m.dispose) this.alive = false;
       if (m.connected) for (const k in m.connected) this.conn[k] = m.connected[k];
       if (m.linkSeq) this.port.postMessage({ linkAck: m.linkSeq });
+${
+  hasTables
+    ? `      if (m.table !== undefined) {
+        const T = this.tabs[m.table];
+        const late = m.at !== undefined && m.at < currentFrame;
+        const at = m.at === undefined || late ? currentFrame : m.at;
+        if (T) {
+          let k = T.pend.length;
+          while (k > 0 && T.pend[k - 1].at > at) k--;
+          T.pend.splice(k, 0, { at: at, fade: m.fade, data: m.data });
+        }
+        this.port.postMessage({ tableAck: m.seq, frame: at, late: late });
+      }
+`
+    : ""
+}
       if (m.reset) {
         for (let v = 0; v < this.nv; v++) this.states[v] = __state ? __state() : undefined;
         this.rep = {};
@@ -192,6 +312,11 @@ export function dspWorkletSource(name: string, spec: DspSpec): string {
     if (p.kind === "number" && modsOf(p.key).length > 0) L.push(`    const b_${spec.params.indexOf(p)} = parameters[${q(p.key)}][0];`);
     else L.push(`    par[${q(p.key)}] = parameters[${q(p.key)}][0];`);
   }
+  if (hasTables)
+    L.push(`    let __s = 0;
+    while (__s < n) {
+    let __e = n;
+    for (const k in this.tabs) { const e = __tableStep(this.tabs[k], currentFrame + __s, currentFrame, __s, n); if (e < __e) __e = e; }`);
   L.push(`    for (let v = 0; v < act; v++) {
       this.live[v] = true;
       io.state = this.states[v];
@@ -200,7 +325,7 @@ export function dspWorkletSource(name: string, spec: DspSpec): string {
   spec.outputs.forEach((p, k) =>
     L.push(`      const o${k} = outputs[${k}] ? ${p.voices ? `outputs[${k}][v]` : `(v === 0 ? outputs[${k}][0] : undefined)`} : undefined;`),
   );
-  L.push(`      for (let i = 0; i < n; i++) {`);
+  L.push(hasTables ? `      for (let i = __s; i < __e; i++) {\n        __fi = i;` : `      for (let i = 0; i < n; i++) {`);
   const moved = new Set(spec.mods.map((m) => m.port));
   spec.inputs.forEach((p, k) => {
     if (!moved.has(k)) L.push(`        ins[${q(p.key)}] = i${k} ? i${k}[i] : 0;`);
@@ -220,7 +345,7 @@ export function dspWorkletSource(name: string, spec: DspSpec): string {
   L.push(`        __sample(io);`);
   spec.outputs.forEach((p, k) => L.push(`        if (o${k}) o${k}[i] = outs[${q(p.key)}];`));
   L.push(`      }
-    }
+    }${hasTables ? "\n    __s = __e;\n    }" : ""}
     this.frame += n;
     if (this.repDirty && this.frame >= this.repNext) {
       this.repDirty = false;
@@ -251,7 +376,7 @@ export function probeDspWorklet(name: string, spec: DspSpec): void {
     );
   let make: (...args: unknown[]) => unknown;
   try {
-    make = new Function("AudioWorkletProcessor", "registerProcessor", "sampleRate", ...PAGE_GLOBALS, source) as typeof make;
+    make = new Function("AudioWorkletProcessor", "registerProcessor", "sampleRate", "currentFrame", ...PAGE_GLOBALS, source) as typeof make;
   } catch (e) {
     if (e instanceof EvalError) return; // a page that forbids eval cannot be probed
     throw new Error(`defineModule "${spec.type}": the dsp kernel does not compile as worklet code: ${e instanceof Error ? e.message : String(e)}`);
@@ -277,6 +402,7 @@ export function probeDspWorklet(name: string, spec: DspSpec): void {
         Cls = c as typeof Cls;
       },
       48000,
+      0,
       ...PAGE_GLOBALS.map(trap),
     );
     if (!Cls) return;

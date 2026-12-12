@@ -81,12 +81,15 @@ export type {
   ModuleOptions,
   ModulePathSpec,
   ModuleParamSpec,
+  ModuleTable,
   ModuleType,
   ModuleWorklet,
   NumberParamSpec,
   ParamDescription,
   ParamValueDescription,
   ParamsOf,
+  TableSetOptions,
+  TableSetResult,
   ToggleParamSpec,
   ValuesOf,
 } from "./module";
@@ -94,6 +97,6 @@ export { createMeter, loadMeters, Meter } from "./meter";
 export type { ChannelLevel, MeterOptions, MeterTarget } from "./meter";
 export { VoiceMix } from "./voice-mix";
 export { dsp } from "./dsp";
-export type { DspIo, DspKernel, ReportValue } from "./dsp";
+export type { DspIo, DspKernel, DspTable, DspTableSpec, ReportValue } from "./dsp";
 export { jack, Jack } from "./jack";
 export type { ControlInOptions, JackDirection, ModDepth, OctaveDepth, JackOptions, JackSignal, JackSpec, ModulePath } from "./jack";

@@ -1,7 +1,7 @@
 import { AudioProcessor } from "./AudioProcessor";
 import type { BuildHelpers } from "./AudioProcessor";
 import { removeConnections } from "./connections";
-import { ACTIVE_VOICES_PARAM, OCTAVES_SOURCE, OCTAVES_WORKLET, dspWorkletSource, probeDspWorklet } from "./dsp";
+import { ACTIVE_VOICES_PARAM, DEFAULT_TABLE_FADE, MAX_TABLE_LENGTH, OCTAVES_SOURCE, OCTAVES_WORKLET, dspWorkletSource, probeDspWorklet } from "./dsp";
 import type { DspKernel, DspMod, DspParam, DspPort, DspSpec, ReportValue } from "./dsp";
 import { cell, readonlyCell, type ReadonlyCell } from "./Cell";
 import { Jack, MODULE_BRAND } from "./jack";
@@ -271,6 +271,35 @@ export interface ModuleType<
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type ModuleOf<T extends abstract new (...args: any[]) => Module<any, any>> = InstanceType<T>;
 
+/** What `module.tables.<name>.set` takes. */
+export interface TableSetOptions {
+  /** The context time in seconds at which the new content starts to fade in; the worklet places it on that exact sample frame. Default: the next render quantum. A time already past applies at the next quantum and reports `late`. */
+  at?: number;
+  /** How long the crossfade from the old content to the new takes, in seconds: 0 swaps on the frame, the default is 0.005. A replace that lands while a fade runs bakes the mix so far first, then fades from that. */
+  fade?: number;
+  /** Hand over the array's buffer instead of copying it (a `Float32Array` that spans its whole buffer; any other input is copied). The caller must not use the array afterwards. */
+  transfer?: boolean;
+}
+
+/** Where a `set` landed. */
+export interface TableSetResult {
+  /** The context frame the replace starts on (it fades in from there). */
+  frame: number;
+  /** `at` had already passed when the worklet received the set, so it starts at the next render quantum instead. */
+  late: boolean;
+}
+
+/** One table of a `dsp` module, as the page sees it. */
+export interface ModuleTable {
+  /** The table's length in samples, as the kernel declared it. */
+  readonly length: number;
+  /**
+   * Replaces the content with `data`, crossfaded. Resolves once the worklet has taken the replace: applied, or queued for `at` (a render that starts after `await module.settled()` hears it).
+   * Throws `RangeError` when `data` is not exactly `length` samples or has a value that is not finite.
+   */
+  set(data: ArrayLike<number>, options?: TableSetOptions): Promise<TableSetResult>;
+}
+
 /** What `defineModule` hands the base class: the normalized definition. Not for application code. */
 export interface ModuleInternals {
   readonly definition: ModuleDefinition<Record<string, ModuleParamSpec>, Record<string, JackSpec>>;
@@ -307,6 +336,14 @@ function normalize(def: ModuleDefinition<Record<string, ModuleParamSpec>, Record
     const rate = def.dsp.reportRate;
     if (rate !== undefined && (!Number.isFinite(rate) || rate < 1 || rate > 120))
       fail(type, `dsp reportRate must be from 1 to 120 per second; got ${rate}`);
+    for (const [key, t] of Object.entries(def.dsp.tables ?? {}) as Array<[string, { length: unknown; init?: unknown }]>) {
+      if (typeof t !== "object" || t === null || !Number.isInteger(t.length) || (t.length as number) < 2 || (t.length as number) > MAX_TABLE_LENGTH)
+        fail(
+          type,
+          `dsp table "${key}" needs a length that is a whole number from 2 to ${MAX_TABLE_LENGTH}; got ${t === null || typeof t !== "object" ? String(t) : String(t.length)}`,
+        );
+      if (t.init !== undefined && typeof t.init !== "function") fail(type, `dsp table "${key}" init must be a function; got ${typeof t.init}`);
+    }
   }
   const numberParams = Object.entries(def.params).filter(([, s]) => s.kind === "number");
   const jackEntries = Object.entries(def.jacks);
@@ -487,6 +524,14 @@ export class Module<
    */
   readonly state: ReadonlyCell<Readonly<Record<string, ReportValue>>>;
   private readonly _state = cell<Readonly<Record<string, ReportValue>>>(Object.freeze({}));
+  /**
+   * The tables the module's `dsp` kernel declared, by name: `module.tables.wave.set(data, { at, fade })` replaces one while the module plays. Naming a table the kernel did not declare throws
+   * and lists the declared ones. Empty for a module without `tables`.
+   */
+  readonly tables: Readonly<Record<string, ModuleTable>>;
+  private _tableSent = 0;
+  private _tableAcked = 0;
+  private readonly _tableWaiters = new Map<number, (r: TableSetResult) => void>();
   private readonly _links: Record<string, boolean> = {};
   private _sent = 0;
   private _acked = 0;
@@ -700,21 +745,40 @@ export class Module<
     this.paths = internals.paths;
     this.worklet = workletNode;
     this.state = readonlyCell(this._state);
+    this.tables = this.makeTables(internals);
     if (workletNode) {
       // a listener, not `onmessage`: an app that sets its own `port.onmessage` on a worklet module still gets the protocol
-      workletNode.port.addEventListener("message", (e: MessageEvent<{ state?: Record<string, ReportValue>; ready?: boolean; linkAck?: number }>) => {
-        const m = e.data;
-        if (!m) return;
-        if (m.state) this._state.value = Object.freeze({ ...m.state });
-        if (m.ready) {
-          this.sendLinks(); // a processor that has just been made takes the cables patched before it existed
-        }
-        if (m.linkAck !== undefined) {
-          this._answers = true;
-          this._acked = Math.max(this._acked, m.linkAck);
-          this.releaseSettled();
-        }
-      });
+      workletNode.port.addEventListener(
+        "message",
+        (
+          e: MessageEvent<{
+            state?: Record<string, ReportValue>;
+            ready?: boolean;
+            linkAck?: number;
+            tableAck?: number;
+            frame?: number;
+            late?: boolean;
+          }>,
+        ) => {
+          const m = e.data;
+          if (!m) return;
+          if (m.state) this._state.value = Object.freeze({ ...m.state });
+          if (m.ready) {
+            this.sendLinks(); // a processor that has just been made takes the cables patched before it existed
+          }
+          if (m.tableAck !== undefined) {
+            this._tableAcked = Math.max(this._tableAcked, m.tableAck);
+            this._tableWaiters.get(m.tableAck)?.({ frame: m.frame ?? 0, late: m.late === true });
+            this._tableWaiters.delete(m.tableAck);
+            this.releaseSettled();
+          }
+          if (m.linkAck !== undefined) {
+            this._answers = true;
+            this._acked = Math.max(this._acked, m.linkAck);
+            this.releaseSettled();
+          }
+        },
+      );
       workletNode.port.start();
     }
     this._internals = internals;
@@ -781,18 +845,64 @@ export class Module<
     this.worklet.port.postMessage({ connected: { ...this._links }, linkSeq: ++this._sent });
   }
 
+  /** The page side of the kernel's tables: a table object per declared name, and an error that lists them for any other name. */
+  private makeTables(internals: ModuleInternals): Readonly<Record<string, ModuleTable>> {
+    const declared = internals.dspSpec?.kernel.tables ?? {};
+    const byName: Record<string, ModuleTable> = {};
+    for (const [name, spec] of Object.entries(declared)) {
+      byName[name] = Object.freeze({
+        length: spec.length,
+        set: (data: ArrayLike<number>, options?: TableSetOptions) => this.setTable(name, spec.length, data, options),
+      });
+    }
+    const type = this.type;
+    return new Proxy(Object.freeze(byName), {
+      get(target, key) {
+        if (typeof key === "symbol" || key in target) return Reflect.get(target, key);
+        throw new Error(`Module "${type}" has no table "${key}"; its tables: ${Object.keys(target).join(", ") || "none"}`);
+      },
+    });
+  }
+
+  private setTable(name: string, length: number, data: ArrayLike<number>, options: TableSetOptions | undefined): Promise<TableSetResult> {
+    const type = this.type;
+    if (data.length !== length) throw new RangeError(`Module "${type}": table "${name}" takes exactly ${length} samples; got ${data.length}`);
+    const fade = options?.fade ?? DEFAULT_TABLE_FADE;
+    if (!Number.isFinite(fade) || fade < 0)
+      throw new RangeError(`Module "${type}": table "${name}" fade must be a finite number of seconds, 0 or more; got ${fade}`);
+    const at = options?.at;
+    if (at !== undefined && !Number.isFinite(at))
+      throw new RangeError(`Module "${type}": table "${name}" at must be a finite context time in seconds; got ${at}`);
+    const owned = options?.transfer === true && data instanceof Float32Array && data.byteOffset === 0 && data.byteLength === data.buffer.byteLength;
+    const copy = owned ? (data as Float32Array) : Float32Array.from(data);
+    for (let i = 0; i < copy.length; i++)
+      if (!Number.isFinite(copy[i]))
+        throw new RangeError(`Module "${type}": table "${name}" has a value that is not finite at index ${i}; got ${copy[i]}`);
+    if (!this.worklet || this._moduleDisposed) return Promise.resolve({ frame: 0, late: false });
+    const rate = this.context.sampleRate;
+    const seq = ++this._tableSent;
+    return new Promise((resolve) => {
+      this._tableWaiters.set(seq, resolve);
+      this.worklet!.port.postMessage(
+        { table: name, data: copy, at: at === undefined ? undefined : Math.round(at * rate), fade: Math.round(fade * rate), seq },
+        owned ? [copy.buffer] : [],
+      );
+    });
+  }
+
   private releaseSettled(): void {
-    if (this._acked >= this._sent) for (const w of this._settledWaiters.splice(0)) w();
+    if (this._acked >= this._sent && this._tableAcked >= this._tableSent) for (const w of this._settledWaiters.splice(0)) w();
   }
 
   /**
    * Resolves when a worklet module's processor exists and has taken the latest state of its input jacks (`io.connected`). A port message reaches a processor at no fixed time, so an offline
    * render that starts before it could run its first quanta with the old state; await this before `startRendering()`. A `dsp` module speaks the protocol; a custom `worklet` is waited for once it has
-   * answered a `{ connected, linkSeq }` message with `{ linkAck: linkSeq }` (post `{ ready: true }` when made, so the first message is not missed). Resolves at once for any other module, and after 2 s whatever happens.
+   * answered a `{ connected, linkSeq }` message with `{ linkAck: linkSeq }` (post `{ ready: true }` when made, so the first message is not missed). A `tables.<name>.set` that the worklet has not yet taken is waited for too,
+   * so a render that follows hears it. Resolves at once for any other module, and after 2 s whatever happens.
    */
   settled(): Promise<void> {
     const waits = this.worklet && (this._internals.dspSpec !== undefined || this._answers);
-    if (!waits || (this._answers && this._acked >= this._sent)) return Promise.resolve();
+    if (!waits || (this._answers && this._acked >= this._sent && this._tableAcked >= this._tableSent)) return Promise.resolve();
     return new Promise((resolve) => {
       this._settledWaiters.push(resolve);
       setTimeout(resolve, 2000);
@@ -850,7 +960,7 @@ export class Module<
     return out;
   }
 
-  /** Clears audio state: delay lines, envelopes, phases. A worklet module's processor gets the message `{ reset: true }`; a `build` module runs the `reset` its function returned. Params keep their values. */
+  /** Clears audio state: delay lines, envelopes, phases. A worklet module's processor gets the message `{ reset: true }`; a `build` module runs the `reset` its function returned. Params keep their values, and so do a `dsp` module's `tables`. */
   reset(): void {
     this.worklet?.port.postMessage({ reset: true });
     this._built?.reset?.();
@@ -860,6 +970,8 @@ export class Module<
   override dispose(): void {
     if (this._moduleDisposed) return;
     this._moduleDisposed = true;
+    for (const [, resolve] of this._tableWaiters) resolve({ frame: 0, late: false });
+    this._tableWaiters.clear();
     const mine = new Set<unknown>(this._jackList);
     removeConnections(this.context, (from, to) => mine.has(from) || mine.has(to));
     this._built?.dispose?.();
