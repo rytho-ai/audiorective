@@ -18,7 +18,7 @@ const launcher = new ClipLauncher(
 );
 const clock = new Clock({ context, bpm: 120 });
 clock.attach(launcher); // or workspace.transport.attach(launcher)
-clock.start();
+clock.play(); // from a user gesture; a launch made while stopped waits for it
 
 launcher.tracks.drums.clips[0]?.launch(); // clips[0] is the first slot; starts on the next bar
 launcher.launchScene(1); // clips[1] of every track on one shared boundary
@@ -27,6 +27,56 @@ launcher.stopAll();
 ```
 
 A buffer plays once and the clip is then stopped; `loop: true` repeats it. Each track has an `output` (a `GainNode` joined to the destination until `track.connect(node)`), so gain, mute and effects are the app's. Boundaries are `"none"` (at once), `"4n"` (a beat), `"8n"`, `"1m"` (a bar of `clock.meter`) or `"2m"`; `launcher.quantize` is a cell, so a UI can change it at any time.
+
+## A session view: grid, scenes and pattern clips
+
+A grid of clips per track, a scene row, bar-quantized launches, and drum patterns beside audio loops. `mountClipGrid` draws the buttons and keeps their state from the launcher's cells, so the app has no polling loop and no launch-state store of its own. The one transport rule: preserve a running transport. Start it with `clock.play()` (it starts when stopped, resumes when paused and does nothing when playing), never `clock.start()` or a "started" flag in a launch handler, because `start()` resets a transport that is already playing and the launch then misses its bar.
+
+```ts
+import { Clock } from "@audiorective/clock";
+import { ClipLauncher } from "@audiorective/launcher";
+import { StepSequencer } from "@audiorective/sequencer";
+import { mountClipGrid } from "@audiorective/widgets";
+
+declare const loopA: AudioBuffer, loopB: AudioBuffer;
+
+const clock = new Clock({ context, bpm: 120 });
+const beat = new StepSequencer({ kick: "X...X...X...X...", hat: "..X...X...X...X." }, { context });
+const launcher = new ClipLauncher(
+  {
+    drums: [{ scheduler: beat, loop: true, length: "1m" }, null], // a pattern clip: the launcher routes and switches it, so no clock.attach(beat)
+    bass: [
+      { buffer: loopA, loop: true },
+      { buffer: loopB, loop: true },
+    ],
+  },
+  { context, quantize: "1m", scenes: [{ name: "Intro" }, { name: "Drop" }] },
+);
+clock.attach(launcher);
+
+const grid = mountClipGrid(root, {
+  launcher,
+  launch: (command) => {
+    void context.resume(); // from the click
+    clock.play(); // preserves a playing transport
+    command(); // clip.launch(), launcher.launchScene(index) or track.stop(), on the next bar
+  },
+});
+const tracks = Object.values(launcher.tracks);
+grid.setLayout({
+  tracks: tracks.map((track) => ({ track, label: track.name })),
+  scenes: launcher.scenes.map((scene, index) => ({
+    label: scene.name,
+    index, // the scene button calls launcher.launchScene(index)
+    clips: tracks.flatMap((track) => {
+      const clip = track.clips[index];
+      return clip ? [{ track, clip, label: `${track.name} ${index + 1}` }] : [];
+    }),
+  })),
+});
+```
+
+Pattern clips and their rules are in [advanced](./launcher-advanced.md#pattern-clips). A performance grid that needs progress bars or colours reads the same cells (`clip.playing`, `clip.queued`, `clip.position`) in its own framework; see the [widget's scope](./widgets.md#clip-grid).
 
 ## Layer 2: per-clip options
 

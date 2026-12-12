@@ -170,5 +170,33 @@
   {
     "query": "I wrote a polyphonic oscillator as a dsp module in audiorective, but it has to play a wavetable the user draws on a canvas and swap it while notes hold, without clicks. How do I feed the table to the kernel?",
     "should_trigger": true
+  },
+  {
+    "query": "My DJ app draws a playhead on each deck's waveform and syncs deck B's beat grid to deck A. On a Bluetooth speaker the drawn playhead and the beats are about 200 ms ahead of what I hear, a constant offset, but on the laptop speakers it looks fine. I keep each deck's position as an anchor plus a rate. What's wrong?",
+    "should_trigger": true
+  },
+  {
+    "query": "In our rhythm game a keydown handler gets event.timeStamp and I need to judge how far it was from the scheduled note. How do I turn that page time into the audio clock's time, and do I have to account for output latency?",
+    "should_trigger": true
+  },
+  {
+    "query": "the hit judgement in my browser drum trainer feels late on Bluetooth headphones. I compare performance.now() at the key press with the time I scheduled the note on the AudioContext. How should I calibrate this?",
+    "should_trigger": true
+  },
+  {
+    "query": "we draw a moving playhead over the waveform with requestAnimationFrame, but the line is ahead of the sound on some devices. I read ctx.currentTime for it. What should the playhead follow, what the listener hears?",
+    "should_trigger": true
+  },
+  {
+    "query": "What is the difference between performance.now() and Date.now() for measuring how long a fetch takes in our React app? No audio involved.",
+    "should_trigger": false
+  },
+  {
+    "query": "Our Tone.js synth feels laggy when I trigger notes from a keyboard; how do I set Tone.context.lookAhead and latencyHint? We are staying on Tone.js, no migration.",
+    "should_trigger": false
+  },
+  {
+    "query": "In our video player the subtitles drift 300 ms behind the picture when playing over Bluetooth. We use the HTML <video> element and a WebVTT track; how do I sync them?",
+    "should_trigger": false
   }
 ]
