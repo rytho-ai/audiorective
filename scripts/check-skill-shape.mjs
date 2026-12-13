@@ -1,7 +1,8 @@
 // Skill shape guard: a SKILL.md loads whole when its skill triggers, so it has a size budget (AGENTS.md "SKILL.md shape").
 // Fails with `file:line` for each skill under skills/*/SKILL.md that has
 //   - more than MAX_LINES lines;
-//   - a body (everything after the frontmatter) over its byte budget in BODY_BUDGETS;
+//   - a body (everything after the frontmatter) over its byte budget in BODY_BUDGETS, counted with runs of spaces collapsed
+//     (prettier's table padding is layout, not content: it added ~14.6 KB to the audiorective body after #118);
 //   - a body line over MAX_LINE_CHARS characters after runs of spaces collapse (prettier pads Markdown tables; padding does not count);
 //   - a frontmatter `description` over its limit (the Agent Skills spec caps it at 1024 characters; see DESCRIPTION_LIMITS).
 // Raising a budget is a deliberate edit to the tables below, with a reason.
@@ -18,8 +19,11 @@ export const SPEC_DESCRIPTION_LIMIT = 1024;
 
 /** Body byte budget per skill: today's size plus headroom. Skills missing here use DEFAULT_BODY_BUDGET. */
 export const BODY_BUDGETS = {
-  audiorective: { bytes: 60_000, reason: "body is 53.5 KB after the 2026-12 slim (94 KB before it cut correctness); ~12% headroom" },
-  "audio-processor-authoring": { bytes: 12_000, reason: "body is 8.1 KB; a focused authoring guide, ~50% headroom" },
+  audiorective: {
+    bytes: 45_000,
+    reason: "body content is ~40 KB after the 2026-12 slim (measured at 39 KB vs 94 KB: same correctness, -12.7% cost); ~12% headroom",
+  },
+  "audio-processor-authoring": { bytes: 12_000, reason: "body content is under 8.1 KB; a focused authoring guide, ~50% headroom" },
 };
 export const DEFAULT_BODY_BUDGET = { bytes: 12_000, reason: "default for a new skill; add an entry with a reason to raise it" };
 
@@ -62,11 +66,11 @@ export function checkSkill(name, text, options = {}) {
   if (lineCount > maxLines)
     problems.push({ line: maxLines + 1, message: `${lineCount} lines; the limit is ${maxLines}. Move depth into a reference doc.` });
 
-  const bodyBytes = Buffer.byteLength(bodyLines.join("\n"), "utf8");
+  const bodyBytes = Buffer.byteLength(bodyLines.map((l) => l.replace(/ {2,}/g, " ")).join("\n"), "utf8");
   if (bodyBytes > budget)
     problems.push({
       line: bodyStart,
-      message: `body is ${bodyBytes} bytes; the budget is ${budget} (BODY_BUDGETS in scripts/check-skill-shape.mjs). Move depth into a reference doc.`,
+      message: `body is ${bodyBytes} bytes (spaces collapsed); the budget is ${budget} (BODY_BUDGETS in scripts/check-skill-shape.mjs). Move depth into a reference doc.`,
     });
 
   bodyLines.forEach((raw, i) => {

@@ -19,7 +19,7 @@ test("a body over its byte budget fails at the body start", () => {
   const problems = checkSkill("demo", skill("x".repeat(50) + "\n" + "y".repeat(50) + "\n" + "z".repeat(50)), { bodyBytes: 100 });
   assert.equal(problems.length, 1);
   assert.equal(problems[0].line, 6);
-  assert.match(problems[0].message, /body is \d+ bytes; the budget is 100/);
+  assert.match(problems[0].message, /body is \d+ bytes \(spaces collapsed\); the budget is 100/);
 });
 
 test("a body line over the character limit fails with its file line", () => {
