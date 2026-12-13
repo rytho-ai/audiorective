@@ -1,0 +1,34 @@
+{
+  "skill": "audiorective",
+  "description": "The evals to run before every release (pnpm eval:release). A fixed subset of the functional set plus the whole trigger set, with the bars a release must meet. Not run in CI: it needs a Claude login and costs about US$7-8 per run.",
+  "model": "sonnet",
+  "runs": 3,
+  "functional": {
+    "ids": [151, 152, 153, 114, 16, 19, 70, 20, 25, 94, 78, 118],
+    "why": {
+      "151": "dsp tables (probe set)",
+      "152": "MidiToCv cancel (probe set)",
+      "153": "drawn wavetable (probe set)",
+      "114": "engine.time and output latency, required core.md reference; routing check for the description (probe set)",
+      "16": "selection: React drum machine (probe set)",
+      "19": "selection: waveform editor (probe set)",
+      "70": "selection: session-view launcher (probe set)",
+      "20": "not-applicable: granular player must build on core (probe set)",
+      "25": "recorder: voice-track capture (probe set)",
+      "94": "DAW: Add synth button while the transport runs (probe set)",
+      "78": "added: effects, EffectChain with a Distortion pedal, bypass, save and restore (the probe had no effects eval)",
+      "118": "added: analysis, Beat This! beat grid (the probe had no analysis eval)"
+    },
+    "gaps": "No functional eval exercises LivePitch (analysis/live); add one before relying on this set for it.",
+    "bars": {
+      "expectationsMetMeanPct": 80,
+      "routingFailures": 0,
+      "incompleteCalls": 0,
+      "baseline": "Probe skill-slim-2026-12, sonnet, 3 runs, 10 evals (the first ten ids): 82.7% of expectations met, solver cost about US$0.19 per eval."
+    }
+  },
+  "trigger": {
+    "bars": { "shouldTriggerPct": 100, "shouldNotTriggerPct": 100 },
+    "baseline": "100% and 100% on evals/audiorective/trigger_eval.json at the time this set was written."
+  }
+}
