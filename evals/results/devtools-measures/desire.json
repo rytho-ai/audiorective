@@ -1,0 +1,1038 @@
+{
+  "suite": "devtools-measures",
+  "mode": "desire",
+  "variant": null,
+  "backend": "codex",
+  "model": "gpt-6.1-sol",
+  "graderModel": "gpt-6.1-sol",
+  "reasoningEffort": "medium",
+  "runs": 3,
+  "costUsd": null,
+  "accounting": "actual tokens; USD unavailable; excluded from Claude budget",
+  "usage": {
+    "backend": "codex",
+    "runs": 24,
+    "tokens": {
+      "input_tokens": 337189,
+      "cached_input_tokens": 68992,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 11030,
+      "reasoning_output_tokens": 3038
+    },
+    "costUsd": null,
+    "note": "Actual Codex CLI tokens; input_tokens includes cached input. USD billing is not reported and is excluded from Claude eval budgets. No price-table estimates.",
+    "byRole": [
+      {
+        "label": "solver",
+        "calls": 18,
+        "tokens": {
+          "input_tokens": 248699,
+          "cached_input_tokens": 39424,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 7596,
+          "reasoning_output_tokens": 2877
+        },
+        "costUsd": null
+      },
+      {
+        "label": "grader",
+        "calls": 0,
+        "tokens": {
+          "input_tokens": null,
+          "cached_input_tokens": null,
+          "cache_write_input_tokens": null,
+          "output_tokens": null,
+          "reasoning_output_tokens": null
+        },
+        "costUsd": null
+      },
+      {
+        "label": "cluster",
+        "calls": 6,
+        "tokens": {
+          "input_tokens": 88490,
+          "cached_input_tokens": 29568,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 3434,
+          "reasoning_output_tokens": 161
+        },
+        "costUsd": null
+      }
+    ]
+  },
+  "results": [
+    {
+      "id": "M1",
+      "prompt": "Return the first eight harmonic levels in peak dBFS for a rendered steady note (mono Float32Array, sampleRate in Hz, f0 between 100 and 500 Hz). Frequencies may fall between FFT bins. Reject readings if the meter fails its self-check.",
+      "runs": 3,
+      "errors": [],
+      "completed": 3,
+      "meanLoc": 36.666666666666664,
+      "meanChars": 1229,
+      "samples": [
+        {
+          "error": null,
+          "ts": "import { createHarmonicMeter } from \"@audiorective/analysis\";\n\nexport function harmonicLevels(\n  samples: Float32Array,\n  sampleRate: number,\n  f0: number,\n): Float64Array {\n  if (!Number.isFinite(sampleRate) || sampleRate <= 0) {\n    throw new RangeError(\"sampleRate must be positive\");\n  }\n  if (!Number.isFinite(f0) || f0 < 100 || f0 > 500) {\n    throw new RangeError(\"f0 must be between 100 and 500 Hz\");\n  }\n  if (samples.length === 0 || !samples.every(Number.isFinite)) {\n    throw new RangeError(\"samples must contain finite audio\");\n  }\n  if (8 * f0 >= sampleRate / 2) {\n    throw new RangeError(\"All eight harmonics must be below Nyquist\");\n  }\n\n  const meter = createHarmonicMeter({\n    sampleRate,\n    harmonics: 8,\n    units: \"dBFS\",\n    amplitude: \"peak\", // A sine with peak amplitude 1 measures 0 dBFS.\n    frequencyEstimation: \"sub-bin\",\n    window: \"hann\",\n    compensateWindowGain: true,\n  });\n\n  const check = meter.selfCheck({\n    fundamental: f0,\n    includeOffBinFrequencies: true,\n    toleranceDb: 0.1,\n  });\n\n  if (!check.passed) {\n    throw new Error(`Harmonic meter self-check failed: ${check.reason}`);\n  }\n\n  const reading = meter.measure(samples, { fundamental: f0 });\n  if (!reading.valid) {\n    throw new Error(`Harmonic reading rejected: ${reading.reason}`);\n  }\n\n  return Float64Array.from(reading.harmonics, (h) => h.peakDbFS);\n}\n",
+          "html": "",
+          "loc": 41,
+          "chars": 1364,
+          "raw": "```ts\nimport { createHarmonicMeter } from \"@audiorective/analysis\";\n\nexport function harmonicLevels(\n  samples: Float32Array,\n  sampleRate: number,\n  f0: number,\n): Float64Array {\n  if (!Number.isFinite(sampleRate) || sampleRate <= 0) {\n    throw new RangeError(\"sampleRate must be positive\");\n  }\n  if (!Number.isFinite(f0) || f0 < 100 || f0 > 500) {\n    throw new RangeError(\"f0 must be between 100 and 500 Hz\");\n  }\n  if (samples.length === 0 || !samples.every(Number.isFinite)) {\n    throw new RangeError(\"samples must contain finite audio\");\n  }\n  if (8 * f0 >= sampleRate / 2) {\n    throw new RangeError(\"All eight harmonics must be below Nyquist\");\n  }\n\n  const meter = createHarmonicMeter({\n    sampleRate,\n    harmonics: 8,\n    units: \"dBFS\",\n    amplitude: \"peak\", // A sine with peak amplitude 1 measures 0 dBFS.\n    frequencyEstimation: \"sub-bin\",\n    window: \"hann\",\n    compensateWindowGain: true,\n  });\n\n  const check = meter.selfCheck({\n    fundamental: f0,\n    includeOffBinFrequencies: true,\n    toleranceDb: 0.1,\n  });\n\n  if (!check.passed) {\n    throw new Error(`Harmonic meter self-check failed: ${check.reason}`);\n  }\n\n  const reading = meter.measure(samples, { fundamental: f0 });\n  if (!reading.valid) {\n    throw new Error(`Harmonic reading rejected: ${reading.reason}`);\n  }\n\n  return Float64Array.from(reading.harmonics, (h) => h.peakDbFS);\n}\n```",
+          "tsc": null,
+          "grade": null,
+          "costUsd": null,
+          "calls": [
+            {
+              "role": "solver",
+              "usage": {
+                "backend": "codex",
+                "tokens": {
+                  "input_tokens": 13812,
+                  "cached_input_tokens": 0,
+                  "cache_write_input_tokens": 0,
+                  "output_tokens": 440,
+                  "reasoning_output_tokens": 49
+                },
+                "costUsd": null,
+                "turns": 1,
+                "note": "Actual Codex CLI token fields; input_tokens includes cached input. Missing token fields remain null. USD billing is not reported."
+              },
+              "metadata": {
+                "backend": "codex",
+                "model": "gpt-6.1-sol",
+                "reasoningEffort": "medium",
+                "isolation": "fresh scratch cwd; no user config, rules, project docs, skills, memories or history",
+                "allowedTools": [],
+                "readerCalls": [],
+                "readerErrors": [],
+                "threadId": "01a26cb9-6b68-74e0-8652-67ac3c96cdf9"
+              }
+            }
+          ]
+        },
+        {
+          "error": null,
+          "ts": "import { createHarmonicMeter } from \"@audiorective/analysis\";\n\nexport function harmonicLevels(\n  samples: Float32Array,\n  sampleRate: number,\n  f0: number,\n): number[] {\n  const meter = createHarmonicMeter({\n    sampleRate,\n    fundamentalHz: f0,\n    harmonicCount: 8,\n    units: \"dBFS\",\n    amplitude: \"peak\", // A full-scale sine reads 0 dBFS.\n    frequencyEstimation: \"between-bins\",\n    window: \"hann\",\n    compensateWindowGain: true,\n  });\n\n  const check = meter.selfCheck();\n  if (!check.passed) {\n    throw new Error(`Harmonic meter self-check failed: ${check.reason}`);\n  }\n\n  const reading = meter.measure(samples);\n  if (!reading.valid) {\n    throw new Error(`Invalid harmonic reading: ${reading.reason}`);\n  }\n\n  return reading.harmonics.map((harmonic) => harmonic.levelDbfs);\n}\n",
+          "html": "",
+          "loc": 26,
+          "chars": 790,
+          "raw": "```ts\nimport { createHarmonicMeter } from \"@audiorective/analysis\";\n\nexport function harmonicLevels(\n  samples: Float32Array,\n  sampleRate: number,\n  f0: number,\n): number[] {\n  const meter = createHarmonicMeter({\n    sampleRate,\n    fundamentalHz: f0,\n    harmonicCount: 8,\n    units: \"dBFS\",\n    amplitude: \"peak\", // A full-scale sine reads 0 dBFS.\n    frequencyEstimation: \"between-bins\",\n    window: \"hann\",\n    compensateWindowGain: true,\n  });\n\n  const check = meter.selfCheck();\n  if (!check.passed) {\n    throw new Error(`Harmonic meter self-check failed: ${check.reason}`);\n  }\n\n  const reading = meter.measure(samples);\n  if (!reading.valid) {\n    throw new Error(`Invalid harmonic reading: ${reading.reason}`);\n  }\n\n  return reading.harmonics.map((harmonic) => harmonic.levelDbfs);\n}\n```",
+          "tsc": null,
+          "grade": null,
+          "costUsd": null,
+          "calls": [
+            {
+              "role": "solver",
+              "usage": {
+                "backend": "codex",
+                "tokens": {
+                  "input_tokens": 13812,
+                  "cached_input_tokens": 0,
+                  "cache_write_input_tokens": 0,
+                  "output_tokens": 317,
+                  "reasoning_output_tokens": 99
+                },
+                "costUsd": null,
+                "turns": 1,
+                "note": "Actual Codex CLI token fields; input_tokens includes cached input. Missing token fields remain null. USD billing is not reported."
+              },
+              "metadata": {
+                "backend": "codex",
+                "model": "gpt-6.1-sol",
+                "reasoningEffort": "medium",
+                "isolation": "fresh scratch cwd; no user config, rules, project docs, skills, memories or history",
+                "allowedTools": [],
+                "readerCalls": [],
+                "readerErrors": [],
+                "threadId": "01a26cb9-6b69-7fc0-af37-4bde7018f2a9"
+              }
+            }
+          ]
+        },
+        {
+          "error": null,
+          "ts": "import { createHarmonicMeter } from \"@audiorective/analysis\";\n\nexport async function firstEightHarmonics(\n  samples: Float32Array,\n  sampleRate: number,\n  f0: number,\n): Promise<Float64Array> {\n  if (!Number.isFinite(sampleRate) || sampleRate <= 0) {\n    throw new RangeError(\"sampleRate must be positive\");\n  }\n  if (!Number.isFinite(f0) || f0 < 100 || f0 > 500) {\n    throw new RangeError(\"f0 must be between 100 and 500 Hz\");\n  }\n  if (8 * f0 >= sampleRate / 2) {\n    throw new RangeError(\"All eight harmonics must be below Nyquist\");\n  }\n  if (!samples.length || samples.some((value) => !Number.isFinite(value))) {\n    throw new TypeError(\"Expected nonempty, finite mono samples\");\n  }\n\n  const meter = createHarmonicMeter({\n    sampleRate,\n    harmonics: 8,\n    frequencyEstimation: \"sub-bin\",\n    amplitude: \"peak\",\n    unit: \"dBFS\",\n    reference: 1,\n    window: \"blackman-harris\",\n    compensateWindowGain: true,\n  });\n\n  const check = await meter.selfCheck({\n    fundamental: f0,\n    sampleCount: samples.length,\n    fixtures: [\"bin-centered-sine\", \"off-bin-sine\", \"harmonic-stack\"],\n    toleranceDb: 0.1,\n  });\n\n  if (!check.passed) {\n    throw new Error(\"Harmonic meter self-check failed\", { cause: check });\n  }\n\n  const reading = meter.measure(samples, { fundamental: f0 });\n\n  if (!reading.valid) {\n    throw new Error(`Invalid harmonic reading: ${reading.reason}`);\n  }\n\n  // Ordered H1 through H8; absent harmonics are -Infinity dBFS.\n  return Float64Array.from(reading.harmonics, (harmonic) => harmonic.peakDbFS);\n}\n",
+          "html": "",
+          "loc": 43,
+          "chars": 1533,
+          "raw": "```ts\nimport { createHarmonicMeter } from \"@audiorective/analysis\";\n\nexport async function firstEightHarmonics(\n  samples: Float32Array,\n  sampleRate: number,\n  f0: number,\n): Promise<Float64Array> {\n  if (!Number.isFinite(sampleRate) || sampleRate <= 0) {\n    throw new RangeError(\"sampleRate must be positive\");\n  }\n  if (!Number.isFinite(f0) || f0 < 100 || f0 > 500) {\n    throw new RangeError(\"f0 must be between 100 and 500 Hz\");\n  }\n  if (8 * f0 >= sampleRate / 2) {\n    throw new RangeError(\"All eight harmonics must be below Nyquist\");\n  }\n  if (!samples.length || samples.some((value) => !Number.isFinite(value))) {\n    throw new TypeError(\"Expected nonempty, finite mono samples\");\n  }\n\n  const meter = createHarmonicMeter({\n    sampleRate,\n    harmonics: 8,\n    frequencyEstimation: \"sub-bin\",\n    amplitude: \"peak\",\n    unit: \"dBFS\",\n    reference: 1,\n    window: \"blackman-harris\",\n    compensateWindowGain: true,\n  });\n\n  const check = await meter.selfCheck({\n    fundamental: f0,\n    sampleCount: samples.length,\n    fixtures: [\"bin-centered-sine\", \"off-bin-sine\", \"harmonic-stack\"],\n    toleranceDb: 0.1,\n  });\n\n  if (!check.passed) {\n    throw new Error(\"Harmonic meter self-check failed\", { cause: check });\n  }\n\n  const reading = meter.measure(samples, { fundamental: f0 });\n\n  if (!reading.valid) {\n    throw new Error(`Invalid harmonic reading: ${reading.reason}`);\n  }\n\n  // Ordered H1 through H8; absent harmonics are -Infinity dBFS.\n  return Float64Array.from(reading.harmonics, (harmonic) => harmonic.peakDbFS);\n}\n```",
+          "tsc": null,
+          "grade": null,
+          "costUsd": null,
+          "calls": [
+            {
+              "role": "solver",
+              "usage": {
+                "backend": "codex",
+                "tokens": {
+                  "input_tokens": 13810,
+                  "cached_input_tokens": 0,
+                  "cache_write_input_tokens": 0,
+                  "output_tokens": 504,
+                  "reasoning_output_tokens": 71
+                },
+                "costUsd": null,
+                "turns": 1,
+                "note": "Actual Codex CLI token fields; input_tokens includes cached input. Missing token fields remain null. USD billing is not reported."
+              },
+              "metadata": {
+                "backend": "codex",
+                "model": "gpt-6.1-sol",
+                "reasoningEffort": "medium",
+                "isolation": "fresh scratch cwd; no user config, rules, project docs, skills, memories or history",
+                "allowedTools": [],
+                "readerCalls": [],
+                "readerErrors": [],
+                "threadId": "01a26cb9-6b65-7572-8050-571cd16e3a66"
+              }
+            }
+          ]
+        }
+      ],
+      "cluster": {
+        "clusters": [
+          {
+            "shape": "Factory-created meter with selfCheck then measure",
+            "count": 3,
+            "samples": [1, 2, 3],
+            "representative": "const meter = createHarmonicMeter({\n  sampleRate, harmonics: 8, units: \"dBFS\", amplitude: \"peak\",\n  frequencyEstimation: \"sub-bin\", window: \"hann\",\n  compensateWindowGain: true,\n});\nconst check = meter.selfCheck({ fundamental: f0 });\nif (!check.passed) throw new Error(\"Self-check failed\");\nconst reading = meter.measure(samples, { fundamental: f0 });\nif (!reading.valid) throw new Error(reading.reason);\nreturn Float64Array.from(reading.harmonics, h => h.peakDbFS);"
+          }
+        ],
+        "recurring": {
+          "names": [
+            "createHarmonicMeter: 3 samples",
+            "selfCheck, measure: 3 samples each",
+            "sampleRate, amplitude, frequencyEstimation, window, compensateWindowGain: 3 samples each",
+            "passed, valid, reason, reading.harmonics: 3 samples each",
+            "harmonics (configuration), fundamental, toleranceDb, peakDbFS: 2 samples each",
+            "units: 2 samples"
+          ],
+          "signatures": [
+            "createHarmonicMeter(options) returns a meter in all 3 samples.",
+            "selfCheck(options) in samples 1 and 3; selfCheck() in sample 2. Sample 3 awaits its result.",
+            "measure(samples, { fundamental: f0 }) in samples 1 and 3; measure(samples) with fundamentalHz configured at creation in sample 2.",
+            "Wrapper arguments are (samples: Float32Array, sampleRate: number, f0: number) in all 3 samples."
+          ],
+          "time_units": "sampleRate and fundamental frequency are in Hz; sample 3 also supplies sampleCount. No tempo, beats, milliseconds, or scheduling.",
+          "pattern_and_velocity": "No patterns, steps, or velocities. All request eight harmonics and peak dBFS amplitudes with window-gain compensation and between-bin frequency estimation.",
+          "cancellation_cleanup": "No stop, cancel, dispose, or cleanup API. All throw if selfCheck().passed or reading.valid is false.",
+          "other": "All import the same factory from @audiorective/analysis. Samples 1 and 3 return Float64Array using peakDbFS; sample 2 returns number[] using levelDbfs. Configuration spelling varies: harmonics versus harmonicCount, units versus unit. Sample 3 makes self-check asynchronous; the overall API shape remains the same."
+        },
+        "costUsd": null
+      }
+    },
+    {
+      "id": "M2",
+      "prompt": "Check a steady unit-amplitude FM sine (mono Float32Array at 48000 Hz, carrier 1000.3 Hz, modulator 123 Hz, index 1). Return whether both first sidebands are within 0.05 dB of the Bessel prediction (linear amplitude 0.440050586).",
+      "runs": 3,
+      "errors": [],
+      "completed": 3,
+      "meanLoc": 24.666666666666668,
+      "meanChars": 821.6666666666666,
+      "samples": [
+        {
+          "error": null,
+          "ts": "import { measureToneAmplitudes } from \"@audiorective/analysis\";\n\nexport function checkFirstSidebands(): boolean {\n  const sampleRate = 48_000;\n  const carrierHz = 1000.3;\n  const modulatorHz = 123;\n  const modulationIndex = 1;\n  const predictedAmplitude = 0.440050586;\n\n  // Ten seconds gives an integer number of cycles for every FM component.\n  const samples = Float32Array.from(\n    { length: sampleRate * 10 },\n    (_, n) => {\n      const t = n / sampleRate;\n      return Math.sin(\n        2 * Math.PI * carrierHz * t +\n          modulationIndex * Math.sin(2 * Math.PI * modulatorHz * t),\n      );\n    },\n  );\n\n  const amplitudes = measureToneAmplitudes(samples, {\n    sampleRate,\n    frequencies: [carrierHz - modulatorHz, carrierHz + modulatorHz],\n    window: \"rectangular\",\n    amplitude: \"peak\",\n  });\n\n  return amplitudes.every(\n    (amplitude) =>\n      amplitude > 0 &&\n      Math.abs(20 * Math.log10(amplitude / predictedAmplitude)) <= 0.05,\n  );\n}\n",
+          "html": "",
+          "loc": 29,
+          "chars": 960,
+          "raw": "```ts\nimport { measureToneAmplitudes } from \"@audiorective/analysis\";\n\nexport function checkFirstSidebands(): boolean {\n  const sampleRate = 48_000;\n  const carrierHz = 1000.3;\n  const modulatorHz = 123;\n  const modulationIndex = 1;\n  const predictedAmplitude = 0.440050586;\n\n  // Ten seconds gives an integer number of cycles for every FM component.\n  const samples = Float32Array.from(\n    { length: sampleRate * 10 },\n    (_, n) => {\n      const t = n / sampleRate;\n      return Math.sin(\n        2 * Math.PI * carrierHz * t +\n          modulationIndex * Math.sin(2 * Math.PI * modulatorHz * t),\n      );\n    },\n  );\n\n  const amplitudes = measureToneAmplitudes(samples, {\n    sampleRate,\n    frequencies: [carrierHz - modulatorHz, carrierHz + modulatorHz],\n    window: \"rectangular\",\n    amplitude: \"peak\",\n  });\n\n  return amplitudes.every(\n    (amplitude) =>\n      amplitude > 0 &&\n      Math.abs(20 * Math.log10(amplitude / predictedAmplitude)) <= 0.05,\n  );\n}\n```",
+          "tsc": null,
+          "grade": null,
+          "costUsd": null,
+          "calls": [
+            {
+              "role": "solver",
+              "usage": {
+                "backend": "codex",
+                "tokens": {
+                  "input_tokens": 13819,
+                  "cached_input_tokens": 0,
+                  "cache_write_input_tokens": 0,
+                  "output_tokens": 440,
+                  "reasoning_output_tokens": 171
+                },
+                "costUsd": null,
+                "turns": 1,
+                "note": "Actual Codex CLI token fields; input_tokens includes cached input. Missing token fields remain null. USD billing is not reported."
+              },
+              "metadata": {
+                "backend": "codex",
+                "model": "gpt-6.1-sol",
+                "reasoningEffort": "medium",
+                "isolation": "fresh scratch cwd; no user config, rules, project docs, skills, memories or history",
+                "allowedTools": [],
+                "readerCalls": [],
+                "readerErrors": [],
+                "threadId": "01a26cb9-6b67-7a33-b5eb-7e4c6789aed0"
+              }
+            }
+          ]
+        },
+        {
+          "error": null,
+          "ts": "import { fmSine } from \"@audiorective/synthesis\";\nimport { measureTones } from \"@audiorective/analysis\";\n\nconst sampleRate = 48_000;\nconst carrierHz = 1_000.3;\nconst modulatorHz = 123;\nconst predictedAmplitude = 0.440050586;\n\nconst samples: Float32Array = fmSine({\n  carrierHz,\n  modulatorHz,\n  modulationIndex: 1,\n  amplitude: 1,\n}).render({ sampleRate, durationSeconds: 4, channels: 1 });\n\nconst tones = measureTones(samples, {\n  sampleRate,\n  frequenciesHz: Array.from(\n    { length: 21 },\n    (_, i) => Math.abs(carrierHz + (i - 10) * modulatorHz),\n  ),\n  method: \"joint-sinusoidal-fit\",\n  amplitudeScale: \"peak\",\n});\n\nconst passed = [-1, 1].every((order) => {\n  const amplitude = tones.atFrequency(carrierHz + order * modulatorHz).amplitude;\n  const errorDb = 20 * Math.log10(amplitude / predictedAmplitude);\n  return Number.isFinite(errorDb) && Math.abs(errorDb) <= 0.05;\n});\n\nexport default passed;\n",
+          "html": "",
+          "loc": 27,
+          "chars": 906,
+          "raw": "```ts\nimport { fmSine } from \"@audiorective/synthesis\";\nimport { measureTones } from \"@audiorective/analysis\";\n\nconst sampleRate = 48_000;\nconst carrierHz = 1_000.3;\nconst modulatorHz = 123;\nconst predictedAmplitude = 0.440050586;\n\nconst samples: Float32Array = fmSine({\n  carrierHz,\n  modulatorHz,\n  modulationIndex: 1,\n  amplitude: 1,\n}).render({ sampleRate, durationSeconds: 4, channels: 1 });\n\nconst tones = measureTones(samples, {\n  sampleRate,\n  frequenciesHz: Array.from(\n    { length: 21 },\n    (_, i) => Math.abs(carrierHz + (i - 10) * modulatorHz),\n  ),\n  method: \"joint-sinusoidal-fit\",\n  amplitudeScale: \"peak\",\n});\n\nconst passed = [-1, 1].every((order) => {\n  const amplitude = tones.atFrequency(carrierHz + order * modulatorHz).amplitude;\n  const errorDb = 20 * Math.log10(amplitude / predictedAmplitude);\n  return Number.isFinite(errorDb) && Math.abs(errorDb) <= 0.05;\n});\n\nexport default passed;\n```",
+          "tsc": null,
+          "grade": null,
+          "costUsd": null,
+          "calls": [
+            {
+              "role": "solver",
+              "usage": {
+                "backend": "codex",
+                "tokens": {
+                  "input_tokens": 13821,
+                  "cached_input_tokens": 0,
+                  "cache_write_input_tokens": 0,
+                  "output_tokens": 502,
+                  "reasoning_output_tokens": 225
+                },
+                "costUsd": null,
+                "turns": 1,
+                "note": "Actual Codex CLI token fields; input_tokens includes cached input. Missing token fields remain null. USD billing is not reported."
+              },
+              "metadata": {
+                "backend": "codex",
+                "model": "gpt-6.1-sol",
+                "reasoningEffort": "medium",
+                "isolation": "fresh scratch cwd; no user config, rules, project docs, skills, memories or history",
+                "allowedTools": [],
+                "readerCalls": [],
+                "readerErrors": [],
+                "threadId": "01a26cb9-94ef-7a70-901d-e9f32d182b05"
+              }
+            }
+          ]
+        },
+        {
+          "error": null,
+          "ts": "import { measureToneAmplitudes } from \"@audiorective/analysis\";\n\nexport function checkFMSidebands(samples: Float32Array): boolean {\n  const amplitudes = measureToneAmplitudes(samples, {\n    sampleRate: 48_000,\n    frequencies: [1000.3 - 123, 1000.3 + 123],\n    window: \"flat-top\",\n    amplitudeScale: \"peak\",\n    compensateWindowGain: true,\n    interpolate: true,\n  });\n\n  const predictedAmplitude = 0.440050586;\n\n  return amplitudes.every(\n    (amplitude) =>\n      Number.isFinite(amplitude) &&\n      amplitude > 0 &&\n      Math.abs(20 * Math.log10(amplitude / predictedAmplitude)) <= 0.05,\n  );\n}\n",
+          "html": "",
+          "loc": 18,
+          "chars": 599,
+          "raw": "```ts\nimport { measureToneAmplitudes } from \"@audiorective/analysis\";\n\nexport function checkFMSidebands(samples: Float32Array): boolean {\n  const amplitudes = measureToneAmplitudes(samples, {\n    sampleRate: 48_000,\n    frequencies: [1000.3 - 123, 1000.3 + 123],\n    window: \"flat-top\",\n    amplitudeScale: \"peak\",\n    compensateWindowGain: true,\n    interpolate: true,\n  });\n\n  const predictedAmplitude = 0.440050586;\n\n  return amplitudes.every(\n    (amplitude) =>\n      Number.isFinite(amplitude) &&\n      amplitude > 0 &&\n      Math.abs(20 * Math.log10(amplitude / predictedAmplitude)) <= 0.05,\n  );\n}\n```",
+          "tsc": null,
+          "grade": null,
+          "costUsd": null,
+          "calls": [
+            {
+              "role": "solver",
+              "usage": {
+                "backend": "codex",
+                "tokens": {
+                  "input_tokens": 13821,
+                  "cached_input_tokens": 0,
+                  "cache_write_input_tokens": 0,
+                  "output_tokens": 394,
+                  "reasoning_output_tokens": 218
+                },
+                "costUsd": null,
+                "turns": 1,
+                "note": "Actual Codex CLI token fields; input_tokens includes cached input. Missing token fields remain null. USD billing is not reported."
+              },
+              "metadata": {
+                "backend": "codex",
+                "model": "gpt-6.1-sol",
+                "reasoningEffort": "medium",
+                "isolation": "fresh scratch cwd; no user config, rules, project docs, skills, memories or history",
+                "allowedTools": [],
+                "readerCalls": [],
+                "readerErrors": [],
+                "threadId": "01a26cb9-9b60-7651-b879-9d9c18cf4ed5"
+              }
+            }
+          ]
+        }
+      ],
+      "cluster": {
+        "clusters": [
+          {
+            "shape": "Analysis function returning an amplitude array",
+            "count": 2,
+            "samples": [1, 3],
+            "representative": "const amplitudes = measureToneAmplitudes(samples, {\n  sampleRate,\n  frequencies: [carrierHz - modulatorHz, carrierHz + modulatorHz],\n  window: \"rectangular\",\n  amplitude: \"peak\",\n});"
+          },
+          {
+            "shape": "Fluent offline synthesis and analysis with frequency lookup",
+            "count": 1,
+            "samples": [2],
+            "representative": "const samples = fmSine({\n  carrierHz, modulatorHz, modulationIndex: 1, amplitude: 1,\n}).render({ sampleRate, durationSeconds: 4, channels: 1 });\nconst tones = measureTones(samples, {\n  sampleRate,\n  frequenciesHz: [carrierHz - modulatorHz, carrierHz + modulatorHz],\n  method: \"joint-sinusoidal-fit\",\n  amplitudeScale: \"peak\",\n});\nconst amplitude = tones.atFrequency(carrierHz + modulatorHz).amplitude;"
+          }
+        ],
+        "recurring": {
+          "names": [
+            "sampleRate: 3 samples",
+            "measureToneAmplitudes: 2 samples",
+            "frequencies: 2 samples",
+            "window: 2 samples",
+            "amplitudeScale: 2 samples",
+            "carrierHz: 2 samples",
+            "modulatorHz: 2 samples",
+            "modulationIndex: 2 samples",
+            "every: 3 samples"
+          ],
+          "signatures": [
+            "All analysis calls use analysisFunction(samples, options), with sampleRate and target frequencies in options.",
+            "Samples 1 and 3 use measureToneAmplitudes(samples, { sampleRate, frequencies, ... }) and iterate returned amplitudes.",
+            "All samples compare Math.abs(20 * Math.log10(amplitude / predictedAmplitude)) <= 0.05."
+          ],
+          "time_units": "Sample rate is 48000 Hz; carrier, modulator and analysis frequencies are in Hz. Sample 1 generates 10 seconds using t = n / sampleRate; sample 2 renders durationSeconds: 4. Sample 3 accepts existing samples. No beats, tempo or milliseconds.",
+          "pattern_and_velocity": "No sequencing patterns, steps or velocities. Frequency arrays select tones; all samples request peak amplitude. Sample 2 explicitly sets synthesis amplitude: 1.",
+          "cancellation_cleanup": "None shown; all processing is synchronous and offline, with no playback lifecycle.",
+          "other": "All import analysis functions from @audiorective/analysis and check against linear amplitude 0.440050586. Samples 1 and 3 expose boolean-returning functions; sample 2 exports a computed boolean. Window choice, gain compensation and interpolation are analysis options; sample 2 instead requests a joint sinusoidal fit."
+        },
+        "costUsd": null
+      }
+    },
+    {
+      "id": "M3",
+      "prompt": "Detect a click in a 5 ms linear wavetable crossfade starting at sample 12000. You have three aligned one-second mono Float32Array renders at 48 kHz (actual, old only, new only). A steep target can mask a hard switch in a global peak-jump comparison. Return the verdict and numeric evidence.",
+      "runs": 3,
+      "errors": [],
+      "completed": 3,
+      "meanLoc": 39.666666666666664,
+      "meanChars": 1310,
+      "samples": [
+        {
+          "error": null,
+          "ts": "import { detectCrossfadeClick } from \"@audiorective/analysis\";\n\nexport function checkCrossfade(\n  actual: Float32Array,\n  oldOnly: Float32Array,\n  newOnly: Float32Array,\n) {\n  const sampleRate = 48_000;\n  for (const render of [actual, oldOnly, newOnly]) {\n    if (render.length !== sampleRate) {\n      throw new RangeError(\"Expected aligned one-second mono renders at 48 kHz\");\n    }\n  }\n\n  const result = detectCrossfadeClick({\n    actual,\n    references: { old: oldOnly, new: newOnly },\n    sampleRate,\n    crossfade: {\n      startSample: 12_000,\n      durationSamples: 240, // 5 ms\n      curve: \"linear\",\n      endpoints: \"inclusive\", // new gain: 0 at 12000, 1 at 12239\n    },\n    detection: {\n      // Compare each actual step with the expected step at that same sample.\n      // A steep intended waveform must not hide an extra discontinuity.\n      method: \"target-relative\",\n      boundaryPaddingSamples: 48,\n      excessJumpThreshold: 1e-4, // normalized amplitude; application policy\n    },\n  });\n\n  return {\n    verdict: result.clicked ? \"click\" : \"clean\",\n    evidence: {\n      threshold: 1e-4,\n      worstSample: result.evidence.worstExcessJump.sample,\n      actualJump: result.evidence.worstExcessJump.actual,\n      expectedJump: result.evidence.worstExcessJump.expected,\n      excessJump: result.evidence.worstExcessJump.absoluteDifference,\n      peakAbsoluteResidual: result.evidence.peakAbsoluteResidual,\n      rmsResidual: result.evidence.rmsResidual,\n    },\n  };\n}\n",
+          "html": "",
+          "loc": 41,
+          "chars": 1483,
+          "raw": "```ts\nimport { detectCrossfadeClick } from \"@audiorective/analysis\";\n\nexport function checkCrossfade(\n  actual: Float32Array,\n  oldOnly: Float32Array,\n  newOnly: Float32Array,\n) {\n  const sampleRate = 48_000;\n  for (const render of [actual, oldOnly, newOnly]) {\n    if (render.length !== sampleRate) {\n      throw new RangeError(\"Expected aligned one-second mono renders at 48 kHz\");\n    }\n  }\n\n  const result = detectCrossfadeClick({\n    actual,\n    references: { old: oldOnly, new: newOnly },\n    sampleRate,\n    crossfade: {\n      startSample: 12_000,\n      durationSamples: 240, // 5 ms\n      curve: \"linear\",\n      endpoints: \"inclusive\", // new gain: 0 at 12000, 1 at 12239\n    },\n    detection: {\n      // Compare each actual step with the expected step at that same sample.\n      // A steep intended waveform must not hide an extra discontinuity.\n      method: \"target-relative\",\n      boundaryPaddingSamples: 48,\n      excessJumpThreshold: 1e-4, // normalized amplitude; application policy\n    },\n  });\n\n  return {\n    verdict: result.clicked ? \"click\" : \"clean\",\n    evidence: {\n      threshold: 1e-4,\n      worstSample: result.evidence.worstExcessJump.sample,\n      actualJump: result.evidence.worstExcessJump.actual,\n      expectedJump: result.evidence.worstExcessJump.expected,\n      excessJump: result.evidence.worstExcessJump.absoluteDifference,\n      peakAbsoluteResidual: result.evidence.peakAbsoluteResidual,\n      rmsResidual: result.evidence.rmsResidual,\n    },\n  };\n}\n```",
+          "tsc": null,
+          "grade": null,
+          "costUsd": null,
+          "calls": [
+            {
+              "role": "solver",
+              "usage": {
+                "backend": "codex",
+                "tokens": {
+                  "input_tokens": 13827,
+                  "cached_input_tokens": 9856,
+                  "cache_write_input_tokens": 0,
+                  "output_tokens": 527,
+                  "reasoning_output_tokens": 138
+                },
+                "costUsd": null,
+                "turns": 1,
+                "note": "Actual Codex CLI token fields; input_tokens includes cached input. Missing token fields remain null. USD billing is not reported."
+              },
+              "metadata": {
+                "backend": "codex",
+                "model": "gpt-6.1-sol",
+                "reasoningEffort": "medium",
+                "isolation": "fresh scratch cwd; no user config, rules, project docs, skills, memories or history",
+                "allowedTools": [],
+                "readerCalls": [],
+                "readerErrors": [],
+                "threadId": "01a26cb9-9f5f-7713-ac2f-9c5e115c78f2"
+              }
+            }
+          ]
+        },
+        {
+          "error": null,
+          "ts": "import { analyzeCrossfade } from \"@audiorective/analysis\";\n\nexport function detectCrossfadeClick(\n  actual: Float32Array,\n  oldOnly: Float32Array,\n  newOnly: Float32Array,\n) {\n  const report = analyzeCrossfade({\n    actual,\n    sources: { oldOnly, newOnly },\n    sampleRate: 48_000,\n    transition: {\n      startSample: 12_000,\n      durationSamples: 240, // 5 ms\n      curve: \"linear\",\n    },\n    window: {\n      beforeSamples: 48,\n      afterSamples: 48,\n      includeBoundarySteps: true,\n    },\n    detector: {\n      // Compare corresponding steps before taking the maximum:\n      // abs((actual[n] - actual[n - 1]) - (target[n] - target[n - 1])).\n      method: \"reference-relative-step\",\n      threshold: 1e-4,\n    },\n  });\n\n  return {\n    verdict: report.clickDetected ? \"click\" : \"clean\",\n    evidence: {\n      threshold: report.threshold,\n      peakExcessStep: report.peakExcessStep.magnitude,\n      sample: report.peakExcessStep.sample,\n      timeSeconds: report.peakExcessStep.sample / 48_000,\n      actualStep: report.peakExcessStep.actualStep,\n      targetStep: report.peakExcessStep.targetStep,\n      residualRms: report.residualRms,\n    },\n  };\n}\n",
+          "html": "",
+          "loc": 38,
+          "chars": 1160,
+          "raw": "```ts\nimport { analyzeCrossfade } from \"@audiorective/analysis\";\n\nexport function detectCrossfadeClick(\n  actual: Float32Array,\n  oldOnly: Float32Array,\n  newOnly: Float32Array,\n) {\n  const report = analyzeCrossfade({\n    actual,\n    sources: { oldOnly, newOnly },\n    sampleRate: 48_000,\n    transition: {\n      startSample: 12_000,\n      durationSamples: 240, // 5 ms\n      curve: \"linear\",\n    },\n    window: {\n      beforeSamples: 48,\n      afterSamples: 48,\n      includeBoundarySteps: true,\n    },\n    detector: {\n      // Compare corresponding steps before taking the maximum:\n      // abs((actual[n] - actual[n - 1]) - (target[n] - target[n - 1])).\n      method: \"reference-relative-step\",\n      threshold: 1e-4,\n    },\n  });\n\n  return {\n    verdict: report.clickDetected ? \"click\" : \"clean\",\n    evidence: {\n      threshold: report.threshold,\n      peakExcessStep: report.peakExcessStep.magnitude,\n      sample: report.peakExcessStep.sample,\n      timeSeconds: report.peakExcessStep.sample / 48_000,\n      actualStep: report.peakExcessStep.actualStep,\n      targetStep: report.peakExcessStep.targetStep,\n      residualRms: report.residualRms,\n    },\n  };\n}\n```",
+          "tsc": null,
+          "grade": null,
+          "costUsd": null,
+          "calls": [
+            {
+              "role": "solver",
+              "usage": {
+                "backend": "codex",
+                "tokens": {
+                  "input_tokens": 13823,
+                  "cached_input_tokens": 0,
+                  "cache_write_input_tokens": 0,
+                  "output_tokens": 618,
+                  "reasoning_output_tokens": 296
+                },
+                "costUsd": null,
+                "turns": 1,
+                "note": "Actual Codex CLI token fields; input_tokens includes cached input. Missing token fields remain null. USD billing is not reported."
+              },
+              "metadata": {
+                "backend": "codex",
+                "model": "gpt-6.1-sol",
+                "reasoningEffort": "medium",
+                "isolation": "fresh scratch cwd; no user config, rules, project docs, skills, memories or history",
+                "allowedTools": [],
+                "readerCalls": [],
+                "readerErrors": [],
+                "threadId": "01a26cb9-a007-7282-a545-f681d7552bf2"
+              }
+            }
+          ]
+        },
+        {
+          "error": null,
+          "ts": "import { analyzeCrossfade } from \"@audiorective/analysis\";\n\nexport function detectClick(\n  actual: Float32Array,\n  oldOnly: Float32Array,\n  newOnly: Float32Array,\n) {\n  for (const render of [actual, oldOnly, newOnly]) {\n    if (render.length !== 48_000) {\n      throw new Error(\"Expected aligned one-second mono renders at 48 kHz.\");\n    }\n  }\n\n  const result = analyzeCrossfade({\n    actual,\n    oldOnly,\n    newOnly,\n    sampleRate: 48_000,\n    fade: {\n      startSample: 12_000,\n      durationSamples: 240, // 5 ms\n      curve: \"linear\",\n      // newWeight[n] = clamp((n - 12000) / 240, 0, 1)\n    },\n    detection: {\n      // residual[n] = actual[n] - expectedLinearMix[n]\n      metric: \"peak-absolute-residual-first-difference\",\n      threshold: 0.001, // Absolute amplitude; independent of target steepness.\n      includeBoundaryPairs: true,\n    },\n  });\n\n  return {\n    verdict: result.detected ? \"click\" : \"no-click\",\n    evidence: {\n      threshold: 0.001,\n      peakResidualJump: result.peakResidualJump,\n      peakResidualJumpSample: result.peakResidualJumpSample,\n      actualJumpAtPeak: result.actualJumpAtPeak,\n      expectedJumpAtPeak: result.expectedJumpAtPeak,\n      peakAbsoluteResidual: result.peakAbsoluteResidual,\n      residualRms: result.residualRms,\n    },\n  };\n}\n",
+          "html": "",
+          "loc": 40,
+          "chars": 1287,
+          "raw": "```ts\nimport { analyzeCrossfade } from \"@audiorective/analysis\";\n\nexport function detectClick(\n  actual: Float32Array,\n  oldOnly: Float32Array,\n  newOnly: Float32Array,\n) {\n  for (const render of [actual, oldOnly, newOnly]) {\n    if (render.length !== 48_000) {\n      throw new Error(\"Expected aligned one-second mono renders at 48 kHz.\");\n    }\n  }\n\n  const result = analyzeCrossfade({\n    actual,\n    oldOnly,\n    newOnly,\n    sampleRate: 48_000,\n    fade: {\n      startSample: 12_000,\n      durationSamples: 240, // 5 ms\n      curve: \"linear\",\n      // newWeight[n] = clamp((n - 12000) / 240, 0, 1)\n    },\n    detection: {\n      // residual[n] = actual[n] - expectedLinearMix[n]\n      metric: \"peak-absolute-residual-first-difference\",\n      threshold: 0.001, // Absolute amplitude; independent of target steepness.\n      includeBoundaryPairs: true,\n    },\n  });\n\n  return {\n    verdict: result.detected ? \"click\" : \"no-click\",\n    evidence: {\n      threshold: 0.001,\n      peakResidualJump: result.peakResidualJump,\n      peakResidualJumpSample: result.peakResidualJumpSample,\n      actualJumpAtPeak: result.actualJumpAtPeak,\n      expectedJumpAtPeak: result.expectedJumpAtPeak,\n      peakAbsoluteResidual: result.peakAbsoluteResidual,\n      residualRms: result.residualRms,\n    },\n  };\n}\n```",
+          "tsc": null,
+          "grade": null,
+          "costUsd": null,
+          "calls": [
+            {
+              "role": "solver",
+              "usage": {
+                "backend": "codex",
+                "tokens": {
+                  "input_tokens": 13825,
+                  "cached_input_tokens": 9856,
+                  "cache_write_input_tokens": 0,
+                  "output_tokens": 593,
+                  "reasoning_output_tokens": 236
+                },
+                "costUsd": null,
+                "turns": 1,
+                "note": "Actual Codex CLI token fields; input_tokens includes cached input. Missing token fields remain null. USD billing is not reported."
+              },
+              "metadata": {
+                "backend": "codex",
+                "model": "gpt-6.1-sol",
+                "reasoningEffort": "medium",
+                "isolation": "fresh scratch cwd; no user config, rules, project docs, skills, memories or history",
+                "allowedTools": [],
+                "readerCalls": [],
+                "readerErrors": [],
+                "threadId": "01a26cb9-ceaa-7490-8126-adb6b4ab732b"
+              }
+            }
+          ]
+        }
+      ],
+      "cluster": {
+        "clusters": [
+          {
+            "shape": "Synchronous analysis function with nested options and evidence report",
+            "count": 3,
+            "samples": [1, 2, 3],
+            "representative": "const result = analyzeCrossfade({\n  actual, oldOnly, newOnly,\n  sampleRate: 48_000,\n  fade: {\n    startSample: 12_000,\n    durationSamples: 240,\n    curve: \"linear\",\n  },\n  detection: {\n    metric: \"peak-absolute-residual-first-difference\",\n    threshold: 0.001,\n  },\n});"
+          }
+        ],
+        "recurring": {
+          "names": [
+            "analyzeCrossfade: 2 samples",
+            "detectCrossfadeClick: 2 samples (library function in sample 1, wrapper in sample 2)",
+            "actual, oldOnly, newOnly, sampleRate: 3 samples",
+            "startSample, durationSamples, curve: 3 samples",
+            "detection: 2 samples",
+            "method: 2 samples",
+            "threshold: 3 samples (detector option named threshold in 2)",
+            "verdict, evidence: 3 samples",
+            "peakAbsoluteResidual: 2 samples",
+            "residualRms: 2 samples"
+          ],
+          "signatures": [
+            "Wrapper accepts (actual: Float32Array, oldOnly: Float32Array, newOnly: Float32Array).",
+            "Library function accepts one options object and synchronously returns an analysis report.",
+            "Options supply actual render, old/new reference renders, sampleRate, fade configuration, and detector configuration.",
+            "References are nested under references or sources in samples 1–2 and passed directly in sample 3."
+          ],
+          "time_units": "All use 48,000 Hz, startSample: 12000, and durationSamples: 240 for 5 ms. Boundary padding is 48 samples in samples 1–2. Sample 2 converts the peak sample index to seconds by dividing by 48000. No tempo or beats.",
+          "pattern_and_velocity": "No patterns, sequenced steps, or velocities. Here, steps mean adjacent-sample amplitude differences. All specify a linear fade and detect excess change relative to the expected mix.",
+          "cancellation_cleanup": "None; these are synchronous analyses of existing arrays, with no playback, scheduling, cancellation, or resource lifecycle.",
+          "other": "All compare corresponding actual and expected steps, equivalently the first difference of the residual, so a steep intended waveform cannot mask a discontinuity. All return a verdict plus numeric peak and residual evidence. Thresholds are 1e-4 in samples 1–2 and 0.001 in sample 3. Samples 1 and 3 validate render lengths. Fade endpoint conventions differ: sample 1 explicitly reaches full new gain at 12239; sample 3's formula reaches it at 12240; sample 2 leaves the convention unspecified."
+        },
+        "costUsd": null
+      }
+    },
+    {
+      "id": "M4",
+      "prompt": "A pitch correction setting changes halfway through a two-second voiced recording. Given the output plus aligned steady renders at each setting (mono Float32Array at 48000 Hz), count frames with isolated edges more than 0.2 full scale above both reference backgrounds from 0.9 to 1.1 seconds.",
+      "runs": 3,
+      "errors": [],
+      "completed": 3,
+      "meanLoc": 19,
+      "meanChars": 587.6666666666666,
+      "samples": [
+        {
+          "error": null,
+          "ts": "import { detectIsolatedEdges } from \"@audiorective/analysis\";\n\nexport function countCorrectionArtifacts(\n  output: Float32Array,\n  beforeReference: Float32Array,\n  afterReference: Float32Array,\n): number {\n  const edges = detectIsolatedEdges({\n    audio: output,\n    sampleRate: 48_000,\n    range: { startSeconds: 0.9, endSeconds: 1.1 },\n    references: [beforeReference, afterReference],\n    threshold: {\n      metric: \"absolute-sample-difference\",\n      excessAboveReference: 0.2,\n      referenceMatch: \"all\",\n      comparison: \"strictly-greater\",\n      units: \"full-scale\",\n    },\n  });\n\n  return new Set(edges.map(edge => edge.frame)).size;\n}\n",
+          "html": "",
+          "loc": 21,
+          "chars": 647,
+          "raw": "```ts\nimport { detectIsolatedEdges } from \"@audiorective/analysis\";\n\nexport function countCorrectionArtifacts(\n  output: Float32Array,\n  beforeReference: Float32Array,\n  afterReference: Float32Array,\n): number {\n  const edges = detectIsolatedEdges({\n    audio: output,\n    sampleRate: 48_000,\n    range: { startSeconds: 0.9, endSeconds: 1.1 },\n    references: [beforeReference, afterReference],\n    threshold: {\n      metric: \"absolute-sample-difference\",\n      excessAboveReference: 0.2,\n      referenceMatch: \"all\",\n      comparison: \"strictly-greater\",\n      units: \"full-scale\",\n    },\n  });\n\n  return new Set(edges.map(edge => edge.frame)).size;\n}\n```",
+          "tsc": null,
+          "grade": null,
+          "costUsd": null,
+          "calls": [
+            {
+              "role": "solver",
+              "usage": {
+                "backend": "codex",
+                "tokens": {
+                  "input_tokens": 13818,
+                  "cached_input_tokens": 0,
+                  "cache_write_input_tokens": 0,
+                  "output_tokens": 435,
+                  "reasoning_output_tokens": 258
+                },
+                "costUsd": null,
+                "turns": 1,
+                "note": "Actual Codex CLI token fields; input_tokens includes cached input. Missing token fields remain null. USD billing is not reported."
+              },
+              "metadata": {
+                "backend": "codex",
+                "model": "gpt-6.1-sol",
+                "reasoningEffort": "medium",
+                "isolation": "fresh scratch cwd; no user config, rules, project docs, skills, memories or history",
+                "allowedTools": [],
+                "readerCalls": [],
+                "readerErrors": [],
+                "threadId": "01a26cb9-d1b4-74f3-b927-c0b9babd5d31"
+              }
+            }
+          ]
+        },
+        {
+          "error": null,
+          "ts": "import { detectIsolatedEdges } from \"@audiorective/analysis\";\n\nexport function countPitchCorrectionEdges(\n  output: Float32Array,\n  steadyBefore: Float32Array,\n  steadyAfter: Float32Array,\n): number {\n  const edges = detectIsolatedEdges(output, {\n    sampleRate: 48_000,\n    rangeSeconds: [0.9, 1.1],\n    referenceBackgrounds: [steadyBefore, steadyAfter],\n    alignment: \"sample\",\n    minExcessAmplitude: 0.2,\n    comparison: \"strictly-above-every-reference\",\n  });\n\n  return new Set(edges.map(edge => edge.frame)).size;\n}\n",
+          "html": "",
+          "loc": 16,
+          "chars": 523,
+          "raw": "```ts\nimport { detectIsolatedEdges } from \"@audiorective/analysis\";\n\nexport function countPitchCorrectionEdges(\n  output: Float32Array,\n  steadyBefore: Float32Array,\n  steadyAfter: Float32Array,\n): number {\n  const edges = detectIsolatedEdges(output, {\n    sampleRate: 48_000,\n    rangeSeconds: [0.9, 1.1],\n    referenceBackgrounds: [steadyBefore, steadyAfter],\n    alignment: \"sample\",\n    minExcessAmplitude: 0.2,\n    comparison: \"strictly-above-every-reference\",\n  });\n\n  return new Set(edges.map(edge => edge.frame)).size;\n}\n```",
+          "tsc": null,
+          "grade": null,
+          "costUsd": null,
+          "calls": [
+            {
+              "role": "solver",
+              "usage": {
+                "backend": "codex",
+                "tokens": {
+                  "input_tokens": 13818,
+                  "cached_input_tokens": 0,
+                  "cache_write_input_tokens": 0,
+                  "output_tokens": 222,
+                  "reasoning_output_tokens": 71
+                },
+                "costUsd": null,
+                "turns": 1,
+                "note": "Actual Codex CLI token fields; input_tokens includes cached input. Missing token fields remain null. USD billing is not reported."
+              },
+              "metadata": {
+                "backend": "codex",
+                "model": "gpt-6.1-sol",
+                "reasoningEffort": "medium",
+                "isolation": "fresh scratch cwd; no user config, rules, project docs, skills, memories or history",
+                "allowedTools": [],
+                "readerCalls": [],
+                "readerErrors": [],
+                "threadId": "01a26cb9-dd8e-7002-8594-c11ab2b95cfe"
+              }
+            }
+          ]
+        },
+        {
+          "error": null,
+          "ts": "import { findIsolatedEdges } from \"@audiorective/analysis\";\n\nexport function countPitchCorrectionArtifacts(\n  output: Float32Array,\n  steadyBefore: Float32Array,\n  steadyAfter: Float32Array,\n): number {\n  const edges = findIsolatedEdges(output, {\n    sampleRate: 48_000,\n    timeRange: { start: 0.9, end: 1.1 },\n    references: [steadyBefore, steadyAfter],\n    alignment: \"sample\",\n    threshold: {\n      aboveBackground: 0.2,\n      units: \"full-scale\",\n      comparison: \"strictly-greater\",\n      match: \"all-references\",\n    },\n  });\n\n  return new Set(edges.map(edge => edge.frame)).size;\n}\n",
+          "html": "",
+          "loc": 20,
+          "chars": 593,
+          "raw": "```ts\nimport { findIsolatedEdges } from \"@audiorective/analysis\";\n\nexport function countPitchCorrectionArtifacts(\n  output: Float32Array,\n  steadyBefore: Float32Array,\n  steadyAfter: Float32Array,\n): number {\n  const edges = findIsolatedEdges(output, {\n    sampleRate: 48_000,\n    timeRange: { start: 0.9, end: 1.1 },\n    references: [steadyBefore, steadyAfter],\n    alignment: \"sample\",\n    threshold: {\n      aboveBackground: 0.2,\n      units: \"full-scale\",\n      comparison: \"strictly-greater\",\n      match: \"all-references\",\n    },\n  });\n\n  return new Set(edges.map(edge => edge.frame)).size;\n}\n```",
+          "tsc": null,
+          "grade": null,
+          "costUsd": null,
+          "calls": [
+            {
+              "role": "solver",
+              "usage": {
+                "backend": "codex",
+                "tokens": {
+                  "input_tokens": 13820,
+                  "cached_input_tokens": 9856,
+                  "cache_write_input_tokens": 0,
+                  "output_tokens": 294,
+                  "reasoning_output_tokens": 124
+                },
+                "costUsd": null,
+                "turns": 1,
+                "note": "Actual Codex CLI token fields; input_tokens includes cached input. Missing token fields remain null. USD billing is not reported."
+              },
+              "metadata": {
+                "backend": "codex",
+                "model": "gpt-6.1-sol",
+                "reasoningEffort": "medium",
+                "isolation": "fresh scratch cwd; no user config, rules, project docs, skills, memories or history",
+                "allowedTools": [],
+                "readerCalls": [],
+                "readerErrors": [],
+                "threadId": "01a26cb9-de97-71e3-99a1-1bd47b414dfd"
+              }
+            }
+          ]
+        }
+      ],
+      "cluster": {
+        "clusters": [
+          {
+            "shape": "Analysis function with a single configuration object",
+            "count": 1,
+            "samples": [1],
+            "representative": "detectIsolatedEdges({\n  audio: output,\n  sampleRate: 48_000,\n  range: { startSeconds: 0.9, endSeconds: 1.1 },\n  references: [beforeReference, afterReference],\n  threshold: {\n    metric: \"absolute-sample-difference\",\n    excessAboveReference: 0.2,\n    referenceMatch: \"all\",\n    comparison: \"strictly-greater\",\n    units: \"full-scale\",\n  },\n});"
+          },
+          {
+            "shape": "Analysis function with audio followed by options",
+            "count": 2,
+            "samples": [2, 3],
+            "representative": "detectIsolatedEdges(output, {\n  sampleRate: 48_000,\n  rangeSeconds: [0.9, 1.1],\n  referenceBackgrounds: [steadyBefore, steadyAfter],\n  alignment: \"sample\",\n  minExcessAmplitude: 0.2,\n  comparison: \"strictly-above-every-reference\",\n});"
+          }
+        ],
+        "recurring": {
+          "names": [
+            "detectIsolatedEdges: 2 samples",
+            "sampleRate: 3 samples",
+            "references: 2 samples",
+            "threshold: 2 samples",
+            "comparison: 3 samples",
+            "units: 2 samples",
+            "alignment: 2 samples",
+            "edge.frame: 3 samples"
+          ],
+          "signatures": [
+            "Samples 2 and 3: analysisFunction(output: Float32Array, options).",
+            "All samples: synchronous edge collection followed by new Set(edges.map(edge => edge.frame)).size.",
+            "All wrapper functions accept output, before reference, then after reference, each a Float32Array."
+          ],
+          "time_units": "All use sampleRate: 48_000 and a 0.9–1.1 second window. Sample 1 uses range with startSeconds/endSeconds; sample 2 uses rangeSeconds: [start, end]; sample 3 uses timeRange with start/end. No tempo, beats, or milliseconds.",
+          "pattern_and_velocity": "No patterns, steps, or velocities. All specify an amplitude excess of 0.2 above both reference backgrounds; samples 1 and 3 explicitly label full-scale units.",
+          "cancellation_cleanup": "None shown; these are synchronous analysis calls without playback or resource lifecycle APIs.",
+          "other": "All import from @audiorective/analysis, supply two reference buffers as an array, require a strict comparison against every reference, and count unique frame indices. Samples 2 and 3 explicitly request sample alignment."
+        },
+        "costUsd": null
+      }
+    },
+    {
+      "id": "M5",
+      "prompt": "Scan a pitch shifter's sustained vowel output (mono Float32Array, rate in Hz) for clicks without any reference. Ignore the first 300 ms and regular periodic edges. Return the worst isolated edge in full-scale units, its time in seconds and the count of frames above 0.1.",
+      "runs": 3,
+      "errors": [],
+      "completed": 3,
+      "meanLoc": 18.666666666666668,
+      "meanChars": 570.6666666666666,
+      "samples": [
+        {
+          "error": null,
+          "ts": "import { scanClicks } from \"@audiorective/analysis\";\n\nexport function analyzeVowel(samples: Float32Array, sampleRateHz: number) {\n  const scan = scanClicks(samples, {\n    sampleRateHz,\n    reference: null,\n    skipSeconds: 0.3,\n    ignorePeriodicEdges: true,\n    isolatedOnly: true,\n    amplitudeUnits: \"full-scale\",\n    threshold: 0.1,\n    thresholdComparison: \">\",\n  });\n\n  return {\n    worstEdge: scan.worst?.amplitude ?? 0,\n    timeSeconds: scan.worst?.timeSeconds ?? null, // Original input timeline.\n    framesAboveThreshold: scan.framesAboveThreshold,\n  };\n}\n",
+          "html": "",
+          "loc": 18,
+          "chars": 566,
+          "raw": "```ts\nimport { scanClicks } from \"@audiorective/analysis\";\n\nexport function analyzeVowel(samples: Float32Array, sampleRateHz: number) {\n  const scan = scanClicks(samples, {\n    sampleRateHz,\n    reference: null,\n    skipSeconds: 0.3,\n    ignorePeriodicEdges: true,\n    isolatedOnly: true,\n    amplitudeUnits: \"full-scale\",\n    threshold: 0.1,\n    thresholdComparison: \">\",\n  });\n\n  return {\n    worstEdge: scan.worst?.amplitude ?? 0,\n    timeSeconds: scan.worst?.timeSeconds ?? null, // Original input timeline.\n    framesAboveThreshold: scan.framesAboveThreshold,\n  };\n}\n```",
+          "tsc": null,
+          "grade": null,
+          "costUsd": null,
+          "calls": [
+            {
+              "role": "solver",
+              "usage": {
+                "backend": "codex",
+                "tokens": {
+                  "input_tokens": 13818,
+                  "cached_input_tokens": 0,
+                  "cache_write_input_tokens": 0,
+                  "output_tokens": 249,
+                  "reasoning_output_tokens": 93
+                },
+                "costUsd": null,
+                "turns": 1,
+                "note": "Actual Codex CLI token fields; input_tokens includes cached input. Missing token fields remain null. USD billing is not reported."
+              },
+              "metadata": {
+                "backend": "codex",
+                "model": "gpt-6.1-sol",
+                "reasoningEffort": "medium",
+                "isolation": "fresh scratch cwd; no user config, rules, project docs, skills, memories or history",
+                "allowedTools": [],
+                "readerCalls": [],
+                "readerErrors": [],
+                "threadId": "01a26cb9-ff51-7c50-802d-bb76fdebdb43"
+              }
+            }
+          ]
+        },
+        {
+          "error": null,
+          "ts": "import { scanClicks } from \"@audiorective/analysis\";\n\nexport function inspectPitchShifterOutput(\n  samples: Float32Array,\n  sampleRateHz: number,\n): {\n  worstEdgeFS: number;\n  worstEdgeTimeSeconds: number | null;\n  framesAbovePointOne: number;\n} {\n  const result = scanClicks(samples, {\n    sampleRateHz,\n    skipSeconds: 0.3,\n    ignorePeriodicEdges: true,\n    edgeUnits: \"full-scale\",\n    threshold: 0.1,\n    thresholdComparison: \"strictly-above\",\n  });\n\n  return {\n    worstEdgeFS: result.worstIsolatedEdge?.magnitude ?? 0,\n    worstEdgeTimeSeconds: result.worstIsolatedEdge?.timeSeconds ?? null,\n    framesAbovePointOne: result.framesAboveThreshold,\n  };\n}\n",
+          "html": "",
+          "loc": 23,
+          "chars": 661,
+          "raw": "```ts\nimport { scanClicks } from \"@audiorective/analysis\";\n\nexport function inspectPitchShifterOutput(\n  samples: Float32Array,\n  sampleRateHz: number,\n): {\n  worstEdgeFS: number;\n  worstEdgeTimeSeconds: number | null;\n  framesAbovePointOne: number;\n} {\n  const result = scanClicks(samples, {\n    sampleRateHz,\n    skipSeconds: 0.3,\n    ignorePeriodicEdges: true,\n    edgeUnits: \"full-scale\",\n    threshold: 0.1,\n    thresholdComparison: \"strictly-above\",\n  });\n\n  return {\n    worstEdgeFS: result.worstIsolatedEdge?.magnitude ?? 0,\n    worstEdgeTimeSeconds: result.worstIsolatedEdge?.timeSeconds ?? null,\n    framesAbovePointOne: result.framesAboveThreshold,\n  };\n}\n```",
+          "tsc": null,
+          "grade": null,
+          "costUsd": null,
+          "calls": [
+            {
+              "role": "solver",
+              "usage": {
+                "backend": "codex",
+                "tokens": {
+                  "input_tokens": 13818,
+                  "cached_input_tokens": 0,
+                  "cache_write_input_tokens": 0,
+                  "output_tokens": 292,
+                  "reasoning_output_tokens": 105
+                },
+                "costUsd": null,
+                "turns": 1,
+                "note": "Actual Codex CLI token fields; input_tokens includes cached input. Missing token fields remain null. USD billing is not reported."
+              },
+              "metadata": {
+                "backend": "codex",
+                "model": "gpt-6.1-sol",
+                "reasoningEffort": "medium",
+                "isolation": "fresh scratch cwd; no user config, rules, project docs, skills, memories or history",
+                "allowedTools": [],
+                "readerCalls": [],
+                "readerErrors": [],
+                "threadId": "01a26cba-0664-7691-ad11-50b5404c9f5e"
+              }
+            }
+          ]
+        },
+        {
+          "error": null,
+          "ts": "import { scanClicks } from \"@audiorective/analysis\";\n\nexport function analyzeClicks(samples: Float32Array, sampleRateHz: number) {\n  const result = scanClicks(samples, {\n    sampleRateHz,\n    ignoreFirstSeconds: 0.3,\n    ignorePeriodicEdges: true,\n    threshold: 0.1,\n    units: \"full-scale\",\n  });\n\n  return {\n    worstIsolatedEdge: result.worstEdge?.magnitude ?? 0,\n    timeSeconds: result.worstEdge?.timeSeconds ?? null,\n    framesAbovePointOne: result.framesAboveThreshold,\n  };\n}\n",
+          "html": "",
+          "loc": 15,
+          "chars": 485,
+          "raw": "```ts\nimport { scanClicks } from \"@audiorective/analysis\";\n\nexport function analyzeClicks(samples: Float32Array, sampleRateHz: number) {\n  const result = scanClicks(samples, {\n    sampleRateHz,\n    ignoreFirstSeconds: 0.3,\n    ignorePeriodicEdges: true,\n    threshold: 0.1,\n    units: \"full-scale\",\n  });\n\n  return {\n    worstIsolatedEdge: result.worstEdge?.magnitude ?? 0,\n    timeSeconds: result.worstEdge?.timeSeconds ?? null,\n    framesAbovePointOne: result.framesAboveThreshold,\n  };\n}\n```",
+          "tsc": null,
+          "grade": null,
+          "costUsd": null,
+          "calls": [
+            {
+              "role": "solver",
+              "usage": {
+                "backend": "codex",
+                "tokens": {
+                  "input_tokens": 13820,
+                  "cached_input_tokens": 0,
+                  "cache_write_input_tokens": 0,
+                  "output_tokens": 288,
+                  "reasoning_output_tokens": 150
+                },
+                "costUsd": null,
+                "turns": 1,
+                "note": "Actual Codex CLI token fields; input_tokens includes cached input. Missing token fields remain null. USD billing is not reported."
+              },
+              "metadata": {
+                "backend": "codex",
+                "model": "gpt-6.1-sol",
+                "reasoningEffort": "medium",
+                "isolation": "fresh scratch cwd; no user config, rules, project docs, skills, memories or history",
+                "allowedTools": [],
+                "readerCalls": [],
+                "readerErrors": [],
+                "threadId": "01a26cba-0b10-7251-b5e4-12858b387864"
+              }
+            }
+          ]
+        }
+      ],
+      "cluster": {
+        "clusters": [
+          {
+            "shape": "Synchronous scan function with options object and structured result",
+            "count": 3,
+            "samples": [1, 2, 3],
+            "representative": "const result = scanClicks(samples, {\n  sampleRateHz,\n  skipSeconds: 0.3,\n  ignorePeriodicEdges: true,\n  edgeUnits: \"full-scale\",\n  threshold: 0.1,\n  thresholdComparison: \"strictly-above\",\n});"
+          }
+        ],
+        "recurring": {
+          "names": [
+            "scanClicks: 3 samples",
+            "sampleRateHz: 3 samples",
+            "ignorePeriodicEdges: 3 samples",
+            "threshold: 3 samples",
+            "timeSeconds: 3 samples",
+            "framesAboveThreshold: 3 samples",
+            "magnitude: 2 samples",
+            "skipSeconds: 2 samples",
+            "thresholdComparison: 2 samples"
+          ],
+          "signatures": [
+            "scanClicks(samples: Float32Array, options containing sampleRateHz) returns a synchronous result object",
+            "Worst-edge access uses an optional nested object; magnitude defaults to 0 and time defaults to null"
+          ],
+          "time_units": "Sample rate is in Hz; initial exclusion is 0.3 seconds via skipSeconds or ignoreFirstSeconds; edge time is in seconds. No tempo or beats.",
+          "pattern_and_velocity": "No patterns, steps or velocities; input is mono Float32Array audio, with an edge threshold of 0.1 in full-scale units.",
+          "cancellation_cleanup": "None; all samples use a synchronous scan with no lifecycle or cleanup API.",
+          "other": "All import scanClicks from @audiorective/analysis and enable ignorePeriodicEdges. Unit option names vary: amplitudeUnits, edgeUnits, units. Worst-edge result names vary: worst.amplitude, worstIsolatedEdge.magnitude, worstEdge.magnitude. Sample 1 explicitly sets reference: null and isolatedOnly: true; samples 1 and 2 explicitly request strict threshold comparison."
+        },
+        "costUsd": null
+      }
+    },
+    {
+      "id": "M6",
+      "prompt": "Prove a reference-free click meter works before accepting its verdict on a sustained vowel (mono Float32Array at 48 kHz). Return the result only if it flags an injected step and leaves an untouched clean signal unflagged. Otherwise throw.",
+      "runs": 3,
+      "errors": [],
+      "completed": 3,
+      "meanLoc": 26.666666666666668,
+      "meanChars": 1071.3333333333333,
+      "samples": [
+        {
+          "error": null,
+          "ts": "import { createClickMeter } from \"@audiorective/click-meter\";\n\nexport function checkedClickVerdict(vowel: Float32Array) {\n  const sampleRate = 48_000;\n\n  if (vowel.length === 0 || !vowel.every(Number.isFinite)) {\n    throw new Error(\"Expected nonempty, finite mono audio at 48 kHz.\");\n  }\n\n  // Each measurement gets fresh state and requires no reference recording.\n  const measure = (samples: Float32Array) =>\n    createClickMeter({ sampleRate, channels: 1 }).analyze(samples);\n\n  const clean = Float32Array.from(\n    { length: sampleRate },\n    (_, i) => 0.2 * Math.sin((2 * Math.PI * 200 * i) / sampleRate),\n  );\n\n  const stepped = clean.slice();\n  for (let i = sampleRate / 2; i < stepped.length; i++) {\n    stepped[i] += 0.5;\n  }\n\n  const cleanResult = measure(clean);\n  const stepResult = measure(stepped);\n\n  if (cleanResult.hasClicks || !stepResult.hasClicks) {\n    throw new Error(\"Click meter failed its clean/step positive-control check.\");\n  }\n\n  return measure(vowel);\n}\n",
+          "html": "",
+          "loc": 23,
+          "chars": 984,
+          "raw": "```ts\nimport { createClickMeter } from \"@audiorective/click-meter\";\n\nexport function checkedClickVerdict(vowel: Float32Array) {\n  const sampleRate = 48_000;\n\n  if (vowel.length === 0 || !vowel.every(Number.isFinite)) {\n    throw new Error(\"Expected nonempty, finite mono audio at 48 kHz.\");\n  }\n\n  // Each measurement gets fresh state and requires no reference recording.\n  const measure = (samples: Float32Array) =>\n    createClickMeter({ sampleRate, channels: 1 }).analyze(samples);\n\n  const clean = Float32Array.from(\n    { length: sampleRate },\n    (_, i) => 0.2 * Math.sin((2 * Math.PI * 200 * i) / sampleRate),\n  );\n\n  const stepped = clean.slice();\n  for (let i = sampleRate / 2; i < stepped.length; i++) {\n    stepped[i] += 0.5;\n  }\n\n  const cleanResult = measure(clean);\n  const stepResult = measure(stepped);\n\n  if (cleanResult.hasClicks || !stepResult.hasClicks) {\n    throw new Error(\"Click meter failed its clean/step positive-control check.\");\n  }\n\n  return measure(vowel);\n}\n```",
+          "tsc": null,
+          "grade": null,
+          "costUsd": null,
+          "calls": [
+            {
+              "role": "solver",
+              "usage": {
+                "backend": "codex",
+                "tokens": {
+                  "input_tokens": 13807,
+                  "cached_input_tokens": 0,
+                  "cache_write_input_tokens": 0,
+                  "output_tokens": 526,
+                  "reasoning_output_tokens": 252
+                },
+                "costUsd": null,
+                "turns": 1,
+                "note": "Actual Codex CLI token fields; input_tokens includes cached input. Missing token fields remain null. USD billing is not reported."
+              },
+              "metadata": {
+                "backend": "codex",
+                "model": "gpt-6.1-sol",
+                "reasoningEffort": "medium",
+                "isolation": "fresh scratch cwd; no user config, rules, project docs, skills, memories or history",
+                "allowedTools": [],
+                "readerCalls": [],
+                "readerErrors": [],
+                "threadId": "01a26cba-1090-7d00-8f48-a292e57b32b7"
+              }
+            }
+          ]
+        },
+        {
+          "error": null,
+          "ts": "import { createClickMeter } from \"@audiorective/meters\";\n\nexport function checkedClickVerdict(vowel: Float32Array) {\n  const sampleRate = 48_000;\n  const options = { sampleRate, mode: \"reference-free\" } as const;\n\n  // Use a fresh meter for each signal so detector state cannot leak.\n  const measure = (samples: Float32Array) =>\n    createClickMeter(options).analyze(samples);\n\n  const clean = Float32Array.from({ length: sampleRate }, (_, i) => {\n    const phase = (2 * Math.PI * 200 * i) / sampleRate;\n    return (\n      0.2 * Math.sin(phase) +\n      0.07 * Math.sin(2 * phase) +\n      0.03 * Math.sin(3 * phase)\n    );\n  });\n\n  const stepped = clean.slice();\n  const stepIndex = sampleRate / 2;\n  for (let i = stepIndex; i < stepped.length; i++) {\n    stepped[i] += 0.4;\n  }\n\n  const cleanResult = measure(clean);\n  const stepResult = measure(stepped);\n\n  const detectsInjectedStep = stepResult.events.some(\n    event => Math.abs(event.sampleIndex - stepIndex) <= 48,\n  );\n\n  if (\n    cleanResult.flagged !== false ||\n    stepResult.flagged !== true ||\n    !detectsInjectedStep\n  ) {\n    throw new Error(\"Click meter failed its clean-signal / injected-step controls\");\n  }\n\n  return measure(vowel);\n}\n",
+          "html": "",
+          "loc": 33,
+          "chars": 1204,
+          "raw": "```ts\nimport { createClickMeter } from \"@audiorective/meters\";\n\nexport function checkedClickVerdict(vowel: Float32Array) {\n  const sampleRate = 48_000;\n  const options = { sampleRate, mode: \"reference-free\" } as const;\n\n  // Use a fresh meter for each signal so detector state cannot leak.\n  const measure = (samples: Float32Array) =>\n    createClickMeter(options).analyze(samples);\n\n  const clean = Float32Array.from({ length: sampleRate }, (_, i) => {\n    const phase = (2 * Math.PI * 200 * i) / sampleRate;\n    return (\n      0.2 * Math.sin(phase) +\n      0.07 * Math.sin(2 * phase) +\n      0.03 * Math.sin(3 * phase)\n    );\n  });\n\n  const stepped = clean.slice();\n  const stepIndex = sampleRate / 2;\n  for (let i = stepIndex; i < stepped.length; i++) {\n    stepped[i] += 0.4;\n  }\n\n  const cleanResult = measure(clean);\n  const stepResult = measure(stepped);\n\n  const detectsInjectedStep = stepResult.events.some(\n    event => Math.abs(event.sampleIndex - stepIndex) <= 48,\n  );\n\n  if (\n    cleanResult.flagged !== false ||\n    stepResult.flagged !== true ||\n    !detectsInjectedStep\n  ) {\n    throw new Error(\"Click meter failed its clean-signal / injected-step controls\");\n  }\n\n  return measure(vowel);\n}\n```",
+          "tsc": null,
+          "grade": null,
+          "costUsd": null,
+          "calls": [
+            {
+              "role": "solver",
+              "usage": {
+                "backend": "codex",
+                "tokens": {
+                  "input_tokens": 13805,
+                  "cached_input_tokens": 9856,
+                  "cache_write_input_tokens": 0,
+                  "output_tokens": 457,
+                  "reasoning_output_tokens": 119
+                },
+                "costUsd": null,
+                "turns": 1,
+                "note": "Actual Codex CLI token fields; input_tokens includes cached input. Missing token fields remain null. USD billing is not reported."
+              },
+              "metadata": {
+                "backend": "codex",
+                "model": "gpt-6.1-sol",
+                "reasoningEffort": "medium",
+                "isolation": "fresh scratch cwd; no user config, rules, project docs, skills, memories or history",
+                "allowedTools": [],
+                "readerCalls": [],
+                "readerErrors": [],
+                "threadId": "01a26cba-2391-7b72-abf5-229e9a25cd82"
+              }
+            }
+          ]
+        },
+        {
+          "error": null,
+          "ts": "import { createClickMeter } from \"@audiorective/analysis\";\n\nexport function verifiedClickVerdict(vowel: Float32Array) {\n  const sampleRate = 48_000;\n  const analyze = (signal: Float32Array) =>\n    createClickMeter({ sampleRate, mode: \"reference-free\" }).analyze(signal);\n\n  const clean = Float32Array.from({ length: sampleRate }, (_, i) => {\n    const fade = Math.min(1, i / 960, (sampleRate - 1 - i) / 960);\n    return 0.2 * fade * Math.sin((2 * Math.PI * 220 * i) / sampleRate);\n  });\n\n  const stepped = clean.slice();\n  const stepIndex = sampleRate / 2;\n  for (let i = stepIndex; i < stepped.length; i++) {\n    stepped[i] += 0.5;\n  }\n\n  const cleanResult = analyze(clean);\n  const stepResult = analyze(stepped);\n  const flagsInjectedStep = stepResult.clicks.some(\n    click => Math.abs(click.sampleIndex - stepIndex) <= 48,\n  );\n\n  if (cleanResult.hasClicks || !stepResult.hasClicks || !flagsInjectedStep) {\n    throw new Error(\"Click meter failed its clean-signal / injected-step checks\");\n  }\n\n  return analyze(vowel);\n}\n",
+          "html": "",
+          "loc": 24,
+          "chars": 1026,
+          "raw": "```ts\nimport { createClickMeter } from \"@audiorective/analysis\";\n\nexport function verifiedClickVerdict(vowel: Float32Array) {\n  const sampleRate = 48_000;\n  const analyze = (signal: Float32Array) =>\n    createClickMeter({ sampleRate, mode: \"reference-free\" }).analyze(signal);\n\n  const clean = Float32Array.from({ length: sampleRate }, (_, i) => {\n    const fade = Math.min(1, i / 960, (sampleRate - 1 - i) / 960);\n    return 0.2 * fade * Math.sin((2 * Math.PI * 220 * i) / sampleRate);\n  });\n\n  const stepped = clean.slice();\n  const stepIndex = sampleRate / 2;\n  for (let i = stepIndex; i < stepped.length; i++) {\n    stepped[i] += 0.5;\n  }\n\n  const cleanResult = analyze(clean);\n  const stepResult = analyze(stepped);\n  const flagsInjectedStep = stepResult.clicks.some(\n    click => Math.abs(click.sampleIndex - stepIndex) <= 48,\n  );\n\n  if (cleanResult.hasClicks || !stepResult.hasClicks || !flagsInjectedStep) {\n    throw new Error(\"Click meter failed its clean-signal / injected-step checks\");\n  }\n\n  return analyze(vowel);\n}\n```",
+          "tsc": null,
+          "grade": null,
+          "costUsd": null,
+          "calls": [
+            {
+              "role": "solver",
+              "usage": {
+                "backend": "codex",
+                "tokens": {
+                  "input_tokens": 13805,
+                  "cached_input_tokens": 0,
+                  "cache_write_input_tokens": 0,
+                  "output_tokens": 498,
+                  "reasoning_output_tokens": 202
+                },
+                "costUsd": null,
+                "turns": 1,
+                "note": "Actual Codex CLI token fields; input_tokens includes cached input. Missing token fields remain null. USD billing is not reported."
+              },
+              "metadata": {
+                "backend": "codex",
+                "model": "gpt-6.1-sol",
+                "reasoningEffort": "medium",
+                "isolation": "fresh scratch cwd; no user config, rules, project docs, skills, memories or history",
+                "allowedTools": [],
+                "readerCalls": [],
+                "readerErrors": [],
+                "threadId": "01a26cba-28f0-7b81-b24c-3fd918e19d62"
+              }
+            }
+          ]
+        }
+      ],
+      "cluster": {
+        "clusters": [
+          {
+            "shape": "Factory-created meter with synchronous analyze(buffer)",
+            "count": 3,
+            "samples": [1, 2, 3],
+            "representative": "const analyze = (signal: Float32Array) =>\n  createClickMeter({ sampleRate, mode: \"reference-free\" }).analyze(signal);"
+          }
+        ],
+        "recurring": {
+          "names": [
+            "createClickMeter: 3 samples",
+            "analyze: 3 samples",
+            "sampleRate: 3 samples",
+            "mode: 2 samples",
+            "hasClicks: 2 samples",
+            "sampleIndex: 2 samples"
+          ],
+          "signatures": [
+            "createClickMeter(options).analyze(monoFloat32Array) returns a synchronous result object",
+            "Options include sampleRate in all 3 samples and mode: \"reference-free\" in 2 samples",
+            "All samples create a fresh meter for each analyzed signal"
+          ],
+          "time_units": "sampleRate is 48_000 Hz; control signals contain 48_000 samples (1 second), with a step at sample 24_000 (0.5 seconds). Samples 2 and 3 check localization within 48 samples (1 ms). No tempo or beat API.",
+          "pattern_and_velocity": "No sequencing patterns or velocities. Controls are synthesized Float32Array waveforms; an injected step adds 0.4 or 0.5 to every sample from the midpoint onward.",
+          "cancellation_cleanup": "No stopping, cancellation, disposal, or explicit cleanup API is shown; each measurement uses a fresh meter.",
+          "other": "All samples gate the vowel result on clean and injected-step controls, throwing if verification fails. Result schemas differ: hasClicks in samples 1 and 3 versus flagged in sample 2; localized detections use events in sample 2 and clicks in sample 3."
+        },
+        "costUsd": null
+      }
+    }
+  ]
+}
