@@ -1,10 +1,6 @@
 # @audiorective/devtools
 
-Dev-time validators for [`@audiorective/core`](../core) processors — impulse-based latency
-measurement.
-
-This is a dev dependency: install it in `devDependencies`, never import it from application
-code. It depends only on `@audiorective/core`.
+Measure processor latency in Web Audio tests and [exact tone levels and clicks](../../docs/devtools.md) in offline recordings. Install as a dev dependency for tests or a regular dependency for in-app diagnostics. Depends only on `@audiorective/core`.
 
 In this monorepo, devtools tests exercise `@audiorective/core`'s built `dist` — run
 `pnpm --filter @audiorective/core build` after changing core, or stale-dist failures will

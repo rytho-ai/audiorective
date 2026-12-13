@@ -35,6 +35,9 @@ importers:
       '@audiorective/core':
         specifier: workspace:^
         version: link:../../packages/core
+      '@audiorective/devtools':
+        specifier: workspace:^
+        version: link:../../packages/devtools
       '@audiorective/effects':
         specifier: workspace:^
         version: link:../../packages/effects
@@ -170,6 +173,9 @@ importers:
       '@audiorective/core':
         specifier: workspace:^
         version: link:../../packages/core
+      '@audiorective/devtools':
+        specifier: workspace:^
+        version: link:../../packages/devtools
       '@audiorective/effects':
         specifier: workspace:^
         version: link:../../packages/effects

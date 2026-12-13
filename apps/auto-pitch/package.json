@@ -12,6 +12,7 @@
   "dependencies": {
     "@audiorective/analysis": "workspace:^",
     "@audiorective/core": "workspace:^",
+    "@audiorective/devtools": "workspace:^",
     "@audiorective/effects": "workspace:^",
     "@audiorective/mcp": "workspace:^",
     "@audiorective/recorder": "workspace:^"

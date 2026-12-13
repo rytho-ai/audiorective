@@ -1,7 +1,7 @@
 {
   "name": "@audiorective/devtools",
   "version": "3.0.0-beta.0",
-  "description": "Dev-time validators for audiorective processors — impulse-based latency measurement",
+  "description": "Offline measurement of processor latency, exact tone levels and clicks",
   "type": "module",
   "license": "MIT",
   "homepage": "https://github.com/audiorective/audiorective/tree/main/packages/devtools#readme",

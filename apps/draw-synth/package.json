@@ -18,6 +18,7 @@
   "dependencies": {
     "@audiorective/clock": "workspace:^",
     "@audiorective/core": "workspace:^",
+    "@audiorective/devtools": "workspace:^",
     "@audiorective/effects": "workspace:^",
     "@audiorective/mcp": "workspace:^",
     "@audiorective/midi": "workspace:^",

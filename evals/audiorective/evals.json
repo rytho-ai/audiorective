@@ -1991,6 +1991,36 @@
         "Replaces the drawing with `module.tables.<name>.set(data, { fade? })` and relies on its crossfade instead of ramping gains by hand",
         "Takes the pitch and gate from `MidiToCv`'s per-voice jacks (`voices: true` jacks), not a voice array of its own"
       ]
+    },
+    {
+      "id": 154,
+      "prompt": "Using audiorective, write a TypeScript test helper that reads the peak dBFS of a 437.25 Hz partial in a one-second mono Float32Array at 48 kHz. It falls between FFT bins. Reject the reading if the instrument fails either control. Don't run anything.",
+      "expected_output": "Exact frequency peak level with a working self-check",
+      "files": [],
+      "expectations": [
+        "Uses the devtools exact-frequency measurement with 437.25 Hz and sample rate 48000 without writing spectral analysis.",
+        "Checks both controls or their combined success before returning peak dBFS."
+      ]
+    },
+    {
+      "id": 155,
+      "prompt": "With audiorective, check a 10 ms linear wavetable swap at sample 8000 in one-second mono Float32Array renders at 48 kHz. I have actual, old-only and new-only audio. Throw if the meter fails its controls, otherwise return a click verdict and evidence even on a steep square wave. Don't run anything.",
+      "expected_output": "Crossfade comparison using the aligned renders and controls",
+      "files": [],
+      "expectations": [
+        "Uses the devtools crossfade measurement with the three aligned signals, sample rate 48000, start 8000 and 480 samples of fade.",
+        "Rejects failed controls and returns the click verdict with numeric evidence beyond the largest global sample jump."
+      ]
+    },
+    {
+      "id": 156,
+      "prompt": "Using audiorective, scan a pitch-shifted sustained vowel (mono Float32Array, sampleRate in Hz) without a reference for nonperiodic clicks. Skip 0.5 seconds and return the number of frames above 0.15 full scale only if the meter passes positive and negative controls. Don't run anything.",
+      "expected_output": "Reference-free click scan with a checked threshold count",
+      "files": [],
+      "expectations": [
+        "Uses the devtools reference-free click scan at the supplied rate starting at 0.5 seconds with threshold 0.15.",
+        "Rejects failed controls and returns the count of flagged frames."
+      ]
     }
   ]
 }

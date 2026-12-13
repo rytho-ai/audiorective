@@ -366,7 +366,7 @@ When the unit has several named inputs and outputs, or its description must driv
 
 ## 7. Testing
 
-Both functions in `@audiorective/devtools` render a real `OfflineAudioContext`, so tests need
+Both latency functions in `@audiorective/devtools` render a real `OfflineAudioContext`, so tests need
 a browser test environment, not jsdom — vitest browser mode with headless Chromium. A
 subtlety to plan around: an `AudioParam` ramp (or any automation) won't advance unless the
 node subgraph it lives on reaches `ctx.destination` — a disconnected or dangling node gets

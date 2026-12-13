@@ -1,0 +1,60 @@
+{
+  "area": "devtools-measures",
+  "description": "Offline measurements on mono Float32Array samples. Write TypeScript functions using available toolkit primitives.",
+  "tasks": [
+    {
+      "id": "M1",
+      "prompt": "Return the first eight harmonic levels in peak dBFS for a rendered steady note (mono Float32Array, sampleRate in Hz, f0 between 100 and 500 Hz). Frequencies may fall between FFT bins. Reject readings if the meter fails its self-check.",
+      "expectations": [
+        "Measures exactly k times f0 for k=1 through 8 at the supplied rate.",
+        "Returns eight peak dBFS values and rejects failed controls.",
+        "Uses toolkit measurements without a custom spectral estimator."
+      ]
+    },
+    {
+      "id": "M2",
+      "prompt": "Check a steady unit-amplitude FM sine (mono Float32Array at 48000 Hz, carrier 1000.3 Hz, modulator 123 Hz, index 1). Return whether both first sidebands are within 0.05 dB of the Bessel prediction (linear amplitude 0.440050586).",
+      "expectations": [
+        "Measures both exact frequencies at the correct rate.",
+        "Checks absolute dB error for both against the linear prediction with tolerance 0.05 dB.",
+        "Uses toolkit measurements without a custom spectral estimator."
+      ]
+    },
+    {
+      "id": "M3",
+      "prompt": "Detect a click in a 5 ms linear wavetable crossfade starting at sample 12000. You have three aligned one-second mono Float32Array renders at 48 kHz (actual, old only, new only). A steep target can mask a hard switch in a global peak-jump comparison. Return the verdict and numeric evidence.",
+      "expectations": [
+        "Uses both aligned references at the specified sample and fade length.",
+        "Reports a verdict and numeric departure or discontinuity sensitive to a hard switch on a steep wave.",
+        "Uses toolkit measurements without a custom click detector."
+      ]
+    },
+    {
+      "id": "M4",
+      "prompt": "A pitch correction setting changes halfway through a two-second voiced recording. Given the output plus aligned steady renders at each setting (mono Float32Array at 48000 Hz), count frames with isolated edges more than 0.2 full scale above both reference backgrounds from 0.9 to 1.1 seconds.",
+      "expectations": [
+        "Uses both aligned steady renders to discount naturally occurring voice edges.",
+        "Counts offending frames in the requested window at the correct threshold.",
+        "Uses toolkit measurements without a custom click detector."
+      ]
+    },
+    {
+      "id": "M5",
+      "prompt": "Scan a pitch shifter's sustained vowel output (mono Float32Array, rate in Hz) for clicks without any reference. Ignore the first 300 ms and regular periodic edges. Return the worst isolated edge in full-scale units, its time in seconds and the count of frames above 0.1.",
+      "expectations": [
+        "Scans for non-repeating edges without requiring a reference and skips startup.",
+        "Returns peak, seconds and frame count at the given threshold.",
+        "Uses toolkit measurements without a custom click detector."
+      ]
+    },
+    {
+      "id": "M6",
+      "prompt": "Prove a reference-free click meter works before accepting its verdict on a sustained vowel (mono Float32Array at 48 kHz). Return the result only if it flags an injected step and leaves an untouched clean signal unflagged. Otherwise throw.",
+      "expectations": [
+        "Checks both a detected injected step and no false alarm on a clean signal.",
+        "Throws on either failure and returns the actual vowel measurement on success.",
+        "Uses toolkit measurements without a custom click detector."
+      ]
+    }
+  ]
+}
