@@ -504,7 +504,7 @@ export function mcpTools(app: DrawSynthApp): McpTool[] {
           note: study.controlsNote,
         },
         fields:
-          "dRel = |output - ideal crossfade of O and N| / max|N - O|; mStep = largest step of the blend fraction between neighbouring samples; briefRatio = largest jump around the change / largest jump away from it; worstChange = max|N - O| (how different the two sounds are)",
+          "dRel = |output - ideal crossfade of O and N| / max|N - O|; mStep = for 變形 the most the blend fraction moves within 2 ms (blendJump), otherwise the largest step of the blend fraction between neighbouring samples; briefRatio = largest jump around the change / largest jump away from it; worstChange = max|N - O| (how different the two sounds are)",
       });
     }),
   };

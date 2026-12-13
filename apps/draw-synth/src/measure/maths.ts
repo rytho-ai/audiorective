@@ -50,11 +50,54 @@ export function score(oldOnly: Float32Array, newOnly: Float32Array, actual: Floa
 export const FLAG_RULES = {
   table:
     "a click when EITHER the output departs from the ideal crossfade of old and new by more than 5% of the size of the change (dRel > 0.05) OR the crossfade fraction jumps by more than 0.2 between neighbouring samples (mStep > 0.2)",
-  linear: "a click when the blend fraction jumps by more than 0.2 between neighbouring samples (mStep > 0.2)",
+  linear:
+    "a click when the blend fraction moves by more than 0.5 within 2 ms (blendJump > 0.5), read wherever the two sounds differ by at least 10% of their largest difference",
   smoothCarrier:
     "a click when the largest jump around the change is more than 1.5 times the largest jump in the untouched 40 ms before and after it (briefRatio > 1.5); valid on a sine carrier only",
 } as const;
 
+/**
+ * The most the blend fraction m = (A - O) / (N - O) moves between two readable samples at most `gap` apart, over [from, to). A sample is readable when
+ * |N - O| is at least `minRel` of its largest value in the range (elsewhere the fraction is noise); a switch is seen as soon as readable samples sit on
+ * both sides of it within `gap`.
+ */
+export function blendJump(
+  O: Float32Array,
+  N: Float32Array,
+  A: Float32Array,
+  from: number,
+  to: number,
+  o: { gap?: number; minRel?: number } = {},
+): number {
+  const gap = o.gap ?? 96; // 2 ms at 48 kHz: the 5 ms glide moves the fraction by 0.32 in that time at most, a switch by 1
+  const minRel = o.minRel ?? 0.1;
+  const i0 = Math.max(0, from);
+  const i1 = Math.min(A.length, to);
+  let fmax = 0;
+  for (let i = i0; i < i1; i++) fmax = Math.max(fmax, Math.abs(N[i]! - O[i]!));
+  if (fmax < 1e-6) return 0;
+  let jump = 0;
+  let prevI = -Infinity;
+  let prevM = 0;
+  for (let i = i0; i < i1; i++) {
+    const F = N[i]! - O[i]!;
+    if (Math.abs(F) < minRel * fmax) continue;
+    const m = (A[i]! - O[i]!) / F;
+    if (i - prevI <= gap) jump = Math.max(jump, Math.abs(m - prevM));
+    prevI = i;
+    prevM = m;
+  }
+  return jump;
+}
+
+/** The first frame at or after `from` where the two renders differ by at least half of their largest difference in the next `win` samples: a switch there has to show. */
+export function readableFrame(O: Float32Array, N: Float32Array, from: number, win: number): number {
+  const end = Math.min(O.length, from + win);
+  let fmax = 0;
+  for (let i = from; i < end; i++) fmax = Math.max(fmax, Math.abs(N[i]! - O[i]!));
+  for (let i = from; i < end; i++) if (Math.abs(N[i]! - O[i]!) >= 0.5 * fmax) return i;
+  return from;
+}
 export type ScoreKind = "table" | "linear" | "smoothCarrier";
 export const isClick = (s: CrossfadeResult, kind: ScoreKind): boolean =>
-  kind === "table" ? s.click : kind === "linear" ? s.mStep > 0.2 : s.briefRatio > 1.5;
+  kind === "table" ? s.click : kind === "linear" ? s.mStep > 0.5 : s.briefRatio > 1.5;
