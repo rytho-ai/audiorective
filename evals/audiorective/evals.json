@@ -2021,6 +2021,21 @@
         "Uses the devtools reference-free click scan at the supplied rate starting at 0.5 seconds with threshold 0.15.",
         "Rejects failed controls and returns the count of flagged frames."
       ]
+    },
+    {
+      "id": 157,
+      "prompt": "I'm building a singing-practice page: the singer hears a backing track while their microphone feeds a live pitch line drawn over a timeline, with the note name and cents sharp or flat shown big. Keep each point of the line with the time it was sung, show gaps where there is no clear pitch, and tell the singer how far behind the line can run. don't run anything.",
+      "expected_output": "A LivePitch tap on the microphone source, readings kept with reading.time (context time) and a null pitch when not voiced, hold: 0 for the line, shown against the backing track through the engine's time map, and the declared detectionLatency reported.",
+      "files": [],
+      "required_references": ["audiorective/references/analysis.md"],
+      "expectations": [
+        "Uses LivePitch from @audiorective/analysis/live (not a hand-written pitch detector, an AnalyserNode poll or another pitch library), awaits `tuner.ready` and connects the microphone source to `tuner.input`.",
+        "Reads `tuner.cells.reading` reactively (effect, subscribe or useValue) and checks `reading.voiced` before using `note`, `cents` or `hz`.",
+        "Stamps every point of the pitch line with `reading.time` (the audio-clock time of the reading) rather than `performance.now()`, `Date.now()` or the time its callback ran.",
+        "Leaves a gap (null or a break in the line) for readings that are not voiced, instead of drawing zero or the last pitch.",
+        "Creates the tap with `hold: 0` for the pitch line (a longer hold is only for the note display), or explains that the default hold would carry a stale pitch into the next sound.",
+        "Reports how far behind the line can run with `tuner.detectionLatency` (window plus hop), and places the line against the backing track through the engine's time map (`engine.core.time` / `engine.time`, `timeMapOf(ctx)`: `heard`, `heardAt`) while keeping each point's `reading.time` in context time, noting that `reading.time` leaves out the microphone's input latency."
+      ]
     }
   ]
 }

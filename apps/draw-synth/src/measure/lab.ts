@@ -4,7 +4,7 @@ import { renderTimeline, type RenderAction } from "@audiorective/clock";
 import { DrawEngine, RATIOS } from "../engine/engine";
 import { NOTES } from "../engine/synth";
 import { N, PRESETS, sineWave, smoothAll } from "../engine/wave";
-import { FLAG_RULES, SR, db, fmComponents, isClick, score, toneAmp, type ScoreKind } from "./maths";
+import { FLAG_RULES, SR, blendJump, db, readableFrame, fmComponents, isClick, score, toneAmp, type ScoreKind } from "./maths";
 
 type Setup = (e: DrawEngine, ctx: OfflineAudioContext) => void | Promise<void>;
 export type Hook = { at: number; run: (e: DrawEngine) => unknown };
@@ -107,22 +107,30 @@ async function runStudy(src: DrawEngine, spec: StudySpec, phases: number, slots:
       const at = (spec.at0 ?? AT) + j * STEP;
       for (const mode of ["change", "hardSwitch", "noChange"] as Mode[]) {
         let frame = Math.round(at * SR) - 128;
-        const A = await render(
-          spec.seconds,
-          prepare(spec.base),
-          [
-            {
-              at,
-              run: async (e) => {
-                if (mode === "change") frame = ((await spec.change(e)) as number | undefined) ?? frame;
-                else if (mode === "hardSwitch") frame = (await e.synth.setWave(spec.hardTable, undefined, 0)).frame;
-              },
-            },
-          ],
-          { clean: true },
-        );
+        // 變形 is judged as a blend of two renders of the same notes, so its hard-switch control is the same splice with no render of its own:
+        // O up to the frame, N from it. (A table switch, the wave controls' control, is a different change that 變形 at 1 would not even hear.)
+        const splice = spec.kind === "linear" && mode === "hardSwitch";
+        if (splice) frame = readableFrame(O.y, Nn.y, frame, Math.round((spec.win ?? 0.15) * SR));
+        const A = splice
+          ? { y: Float32Array.from(O.y, (v, i) => (i >= frame ? Nn.y[i]! : v)) }
+          : await render(
+              spec.seconds,
+              prepare(spec.base),
+              [
+                {
+                  at,
+                  run: async (e) => {
+                    if (mode === "change") frame = ((await spec.change(e)) as number | undefined) ?? frame;
+                    else if (mode === "hardSwitch") frame = (await e.synth.setWave(spec.hardTable, undefined, 0)).frame;
+                  },
+                },
+              ],
+              { clean: true },
+            );
         const ref = mode === "noChange" ? O.y : Nn.y; // "no change" is judged against itself: there is nothing to cross to
-        const s = score(O.y, ref, A.y, frame, 0.005, Math.round((spec.win ?? 0.15) * SR));
+        const win = Math.round((spec.win ?? 0.15) * SR);
+        const s0 = score(O.y, ref, A.y, frame, 0.005, win);
+        const s = spec.kind === "linear" ? { ...s0, mStep: blendJump(O.y, ref, A.y, frame - 2, frame + win + 2) } : s0;
         const r = out[mode];
         r.trials++;
         if (isClick(s, spec.kind)) r.flagged++;
@@ -134,7 +142,8 @@ async function runStudy(src: DrawEngine, spec: StudySpec, phases: number, slots:
     }
   }
   for (const r of Object.values(out)) for (const k of ["worstDRel", "worstMStep", "worstBriefRatio", "worstChange"] as const) r[k] = +r[k].toFixed(4);
-  const valid = out.hardSwitch.flagged >= out.hardSwitch.trials / 4 && out.noChange.flagged === 0;
+  const need = spec.kind === "linear" ? 0.75 : 0.25; // a spliced 變形 switch is judged on the same samples as the change: a miss means the check is blind
+  const valid = out.hardSwitch.flagged >= out.hardSwitch.trials * need && out.noChange.flagged === 0;
   return {
     kind: spec.kind,
     flagRule: kindRule(spec.kind),

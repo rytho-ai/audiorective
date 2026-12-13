@@ -27,13 +27,8 @@ export const BODY_BUDGETS = {
 };
 export const DEFAULT_BODY_BUDGET = { bytes: 12_000, reason: "default for a new skill; add an entry with a reason to raise it" };
 
-/** Description limit per skill when it is deliberately above the spec's 1024. */
-export const DESCRIPTION_LIMITS = {
-  audiorective: {
-    chars: 1400,
-    reason: "currently 1344, above the spec's 1024; trigger evals pass at this length, so shortening is a separate, measured change",
-  },
-};
+/** Description limit per skill when it is deliberately above the spec's 1024 (none today: every skill fits). */
+export const DESCRIPTION_LIMITS = {};
 
 /** Split a SKILL.md into its frontmatter lines, description text and body (with the 1-based line the body starts on). */
 export function parseSkill(text) {

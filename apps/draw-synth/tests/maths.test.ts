@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SR, besselJ, fmComponents, isClick, score, toneAmp } from "../src/measure/maths";
+import { SR, besselJ, blendJump, fmComponents, isClick, readableFrame, score, toneAmp } from "../src/measure/maths";
 
 const tone = (f: number, a: number, n: number) => Float32Array.from({ length: n }, (_, i) => a * Math.sin((2 * Math.PI * f * i) / SR));
 
@@ -65,5 +65,56 @@ describe("click scorer, with controls", () => {
     expect(isClick(score(O, O, stepped, frame, 0.005), "smoothCarrier")).toBe(true);
     const gentle = Float32Array.from(O, (v, i) => v * (1 + 0.2 * Math.min(1, Math.max(0, (i - frame) / 2400))));
     expect(isClick(score(O, O, gentle, frame, 0.005), "smoothCarrier")).toBe(false);
+  });
+});
+
+describe("blend jump (the 變形 check), with controls", () => {
+  const n = SR / 2;
+  const f = 130.81;
+  const O = tone(f, 0.5, n); // the notes with the blend at its old setting
+  const Nw = Float32Array.from(O, (v, i) => 0.6 * v + 0.2 * Math.sin((2 * Math.PI * 3 * f * i) / SR)); // and at the new one: not a scaled copy
+  const frame = 12000;
+  const win = SR / 10;
+  const mix = (m: (i: number) => number) => Float32Array.from(O, (v, i) => (1 - m(i)) * v + m(i) * Nw[i]!);
+  const glide = (tauSamples: number) => (i: number) => (i < frame ? 0 : 1 - Math.exp(-(i - frame) / tauSamples));
+  const jump = (A: Float32Array, at = readableFrame(O, Nw, frame, win)) => blendJump(O, Nw, A, at - 2, at + win);
+
+  it("a 5 ms glide of the blend is not a click", () => {
+    const s = score(O, Nw, mix(glide(0.005 * SR)), frame, 0.005, win);
+    expect(jump(mix(glide(0.005 * SR)))).toBeLessThan(0.2);
+    expect(isClick({ ...s, mStep: jump(mix(glide(0.005 * SR))) }, "linear")).toBe(false);
+  });
+
+  it("a hard switch of the blend (positive control) is a click, wherever the two sounds differ", () => {
+    const A = mix((i) => (i >= frame ? 1 : 0));
+    for (const at of [frame, frame + 17, frame + 40, frame + 61]) {
+      const hard = mix((i) => (i >= readableFrame(O, Nw, at, win) ? 1 : 0));
+      expect(jump(hard, at)).toBeGreaterThan(0.9);
+    }
+    expect(isClick({ ...score(O, Nw, A, frame, 0.005, win), mStep: jump(A) }, "linear")).toBe(true);
+  });
+
+  it("sees a switch that the neighbouring-sample rule is blind to", () => {
+    // where N - O is near zero at the switch, no two consecutive samples are readable on both sides, so mStep stays 0 while the blend has jumped 0 -> 1
+    let blind = 0;
+    for (let at = frame; at < frame + 400; at += 3) {
+      const A = mix((i) => (i >= at ? 1 : 0));
+      const neighbour = score(O, Nw, A, at, 0.005, win).mStep;
+      if (neighbour < 0.2 && blendJump(O, Nw, A, at - 2, at + win) > 0.9) blind++;
+    }
+    expect(blind).toBeGreaterThan(0);
+  });
+
+  it("an unchanged copy (negative control) is not a click", () => {
+    expect(blendJump(O, O, O.slice(), frame - 2, frame + win)).toBe(0);
+    expect(blendJump(O, Nw, O.slice(), frame - 2, frame + win)).toBe(0);
+  });
+
+  it("readableFrame moves a frame to where the sounds differ at least half as much as they ever do", () => {
+    const at = readableFrame(O, Nw, frame, win);
+    const peak = Math.max(...Array.from({ length: win }, (_, i) => Math.abs(Nw[frame + i]! - O[frame + i]!)));
+    expect(at).toBeGreaterThanOrEqual(frame);
+    expect(Math.abs(Nw[at]! - O[at]!)).toBeGreaterThanOrEqual(0.5 * peak);
+    expect(readableFrame(O, O, frame, win)).toBe(frame);
   });
 });
