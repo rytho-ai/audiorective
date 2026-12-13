@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { CLICK_EXCESS, clickReport, dryLocalExcess, orphanEdgePeaks, referenceExcess } from "../src/engine/click-meter";
+import { scanClicks } from "@audiorective/devtools";
+import { CLICK_EXCESS, clickReport } from "../src/engine/click-meter";
 
 const SR = 48000;
 
@@ -44,8 +45,8 @@ describe("click-meter on a steep voice", () => {
   const positions = [30000, 41000, 47777, 52000, 58123];
 
   test("negative control: the untouched output has no excess", () => {
-    const r = dryLocalExcess(out, dry, SR, lat, lat, 6000);
-    expect(r.excess).toBeLessThan(0.02);
+    const r = scanClicks(out, { sampleRate: SR, dry: { samples: dry, latencySamples: lat, spreadSamples: lat }, startSeconds: 6000 / SR });
+    expect(r.peak).toBeLessThan(0.02);
     expect(clickReport(out, dry, SR, lat, lat).verdict).toBe("none");
   });
 
@@ -72,12 +73,12 @@ describe("click-meter on a steep voice", () => {
     const y = a.slice();
     y.set(b.subarray(50000), 50000);
     const refs = [a, b];
-    expect(referenceExcess(y, refs, SR, 6000).excess).toBeGreaterThan(0.05);
-    expect(referenceExcess(a, [b], SR, 6000).excess).toBeLessThan(0.02);
+    expect(scanClicks(y, { sampleRate: SR, references: refs, startSeconds: 6000 / SR }).peak).toBeGreaterThan(0.05);
+    expect(scanClicks(a, { sampleRate: SR, references: [b], startSeconds: 6000 / SR }).peak).toBeLessThan(0.02);
   });
 
   test("steps are orphans, not edges: twin edges one period away cancel", () => {
-    const peaks = orphanEdgePeaks(out, SR);
+    const peaks = scanClicks(out, { sampleRate: SR }).perFrame;
     const settled = Array.from(peaks).slice(60);
     expect(Math.max(...settled)).toBeLessThan(0.02);
   });

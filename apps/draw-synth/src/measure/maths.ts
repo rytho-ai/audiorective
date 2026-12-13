@@ -1,21 +1,14 @@
-// Measurement maths on rendered samples: no audio, no DOM (unit-tested). Every number the offline tools report comes from these.
+// The offline lab keeps its independent Bessel predictions and app-specific verdicts here.
+import { analyzeCrossfade, measureTone, type CrossfadeResult } from "@audiorective/devtools";
+
 export const SR = 48000;
 
 export const db = (x: number) => 20 * Math.log10(Math.max(x, 1e-12));
 
-/** Amplitude of the component at `f` Hz (Hann-windowed projection of y[i0..i1)). */
-export function toneAmp(y: ArrayLike<number>, f: number, i0: number, i1: number, sr = SR): number {
-  let re = 0,
-    im = 0,
-    ws = 0;
-  for (let i = i0; i < i1; i++) {
-    const w = 0.5 - 0.5 * Math.cos((2 * Math.PI * (i - i0)) / (i1 - i0));
-    const ph = (2 * Math.PI * f * i) / sr;
-    re += w * y[i]! * Math.cos(ph);
-    im += w * y[i]! * Math.sin(ph);
-    ws += w;
-  }
-  return (2 * Math.hypot(re, im)) / ws;
+export function toneAmp(y: Float32Array, hz: number, i0: number, i1: number) {
+  const level = measureTone(y.subarray(i0, i1), { sampleRate: SR, hz });
+  if (!level.controls.passed) throw new Error("Tone control failed. Use a longer steady segment.");
+  return level.amplitude;
 }
 
 /** Bessel J_n(beta) by its integral definition (independent of the app's FM maths). */
@@ -47,58 +40,10 @@ export function fmComponents(ratio: number, beta: number, orders = 14): { f: num
   return [...groups.values()].map((g) => ({ f: g.f, orders: g.orders, amp: Math.abs(g.sum) })).sort((a, b) => a.f - b.f);
 }
 
-const maxJump = (a: ArrayLike<number>, i0: number, i1: number) => {
-  let m = 0;
-  for (let i = Math.max(1, i0); i < Math.min(a.length, i1); i++) m = Math.max(m, Math.abs(a[i]! - a[i - 1]!));
-  return m;
-};
-
-export interface ClickScore {
-  /** Largest jump around the change over the largest jump in the untouched audio before and after it (blind on steep waves; used on smooth carriers). */
-  briefRatio: number;
-  /** |A - ((1-m) O + m N)| / max|N - O|: departure from the ideal crossfade of the old and the new render (A is the render with the change). */
-  dRel: number;
-  /** Largest step of the crossfade fraction m = (A - O) / (N - O) between neighbouring well-conditioned samples (0 = none seen). */
-  mStep: number;
-  /** max|N - O|: how different the two sounds are. A score of 0 on a change of ~0 means nothing. */
-  change: number;
-}
-
-/**
- * Three renders of the same notes: O untouched, N with the new sound from the start, A changed at `frame` over `fade` seconds.
- * A clean change is a straight crossfade from O to N: dRel stays near 0 and m moves smoothly.
- */
-export function score(
-  O: ArrayLike<number>,
-  N: ArrayLike<number>,
-  A: ArrayLike<number>,
-  frame: number,
-  fade: number,
-  win = Math.round(0.15 * SR),
-): ClickScore {
-  const fadeN = Math.max(1, Math.round(fade * SR));
-  const w = Math.round(0.02 * SR);
-  const i0 = frame - 2,
-    i1 = frame + Math.max(fadeN, win) + 2;
-  const before = maxJump(A, frame - 2 * w, frame - 1),
-    after = maxJump(A, i1, i1 + 2 * w);
-  const briefRatio = maxJump(A, frame - w, frame + fadeN + w) / Math.max(1e-9, Math.max(before, after));
-  let fmax = 0;
-  for (let i = i0; i < i1; i++) fmax = Math.max(fmax, Math.abs(N[i]! - O[i]!));
-  let dmax = 0,
-    mStep = 0,
-    prev = NaN;
-  for (let i = i0; i < i1; i++) {
-    const m = Math.min(1, Math.max(0, (i - frame) / fadeN));
-    dmax = Math.max(dmax, Math.abs(A[i]! - ((1 - m) * O[i]! + m * N[i]!)));
-    const F = N[i]! - O[i]!;
-    if (Math.abs(F) > 0.25 * fmax && fmax > 1e-6) {
-      const mm = (A[i]! - O[i]!) / F;
-      if (!Number.isNaN(prev)) mStep = Math.max(mStep, Math.abs(mm - prev));
-      prev = mm;
-    } else prev = NaN;
-  }
-  return { briefRatio, dRel: fmax > 1e-4 ? dmax / fmax : 0, mStep, change: fmax };
+export function score(oldOnly: Float32Array, newOnly: Float32Array, actual: Float32Array, startSample: number, fade: number, windowSamples?: number) {
+  const result = analyzeCrossfade({ oldOnly, newOnly, actual, sampleRate: SR, startSample, durationSamples: Math.round(fade * SR), windowSamples });
+  if (!result.controls.passed) throw new Error("Crossfade controls failed.");
+  return result;
 }
 
 /** The two flag conditions, as plain text (shown in the tool results). */
@@ -111,5 +56,5 @@ export const FLAG_RULES = {
 } as const;
 
 export type ScoreKind = "table" | "linear" | "smoothCarrier";
-export const isClick = (s: ClickScore, kind: ScoreKind): boolean =>
-  kind === "table" ? s.dRel > 0.05 || s.mStep > 0.2 : kind === "linear" ? s.mStep > 0.2 : s.briefRatio > 1.5;
+export const isClick = (s: CrossfadeResult, kind: ScoreKind): boolean =>
+  kind === "table" ? s.click : kind === "linear" ? s.mStep > 0.2 : s.briefRatio > 1.5;
