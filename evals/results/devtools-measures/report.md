@@ -23,3 +23,7 @@ Keep the existing latency API, core-only dependency direction, exact Hann projec
 Both candidates passed all three runs of each task. The final preregistered tie-break selects measureTone, analyzeCrossfade and scanClicks. No evidence of a correctness difference between candidates. The control could compile custom implementations but failed the explicit reuse criterion on every task. This measures the cost of missing primitives, not the accuracy of each handwritten algorithm.
 
 Codex returned HTTP 403 during several calls. Repeated the affected tasks in batches of three, retaining successful originals and filling only missing slots in runner order. guess.json contains the 54 scored solutions, ordered expectation booleans and [input, output] token pairs per call. Counts above cover scored calls only. Desire (including clustering) used 337189 / 11030. Codex billing unavailable, Claude spend $0.
+
+## Fresh tasks
+
+With the staged audiorective skill and the same pinned Codex settings, run evals/run_functional_evals.mjs audiorective --ids 154,155,156 --runs 3. All nine runs opened the skill and met both expectations. Solver and grader together used 1043547 input and 4791 output tokens.

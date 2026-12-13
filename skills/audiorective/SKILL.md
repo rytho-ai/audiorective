@@ -82,7 +82,7 @@ Find your job in **Choosing a capability**, then open the reference section it n
 | `@audiorective/host/webclap`           | WebCLAP instrument/effect host with reactive `params`, `saveState`/`loadState`.                                                                               | `host.md`                     |
 | `@audiorective/react`                  | `useValue`, `createEngineContext`, `EngineProvider`, `useEngine`.                                                                                             | `react.md`                    |
 | `@audiorective/threejs`, `/playcanvas` | Scene bindings for positional audio.                                                                                                                          | `threejs.md`, `playcanvas.md` |
-| `@audiorective/devtools`               | `measureLatency` / `assertLatency` for a processor's declared latency.                                                                                        | `core.md`                     |
+| `@audiorective/devtools`               | Processor latency, exact tone levels, crossfade and voice click checks with controls.                                                                         | `devtools.md`                 |
 
 ## Easy to miss
 
@@ -278,7 +278,7 @@ Every other thrown message is in its area's reference, in its "Common errors" se
 | `defineModule…`, `Module "…`, `createCatalog:…`, `AudioEngine.keyed:…`, `defineGraph: … delay-free loop…`, `defineGraph: … carries one signal per voice…`, `defineGraph: fade…`                                                                                                                                                                          | `modules.md`                               |
 | `createRack:…`, `Refused: …`                                                                                                                                                                                                                                                                                                                             | `rack.md`                                  |
 | `summarizePeaks:…`, `encodeWav:…`, `Sound…`, `Note needs…`, `Sampler is disposed.`, `createEngine:…`, `AudioEngine disposed…`, `AudioProcessor.connect:…`, `registerWorklet:…`                                                                                                                                                                           | `core.md`                                  |
-| `measureLatency:…`, `useEngine…`, `attach:…`                                                                                                                                                                                                                                                                                                             | `devtools.md`, `react.md`, `playcanvas.md` |
+| `devtools:…`, `measureLatency:…`, `useEngine…`, `attach:…`                                                                                                                                                                                                                                                                                               | `devtools.md`, `react.md`, `playcanvas.md` |
 
 All under `references/`.
 
