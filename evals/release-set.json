@@ -4,7 +4,7 @@
   "model": "sonnet",
   "runs": 3,
   "functional": {
-    "ids": [151, 152, 153, 114, 16, 19, 70, 20, 25, 94, 78, 118],
+    "ids": [151, 152, 153, 114, 16, 19, 70, 20, 25, 94, 78, 118, 157],
     "why": {
       "151": "dsp tables (probe set)",
       "152": "MidiToCv cancel (probe set)",
@@ -17,9 +17,9 @@
       "25": "recorder: voice-track capture (probe set)",
       "94": "DAW: Add synth button while the transport runs (probe set)",
       "78": "added: effects, EffectChain with a Distortion pedal, bypass, save and restore (the probe had no effects eval)",
-      "118": "added: analysis, Beat This! beat grid (the probe had no analysis eval)"
+      "118": "added: analysis, Beat This! beat grid (the probe had no analysis eval)",
+      "157": "added: analysis, LivePitch singing-practice line (reading.time, hold, voiced gaps, detectionLatency, engine time map); sonnet 3 runs scored 89% with the skill opened 3/3"
     },
-    "gaps": "No functional eval exercises LivePitch (analysis/live); add one before relying on this set for it.",
     "bars": {
       "expectationsMetMeanPct": 80,
       "routingFailures": 0,
@@ -28,7 +28,10 @@
     }
   },
   "trigger": {
-    "bars": { "shouldTriggerPct": 100, "shouldNotTriggerPct": 100 },
+    "bars": {
+      "shouldTriggerPct": 100,
+      "shouldNotTriggerPct": 100
+    },
     "baseline": "100% and 100% on evals/audiorective/trigger_eval.json at the time this set was written."
   }
 }

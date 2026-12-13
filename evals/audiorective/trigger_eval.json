@@ -198,5 +198,9 @@
   {
     "query": "In our video player the subtitles drift 300 ms behind the picture when playing over Bluetooth. We use the HTML <video> element and a WebVTT track; how do I sync them?",
     "should_trigger": false
+  },
+  {
+    "query": "Karaoke-style practice page for our choir app: a backing track plays while the singer's mic draws a live pitch line over the timeline, with the note and cents off showing large. The line has to sit where the singer actually heard the beat, and we need to tell them how far behind it can run. Gaps where they aren't singing a clear note.",
+    "should_trigger": true
   }
 ]
