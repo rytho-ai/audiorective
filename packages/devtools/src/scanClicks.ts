@@ -31,7 +31,7 @@ function orphanEdgePeaks(x: Float32Array, sampleRate: number, frame = FRAME): Fl
   const m = slidingMax(e, R, R);
   const tMin = Math.max(2, Math.round(T_MIN_SEC * sampleRate));
   const tMax = Math.min(N, Math.round(T_MAX_SEC * sampleRate));
-  const n = Math.ceil(N / frame);
+  const n = Math.floor(N / frame);
   const peaks = new Float32Array(n);
   const hot = new Int32Array(frame);
   const residual = (i: number, T: number): number => {
@@ -43,7 +43,7 @@ function orphanEdgePeaks(x: Float32Array, sampleRate: number, frame = FRAME): Fl
   for (let f = 0; f < n; f++) {
     const a = f * frame;
     let k = 0;
-    for (let i = a; i < Math.min(N, a + frame); i++) if (e[i]! >= HOT) hot[k++] = i;
+    for (let i = a; i < a + frame; i++) if (e[i]! >= HOT) hot[k++] = i;
     if (k === 0) continue;
     let bestT = tMin;
     let bestC = Infinity;
@@ -144,7 +144,7 @@ function scan(samples: Float32Array, options: ScanOptions) {
   return { peak, timeSeconds, framesAboveThreshold, frames, blindShare: frames ? blind / frames : 0, perFrame };
 }
 
-/** Find sharp edges without periodic twins (70–1100 Hz). Scans frames overlapping the requested interval. */
+/** Find sharp edges without periodic twins (70–1100 Hz). Scans complete 128-sample frames overlapping the requested interval. */
 export function scanClicks(samples: Float32Array, options: ScanOptions): ClickScan {
   const { sampleRate, dry, references, threshold = 0.2, startSeconds = 0, endSeconds = samples.length / sampleRate } = options;
   validate(samples, sampleRate);
@@ -155,14 +155,17 @@ export function scanClicks(samples: Float32Array, options: ScanOptions): ClickSc
       threshold >= HOT &&
       Number.isFinite(threshold) &&
       startSeconds >= 0 &&
+      startSeconds * sampleRate < Math.floor(samples.length / FRAME) * FRAME &&
       startSeconds < endSeconds &&
       endSeconds <= samples.length / sampleRate
     )
   )
-    throw new RangeError("devtools: expected 8000–384000 Hz, threshold at least 0.01 and a nonempty interval inside the recording");
+    throw new RangeError(
+      "devtools: expected 8000–384000 Hz, threshold at least 0.01 and an interval overlapping a complete frame inside the recording",
+    );
   if (
     (references && (dry || !references.length || references.some((r) => r.length !== samples.length))) ||
-    (dry && ![dry.latencySamples, dry.spreadSamples].every((x) => Number.isFinite(x) && x >= 0))
+    (dry && (dry.samples.length < FRAME || ![dry.latencySamples, dry.spreadSamples].every((x) => Number.isFinite(x) && x >= 0)))
   )
     throw new RangeError("devtools: use aligned equal-length references or one dry input with nonnegative latency and spread");
   for (const ref of references ?? []) validate(ref, sampleRate);

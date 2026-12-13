@@ -69,6 +69,15 @@ describe("isolated edges", () => {
     expect(scanClicks(hit, { sampleRate, startSeconds: 0.6 }).peak).toBe(0);
     expect(scanClicks(hit, { sampleRate, threshold: 0.6 }).controls).toEqual({ positive: false, negative: true, passed: false });
   });
+  it("keeps an incomplete final frame out of the neighbouring reference ceiling", () => {
+    const output = new Float32Array(320).fill(0.4, 200);
+    const reference = new Float32Array(320).fill(0.5, 300);
+    const result = scanClicks(output, { sampleRate, references: [reference] });
+    expect(result.frames).toBe(2);
+    expect(result.framesAboveThreshold).toBe(1);
+    expect(result.peak).toBeCloseTo(0.4);
+    expect(() => scanClicks(output, { sampleRate, startSeconds: 280 / sampleRate })).toThrow(/interval/);
+  });
   it("rejects an empty comparison or inverted interval", () => {
     expect(() => scanClicks(hit, { sampleRate, references: [] })).toThrow(/aligned/);
     expect(() => scanClicks(hit, { sampleRate, startSeconds: 0.6, endSeconds: 0.5 })).toThrow(/interval/);
