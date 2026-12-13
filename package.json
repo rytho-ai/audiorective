@@ -24,6 +24,7 @@
     "lint-fix": "oxlint --type-aware --fix",
     "format": "prettier . --check",
     "format-fix": "prettier . --write",
+    "eval:release": "node evals/run_release_evals.mjs",
     "release": "bumpp -r --all"
   },
   "keywords": [],
