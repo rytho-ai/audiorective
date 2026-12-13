@@ -11,3 +11,15 @@ Rank by fully correct samples out of 18 (compiles and meets all three expectatio
 M1 and M6 each produced three factories, M2 used samples plus options and two batch requests, M3 used one object with aligned renders and sample coordinates, M4 used reference arrays, and all M5 samples used scanClicks with seconds. Compare standalone functions with a rate-bound factory and batched tones. Agents often looked in analysis, so route to devtools explicitly.
 
 Keep the existing latency API, core-only dependency direction, exact Hann projection, linear blend and smooth-carrier diagnostics, 128-sample orphan frames, dry latency compensation and aligned reference ceilings. Preserve app thresholds (0.2 voice, 0.1 synthetic) and independent Bessel predictions.
+
+## Decision
+
+| Arm       | Fully correct | Compiled | Expectations | Input / output tokens |
+| --------- | ------------- | -------- | ------------ | --------------------- |
+| FFT only  | 0/18          | 18/18    | 35/54        | 522231 / 30714        |
+| Functions | 18/18         | 18/18    | 54/54        | 524588 / 6569         |
+| Meter     | 18/18         | 18/18    | 54/54        | 525969 / 7301         |
+
+Both candidates passed all three runs of each task. The final preregistered tie-break selects measureTone, analyzeCrossfade and scanClicks. No evidence of a correctness difference between candidates. The control could compile custom implementations but failed the explicit reuse criterion on every task. This measures the cost of missing primitives, not the accuracy of each handwritten algorithm.
+
+Codex returned HTTP 403 during several calls. Repeated the affected tasks in batches of three, retaining successful originals and filling only missing slots in runner order. guess.json contains the 54 scored solutions, ordered expectation booleans and [input, output] token pairs per call. Counts above cover scored calls only. Desire (including clustering) used 337189 / 11030. Codex billing unavailable, Claude spend $0.
