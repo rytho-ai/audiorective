@@ -6,6 +6,19 @@ Audiorective is a modular toolkit for Web Audio applications: instruments, seque
 
 The audio engine owns its state. Your interfaces read parameters, change values and call methods. React components and canvas or 3D views all control the same engine. None of them keeps its own copy of that state.
 
+## Start with your coding agent
+
+Paste this into Claude Code, Codex, Cursor or another coding agent, and replace the last line with what you want to build:
+
+```text
+Install the audiorective agent skills by running:
+npx skills add audiorective/audiorective --skill '*' -y
+Then read .agents/skills/audiorective/SKILL.md and follow it while you work.
+Build: a 16-step drum machine with a React UI.
+```
+
+The skill tells the agent which packages to use and which mistakes to avoid. To write the code yourself, continue with the next section. [Use the agent skills](#use-the-agent-skills) covers other ways to install them.
+
 ## Play your first sound
 
 Install core in a browser application:

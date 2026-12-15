@@ -8,6 +8,19 @@ The audio engine owns its state. React, three.js, PlayCanvas or a plain canvas r
 
 It also ships [agent skills](#agent-skills). With them, a coding agent builds on these packages instead of starting from scratch.
 
+## Start with your coding agent
+
+Paste this into Claude Code, Codex, Cursor or another coding agent, and replace the last line with what you want to build:
+
+```text
+Install the audiorective agent skills by running:
+npx skills add audiorective/audiorective --skill '*' -y
+Then read .agents/skills/audiorective/SKILL.md and follow it while you work.
+Build: a 16-step drum machine with a React UI.
+```
+
+The skill tells the agent which packages to use and which mistakes to avoid. To write the code yourself, start with the quick start below.
+
 ## Quick start
 
 ```sh
