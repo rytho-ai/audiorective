@@ -115,7 +115,6 @@ h1#_top,
 .sidebar-content a[aria-current="page"]:focus {
   color: var(--sl-color-accent-high);
   background-color: var(--sl-color-accent-low);
-  box-shadow: inset 2px 0 0 var(--sl-color-accent);
 }
 .sidebar-content .sl-badge {
   font-family: var(--sl-font);
