@@ -10,6 +10,28 @@ Modular toolkit for web audio development. Independent, composable packages that
 - `skills/` — consumer-facing skills (install via `npx skills add audiorective/audiorective`): `audiorective` for building apps, `audio-processor-authoring` for writing processors. See "Skills" below.
 - `evals/` — trigger and functional test sets for the skills, and API-affordance suites (`evals/affordance/`)
 
+### Writing a docs page
+
+A page in `docs/` is for a developer who wants to get a job done. It keeps:
+
+- which API to use, and in what order;
+- the pitfall that bites in normal use;
+- one example per idea.
+
+Everything else lives somewhere it is maintained with the code:
+
+- **One API's behavior** (a member, a default, an option, a limit, an error) goes in that API's JSDoc. It reaches the page through a generated block.
+- **Format edge cases, other applications' quirks and verification records** go on a compatibility page such as `dawproject-support.md`.
+- **Text that already exists elsewhere** is deleted, after a grep confirms it. Link to it instead.
+
+Writing style:
+
+- Plain words, one idea per sentence, no em-dash asides, American spelling.
+- Never claim more than the code does.
+- A heading's text is its anchor. Rename a heading only together with every link to it, including the skills' section names.
+- An example without `fragment:` in its fence is type-checked. Fix the example; do not turn it into a fragment.
+- A page over about 2,000 words of hand-written prose is a sign it mixes jobs. Split it into a hub and topic pages, as `core` and `daw` are.
+
 ## Monorepo Structure
 
 ```
