@@ -2915,7 +2915,11 @@ export class Project {
     this.replace(track, { solo }, {}, this.valueWriteIsEdit);
   }
 
-  /** Set a track's stereo position from -1 (left) to 1 (right); 0 is centre, the default. Outside `project.edit` it makes no Undo step and no new `cells.version`. */
+  /**
+   * Set a track's stereo position from -1 (left) to 1 (right); 0 is centre, the default. Outside `project.edit` it makes no Undo step and no new `cells.version`.
+   * A channel pans a mono input with the equal-power law (about -3 dB per side at center). It pans a stereo input with the stereo law, which plays the same signal 1.41 times louder at center and 2 times louder at the sides.
+   * A track with a plug-in, an effect or a stereo clip uses the stereo law; a track of mono clips alone uses the mono law. When a device change switches a track between mono and stereo, the level glides over the 25 ms crossfade.
+   */
   setTrackPan(trackId: string, pan: number): void {
     assertProjectActive(this);
     const track = this.s.tracks.find((item) => item.id === trackId);
@@ -3353,6 +3357,7 @@ export class Project {
   /**
    * Replaces a track's whole modulation (the modulators' patch and the routes), checked against its effects like `addTrackModulationRoute`. This is what a saved song restores. Part of the surrounding
    * `project.edit`. Throws for an unknown track and an invalid modulation.
+   * A parameter's modulation range is what its routes can sweep. The heard value is the base plus the routes' sum, kept inside the parameter's range.
    */
   setTrackModulation(trackId: string, modulation: TrackModulation): void {
     const track = this.modulationOf(trackId, "Project modulation");
@@ -3654,6 +3659,7 @@ export class Project {
    * a table whose new range excludes a lane's point; `setTrackEffectPreset` also drops the lanes of a parameter the new slot no longer has (an equalizer with fewer bands) and refuses a macro that would drive a parameter that has a lane.
    * The same lane again changes nothing, `setDeviceParameter` keeps the lane, and a lane on `volume` is refused with a pointer to `setVolumeAutomation`. A lane is recorded per parameter, so Undo of one lane conflicts only with a later change to that lane. `rippleDelete` and an inserting `copyRange` move lane points exactly like the volume curve.
    * The `applyEdits` and MCP operation `setParameterAutomation { deviceId, parameterId, points }` takes the volume points' shape (`atBeat` and/or `atSeconds`, `value`, `shape?`).
+   * A point's `curve` outside -1 to 1 throws `RangeError`. The MCP `apply_edits` tool accepts `curve`, and `read_automation` returns it only for a bent segment. Ripple delete and `copyRange` carry a cut bend on, within 1% of the range; playback follows a bend through seek, loop and live edits. `curve` is saved in the project JSON, like `shape`.
    * A running Workspace starts, stops, seeks and loops an `AutomationCurve` for each lane with the transport; offline renders and `renderStems` build the same lanes. While a lane exists it wins over the stored value (the table value, `track.pan`, the send's `gain`), which is written again when the lane is removed.
    * A pan, a send level and an effect parameter are audio-rate: the lane is scheduled on the parameter's `AudioParam`, sample-accurate. A WebCLAP parameter is a value event, so the lane gives the plug-in timed values: one at each point, and along a linear segment one every 10 ms (`WEBCLAP_LANE_STEP_SECONDS`; a stepped parameter is rounded to its grid and repeats nothing).
    * Each value reaches the plug-in as a CLAP parameter event timed at the sample of its moment inside the render quantum, so a live page and an offline render program the same events. While a plug-in lane plays, the plug-in's reported value is not copied into `host.params` or the table; they keep the stored value, which the plug-in takes again when the lane goes.
@@ -3698,6 +3704,8 @@ export class Project {
    * controller's range, 0 to 127 or 0 to 16383 for `pitchBend`; shape `"linear"` or `"hold"`). An empty `points` removes the lane; a lane that does not exist yet is
    * added after the others. See `ControllerLane` for the units and the step rule. It is an undoable edit like `setVolumeAutomation` and part of the Project version, and `applyEdits` has the same operation (`setControllerLane`, positions as `atBeat` or `atSeconds`).
    * Undo of a lane edit is recorded per lane: a later change to another lane of the track does not block it, a later change to the same lane does (`conflict`). `rippleDelete` and an inserting `copyRange` move lanes with the song and keep each ramp's values outside the range.
+   * When a run begins (a start, a seek, a loop wrap, the arrangement switched back on, a loop edit), the Workspace chases the position: it sends each device only the controller, program and bank-select values that differ from what it last sent, and sends a bank select before its program change.
+   * At one time, a track's messages play in this order: note-offs, program changes, controllers and pitch bend, then note-ons. A program change has no rest value and stays. An edit to a lane while playing refills the look-ahead from the new lane; a value already sent stays until the next message.
    * `read_project` lists each lane and `read_automation` returns one in the rows this operation takes; `controller` is shown only for `channelController` (the controller number) and `polyPressure` (the key) and left out for the other expressions, so the rows read can be sent back unchanged.
    */
   setControllerLane(trackId: string, lane: ControllerLane): void {
@@ -3808,7 +3816,7 @@ export class Project {
     return { clip, name };
   }
 
-  /** `linkedTo` is a MIDI clip (on the timeline or in a Session slot) whose notes the new clip shares (as `duplicateClip(..., { linked: true })` does); `data.notes` and `data.events` are then ignored (the group shares both), and only `duration` and `sourceOffset` are the new clip's own. */
+  /** `linkedTo` is a MIDI clip (on the timeline or in a Session slot) whose notes the new clip shares (as `duplicateClip(..., { linked: true })` does); `data.notes` and `data.events` are then ignored (the group shares both), and only `duration` and `sourceOffset` are the new clip's own. With `timeBase: "seconds"`, `exportMidiFile` converts a seconds clip's position through the tempo map. */
   addMidiClip(trackId: string, data: ProjectMidiData, time: number, options: { id?: string; name?: string; linkedTo?: string } = {}): MidiClip {
     assertProjectActive(this);
     const track = this.track(trackId, "midi");
@@ -4025,6 +4033,7 @@ export class Project {
    * `resizeClip` right edge may then reach past the content (audio may pass the end of the recording). It replaces the clip, so inside `project.edit` Undo and Redo restore it, and `duplicateClip` keeps it. `clip.loop` is `undefined` without one. `0 <= start < end` holds for both kinds; `endSeconds` may not pass `sourceLength`.
    * A looped clip plays its content from its start (`sourceOffset`) up to the loop end, then repeats `[start, end)` until the clip ends; a clip whose `sourceOffset` is at or past the loop end enters the loop at its start. The left edge keeps its rules: a clip trimmed on the left starts where its playback was
    * (its `sourceOffset` moves to the content beat or recording second being played), and extending it to the left moves `sourceOffset` earlier. The loop is in content units, so no edge move changes it. `splitClip` keeps the loop on both pieces.
+   * Audio repeats play as one `AudioBufferSourceNode` with `loop`, `loopStart` and `loopEnd`. A file-backed clip reads the frames from its entry point to the loop end once, and loops that buffer. Gain automation times are seconds of the recording: on each pass the curve is read at the position being played, and the value steps from the curve's last frame to its first. Offline renders use the same scheduler.
    * A time-stretched clip cannot loop, and stretching a looped clip drops its loop. `setClipLoop(id, null)` on an audio clip plays the recording straight on from `sourceOffset`, so it cuts the clip to the audio the recording holds from there (`end <= sourceLength`) and drops a fade-out whose edge moved.
    */
   setClipLoop(clipId: string, loop: BeatRange | SecondsRange | null): void {

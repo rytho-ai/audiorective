@@ -98,7 +98,7 @@ if (clip?.kind === "audio" && clip.media) {
 }
 ```
 
-A saved file keeps only each clip's own window of audio. After reopening, audio outside that window is gone, so keep the original recording if you may want to untrim later.
+For a file-backed take, a saved file keeps only the part each clip plays. After reopening, audio outside that part is gone, so keep the original recording if you may want to untrim later. A recording held in memory is saved whole.
 
 `saveDawProject` and `saveWorkspace` build the whole file in memory. For a long take or a large song, stream into a file with `saveWorkspaceTo` or `saveDawProjectTo`. A song with file-backed audio must be saved through the Workspace, because `saveDawProject` cannot read that audio. Reopen from a `Blob` or `File` with `openWorkspace`, or with `openDawProjectBlob` for a project alone.
 

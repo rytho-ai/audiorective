@@ -36,7 +36,7 @@ export interface ExtensionDefinition<T> {
   summary?(data: T): unknown;
 }
 
-/** Define app data that belongs to a song. Read and change it with `project.extension(definition)`. */
+/** Define app data that belongs to a song. Read and change it with `project.extension(definition)`. Opening a file restores the extension's data. */
 export function defineExtension<T>(definition: {
   id: string;
   version?: number;

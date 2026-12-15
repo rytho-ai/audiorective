@@ -43,13 +43,13 @@ const reopened = await openWorkspace(context, bytes, {
 // Inspect reopened.cells.warnings.value and reopened.project before playing.
 ```
 
-A file written by another application may hold audio the reader does not decode itself (Ogg Vorbis, Opus, MP3, FLAC, AAC, AIFF: whatever the browser decodes). `openWorkspace` and `workspace.open` give each such file to the context's `decodeAudioData`, resample the result to the context's rate with core's `resamplePCM` as `importAudioFiles` does, and open the clips as ordinary in-memory clips, so a file plays the same imported or opened, and the offline renders (`renderMixRange`, `renderSession`, `renderStems`, `exportAudioFallbackTo`) hear it. This happens before the song starts, and a large file costs its decode time at open. A file the browser cannot decode is named in `workspace.cells.warnings`, and its clips stay in the file unchanged, silent. Saving writes every compressed file back with its original bytes and path, edited clips included. The decoded start is the browser's: an MP3 with the LAME/Xing gapless header starts exactly, and one without it plays its encoder delay (1105 samples) late, because nothing in the file says otherwise. With `openDawProject` alone (Node, no decoder) the clips still exist with their place, length and window, and their `clip.media.pending` is `true`: they can be moved, trimmed and saved, but not read or played. `Workspace.create` over such a Project cannot play them, so open the file with `openWorkspace` instead.
+A file from another application may hold compressed audio (Ogg Vorbis, Opus, MP3, FLAC, AAC, AIFF: whatever the browser decodes). `openWorkspace` and `workspace.open` decode each such file with the context's `decodeAudioData` before the song starts, so a large file costs its decode time at open. The clips then behave like imported ones, and the offline renders hear them. A file the browser cannot decode is named in `workspace.cells.warnings`, and its clips stay silent. With `openDawProject` alone (Node, no decoder), such clips have `clip.media.pending` set to `true`. You can move, trim and save them, but not play them, and `Workspace.create` cannot play them either, so open the file with `openWorkspace`.
 
-`workspace.addWebClapDevice(trackId, bundleUrl)` is the way to put a plug-in on a track from a bundle URL alone: it loads the bundle once to read its identity, so no descriptor field is copied by hand and none can be guessed wrong.
+To put a plug-in on a track from a bundle URL alone, use `workspace.addWebClapDevice(trackId, bundleUrl)`. It loads the bundle once to read its identity, so you copy no descriptor field by hand.
 
 ## File > Open in a running app
 
-`openWorkspace` makes a **new** Workspace, so everything the page bound to the old one (mixer strips, `cells.error` and `cells.levels` subscriptions, the Loop button over `workspace.loop`, widgets over `workspace.project`) would have to be torn down and rebuilt. Use it for the first load, or when a second, separate engine should open the file (a render workspace on another context). For File > Open in an app that is already running, keep the Workspace and replace its song:
+`openWorkspace` makes a **new** Workspace, so everything the page bound to the old one (mixer strips, `cells` subscriptions, widgets over `workspace.project`) must be rebuilt. Use it for the first load, or when a separate engine should open the file. For File > Open in a running app, keep the Workspace and replace its song:
 
 ```typescript
 import { Project } from "@audiorective/daw/project";
@@ -57,27 +57,23 @@ await workspace.open(bytes); // Uint8Array, Blob, File or a Project; options: { 
 await workspace.open(new Project({ bpm: 120 })); // File > New: an empty or in-memory song
 ```
 
-`workspace.cells` holds every observable value as a read-only cell. For a MIDI piano roll, pass `project.tempoMap.secondsToBeat(workspace.position) - clip.time` as its playhead (beats from the clip's start). `workspace.cells.warnings` is a frozen array of load notices plus file-open notices passed through `WorkspaceOptions.warnings`; it is a tracked read, never mutated in place, and each new notice replaces it.
+`workspace.cells` holds every observable value as a read-only cell. For a MIDI piano roll, pass `project.tempoMap.secondsToBeat(workspace.position) - clip.time` as its playhead (beats from the clip's start). `workspace.cells.warnings` is a frozen array of load notices and the file-open notices passed through `WorkspaceOptions.warnings`. Each new notice replaces the array, so never mutate it.
 
-For recorded takes, capture `const anchor = workspace.takeAnchor()` before arming `AudioRecorder`; use `workspace.takePosition(anchor, take, measuredInputLatencySeconds)` when adding the result to `Project`. For `MidiRecorder`, capture the anchor the same way before `record()`; `takePosition` returns project seconds, so convert it with `project.tempoMap.secondsToBeat(...)` before `addMidiTake`, whose position is project beats.
+For a recorded take, call `workspace.takeAnchor()` before you arm `AudioRecorder` or call `MidiRecorder.record()`. When you add the result to `Project`, place it with `workspace.takePosition(anchor, take, measuredInputLatencySeconds)`. It returns project seconds, so for a MIDI take convert with `project.tempoMap.secondsToBeat(...)` before `addMidiTake`, which takes beats.
 
 ## Apply Project edits to the live graph
 
-Workspace batches edits made directly to its Project and applies changes to clips, tempo, mixer settings, volume automation, routes, built-in inserts and hosted patch state. It can also add or remove a bus with no new hosted device while preserving other tracks and transport.
+Workspace batches edits made directly to its Project and applies them to clips, tempo, mixer settings, volume automation, routes, built-in inserts and hosted patch state. It can also add or remove a bus that has no hosted device. Other tracks and transport are kept.
 
 - Use `await workspace.flush()` when the caller must wait for application, and observe `workspace.cells.error` for application errors.
 - Observe `workspace.cells.needsSync.value` when adding or removing ordinary tracks, then call `await workspace.sync()` to rebuild the graph and stop transport at the current position. Changes to the hosted device list of tracks that stay do not need it (see [Editing a running project](./daw-editing.md#editing-a-running-project)).
 - `workspace.checkpoint()` waits for light edits, folds live plug-in state into `Project` and returns it. `saveWorkspace()` and `saveWorkspaceTo()` call it before encoding.
 
-`Project.title`, `tracks`, `tempoMap`, `markers`, `masterVolume` and `clipTimeSeconds()` are tracked reads, and `project.cells.revision` counts structural commits. A MIDI clip's notes belong to its `MidiClip.midi`, so a note edit does not advance `revision`; `project.cells.content` re-runs for structural commits and for note edits, and `content.value.midi.get(clipId)` holds that clip's current `notes` and `duration`. Read it from an effect that must notice every saved change, such as a dirty flag. Commands (`duplicateClip`, `resizeClip`, `splitClip`, `snapshot`, `MidiClip.playbackEvents`) read content untracked, so calling one inside an `effect` does not subscribe it.
-
-DAWproject stores the master volume in its main channel. The companion audio export applies it to `mix.wav`. Track stems are tapped before master gain.
+`project.cells.revision` counts structural commits. A note edit belongs to `MidiClip.midi` and does not advance it. For an effect that must notice every saved change, such as a dirty flag, read `project.cells.content` instead: it re-runs for structural commits and note edits, and `content.value.midi.get(clipId)` holds that clip's current `notes` and `duration`. Commands such as `duplicateClip`, `resizeClip` and `splitClip` read content untracked, so calling one inside an `effect` does not subscribe it.
 
 ## Track and master levels
 
-`workspace.cells.levels` is a tracked cell with the post-fader peaks of the master and of each track in dBFS, and the master's loudness.
-
-`loudness` is the BS.1770-4 loudness of the **master** (see [Live loudness](./analysis.md#live-loudness)), each field `number | null`:
+`workspace.cells.levels` is a tracked cell with the post-fader peaks of the master and of each track in dBFS, and the master's loudness. `loudness` is the BS.1770-4 loudness of the **master** (see [Live loudness](./analysis.md#live-loudness)), each field `number | null`:
 
 ```ts
 import { effect } from "alien-signals";
@@ -101,11 +97,11 @@ effect(() => {
 });
 ```
 
-The cell holds the instantaneous peak. Peak hold and fall-back ballistics belong to the view: `mountLevelMeter` takes this dBFS value as its `source` and draws it as given, with no hold of its own, so hold the maximum in your callback if the UI needs a hold marker.
+The cell holds the instantaneous peak. `mountLevelMeter` draws its `source` as given, with no hold of its own, so hold the maximum in your callback if the UI needs a hold marker.
 
 ## Page-made instruments
 
-A MIDI track without a WebCLAP device can play a sound the page makes itself: `WorkspaceOptions.instruments` maps track IDs to core [`Sampler`](./core.md) options and plays that track's notes through its mixer channel.
+A MIDI track without a WebCLAP device can play a sound the page makes itself. `WorkspaceOptions.instruments` maps track IDs to core [`Sampler`](./core.md) options, and the track's notes play through its mixer channel.
 
 ```ts
 import type { SoundFactory } from "@audiorective/core";
@@ -129,7 +125,7 @@ const workspace = await Workspace.create(context, project, {
 });
 ```
 
-`instruments` can also be a function of each MIDI track's `id`, `name` and `kind`, so a saved song reopens without mapping names to ids first:
+`instruments` can also be a function of a MIDI track's `id`, `name` and `kind`, so a saved song reopens without mapping names to IDs:
 
 ```ts
 import { openWorkspace } from "@audiorective/daw";
@@ -146,7 +142,7 @@ const workspace = await openWorkspace(context, bytes, { instruments: (track) => 
 
 ## Sampler saved in the song
 
-A MIDI track can carry its own samples in the song file. `project.setTrackSampler(trackId, { zones })` gives the track a **saved sampler**: a list of zones, each with its own sample, the keys it answers to and how it plays. A song opened in a fresh `Workspace` with no `instruments` then sounds as it did when it was saved, which a `WorkspaceOptions.instruments` entry (code, not file content) cannot do.
+A MIDI track can carry its own samples in the song file. `project.setTrackSampler(trackId, { zones })` gives the track a **saved sampler**: a list of zones, each with a sample, the keys it answers to and how it plays. A fresh `Workspace` with no `instruments` then plays the song as saved, which an `instruments` entry (code, not file content) cannot do.
 
 **Who plays a MIDI track.** The first of these that exists:
 
@@ -156,7 +152,7 @@ A MIDI track can carry its own samples in the song file. `project.setTrackSample
 | 2     | An `instruments` entry for the track | `WorkspaceOptions.instruments` | no          |
 | 3     | The track's saved sampler            | `project.setTrackSampler`      | yes         |
 
-A track with a device ignores its saved sampler and its entry; a track with an entry ignores its saved sampler (the sampler stays in the song, silent in that Workspace). An app that passes no `instruments` behaves exactly as before.
+A source lower in the table is ignored when a higher one exists. An ignored sampler stays in the song, silent in that Workspace.
 
 ### Sampler zones
 
@@ -218,7 +214,7 @@ project.setTrackSampler(keys.id, {
 });
 ```
 
-**Make a drum kit.** One zone per key, from a sample for each drum. The kit below answers to the General MIDI keys for kick, snare and closed hat, so a standard drum clip plays it:
+**Make a drum kit.** Use one zone per key. This kit answers to the General MIDI keys for kick, snare and closed hat, so a standard drum clip plays it:
 
 ```ts
 import { Project } from "@audiorective/daw/project";
@@ -259,9 +255,9 @@ project.setTrackSampler(drums.id, {
 });
 ```
 
-Hear it with no `instruments`: `await Workspace.create(context, project)` or `openWorkspace(context, bytes)` plays the kit.
+With no `instruments`, `Workspace.create(context, project)` or `openWorkspace(context, bytes)` plays the kit.
 
-**Choke groups.** Zones that share a `chokeGroup` cut each other, as in the example below.
+**Choke groups.** Zones that share a `chokeGroup` cut each other:
 
 ```ts fragment: continues the drum-kit example above, where `drums` is its track
 project.setTrackSampler(drums.id, {
@@ -273,9 +269,9 @@ zones: [
 
 ````
 
-**In the file.** Each zone's audio is a 32-bit float WAV entry of the `.dawproject`, `audiorective/sampler/<track ID>/<zone ID>.wav`, and the zone's keys, `release`, `volume`, `name` and `chokeGroup` are in `audiorective/state.json` under `samplers`, so the file holds the samples once, as audio, and not as text. A saved sampler survives `saveWorkspace` and `openWorkspace` sample for sample. Opening reads each WAV; a sample that is missing or cannot be decoded is skipped and `cells.warnings` (the `warnings` of `openDawProject`) says which zone of which track, while the track's other zones still play. `project.overview()` and `read_project` list each track's zones (`id`, `name`, `lowNote`, `highNote`, `rootNote`, `release`, `volume`, `sampleRate`, `channels`, `frames`, `seconds`) and never the samples.
+**In the file.** A saved sampler survives `saveWorkspace` and `openWorkspace` sample for sample. A sample that is missing or cannot be decoded is skipped on open, and `cells.warnings` names the zone and track. The track's other zones still play.
 
-**Other DAWs.** The standard DAWproject elements hold no sampler: another DAW opens the track with its notes and no sound unless it has an instrument of its own for them. `portabilityReport(project)` says so in its `limitations` when any track has a saved sampler; `exportAudioFallbackTo` renders the track's sound for those who need to hear it.
+**Other DAWs.** Another DAW opens the track with its notes and no sound. `portabilityReport(project)` says so in its `limitations`, and `exportAudioFallbackTo` renders the track's sound for those who need to hear it.
 
 ## Resolve saved plug-in bundles
 
@@ -292,7 +288,7 @@ const workspace = await openWorkspace(context, file, {
 
 ## Device parameters
 
-One row shape lists the parameters of a WebCLAP plug-in and of a built-in effect, and one method changes either, so an agent or an app does not tell them apart.
+One row shape lists the parameters of a WebCLAP plug-in and of a built-in effect, and one method changes either.
 
 ```ts
 const rows = workspace.deviceParameters(device.id); // { id, name, kind, min, max, default, value, step?, unit?, text? }[], tracked
@@ -302,11 +298,11 @@ const slot = effectDeviceId(track.id, "lp"); // a built-in effect is "trackId:sl
 project.edit("Open the filter", () => project.setDeviceParameter(slot, "frequency", 4000)); // the data setTrackEffects writes
 ```
 
-- **Files.** `saveDawProject` writes the table as the `ClapPlugin`'s `Parameters`: one `RealParameter` per row with `parameterID` (the CLAP ID), `name`, `min`, `max`, `value` and `unit="linear"`, so other DAWs can read the values; the default and `step` (which `RealParameter` has no field for) go to the `audiorective/host.json` sidecar. `openDawProject` reads `RealParameter`, `IntegerParameter` and `BoolParameter` with a `parameterID` (a row it cannot read is skipped with one warning; a `RealParameter` with `unit="normalized"` is a 0..1 fraction that the Workspace maps into the plug-in's range when it loads, `linear` or no unit is the plug-in's own value, any other unit is skipped with one warning); without the sidecar a default is the value. The plug-in's own report replaces a table that does not match it when it loads. A file saved from the Workspace reopens with the same values heard. Bitwig Studio drops a `ClapPlugin` and the sidecar, so it shows none of this.
+- **Files.** A file saved from the Workspace reopens with the same values heard. How the table is stored, and what other DAWs read, is in [DAWproject support](./dawproject-support.md).
 
 ## Warnings with a code
 
-`workspace.cells.warnings` is the list of sentences. `workspace.cells.warningEntries` is the same list as objects, so an app can show a badge, filter by severity or react to one cause without matching text:
+`workspace.cells.warnings` is a list of sentences. `workspace.cells.warningEntries` is the same list as objects, so an app can filter by severity or react to one cause without matching text:
 
 ```ts
 import { WORKSPACE_WARNING_CODES, type WorkspaceWarning, type Workspace } from "@audiorective/daw/runtime";
@@ -318,7 +314,7 @@ const missing = entries.some((entry) => entry.code === "device.no-bundle");
 const when = new Date(entries[0]?.time ?? 0); // time is Date.now() of the moment the Workspace recorded it
 ```
 
-Offline renders (`renderMixRange`, `renderStems`, `renderSession`) return `warnings` as plain sentences and `warningEntries` as the same list with codes, and the MCP tools `listen` and `export_stems` pass both on.
+Offline renders (`renderMixRange`, `renderStems`, `renderSession`) return both lists too, and so do the MCP tools `listen` and `export_stems`.
 
 ### Warning codes
 
@@ -487,7 +483,7 @@ type WorkspaceWarningSeverity = (typeof WORKSPACE_WARNING_CODES)[WorkspaceWarnin
 
 ## Mount playback controls
 
-Pass `workspace.player` directly to `mountPlayer` for play, pause and seeking. Its seek bar follows the project duration in seconds, including clip and tempo edits. Programmatic seeks and stops update the view even while paused.
+Pass `workspace.player` to `mountPlayer` for play, pause and seeking. Its seek bar follows the project duration in seconds, including clip and tempo edits.
 
 ```typescript
 import { openWorkspace } from "@audiorective/daw";
@@ -502,8 +498,8 @@ controls.dispose();
 workspace.dispose(); // also disposes the project it opened
 ```
 
-The same view works with `Workspace.create()` and `openWorkspace()`. Pass a `destination` in all three paths for audible output, or connect `workspace.output` to your own graph. The widget borrows the transport. Your app still decides when to stop playback at the end or loop a region.
+The same view works with `Workspace.create()` and `openWorkspace()`. Pass a `destination` for audible output, or connect `workspace.output` to your own graph. The widget only borrows the transport, so your app decides when to stop at the end or loop a region.
 
 ## Runtime internals
 
-`Workspace` is a facade over small internal modules that are not part of the `daw/runtime` surface. Project stays the only owner of persistent data, and observable state stays in `Workspace.cells`.
+`Workspace` is a facade over internal modules that are not part of the `daw/runtime` surface. Project owns all persistent data, and observable state lives in `Workspace.cells`.

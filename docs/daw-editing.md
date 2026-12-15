@@ -23,7 +23,7 @@ if (receipt.status === "applied") project.undo({ expectedVersion: receipt.versio
 
 A request that conflicts or is rejected changes nothing. The [edit receipt](#edit-receipt) lists what an applied request changed, and the [clip selector](#clip-selector) says how an operation names a clip.
 
-**Notes.** Three operations change the notes of a MIDI clip (timeline or Session slot), in content beats (the beats of `clip.midi.notes`; see [MIDI clip windows](./daw-arrange.md#midi-clip-windows)). They join the request's one undo step, and a stale `expectedVersion` is a `conflict` like any other:
+**Notes.** Three operations change the notes of a MIDI clip, in content beats (see [MIDI clip windows](./daw-arrange.md#midi-clip-windows)). They join the request's one undo step, and a stale `expectedVersion` is a `conflict` like any other:
 
 ### Note operations
 
@@ -88,17 +88,15 @@ type EditNotesEdit = Readonly<{
 
 <!-- /api -->
 
-Linked clips share notes, so an edit reaches every placement. A note outside the clip's window is still editable; it just does not play.
+Linked clips share notes, so an edit reaches every placement.
 
-**Every edit has an operation.** Each public editing method of `Project` and `ProjectSession` has a JSON operation of the same name (`type` is the method name; fields are its parameters, with positions named `atBeat` or `atSeconds`). The methods that need PCM, plug-in bytes or are not edits have none; [MCP](./mcp.md#coverage-method-to-operation) lists each with its reason and every operation's fields.
+**Every edit has an operation.** Each public editing method of `Project` and `ProjectSession` has a JSON operation of the same name. [MCP](./mcp.md#coverage-method-to-operation) lists the few that have none and every operation's fields.
 
-**Overlaps.** Clips on one track may overlap: the direct methods never reject one, and playback and renders sound every clip (layered placements and `rippleDelete`'s `crossfade` rely on it). Only an `applyEdits` request checks, because an agent's JSON request is checked before it is published. A page that wants the same guard on direct calls checks the neighbours' `time` and `duration` (or `project.findClips({ trackId, range })`) before calling.
+**Overlaps.** Clips on one track may overlap. Direct methods never reject an overlap, and every clip sounds. Only an `applyEdits` request checks, because an agent's request is checked before it is published. For the same guard on direct calls, check the neighbors with `project.findClips({ trackId, range })` first.
 
-`{ type: "rippleDelete", range, crossfade? }` removes a time range from the whole song. Call it directly as `project.rippleDelete(range, { crossfade })`.
+`project.edit(label, () => { ... })` groups synchronous calls into one edit and rolls them all back if the callback throws. Mixer value setters called directly, outside an edit, make no Undo step and no new `project.cells.version`.
 
-`project.edit(label, () => { ... })` groups synchronous calls into one edit and rolls them all back if the callback throws. The mixer value setters are the one case with a second rule: called directly, outside an edit, they make no Undo step and no new `project.cells.version`, while inside `edit` or `applyEdits` they are part of that edit.
-
-`project.undo()` and `project.redo()` step through one history shared by every caller; `project.cells.history` holds the next labels. Undo returns `conflict` and leaves the Project alone when a later change touched what that edit changed. Passing `expectedVersion` makes any later change to the song a conflict.
+`project.undo()` and `project.redo()` step through one history shared by every caller; `project.cells.history` holds the next labels. Undo returns `conflict` and leaves the Project alone when a later change touched what that edit changed. Passing `expectedVersion` makes any later change a conflict.
 
 ### Clip selector
 
@@ -209,15 +207,15 @@ type ProjectEditReceipt = Readonly<
 
 Several people and agents can work on one `Project` in one page. Each names itself as an `author` on `project.edit`, `applyEdits`, `undo` and `redo`, so one writer takes back its own work without touching the others' later edits. `project.cells.historyEntries` lists the steps that can be undone and redone.
 
-The scope is one `Project` in one page. There is no merging across machines and no locking: writers share the history, the version and the conflict rules above.
+The scope is one `Project` in one page. There is no merging across machines and no locking.
 
 ## Share what is selected
 
-`selectionFor(project)` from `@audiorective/daw/selection` returns the one shared `ProjectSelection` of that Project, so separate views and agent tools share it by passing the Project; it is the person's. It is plain JSON in a tracked `selection.state`, outside the file, undo and `project.cells.version`. Zoom, scroll and tools stay in the app, and the playhead stays on `Workspace`.
+`selectionFor(project)` from `@audiorective/daw/selection` returns the one shared `ProjectSelection` of that Project, so separate views and agent tools share it by passing the Project. It is plain JSON in a tracked `selection.state`, outside the file, undo and `project.cells.version`. Zoom, scroll and tools stay in the app.
 
-**One selection per writer.** `selectionFor(project, "ann")` returns the selection of the writer named `"ann"`, with the same API as the shared one; writers do not see each other's selections. `selectionsOf(project)` is a tracked cell of every named writer's state keyed by name, and `releaseSelection(project, "ann")` removes a writer. An agent tool set built with `author` keeps its own selection here (see [MCP](./mcp.md)).
+**One selection per writer.** `selectionFor(project, "ann")` returns the selection of the writer named `"ann"`, with the same API. `selectionsOf(project)` is a tracked cell of every writer's state, and `releaseSelection(project, "ann")` removes a writer. An agent tool set built with `author` keeps its own selection here (see [MCP](./mcp.md)).
 
-**A live pointer per writer.** `selection.point({ trackId, beat })` records where that writer is pointing on the timeline, in the same tracked `state` that `selectionsOf` exposes, so every subscriber can draw it. `point` does not throttle: an app that updates it on every mouse move may throttle itself.
+**A live pointer per writer.** `selection.point({ trackId, beat })` records where that writer is pointing, in the same `state`, so every subscriber can draw it. `point` does not throttle; an app that calls it on every mouse move may throttle itself.
 
 ```ts fragment: app event wiring, with the app's own hit test and drawing
 const mine = selectionFor(project, "ann");
@@ -238,11 +236,11 @@ effect(() => {
 
 `renderMixRange(workspace, { expectedVersion, range, ... })` renders a range of the full mix offline, without interrupting playback, and measures it. Pass the `version` you read from the project, so a render never hears a song that moved on. The [loudness measurement](./analysis.md#loudness) in `loudness` is that of the returned PCM.
 
-For a bounce, render a track or a few with `trackIds` and `includeMaster: false`, then add the PCM as an audio clip with `addAudioClip`: it plays at the level of its source through the master, instead of being attenuated by the master volume twice.
+For a bounce, render the tracks you want with `trackIds` and `includeMaster: false`, then add the PCM as an audio clip with `addAudioClip`. Otherwise the master volume applies twice.
 
 ## Editing a running project
 
-`Workspace` watches `project.cells.revision` (and the `project` setter). Edit `Project` directly and the change is heard; there is no commit step.
+`Workspace` watches `project.cells.revision`. Edit `Project` directly and the change is heard; there is no commit step.
 
 ```typescript
 const track = project.tracks[0]!;
@@ -260,11 +258,11 @@ workspace.cells.warnings.value; // frozen array of non-fatal notices (sentences)
 workspace.cells.warningEntries.value; // the same notices with a code, severity and time, tracked
 ```
 
-**Light edits** keep the same tracks: tempo map, clips (including envelopes, fades, gain automation and warp or stretch), effect settings and macros, device state bytes, device parameter values, mixer (master volume, track volume, mute, solo, pan), volume automation, track routing and sends, adding or removing a bus track that hosts no device, and adding, removing or reordering the devices of a track that stays. They apply in place and hosts that stay stay loaded. A device change loads the new plug-ins off to the side, then rewires only that track's chain in one step while playback continues: the other tracks play on, the edited track crossfades from its old chain to the new one over 25 ms, and sounding notes on a MIDI track whose first device changed are ended. A removed plug-in's last state is kept in the Undo step that brings it back. A plug-in whose bundle cannot load is a warning and the track plays without it, as after `sync()`. Editing while playing is click-free: mixer, send and effect changes ramp over about 10 ms, and a clip edit under the playhead (move, trim, split, source range) crossfades over 12 ms from a shared cut time, so shifting audio by whole periods is inaudible. A clip trimmed to the playhead and a seek while playing fade the same way, and a device change on a playing track crossfades from the old chain to the new over 25 ms. A clip's own start and end stay hard cuts unless the clip has a fade. A channel pans a mono input with the equal-power law (about -3 dB per side at centre) and a stereo input with the stereo law, which plays the same signal 1.41 times louder at centre (2 times at the sides); the input follows the widest connection. When a device change turns a mono audio track stereo (its first plug-in, with only mono clips and no effects) or back, the track crosses between two ways into the strip, one per law, with gains scheduled ahead of time, so the level glides over the 25 ms crossfade and no graph edit is ever heard (the way is changed only while its gain is 0). The final level rule is the law's: a track with a plug-in, an effect or a stereo clip pans with the stereo law, a track of mono clips alone with the mono law. A track the project does not describe (an instrument sound, a bus) is asked what its sources carry (a probe in the audio graph) just before the swap and the last answer is kept, so the same switch applies; if nothing was sounding to measure, it plays the plain crossfade. Device changes made while a width switch is still under way (about 0.15 s) also play the plain crossfade. Clip edits use a 40 ms lead before the cut (`playbackLead`), device changes 25 ms. Splitting a clip under the playhead crossfades like any other clip edit: the second half joins the 12 ms ramp at the level the seam is at, so the old source and the two halves always add up to one. Moving a playing MIDI clip keeps the notes that still sound at the playhead at the same pitch (they end where the moved note ends), ends the ones the new place no longer covers with their normal release, and starts notes the new place newly covers. A MIDI note edit ends only the sounding notes it changed or removed; a note it re-pitches or moves so that it still covers the playhead starts again at once at its new pitch with its own velocity and ends where the note ends. Clip edits stay click-free at any rate, such as a 60 Hz drag: a source cut while it is still fading in or out falls on from its current level instead of jumping. Edits coalesce: any number of edits in one synchronous burst cause one application in the next microtask. Applications never overlap. Device-state restore is asynchronous, so edits that arrive during one queue exactly one more application that reads the latest `Project`.
+**Light edits** keep the same tracks: tempo, clips, effects, device parameters, mixer, automation, routing, sends, and adding, removing or reordering the devices of a track that stays. They apply in place while playback continues, without clicks. Many edits in one synchronous burst cause one application, and applications never overlap.
 
-**Structural edits** add, remove or retype tracks (a bus without devices is a light edit). `sync()` stops transport, captures live plug-in state, reloads WebCLAP hosts and rebuilds routing; it is slow, asynchronous, can fail and interrupts sound. For that reason the workspace never runs it by itself. It sets the read-only `workspace.cells.needsSync` and leaves transport and hosts untouched, so the UI can offer a rebuild action at a moment the user accepts a glitch. `sync()` clears `needsSync` and applies everything in `Project`, including light edits made meanwhile. While `needsSync` is true the other light edits (clips, tempo, routing, devices) wait for `sync()`, or take effect if the topology is restored first; only the mixer (master volume, track volume, mute, solo, pan) and the effects and macros of tracks that are already loaded keep following the Project, so a fader never freezes while a rebuild is pending.
+**Structural edits** add, remove or retype tracks (a bus without devices is a light edit). `sync()` stops transport and rebuilds every host and route, so it is slow, can fail and interrupts sound. The workspace never runs it by itself. It sets `workspace.cells.needsSync` instead, so the UI can offer a rebuild at a moment the user accepts a glitch. `sync()` clears `needsSync` and applies everything in `Project`. While `needsSync` is true, only the mixer and the effects and macros of loaded tracks keep following the Project; other light edits wait for `sync()`.
 
-Edits the runtime makes itself, such as capturing plug-in state into `Project` during `sync()` or `save()`, are marked as already applied, so they cause no second application. Callers never need to refresh the runtime after an edit: light edits propagate by themselves, and `sync()` is the one explicit operation, for a structural change reported by `cells.needsSync`.
+Edits the runtime makes itself, such as capturing plug-in state during `sync()` or `save()`, cause no second application. Callers never need to refresh the runtime after an edit.
 
 ## Extensions
 
@@ -312,4 +310,4 @@ project.extension(patterns).value; // open it once so project.extensionSummaries
 project.extensionSummaries(); // [{ id: "patternbox.patterns", summary: [...] }]
 ```
 
-- **Files.** The data is saved as `extensions/<id>/data.json` inside the `.dawproject` archive with its `version`; other DAWs ignore it. Opening a file restores it; `validate(data, version)` checks or migrates it, and data it rejects reads as `defaultValue()` while staying in the file until the app changes it. An app that does not define an extension keeps its data unchanged when it opens, edits and saves the file. Any other archive file this codec does not use is kept and written back unchanged too; a file that this save writes itself takes precedence.
+- **Files.** The data is saved as `extensions/<id>/data.json` inside the `.dawproject` archive with its `version`; other DAWs ignore it. `validate(data, version)` checks or migrates data read from a file. An app that does not define an extension keeps its data unchanged when it opens, edits and saves the file.

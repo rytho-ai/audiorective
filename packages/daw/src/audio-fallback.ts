@@ -33,6 +33,7 @@ const MAX_WRITE_LAG = 16 * CHUNK_FRAMES;
  * media chunks load, device messages land and the OPFS writer catches up, so contention on the main thread cannot drop frames, and the same project exports the same samples. It can finish faster or slower than the project's length.
  * The ZIP holds `mix.wav`, per-track post-mixer `tracks/<id>.wav` and `manifest.json`. The mix includes hosted WebCLAP instruments and effects; the source project and its playback keep running. Captured PCM is temporarily stored in browser OPFS and removed after export; the offline context itself holds one channel of the whole render (about 11.5 MB per minute at 48 kHz).
  * It rejects unresolved devices (including a custom effect with no definition: a backup that quietly lacks an effect is not a backup), missing frames, cancellation, an offline render the browser cannot allocate and storage failures instead of delivering a knowingly incomplete backup.
+ * The per-track stems are taps before latency compensation, cut at the same frame as the mix.
  * A project with more than 15 tracks exports the full mix without stems because one recorder supports at most 32 packed channels. This ZIP is a companion audio delivery, not a second DAWproject or an editable plug-in replacement. Retain file-backed `AudioMedia` until the export settles.
  */
 export async function exportAudioFallbackTo(

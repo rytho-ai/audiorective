@@ -203,6 +203,11 @@ export type { TakeAnchor } from "./take-placement";
  * A seek made while playing keeps `clock.state` and `player.isPlaying` at `playing` during that wait: the playhead holds at the target, nothing sounds, and audio resumes from the exact requested frame (a `play()` during the wait resolves when it has).
  * A media read that fails is reported once in `cells.error` and its clip is skipped for the rest of that playback run; the next `play()` or `seek()` reads it again, and a successful read clears the error (a replaced or removed clip never inherits it).
  * A missing or mismatched bundle yields a warning and leaves that track's device silent.
+ * Light edits apply without clicks. Mixer, send and effect changes ramp over about 10 ms. These crossfade over 12 ms from a shared cut time: a clip edit under the playhead (move, trim, split, source range), a clip trimmed to the playhead, and a seek while playing.
+ * A device change on a playing track crossfades from the old chain to the new over 25 ms, and sounding notes on a MIDI track whose first device changed are ended. A clip's own start and end stay hard cuts, unless the clip has a fade. Edits at a high rate, such as a 60 Hz drag, stay click-free, because a source cut while it is still fading falls from its current level.
+ * A plug-in whose bundle cannot load is a warning, and the track plays without it. A removed plug-in's last state is kept in the Undo step that brings it back. Device-state restore is asynchronous: edits that arrive during one queue exactly one more application, and that application reads the latest `Project`.
+ * Moving a playing MIDI clip keeps the notes that still sound at the playhead at the same pitch. It ends the notes the new place no longer covers, with their normal release, and starts the notes the new place newly covers.
+ * A MIDI note edit ends only the sounding notes it changed or removed. A note it re-pitches or moves so that it still covers the playhead starts again at once, at its new pitch and velocity.
  */
 export class Workspace {
   readonly context: AudioContext;
@@ -250,6 +255,7 @@ export class Workspace {
     /**
      * How many samples the audible output lags the transport position: tracks are aligned to the slowest one (plug-in and effect latency, through buses and sends), so
      * everything plays that late together. 0 when nothing is latent. `position` and the transport are not shifted: an app that draws a playhead against the sound subtracts this.
+     * A track that needs no latency compensation gets no delay node, so a project with no latent processing builds the same graph, and renders the same samples, as one without compensation.
      */
     latency: ReadonlyCell<number>;
     /**
@@ -1944,6 +1950,8 @@ export class Workspace {
    * A MIDI Session clip loops over its length through the track's first device or its instrument; notes still sounding are released when the track changes clip, stops or returns to Arrangement, and that track's Arrangement MIDI is not sent while a Session clip holds it. Non-note MIDI events in a clip are not sent from Session.
    * It sends its controllers, pitch bend, program changes and pressure as the Arrangement does for the same content: the values before the clip's window (its loop, for a looped clip) are carried to the start of every pass, and a pedal still down at a pass end is released there.
    * When the clip stops, is replaced, or the transport stops or pauses, each performance controller it moved goes back to rest (pedal up, bend centre), unless a later clip took it over; a seek chases the new position instead, so a pedal held on both sides is not lifted.
+   * The Session launches a looped audio clip as a launcher buffer clip over the whole recording, looping the clip's loop; one beat equals one second there. A clip shorter than its first pass loops only up to where the Arrangement stops, and the same holds for a MIDI loop that ends after the clip.
+   * A looped MIDI clip plays `[startBeat, startBeat + min(loop length, duration))` on each pass.
    * A tracked reader: it re-runs when the Session grid changes and the launcher clips are replaced to match.
    */
   sessionClip(trackId: string, clipId: string): SessionClip | null {
@@ -2390,7 +2398,7 @@ export class Workspace {
     return this.tracks.get(trackId)?.effects.readFilterResponse(slotId, frequencies, magnitudes, phases) ?? false;
   }
 
-  /** Borrow a post-fader track output for the mixer's meter, or use output for the master meter. Exported individual stems are taken there, before downstream bus processing, while the exported mix passes through all buses. */
+  /** Borrow a post-fader track output for the mixer's meter, or use output for the master meter. Exported individual stems are taken there, before downstream bus processing, while the exported mix passes through all buses. The per-track stems are taps before latency compensation, cut at the same frame as the mix. */
   trackMixerOutput(trackId: string): AudioNode | undefined {
     return this.mixer.tap(trackId);
   }
@@ -2468,7 +2476,7 @@ export class Workspace {
 
   /**
    * The notes a track's generator plays in `range` (arrangement beats, half-open; a note belongs to the range its start is in): the same notes, from the same windows, that live play and renders ask
-   * for, with the generator's parameter lanes and the song as they are now, so the same song gives the same notes. A note may ring past `range.endBeat`. Nothing is written and nothing is cached or reported:
+   * for, with the generator's parameter lanes and the song as they are now, so the same song gives the same notes. It returns the generator's keys as written; they sound through the tuning table once they are written into a clip. A note may ring past `range.endBeat`. Nothing is written and nothing is cached or reported:
    * a `generate` that throws or returns notes that break its rules throws here, where playback would report it in `cells.error` and drop the notes. Throws for an invalid range, a track without a
    * generator and a generator that `WorkspaceOptions.generators` does not hold.
    */

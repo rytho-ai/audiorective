@@ -25,11 +25,13 @@ for (const [id, gain] of [
 }
 ```
 
-Routing saves to DAWproject channel destinations and post-fader sends. DAWproject files with pre-fader sends, extra send controls or other unsupported routing are rejected. The [DAWproject schema](https://github.com/bitwig/dawproject/blob/main/Project.xsd) defines those wire formats.
+Routing is saved as DAWproject channel destinations and post-fader sends. See [DAWproject support](./dawproject-support.md) for what a file from another DAW may hold.
 
 ## Effects
 
-`ProjectTrack.effects` is the ordered snapshot of a track's inserts: the built-in kinds, for an effect your own app defines [custom slots](#custom-effects), and [rack slots](#patches-on-tracks), a patch of wired modules as an insert. A bus track has the same effects. (In this guide "effects" are a track's own ordered inserts; a modular synth or user-routed graph is [`@audiorective/rack`](./rack.md).) The track's runtime effect chain is a data-driven layer over an [`EffectChain`](./effects.md#effectchain): it owns its effects, keeps processors with the same slot ID and type across edits, and reorders, adds and removes them with the chain's click-free crossfades. An empty chain passes audio through.
+`ProjectTrack.effects` is the ordered list of a track's inserts. A slot is a built-in kind, a [custom slot](#custom-effects) or a [rack slot](#patches-on-tracks). A bus track has the same effects. For a modular synth or a graph the user routes, see [`@audiorective/rack`](./rack.md).
+
+The runtime chain is an [`EffectChain`](./effects.md#effectchain). It keeps an effect that has the same slot ID and type across edits, and it crossfades changes without clicks. An empty chain passes audio through.
 
 #### Effect slots
 
@@ -190,15 +192,15 @@ project.setTrackEffects(track.id, [
 ]);
 ```
 
-Use `project.setTrackEffects(trackId, slots)` for headless project edits. The signal runs from the track's source through its hosted devices, then the effects, then the mixer. A device or effect that adds latency is lined up with the other tracks (see [Latency compensation](#latency-compensation)).
+Set a track's inserts with `project.setTrackEffects(trackId, slots)`. Audio runs from the source through the track's devices, then the effects, then the mixer. Effects that add latency are lined up with the other tracks (see [Latency compensation](#latency-compensation)).
 
-`project.setTrackEffectPreset(trackId, { effects, macros })` replaces a track's insert setup and macro settings in one edit (see [Effect macros](#effect-macros)).
+`project.setTrackEffectPreset(trackId, { effects, macros })` replaces the inserts and macro settings in one edit (see [Effect macros](#effect-macros)).
 
-The DAW's Devices panel inserts, adjusts, bypasses, reorders and removes Filter, Delay, EQ, Compressor, Limiter, Reverb and [Rack](#patches-on-tracks) slots (it does not insert custom ones, which come from `setTrackEffects`). DAWproject uses vendor-specific `BuiltinDevice` entries in order and versioned JSON settings in `plugins/`. Open the project in Audiorective to edit the inserts. Use the audio fallback when sharing the processed sound with another DAW.
+The Devices panel edits every built-in kind and [Rack](#patches-on-tracks) slots. It cannot insert a custom slot, so add those with `setTrackEffects`. Another DAW cannot edit these inserts, so send it the audio fallback instead.
 
 ### Custom effects
 
-An app puts its own effect on a track or bus by defining it with `defineEffect({ id, name, parameters, create })` from `@audiorective/daw/project`, giving the definition to the Workspace, and adding a `custom` slot built with `definition.slot(...)`.
+To put your own effect on a track or bus, define it with `defineEffect({ id, name, parameters, create })` from `@audiorective/daw/project`. Give the definition to the Workspace, then add a `custom` slot built with `definition.slot(...)`.
 
 For an effect backed by an AudioWorklet, see the worked [bit crusher](./effects.md#an-effect-that-runs-on-the-audio-thread).
 
@@ -242,14 +244,16 @@ song.edit("More drive", () => song.setDeviceParameter(effectDeviceId(lead.id, "f
 await live.flush();
 ```
 
-- **Renders and files.** `renderMixRange`, `renderStems`, `renderSession` and `exportAudioFallbackTo` build the same effects on their offline contexts, so a render includes them. A slot that cannot be built passes dry in a render exactly as it does live; `exportAudioFallbackTo` refuses instead (see [A render passes a missing effect dry](./daw-files.md#a-render-passes-a-missing-effect-dry)).
-- **Limits.** A custom effect's parameters (and its `wet`) take [parameter automation](#parameter-automation) and [macro targets](#effect-macros) when the created effect has a schedulable param (`param({ bind })`) of that ID.
+- **Renders and files.** Every offline render builds the same effects, so a render includes them. A slot that cannot be built passes dry in a render, as it does live. `exportAudioFallbackTo` refuses instead (see [A render passes a missing effect dry](./daw-files.md#a-render-passes-a-missing-effect-dry)).
+- **Limits.** A custom effect's parameters and its `wet` take [parameter automation](#parameter-automation) and [macro targets](#effect-macros) when the effect has a schedulable param with that ID.
 
 ### Patches on tracks
 
-A module ([`defineModule`](./modules.md)) is a processor declared as data, and a [rack](./rack.md) keeps wired modules equal to a patch of plain JSON. A track uses them in three ways, and in each the patch is part of the song: saved with it, edited as one Undo step and played the same live and in every offline render. Give the Workspace the module types a patch may name (`WorkspaceOptions.modules`, each a type or a `catalogEntry(Type, options)` that builds with construction options such as a `MidiToCv` `scale`; `audio-in`, `audio-out` and `midi-to-cv` are always there), and pass them again when opening a file.
+A module ([`defineModule`](./modules.md)) is a processor declared as data, and a [rack](./rack.md) keeps wired modules equal to a JSON patch. A track can use a patch in three ways. In each, the patch is saved with the song, edited as one Undo step and played the same live and in every offline render.
 
-**A module as an insert.** `moduleEffect(Type, options?)` from `@audiorective/daw/runtime` makes an `EffectDefinition` from a module type: pass it in `WorkspaceOptions.effects` and use it like any [custom effect](#custom-effects); its params take lanes and macros.
+Give the Workspace the module types a patch may name with `WorkspaceOptions.modules`, and pass them again when you open a file. Use `catalogEntry(Type, options)` for a type that needs construction options. `audio-in`, `audio-out` and `midi-to-cv` are always there.
+
+**A module as an insert.** `moduleEffect(Type, options?)` from `@audiorective/daw/runtime` makes an `EffectDefinition` from a module type. Pass it in `WorkspaceOptions.effects` and use it like any [custom effect](#custom-effects). Its params take lanes and macros.
 
 **A patch as an insert.** A `rack` slot holds a whole patch: `rackSlot({ id, patch, parameters? })` builds one, and the track's audio runs through it.
 
@@ -298,17 +302,17 @@ await live.flush();
 
 **A patch as an instrument.** `project.setTrackPatch(trackId, { patch, parameters?, voices? })` gives a MIDI track a patch to play.
 
-**Exposed parameters.** A patch lists the params it exposes as device parameters (`parameters`, one row per `"moduleId.paramName"`, number params only). The rows are listed by `workspace.deviceParameters(deviceId)` (`kind: "effect"` for a rack insert at `effectDeviceId(trackId, slotId)`, `kind: "patch"` for an instrument at `patchDeviceId(trackId)`), set with `project.setDeviceParameter`, and driven by [macros](#effect-macros) (insert only), like any effect parameter. `workspace.exposePatchParameter` adds or drops one row.
+**Exposed parameters.** A patch lists the number params it exposes in `parameters`, one row per `"moduleId.paramName"`. List the rows with `workspace.deviceParameters(deviceId)` and set them with `project.setDeviceParameter`. The device ID is `effectDeviceId(trackId, slotId)` for an insert and `patchDeviceId(trackId)` for an instrument. [Macros](#effect-macros) drive insert parameters only. `workspace.exposePatchParameter` adds or drops one row.
 
-**Editing a patch.** `workspace.patchRack(target)` is the live rack of an insert (`{ trackId, slotId }`) or an instrument (`{ trackId }`): a [hosted rack](./rack.md#under-a-host) whose verbs are each one Undo step of the song, and the patch's `layout` and `app` data ([App data](./rack.md#app-data)) are saved with it. `project.editPatch(target, patch, parameters?)` is what the rack calls. The agent tools of `@audiorective/rack/mcp` (`rackTools`) work on the rack `patchRack` returns.
+**Editing a patch.** `workspace.patchRack(target)` is the live rack of an insert (`{ trackId, slotId }`) or an instrument (`{ trackId }`). It is a [hosted rack](./rack.md#under-a-host), so each of its verbs is one Undo step, and the patch's `layout` and `app` data ([App data](./rack.md#app-data)) are saved with it. The agent tools of `@audiorective/rack/mcp` (`rackTools`) work on that rack.
 
-**Files.** `saveDawProject` writes a rack slot as a `BuiltinDevice` with `deviceID="audiorective.insert.rack"` in the same JSON state entry as the other inserts, and a patch instrument under `patches` of `audiorective/state.json`, which is **version 6**; a file written before it (version 5 and earlier) opens with no patch instrument, and a reader of version 5 refuses a version 6 file. Other DAWs do not play a patch: the portability report says so and the rendered audio fallback carries the sound. A patch that names a module type the Workspace lacks still opens and keeps its data; the module is missing (`rack.problems` says why) and the insert is silent.
+**Files.** A patch that names a module type the Workspace lacks still opens and keeps its data. The module is missing (`rack.problems` says why) and the insert is silent. Other DAWs do not play a patch, so the portability report says so and the audio fallback carries the sound.
 
 ### Parameter automation
 
-Volume, parameter, clip-gain and controller points take an optional `curve` from -1 to 1 on a `"linear"` point. 0 is straight and is not stored, a `curve` on a `"hold"` point is dropped, and a value outside the range throws `RangeError`. The MCP `apply_edits` tool accepts it, and `read_automation` returns it only for a bent segment. Ripple delete and `copyRange` carry a cut bend on (within 1% of the range), and playback follows it through seek, loop and live edits. `curve` is saved in the project JSON like `shape`.
+Volume, parameter, clip-gain and controller points can take an optional `curve` from -1 to 1 on a `"linear"` point. 0 is straight, and a `curve` on a `"hold"` point is dropped.
 
-Every value a person can move can follow a curve over the song, the way a track's volume does: a built-in or custom effect's parameter, a WebCLAP plug-in's parameter, and a track's pan and send levels. `track.parameterAutomation` holds one lane per automated parameter on the track that owns it, `{ deviceId, parameterId, points }`, with the volume curve's point rules.
+Any value a person can move can follow a curve over the song, as a track's volume does. That includes a built-in or custom effect's parameter, a WebCLAP plug-in's parameter, and a track's pan and send levels. `track.parameterAutomation` holds one lane per automated parameter, `{ deviceId, parameterId, points }`, with the same point rules as the volume curve.
 
 ```typescript
 import { mixerDeviceId, effectDeviceId } from "@audiorective/daw/project";
@@ -328,13 +332,17 @@ project.edit("Sweep the sound", () => {
 project.setParameterAutomation(mixerDeviceId(track.id), "pan", []); // an empty list removes the lane
 ```
 
-- **File.** `saveDawProject` keeps the lanes of every target in Audiorective's own project details beside the slots (by track, in project seconds), and `openDawProject` restores them once the sends and the plug-in tables are in; a file without lanes opens with none. Other DAWs do not play them.
+- **File.** The lanes are saved with the song, and `openDawProject` restores them. Other DAWs do not play them.
 
 #### Keep a knob movement as automation
 
-A knob that should leave automation behind is app code over three public pieces: `workspace.suspendAutomation({ deviceId, parameterId })` so the lane does not overrule the value you write, the direct setter (`project.setTrackVolume`, `setTrackPan`, `setTrackSendGain`, `setDeviceParameter`) so the move is heard at once, and `project.edit` to write the result into the lane as one Undo step.
+To keep a knob movement as automation, combine three public pieces:
 
-The recipe: on pointer down suspend and start a list; on input write the value and push `{ time: workspace.position, value }` (project seconds); on pointer up merge the list into the lane and write it. Merging replaces the lane's points from the first to the last recorded time and keeps the rest, so a take over part of a lane leaves the remainder; points at one time collapse to the last.
+- `workspace.suspendAutomation({ deviceId, parameterId })`, so the lane does not overrule the value you write.
+- The direct setter (`project.setTrackVolume`, `setTrackPan`, `setTrackSendGain` or `setDeviceParameter`), so the move is heard at once.
+- `project.edit`, to write the result into the lane as one Undo step.
+
+On pointer down, suspend and start a list. On input, write the value and push `{ time: workspace.position, value }`. On pointer up, merge the list into the lane and write it. The merge replaces the lane's points from the first to the last recorded time and keeps the rest.
 
 ```typescript
 import type { AutomationPoint } from "@audiorective/core/automation";
@@ -397,26 +405,25 @@ function keepVolumeGesture(trackId: string, recorded: readonly Recorded[], fader
 }
 ```
 
-Other targets differ in the setter and the lane. An effect or plug-in parameter uses `project.setDeviceParameter(deviceId, parameterId, value)` (it returns the value the parameter took: push that one) and `setParameterAutomation(deviceId, parameterId, ...)`; a send uses `project.setTrackSendGain(trackId, busId, value)` with `parameterId: "send:" + busId`.
+Other targets use a different setter and lane. An effect or plug-in parameter uses `project.setDeviceParameter(deviceId, parameterId, value)`, which returns the value the parameter took, so push that one. Its lane is `setParameterAutomation(deviceId, parameterId, ...)`. A send uses `project.setTrackSendGain(trackId, busId, value)` with `parameterId: "send:" + busId`.
 
-A track's **volume** needs one more step in the last function above, because its curve multiplies the fader: suspend `{ deviceId: mixerDeviceId(trackId), parameterId: "volume" }`, write with `project.setTrackVolume(trackId, value)`, and keep it as the movement relative to the fader's value at pointer down, then put the fader back, in the same edit:
+A track's **volume** needs one more step, as `keepVolumeGesture` above shows, because its curve multiplies the fader. Suspend `{ deviceId: mixerDeviceId(trackId), parameterId: "volume" }` and write with `project.setTrackVolume`. Keep the movement relative to the fader's value at pointer down, then put the fader back in the same edit.
 
-`project.undo({ author })` picks the step out of a shared history by its author.
+`project.undo({ author })` picks out the step of one author in a shared history.
 
 ### Latency compensation
 
-A WebCLAP device or an effect can delay its own signal (plug-in lookahead, a convolver, an effect that declares `latency`). The Workspace lines the tracks up so they still play together: each track's own latency is the sum of its WebCLAP hosts' `latency` and its effects's latency, bypassed or not, and every path that meets another (a track's output into a bus or the master, a send into a bus) is delayed by a `DelayNode` so it arrives with the slowest one. It follows buses, sends, added or removed devices and effects, and a plug-in that reports a new latency. Solo, mute and `outputEnabled` do not change it.
+A WebCLAP device or an effect can delay its own signal, for example with plug-in lookahead, a convolver or a declared `latency`. The Workspace lines the tracks up so they still play together. A track's latency is the sum of its devices' and effects' latency, bypassed or not. Every path that meets another (a track into a bus or the master, a send into a bus) gets a delay so it arrives with the slowest one. This follows buses, sends and added or removed devices. Solo, mute and `outputEnabled` do not change it.
 
-- **`workspace.cells.latency`** is how many samples the audible output lags the transport position (0 when nothing is latent). `position` and the transport are not shifted: an app that draws a playhead against the sound subtracts `cells.latency / context.sampleRate` seconds.
-- **No cost without latency.** A track gets a delay on an edge only when that edge first needs more than 0 samples, so a project with no latent processing has the same graph and the same samples as before.
-- **Offline renders stay on the timeline.** `renderMixRange`, `renderStems`, `renderSession` and `exportAudioFallbackTo` render `cells.latency` extra frames and drop them from the front, so frame 0 is the requested start and the length is the requested length. A render whose song reports more latency than the live Workspace did (a rebuild is still pending: call `sync()`) stops with `… frames of latency compensation but the workspace reported …`. The per-track stems of `exportAudioFallbackTo` and `trackMixerOutput` are pre-compensation taps, cut at the same frame as the mix.
-- **Meters and taps** (`cells.levels`, `trackMixerOutput`, `trackEffectOutput`) read before the compensation delays, so a meter moves with the track's own sound, not with the aligned mix.
-- **Limit.** One edge compensates up to 1 second. A track that would need more is clamped and adds one line to `cells.warnings`: `Track "…" needs … samples of latency compensation, more than the 1 second limit: its compensation is clamped to 1 second.` An offline render stops on that warning like any other.
-- **Not compensated.** The live playhead and widgets, recording-take placement (`takePosition` keeps its own input-latency correction), per-clip alignment, and latency from outside the Workspace.
+- **`workspace.cells.latency`** is how many samples the sound lags the transport position. `position` is not shifted. To draw a playhead against the sound, subtract `cells.latency / context.sampleRate` seconds.
+- **Offline renders stay on the timeline.** They render `cells.latency` extra frames and drop them from the front. If the song reports more latency than the live Workspace did, call `sync()` first, or the render stops.
+- **Meters and taps** (`cells.levels`, `trackMixerOutput`, `trackEffectOutput`) read before the delays, so a meter follows the track's own sound.
+- **Limit.** One edge compensates up to 1 second. A track that needs more is clamped, with a line in `cells.warnings`, and an offline render stops on that warning.
+- **Not compensated.** The live playhead and widgets, recording-take placement (`takePosition` has its own correction), per-clip alignment, and latency from outside the Workspace.
 
 ### Sidechains between tracks
 
-An insert can take a second signal that steers it without passing through it: a `Ducker` (`sidechain`), a `Compressor` (its `external` switch makes the detector follow the key), a rack insert with a Sidechain In module, or a module effect's other audio input jacks. Feed one from another track with `project.setEffectSidechain(trackId, slotId, jack, source)`, where `source` is `{ trackId, tap }` or `null` to clear:
+An insert can take a second signal that steers it without passing through it. A `Ducker` has `sidechain`, a `Compressor` has an `external` switch, a rack insert can have a Sidechain In module, and a module effect can have other audio input jacks. Feed one from another track with `project.setEffectSidechain(trackId, slotId, jack, source)`. `source` is `{ trackId, tap }`, or `null` to clear it:
 
 ```ts fragment: duckerDefinition is the app's own EffectDefinition of a Ducker
 const kick = project.addTrack("Kick", "audio");
@@ -425,11 +432,11 @@ project.setTrackEffects(pad.id, [duckerDefinition.slot({ id: "duck" })]); // an 
 project.edit("Duck the pad", () => project.setEffectSidechain(pad.id, "duck", "sidechain", { trackId: kick.id, tap: "pre-fader" }));
 ```
 
-- **Latency.** The key lines up with the audio it steers and is never late; see [Latency compensation](#latency-compensation) for how the delays count against its limit.
+- **Latency.** The key is lined up with the audio it steers and is never late. See [Latency compensation](#latency-compensation).
 
 ### Modulators on a track's effects
 
-A track can hold modulators beside its inserts: modules of the Workspace's catalog (a synth `Lfo` or `Env`, or the Workspace's own `song-clock`) that move insert parameters. A parameter has three values: its **base** (the song's value, the knob, a macro or an automation lane), a **modulation range** (what its routes can sweep), and the **heard value** (the base plus what the routes add now, kept inside the parameter's range). A route never writes the base: it adds to the `AudioParam`'s sum on the audio thread, so automation and `setDeviceParameter` keep writing the base and Undo never has a modulated value to restore.
+A track can hold modulators beside its inserts. They are modules from the Workspace's catalog (a synth `Lfo` or `Env`, or the Workspace's `song-clock`) that move insert parameters. A parameter has a **base**, which is the song's value (a knob, a macro or an automation lane), and a **heard value**, which is the base plus what the routes add now. A route never writes the base, so automation and `setDeviceParameter` keep writing it, and Undo never has a modulated value to restore.
 
 `track.modulation` is `{ patch, routes }`: the modulators and the cables between them, and the routes to effect parameters, each with a `depth` from -4 to 4.
 
@@ -440,7 +447,7 @@ song.setTrackModulationDepth(track.id, `${lfo}.sin`, "lp.frequency", 0.5); // a 
 song.removeTrackModulationRoute(track.id, `${lfo}.sin`, "lp.frequency");
 ```
 
-The Project holds no module catalog, so its verbs check structure only. The Workspace checks the rest: `workspace.modulationRack(trackId)` is a hosted rack of the modulators, `workspace.modulationProblems(trackId)` lists the routes it could not wire, and `workspace.effectModulation(trackId, slotId, parameterId)` reads `{ base, heard, low, high }` of a parameter once per frame for a meter.
+The Project checks structure only, because it holds no module catalog. Edit the modulators through `workspace.modulationRack(trackId)`, list the routes it could not wire with `workspace.modulationProblems(trackId)`, and read `{ base, heard, low, high }` once per frame for a meter with `workspace.effectModulation(trackId, slotId, parameterId)`.
 
 ### Effect macros
 
@@ -467,11 +474,11 @@ workspace.trackMacroValue(track.id, "tone")!.value; // bind a knob here
 project.setTrackMacroValue(track.id, "tone", 0.7);
 ```
 
-A preset carries version 1, the ordered slots, mappings and current macro positions. Authored curves belong to their caller. A successful recall resets the recalled positions and cancels their old schedules. Existing controls retain identity when their IDs and labels match.
+A preset carries version 1, the ordered slots, the mappings and the current macro positions. A successful recall resets the recalled positions and cancels their old schedules. Existing controls keep their identity when their IDs and labels match.
 
 ### MIDI controller lanes
 
-A MIDI track can carry controller movement of its own, beside its clips: `track.controllerLanes` is a list of `ControllerLane`, one per `(expression, channel, controller)`, and it plays in Arrangement (a Session clip sends its own clip events, not the track's lanes). Use a lane for what changes over the song (a sustain pedal, a mod wheel, pitch bend, channel pressure) and clip `events` for what belongs to one clip.
+A MIDI track can carry controller movement beside its clips. `track.controllerLanes` is a list of `ControllerLane`, one per `(expression, channel, controller)`. Lanes play in Arrangement only, because a Session clip sends its own events. Use a lane for what changes over the song (a sustain pedal, a mod wheel, pitch bend, channel pressure) and clip `events` for what belongs to one clip.
 
 ```typescript
 const track = project.addTrack("Piano", "midi");
@@ -487,14 +494,14 @@ project.setControllerLane(track.id, {
 });
 ```
 
-- **Playback.** A running Workspace sends each lane to the track's first device or `instruments` sampler as MIDI messages: a message at every point, and along a linear segment one at each 1/32 beat (15.6 ms at 120 BPM) where the rounded value differs from the last one sent, so a ramp of 127 steps over four beats is at most 127 messages. A hold segment sends nothing between its points. A run that **begins** (a start, a seek, a loop wrap, the arrangement switched back on, a loop edit) **chases the position**: for each device it works out the state the beat needs from every source (the clips' events before it within each clip's window and loop, with the values before the window carried to its start, the track lanes (a lane's value in force at that beat, or, before its first point, the controller's **rest value**), program changes and bank select (CC0, CC32)), and sends the controllers that differ from what the device was last sent: the value the position needs for every controller something set, and the rest value for a performance controller playback had moved that nothing at the position drives. A controller the device already holds at that value is not sent again, so a pedal held on both sides of a seek does not dip (a sampler lifts its pedal on all-notes-off, so it is pressed again, never lifted). The messages go before the segment's own at that time, a bank select before its program change, and live, `renderMixRange`, `renderStems` and `exportAudioFallbackTo` send the same list for the same start position (a fresh device gets every needed value), so a seek to bar 9 sounds the volume and pan the song set at bar 1, as the offline render does. **Only a curated list of performance controllers rests** (`controllerRestValue`): 8192 for pitch bend, 0 for pressure, 100 for volume (7), 64 for pan (10), balance (8) and the sound controllers 71 to 74, 127 for expression (11), 0 for modulation (1), breath (2), foot (4) and the pedals 64 to 69; nothing for a program lane. Bank select (0, 32), data entry (6, 38), data increment and decrement (96, 97), NRPN and RPN selectors (98 to 101) and every other controller are never reset and are chased by their own value only, so a stop does not turn a file's pitch-bend range of 12 semitones into 0. **Stop and pause** put back every performance controller playback moved off rest, from lanes and from clip events alike: the pedal up, pitch bend at centre, pressure and the others at their rest value; a **seek** does not reset first, because the run it starts chases the new position (a program change has no rest and stays). **At one time** a track's messages play in this order: note-offs, program changes, controllers and pitch bend, note-ons. `renderMixRange`, `renderStems` and `exportAudioFallbackTo` send the same messages as the live transport. An edit to a lane while playing refills the look-ahead from the new lane; a value already sent stays until the next message.
-- **Lane over clip.** A track lane replaces the clips' own events for the same `(expression, channel, controller)` in Arrangement playback, offline renders and `exportMidiFile` (the rule a DAW applies to an automation lane over clip content): while the lane exists, those clip events are not played or exported. Clip events for a controller with no lane play as before. While a Session clip holds the track, the track's lanes and the Arrangement clips' events do not reach the device; the Session clip sends its own controllers, and a pedal or bend the Arrangement had moved is put back at rest when playback stops or pauses.
-- **MIDI file.** `exportMidiFile` writes the sampled messages into the track, merged with the clip events by beat, the lane's messages first at one beat. `importMidiFile` keeps controllers as clip events.
-- **`.dawproject`.** A lane is a `Points` with `unit="normalized"` beside the track's `Clips`, in beats, the form Bitwig Studio writes; values are `value / 127` (or `/ 16383` for pitch bend) and read back with `round(normalized × max)`, exact for every integer. A point's `interpolation` in the file says how the value arrives there from the previous point, so the codec shifts the model's `shape` by one point. Clip events are written inside the MIDI clip as `RealPoint` with `unit="normalized"` and `interpolation="hold"`. See [DAWproject support](./dawproject-support.md).
+- **Playback.** A running Workspace sends each lane to the track's first device or `instruments` sampler as MIDI messages. A linear segment sends a message about every 1/32 beat when the rounded value changes, and a hold segment sends nothing between its points. A start, seek or loop wrap chases the position, and stop and pause put every moved performance controller back at rest, with the same rest values and chase rules as a clip's messages (see [Notes, instruments and clips](./midi.md#notes-instruments-and-clips)). Offline renders send the same messages.
+- **Lane over clip.** A lane replaces the clips' own events for the same `(expression, channel, controller)` in Arrangement playback, offline renders and `exportMidiFile`. While a Session clip holds the track, the track's lanes and the Arrangement events do not reach the device.
+- **MIDI file.** `exportMidiFile` writes the sampled messages into the track, merged with the clip events by beat, and the lane's messages come first at one beat. `importMidiFile` keeps controllers as clip events.
+- **`.dawproject`.** A lane is saved as a `Points` beside the track's `Clips`, the form Bitwig Studio writes. See [DAWproject support](./dawproject-support.md).
 
 ### Generated tracks
 
-A MIDI track can make its notes while the song plays instead of holding them in clips: its `generator` names an app-defined **generator**, the Workspace asks it for the notes of each beat as the Arrangement reaches it, and plays them on the track's instrument (an `instruments` sampler or a WebCLAP plug-in) beside the track's clips. The same notes are heard live, in every offline render and after a save and reopen.
+A MIDI track can make its notes while the song plays instead of holding them in clips. Its `generator` names an app-defined **generator**. The Workspace asks it for the notes of each beat as the Arrangement reaches it, and plays them on the track's instrument (an `instruments` sampler or a WebCLAP plug-in) beside the clips. The notes sound the same live, in every offline render, and after a save and reopen.
 
 A generator is a `defineGenerator({ id, name, parameters, generate })` from `@audiorective/daw/project`, put on a MIDI track with `definition.settings({ seed?, values? })` and `project.setTrackGenerator(trackId, settings | null)`.
 
@@ -559,9 +566,9 @@ song.setDeviceParameter(generatorDeviceId(lead.id), "octave", 2); // a direct wr
 const first = live.generatedNotes(lead.id, { startBeat: 0, endBeat: 8 }); // the notes the lead plays in the first eight beats; the Freeze recipe below writes them into a clip
 ```
 
-- **Parameters.** A generator's parameters are set with `project.setDeviceParameter(generatorDeviceId(trackId), id, value)` and automated with `project.setParameterAutomation(generatorDeviceId(trackId), id, points)`; `workspace.deviceParameters(generatorDeviceId(trackId))` lists the rows with `kind: "generator"`, and a knob movement becomes a lane with the recipe under [Keep a knob movement as automation](#keep-a-knob-movement-as-automation).
-- **Renders and files.** `WorkspaceOptions.generators` is passed on to every offline render (`deviceOptions`), so `renderMixRange`, `renderStems`, `renderSession` and `exportAudioFallbackTo` ask the same windows, and an offline render stops with the warnings when a track's generator has no definition. `renderSession` plays Session scenes, not the Arrangement, so it leaves generators out. `saveDawProject` stores each track's `generator`, `seed` and parameter table in Audiorective's private state (a file without generators opens unchanged) and the lanes with the other parameter lanes; the definition is code in the app, so pass `generators` again when you open a file. Other DAWs hear no generated notes: freeze the generator first.
-- **Freeze.** `workspace.generatedNotes(trackId, range)` returns the notes the generator plays in a range. The recipe below writes them into a clip as one Undo step; Undo puts the generator back and removes the clip. It is an app function, not an `applyEdits` operation, and it checks for an overlapping clip itself, because `addMidiClip` accepts one.
+- **Parameters.** Set one with `project.setDeviceParameter(generatorDeviceId(trackId), id, value)` and automate it with `project.setParameterAutomation(generatorDeviceId(trackId), id, points)`. `workspace.deviceParameters(generatorDeviceId(trackId))` lists the rows with `kind: "generator"`. To turn a knob movement into a lane, use the recipe under [Keep a knob movement as automation](#keep-a-knob-movement-as-automation).
+- **Renders and files.** The definition is code in your app, so pass `generators` again when you open a file. Offline renders use the same generators and stop with a warning when a track's generator has no definition. `renderSession` plays Session scenes, not the Arrangement, so it leaves generators out. Other DAWs hear no generated notes, so freeze the generator first.
+- **Freeze.** `workspace.generatedNotes(trackId, range)` returns the notes the generator plays in a range. The recipe below writes them into a clip as one Undo step, and Undo puts the generator back and removes the clip. The recipe checks for an overlapping clip itself, because `addMidiClip` accepts one.
 
 #### Freeze a generator into a clip
 

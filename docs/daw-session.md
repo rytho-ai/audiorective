@@ -6,13 +6,11 @@ A session view: scenes of clip slots that launch on the beat, and a way to recor
 
 ## Step Sequencer
 
-`workspace.transport` is the Workspace's Clock: any scheduler, such as an `@audiorective/sequencer` `Sequencer` created with `{ transport: workspace.transport, context: workspace.context }`, can follow Workspace's beats and tempo.
-
-Attach a caller-owned `StepSequencer` with `workspace.transport.attach(seq)`. Route each lane's `output` (or your `onHit` voices) to a caller-selected mix path. The attached sequencer uses Workspace's Clock windows and tempo mapping. Edits to its lanes and steps re-queue pending hits, and transport pause, stop and seek reset its scheduled events. Call the returned detach function (or `seq.dispose()`) to remove only this sequencer. An attached live pattern belongs to the current app session. Saveable Arrangement clips belong to Project.
+`workspace.transport` is the Workspace's Clock. Attach your own `StepSequencer` with `workspace.transport.attach(seq)`, and it follows the Workspace's beats and tempo. Route each lane's `output` (or your `onHit` voices) to a mix path of your choice. Call the returned detach function, or `seq.dispose()`, to remove only this sequencer. An attached pattern lives in the app session and is not saved. Clips in the Arrangement belong to the Project and are saved.
 
 ## Session scenes and clip slots
 
-The Session grid is part of the song, apart from the Arrangement: an ordered list of scenes and, for each scene and track, a slot holding at most one clip that is not on the timeline. `sessionFor(project)` (from `@audiorective/daw/project` or the root) returns the one `ProjectSession` of a Project. Unlike `selectionFor`, it is song content: saved in the file, undoable inside `project.edit` and part of `project.cells.version`.
+The Session grid is part of the song, apart from the Arrangement. It is a list of scenes, and each scene has at most one clip slot per track. `sessionFor(project)` returns the one `ProjectSession` of a Project. It is saved in the file and is undoable.
 
 ```ts
 import { sessionFor } from "@audiorective/daw/project";
@@ -34,11 +32,9 @@ session.copyToArrangement(slot, { atBeat: 32, linked: true }); // same, but shar
 session.copyToSlot(clip.id, { trackId: keys.id, sceneId: chorus.id }, { linked: true }); // a linked copy of any timeline or slot clip, in a slot
 ```
 
-DAWproject saves it as `<Scenes>` after `<Arrangement>` (clips that share notes with another clip, on the timeline or in a slot, are written once and the others as `reference`): one `<Scene id name>` with a `<Lanes>` holding a `<ClipSlot track="…">` for each filled slot, whose `<Clip>` is written exactly like an arrangement clip (audio windows, loops and shared recordings included). An empty slot is no `ClipSlot`, so scenes without clips stay valid. A file without `<Scenes>` opens with no scenes.
-
 ### Capture a clip-grid performance into the arrangement
 
-To keep what a Session performance plays as ordinary timeline clips, lay the scenes back to back and copy each slot clip to the scene's start. A clip shorter than its scene repeats until the scene ends, as a launched clip loops, so the last copy is cut to the scene's end. `sceneBeats` gives each length, so the result lands on the same bars `renderSession` renders; a looped MIDI clip is copied as its loop alone (the Session plays no lead-in). The recipe is one Undo step and leaves the grid untouched.
+To keep a Session performance as timeline clips, lay the scenes back to back and copy each slot clip to its scene's start. A clip shorter than its scene repeats until the scene ends, and the last copy is cut there. `sceneBeats` gives each scene's length, so the result lands on the bars `renderSession` renders. The recipe is one Undo step and leaves the grid alone.
 
 ```ts
 import { sessionFor, type Project } from "@audiorective/daw/project";
@@ -85,17 +81,17 @@ const [verse, chorus] = sessionFor(project).scenes;
 const endBeat = captureScenes(project, [verse.id, verse.id, chorus.id]);
 ```
 
-Pass `linked: true` to `copyToArrangement` to keep each repeat of a MIDI pattern sharing its notes, so one edit changes every placement. `renderMixRange` over `{ startBeat: 0, endBeat }` then renders what `renderSession` rendered for the same scenes.
+Pass `linked: true` to `copyToArrangement` to make every repeat of a MIDI pattern share its notes, so one edit changes them all. `renderMixRange` over `{ startBeat: 0, endBeat }` then renders what `renderSession` renders for the same scenes.
 
 ## Clip Launcher
 
-`workspace.cells.session` is a [`ClipLauncher`](./launcher.md) over the Project's audio and MIDI tracks, built from `sessionFor(project)`: `session.value.tracks[trackId].clips[i]` is the Session clip of scene `i` on that track, and `workspace.sessionClip(trackId, clipId)` finds the launcher clip of a slot clip by its ID. Launch with the launcher's own commands: `workspace.sessionClip(t, c).launch({ quantize: "4n" })`, `session.value.launchScene([clipA, clipB])` (one boundary for every listed track), `session.value.tracks[t].stop()` (back to Arrangement), `session.value.cancelQueued()`, and read `session.value.playing`, `queued` and each clip's cells. The launcher's [`quantize` cell](./launcher.md#layer-1-tracks-of-buffers) defaults to a bar; set it to `"4n"` for a beat or `"none"` for now.
+`workspace.cells.session` is a [`ClipLauncher`](./launcher.md) over the Project's audio and MIDI tracks. `session.value.tracks[trackId].clips[i]` is the Session clip of scene `i` on that track, and `workspace.sessionClip(trackId, clipId)` finds the launcher clip of a slot clip by its ID. Launch with the launcher's own commands, such as `workspace.sessionClip(t, c).launch({ quantize: "4n" })`, `session.value.launchScene([clipA, clipB])` and `session.value.tracks[t].stop()` (back to Arrangement). The launcher's [`quantize` cell](./launcher.md#layer-1-tracks-of-buffers) defaults to a bar. Set it to `"4n"` for a beat or `"none"` for now.
 
-`session.value.playChain([0, 0, 1, 2])` plays scenes back to back for their lengths and then stops (see [Song chains](./launcher.md#song-chains)).
+`session.value.playChain([0, 0, 1, 2])` plays scenes back to back and then stops (see [Song chains](./launcher.md#song-chains)).
 
-An app that only plays Session clips, such as a groovebox, sets `workspace.arrangement.value = false` (or `arrangement: false` when creating or opening the Workspace), so a track with nothing launched is silent.
+An app that only plays Session clips, such as a groovebox, sets `workspace.arrangement.value = false` (or `arrangement: false` when creating the Workspace), so a track with nothing launched is silent.
 
-DAWproject stores the Arrangement, the scenes with their slot clips, and media. Session edits replace the Session clips to match, so read `workspace.cells.session.value` inside the effect that uses it.
+Session edits replace the Session clips, so read `workspace.cells.session.value` inside the effect that uses it.
 
 ```ts
 import { mountClipGrid } from "@audiorective/widgets";
