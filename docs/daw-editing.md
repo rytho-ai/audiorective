@@ -92,7 +92,7 @@ Linked clips share notes, so an edit reaches every placement.
 
 **Every edit has an operation.** Each public editing method of `Project` and `ProjectSession` has a JSON operation of the same name. [MCP](./mcp.md#coverage-method-to-operation) lists the few that have none and every operation's fields.
 
-**Overlaps.** Clips on one track may overlap. Direct methods never reject an overlap, and every clip sounds. Only an `applyEdits` request checks, because an agent's request is checked before it is published. For the same guard on direct calls, check the neighbors with `project.findClips({ trackId, range })` first.
+**Overlaps.** Clips on one track may overlap. Direct methods never reject an overlap, and every clip sounds. Only an `applyEdits` request checks. For the same guard on direct calls, check the neighbors with `project.findClips({ trackId, range })` first.
 
 `project.edit(label, () => { ... })` groups synchronous calls into one edit and rolls them all back if the callback throws. Mixer value setters called directly, outside an edit, make no Undo step and no new `project.cells.version`.
 
@@ -247,9 +247,9 @@ workspace.cells.warningEntries.value; // the same notices with a code, severity 
 
 **Light edits** keep the same tracks: tempo, clips, effects, device parameters, mixer, automation, routing, sends, and adding, removing or reordering the devices of a track that stays. They apply in place while playback continues, without clicks. Many edits in one synchronous burst cause one application, and applications never overlap.
 
-**Structural edits** add, remove or retype tracks (a bus without devices is a light edit). `sync()` stops transport and rebuilds every host and route, so it is slow, can fail and interrupts sound. The workspace never runs it by itself. It sets `workspace.cells.needsSync` instead, so the UI can offer a rebuild at a moment the user accepts a glitch. `sync()` clears `needsSync` and applies everything in `Project`. While `needsSync` is true, only the mixer and the effects and macros of loaded tracks keep following the Project; other light edits wait for `sync()`.
+**Structural edits** add, remove or retype tracks (a bus without devices is a light edit). `sync()` stops transport and rebuilds every host and route, so it can fail and interrupts sound. The workspace never runs it by itself: it sets `workspace.cells.needsSync`, and you call `sync()` when the user accepts a glitch. `sync()` clears `needsSync` and applies everything in `Project`. While `needsSync` is true, only the mixer and the effects and macros of loaded tracks keep following the Project; other light edits wait for `sync()`.
 
-Edits the runtime makes itself, such as capturing plug-in state during `sync()` or `save()`, cause no second application. Callers never need to refresh the runtime after an edit.
+Callers never need to refresh the runtime after an edit.
 
 ## Extensions
 

@@ -36,7 +36,7 @@ clip.edit((notes) => {
 
 In a `ClipLauncher`, pass `{ scheduler: clip }`. There the launcher clip's `loop` and `length` decide repeats.
 
-`transform` adjusts or drops each note just before it is scheduled, with the same shape as `StepSequencer`'s `transform`. `random(key?)` is fixed by `seed`, so every loop pass draws the same numbers.
+`transform` adjusts or drops each note just before it is scheduled, with the same shape as `StepSequencer`'s `transform`.
 
 ```typescript
 const clip = new MidiClip(notes, {
@@ -61,8 +61,6 @@ const clip = new MidiClip([{ pitch: 60, velocity: 0.8, start: 0, duration: 0.5 }
   ],
 });
 ```
-
-Only the controllers listed by `controllerRestValue` go back to rest when a clip stops. Bank select, data entry and the RPN and NRPN selectors keep their last value.
 
 ## Notes beyond twelve tones
 
@@ -175,8 +173,6 @@ const clip = new MidiClip(take.notes, { instrument: sampler, loop: true, length:
 clock.attach(clip);
 // Stop early from a button: recorder.stop() resolves the pending record() with what was captured. recorder.cancel() discards it.
 ```
-
-`stop()` ends a take even after the transport has stopped, and the take still holds the notes at the beats they were played.
 
 ### Keep controllers when playing an edited take
 
@@ -485,7 +481,7 @@ Keep the mapping and decoding functions free of Web MIDI types (bytes in, a comm
 
 ## MIDI files
 
-`parseMidi` reads a Standard MIDI File into notes in beats. The file's own tempo is not applied, so the notes follow the transport. Load a file into a clip with `new MidiClip(parseMidi(bytes).notes, { instrument })`. Its `tracks` are what [`importMidiFile`](./daw-files.md#exchange-with-other-daws) turns into project tracks.
+`parseMidi` reads a Standard MIDI File into notes in beats. Load a file into a clip with `new MidiClip(parseMidi(bytes).notes, { instrument })`. Its `tracks` are what [`importMidiFile`](./daw-files.md#exchange-with-other-daws) turns into project tracks.
 
 `writeMidi` is the encoder, from beats to a format 1 file:
 

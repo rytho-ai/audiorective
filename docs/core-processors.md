@@ -18,7 +18,7 @@ Both feed the same delay compensation, which is described under [Latency (PDC)](
 
 ## Graph helpers (`defineGraph`)
 
-`defineGraph` takes a function that returns the edges of a graph. Edges name nodes and processors directly, so there are no string keys to mistype. Falsy entries are skipped, so a branch can be written as `condition && [from, to]`. When a param the function reads changes, only the connections that differ are touched.
+`defineGraph` takes a function that returns the edges of a graph. Edges name nodes and processors directly. Falsy entries are skipped, so a branch can be written as `condition && [from, to]`. When a param the function reads changes, only the connections that differ are touched.
 
 ```typescript
 import { AudioProcessor, type Param } from "@audiorective/core";
@@ -71,7 +71,7 @@ const engine = createEngine((context) => ({ crusher: new Bitcrusher(context) }),
 
 Every processor has a `latency` param: the samples between an impulse at its input and the earliest output. Delay compensation (PDC) reads these numbers so that parallel branches arrive in step. Intentional musical delay (a delay line, a reverb tail, chorus modulation) is not latency, so those effects declare `0`.
 
-Native nodes add no signal-path latency on their own, `ConvolverNode` and `DelayNode` included. The one exception is a `WaveShaperNode` with `oversample` set to `"2x"` or `"4x"`. It runs its own resampling filters and delays the signal by an amount the browser chooses and no API reports. In Chromium that is 128 samples at `"2x"` and 192 at `"4x"` (about 2.9 ms and 4.4 ms at 44.1 kHz). Three `"4x"` shapers in series measured 560 samples, 11.7 ms at 48 kHz. You cannot declare this latency, so keep `oversample` at `"none"` on a shaper you wire yourself. To oversample, use `Distortion` with `oversample: "2x" | "4x"`: it oversamples in its own worklet (11 and 19 samples) and declares them. Real latency otherwise comes only from a processor that buffers beyond one render quantum, such as worklet lookahead or an FFT hop.
+Native nodes add no signal-path latency on their own, with one exception: a `WaveShaperNode` with `oversample` set to `"2x"` or `"4x"` delays the signal by an amount no API reports, so you cannot declare it. Keep `oversample` at `"none"` on a shaper you wire yourself. To oversample, use `Distortion` with `oversample: "2x" | "4x"`, which declares its latency. Real latency otherwise comes only from a processor that buffers beyond one render quantum, such as worklet lookahead or an FFT hop.
 
 Declare latency in the build callback. It can be a fixed number, a `Param` that changes at run time, or a time that you convert with the sample rate:
 
@@ -111,7 +111,7 @@ The [Step Sequencer demo](../apps/web/src/demos/sequencer) has a latency lab wit
 
 ## Spatial
 
-`Spatial` is a processor that wraps an HRTF `PannerNode`. It lives in core, so audio works without a 3D renderer. `@audiorective/threejs` provides `PannerAnchor` to bind a scene `Object3D` to the panner, and `ListenerAnchor` for the listener.
+`Spatial` is a processor that wraps an HRTF `PannerNode`. `@audiorective/threejs` provides `PannerAnchor` to bind a scene `Object3D` to the panner, and `ListenerAnchor` for the listener.
 
 ```typescript
 const synth = new Sampler(ctx, { sound: "C4" });
@@ -159,15 +159,7 @@ meter.dispose();
 
 The value has one `{ peak, rms, hold }` entry per channel, or per voice for a `voices` jack. `hold` is the number to draw: it jumps to `peak` and then falls, so a bar or an LED glow moves smoothly.
 
-A meter is not the same as an `AnalyserNode` per jack. The meter reads every sample of every channel in a worklet, and an analyser copies one channel into a ring buffer. So the meter costs more audio-thread time at full voice counts, and it gives you what the analyser cannot: every voice, RMS, a decaying peak and no `getFloatTimeDomainData` loop on the page. Measured (headless Chromium 145, 80 taps on 10 sources, offline render of 10 s at 48 kHz, median of 5; extra render time over the same graph without taps):
-
-| Taps                             | Analyser           | Meter   |
-| -------------------------------- | ------------------ | ------- |
-| Mono                             | +48 ms             | +71 ms  |
-| 8-voice jacks, all 8 voices live | +56 ms (channel 0) | +590 ms |
-| 8-voice jacks, 1 voice live      | +51 ms             | +100 ms |
-
-A scope or a spectrum needs the raw samples, so it stays an `AnalyserNode` (see `LiveAnalyzer` below). `createMeter(context, target, options)` is the same meter without an engine.
+A meter reads every sample of every channel and voice in a worklet, so use it for levels. It costs more audio-thread time than an `AnalyserNode` at full voice counts. A scope or a spectrum needs the raw samples, so it stays an `AnalyserNode` (see `LiveAnalyzer` below). `createMeter(context, target, options)` is the same meter without an engine.
 
 ## Live analyser
 

@@ -31,7 +31,7 @@ Routing is saved as DAWproject channel destinations and post-fader sends. See [D
 
 `ProjectTrack.effects` is the ordered list of a track's inserts. A slot is a built-in kind, a [custom slot](#custom-effects) or a [rack slot](#patches-on-tracks). A bus track has the same effects. For a modular synth or a graph the user routes, see [`@audiorective/rack`](./rack.md).
 
-The runtime chain is an [`EffectChain`](./effects-mixing.md#effectchain). It keeps an effect that has the same slot ID and type across edits, and it crossfades changes without clicks. An empty chain passes audio through.
+The runtime chain is an [`EffectChain`](./effects-mixing.md#effectchain).
 
 #### Effect slots
 
@@ -415,7 +415,7 @@ A track's **volume** needs one more step, as `keepVolumeGesture` above shows, be
 
 A WebCLAP device or an effect can delay its own signal, for example with plug-in lookahead, a convolver or a declared `latency`. The Workspace lines the tracks up so they still play together. A track's latency is the sum of its devices' and effects' latency, bypassed or not. Every path that meets another (a track into a bus or the master, a send into a bus) gets a delay so it arrives with the slowest one. This follows buses, sends and added or removed devices. Solo, mute and `outputEnabled` do not change it.
 
-- **`workspace.cells.latency`** is how many samples the sound lags the transport position. `position` is not shifted. To draw a playhead against the sound, subtract `cells.latency / context.sampleRate` seconds.
+- **Playhead.** To draw a playhead against the sound, subtract `workspace.cells.latency / context.sampleRate` seconds from `position`.
 - **Offline renders stay on the timeline.** They render `cells.latency` extra frames and drop them from the front. If the song reports more latency than the live Workspace did, call `sync()` first, or the render stops.
 - **Meters and taps** (`cells.levels`, `trackMixerOutput`, `trackEffectOutput`) read before the delays, so a meter follows the track's own sound.
 - **Limit.** One edge compensates up to 1 second. A track that needs more is clamped, with a line in `cells.warnings`, and an offline render stops on that warning.
@@ -436,7 +436,7 @@ project.edit("Duck the pad", () => project.setEffectSidechain(pad.id, "duck", "s
 
 ### Modulators on a track's effects
 
-A track can hold modulators beside its inserts. They are modules from the Workspace's catalog (a synth `Lfo` or `Env`, or the Workspace's `song-clock`) that move insert parameters. A parameter has a **base**, which is the song's value (a knob, a macro or an automation lane), and a **heard value**, which is the base plus what the routes add now. A route never writes the base, so automation and `setDeviceParameter` keep writing it, and Undo never has a modulated value to restore.
+A track can hold modulators beside its inserts. They are modules from the Workspace's catalog (a synth `Lfo` or `Env`, or the Workspace's `song-clock`) that move insert parameters. A parameter has a **base**, which is the song's value (a knob, a macro or an automation lane), and a **heard value**, which is the base plus what the routes add now. Automation and `setDeviceParameter` write the base only.
 
 `track.modulation` is `{ patch, routes }`: the modulators and the cables between them, and the routes to effect parameters, each with a `depth` from -4 to 4.
 
@@ -447,7 +447,7 @@ song.setTrackModulationDepth(track.id, `${lfo}.sin`, "lp.frequency", 0.5); // a 
 song.removeTrackModulationRoute(track.id, `${lfo}.sin`, "lp.frequency");
 ```
 
-The Project checks structure only, because it holds no module catalog. Edit the modulators through `workspace.modulationRack(trackId)`, list the routes it could not wire with `workspace.modulationProblems(trackId)`, and read `{ base, heard, low, high }` once per frame for a meter with `workspace.effectModulation(trackId, slotId, parameterId)`.
+The Project checks structure only. Edit the modulators through `workspace.modulationRack(trackId)`, list the routes it could not wire with `workspace.modulationProblems(trackId)`, and read `{ base, heard, low, high }` once per frame for a meter with `workspace.effectModulation(trackId, slotId, parameterId)`.
 
 ### Effect macros
 
@@ -494,10 +494,7 @@ project.setControllerLane(track.id, {
 });
 ```
 
-- **Playback.** A running Workspace sends each lane to the track's first device or `instruments` sampler as MIDI messages. A linear segment sends a message about every 1/32 beat when the rounded value changes, and a hold segment sends nothing between its points. A start, seek or loop wrap chases the position, and stop and pause put every moved performance controller back at rest, with the same rest values and chase rules as a clip's messages (see [Notes, instruments and clips](./midi.md#notes-instruments-and-clips)). Offline renders send the same messages.
-- **Lane over clip.** A lane replaces the clips' own events for the same `(expression, channel, controller)` in Arrangement playback, offline renders and `exportMidiFile`. While a Session clip holds the track, the track's lanes and the Arrangement events do not reach the device.
-- **MIDI file.** `exportMidiFile` writes the sampled messages into the track, merged with the clip events by beat, and the lane's messages come first at one beat. `importMidiFile` keeps controllers as clip events.
-- **`.dawproject`.** A lane is saved as a `Points` beside the track's `Clips`, the form Bitwig Studio writes. See [DAWproject support](./dawproject-support.md).
+- **Playback and files.** A running Workspace sends each lane to the track's first device or `instruments` sampler, and offline renders send the same messages. A lane replaces the clips' own events for the same controller. See `setControllerLane` in the Reference for chasing, rest values, the MIDI file and `.dawproject` rules, and [Notes, instruments and clips](./midi.md#notes-instruments-and-clips) for the messages.
 
 ### Generated tracks
 

@@ -12,7 +12,7 @@ export interface StretchOptions {
   formantCompensation?: boolean;
   /** Optional formant shift in semitones; omitted to use the Signalsmith default. */
   formantSemitones?: number;
-  /** Optional Signalsmith processing block duration in milliseconds, matching its native configuration. A smaller block lowers latency and costs quality; a larger one (roughly 40 to 120 ms is the useful range) gets closer to offline quality. The latency in samples is read back once the node starts. */
+  /** Optional Signalsmith processing block duration in milliseconds, matching its native configuration. A smaller block lowers latency and costs quality; a larger one (roughly 40 to 120 ms is the useful range) gets closer to offline quality. The shift lands only within a fraction of the `1 / blockMs` analysis bin, and the error shrinks with a longer block: 40 ms is enough for a few tens of cents, a held, nearly pure tone needs 80 ms, and each extra block ms is the same extra ms of delay in a live monitor. The latency in samples is read back once the node starts. */
   blockMs?: number;
 }
 

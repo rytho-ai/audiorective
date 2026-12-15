@@ -76,6 +76,7 @@ async function start(context: AudioContext, opened: OpenDawProjectResult, option
 /**
  * Open a `.dawproject` file, as bytes or as a picked Blob or File, into a Workspace that is ready to play. Use it to load a song from a file; the Workspace owns the Project it read and disposes it.
  * Warnings from the file lead `workspace.cells.warnings`.
+ * Compressed audio from another application (Ogg Vorbis, Opus, MP3, FLAC, AAC, AIFF: whatever the browser decodes) is decoded with the context's `decodeAudioData` before the song starts, so a large file costs its decode time at open. A file the browser cannot decode is named in the warnings and its clips stay silent.
  */
 export async function openWorkspace(context: AudioContext, source: WorkspaceSource, options: WorkspaceOptions = {}): Promise<Workspace> {
   return start(context, await readSong(context, source), options);

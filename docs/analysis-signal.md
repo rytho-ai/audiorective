@@ -169,7 +169,7 @@ effect(() => {
 console.log(`detection ${(tuner.detectionLatency * 1000).toFixed(0)} ms (window ${tuner.window * 1000} ms, hop ${tuner.hop * 1000} ms)`);
 ```
 
-`cells.reading` is replaced only when a pitch field changes, so a perfectly steady synthesized tone pushes no new reading. To get a value on every tick, poll `cells.reading.value` on your own clock. A display wants a longer `hold`, so the note stays readable while a string dies away. A pitch corrector or a measurement wants `hold: 0`, because a held reading is stale pitch carried into the next sound. In an offline graph, `await tuner.ready` before `startRendering()`. `dispose()` ends the worklet.
+`cells.reading` changes only when a pitch field changes, so a steady synthesized tone pushes no new reading. To get a value on every tick, poll `cells.reading.value` on your own clock. Use a longer `hold` for a display and `hold: 0` for a pitch corrector or a measurement. In an offline graph, `await tuner.ready` before `startRendering()`.
 
 ## Live analysis
 
@@ -213,4 +213,4 @@ effect(() => {
 meter.reset(); // start a new measurement: integrated and true peak begin again
 ```
 
-`cells.levels` is a tracked cell, so read it from an `effect`, `subscribe` or `useValue`. It changes about 10 times a second and needs no render-loop polling. A mono source is upmixed to both channels and reads 3 LU above its mono measurement. `dispose()` ends the worklet.
+`cells.levels` is a tracked cell, so read it from an `effect`, `subscribe` or `useValue`. It needs no render-loop polling.

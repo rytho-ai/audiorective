@@ -36,7 +36,7 @@ cache.clear(); // drop all cached entries
 
 ### Recipe: reverse a buffer
 
-Reversal is a few lines of public Web Audio, so the toolkit has no helper. Copy each channel before reversing it so the source buffer is untouched, then pass the result as the `sound` of a `Sampler` or the buffer of a `BufferPlayer`:
+Copy each channel before reversing it so the source buffer is untouched, then pass the result as the `sound` of a `Sampler` or the buffer of a `BufferPlayer`:
 
 ```typescript
 import { Sampler } from "@audiorective/core";
@@ -71,11 +71,9 @@ piano.noteOn("E4"); // transposed +4 semitones from rootNote
 piano.noteOff("E4"); // releases the held voices of that note
 ```
 
-`PlayOptions` are shared by `Sampler`, `PadBank` and `playSound` callers. Their `when` is absolute `AudioContext` time, so a sequencer passes the `time` of each grid point from [`@audiorective/clock`](./clock.md) straight through.
-
 ## How a Sound plays
 
-A `Sound` is what every player plays per hit: a note name, an `AudioBuffer`, or a `SoundFactory`. `Sampler`, `PadBank` pads, `StepSequencer` lanes and `ClipLauncher` clips all take the same type, so one object serves a button and a lane.
+A `Sound` is what every player plays per hit: a note name, an `AudioBuffer`, or a `SoundFactory`. `Sampler`, `PadBank` pads, `StepSequencer` lanes and `ClipLauncher` clips all take the same type.
 
 A factory builds the nodes for one hit and returns them unconnected and unstarted. A bare source node is both the output and the only source. A chain returns `{ output, sources }`:
 
@@ -135,7 +133,7 @@ deck.params.rate
   .exponentialRampToValueAtTime(0.04, at + 1.3);
 ```
 
-An `AudioBufferSourceNode` is one-shot, so each `start()` builds a fresh node. `BufferPlayer` keeps `params.rate` as one stable reference and re-points it at the new node with [`SchedulableParam.rebind`](./core-params.md#schedulableparam). Rate automation therefore belongs to one play session: `stop()` ends it, and the next `start()` begins at the base rate.
+Rate automation belongs to one play session: `stop()` ends it, and the next `start()` begins at the base rate.
 
 ## Streaming a track
 

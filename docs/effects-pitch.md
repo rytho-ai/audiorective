@@ -22,28 +22,7 @@ console.log(stretch.latency.value); // samples, known only after `ready`
 
 ### Stretch accuracy
 
-The stretch engine realises the requested `pitch` only to within a fraction of its analysis bin, which is `1 / blockMs` wide (25 Hz at 40 ms, 12.5 Hz at 80 ms). The error shrinks with a longer block.
-
-Error in cents (realised minus requested, so positive means sharp) of a 266 Hz tone shifted through `PitchShift`, offline at 48 kHz. "Harmonic" is 24 partials at 1/h:
-
-| `blockMs` | latency | sine +30 c | sine -50 c | harmonic +30 c | harmonic -50 c |
-| --------- | ------- | ---------- | ---------- | -------------- | -------------- |
-| 20        | 20 ms   | -1.8       | +35.0      | -0.7           | +26.0          |
-| 40        | 40 ms   | +0.5       | +26.2      | +0.9           | +25.9          |
-| 80        | 80 ms   | +6.6       | +5.2       | +6.7           | +5.0           |
-
-A -50 cent request at 40 ms lands near -24 cents: half corrected. Over fundamentals of 130, 196, 266, 330 and 440 Hz and eight shifts from 0.3 to 3.4 semitones, up and down, the typical and worst absolute error per block, in cents, is:
-
-| `blockMs` | sine, mean / max | harmonic, mean / max |
-| --------- | ---------------- | -------------------- |
-| 20        | 27.9 / 102.3     | 33.8 / 127.0         |
-| 30        | 19.5 / 74.2      | 24.2 / 121.7         |
-| 40        | 14.9 / 54.0      | 16.2 / 57.0          |
-| 60        | 9.9 / 34.8       | 9.6 / 30.9           |
-| 80        | 6.8 / 27.0       | 6.8 / 26.7           |
-| 120       | 5.6 / 19.4       | 5.6 / 18.6           |
-
-Choose `blockMs` by tolerance: 40 ms is enough for a few tens of cents, and each extra 40 ms of block is 40 ms more delay in a live monitor. A held, nearly pure tone needs 80 ms. `packages/effects/tests/pitchShiftStretchAccuracy.browser.test.ts` pins the 266 Hz table, and `VITE_ACCURACY_SWEEP=<blockMs>:<sine|harmonic>` runs the sweep.
+The stretch engine realises the requested `pitch` only to within a fraction of its analysis bin, `1 / blockMs` wide, and the error shrinks with a longer block. Choose `blockMs` by tolerance: 40 ms is enough for a few tens of cents, and a held, nearly pure tone needs 80 ms. Each extra 40 ms of block is 40 ms more delay in a live monitor. `packages/effects/tests/pitchShiftStretchAccuracy.browser.test.ts` pins the error per block.
 
 ## TimeStretch
 

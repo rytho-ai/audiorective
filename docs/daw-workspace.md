@@ -43,7 +43,7 @@ const reopened = await openWorkspace(context, bytes, {
 // Inspect reopened.cells.warnings.value and reopened.project before playing.
 ```
 
-A file from another application may hold compressed audio (Ogg Vorbis, Opus, MP3, FLAC, AAC, AIFF: whatever the browser decodes). `openWorkspace` and `workspace.open` decode each such file with the context's `decodeAudioData` before the song starts, so a large file costs its decode time at open. The clips then behave like imported ones, and the offline renders hear them. A file the browser cannot decode is named in `workspace.cells.warnings`, and its clips stay silent. With `openDawProject` alone (Node, no decoder), such clips have `clip.media.pending` set to `true`. You can move, trim and save them, but not play them, and `Workspace.create` cannot play them either, so open the file with `openWorkspace`.
+A file from another application may hold compressed audio. `openWorkspace` and `workspace.open` decode it before the song starts (see `openWorkspace` in the Reference). With `openDawProject` alone (Node, no decoder), such clips have `clip.media.pending` set to `true`. You can move, trim and save them but not play them, and `Workspace.create` cannot play them either, so open the file with `openWorkspace`.
 
 To put a plug-in on a track from a bundle URL alone, use `workspace.addWebClapDevice(trackId, bundleUrl)`. It loads the bundle once to read its identity, so you copy no descriptor field by hand.
 
@@ -57,7 +57,7 @@ await workspace.open(bytes); // Uint8Array, Blob, File or a Project; options: { 
 await workspace.open(new Project({ bpm: 120 })); // File > New: an empty or in-memory song
 ```
 
-`workspace.cells` holds every observable value as a read-only cell. For a MIDI piano roll, pass `project.tempoMap.secondsToBeat(workspace.position) - clip.time` as its playhead (beats from the clip's start). `workspace.cells.warnings` is a frozen array of load notices and the file-open notices passed through `WorkspaceOptions.warnings`. Each new notice replaces the array, so never mutate it.
+`workspace.cells` holds every observable value as a read-only cell. For a MIDI piano roll, pass `project.tempoMap.secondsToBeat(workspace.position) - clip.time` as its playhead (beats from the clip's start). `workspace.cells.warnings` holds the load notices; never mutate it.
 
 For a recorded take, call `workspace.takeAnchor()` before you arm `AudioRecorder` or call `MidiRecorder.record()`. When you add the result to `Project`, place it with `workspace.takePosition(anchor, take, measuredInputLatencySeconds)`. It returns project seconds, so for a MIDI take convert with `project.tempoMap.secondsToBeat(...)` before `addMidiTake`, which takes beats.
 
@@ -69,7 +69,7 @@ Workspace batches edits made directly to its Project and applies them to clips, 
 - Observe `workspace.cells.needsSync.value` when adding or removing ordinary tracks, then call `await workspace.sync()` to rebuild the graph and stop transport at the current position. Changes to the hosted device list of tracks that stay do not need it (see [Editing a running project](./daw-editing.md#editing-a-running-project)).
 - `workspace.checkpoint()` waits for light edits, folds live plug-in state into `Project` and returns it. `saveWorkspace()` and `saveWorkspaceTo()` call it before encoding.
 
-`project.cells.revision` counts structural commits. A note edit belongs to `MidiClip.midi` and does not advance it. For an effect that must notice every saved change, such as a dirty flag, read `project.cells.content` instead: it re-runs for structural commits and note edits, and `content.value.midi.get(clipId)` holds that clip's current `notes` and `duration`. Commands such as `duplicateClip`, `resizeClip` and `splitClip` read content untracked, so calling one inside an `effect` does not subscribe it.
+To notice every saved change, such as for a dirty flag, read `project.cells.content` (see `Project.cells`).
 
 ## Track and master levels
 
@@ -393,7 +393,3 @@ workspace.dispose(); // also disposes the project it opened
 ```
 
 The same view works with `Workspace.create()` and `openWorkspace()`. Pass a `destination` for audible output, or connect `workspace.output` to your own graph. The widget only borrows the transport, so your app decides when to stop at the end or loop a region.
-
-## Runtime internals
-
-`Workspace` is a facade over internal modules that are not part of the `daw/runtime` surface. Project owns all persistent data, and observable state lives in `Workspace.cells`.

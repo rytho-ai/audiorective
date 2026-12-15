@@ -97,7 +97,7 @@ iso.gains.low.gain.setTargetAtTime(0, ctx.currentTime, 0.005); // kill the lows 
 iso.gains.mid.gain.value = 0.5; // −6 dB; any gain from 0 up works as a fader
 ```
 
-With all three gains at 1 the sum is flat within 0.1 dB from 40 Hz to 10 kHz. A kill removes at least 50 dB at the centre of the low or high band and at least 30 dB at the centre of the mid band, and the bands that stay on lose under 1.5 dB at their centres (250 Hz and 2.5 kHz corners). The mid band is two corners wide, so its kill is the shallowest. `packages/effects/tests/isolator.test.ts` mirrors this recipe.
+With all three gains at 1 the sum is flat within 0.1 dB from 40 Hz to 10 kHz. A kill removes at least 50 dB at the centre of the low or high band and at least 30 dB at the centre of the mid band. `packages/effects/tests/isolator.test.ts` mirrors this recipe.
 
 ### Frequency-coloured waveform
 
@@ -157,7 +157,7 @@ Each effect's behavior is on its entry in the [Reference](./effects-reference.md
 
 ## Delays: FeedbackDelay and PingPongDelay
 
-`FeedbackDelay` is an echo: repeats `delayTime` apart, each `feedback` times the level of the one before. `PingPongDelay` is the same line cross-fed between the channels, so the repeats alternate left and right. Both run their delay line in an AudioWorklet, because a native `DelayNode` inside a feedback loop adds a render quantum (128 samples) on every pass. The worklet keeps every repeat exactly `delayTime` after the one before. Await `ready` before an offline render.
+`FeedbackDelay` is an echo: repeats `delayTime` apart, each `feedback` times the level of the one before. `PingPongDelay` is the same line cross-fed between the channels, so the repeats alternate left and right. Both run in an AudioWorklet. Await `ready` before an offline render.
 
 ```typescript
 import { FeedbackDelay, PingPongDelay } from "@audiorective/effects";
@@ -254,8 +254,6 @@ Pick `oversample` by what you can spend. `"none"` costs no CPU or latency, `"2x"
 | `"2x"`       | 11               | -34.6 dB    |
 | `"4x"`       | 19               | -47.0 dB    |
 
-How low the aliasing goes depends on the curve and the drive. A smooth curve at moderate drive reaches -60 dB at `"4x"`.
-
 A guitar preamp: a custom curve at 4x, a dry DI track in parallel, and the engine lining the two up with the preamp's declared latency instead of a guessed delay:
 
 ```typescript
@@ -287,7 +285,7 @@ defineGraph(
 
 ## Reverb
 
-`Reverb` is a convolution reverb that needs no impulse-response file: it generates one from `decay`. `reverbImpulse(decay, sampleRate)` returns the same samples on every machine, so a live context, an `OfflineAudioContext` render and another app agree. `params.decay` is not automatable, but a write no longer clicks, so a knob can bind to it directly. `params.preDelay` ramps like any other param.
+`Reverb` is a convolution reverb that needs no impulse-response file: it generates one from `decay`. `reverbImpulse(decay, sampleRate)` returns the same samples on every machine, so a live context, an `OfflineAudioContext` render and another app agree. `params.decay` is not automatable, but a knob can bind to it directly. `params.preDelay` ramps like any other param.
 
 ```typescript
 import { Reverb } from "@audiorective/effects";
@@ -340,4 +338,4 @@ ducker.params.bypass.value = true; // auto-duck off: audio and meter recover tog
 // On teardown: stopMeter(); ducker.dispose();
 ```
 
-`cells.reduction` is the actual output attenuation, including the wet/dry mix and the bypass fade: read or subscribe to it, and do not substitute `0` when the bypass changes. A DAW track's [sidechain](./daw-mixing.md#sidechains-between-tracks) connects to the effect's `keyInputs`.
+`cells.reduction` is the actual output attenuation, including the wet/dry mix and the bypass fade, so read or subscribe to it and do not substitute `0` when the bypass changes. A DAW track's [sidechain](./daw-mixing.md#sidechains-between-tracks) connects to the effect's `keyInputs`.

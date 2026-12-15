@@ -1065,6 +1065,16 @@ function silentSpans(channels: readonly Float32Array[], sampleRate: number, star
  * The tools an agent uses to work on the project a person has open: read it and the person's selection, query it, edit it as one
  * undoable step, run the app's named operations, listen to a range and save. All logic lives here, so any transport can serve them
  * (see `connectMcpBridge` from `@audiorective/mcp/page`).
+ *
+ * Each tool's `description` is its full contract: the agent reads it in `tools/list`.
+ * `read_project` encodes a flat view of `project.overview()` with `@toon-format/toon`: uniform lists such as `clips` become one header and one row per clip.
+ * A curve of more than 32 points shows only its `count` and its `first` and `last` position; `read_automation` returns the points. Every position row shows `atBeat` and `atSeconds` at full precision, so a row can be sent back to the operation that replaces the list.
+ * The `selection` block is what the person has selected (`selectionFor(project)`); it is not saved, not undoable and does not change `version`.
+ * Every clip carries the window of its content that plays as flat fields: `sourceOffset`, `sourceLength` (audio only), `loopStart` and `loopEnd` (empty without a loop) and `stretchRatio` (audio only). A MIDI clip's values are content beats, an audio clip's values are seconds of the recording.
+ * `listen` with `trackIds` renders only those tracks as a live solo of them would sound (send returns included, a muted track stays silent, the project's own solo flags are ignored); an id that is not a track returns an error naming it.
+ * `listen` and `export_stems` return `warnings` (sentences) and `warningEntries` (`{ code, severity, message }`, same order and count, from the same code table as `workspace.cells.warningEntries`); both are absent when there is nothing to warn about.
+ * `data` of a `McpToolResult` never reaches the agent: put every fact the agent must see in `content`.
+ * A stale `expectedVersion` returns `status: "conflict"`.
  */
 export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): readonly McpTool[] {
   const prefix = `Agent: ${options.labelPrefix ?? ""}`;

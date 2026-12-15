@@ -81,8 +81,7 @@ function median(values: number[]): number {
  * **Smoothing.** About 1 pair in 100 read is stale (17 to 24 ms off). The map keeps the median of the offsets read in the last 500 ms,
  * so a lone stale pair never shows. It reads the pair itself every 50 ms while the context runs (a timer that costs about 0.1 percent
  * of one core), so an app with no frame loop gets the same smoothing. Only a map less than a quarter of a second old, with fewer than
- * 5 pairs in that window, answers with the newest pair as it is. In headless Chromium the frame-to-frame error of a drawn playhead was
- * p99 0.35 ms, against 9.0 ms from the old `currentTime`-based formula and 5.7 ms from an unfiltered pair. A step of 6 ms or more that
+ * 5 pairs in that window, answers with the newest pair as it is. A step of 6 ms or more that
  * 3 samples in a row agree on, or any single jump over 50 ms (the 100 to 200 ms step after a stream restart), is followed at once.
  */
 export class TimeMap {

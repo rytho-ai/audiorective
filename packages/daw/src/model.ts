@@ -1444,6 +1444,7 @@ export class Project {
    * `MidiClip.midi`, which owns its notes.
    */
   readonly cells: Readonly<{
+    /** Counts structural commits. A note edit belongs to `MidiClip.midi` and does not advance it; read `content` to notice every saved change. */
     revision: ReadonlyCell<number>;
     /** One version across structure and individual note edits, and every mixer change made inside an edit. Pass it to `applyEdits` as `expectedVersion`. A mixer value written directly (a fader, pan, mute, solo, macro, device parameter or master level moved outside `edit` and `applyEdits`) and a live plug-in state capture during a save do not advance it, so a continuous fader sweep does not make another writer's `expectedVersion` stale. */
     version: ReadonlyCell<ProjectVersion>;
@@ -1451,6 +1452,7 @@ export class Project {
     history: ReadonlyCell<Readonly<{ undo?: string; redo?: string }>>;
     /** Every undo step (newest first) and then every redo step (newest first), with the author each one names. JSON-safe `{ id, label, author?, side }` rows, `side` being `"undo"` or `"redo"`. Authors are history only: they are not saved in the file, and not in `cells.version`. */
     historyEntries: ReadonlyCell<readonly HistoryEntrySummary[]>;
+    /** Re-runs for structural commits and note edits, so it suits a dirty flag; `content.value.midi.get(clipId)` holds that clip's current `notes` and `duration`. Commands such as `duplicateClip`, `resizeClip` and `splitClip` read content untracked, so calling one inside an `effect` does not subscribe it. */
     content: ReadonlyCell<ProjectContent>;
   }>;
   private readonly historyLabels = new Cell<Readonly<{ undo?: string; redo?: string }>>(Object.freeze({}));
@@ -1797,6 +1799,7 @@ export class Project {
    * An operation with a field its type does not take (`{ type: "moveClip", clip, position, by: 2 }`) is rejected with `invalid-operation` naming the allowed fields, instead of being ignored.
    * A position may give `atBeat`, `atSeconds` or both when they name the same moment at the tempo map as it is at that step (within 1e-6 s); both that disagree are rejected, so put tempo changes first in `ops`.
    * `copyRange` with `placement: "insert"` opens room at `atBeat` on every track: later clips, tempo changes, markers and volume automation move later and keep their musical position, and a clip crossing `atBeat` is split.
+   * `copyRange` also copies the tempo changes inside the range: copying beats 32-48 to 48 where the range holds a change to 90 BPM at beat 40 leaves a second change to 90 BPM at beat 56, so the copy plays at its own tempo.
    * A request whose final arrangement puts a clip it moved, resized or created (`moveClip`, `duplicateClip`, `addMidiClip`, `copyToArrangement`, the pieces of `copyRange`) on top of another clip is rejected with `code: "overlap"`, so adjacent clips can move together in any order;
    * audio positions that round to the same frame are not an overlap, and `rippleDelete` overlaps the pieces it joins for its crossfade on purpose.
    * An operation that makes clips, tracks or scenes takes `as: "name"`; a later step selects the clips as `{ fromCopy: "name" }` in `clip`, and a track or scene as `{ fromCopy: "name" }` in `trackId` or `sceneId`, so one request can add a track, put a MIDI clip on it and add notes.
@@ -3706,6 +3709,8 @@ export class Project {
    * Undo of a lane edit is recorded per lane: a later change to another lane of the track does not block it, a later change to the same lane does (`conflict`). `rippleDelete` and an inserting `copyRange` move lanes with the song and keep each ramp's values outside the range.
    * When a run begins (a start, a seek, a loop wrap, the arrangement switched back on, a loop edit), the Workspace chases the position: it sends each device only the controller, program and bank-select values that differ from what it last sent, and sends a bank select before its program change.
    * At one time, a track's messages play in this order: note-offs, program changes, controllers and pitch bend, then note-ons. A program change has no rest value and stays. An edit to a lane while playing refills the look-ahead from the new lane; a value already sent stays until the next message.
+   * A lane replaces the clips' own events for the same `(expression, channel, controller)` in Arrangement playback, offline renders and `exportMidiFile`. Lanes play in Arrangement only: while a Session clip holds the track, the track's lanes and the Arrangement events do not reach the device. A linear segment sends a message about every 1/32 beat when the rounded value changes, and a hold segment sends nothing between its points. Stop and pause put every moved performance controller back at rest.
+   * `exportMidiFile` writes the sampled messages into the track, merged with the clip events by beat, and the lane's messages come first at one beat. `importMidiFile` keeps controllers as clip events. A `.dawproject` file saves a lane as a `Points` beside the track's `Clips`, the form Bitwig Studio writes.
    * `read_project` lists each lane and `read_automation` returns one in the rows this operation takes; `controller` is shown only for `channelController` (the controller number) and `polyPressure` (the key) and left out for the other expressions, so the rows read can be sent back unchanged.
    */
   setControllerLane(trackId: string, lane: ControllerLane): void {
@@ -3891,7 +3896,7 @@ export class Project {
    * changes all of them (one Undo step inside `project.edit`). Only MIDI clips link; `linkedClips` lists a clip's group and `makeClipUnique` leaves it.
    * A linked copy has its own ID, position, length, window (`sourceOffset`), name and loop. Playback and offline renders hear an edit on every placement without `needsSync`.
    * The group shares the whole timeline content, the notes and the clip's non-note MIDI events (as a DAWproject `reference` does). Undo or redo that would rewrite notes shared with a clip outside the step returns `conflict` and changes nothing when that clip was edited since.
-   * `copyRange` and `duplicateScene` always make independent copies.
+   * Window edits (`resizeClip`, `setClipSourceRange`, `setClipLoop`, `moveClip`, `removeClip`) keep clips linked. `splitClip`, `rippleDelete`, `copyRange` and `duplicateScene` make independent copies of the notes.
    */
   duplicateClip(clipId: string, time: number, options: Readonly<{ trackId?: string; linked?: boolean }> = {}): ProjectClip {
     assertProjectActive(this);
@@ -4034,6 +4039,9 @@ export class Project {
    * A looped clip plays its content from its start (`sourceOffset`) up to the loop end, then repeats `[start, end)` until the clip ends; a clip whose `sourceOffset` is at or past the loop end enters the loop at its start. The left edge keeps its rules: a clip trimmed on the left starts where its playback was
    * (its `sourceOffset` moves to the content beat or recording second being played), and extending it to the left moves `sourceOffset` earlier. The loop is in content units, so no edge move changes it. `splitClip` keeps the loop on both pieces.
    * Audio repeats play as one `AudioBufferSourceNode` with `loop`, `loopStart` and `loopEnd`. A file-backed clip reads the frames from its entry point to the loop end once, and loops that buffer. Gain automation times are seconds of the recording: on each pass the curve is read at the position being played, and the value steps from the curve's last frame to its first. Offline renders use the same scheduler.
+   * A MIDI loop repeats the notes that start inside it on every pass and cuts each note at the loop end. The clip's own notes are the only copy, so a note changed through `clip.midi` changes in every repetition. Notes after the loop end never play, and a note that began before the loop start is not retriggered on the repeats.
+   * Edge fades set at the recording's start and end smooth every audio seam. A file-backed clip whose first pass starts far before its loop decodes everything from the entry point to the loop end into memory, so enter at or inside the loop when you can.
+   * In the Session, fades are not applied (gain and gain automation are), file-backed audio has no Session clip, and a MIDI clip plays only its loop on each pass. The lead-in before a loop and an entry inside it are Arrangement-only. `renderSession` renders the same stretch as the Session plays.
    * A time-stretched clip cannot loop, and stretching a looped clip drops its loop. `setClipLoop(id, null)` on an audio clip plays the recording straight on from `sourceOffset`, so it cuts the clip to the audio the recording holds from there (`end <= sourceLength`) and drops a fade-out whose edge moved.
    */
   setClipLoop(clipId: string, loop: BeatRange | SecondsRange | null): void {

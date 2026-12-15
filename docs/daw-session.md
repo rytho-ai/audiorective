@@ -85,7 +85,7 @@ Pass `linked: true` to `copyToArrangement` to make every repeat of a MIDI patter
 
 ## Clip Launcher
 
-`workspace.cells.session` is a [`ClipLauncher`](./launcher.md) over the Project's audio and MIDI tracks. `session.value.tracks[trackId].clips[i]` is the Session clip of scene `i` on that track, and `workspace.sessionClip(trackId, clipId)` finds the launcher clip of a slot clip by its ID. Launch with the launcher's own commands, such as `workspace.sessionClip(t, c).launch({ quantize: "4n" })`, `session.value.launchScene([clipA, clipB])` and `session.value.tracks[t].stop()` (back to Arrangement). The launcher's [`quantize` cell](./launcher.md#layer-1-tracks-of-buffers) defaults to a bar. Set it to `"4n"` for a beat or `"none"` for now.
+`workspace.cells.session` is a [`ClipLauncher`](./launcher.md) over the Project's audio and MIDI tracks. `session.value.tracks[trackId].clips[i]` is the Session clip of scene `i` on that track, and `workspace.sessionClip(trackId, clipId)` finds the launcher clip of a slot clip by its ID. Launch with the launcher's own commands, such as `workspace.sessionClip(t, c).launch({ quantize: "4n" })`, `session.value.launchScene([clipA, clipB])` and `session.value.tracks[t].stop()` (back to Arrangement). Launch timing is the launcher's [`quantize` cell](./launcher.md#layer-1-tracks-of-buffers).
 
 `session.value.playChain([0, 0, 1, 2])` plays scenes back to back and then stops (see [Song chains](./launcher.md#song-chains)).
 

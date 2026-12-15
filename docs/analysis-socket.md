@@ -136,8 +136,6 @@ registerAnalyzer(info, ({ ort }) => {
 export const myKey = await createAnalyzer("key/mine", { ort }); // or call myKeyAnalyzer(ort) yourself
 ```
 
-`registerAnalyzer` comes last because the catalog lists info and must not build anything, while the model analyzer needs the `ort` of the `createAnalyzer` call.
-
 - **Probability to `confidence`.** A model that ends in a softmax reports the probability of its best class as `confidence` and lists every class in `scores`, best first.
 - **Native output.** Give array outputs as `{ data, frames, classes }`: the value of frame `t` and class `c` is `data[t * classes + c]`.
 - **Parts in `/dsp`.** `preparePCM`, `fetchVerified`, `lazy` and `serialQueue` are the parts `defineModelAnalyzer` uses, for code that does not fit it. `fft`, `createStft`, `melFilterbank` and `windowFunction` build a front end (see [Spectrum](./analysis-signal.md#spectrum)).

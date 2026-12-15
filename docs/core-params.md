@@ -40,7 +40,7 @@ level: param({
 }),
 ```
 
-Everything you pass in or read back is in the param's unit, dB here. `map` converts each value on its way to the `AudioParam`, and `unmap` converts it back. The browser still draws a ramp in the native unit. So `linearRampToValueAtTime` is a straight line in gain, not in dB; use `exponentialRampToValueAtTime` for a dB fade.
+Everything you pass in or read back is in the param's unit, dB here. `map` converts each value on its way to the `AudioParam`, and `unmap` converts it back. The browser still draws a ramp in the native unit, so `linearRampToValueAtTime` is a straight line in gain, not in dB; use `exponentialRampToValueAtTime` for a dB fade.
 
 ### Binding a property that is not an `AudioParam`
 
@@ -77,7 +77,7 @@ synth.params.waveform.value = "square"; // sets osc.type
 
 ### Scheduling without an `AudioParam`
 
-`schedulableParam` without `bind` still schedules sample-accurately. Core creates a `ConstantSourceNode` and schedules its `offset`. The node is wired through a silent gain to the destination, because the browser stops evaluating a disconnected node.
+`schedulableParam` without `bind` still schedules sample-accurately. Core creates a silent `ConstantSourceNode` and schedules its `offset`.
 
 ```typescript
 import { AudioProcessor, type SchedulableParam } from "@audiorective/core";

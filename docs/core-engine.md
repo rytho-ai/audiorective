@@ -90,7 +90,7 @@ async function onPlay() {
 }
 ```
 
-`engine.suspend()` is a hold. It means "stay quiet", so later gestures leave the context suspended until `engine.resume()` runs. This keeps a Stop button from being undone by the next click.
+`engine.suspend()` is a hold. It means "stay quiet", so later gestures leave the context suspended until `engine.resume()` runs.
 
 ## Change the graph at run time
 
@@ -137,7 +137,7 @@ async function rebuild(old: Session, opts: { sampleRate?: number; sinkId?: strin
 
 ## Shared contracts
 
-Structural types let capability modules cooperate without importing each other. A module that needs one declares it as a parameter type, and any object with the same members satisfies it.
+Structural types describe what modules hand each other. Declare one as a parameter type, and any object with the same members satisfies it.
 
 An event has two forms. Inside a transform pipeline it is positioned in beats (`BeatEvent`, `TimedBeatEvent`). What a scheduler triggers is the seconds form (`ScheduledEvent`, `TimedEvent`), and `SecondsOf<E>` turns one into the other. `BeatTiming` converts between beats and audio-context time.
 
