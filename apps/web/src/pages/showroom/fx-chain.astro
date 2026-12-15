@@ -1,7 +1,25 @@
 ---
-import BaseLayout from '../../layouts/BaseLayout.astro';
-import FxChainApp from '../../demos/fx-chain/FxChainApp.tsx';
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import FxChainApp from "../../demos/fx-chain/FxChainApp.tsx";
+import "../../styles/demo.css";
 ---
-<BaseLayout title="FX Chain">
-  <FxChainApp client:only="react" />
+
+<BaseLayout title="FX Chain" description="Drums through five inserts, two sends, a compressor and a limiter, with offline export.">
+  <main class="demo">
+    <header class="demo-head">
+      <div>
+        <p class="demo-eyebrow"><a href="/showroom">Showroom</a> / Effects</p>
+        <h1>Shape the sound.<br />Export what you hear.</h1>
+      </div>
+      <div>
+        <p class="demo-lede">Press Play to loop drums, or hit the pads. Move any slider to change the sound, then render four bars to a WAV file.</p>
+        <ul class="demo-packages"><li>@audiorective/effects</li><li>@audiorective/react</li><li>@audiorective/core</li></ul>
+      </div>
+    </header>
+    <FxChainApp client:only="react" />
+    <div class="demo-footer">
+      <span>Each wet slider crossfades a latency-matched dry path, so 0 and 1 never phase against each other.</span>
+      <span class="demo-row"><a href="/docs/effects">Effects guide <span aria-hidden="true">↗</span></a><a href="https://github.com/audiorective/audiorective/tree/main/apps/web/src/demos/fx-chain">Source <span aria-hidden="true">↗</span></a></span>
+    </div>
+  </main>
 </BaseLayout>

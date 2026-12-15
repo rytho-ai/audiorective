@@ -7,24 +7,25 @@ pnpm --filter @audiorective/web dev
 # then open /showroom/fx-chain
 ```
 
-Press **Play** to loop the drum stems, or hit the pads to trigger drum sounds. The engine will start on the first gesture (powered by `EngineProvider`'s `autoStart`). Use the faders and knobs to shape the sound through the effects chain, then hit **Export** to render and download the result as a WAV file.
+Press **Play** to loop the drum stems, or hit the pads to trigger drum sounds. The engine will start on the first gesture (powered by `EngineProvider`'s `autoStart`). Use the sliders to shape the sound through the effects chain, then hit **Export** to render and download the result as a WAV file.
 
 ## What it demonstrates
 
-1. **Wet-fader bypass** — every insert has a `wet` fader that crossfades dry against the effect. At `wet = 0`, the effect is fully bypassed, yet the module stays connected in the graph and lit on the UI, showing that effects don't disconnect:
+1. **Wet-fader bypass** — every insert has a `wet` fader that crossfades dry against the effect. At `wet = 0`, the effect is fully bypassed, yet the effect stays connected in the graph, showing that effects don't disconnect:
 
    ```ts
    {
-     key: "filter",
      title: "Filter",
-     pick: (chain) => ({
-       fader: { label: "Wet", param: chain.inserts.filter.params.wet, min: 0, max: 1, step: 0.01 },
-       knob: { label: "Frequency", param: chain.inserts.filter.params.frequency, … },
+     pick: (c) => ({
+       sliders: [
+         wet(c.inserts.filter.params.wet),
+         { label: "Frequency", param: c.inserts.filter.params.frequency, min: 20, max: 20000, step: 10 },
+       ],
      }),
    }
    ```
 
-2. **Engine toggle and latency tracking** — the pitch shifter has two engines (granular and stretch), toggled live. The module shows the pitch shifter's own `latency` and a total path latency computed from the graph's `arrivalOf` call. Switching engines rebuilds the entire chain while preserving every other setting, and Plugin Delay Compensation (`compensate: true` in `defineGraph`) keeps the send returns aligned:
+2. **Engine switch and latency tracking** — the pitch shifter has two engines (granular and stretch). The page plays the granular one and shows one total path latency, computed from the graph's `arrivalOf` call; `audio/engine.ts` can switch engines live (the tests cover it). Switching engines rebuilds the entire chain while preserving every other setting, and Plugin Delay Compensation (`compensate: true` in `defineGraph`) keeps the send returns aligned:
 
    ```ts
    const switchTo = async (pitchEngine: PitchShiftEngine) => {
@@ -41,13 +42,7 @@ Press **Play** to loop the drum stems, or hit the pads to trigger drum sounds. T
 3. **Reduction meters** — the Compressor and Limiter each expose `cells.reduction`, a real-time gain-reduction readout that animates as audio is compressed:
 
    ```ts
-   <Meter
-     title="Compressor"
-     pick={(chain) => ({
-       reduction: chain.compressor.cells.reduction,
-       threshold: { param: chain.compressor.params.threshold, … },
-     })}
-   />
+   const reduction = useValue(chain.compressor.cells.reduction); // drawn as a bar under the threshold slider
    ```
 
 4. **Offline export with the same class** — "Export 4 bars" calls `renderOffline` with an `OfflineAudioContext`, feeds it the same `FxChain` class running the live demo, renders the pad pattern through all settings, and encodes the result to WAV in the browser with no server round-trip:

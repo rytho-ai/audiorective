@@ -1,4 +1,4 @@
-import { Application, Container, Graphics, Text } from "pixi.js";
+import { Application, Container, Graphics } from "pixi.js";
 import { effect } from "alien-signals";
 import { engine } from "./audio/engine";
 
@@ -17,7 +17,7 @@ const MAX_CUTOFF = 8000;
 
 export async function mountPixi(container: HTMLElement): Promise<() => void> {
   const app = new Application();
-  await app.init({ background: "#0a0a12", resizeTo: container, antialias: true });
+  await app.init({ background: 0x151616, resizeTo: container, antialias: true });
   container.appendChild(app.canvas);
 
   // ── Boot: the ONLY lifecycle glue. autoStart already lives in core; it arms a
@@ -46,7 +46,7 @@ export async function mountPixi(container: HTMLElement): Promise<() => void> {
     for (let i = 0; i < bins; i++) {
       const mag = spectrum[i]! / 255;
       const barH = mag * h * 0.7;
-      bars.rect(i * barW, h - barH, barW - BAR_GAP, barH).fill({ h: 200 + mag * 120, s: 80, l: 45 + mag * 25 });
+      bars.rect(i * barW, h - barH, barW - BAR_GAP, barH).fill({ color: 0xf4af53, alpha: 0.35 + mag * 0.65 });
     }
   });
 
@@ -56,7 +56,7 @@ export async function mountPixi(container: HTMLElement): Promise<() => void> {
   // display object directly — no ticker, no useValue, no Pixi adapter.
   // ─────────────────────────────────────────────────────────────────────────
   const puck = new Container();
-  const glow = new Graphics().circle(0, 0, 34).fill({ color: 0x66ccff, alpha: 0.9 });
+  const glow = new Graphics().circle(0, 0, 34).fill({ color: 0xf4af53, alpha: 0.9 });
   puck.addChild(glow);
   app.stage.addChild(puck);
   puck.position.set(app.screen.width * 0.5, app.screen.height * 0.5);
@@ -126,13 +126,6 @@ export async function mountPixi(container: HTMLElement): Promise<() => void> {
     active = !active;
     synth.setActive(active);
   });
-
-  const hint = new Text({
-    text: "click to start the drone · drag the puck (→ cutoff, ↑ level)",
-    style: { fill: 0x8899aa, fontSize: 14, fontFamily: "monospace" },
-  });
-  hint.position.set(12, 12);
-  app.stage.addChild(hint);
 
   return () => {
     // Do NOT dispose the core engine here: `engine` is a module-level singleton

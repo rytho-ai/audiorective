@@ -1,7 +1,25 @@
 ---
-import BaseLayout from '../../layouts/BaseLayout.astro';
-import SequencerApp from '../../demos/sequencer/SequencerApp.tsx';
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import SequencerApp from "../../demos/sequencer/SequencerApp.tsx";
+import "../../styles/demo.css";
 ---
-<BaseLayout title="Step Sequencer">
-  <SequencerApp client:only="react" />
+
+<BaseLayout title="Step Sequencer" description="A four-track drum machine driven by one sample-accurate clock.">
+  <main class="demo">
+    <header class="demo-head">
+      <div>
+        <p class="demo-eyebrow"><a href="/showroom">Showroom</a> / Clock</p>
+        <h1>Click steps.<br />Hear the loop.</h1>
+      </div>
+      <div>
+        <p class="demo-lede">A four-track drum machine on one clock. Click cells to build a pattern, press Play, and drag the tempo while it runs.</p>
+        <ul class="demo-packages"><li>@audiorective/clock</li><li>@audiorective/core</li><li>@audiorective/react</li></ul>
+      </div>
+    </header>
+    <SequencerApp client:only="react" />
+    <div class="demo-footer">
+      <span>Every hit comes from one 16-step loop; the playhead follows what you hear.</span>
+      <span class="demo-row"><a href="/docs/clock">Clock API <span aria-hidden="true">↗</span></a><a href="https://github.com/audiorective/audiorective/tree/main/apps/web/src/demos/sequencer">Source <span aria-hidden="true">↗</span></a></span>
+    </div>
+  </main>
 </BaseLayout>

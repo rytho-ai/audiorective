@@ -32,12 +32,14 @@ Press **Play**. Browsers require a user gesture before audio, which `EngineProvi
 2. **The playhead reads the ruler at the time the listener is hearing** — `currentPattern` is the clock's reactive `current` reading, refreshed every tick at the render clock, and subscribing to it is what re-renders the grid each tick. But the highlight itself comes from `machine.patternAt(core.time.heard)`: the same ruler, read at `ctx.currentTime` minus `engine.latency` (the graph's compensated path latency) and `ctx.outputLatency`. With the limiter's lookahead at 100 ms, reading at the render clock would light each step most of a sixteenth before it sounds. No rAF loop, no parallel position state — one pure ruler reading at a time of the UI's choosing.
 3. **Two rulers on one timeline** — rulers are stateless, so stacking them is free, and each answers a different question. `pattern` cycles (scheduling and the step highlight); `bar` counts forever (the absolute position readout, which a cycling ruler deliberately can't give).
 4. **Live tempo** — the slider writes `timeline.bpm.value` mid-playback; the beat axis re-derives from the anchor, so nothing drifts and nothing needs rescheduling by hand.
-5. **Transport** — play / pause / resume / stop, with button state from `useValue(clock.state)`. Resume continues mid-bar; stop returns to step 0.
+5. **Transport** — one Play/Stop button, its label from `useValue(clock.state)`. Stop returns to step 0.
 6. **Live pattern editing** — toggle steps while playing, including the documented ~`lookAhead` latency when you edit a step whose window is already committed (asserted in the tests rather than hidden).
 7. **The audio/UI split** — `DrumMachine` is headless: it owns the Timeline, the Clock, and four `Sampler`s, and runs entirely inside a unit test with no DOM. React only observes and calls methods.
 8. **Both architectural axes at once** — `DrumMachine` is an `AudioProcessor` on the space axis (master gain + samplers, exposing `output` rather than wiring itself to `destination`) that consumes a `Clock` on the time axis. Holding a clock is the point; reimplementing one would be the error — see [`docs/architecture.md`](../../../../../docs/architecture.md). Exposing `output` is what lets the latency lab below route it without touching the machine.
 
 ### The latency lab
+
+The page keeps it behind a "Show latency lab" button; the limiter is built only when it opens.
 
 9. **`defineGraph` over direct refs, with a conditional bypass edge** — `LatencyLab._build` returns an array of edges built from a plain callback, not a fixed `.connect()` topology:
 

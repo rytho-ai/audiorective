@@ -14,19 +14,18 @@ export function LatencyControls() {
   const lookaheadMs = (latencySamples / core.context.sampleRate) * 1000;
 
   return (
-    <div className="controls">
-      <label className="controls__toggle">
+    <div className="demo-row">
+      <label>
         <input type="checkbox" checked={pdcEnabled} onChange={(e) => lab.setPdc(e.target.checked)} />
         PDC
       </label>
-      <p className="controls__note">Re-wires audibly when toggled while playing.</p>
 
-      <label className="controls__toggle">
+      <label>
         <input type="checkbox" checked={bypassed} onChange={(e) => (lab.limiterBypassed.value = e.target.checked)} />
         Bypass limiter
       </label>
 
-      <label className="controls__slider">
+      <label>
         <span>Lookahead</span>
         <input
           type="range"
@@ -45,7 +44,7 @@ export function LatencyControls() {
             limiter.latency.value = Math.min(Math.max(samples, min), max);
           }}
         />
-        <span className="controls__slider-value">{Math.round(lookaheadMs)} ms</span>
+        <output>{Math.round(lookaheadMs)} ms</output>
       </label>
     </div>
   );

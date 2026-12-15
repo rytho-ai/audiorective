@@ -21,11 +21,11 @@ export const demos: Demo[] = [
   {
     slug: "waveform",
     title: "Waveform Selector",
-    blurb: "Select, resize, and loop an audio range. A framework-independent widget with optional interaction plugins.",
+    blurb: "Drag across a waveform to loop a range, or click to play from a point. Open your own audio file.",
     thumb: "/showroom/waveform.svg",
     route: "/showroom/waveform",
     source: "https://github.com/audiorective/audiorective/blob/main/apps/web/src/pages/showroom/waveform.astro",
-    packages: ["@audiorective/widgets"],
+    packages: ["@audiorective/widgets", "@audiorective/player"],
   },
   {
     slug: "livehouse",
@@ -39,7 +39,7 @@ export const demos: Demo[] = [
   {
     slug: "sequencer",
     title: "Step Sequencer",
-    blurb: "Edit a four-track beat and change tempo live. A latency lab shows how parallel paths stay aligned.",
+    blurb: "Click steps to build a four-track beat and change the tempo while it plays.",
     thumb: "/showroom/sequencer.jpg",
     route: "/showroom/sequencer",
     source: "https://github.com/audiorective/audiorective/tree/main/apps/web/src/demos/sequencer",
@@ -48,16 +48,16 @@ export const demos: Demo[] = [
   {
     slug: "pixi",
     title: "Pixi Spectrum Visualizer",
-    blurb: "Shape a drone with a canvas control and watch its spectrum. Uses core directly with PixiJS.",
+    blurb: "Drag a puck to shape a drone and watch its spectrum, drawn with PixiJS.",
     thumb: "/showroom/pixi.jpg",
     route: "/showroom/pixi",
     source: "https://github.com/audiorective/audiorective/tree/main/apps/web/src/demos/pixi",
-    packages: ["@audiorective/core", "pixi.js"],
+    packages: ["@audiorective/core", "@audiorective/analysis", "pixi.js"],
   },
   {
     slug: "fx-chain",
     title: "FX Chain",
-    blurb: "Process a drum loop with inserts, sends, and dynamics. Render the result offline and export a WAV.",
+    blurb: "Shape a drum loop with nine effects, then render four bars to a WAV file.",
     thumb: "/showroom/fx-chain.jpg",
     route: "/showroom/fx-chain",
     source: "https://github.com/audiorective/audiorective/tree/main/apps/web/src/demos/fx-chain",
@@ -66,8 +66,7 @@ export const demos: Demo[] = [
   {
     slug: "analysis",
     title: "Music Analysis",
-    blurb:
-      "Onsets, beats, key, chords, tags and loudness of one piece on a shared timeline. Pick each analyzer from the catalog; models run in Workers.",
+    blurb: "Find the tempo, key, chords and loudness of a song and see them on one timeline. Models run in your browser.",
     thumb: "/showroom/analysis.jpg",
     route: "/showroom/analysis",
     source: "https://github.com/audiorective/audiorective/tree/main/apps/web/src/demos/analysis",

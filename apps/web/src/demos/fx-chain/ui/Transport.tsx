@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { effect as alienEffect } from "alien-signals";
 import { useValue } from "@audiorective/react";
 import type { DrumVoiceId } from "../../sequencer/audio/drumKit";
 import { useEngine } from "../audio/engine";
@@ -11,17 +12,39 @@ const PADS: { id: DrumVoiceId; label: string }[] = [
   { id: "clap", label: "Clap" },
 ];
 
-function Hint() {
-  const { core } = useEngine();
-  const state = useValue<AudioContextState>(core.state);
-  if (state === "running") return null;
-  return <p className="app__hint">Press Play to enable audio</p>;
+/** Total path latency (arrival at the limiter output), re-read whenever the graph re-solves. */
+function useTotalLatency() {
+  const { core, chain: chainCell } = useEngine();
+  const chain = useValue(chainCell);
+  const [ms, setMs] = useState<number | null>(null);
+  useEffect(() => {
+    const refresh = () => {
+      try {
+        setMs((chain.graph.arrivalOf(chain.limiter) / chain.context.sampleRate) * 1000);
+      } catch {
+        setMs(null);
+      }
+    };
+    const stop = alienEffect(() => {
+      core.latency.$();
+      refresh();
+    });
+    const interval = setInterval(refresh, 500);
+    return () => {
+      stop();
+      clearInterval(interval);
+    };
+  }, [chain, core]);
+  return ms;
 }
 
+/** Play, drum pads, export, and the status/latency readout. */
 export function Transport() {
   const { core, chain: chainCell } = useEngine();
   const chain = useValue(chainCell);
   const playing = useValue(chain.deck.cells.isPlaying);
+  const state = useValue<AudioContextState>(core.state);
+  const latency = useTotalLatency();
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
 
@@ -43,7 +66,6 @@ export function Transport() {
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-      // Deferred so the browser has started the download before the URL it points to is revoked.
       setTimeout(() => URL.revokeObjectURL(url), 0);
     } catch (err) {
       setExportError(err instanceof Error ? err.message : "Export failed");
@@ -52,28 +74,28 @@ export function Transport() {
     }
   }
 
+  const status = exportError ?? (exporting ? "Rendering" : playing ? "Playing" : state === "running" ? "Ready" : "Press Play");
+
   return (
-    <div className="transport">
-      <Hint />
-      <div className="transport__row">
-        <button className="transport__button transport__button--primary" onClick={() => void togglePlay()}>
+    <>
+      <div className="demo-row">
+        <button type="button" className="is-primary" onClick={() => void togglePlay()}>
           {playing ? "Stop" : "Play"}
         </button>
-
-        <div className="transport__pads">
-          {PADS.map((pad) => (
-            <button key={pad.id} className="transport__pad" onClick={() => chain.hit(pad.id)} aria-label={`Hit ${pad.label}`}>
-              {pad.label}
-            </button>
-          ))}
-        </div>
-
-        <button className="transport__button transport__button--export" onClick={() => void handleExport()} disabled={exporting}>
+        {PADS.map((pad) => (
+          <button key={pad.id} type="button" onClick={() => chain.hit(pad.id)} aria-label={`Hit ${pad.label}`}>
+            {pad.label}
+          </button>
+        ))}
+        <span className="demo-spacer" />
+        <button type="button" onClick={() => void handleExport()} disabled={exporting}>
           {exporting ? "Rendering…" : "Export 4 bars"}
         </button>
       </div>
-
-      {exportError && <p className="transport__error">{exportError}</p>}
-    </div>
+      <div className="demo-readout">
+        <output aria-live="polite">{status}</output>
+        <output>{latency !== null ? `Latency ${latency.toFixed(1)} ms` : "Latency —"}</output>
+      </div>
+    </>
   );
 }

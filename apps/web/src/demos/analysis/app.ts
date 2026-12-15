@@ -81,6 +81,27 @@ export function mountAnalysisDemo() {
     row.status.parentElement!.dataset.state = state;
     if (state === "done") row.bar.value = 1;
     if (state === "idle") row.bar.value = 0;
+    overall();
+  }
+
+  /** One status line for the readout, so a closed models panel still shows that analysis is running. */
+  function overall() {
+    const all = [...rows.values()];
+    const states = all.map((r) => r.status.parentElement!.dataset.state);
+    const working = states.filter((s) => s === "working").length;
+    const done = states.filter((s) => s === "done").length;
+    const failed = all.find((r) => r.status.parentElement!.dataset.state === "error");
+    $("status").textContent = working
+      ? `Analysing ${done}/${all.length} done · ${Math.round((all.reduce((n, r) => n + (r.status.parentElement!.dataset.state === "done" ? 1 : r.bar.hasAttribute("value") ? r.bar.value : 0), 0) / all.length) * 100)}%`
+      : failed
+        ? `${TITLES[failed.kind]} failed: ${failed.status.textContent}`
+        : done === all.length
+          ? "Analysis done"
+          : done
+            ? `${done}/${all.length} analysed`
+            : pcm
+              ? "Ready: press Analyze"
+              : "Rendering the built-in piece…";
   }
 
   function analyze(kind: Kind): Promise<void> {
@@ -213,7 +234,7 @@ export function mountAnalysisDemo() {
 
   // ---- loading audio
   let loadToken = 0;
-  async function use(buffer: AudioBuffer, name: string) {
+  async function use(buffer: AudioBuffer, name: string, builtIn = false) {
     const token = ++loadToken;
     const limit = Math.min(buffer.length, Math.floor(MAX_SECONDS * buffer.sampleRate));
     let source = buffer;
@@ -233,6 +254,8 @@ export function mountAnalysisDemo() {
     pcm = pcmFromAudioBuffer(source);
     $("source-name").textContent =
       `${name} · ${source.duration.toFixed(1)} s${limit < buffer.length ? ` (first ${MAX_SECONDS} s of ${buffer.duration.toFixed(0)} s)` : ""}`;
+    $("reset").hidden = builtIn;
+    overall();
     $<HTMLButtonElement>("analyze").disabled = false;
     $<HTMLButtonElement>("play").disabled = false;
     drawWave(source);
@@ -241,14 +264,21 @@ export function mountAnalysisDemo() {
 
   $("analyze").addEventListener("click", () => void analyzeAll());
   $("play").addEventListener("click", () => void (player.cells.isPlaying.value ? player.pause() : player.play()));
-  $("rewind").addEventListener("click", () => player.seek(0));
-  $("reset").addEventListener("click", () => void renderPiece().then((b) => use(b, "Built-in piece: C Am F G, 120 BPM")));
+  const toggle = $<HTMLButtonElement>("models-toggle");
+  toggle.addEventListener("click", () => {
+    const open = $("models").hidden;
+    $("models").hidden = !open;
+    toggle.setAttribute("aria-expanded", String(open));
+    toggle.setAttribute("aria-pressed", String(open));
+  });
+  const builtIn = () => void renderPiece().then((b) => use(b, "Built-in piece: C Am F G, 120 BPM", true));
+  $("reset").addEventListener("click", builtIn);
   const file = $<HTMLInputElement>("file");
   const loadFile = async (f: File) => {
     try {
       await use(await context.decodeAudioData(await f.arrayBuffer()), f.name);
     } catch (e) {
-      $("source-name").textContent = `Could not decode ${f.name}: ${e instanceof Error ? e.message : e}`;
+      $("status").textContent = `Could not decode ${f.name}: ${e instanceof Error ? e.message : e}`;
     }
   };
   file.addEventListener("change", () => file.files?.[0] && void loadFile(file.files[0]));
@@ -278,7 +308,7 @@ export function mountAnalysisDemo() {
   const stopPlayLabel = effect(() => void ($("play").textContent = player.cells.isPlaying.value ? "Pause" : "Play"));
   window.addEventListener("resize", () => player.buffer && drawWave(player.buffer));
 
-  void renderPiece().then((b) => use(b, "Built-in piece: C Am F G, 120 BPM"));
+  builtIn();
 
   return () => {
     cancelAnimationFrame(frame);
