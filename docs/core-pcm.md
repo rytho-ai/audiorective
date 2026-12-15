@@ -57,7 +57,7 @@ const tail = peakFrameRange(summary, 1);
 // { startFrame: 2, endFrame: 3, startTime: 2 / 48000, endTime: 3 / 48000 }
 ```
 
-For a waveform coloured by frequency band, see [Frequency-coloured waveform](effects.md#frequency-coloured-waveform): split offline with the isolator recipe, then summarise each band.
+For a waveform coloured by frequency band, see [Frequency-coloured waveform](effects-builtin.md#frequency-coloured-waveform): split offline with the isolator recipe, then summarise each band.
 
 ## Encode WAV
 

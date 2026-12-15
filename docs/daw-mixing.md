@@ -31,7 +31,7 @@ Routing is saved as DAWproject channel destinations and post-fader sends. See [D
 
 `ProjectTrack.effects` is the ordered list of a track's inserts. A slot is a built-in kind, a [custom slot](#custom-effects) or a [rack slot](#patches-on-tracks). A bus track has the same effects. For a modular synth or a graph the user routes, see [`@audiorective/rack`](./rack.md).
 
-The runtime chain is an [`EffectChain`](./effects.md#effectchain). It keeps an effect that has the same slot ID and type across edits, and it crossfades changes without clicks. An empty chain passes audio through.
+The runtime chain is an [`EffectChain`](./effects-mixing.md#effectchain). It keeps an effect that has the same slot ID and type across edits, and it crossfades changes without clicks. An empty chain passes audio through.
 
 #### Effect slots
 
@@ -202,7 +202,7 @@ The Devices panel edits every built-in kind and [Rack](#patches-on-tracks) slots
 
 To put your own effect on a track or bus, define it with `defineEffect({ id, name, parameters, create })` from `@audiorective/daw/project`. Give the definition to the Workspace, then add a `custom` slot built with `definition.slot(...)`.
 
-For an effect backed by an AudioWorklet, see the worked [bit crusher](./effects.md#an-effect-that-runs-on-the-audio-thread).
+For an effect backed by an AudioWorklet, see the worked [bit crusher](./effects-writing.md#an-effect-that-runs-on-the-audio-thread).
 
 ```typescript
 import type { SchedulableParam } from "@audiorective/core";

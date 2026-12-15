@@ -73,7 +73,7 @@ Workspace batches edits made directly to its Project and applies them to clips, 
 
 ## Track and master levels
 
-`workspace.cells.levels` is a tracked cell with the post-fader peaks of the master and of each track in dBFS, and the master's loudness. `loudness` is the BS.1770-4 loudness of the **master** (see [Live loudness](./analysis.md#live-loudness)), each field `number | null`:
+`workspace.cells.levels` is a tracked cell with the post-fader peaks of the master and of each track in dBFS, and the master's loudness. `loudness` is the BS.1770-4 loudness of the **master** (see [Live loudness](./analysis-signal.md#live-loudness)), each field `number | null`:
 
 ```ts
 import { effect } from "alien-signals";

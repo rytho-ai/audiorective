@@ -168,7 +168,7 @@ Built-in HTTP loading rejects unsuccessful responses, text/SPA fallback content,
 
 ## Committed versions and offline stretch
 
-Construct `new WavePlayer(context, { stretch })` with any structural `WaveStretchProcessor` exposing `process(input: AudioBuffer, options: { ratio: number; signal?: AbortSignal }): Promise<AudioBuffer>`. The player borrows that processor; the application owns its lifetime. A custom processor must leave the borrowed source buffer unchanged and return a new `AudioBuffer`. [`TimeStretch`](./effects.md#timestretch) implements this interface and takes private copies before processing.
+Construct `new WavePlayer(context, { stretch })` with any structural `WaveStretchProcessor` exposing `process(input: AudioBuffer, options: { ratio: number; signal?: AbortSignal }): Promise<AudioBuffer>`. The player borrows that processor; the application owns its lifetime. A custom processor must leave the borrowed source buffer unchanged and return a new `AudioBuffer`. [`TimeStretch`](./effects-pitch.md#timestretch) implements this interface and takes private copies before processing.
 
 `sourceBuffer: AudioBuffer | null` keeps the original loaded buffer. Treat its channel data as immutable while loaded. `cells.version: ReadonlyCell<PlaybackVersion | null>` publishes one committed revision:
 
@@ -285,7 +285,7 @@ Loading through either view replaces the shared source. Each view keeps its own 
 
 The [pure waveform selection plugin](./widgets-advanced.md#selection-plugin-api) can use `model: player` without importing audio into the pure view entry. An application can supply any structural model with a `cells.selection` cell and a `setSelection()` method. Pointer previews stay local to the view; release writes one selection command to the shared model, and `onCommit` runs afterward. Escape, cancellation, capture loss, detachment or external model replacement discards the preview. Detaching a view does not clear an external model.
 
-See [Core](./core-pcm.md#pcm-peak-summaries) for pure PCM summaries, [TimeStretch](./effects.md#timestretch) for offline DSP, and [Widgets: advanced](./widgets-advanced.md) for visual plugins, custom drawing and snapping.
+See [Core](./core-pcm.md#pcm-peak-summaries) for pure PCM summaries, [TimeStretch](./effects-pitch.md#timestretch) for offline DSP, and [Widgets: advanced](./widgets-advanced.md) for visual plugins, custom drawing and snapping.
 
 ## LivePlayer
 

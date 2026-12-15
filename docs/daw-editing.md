@@ -221,7 +221,7 @@ effect(() => {
 
 ## Check an edit before handing it back
 
-`renderMixRange(workspace, { expectedVersion, range, ... })` renders a range of the full mix offline, without interrupting playback, and measures it. Pass the `version` you read from the project, so a render never hears a song that moved on. The [loudness measurement](./analysis.md#loudness) in `loudness` is that of the returned PCM.
+`renderMixRange(workspace, { expectedVersion, range, ... })` renders a range of the full mix offline, without interrupting playback, and measures it. Pass the `version` you read from the project, so a render never hears a song that moved on. The [loudness measurement](./analysis-signal.md#loudness) in `loudness` is that of the returned PCM.
 
 For a bounce, render the tracks you want with `trackIds` and `includeMaster: false`, then add the PCM as an audio clip with `addAudioClip`. Otherwise the master volume applies twice.
 

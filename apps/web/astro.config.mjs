@@ -102,6 +102,11 @@ export default defineConfig({
               label: "Sound",
               items: [
                 { label: "Effects", slug: "docs/effects" },
+                { label: "Effects: Built-in", slug: "docs/effects-builtin" },
+                { label: "Effects: Writing Your Own", slug: "docs/effects-writing" },
+                { label: "Effects: Pitch and Time", slug: "docs/effects-pitch" },
+                { label: "Effects: Mixing and DJ", slug: "docs/effects-mixing" },
+                { label: "Effects: Reference", slug: "docs/effects-reference" },
                 { label: "Synth modules", slug: "docs/synth" },
                 { label: "Pads", slug: "docs/pads" },
                 { label: "Rack", slug: "docs/rack" },
@@ -117,6 +122,10 @@ export default defineConfig({
               ],
             },
             { label: "Analysis", slug: "docs/analysis" },
+            { label: "Analysis: The Socket and Your Own", slug: "docs/analysis-socket" },
+            { label: "Analysis: Beats, Key, Chords, Tags", slug: "docs/analysis-music" },
+            { label: "Analysis: Loudness, Pitch, Live", slug: "docs/analysis-signal" },
+            { label: "Analysis: Reference", slug: "docs/analysis-reference" },
           ],
         },
         {
