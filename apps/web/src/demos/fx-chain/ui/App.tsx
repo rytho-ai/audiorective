@@ -14,6 +14,7 @@ const cards: { title: string; pick: (chain: FxChain) => CardSpec }[] = [
         wet(c.inserts.pitchShift.params.wet),
         { label: "Pitch", param: c.inserts.pitchShift.params.pitch, min: -24, max: 24, step: 1, format: (v) => `${v > 0 ? "+" : ""}${v} st` },
       ],
+      engine: c.inserts.pitchShift.engine,
     }),
   },
   {

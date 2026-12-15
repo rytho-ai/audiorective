@@ -25,7 +25,7 @@ Press **Play** to loop the drum stems, or hit the pads to trigger drum sounds. T
    }
    ```
 
-2. **Engine switch and latency tracking** — the pitch shifter has two engines (granular and stretch). The page plays the granular one and shows one total path latency, computed from the graph's `arrivalOf` call; `audio/engine.ts` can switch engines live (the tests cover it). Switching engines rebuilds the entire chain while preserving every other setting, and Plugin Delay Compensation (`compensate: true` in `defineGraph`) keeps the send returns aligned:
+2. **Engine switch and latency tracking** — the pitch shifter has two engines (granular and stretch). The pitch-shift card switches between them live and the panel shows one total path latency, computed from the graph's `arrivalOf` call. Switching engines rebuilds the entire chain while preserving every other setting, and Plugin Delay Compensation (`compensate: true` in `defineGraph`) keeps the send returns aligned:
 
    ```ts
    const switchTo = async (pitchEngine: PitchShiftEngine) => {

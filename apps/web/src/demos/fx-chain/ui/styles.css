@@ -61,3 +61,25 @@
   height: 100%;
   background: var(--accent);
 }
+
+/* Pitch-shift engine switch: two small square buttons, the active one in the accent. */
+.demo .fx-engine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 0 10px;
+}
+.demo .fx-engine button {
+  min-height: 28px;
+  padding: 4px 10px;
+  font: 10px/1.5 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.demo .fx-engine button:disabled {
+  cursor: progress;
+}
+.demo .fx-engine-error {
+  color: var(--accent);
+}
