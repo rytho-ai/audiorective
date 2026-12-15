@@ -1,6 +1,6 @@
 # @audiorective/core
 
-The audio engine and reactive state of audiorective: processors that own Web Audio nodes, params and cells your UI can observe, graph wiring, sound playback and offline rendering. Start here; every other package builds on it.
+The base of audiorective. It holds the audio engine, the processors that own Web Audio nodes, and the state your UI reads. It also wires the audio graph, plays sounds and renders offline. Start here: almost every other package builds on it.
 
 ## Install
 

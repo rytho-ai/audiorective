@@ -1,6 +1,6 @@
 # @audiorective/host
 
-Runs a WebCLAP plug-in (a synth or effect compiled to WebAssembly) inside an `AudioWorklet`. Reach for it when you want third-party plug-ins in a browser app and to play them like any other audiorective instrument.
+Runs a WebCLAP plug-in (a synth or effect compiled to WebAssembly) inside an `AudioWorklet`. Use it to load third-party plug-ins in a browser app. You then play them like any other audiorective instrument.
 
 ## Install
 

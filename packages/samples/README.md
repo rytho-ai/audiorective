@@ -1,6 +1,6 @@
 # @audiorective/samples
 
-Imports dropped or picked audio files once, decodes them, and shares the decoded buffers with whatever needs them. Reach for it for a sample browser or any app where users bring their own audio.
+Imports dropped or picked audio files once, decodes them, and shares the decoded buffers with whatever needs them. Use it for a sample browser or any app where users bring their own audio.
 
 ## Install
 
@@ -34,7 +34,7 @@ if (id) {
 
 - `SampleLibrary`: sequential file decoding, content-hash de-duplication and byte limits (`maxFileBytes`, `maxDecodedBytes`).
 - `state`: one reactive store of rows, decoded bytes and preview status.
-- `preview` and `stopPreview`: audition a ready sample; `acquire` and `release`: lease its decoded PCM.
+- `preview` and `stopPreview`: audition a ready sample; `acquire` and `release`: borrow its decoded PCM and give it back.
 
 ## Docs
 

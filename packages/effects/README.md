@@ -1,6 +1,6 @@
 # @audiorective/effects
 
-Ready-made DSP effects with reactive params: filter, distortion, delays, equalizer, compressor, reverb and more. Reach for it when you want to chain effects onto a source, or stretch audio offline.
+Ready-made DSP effects with reactive parameters: filter, distortion, delays, equalizer, compressor, reverb and more. Use it when you want to chain effects onto a source, or stretch audio offline.
 
 ## Install
 

@@ -1,6 +1,6 @@
 # @audiorective/midi
 
-MIDI notes that play in time with a clock: an editable note clip, plus recording and live play from Web MIDI keyboards. Reach for it to play, edit or record notes into any instrument.
+MIDI notes that play in time with a clock: an editable note clip, plus recording and live play from Web MIDI keyboards. Use it to play, edit or record notes into any instrument.
 
 ## Install
 

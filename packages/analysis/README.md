@@ -1,6 +1,8 @@
 # @audiorective/analysis
 
-Turns a piece of audio into facts about it: onsets, beat grid, key, loudness, tags, chords and pitch. Reach for it when you need to analyse a decoded buffer or meter a live signal, and swap analyzers (built-in, your own, or an HTTP backend) without changing result shapes.
+Turns a piece of audio into facts about it: onsets, beat grid, key, loudness, tags, chords and pitch. Use it to analyze a decoded buffer or to meter a live signal.
+
+Every analyzer of one kind returns the same result shape. So you can swap a built-in analyzer for your own or for an HTTP backend without changing the code that reads the result.
 
 ## Install
 
@@ -25,11 +27,11 @@ async function detectKey(decoded: AudioBuffer) {
 
 ## What's inside
 
-- Root: the `Analyzer` socket, `catalog`, `createAnalyzer`, `httpAnalyzer`, `staticAnalyzer` and `defineAnalyzer` for writing your own.
+- Root: `Analyzer` (the shared result shape, the "socket" every analyzer plugs into), `catalog`, `createAnalyzer`, `httpAnalyzer`, `staticAnalyzer` and `defineAnalyzer` for writing your own.
 - Categories, one import path each: `/onsets`, `/beats`, `/key`, `/loudness`, `/tags`, `/chords`, `/pitch`.
 - `/live`: meters that measure an `AudioNode` while it plays (loudness, tuner).
 - `/dsp`: the parts analyzers are built from (FFT, STFT, mel filters, verified downloads, a queue).
-- Licence note: the opt-in `madmom*` analyzers use CC BY-NC-SA 4.0 weights and need `acceptNoncommercialLicense: true`; `catalog()` reports each analyzer's licence and commercial use.
+- License note: the opt-in `madmom*` analyzers use CC BY-NC-SA 4.0 weights and need `acceptNoncommercialLicense: true`; `catalog()` reports each analyzer's license and commercial use.
 
 ## Docs
 

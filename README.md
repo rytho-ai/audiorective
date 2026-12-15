@@ -2,9 +2,11 @@
 
 The wholestack audio primitives for the web.
 
-Every Web Audio project ends up solving the same problems around the sound itself: state that the UI can follow, scheduling, routing, latency, rendering. Audiorective solves them once, as small independent packages, in the spirit of what JUCE gives native audio. The audio engine owns its state; React, three.js, PlayCanvas or a plain canvas observe and change it directly, with no second copy.
+Most Web Audio projects solve the same problems around the sound: state the UI can follow, scheduling, routing, latency and rendering. Audiorective solves them once, as small independent packages. It aims to do for the web what JUCE does for native audio.
 
-It also ships [agent skills](#agent-skills), so a coding agent builds on these packages instead of starting from scratch.
+The audio engine owns its state. React, three.js, PlayCanvas or a plain canvas read and change that state directly. There is no second copy to keep in sync.
+
+It also ships [agent skills](#agent-skills). With them, a coding agent builds on these packages instead of starting from scratch.
 
 ## Quick start
 
@@ -30,11 +32,11 @@ document.querySelector("button")!.onclick = async () => {
 };
 ```
 
-`engine.tone.params.volume.value = 0.3` changes the level, the same `.value` shape as a native `AudioParam`. The [Get Started guide](https://audiorective-showroom.vercel.app/docs/overview/) goes from here.
+`engine.tone.params.volume.value = 0.3` changes the level. It works like `.value` on a native `AudioParam`. The [Get Started guide](https://audiorective-showroom.vercel.app/docs/overview/) continues from here.
 
 ## Packages
 
-The packages stack in layers. A package imports only the layers below it, and the capabilities in layer 2 never import each other, so you install only what you use.
+The packages stack in layers. A package imports only the layers below it. The capabilities in layer 2 never import each other. So you install only what you use.
 
 ```text
 3  App layer      widgets · daw · mcp
@@ -43,7 +45,11 @@ The packages stack in layers. A package imports only the layers below it, and th
    Beside core    react · threejs · playcanvas · devtools
 ```
 
-Each package also has a level. **Start here** is what most apps need first; **As needed** adds one capability; **Specialized** is for a particular kind of app.
+Each package also has a level:
+
+- **Start here**: a common first set.
+- **As needed**: adds one capability.
+- **Specialized**: for a particular kind of app.
 
 ### 1 · Foundation
 
@@ -57,7 +63,7 @@ Each package also has a level. **Start here** is what most apps need first; **As
 | ------------ | ----------------------------------- | -------------- | ------------------------------------------------------------------------- |
 | **Time**     | [`clock`](./packages/clock)         | **Start here** | Transport, tempo, look-ahead scheduling, rulers                           |
 |              | [`sequencer`](./packages/sequencer) | As needed      | Step sequencer with one-line pattern notation                             |
-|              | [`launcher`](./packages/launcher)   | Specialized    | Clip launcher with quantised launches and scenes                          |
+|              | [`launcher`](./packages/launcher)   | Specialized    | Clip launcher with quantized launches and scenes                          |
 |              | [`midi`](./packages/midi)           | Specialized    | MIDI note data, file parsing, browser MIDI recording                      |
 | **Sound**    | [`effects`](./packages/effects)     | **Start here** | Filters, delay, reverb, dynamics, pitch shift, channel strips, send buses |
 |              | [`synth`](./packages/synth)         | As needed      | Oscillator, LFO, envelope, VCA and noise modules                          |
@@ -85,11 +91,11 @@ Each package also has a level. **Start here** is what most apps need first; **As
 | [`threejs`](./packages/threejs) · [`playcanvas`](./packages/playcanvas) | As needed      | Spatial audio that follows scene objects         |
 | [`devtools`](./packages/devtools)                                       | Specialized    | Measure latency, tone levels and clicks in tests |
 
-All packages are published under the `@audiorective/` scope and released together under one version. [Installation](https://audiorective-showroom.vercel.app/docs/installation/) covers peers and environment requirements, and [Architecture](https://audiorective-showroom.vercel.app/docs/architecture/#layers-and-dependency-direction) explains the layers.
+All packages use the `@audiorective/` scope and are released together under one version. [Installation](https://audiorective-showroom.vercel.app/docs/installation/) covers peer dependencies and environment requirements. [Architecture](https://audiorective-showroom.vercel.app/docs/architecture/#layers-and-dependency-direction) explains the layers.
 
 ## Examples
 
-Each one is built only on the public packages. The showroom demos run on the [site](https://audiorective-showroom.vercel.app/showroom); each app's README says how to run it.
+Each one uses only the public packages. The demos run on the [showroom site](https://audiorective-showroom.vercel.app/showroom). Each app's README says how to run it.
 
 | Example                                                                                     | What it shows                                                        | Main packages                                |
 | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | -------------------------------------------- |
@@ -129,7 +135,7 @@ Or as a [Claude Code plugin](https://code.claude.com/docs/en/discover-plugins):
 /plugin install audiorective@audiorective
 ```
 
-The skills' `references/` are the same files as [`docs/`](./docs), so the skills and the site never disagree. Their test sets live in [`evals/`](./evals).
+The skills' `references/` are the same files as [`docs/`](./docs), so the skills and the site say the same thing. Their test sets live in [`evals/`](./evals).
 
 ## Links
 

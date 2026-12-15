@@ -1,6 +1,6 @@
 # @audiorective/synth
 
-Modular synth building blocks: oscillator, LFO, envelope, amplifier and noise, each a module you wire by jack or drop into a rack. Reach for it to build a synthesizer voice from parts.
+Modular synth building blocks: oscillator, LFO, envelope, amplifier and noise, each a module you wire by jack or drop into a rack. Use it to build a synthesizer voice from parts.
 
 ## Install
 

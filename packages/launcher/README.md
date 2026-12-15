@@ -1,6 +1,6 @@
 # @audiorective/launcher
 
-A headless clip launcher in the style of Ableton's session view: tracks of clips launched on bar or beat boundaries of a `Clock`. Reach for it for live, loop-based performance, where you bring your own UI.
+A headless clip launcher in the style of Ableton's session view: tracks of clips launched on bar or beat boundaries of a `Clock`. Use it for live, loop-based performance, where you bring your own UI.
 
 ## Install
 

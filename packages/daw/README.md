@@ -1,6 +1,6 @@
 # @audiorective/daw
 
-A small audio and MIDI project model with browser playback and save/open of `.dawproject` files. Reach for it when you are building a DAW-style editor, or when a tool needs to read and write projects in Node without any audio.
+A small audio and MIDI project model with browser playback and save/open of `.dawproject` files. Use it to build a DAW-style editor. A tool can also use it to read and write projects in Node, with no audio at all.
 
 ## Install
 

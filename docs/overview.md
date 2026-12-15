@@ -4,7 +4,7 @@ title: Get Started
 
 Audiorective is a modular toolkit for Web Audio applications: instruments, sequencers, spatial scenes, visualizers, DAWs and audio tools.
 
-The audio engine owns its state. Your interfaces observe parameters, change values and call methods. React components and canvas or 3D views control the same engine without separate copies of that state.
+The audio engine owns its state. Your interfaces read parameters, change values and call methods. React components and canvas or 3D views all control the same engine. None of them keeps its own copy of that state.
 
 ## Play your first sound
 
@@ -48,7 +48,7 @@ For Astro, Next.js, or another server-rendered framework, keep audio code behind
 
 ## Find what you need
 
-Most apps start with `core`, then add `react`, `clock` and `effects`. [Installation](./installation.md) shows every package by layer, from `core` up to the app layer, each marked **Start here**, **As needed** or **Specialized**.
+A common first set is `core`, `react`, `clock` and `effects`. The table below points to the page for each job.
 
 | I want to…                                         | Start with                                                                                                                                  |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -61,13 +61,13 @@ Most apps start with `core`, then add `react`, `clock` and `effects`. [Installat
 | Build a synth or a modular patch                   | [Synth modules](./synth.md), [Modules](./modules.md), [Rack](./rack.md)                                                                     |
 | Bind the engine to a UI                            | [React](./react.md), [Three.js](./threejs.md), [PlayCanvas](./playcanvas.md), [PixiJS](./pixijs.md)                                         |
 | Show a waveform or piano roll                      | [Widgets](./widgets.md), [MIDI and Piano Roll](./midi.md)                                                                                   |
-| Analyse beats, key, chords, loudness or pitch      | [Analysis](./analysis.md)                                                                                                                   |
+| Analyze beats, key, chords, loudness or pitch      | [Analysis](./analysis.md)                                                                                                                   |
 | Record audio or MIDI                               | [Recorder](./recorder.md), [MIDI](./midi.md)                                                                                                |
 | Build a DAW, or read and write `.dawproject` files | [DAW](./daw.md)                                                                                                                             |
 | Let an AI agent drive my page                      | [MCP](./mcp.md)                                                                                                                             |
 | Plan a whole app with several sources and UIs      | [Designing Audio Apps](./designing-audio-apps.md)                                                                                           |
 
-[Installation](./installation.md) lists every package with its peers and environment requirements. The [showroom](/showroom) has working examples with source links.
+[Installation](./installation.md) lists every package by layer, with its level, peer dependencies and environment requirements. The [showroom](/showroom) has working examples with source links.
 
 ## Use the agent skills
 

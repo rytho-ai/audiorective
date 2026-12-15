@@ -1,6 +1,6 @@
 # @audiorective/widgets
 
-Framework-independent browser widgets: player controls, waveform selection, piano roll, step grid, mixer parts and arrangement clip gestures. Reach for it when you want ready UI for audiorective players and projects without adopting a UI framework.
+Framework-independent browser widgets: player controls, waveform selection, piano roll, step grid, mixer parts and arrangement clip gestures. Use it when you want ready UI for audiorective players and projects without adopting a UI framework.
 
 ## Install
 

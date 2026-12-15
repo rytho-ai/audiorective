@@ -1,6 +1,6 @@
 # @audiorective/pads
 
-A headless bank of trigger pads with choke groups, such as an open hi-hat that a closed hi-hat cuts off. Reach for it for drum pads and one-shot instruments, where you bring your own UI.
+A headless bank of trigger pads with choke groups, such as an open hi-hat that a closed hi-hat cuts off. Use it for drum pads and one-shot instruments, where you bring your own UI.
 
 ## Install
 

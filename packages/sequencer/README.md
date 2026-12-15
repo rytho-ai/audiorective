@@ -1,6 +1,6 @@
 # @audiorective/sequencer
 
-A headless step sequencer: pattern strings per lane, played on a `Clock`. Reach for it for drum machines and step grids, where you bring your own UI and sounds (a few simple ones are built in).
+A headless step sequencer: pattern strings per lane, played on a `Clock`. Use it for drum machines and step grids, where you bring your own UI and sounds (a few simple ones are built in).
 
 ## Install
 

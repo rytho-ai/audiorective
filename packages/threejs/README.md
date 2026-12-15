@@ -1,6 +1,6 @@
 # @audiorective/threejs
 
-three.js bindings for audiorective: share the engine's `AudioContext` with three.js and let scene objects drive spatial audio. Reach for it for positional 3D audio in a three.js scene.
+three.js bindings for audiorective: share the engine's `AudioContext` with three.js and let scene objects drive spatial audio. Use it for positional 3D audio in a three.js scene.
 
 ## Install
 

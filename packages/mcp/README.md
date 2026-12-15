@@ -1,6 +1,6 @@
 # @audiorective/mcp
 
-Lets an AI agent drive an audiorective page. A stdio MCP server relays the agent's tool calls over a local WebSocket to tools your page serves, through the browser-side `@audiorective/mcp/page`. Reach for it to let an agent play, edit or inspect a running app.
+Lets an AI agent drive an audiorective page. Your page serves a list of tools through the browser-side `@audiorective/mcp/page`. A stdio MCP server passes the agent's tool calls to that page over a local WebSocket. Use it to let an agent play, edit or inspect a running app.
 
 ## Install
 

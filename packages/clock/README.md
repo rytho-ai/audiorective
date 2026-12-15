@@ -1,6 +1,6 @@
 # @audiorective/clock
 
-One musical transport with look-ahead scheduling: tempo, bars and beats, loops and rulers. Reach for it when sequencers, players, recorders or automation must start and stay together on the same beat.
+One musical transport with look-ahead scheduling: tempo, bars and beats, loops and rulers. Use it when sequencers, players, recorders or automation must start and stay together on the same beat.
 
 ## Install
 

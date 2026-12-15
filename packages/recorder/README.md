@@ -1,6 +1,6 @@
 # @audiorective/recorder
 
-Headless audio take capture: record a microphone or any connected node into PCM and get back exact sample positions. Reach for it for voice-over, overdub and punch-in recording; you keep control of permission, monitoring and where a take lands.
+Headless audio take capture: record a microphone or any connected node into PCM and get back exact sample positions. Use it for voice-over, overdub and punch-in recording. You stay in control of permission, monitoring and where a take lands.
 
 ## Install
 

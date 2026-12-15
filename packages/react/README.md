@@ -1,6 +1,6 @@
 # @audiorective/react
 
-React hooks and a context factory for audiorective. The audio processor stays the source of truth and React observes it, so a slider writes straight to a param and re-renders from it. Reach for it when a React UI controls an engine.
+React hooks and a context factory for audiorective. The audio processor stays the source of truth, and React only reads it. A slider writes straight to a param, then re-renders from it. Use it when a React UI controls an engine.
 
 ## Install
 

@@ -1,6 +1,6 @@
 # @audiorective/playcanvas
 
-PlayCanvas bindings for audiorective: share the engine's `AudioContext` with a PlayCanvas app and make an entity's position drive a spatial audio source. Reach for it for positional 3D audio in a PlayCanvas scene.
+PlayCanvas bindings for audiorective: share the engine's `AudioContext` with a PlayCanvas app and make an entity's position drive a spatial audio source. Use it for positional 3D audio in a PlayCanvas scene.
 
 ## Install
 
@@ -35,7 +35,7 @@ bindPanner(app, speaker, engine.spatial.panner); // the entity's transform drive
 ## What's inside
 
 - `attach(engine, app)`: shares the engine's `AudioContext` with the app and starts audio on the first gesture.
-- `bindPanner(app, entity, panner)`: syncs an entity's world transform to a `PannerNode`, glided per frame.
+- `bindPanner(app, entity, panner)`: syncs an entity's world transform to a `PannerNode`, smoothed every frame.
 - The listener follows an entity with an `audiolistener` component, so there is nothing else to wire.
 
 ## Docs

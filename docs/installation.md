@@ -6,7 +6,9 @@ Which `@audiorective/*` packages to install, what they pull in, and how to keep 
 
 ## Packages
 
-The packages stack in layers: a package imports only the layers below it, and the layer-2 capabilities never import each other, so installing one never loads another (see [Architecture](./architecture.md#layers-and-dependency-direction)). **Start here** marks what most apps need first; **As needed** adds one capability; **Specialized** is for a particular kind of app.
+The packages stack in layers. A package imports only the layers below it. The capabilities in layer 2 never import each other, so installing one never loads another. [Architecture](./architecture.md#layers-and-dependency-direction) explains the layers.
+
+The Level column suggests an order. **Start here** is a common first set. **As needed** adds one capability. **Specialized** is for a particular kind of app.
 
 | Package                               | Level          | Install when you need…                                                                                                                | Peer dependency                  |
 | ------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |

@@ -1,6 +1,6 @@
 # @audiorective/player
 
-Headless range playback: load audio, select a range, then audition, loop and seek it. Reach for it for sample editors and loop browsers, alone or behind the waveform widgets.
+Headless range playback: load audio, select a range, then audition, loop and seek it. Use it for sample editors and loop browsers, alone or behind the waveform widgets.
 
 ## Install
 

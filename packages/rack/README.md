@@ -1,6 +1,6 @@
 # @audiorective/rack
 
-A patch of modules and cables stored as plain JSON, plus a live graph that stays equal to it. Reach for it for modular-synth style patching, a patch that you save, undo or let an agent edit.
+A patch of modules and cables stored as plain JSON, plus a live graph that stays equal to it. Use it for modular-synth style patching. The patch is data, so you can save it, undo edits or let an agent edit it.
 
 ## Install
 

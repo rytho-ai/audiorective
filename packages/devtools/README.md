@@ -1,6 +1,6 @@
 # @audiorective/devtools
 
-Test helpers for audio code: check that a processor declares its latency correctly, and measure exact tone levels and clicks in offline recordings. Reach for it in tests, or as a regular dependency for in-app diagnostics.
+Test helpers for audio code: check that a processor declares its latency correctly, and measure exact tone levels and clicks in offline recordings. Use it in tests, or as a regular dependency for in-app diagnostics.
 
 ## Install
 
