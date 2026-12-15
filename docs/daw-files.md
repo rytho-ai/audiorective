@@ -2,9 +2,13 @@
 title: "DAW: Files and Exchange"
 ---
 
-Save a project, reopen it, keep long recordings out of memory, render audio, and move songs in and out as files.
+In this lesson you save a song, open it again, and share it. Along the way you learn how the project keeps time, how to record a long take without running out of memory, and how to hand audio and MIDI to other programs.
+
+**Before you start:** you have a `Project` and a running `Workspace`, as in [The Live Workspace](./daw-workspace.md). Each step builds on the one before.
 
 ## Save and reopen a project
+
+A song lives in a `Project`. Saving turns it into the bytes of a `.dawproject` file, and opening turns those bytes back into a `Project`. Here we make a small song with one MIDI take and one audio take, save it, and open it again:
 
 ```typescript
 import { Project } from "@audiorective/daw/project";
@@ -37,11 +41,15 @@ project.dispose();
 reopened.dispose();
 ```
 
-A MIDI clip is placed in **beats**, and an audio clip in project **seconds**. A `MidiTake` already holds its notes in beats, so nothing is converted. The capture positions on a take (`startFrame`, `startTime`) are absolute context times. `Project` does not use them to place a clip, so pass the position yourself.
+Check `warnings` after you open a file. It is empty for a file this package wrote, and it names anything another program put in the file that the project cannot play.
+
+Notice the two different numbers that place the clips: the MIDI take sits at beat 2, the audio take at 1 second. The next section explains why.
 
 ### Tempo and arrangement time
 
-`Workspace.position`, `seek`, audio clips, markers and volume automation use project seconds. MIDI clips use beats, unless a clip is made `timeBase: "seconds"` (see [MIDI clips in seconds](./daw-arrange.md#midi-clips-in-seconds)). `Project.tempoMap` converts between the two, and `project.meterMap` does the bar arithmetic.
+A song has two clocks. **Beats** follow the music: when the tempo changes, a beat lasts longer or shorter. **Seconds** follow the wall clock. MIDI clips live in beats, so they speed up and slow down with the tempo. Audio clips live in seconds, because a recording cannot change speed by itself.
+
+`project.tempoMap` converts between the two. Try a tempo change and see where beat 8 lands:
 
 ```typescript
 project.setTempoChanges([{ beat: 4, bpm: 60 }]); // 120 BPM until beat 4, then 60 BPM
@@ -51,11 +59,13 @@ project.tempoMap.secondsToBeat(4); // beat 6
 project.tempoMap.snapSeconds(4.4); // 4 seconds, the nearest beat
 ```
 
-When the tempo changes, MIDI clips move and stretch with it, and audio clips stay where they are in seconds. The live Workspace's clock counts bars in the starting time signature; later signature changes live in the Project, not in the clock.
+The playhead (`workspace.position`), `seek` and markers also use seconds. If you want a MIDI clip that ignores the tempo, see [MIDI clips in seconds](./daw-arrange.md#midi-clips-in-seconds).
+
+**Watch out:** a recorded take remembers when it was captured, but the project does not use that to place it. You always pass the position yourself.
 
 ## Long audio takes and media ownership
 
-For a long take, stream the recorder's chunks to an OPFS-backed writer (`createOpfsAudioMediaWriter`) instead of holding the take in memory. Then add the returned `AudioMedia` with `addAudioMediaClip`:
+A five-minute stereo take is about 100 MB in memory. Instead of holding it, stream it to disk while it records. `createOpfsAudioMediaWriter` writes the chunks to the browser's private file storage, and `addAudioMediaClip` places the finished take:
 
 ```typescript
 import type { AudioRecorder } from "@audiorective/recorder";
@@ -85,7 +95,7 @@ try {
 }
 ```
 
-To draw a clip's waveform, read the peaks of the clip's own frame range. Re-read the clip from `project.tracks` after a split, a trim or a reopen:
+The clip now reads its audio from disk. To draw its waveform, ask the media for the peaks of the clip's own range:
 
 ```typescript
 import { mountWaveform } from "@audiorective/widgets/waveform";
@@ -98,13 +108,13 @@ if (clip?.kind === "audio" && clip.media) {
 }
 ```
 
-A saved file keeps only each clip's own window of audio. After reopening, audio outside that window is gone, so keep the original recording if you may want to untrim later.
+**Watch out:** a saved file keeps only the part of each recording that its clip plays. If you trim a clip and save, the trimmed-off audio is gone after reopening. Keep the original recording if you may want it back.
 
-`saveDawProject` and `saveWorkspace` build the whole file in memory. For a long take or a large song, stream into a file with `saveWorkspaceTo` or `saveDawProjectTo`. A song with file-backed audio must be saved through the Workspace, because `saveDawProject` cannot read that audio. Reopen from a `Blob` or `File` with `openWorkspace`, or with `openDawProjectBlob` for a project alone.
+Saving also needs care with big songs. `saveDawProject` and `saveWorkspace` build the whole file in memory. For a long take or a large song, stream into a file instead with `saveWorkspaceTo` or `saveDawProjectTo`. A song whose audio lives on disk must be saved through the Workspace, because only the Workspace can read that audio. To open a picked file, pass it to `openWorkspace` (or `openDawProjectBlob` for a project alone).
 
 ## Render a session, export WAV
 
-`renderSession` renders Session scenes back to back, offline, through the same mix as `renderMixRange`. The scene list is in play order and may repeat. `encodeWav` (see [Encode WAV](./core-pcm.md#encode-wav)) turns the result into a file:
+Rendering plays the song faster than real time into memory, so you can save it as a WAV. `renderSession` plays Session scenes back to back; the list can repeat a scene, like a verse played twice. Then `encodeWav` (see [Encode WAV](./core-pcm.md#encode-wav)) makes the file:
 
 ```ts
 import { sessionFor } from "@audiorective/daw/project";
@@ -121,11 +131,11 @@ if (result.status === "rendered") {
 }
 ```
 
-`renderMixRange` returns its `audio` the same way, so a range of the arrangement bounces the same way.
+To bounce part of the arrangement instead, use `renderMixRange`. It returns `audio` the same way.
 
 ## A render passes a missing effect dry
 
-Each render builds its own Workspace from the live one's settings, so it meets the same missing pieces. They behave like this:
+Sometimes a song names an effect, a plug-in or a generator that this app does not have. A render then does what live playback does: it plays the track without that effect, and lists each gap in its `warnings`. Tell the person that the render is missing that effect. Plug-ins and generators are different: without them the sound would be wrong, so the render refuses. The full picture:
 
 | Missing piece                                                                                                                                                 | Live playback                                                     | `renderMixRange`, `renderStems`, `renderSession`                                                                           | `exportAudioFallbackTo`                                           |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
@@ -133,15 +143,15 @@ Each render builds its own Workspace from the live one's settings, so it meets t
 | A WebCLAP device with no bundle, a different CLAP ID in its bundle, or a bundle that fails to load                                                            | The device is skipped; one line in `cells.warnings`               | Refuses with `… has unresolved devices: …`, because the audio would silently lack the plug-in                              | Refuses                                                           |
 | A track's generator that `WorkspaceOptions.generators` does not list                                                                                          | The track plays its clips only; one line in `cells.warnings`      | Refuses with `… has unresolved devices: …`                                                                                 | Refuses                                                           |
 
-A dry slot shows up as one sentence in the render's `warnings`, and the MCP `listen` and `export_stems` tools report it too. Tell the person the render is missing that effect. The audio fallback export refuses instead, because it promises a complete backup: give the Workspace the definition and export again.
+The audio backup (`exportAudioFallbackTo`) always refuses, because it promises a complete copy of the sound. Give the Workspace what is missing and export again.
 
 ## Exchange with other DAWs
 
-These functions take and return bytes. None reads a `File` or starts a download, so read the file and save the result with your own code.
+Other programs speak MIDI files, WAV files and `.dawproject` files. Each function below takes bytes and returns bytes, so you read the user's file and save the result with your own code.
 
 ### MIDI files
 
-`importMidiFile` adds a Standard MIDI File's tracks as one undoable edit. `exportMidiFile` writes the song's MIDI tracks as the Workspace plays them. Both are pure and come from `@audiorective/daw/project`.
+`importMidiFile` turns a MIDI file into tracks, as one step that `project.undo()` can take back. `exportMidiFile` writes the song's MIDI tracks as they play:
 
 ```typescript
 import { exportMidiFile, importMidiFile } from "@audiorective/daw/project";
@@ -153,11 +163,11 @@ const blob = new Blob([exportMidiFile(project)], { type: "audio/midi" });
 
 ### Audio files in
 
-`importAudioFiles` adds one track and one clip per file, as one undoable edit, resampled to the Workspace's sample rate. New tracks need `await workspace.sync()` before they play.
+`importAudioFiles` adds one track and one clip per audio file, as one undoable step. Each file is converted to the Workspace's sample rate. New tracks change the audio graph, so call `await workspace.sync()` before you play.
 
 ### Stems out
 
-`renderStems` renders each track and the full mix offline, without touching playback:
+Stems are one audio file per track, for mixing somewhere else. `renderStems` renders them, plus the full mix, without touching playback:
 
 ```typescript
 import { encodeWav } from "@audiorective/core";
@@ -170,6 +180,8 @@ if (result.status === "rendered") for (const { name, audio } of result.stems) sa
 
 ### What is kept and what is lost
 
+No format carries everything. Check this table before you choose one:
+
 | Path          | Kept                                                                                                                                                             | Lost                                                         |
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
 | MIDI file in  | Track names, notes, channels, velocity, controllers, pedal, pitch bend, program, tempo changes, time signatures                                                  | Sysex, lyrics and text, key signatures, SMPTE time, format 2 |
@@ -179,10 +191,21 @@ if (result.status === "rendered") for (const { name, audio } of result.stems) sa
 
 ## File contents and fidelity
 
-A `.dawproject` file is a ZIP of standard XML and WAV audio. Audiorective adds a private `audiorective/` folder for what the standard has no place for, such as note IDs, plug-in bundle locations and sampler audio.
+The `.dawproject` format lets other DAWs open your song. Before you share one, do two things:
 
-- Before you share a song, call `portabilityReport(project, workspace.cells.warnings.value)` to see what another DAW will not get. `exportAudioFallbackTo` writes an audio backup: a `mix.wav` and one WAV per track.
-- To keep plug-ins, save with `saveWorkspace`, which captures their live state. Another DAW needs its own copy of each plug-in.
-- Files from other DAWs open too. What the model cannot play stays in the file, comes back unchanged on save, and is named in a warning when the file opens.
+1. Call `portabilityReport(project, workspace.cells.warnings.value)`. It lists the plug-ins (CLAP IDs) another DAW needs and what it will not get.
+2. Write an audio backup with `exportAudioFallbackTo`: a `mix.wav` and one WAV per track. If the other DAW cannot play something, the person still has the sound.
 
-[DAWproject support](./dawproject-support.md) lists every part of the format, how it is read and written, and what was checked in Bitwig, Cubase and Studio One.
+Plug-ins travel as their settings, not as the plug-in itself: save with `saveWorkspace` so their live state is captured, and the other DAW needs its own copy of each plug-in. Files from other DAWs open here too. Anything this package cannot play stays in the file, comes back unchanged when you save, and is named in `warnings`.
+
+[DAWproject support](./dawproject-support.md) lists every part of the format and what was tested in Bitwig, Cubase and Studio One.
+
+## What you learned
+
+- A song is a `Project`; `.dawproject` bytes save and reopen it, and `warnings` tells you what came back.
+- MIDI lives in beats and audio in seconds; `tempoMap` converts.
+- Long takes stream to disk, and big songs stream into a file.
+- Renders turn the song into WAV, and missing effects are reported, not hidden.
+- MIDI files, audio files and stems move material in and out; a portability report and an audio backup protect what you share.
+
+Next: [Arranging Clips](./daw-arrange.md) shows how to edit, loop and stretch the clips you just saved.
