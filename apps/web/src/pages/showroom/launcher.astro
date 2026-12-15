@@ -1,0 +1,38 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import "../../styles/demo.css";
+import "../../demos/launcher/launcher.css";
+---
+
+<BaseLayout title="Clip Launcher" description="Launch drum, bass and chord loops on the next bar, or switch a whole row with a scene.">
+  <main class="demo">
+    <header class="demo-head">
+      <div>
+        <p class="demo-eyebrow"><a href="/showroom">Showroom</a> / Launcher</p>
+        <h1>Pick a clip.<br />It lands on the bar.</h1>
+      </div>
+      <div>
+        <p class="demo-lede">Three tracks, four loops each. Tap any clip and it starts on the next bar, in time with the others. Tap a scene to switch a whole row at once.</p>
+        <ul class="demo-packages"><li>@audiorective/launcher</li><li>@audiorective/clock</li><li>@audiorective/sequencer</li><li>@audiorective/core</li></ul>
+      </div>
+    </header>
+    <section id="launcher-demo" class="demo-panel demo-panel--lead"></section>
+    <div class="demo-footer">
+      <span>Each loop is a one-bar step pattern; the launcher switches them on the clock's bar line, so nothing starts late.</span>
+      <span class="demo-row"><a href="/docs/launcher">Launcher API <span aria-hidden="true">↗</span></a><a href="https://github.com/audiorective/audiorective/tree/main/apps/web/src/demos/launcher">Source <span aria-hidden="true">↗</span></a></span>
+    </div>
+  </main>
+</BaseLayout>
+
+<script>
+  import { mountLauncherApp } from "../../demos/launcher/app";
+  import { LauncherSession } from "../../demos/launcher/session";
+
+  const root = document.getElementById("launcher-demo")!;
+  const session = new LauncherSession({ context: new AudioContext() });
+  const unmount = mountLauncherApp(root, session);
+  window.addEventListener("pagehide", () => {
+    unmount();
+    session.dispose();
+  });
+</script>

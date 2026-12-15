@@ -1,0 +1,143 @@
+/* Clip launcher grid. Selectors start with `.demo` so they win over the shared `.demo button` rules without editing demo.css. */
+.demo .lc-beats {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+.demo .lc-beats i {
+  width: 14px;
+  height: 14px;
+  background: var(--lc-cell);
+  transition: background-color 0.1s;
+}
+.demo .lc-beats i.is-on {
+  background: var(--accent);
+}
+
+.demo {
+  --lc-cell: color-mix(in srgb, var(--fg) 12%, var(--bg-raised));
+}
+.demo .lc-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 0.7fr);
+  gap: 8px;
+  min-width: 0;
+}
+.demo .lc-head {
+  font: 11px/1.5 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--fg-dim);
+  padding: 0 2px;
+}
+
+.demo button.lc-clip {
+  position: relative;
+  display: grid;
+  align-content: space-between;
+  justify-items: start;
+  gap: 6px;
+  min-height: 76px;
+  padding: 10px 12px;
+  background: var(--lc-cell);
+  border: 1px solid transparent;
+  text-align: left;
+  overflow: hidden;
+  min-width: 0;
+  cursor: pointer;
+}
+.demo button.lc-clip b {
+  position: relative;
+  font: 600 20px/1 var(--display);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.demo button.lc-clip small {
+  position: relative;
+  font: 11px var(--mono);
+  color: var(--fg-dim);
+}
+.demo button.lc-clip .lc-bar {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 4px;
+  width: 0;
+  background: var(--bg);
+}
+.demo button.lc-clip:hover:not(:disabled) {
+  border-color: var(--fg-dim);
+}
+.demo button.lc-clip[data-state="playing"],
+.demo button.lc-clip[data-state="stopping"] {
+  background: var(--accent);
+  color: var(--bg);
+}
+.demo button.lc-clip[data-state="playing"] small,
+.demo button.lc-clip[data-state="stopping"] small {
+  color: var(--bg);
+}
+.demo button.lc-clip[data-state="queued"],
+.demo button.lc-clip[data-state="queued"]:hover:not(:disabled) {
+  border-color: var(--accent);
+  animation: lc-blink 0.5s steps(2) infinite;
+}
+.demo button.lc-clip[data-state="stopping"],
+.demo button.lc-clip[data-state="stopping"]:hover:not(:disabled) {
+  border-color: var(--fg);
+  animation: lc-blink 0.5s steps(2) infinite;
+}
+@keyframes lc-blink {
+  50% {
+    border-color: transparent;
+  }
+}
+
+.demo button.lc-scene {
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 2px;
+  min-height: 76px;
+  padding: 10px 12px;
+  text-align: left;
+  min-width: 0;
+}
+.demo button.lc-scene b {
+  font: 600 18px/1 var(--display);
+}
+.demo button.lc-scene small {
+  font: 11px var(--mono);
+  color: var(--fg-dim);
+}
+.demo button.lc-stop {
+  min-height: 40px;
+  font: 11px var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.demo button:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 3px;
+}
+
+@media (max-width: 640px) {
+  .demo .lc-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .demo .lc-scene-col {
+    display: none;
+  }
+  .demo button.lc-clip {
+    min-height: 64px;
+    padding: 8px;
+  }
+  .demo button.lc-clip b {
+    font-size: 17px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .demo button.lc-clip {
+    animation: none !important;
+  }
+}

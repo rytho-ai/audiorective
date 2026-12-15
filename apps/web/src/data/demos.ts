@@ -12,7 +12,7 @@ export const demos: Demo[] = [
   {
     slug: "piano-roll",
     title: "MIDI Piano Roll",
-    blurb: "Edit MIDI notes in a piano roll. Select a range to hear it, or record a take from a MIDI keyboard.",
+    blurb: "Play an on-screen or computer keyboard and record into a looping piano roll; sounding notes light up.",
     thumb: "/showroom/piano-roll.svg",
     route: "/showroom/piano-roll",
     source: "https://github.com/audiorective/audiorective/tree/main/apps/web/src/demos/midi",
@@ -20,12 +20,12 @@ export const demos: Demo[] = [
   },
   {
     slug: "waveform",
-    title: "Waveform Selector",
-    blurb: "Drag across a waveform to loop a range, or click to play from a point. Open your own audio file.",
+    title: "Chop Sampler",
+    blurb: "Chop a drum loop into eight slices and play them from pads or the 1–8 keys.",
     thumb: "/showroom/waveform.svg",
     route: "/showroom/waveform",
     source: "https://github.com/audiorective/audiorective/blob/main/apps/web/src/pages/showroom/waveform.astro",
-    packages: ["@audiorective/widgets", "@audiorective/player"],
+    packages: ["@audiorective/widgets", "@audiorective/player", "@audiorective/pads"],
   },
   {
     slug: "livehouse",
@@ -47,8 +47,8 @@ export const demos: Demo[] = [
   },
   {
     slug: "pixi",
-    title: "Pixi Spectrum Visualizer",
-    blurb: "Drag a puck to shape a drone and watch its spectrum, drawn with PixiJS.",
+    title: "XY Synth",
+    blurb: "An XY synth: each finger plays a note of a scale over a live spectrum drawn with PixiJS.",
     thumb: "/showroom/pixi.jpg",
     route: "/showroom/pixi",
     source: "https://github.com/audiorective/audiorective/tree/main/apps/web/src/demos/pixi",
@@ -56,7 +56,7 @@ export const demos: Demo[] = [
   },
   {
     slug: "fx-chain",
-    title: "FX Chain",
+    title: "FX Pedalboard",
     blurb: "Build a pedalboard for a drum loop, reorder the effects, then render four bars to a WAV file.",
     thumb: "/showroom/fx-chain.jpg",
     route: "/showroom/fx-chain",
@@ -66,10 +66,19 @@ export const demos: Demo[] = [
   {
     slug: "analysis",
     title: "Music Analysis",
-    blurb: "Find the tempo, key, chords and loudness of a song and see them on one timeline. Models run in your browser.",
+    blurb: "Press play and follow the song: chord, beat, melody, loudness and a spectrogram, analysed in your browser.",
     thumb: "/showroom/analysis.jpg",
     route: "/showroom/analysis",
     source: "https://github.com/audiorective/audiorective/tree/main/apps/web/src/demos/analysis",
     packages: ["@audiorective/analysis", "@audiorective/player", "@audiorective/core"],
+  },
+  {
+    slug: "launcher",
+    title: "Clip Launcher",
+    blurb: "Launch drum, bass and chord loops on the next bar, or switch a whole row with a scene.",
+    thumb: "/showroom/launcher.svg",
+    route: "/showroom/launcher",
+    source: "https://github.com/audiorective/audiorective/tree/main/apps/web/src/demos/launcher",
+    packages: ["@audiorective/launcher", "@audiorective/clock", "@audiorective/sequencer", "@audiorective/core"],
   },
 ];
