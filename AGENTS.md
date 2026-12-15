@@ -12,7 +12,7 @@ Modular toolkit for web audio development. Independent, composable packages that
 
 ### Writing a docs page
 
-A page in `docs/` is for a developer who wants to get a job done. It keeps:
+A page in `docs/` is for a developer who wants to get a job done. Most readers need the finished conclusion, not how it was reached: state what to use and what to do, and leave out design history, alternatives that were considered, how a number was measured, and why the code is built the way it is. A pitfall stays, stated as what to do or avoid. It keeps:
 
 - which API to use, and in what order;
 - the pitfall that bites in normal use;
