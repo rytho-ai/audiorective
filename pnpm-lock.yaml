@@ -428,6 +428,9 @@ importers:
       '@audiorective/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@audiorective/daw':
+        specifier: workspace:*
+        version: link:../../packages/daw
       '@audiorective/effects':
         specifier: workspace:*
         version: link:../../packages/effects

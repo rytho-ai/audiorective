@@ -20,6 +20,7 @@
     "@audiorective/analysis": "workspace:*",
     "@audiorective/clock": "workspace:*",
     "@audiorective/core": "workspace:*",
+    "@audiorective/daw": "workspace:*",
     "@audiorective/effects": "workspace:*",
     "@audiorective/playcanvas": "workspace:*",
     "@audiorective/react": "workspace:*",

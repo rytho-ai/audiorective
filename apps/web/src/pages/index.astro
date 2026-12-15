@@ -82,7 +82,7 @@ const apps = [
       <div class="hero-demo">
         <div class="instrument-label">
           <span>THE LANDING PAGE IS AN INSTRUMENT</span>
-          <span>01—04</span>
+          <span>01—07</span>
         </div>
         <div id="hero-console" class="demo-host hero-console">
           <div class="console-placeholder">
@@ -168,10 +168,73 @@ const apps = [
         </a>
       </div>
     </section>
+    <section class="feature-section" id="measure">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">04 / Analysis</p>
+          <h2>
+            Measure it.
+            <br />Hear the numbers.
+          </h2>
+        </div>
+        <p>A meter taps the master output and reads loudness while the beat plays. Press play and watch the bars move.</p>
+      </div>
+      <div id="measure-console" class="demo-host">
+        <div class="console-placeholder">Loading the loudness meter…</div>
+      </div>
+      <div class="section-footer">
+        <span class="muted">The meter is a pass-through tap. It does not change the sound.</span>
+        <a href="/docs/analysis-signal">
+          How loudness metering works <span aria-hidden="true">↗</span>
+        </a>
+      </div>
+    </section>
+    <section class="feature-section" id="bounce">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">05 / Rendering</p>
+          <h2>
+            Bounce it.
+            <br />Faster than real time.
+          </h2>
+        </div>
+        <p>Render four bars of your pattern offline, with your tempo, filter and echo. Then look at the waveform and keep the WAV.</p>
+      </div>
+      <div id="bounce-console" class="demo-host">
+        <div class="console-placeholder">Loading the bounce console…</div>
+      </div>
+      <div class="section-footer">
+        <span class="muted">The same classes run live and on an offline context.</span>
+        <a href="/docs/core-pcm">
+          Rendering and WAV export <span aria-hidden="true">↗</span>
+        </a>
+      </div>
+    </section>
+    <section class="feature-section" id="daw">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">06 / Files</p>
+          <h2>
+            Open it
+            <br />in a DAW.
+          </h2>
+        </div>
+        <p>Turn the pattern into a project file. Drop it into Bitwig or another DAW and keep working there.</p>
+      </div>
+      <div id="daw-console" class="demo-host">
+        <div class="console-placeholder">Loading the export console…</div>
+      </div>
+      <div class="section-footer">
+        <span class="muted">The file is a standard .dawproject archive.</span>
+        <a href="/docs/daw-files">
+          Save and exchange DAW files <span aria-hidden="true">↗</span>
+        </a>
+      </div>
+    </section>
     <section class="feature-section packages-section" id="packages">
       <div class="section-heading">
         <div>
-          <p class="eyebrow">04 / The toolkit</p>
+          <p class="eyebrow">07 / The toolkit</p>
           <h2>
             Pick the pieces
             <br />
@@ -236,7 +299,7 @@ volume.linearRampToValueAtTime(0, ctx.currentTime + 1);`}</code></pre>
     </section>
     <section class="feature-section start-section" id="analysis">
       <div>
-        <p class="eyebrow">05 / Listen to the music</p>
+        <p class="eyebrow">08 / Listen to the music</p>
         <h2>Beats, key and chords.</h2>
         <p>Analyze a piece of audio for its onsets, beat grid, key, chords, tags, loudness and pitch. Every analyzer of a kind returns the same shape, so you can swap a built-in model for your own or a server.</p>
         <div class="cta-row">
@@ -256,7 +319,7 @@ const { tonic, mode } = await key(pcm);`}</code></pre>
     <section class="feature-section" id="apps">
       <div class="section-heading">
         <div>
-          <p class="eyebrow">06 / Built with it</p>
+          <p class="eyebrow">09 / Built with it</p>
           <h2>
             From a primitive
             <br />
@@ -282,7 +345,7 @@ const { tonic, mode } = await key(pcm);`}</code></pre>
 
     <section class="feature-section start-section" id="agents">
       <div>
-        <p class="eyebrow">07 / Build with agents</p>
+        <p class="eyebrow">10 / Build with agents</p>
         <h2>The patterns behind the API.</h2>
         <p>Agent skills guide your coding assistant through choosing primitives, scheduling audio, managing processor lifecycles, and connecting UI frameworks.</p>
         <p>The skills link to the API documentation and explain how the pieces work together. You can read the same guidance and inspect the code your agent produces.</p>

@@ -683,3 +683,71 @@
 .start-section p code {
   font-size: 0.85em;
 }
+
+.landing a.console-button {
+  text-decoration: none;
+  cursor: pointer;
+}
+.meter-console {
+  display: grid;
+  gap: 18px;
+}
+.meter-row {
+  display: grid;
+  grid-template-columns: 96px 1fr 64px;
+  gap: 16px;
+  align-items: center;
+  font: 11px var(--mono);
+  color: var(--fg-dim);
+}
+.meter-track {
+  height: 28px;
+  border: 1px solid #626963;
+  background: var(--bg);
+  overflow: hidden;
+}
+.meter-fill {
+  height: 100%;
+  width: 100%;
+  background: var(--accent);
+  transform-origin: left center;
+  transform: scaleX(0);
+  transition: transform 90ms linear;
+}
+.meter-value {
+  color: var(--fg);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.bounce-wave {
+  display: block;
+  width: 100%;
+  height: 140px;
+  margin-top: 24px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--accent);
+}
+.bounce-wave--empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: 12px var(--mono);
+  color: var(--fg-dim);
+}
+.daw-note {
+  flex: 1;
+  min-width: 220px;
+  margin: 0;
+}
+.daw-console .signal-path {
+  margin-bottom: 20px;
+}
+@media (max-width: 760px) {
+  .meter-row {
+    grid-template-columns: 1fr 56px;
+  }
+  .meter-label {
+    grid-column: 1 / -1;
+  }
+}
