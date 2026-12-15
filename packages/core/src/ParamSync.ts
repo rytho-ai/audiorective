@@ -16,7 +16,10 @@ interface ParamEntry {
 
 const paramSyncInstances = new WeakMap<BaseAudioContext, ParamSync>();
 
-/** Reads native `AudioParam` values back into their `SchedulableParam` signals on a timer, so the UI follows ramps the audio thread runs. */
+/**
+ * Reads native `AudioParam` values back into their `SchedulableParam` signals on a timer, so the UI follows ramps the audio thread
+ * runs. A `SchedulableParam` registers itself on construction and unregisters on `dispose()`, so apps rarely call this directly.
+ */
 export class ParamSync {
   private readonly _params = new Map<SchedulableParam, ParamEntry>();
   private _rafId: number | null = null;

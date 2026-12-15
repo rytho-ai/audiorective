@@ -16,7 +16,8 @@ export interface SchedulableParamOptions extends ParamOptions<number> {
 }
 
 /**
- * Numeric Param that mirrors the Web Audio AudioParam scheduling API.
+ * Numeric Param that mirrors the Web Audio AudioParam scheduling API. `$(x)` and `.value = x` are the same write: both update
+ * the signal and the backing `AudioParam`. Every scheduling method returns `this`, so calls chain.
  */
 
 export class SchedulableParam extends Param<number> {
@@ -34,10 +35,17 @@ export class SchedulableParam extends Param<number> {
   private readonly _to: (value: number) => number;
   private readonly _from: (native: number) => number;
 
-  /** Fires on every change, including while a scheduled ramp moves the value. */
+  /**
+   * Fires on every change, including while a scheduled ramp moves the value (the `ParamSync` read-back, every 100 ms by
+   * default), so a UI follows an automation without polling. A ramp on a node that nothing pulls does not move the value.
+   */
   declare readonly subscribe: Param<number>["subscribe"];
 
-  /** Seconds a `.value` write takes to settle; 0 jumps. Scheduled ramps, the initial value and writes before the context clock first runs are never smoothed. */
+  /**
+   * Seconds a `.value` write takes to settle; 0 (default) jumps like a native AudioParam. A smoothed write is
+   * `setTargetAtTime(x, currentTime + 0.01, smoothing / 5)`, so a dragged control does not click. Scheduled ramps, `rebind()`,
+   * the initial value and writes before the context clock first runs are never smoothed.
+   */
   smoothing = 0;
 
   /** Backing AudioParam, for graph param sinks. It keeps its native unit: with a `map`, values written to it directly are not converted. */

@@ -32,7 +32,8 @@ export interface ParamOptions<T> extends Partial<Pick<ParamSpec, "label" | "min"
   /**
    * The only values a non-numeric param accepts (for example waveform names). Unlike `min` and `max`, which are UI metadata, this is enforced:
    * a write outside the list throws a `RangeError` naming the choices, exactly like a failed `validate`, and `validate` still runs for listed
-   * values. Must be non-empty and include `default`; the list is copied and frozen.
+   * values. Must be non-empty and include `default`; the list is copied and frozen. Do not combine it with `min`/`max`, which are
+   * never enforced: a native `AudioParam` clamps on its own, so refusing there would change what `bind` targets do.
    */
   choices?: readonly T[];
 }
@@ -52,7 +53,7 @@ export type ComputedAccessor<T> = () => T;
 
 /**
  * Shared interface for any reactive container that can be read and tracked.
- * Param<T>, Cell<T> and ReadonlyCell<T> satisfy this.
+ * Param<T>, Cell<T> and ReadonlyCell<T> satisfy this, and React's `useValue` accepts any of them.
  */
 export interface Readable<T> {
   // NoInfer: T comes from `value`. A writable `$` is overloaded, and inferring from it would pick its setter signature.
@@ -60,7 +61,12 @@ export interface Readable<T> {
   readonly $: ComputedAccessor<NoInfer<T>>;
   /** Current tracked state; read-only through this interface. */
   readonly value: T;
-  /** Calls `listener(value)` after each change (not on subscribe unless `immediate`); returns an unsubscribe function. Valid for useSyncExternalStore. */
+  /**
+   * Calls `listener(value)` after each change and returns a function that unsubscribes; `immediate: true` also calls it once now.
+   * Several writes in one `batch` call it once, and a write that leaves the value unchanged does not call it. It is bound, so it
+   * can be passed on directly (`useSyncExternalStore(x.subscribe, () => x.value)`). The listener runs untracked, and a
+   * subscription made inside an `effect` is not torn down when that effect re-runs.
+   */
   subscribe(
     listener: (value: T) => void,
     options?: {

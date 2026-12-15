@@ -19,7 +19,12 @@ export class Cell<T> {
     this.$ = guarded(signal(initial), options?.validate);
   }
 
-  /** Calls `listener(value)` after each change (not on subscribe unless `immediate`); returns an unsubscribe function. Valid for useSyncExternalStore. */
+  /**
+   * Calls `listener(value)` after each change and returns a function that unsubscribes; `immediate: true` also calls it once now.
+   * Several writes in one `batch` call it once, and a write that leaves the value unchanged does not call it. It is bound, so it
+   * can be passed on directly (`useSyncExternalStore(x.subscribe, () => x.value)`). The listener runs untracked, and a
+   * subscription made inside an `effect` is not torn down when that effect re-runs.
+   */
   readonly subscribe = (listener: (value: T) => void, options?: { immediate?: boolean }): (() => void) =>
     subscribeTo(() => this.$(), listener, options);
 
@@ -32,7 +37,12 @@ export class Cell<T> {
     this.$(v);
   }
 
-  /** Changes the value through an immer `recipe` that mutates a draft; the cell gets the new immutable value, and nothing changes when the recipe leaves the draft as is. */
+  /**
+   * Changes the value through an immer `recipe` that mutates a draft; the cell gets the new immutable value, and nothing changes
+   * when the recipe leaves the draft as is. A recipe may mutate the draft or return a replacement, never both: write
+   * `(p) => { Object.assign(p, patch); }` with a block body, because `(p) => Object.assign(p, patch)` returns the draft and immer
+   * throws. To replace the whole value, assign `.value` instead.
+   */
   update(recipe: (draft: Draft<T>) => void): void {
     this.$(produce(this.$(), recipe));
   }
@@ -45,7 +55,8 @@ export function cell<T>(initial: T, options?: CellOptions<T>): Cell<T> {
 
 /**
  * A tracked view with no way to write: `.value` has no setter and `$` takes no argument.
- * The owner keeps the writable `Cell` private and changes it through its own methods.
+ * The owner keeps the writable `Cell` private and changes it through its own methods. A writable `Cell` is not assignable where
+ * a `ReadonlyCell` is declared, so the owner opts in with `readonlyCell(...)`.
  */
 export class ReadonlyCell<T> {
   /** Raw alien-signals accessor: `$()` reads (tracked); it takes no argument. */
@@ -59,7 +70,12 @@ export class ReadonlyCell<T> {
     this.$ = () => derived();
   }
 
-  /** Calls `listener(value)` after each change (not on subscribe unless `immediate`); returns an unsubscribe function. Valid for useSyncExternalStore. */
+  /**
+   * Calls `listener(value)` after each change and returns a function that unsubscribes; `immediate: true` also calls it once now.
+   * Several writes in one `batch` call it once, and a write that leaves the value unchanged does not call it. It is bound, so it
+   * can be passed on directly (`useSyncExternalStore(x.subscribe, () => x.value)`). The listener runs untracked, and a
+   * subscription made inside an `effect` is not torn down when that effect re-runs.
+   */
   readonly subscribe = (listener: (value: T) => void, options?: { immediate?: boolean }): (() => void) =>
     subscribeTo(() => this.$(), listener, options);
 
@@ -69,12 +85,12 @@ export class ReadonlyCell<T> {
   }
 }
 
-/** Read-only view of a cell, or of a value derived from other cells/params. Readers re-run only when the viewed value changes. */
+/** Read-only view of a `Cell`, or, given a function, of a value derived from other cells and params. Readers re-run only when the viewed value changes. */
 export function readonlyCell<T>(source: Cell<T> | (() => T)): ReadonlyCell<T> {
   return new ReadonlyCell(source);
 }
 
-/** Run `fn` without subscribing the surrounding effect/computed to anything it reads. */
+/** Run `fn` without subscribing the surrounding effect/computed to anything it reads. Use it for an owner's internal reads, so calling its methods inside an effect does not subscribe that effect to the owner's state. */
 export function untracked<T>(fn: () => T): T {
   const previous = setActiveSub(undefined);
   try {
@@ -84,7 +100,7 @@ export function untracked<T>(fn: () => T): T {
   }
 }
 
-/** Apply several writes as one change: effects run once, after `fn`, and never observe a state in between. */
+/** Apply several writes as one change: effects run once, after `fn`, and never observe a state in between. Use it in an owner method that updates more than one cell. */
 export function batch<T>(fn: () => T): T {
   startBatch();
   try {
