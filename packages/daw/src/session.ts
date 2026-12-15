@@ -34,7 +34,9 @@ let createSession: (project: Project) => ProjectSession;
  * It is song content: saved in the file, undoable inside `project.edit` and part of `project.cells.version`.
  * Slot clips are ordinary `ProjectClip`s with `time` 0. Project methods that take a clip ID (`setClipLoop`, `resizeClip`, `setClipName`, `clipName`,
  * `setAudioClipEnvelope`, `setAudioClipGainAutomation`, `applyAudioClipStretch`, `clip.midi.edit`) work on them; timeline methods (`moveClip`, `duplicateClip`, `splitClip`,
- * `removeClip`, `rippleDelete`, `findClips`, `overview` and the `copyRange` and `moveClip` edits) never touch them.
+ * `removeClip`, `rippleDelete`, `findClips`, `overview` and the `copyRange` and `moveClip` edits) never touch them (use `clearSlot` to remove one; slot clips are in `overview().session`). `auditionAudioClip` takes slot clips too.
+ * Every session edit inside `project.edit` joins that Undo step, including note edits in a slot clip; each one advances `project.cells.version`. `project.snapshot()` copies the grid, and removing a track removes its slots.
+ * An unknown scene or track throws `RangeError("Project session has no scene or track with that id.")`; a clip that does not fit its track's kind (a MIDI clip on an audio or bus track, or `moveClip` and `copyToArrangement` across kinds) throws `RangeError("Project session slot clip must match its track kind.")`.
  */
 export class ProjectSession {
   private readonly bridge: SessionBridge;
@@ -177,7 +179,7 @@ export class ProjectSession {
     });
   }
 
-  /** Copy a scene with every slot clip, right after it or after `afterSceneId`. Copies have their own IDs. */
+  /** Copy a scene with every slot clip, right after it or after `afterSceneId`. The copy is named "… copy" and has new clip IDs, independent of the source clips. */
   duplicateScene(sceneId: string, options: { afterSceneId?: string } = {}): SessionScene {
     assertProjectActive(this.project);
     return untracked(() => {
@@ -271,7 +273,8 @@ export class ProjectSession {
   /**
    * Put a copy of a timeline or slot clip in a slot of a track of the same kind, replacing what it held; the source stays where it is.
    * The copy has its own ID. With `linked: true` a MIDI copy shares the source's notes and events, as `duplicateClip(..., { linked: true })` does:
-   * an edit through any member changes all, and `makeClipUnique` leaves the group. Only MIDI clips link.
+   * an edit through any member (slot or timeline) changes all, live, as one Undo step, and `makeClipUnique` leaves the group. Only MIDI clips link. `clearSlot` and `removeScene` leave the rest of a group linked.
+   * Slot clips of a group on different tracks each play into their own track's instrument.
    */
   copyToSlot(clipId: string, slot: SessionSlot, options: { linked?: boolean } = {}): ProjectClip {
     assertProjectActive(this.project);
@@ -290,7 +293,7 @@ export class ProjectSession {
 
   /**
    * Place a copy of a slot's clip on the timeline, at `atBeat` or `atSeconds` (exactly one) on the slot's track or on `trackId`, a track of the same kind.
-   * The slot keeps its clip. Returns the copy, which has its own ID. With `linked: true` a MIDI copy shares the slot clip's notes (see `copyToSlot`).
+   * The unit is the one you prefer (the tempo map converts). The slot keeps its clip. Returns the copy, which has its own ID. With `linked: true` a MIDI copy shares the slot clip's notes (see `copyToSlot`).
    */
   copyToArrangement(slot: SessionSlot, options: { trackId?: string; atBeat?: number; atSeconds?: number; linked?: boolean }): ProjectClip {
     assertProjectActive(this.project);

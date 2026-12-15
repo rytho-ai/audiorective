@@ -27,7 +27,10 @@ export type ControllerPoint = Readonly<{
   curve?: number;
 }>;
 
-/** The movement of one controller on one channel. `controller` is the controller number (`channelController`) or the key (`polyPressure`), else 0. */
+/**
+ * The movement of one controller on one channel. `controller` is the controller number (`channelController`) or the key (`polyPressure`), else 0. `time` of a point is in project beats (0 or more). `value` is an integer in the controller's own range: 0 to 127 for a controller number, channel pressure, poly pressure and program number, and 0 to 16383 for `pitchBend` (centre 8192).
+ * `shape` is how the value goes on to the next point: `"linear"` moves toward it, `"hold"` keeps this value until it. Two points at one time are a step (every one is sent, in order); a program-change lane always steps. A controller number from 120 up (channel-mode messages) is not a lane.
+ */
 export type ControllerLane = Readonly<{
   /** MIDI message family that determines the value range and controller interpretation. */
   expression: ControllerExpression;

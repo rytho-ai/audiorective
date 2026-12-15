@@ -124,7 +124,11 @@ const reservedId = (id: string) => id.includes(":");
  * Describe an app-defined note generator. `parameters` lists the numeric parameters a track generator carries (IDs unique and without `:`; `min <= default <= max`); `generate` returns the
  * notes that start in one window of arrangement beats. Pass the result in `WorkspaceOptions.generators`, and build the track's settings with `definition.settings({ seed, values })`.
  * `generate` must be deterministic for the same request: use `request.random(key)` for randomness and read nothing else that changes (no `Math.random`, clock or outside state), so the live
- * song, every offline render and a reopened file hear the same notes.
+ * song, every offline render and a reopened file hear the same notes. Take randomness only from `request.random(key)` and read nothing that can differ between runs: no `Math.random`, `Date.now`, `performance.now`, counters or state kept between calls, and no reading of the Project other than through `request.song`. Two windows are asked independently and in any order.
+ * A window is asked once and kept until playback jumps (a start or a seek), so the same window gives the same notes however many ticks or loop passes reach it; a loop wrap asks again for the loop's beats, a seek asks for the beats of its new position, and a tick that spans two beats asks for both.
+ * A note that breaks the note rules is dropped with one warning in `workspace.cells.warnings`; a `generate` that throws plays nothing for that window and warns once. Note-offs, stops, seeks and loop ends follow the MIDI clip rules: a note ends at its own end, a loop region's end ends a note still held there, and a stop or seek releases every held note.
+ * A generator makes notes, not controllers or pitch bend. The Session view does not use generators (a Session clip plays its own notes, and a track playing a Session clip is not given generated notes). `song` shows clips of the Arrangement only, as they are now: a chord edited while the song plays reaches the windows after the playhead.
+ * A parameter change while the song plays is heard from the next beat: notes already started keep their note-off, and the windows after the playhead are asked again. Replacing or removing the generator releases its held notes at once. `renderSession` plays Session scenes, not the Arrangement, so it leaves generators out.
  */
 export function defineGenerator(definition: {
   id: string;

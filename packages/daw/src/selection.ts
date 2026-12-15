@@ -59,7 +59,8 @@ let stopSelection: (selection: ProjectSelection) => void;
 
 /**
  * A selection of one Project: the shared one, or one named writer's own. It always names content that exists: a deleted clip, track or note
- * leaves it for good, even if an undo later restores the content.
+ * leaves it for good, even if an undo later restores the content. The state is plain JSON, and it is outside the file, undo and `project.cells.version`.
+ * Zoom, scroll and tools stay in the app, and the playhead stays on `Workspace`. `selection.writer` is the writer's name (`null` on the shared one).
  */
 export class ProjectSelection {
   /** Tracked. Notifies only when the selection really changes. */
@@ -186,6 +187,7 @@ export class ProjectSelection {
 
   /**
    * Set where this writer is pointing on the timeline, or clear it with `null`. Independent of the selected content. Setting an equal pointer does not notify.
+   * It lives in the same tracked `state` as `state.value.pointer` (`null` by default), so `selectionsOf` and every subscriber see it; it is never saved, not undoable and not part of `project.cells.version`. `clear()` clears it too, and removing its track sets it to `null`. The beat must be finite and >= 0.
    * Cheap enough to call on every pointer move (it reads only the track IDs and allocates one frozen value); it does not throttle, so an app may.
    * Throws a `RangeError` for an unknown track ID or a beat that is not finite and >= 0.
    */
@@ -232,7 +234,7 @@ function checkedWriter(writer: unknown): string {
 
 /**
  * The selection of this Project. Without `writer` it is the one shared by everything working on the Project (the person's), and every call returns the same object.
- * With a `writer` name it is that writer's own selection, created on first use and returned again for the same name. Writers do not see each other's selections.
+ * With a `writer` name (non-empty, trimmed) it is that writer's own selection, created on first use and returned again for the same name, with the same API, pruning and exclusions as the shared one. Writers do not see each other's selections.
  */
 export function selectionFor(project: Project, writer?: string): ProjectSelection {
   if (writer === undefined) {
@@ -260,7 +262,7 @@ export function selectionsOf(project: Project): ReadonlyCell<Readonly<Record<str
   return registry(project).view;
 }
 
-/** Forget a named writer's selection: it leaves `selectionsOf` and stops following the Project. Returns false when that writer had none. */
+/** Forget a named writer's selection: it leaves `selectionsOf` and stops following the Project. Returns false when that writer had none. A later `selectionFor` with that name starts empty. */
 export function releaseSelection(project: Project, writer: string): boolean {
   const name = checkedWriter(writer);
   const writers = registry(project);

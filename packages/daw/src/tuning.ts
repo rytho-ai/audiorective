@@ -3,6 +3,8 @@
 /**
  * What each MIDI key sounds like. Plain JSON, saved with the song. Keys map consecutively onto `degrees` from `reference.key`, repeating every `period` cents.
  * A track's own table (`ProjectTrack.tuning`) wins over the song's (`Project.tuning`); with neither, keys are 12-TET with A4 (key 69) at 440 Hz.
+ * Step `n` of a table is key `reference.key + n`, so a note at a step is a note whose `pitch` is that key; step `degrees.length` is degree 0 one period up.
+ * There is no separate "12-TET" value: a 12-degree table at the standard pitch (`reference: { key: 69, hz: 440 }`) plays plain 12-TET on a track while the song has a table.
  */
 export interface Tuning {
   /** `key` (integer 0-127) sounds at `hz` and is degree 0. */

@@ -113,15 +113,18 @@ export type WorkspaceOptions = {
   destination?: AudioNode;
   /** WebCLAP worklet module URL; omitted to use the host bundled worklet URL. */
   workletUrl?: string;
-  /** Resolve bundle hints from opened files. Returning undefined declines the URL. */
+  /** Resolve bundle hints from opened files: bundle URLs from project files are hints, and an app approves a URL by returning it, or returns undefined to decline. It applies to both workspace open functions and to `Workspace.create` with a project read by the codec. */
   resolveBundle?: (device: WebClapDevice) => string | Promise<string | undefined> | undefined;
   /**
-   * Sound for MIDI tracks without a plug-in, keyed by track id: each entry becomes a core `Sampler` playing that track's notes into its mixer channel, in Arrangement,
+   * Sound for MIDI tracks without a plug-in, keyed by track id: each entry takes core `Sampler` options (`sound`, `rootNote`, `release`, `polyphony`, `volume`) and becomes a `Sampler` playing that track's notes into its mixer channel, so volume, pan, mute, solo, sends and inserts apply, in Arrangement,
    * Session and offline renders. `sound` may be a buffer or a `SoundFactory` for page-made sounds. Not saved in the file: pass it again when opening. A track with a WebCLAP device ignores its entry.
    * A function `(track) => TrackInstrument | undefined` picks by the track's `id`, `name` or `kind` instead, so a reopened file needs no id lookup; it runs for every MIDI track without a device,
    * including tracks added before a `sync()`.
    * A sampler plays notes (velocity from the note-on) and the sustain pedal (CC64, one pedal for every channel); all-notes-off (CC120, CC123) releases at once. It ignores pitch bend, mod wheel and
    * every other controller, channel and polyphonic pressure, and program change: a track's controller lanes and clip events of those kinds only reach a WebCLAP device.
+   * A note starts a voice at its time with its velocity (the sampler plays the level of the MIDI byte, `round(velocity * 127) / 127`, from the Arrangement, a Session clip or `renderSession`, so a live Session and its render match) and is released at its end over `release`, so a one-shot sound longer than its note is cut there unless `release` is long enough.
+   * A `SoundFactory` returns the voice unstarted; the sampler starts and stops it. The sustain pedal is CC64, down from value 64, one pedal for every channel: a note-off that falls while the pedal is down releases at the next pedal-up. The audio fallback export rebuilds the sampler on its own context through `workspace.deviceOptions`.
+   * To put the sounds in the song file instead, use a saved sampler (`project.setTrackSampler`).
    */
   instruments?: Readonly<Record<string, TrackInstrument>> | ((track: Pick<ProjectTrack, "id" | "name" | "kind">) => TrackInstrument | undefined);
   /**
@@ -191,7 +194,16 @@ export type WorkspacePlayer = Readonly<{
   }>;
 }>;
 export type { TakeAnchor } from "./take-placement";
-/** One live DAW workspace over one Project. Project remains the sole persistent-data owner. */
+/**
+ * One live DAW workspace over one Project. Project remains the sole persistent-data owner. The Workspace owns runtime nodes and Clock; the caller owns its context and any `Project` passed to `Workspace.create`, and disposes that project separately (a disposed Project rejects edits and saves).
+ * A Workspace from `openWorkspace` owns the project it opened: `dispose()` disposes it, and disposing it again is harmless. `{ ownsProject: true }` hands a project over the same way, and `open` ends that ownership by disposing the song it replaces.
+ * `workspace.position` and `workspace.duration` are project seconds, for external playheads and seek controls; for a MIDI piano roll, the playhead is `project.tempoMap.secondsToBeat(workspace.position) - clip.time` (beats from the clip's start).
+ * `sync()` rebuilds routing after changing tracks or devices (`cells.needsSync` reports when), preserving the playhead and stopping playback. MIDI note edits refresh Clock while playing.
+ * `pause`, `stop` and `seek` fade out active arrangement sources and release hosted instruments. Playback schedules a live start ahead on the audio clock. Play and seek wait for file-backed chunks at the target and request later chunks ahead of the playback window.
+ * A seek made while playing keeps `clock.state` and `player.isPlaying` at `playing` during that wait: the playhead holds at the target, nothing sounds, and audio resumes from the exact requested frame (a `play()` during the wait resolves when it has).
+ * A media read that fails is reported once in `cells.error` and its clip is skipped for the rest of that playback run; the next `play()` or `seek()` reads it again, and a successful read clears the error (a replaced or removed clip never inherits it).
+ * A missing or mismatched bundle yields a warning and leaves that track's device silent.
+ */
 export class Workspace {
   readonly context: AudioContext;
   readonly output: GainNode;
@@ -200,7 +212,7 @@ export class Workspace {
   /**
    * The Workspace's beat transport: `transport.timeline` maps beats and time, `transport.attach(scheduler)` follows its windows
    * and `transport.refresh()` re-queues the look-ahead. Pass it wherever a structural transport is accepted, for example the `transport`
-   * option of `@audiorective/sequencer`. Play, pause, seek and tempo stay with the Workspace.
+   * option of `@audiorective/sequencer`. Play, pause, seek and tempo stay with the Workspace; pause, stop and seek reset attached schedulers.
    */
   get transport(): Clock {
     return this.clock;
@@ -221,7 +233,12 @@ export class Workspace {
   private readonly audition: Audition;
   /** Live state, as cells: read inside an effect or `subscribe` to follow it. */
   readonly cells: Readonly<{
+    /** True after tracks were added or removed: call `sync()` to rebuild the graph. A change to the hosted device list of tracks that stay does not set it. */
     needsSync: ReadonlyCell<boolean>;
+    /**
+     * The message of the latest failed automatic application (for example a plug-in rejecting saved state), or `null`. The next successful application or `sync()` clears it; edit again or call `sync()` to retry. Failures never become unhandled rejections.
+     * A media read failure publishes one error per clip in this cell. An audio fallback export rejects and aborts its destination when its render cannot read a clip's media.
+     */
     error: ReadonlyCell<string | null>;
     /** Plain sentences about what could not be loaded or played as the song says, oldest first: devices without a bundle, effects that pass dry, a clamped latency, the file reader's notes. See `warningEntries` for the same list with a code. */
     warnings: ReadonlyCell<readonly string[]>;
@@ -244,9 +261,15 @@ export class Workspace {
      * The Session view's launcher over this Workspace's audio and MIDI tracks. `session.value.tracks[trackId].clips[i]` is the slot clip of scene i on that track
      * (`null` for an empty slot); launch it with `clip.launch()` or a whole scene with `launchScene(i)`. It follows `workspace.transport`, is built on first read
      * and is replaced by `sync()` and `open()`: a launcher read once and kept goes stale, so read `session.value` inside an effect (or subscribe to this cell) to follow the replacement. See `sessionClip` and docs/daw.md.
+     * The launcher is built from `sessionFor(project)` with `emptySlots: "stop"`, so launching a scene (or each entry of `playChain`) stops the tracks whose slot in that scene is empty, on the scene's boundary; a `launchScene([clipA, clipB])` clip list leaves other tracks alone.
+     * A slot is `null` when it is empty, holds a file-backed audio clip or a MIDI clip on a track with neither a device nor an `instruments` entry. A file-backed audio slot clip (what a file opened with `openWorkspace` from a Blob holds) has no launcher clip until its audio has been read into memory; that copy costs the clip's window, or the whole recording when the clip loops, as 32-bit floats per channel, plus the launcher's own buffer. File-backed media plays only in the Arrangement.
+     * Adding, duplicating, renaming, moving or removing a scene changes the launcher in place: clips in other scenes keep playing, a launch already waiting keeps its clips and `clip.index` follows the move; only a clip in a removed scene stops. Other edits replace only the clips they change, and a Session clip whose slot clip is replaced or cleared is stopped at once.
+     * The launcher follows `workspace.transport`: a launch made while stopped waits for `play()`, Pause freezes it and Play starts fresh (clips are silent, waiting launches keep their place), Stop and Seek clear it, a tempo change moves waiting boundaries with the beat and keeps playing clips going.
+     * It is built the first time `session` or `sessionClip` is read (an app that never launches clips never copies their audio), and a clip's audio is read when the launcher is built or the clip is replaced. What is launched or queued is runtime state and is not saved.
+     * A launched clip plays through the track's devices, inserts and mixer and takes that track away from Arrangement until it is stopped or a one-shot ends; tracks that are not launched keep playing as before. Its `quantize` cell defaults to a bar of the Project's time signature.
      */
     session: ReadonlyCell<ClipLauncher>;
-    /** The id of the audio clip `auditionAudioClip` is playing or loading, or null. */
+    /** The id of the audio clip `auditionAudioClip` is playing or loading, or null. Also `workspace.auditioningClip`. */
     auditioningClip: ReadonlyCell<string | null>;
     /** The range `auditionRange` is repeating or loading, or null. */
     auditioningRange: ReadonlyCell<RangeAuditionState | null>;
@@ -337,7 +360,7 @@ export class Workspace {
   private activeTempoMap: TempoMap;
   /**
    * Repeats a beat region on the audio clock, cutting clips at its edges and releasing held MIDI notes at the wrap. Playback before the region
-   * runs into it and then repeats; a seek past its end plays on. `position` stays inside the region while it repeats.
+   * runs into it and then repeats; a seek past its end plays on. `position` stays inside the region while it repeats; `transport` keeps counting continuous beats, so read `position` for the arrangement location.
    */
   readonly loop: WorkspaceLoop;
   /**
@@ -526,7 +549,8 @@ export class Workspace {
    * Mute or unmute one pitch of a MIDI track for playback. A muted pitch never sounds: its notes are dropped as they are scheduled, in the Arrangement, a Session clip and a generator,
    * and in every offline render (`renderMixRange`, `renderStems`, `renderSession`). The song is not touched: nothing is saved, versioned or put on the Undo stack, as with a live mixer mute.
    * `pitch` is a MIDI key (0..127); with a tuning table it is matched to the semitone the key is sent at. Unmuting an already unmuted pitch does nothing.
-   * While the song plays, notes of the pitch that sound are released at once and the look-ahead is asked again, so the change is heard within a tick. Throws for an unknown or non-MIDI track and a bad pitch.
+   * While the song plays, notes of the pitch that sound are released at once and the look-ahead is asked again, so the change is heard within a tick. A note-on of a filtered pitch is never sent to the sampler or plug-in, so the instrument's sound is untouched. Unmuting is heard from the next note: a dropped note does not start late.
+   * `exportAudioFallbackTo` makes a copy for another DAW and does not apply the filters. Throws for an unknown or non-MIDI track and a bad pitch.
    */
   setPitchMute(trackId: string, pitch: number, muted: boolean): void {
     this.changePitchFilter("setPitchMute", "muted", trackId, pitch, muted);
@@ -554,7 +578,9 @@ export class Workspace {
    * playback uses) and so passes the track's inserts, pan, sends, group, mute and solo and shows on `cells.levels.tracks[trackId]`, while stopped or playing. The track's tuning
    * table is applied as playback applies it, a saved sampler's `chokeGroup` is honoured, and a pitch the track's `setPitchMute` / `setPitchSolo` silences makes no sound (the
    * returned note is then inert). Nothing is recorded or saved: recording is the app's job. `when` is an audio-context time (default now). Returns the note: `noteOff(when?)` releases it.
-   * A transport stop or pause, `releaseNotes`, a change of the track's instrument and `dispose()` release held live notes too.
+   * A transport stop or pause, `releaseNotes`, a change of the track's instrument (a device added or removed, a new saved sampler) and `dispose()` release held live notes too.
+   * The track's tuning table (`track.tuning ?? project.tuning`) sends the nearest semitone and adds the remainder to `detune`. A sampler plays `detune` and `expression` itself; a plug-in receives them as MPE on a channel of its own, so several bent notes can sound together.
+   * The track's mute and solo are not checked: they act on the strip, so a muted track plays silently and shows no level.
    * Throws for a disposed Workspace, an unknown or non-MIDI track, a track with no instrument, and a bad pitch, velocity, channel or time.
    */
   playNote(trackId: string, note: LiveNoteInput, options: Readonly<{ when?: number }> = {}): LiveNote {
@@ -705,7 +731,11 @@ export class Workspace {
     }
   }
 
-  /** Capture the relationship between the audio clock and the project before arming a recorder. */
+  /**
+   * Capture the relationship between the audio clock and the project before arming a recorder. `audioTime` maps to project time, so an anchor taken in the short lead `play()` leaves before the audible start is exact too:
+   * a take that starts before the transport's start is placed earlier by the same offset (and throws below project zero, as with latency). An anchor captured while a seek waits for media cannot be placed, because the audible start is not known yet; capture it after the seek resumes.
+   * The order of the transport and the recorder does not matter: `stop()` or `pause()` before `recorder.stop()` still returns a `MidiTake` with its notes at the beats they were played and its real `duration`, and `takePosition` still places it, because the anchor and the recorder each keep the mapping they had when the take began.
+   */
   takeAnchor(audioTime = this.context.currentTime): TakeAnchor {
     if (this.disposed) throw new Error("Workspace is disposed.");
     assertTakeAudioTime(audioTime);
@@ -738,7 +768,11 @@ export class Workspace {
     return start > audioTime + 1e-7 ? seconds - (start - audioTime) : seconds;
   }
 
-  /** Positive input latency moves a take earlier. Use preroll when this would cross project zero. */
+  /**
+   * Positive input latency moves a take earlier. Use preroll when this would cross project zero: if the placement would, it throws instead of silently losing timing; record with preroll or reduce the correction. A take is placed by the loop that was playing when its anchor was captured.
+   * It maps the actual take start to project seconds while the transport plays; while the transport is stopped, it keeps the anchor's project cursor. It returns project seconds, so convert with `project.tempoMap.secondsToBeat(...)` before `addMidiTake`, whose position is project beats.
+   * A recorder attached to the playing Workspace clock already carries `take.startBeat`, which `addMidiTake` uses by default.
+   */
   takePosition(anchor: TakeAnchor, take: Readonly<{ startTime: number }>, inputLatencySeconds = 0): number {
     if (this.disposed) throw new Error("Workspace is disposed.");
     if (this.heldAnchors.has(anchor))
@@ -819,7 +853,7 @@ export class Workspace {
     }
   }
 
-  /** Wait for queued Project edits, including an explicitly requested rebuild. */
+  /** Wait for queued Project edits, including an explicitly requested rebuild; it resolves when all pending automatic application has finished and rejects with the latest failure. `checkpoint()` (and so `saveWorkspace()` and `saveWorkspaceTo()`) and `exportAudioFallbackTo` wait for pending application first, but do not reject because of an earlier failure: `Project` is the document. After `dispose()` the watcher is disposed, pending applications are dropped, and `flush()` resolves without error. Use it when the caller must wait for application, such as before inspecting a new bus node or triggering a newly added clip. It rejects with the failed edit's cause; `cells.error` shows application errors. */
   async flush(): Promise<void> {
     for (;;) {
       const tail = this.commitTail;
@@ -858,6 +892,8 @@ export class Workspace {
    * `project.addDevice` (`bundleUrl` is stored as given) as one Undo step named `Add <name>`, and resolves once the running track has it. Playback does not stop: the plug-in is spliced into the running track.
    * Only a pending track-list change (`cells.needsSync`) runs `sync()` first, which stops playback.
    * `options.pluginId` picks one plug-in of a bundle that holds several.
+   * The new plug-in is loaded off to the side and spliced into that track's chain, and the other tracks play on; the edited track may glitch for a moment while its chain is rewired, and a MIDI track now plays through the plug-in (the track's `instruments` entry is used again when its last device goes).
+   * Undo and Redo of a device step, `project.moveDevice` and `project.removeDevice` inside `project.edit` all apply the same way, and the plug-in's last state goes into the step, so Redo brings it back as it was. Use `project.addWebClapDevice` directly only when the Project is built without a browser (a server, a test) and the identity is known.
    * A bundle that cannot load rejects with its error and leaves the Project unchanged; if the rebuild fails, only this device is removed again (as Undo when nothing was edited since, else as a new edit), and any other edit stays. If the device is gone from the Project when loading ends (Undo, a removal, a replaced song), it rejects with `Workspace device was removed before it finished loading.`
    */
   async addWebClapDevice(trackId: string, bundleUrl: string, options: Readonly<{ pluginId?: string }> = {}): Promise<WebClapDevice> {
@@ -901,6 +937,8 @@ export class Workspace {
    * takes it over once the call succeeds and disposes it when it is replaced or the Workspace is disposed. A call that rejects leaves your `Project` alone, whatever `ownsProject` says.
    * The Workspace disposes the Project it replaces only if it owned it. Passing the Project already open throws; call `sync()` to rebuild it.
    * Edits made to the new `Project` while it loads are applied after the swap: light edits (clips, mixer, tempo) play at once, a new or removed track sets `cells.needsSync`.
+   * `loop.cells.region` becomes `null` and `loop.cells.enabled` `false`, and a Loop button bound to those cells follows; call `play()` again for the new song. `cells`, `loop`, `player` and `output` are the same objects, so effects and subscriptions that read `workspace.project` or `workspace.cells.*` keep firing.
+   * Anything derived from the old Project (track IDs, clip IDs, a mixer UI keyed by track ID, an undo history) belongs to the old song and must be rebuilt from `workspace.project` inside an effect.
    */
   async open(source: WorkspaceSource | Project, options: WorkspaceOpenOptions = {}): Promise<void> {
     if (this.disposed) throw new Error("Workspace is disposed.");
@@ -1902,7 +1940,10 @@ export class Workspace {
 
   /**
    * The launcher clip of a Session slot clip, found by its id: `session.value.tracks[trackId].clips[i]` for the clip's scene, or null when the
-   * clip is not a slot clip of that track, file-backed audio, or MIDI on a track without a device or instrument. Session clips loop and keep their recorded speed; `clip.configure({ loop: false })` makes one a one-shot.
+   * clip is not a slot clip of that track, file-backed audio, or MIDI on a track without a device or instrument (a timeline clip has none). Audio Session clips loop at their original sample rate and length and keep their recorded speed (`warp: false`); `clip.configure({ loop: false })` makes one a one-shot that returns the track to Arrangement at its exact audio end.
+   * A MIDI Session clip loops over its length through the track's first device or its instrument; notes still sounding are released when the track changes clip, stops or returns to Arrangement, and that track's Arrangement MIDI is not sent while a Session clip holds it. Non-note MIDI events in a clip are not sent from Session.
+   * It sends its controllers, pitch bend, program changes and pressure as the Arrangement does for the same content: the values before the clip's window (its loop, for a looped clip) are carried to the start of every pass, and a pedal still down at a pass end is released there.
+   * When the clip stops, is replaced, or the transport stops or pauses, each performance controller it moved goes back to rest (pedal up, bend centre), unless a later clip took it over; a seek chases the new position instead, so a pedal held on both sides is not lifted.
    * A tracked reader: it re-runs when the Session grid changes and the launcher clips are replaced to match.
    */
   sessionClip(trackId: string, clipId: string): SessionClip | null {
@@ -2325,19 +2366,19 @@ export class Workspace {
     return this.tracks.get(trackId)?.effects.macro(macroId)?.param;
   }
 
-  /** The macro's native automation target for an `AutomationBinding`: the normalized curve fans out to every mapped parameter on the audio thread. */
+  /** The macro's native automation target for an `AutomationBinding`: the normalized curve fans out to every mapped parameter on the audio thread. Linear or hold segments in the curve produce native ramps or steps on the mapped parameters, and exponential targets require positive endpoints. Stop a running binding before taking manual control, so later curve edits do not reprogram the target. */
   trackMacroAutomation(trackId: string, macroId: string): AutomationTarget | undefined {
     return this.tracks.get(trackId)?.effects.macro(macroId)?.automation;
   }
 
-  /** Borrow the post-insert, pre-mixer output for an analyser or display. */
+  /** Borrow the post-insert, pre-mixer output for an analyser or display. Disconnect only the analyser you connected, or remount it if a structural edit rebuilt that track. */
   trackEffectOutput(trackId: string): AudioNode | undefined {
     return this.tracks.get(trackId)?.effects.output;
   }
 
   /**
    * Fill `magnitudes` (linear gain) and `phases` (radians) with the response of one Filter or EQ slot of a track at `frequencies` (Hz, all the arrays the same length).
-   * Returns `false`, leaving them untouched, for an unknown track or slot and for a Delay slot.
+   * Returns `false`, leaving them untouched, for an unknown track or slot and for a Delay slot. Use it to draw the live response of a Filter or Equalizer slot.
    */
   trackFilterResponse(
     trackId: string,
@@ -2349,7 +2390,7 @@ export class Workspace {
     return this.tracks.get(trackId)?.effects.readFilterResponse(slotId, frequencies, magnitudes, phases) ?? false;
   }
 
-  /** Borrow a post-fader track output for the mixer's meter, or use output for the master meter. */
+  /** Borrow a post-fader track output for the mixer's meter, or use output for the master meter. Exported individual stems are taken there, before downstream bus processing, while the exported mix passes through all buses. */
   trackMixerOutput(trackId: string): AudioNode | undefined {
     return this.mixer.tap(trackId);
   }
@@ -2390,7 +2431,7 @@ export class Workspace {
   /**
    * The parameters of a device, one row shape for a WebCLAP plug-in (its device ID) and a built-in effect (`effectDeviceId(trackId, slotId)`): `id`, `name`, `min`, `max`,
    * `default`, `value` and, where known, `unit`, `step` and the display `text`. The values are the song's (the Project's), which a running plug-in keeps equal to what it reports;
-   * `text` is the plug-in's own display string and appears while it matches `value`. Tracked: an effect that reads it re-runs when a value changes. Change one with
+   * `text` is the plug-in's own display string and appears while it matches `value`. Tracked: an effect that reads it re-runs on an edit and on a value the plug-in moves itself (its own automation, the person turning its GUI), which is stored in the table without an Undo step or a new version and is what `expectedValue` is compared against. Change one with
    * `project.setDeviceParameter(deviceId, row.id, value)`. Throws for an unknown device. A WebCLAP device that no Workspace has loaded yet has no rows.
    */
   deviceParameters(deviceId: string): readonly DeviceParameter[] {
@@ -2552,7 +2593,8 @@ export class Workspace {
   }
 
   /**
-   * Audition the current audio clip through master output independently of Arrangement, replacing any running audition.
+   * Audition the current audio clip through master output independently of Arrangement, replacing any running audition. It plays the clip window from its start, including trims, stretch and its gain envelope, for in-memory and file-backed clips, on the timeline or in a Session slot.
+   * It goes through master volume, bypasses track devices and mixer settings, and leaves the Arrangement playhead and transport alone. `stopClipAudition()` cancels it, or let the clip finish; committing an edit that replaces the clip stops it.
    * With `range` it plays that part of the clip's whole recording instead (`project.clipRecording(clipId)`), in recording seconds, raw:
    * clip fades, gain automation, stretch and loop do not apply, and the range may reach outside the clip's window. It must satisfy
    * `0 <= start < end <= recording duration`, else a RangeError.
@@ -2566,7 +2608,11 @@ export class Workspace {
     this.audition.stopClip();
   }
 
-  /** Repeat one project-second range over a group of audio tracks, independently of Arrangement. */
+  /**
+   * Repeat one project-second range over a group of audio tracks, independently of Arrangement, through master output. Omit `trackIds` to include all audio tracks. The same clock schedules the whole preview, so short tracks stay silent until the next common repeat,
+   * and the selected audio uses the existing PCM and file chunk caches. A new clip or range audition replaces the previous one, and changes to the selected tracks' clips stop it. It includes clip gain and fades, bypasses the track mixer and preserves the Arrangement position.
+   * MIDI and track device playback remain in Arrangement.
+   */
   auditionRange(range: LoopRange, options: { trackIds?: readonly string[] } = {}): Promise<void> {
     return this.audition.auditionRange(range, options);
   }
@@ -2576,7 +2622,13 @@ export class Workspace {
     this.audition.stopRange();
   }
 
-  /** Render a clip from its retained source and defer the project mutation to the caller's undo transaction. */
+  /**
+   * Render a clip from its retained source and defer the project mutation to the caller's undo transaction. It borrows a `WaveStretchProcessor`; `ratio` is the desired length divided by the original length.
+   * Call `apply()` on the prepared result inside the app's undo transaction (once), then await `workspace.flush()` if the next action depends on the applied render. Preparation leaves Project unchanged.
+   * Moving, trimming, deleting or replacing the clip invalidates a prepared edit; preparing a newer result for that clip, cancelling `signal` and disposing the Workspace cancel outstanding work.
+   * A clip stores its rendered playback plus the original audio window, and a later ratio always uses that original window. Ratio `1` without anchors restores it without a processor. The clip's position and ID stay, and fade lengths scale with the clip. Offline processing loads the selected source window into memory.
+   * To warp a clip, pass strictly increasing interior `{ sourceFrame, outputFrame }` `anchors` and an anchor-capable processor. Trimming or splitting projects each cut back to a retained source frame and rebases interior anchors.
+   */
   prepareAudioClipStretch(
     clipId: string,
     ratio: number,

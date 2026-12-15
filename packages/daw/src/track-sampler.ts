@@ -22,6 +22,9 @@ export type SamplerZone = Readonly<{
   /**
    * Choke group: a new note on this zone releases the sounding voices of every other zone with the same group, each with its own `release` fade, at the new note's start time.
    * 1 to 64 letters, digits, `-` or `_`; absent when the zone is in no group. A zone does not choke itself: repeated notes of one zone layer, as without a group.
+   * It is the saved-sampler form of a pad bank's choke group (`PadBank`'s `group`): an open hat (key 46) stops when a closed hat (key 42) plays. It applies to every way the track sounds, including offline renders and a reopened file.
+   * A cut starts at the new note's own start time, so a note scheduled ahead cuts at its time and one withdrawn before it starts cuts nothing; voices that start at or after that time are not touched.
+   * Changing a group is one Undo step and a new version, writing the same group again changes nothing, and it is saved in the file, listed in `overview()` and `read_project`, and accepted by `applyEdits` and the MCP operation.
    */
   chokeGroup?: string;
 }>;
@@ -37,11 +40,11 @@ export type TrackSampler = Readonly<{
  * `release` 0.005, `volume` 1, `id` the first free `z1`, `z2`, ... An `id` that names a zone the track already has may leave `audio` out and keeps that zone's sample.
  */
 export type SamplerZoneInput = Readonly<{
-  /** Zone ID; see `SamplerZone.id`. */
+  /** Zone ID; see `SamplerZone.id`. It names the zone in the file and in later edits. */
   id?: string;
   /** Display name; see `SamplerZone.name`. */
   name?: string;
-  /** The sample, copied; see `SamplerZone.audio`. May be left out only for a zone the track already has, which keeps its sample. */
+  /** The sample, copied, so later changes to your arrays do not reach the song; see `SamplerZone.audio`. 1 or 2 equal-length `Float32Array`s of finite samples. May be left out only for a zone the track already has, which keeps its sample. */
   audio?: ProjectAudio;
   /** MIDI note at which the sample plays unshifted, integer 0-127. */
   rootNote?: number;

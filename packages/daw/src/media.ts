@@ -43,7 +43,11 @@ export function encodedAudioMedia(
 /** Codec access: the compressed file and archive path behind a pending `AudioMedia`, or undefined for PCM media. */
 export const encodedFileOf = (media: AudioMedia): Readonly<{ blob: Blob; path: string }> | undefined => encodedFiles.get(media);
 
-/** Interleaved little-endian float32 PCM held by a Blob or disk-backed File. */
+/**
+ * Interleaved little-endian float32 PCM held by a Blob or disk-backed File. A Project stores a frame window of it and leaves the File with this caller-owned object.
+ * Splitting, trimming and duplicating clips keep windows into the same file instead of copying the PCM, as long as the project and its source media stay open.
+ * Playback reads two-second chunks. The app keeps the media while any clip or undo entry borrows it; `dispose()` releases only storage made by its writer.
+ */
 export class AudioMedia {
   private disposed = false;
   constructor(
@@ -117,7 +121,7 @@ export class AudioMedia {
     return channels;
   }
 
-  /** Reduce a frame window to display peaks without decoding the whole asset at once. */
+  /** Reduce a frame window to display peaks without decoding the whole asset at once. The frame range of a clip is its retained window: `clip.startFrame` and `clip.frameCount`. Rejects for pending media. */
   async peaks(startFrame = 0, frameCount = this.frameCount): Promise<{ min: Float32Array; max: Float32Array; duration: number }> {
     if (
       !Number.isInteger(startFrame) ||
@@ -145,6 +149,7 @@ export class AudioMedia {
   }
 }
 
+/** A caller-owned target for `AudioMediaWriter`, an alternative to OPFS. It must write in order and return a readable `Blob` or `File` on finish. */
 export interface AudioMediaStorage {
   /** Appends interleaved little-endian float32 PCM bytes; resolves when the write is accepted. */
   write(bytes: Uint8Array): Promise<void>;

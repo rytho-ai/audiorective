@@ -54,7 +54,7 @@ const EPS = 1e-9;
 
 /**
  * Render scenes of the Session grid, back to back, offline through the full mix (volume, pan, mute, solo, sends, effects, devices, instruments, master)
- * and measure the result. The Arrangement is not heard, and neither playback nor the song is touched: the render runs on a copy.
+ * and measure the result. The Arrangement is not heard, and neither playback nor the song is touched: the render runs on a copy, so no second Project or Workspace is needed. `audio` is stereo PCM from the first scene's start, and `starts` holds the second where each entry of `scenes` begins.
  *
  * Scenes follow the rule of the live `playChain`: each starts where the previous one ends and lasts as long as its longest slot clip (a bar when no slot has a clip),
  * so they sit on bar lines when the clips are whole bars. A clip shorter than the scene repeats until the scene ends, as a launched Session clip loops; an empty slot is silent for that scene.

@@ -37,6 +37,8 @@ export function xmlSafeName(text: string): string {
  * Each file track with notes or controller moves becomes a MIDI track named after its track-name meta event (`Track N` without one) with a clip at beat 0 that ends on the first bar line
  * at or after the track's content. Note channels are kept on the notes; controllers, pedal, pitch bend, program changes and pressure go into the clip as events.
  * With `tempo: "file"` (the default) the song's tempo changes and time signatures become the file's (a beat is a quarter note, so ticks convert exactly); a file without tempo or meter events leaves the song's.
+ * The edit is labelled `Import MIDI file`. The tempo-only conductor track becomes no track. A track that mixes channels stays one track and gets a warning; GM drums are channel index 9. With `tempo: "song"` the song's maps are kept and the notes land at the same beats, so they play at the song's tempo; what the file leaves out defaults to 120 BPM and 4/4. Returns `{ tracks, tempoMapUsed, warnings }`; `tempoMapUsed` says whether `"file"` or `"song"` applies.
+ * Not imported: sysex, text and lyric meta events, key signatures, SMPTE time division and format 2 (these throw or are skipped).
  * Throws `Invalid MIDI file.` for malformed bytes. Reading a `File` belongs to the caller: `new Uint8Array(await file.arrayBuffer())`.
  */
 export function importMidiFile(project: Project, bytes: Uint8Array, options: MidiFileImportOptions = {}): MidiFileImport {
@@ -109,6 +111,7 @@ export type MidiFileExportOptions = Readonly<{
  * Each track holds its timeline clips as they play: windows (`sourceOffset`), loops and linked clips are expanded, notes cut at clip edges as playback cuts them,
  * channels and controller, pedal, pitch-bend and program events are kept, and the track's controller lanes are sampled into events as playback sends them. A lane
  * replaces the clips' own events for the same expression, channel and controller. At one beat the lane's messages come before the clips' notes. Audio and bus tracks, Session slot clips, volume, pan, mute and devices are not exported.
+ * PPQ is 960 by default (an integer 1-32767); beats round to ticks, and a note that would round to zero length is one tick long. The file always carries the song's tempo and meter map. The low-level pieces are `parseMidi` and `writeMidi` in `@audiorective/midi`.
  * Bytes only: the caller saves them, for example `new Blob([bytes], { type: "audio/midi" })`.
  */
 export function exportMidiFile(project: Project, options: MidiFileExportOptions = {}): Uint8Array<ArrayBuffer> {

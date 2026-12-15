@@ -2,7 +2,8 @@ import { clipGainAt, type ClipEnvelope } from "./clip-envelope";
 
 /**
  * Write a clip envelope window onto an AudioParam. `duration` is the whole clip's length in seconds. The window starts at AudioContext seconds `when` and
- * plays `length` seconds of the clip beginning `offset` seconds into it (both in seconds), so a preview that starts part-way continues the fades correctly.
+ * plays `length` seconds of the clip beginning `offset` seconds into it (both in seconds), so a preview that starts part-way continues the fades correctly: a window starting partway through a fade starts at that fade's existing level.
+ * It installs the linear ramps on a borrowed gain parameter; the caller owns the PCM, the playback scheduling and the temporary gain node.
  */
 export function scheduleClipEnvelope(
   target: Pick<AudioParam, "setValueAtTime" | "linearRampToValueAtTime">,

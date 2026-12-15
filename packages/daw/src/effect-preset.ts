@@ -43,7 +43,7 @@ export const isMacroValue = (value: number): boolean => Number.isFinite(value) &
 
 export type EffectSlotBase = Readonly<{
   id: string;
-  /** Whether the insert processes audio; false bypasses its wet contribution. */
+  /** Whether the insert processes audio; false bypasses its wet contribution: the effective mix is dry while the configured `wet` is preserved. */
   enabled: boolean;
   /** Wet/dry blend 0..1, from fully dry to fully processed. */
   wet: number;
@@ -71,12 +71,18 @@ export type DelaySlot = EffectSlotBase &
     /** Dimensionless repeat gain, 0..0.95. */
     feedback: number;
   }>;
+/** An equalizer insert, `{ id, type: "eq", enabled, wet, bands }`; each band follows the Equalizer ranges, and an edit retains the slot's Equalizer when its band count stays the same. */
 export type EqSlot = EffectSlotBase &
   Readonly<{
     type: "eq";
     /** Ordered equalizer bands, each validated in its own frequency, gain-in-dB and Q ranges. */
     bands: readonly EqualizerBand[];
   }>;
+/**
+ * A compressor insert that wraps `Compressor`. A new slot starts at -24 dB, 4:1, 6 dB, 3 ms and 250 ms; the effect's make-up gain stays at 0 dB and is not in the slot.
+ * It runs in an AudioWorklet that loads asynchronously; the Workspace waits for it before it plays or renders, and a worklet that fails to load adds a line such as `Track "Lead" insert "comp": effect "compressor" could not load: …` to `workspace.cells.warnings` and leaves only the dry share.
+ * A lane or macro can drive `threshold`, `ratio`, `knee`, `attack`, `release` and `wet`.
+ */
 export type CompressorSlot = EffectSlotBase &
   Readonly<{
     type: "compressor";
@@ -91,6 +97,10 @@ export type CompressorSlot = EffectSlotBase &
     /** Seconds to let go of the reduction, 0.001..5. */
     release: number;
   }>;
+/**
+ * A limiter insert that wraps `Limiter`; `threshold` is the ceiling. A new slot starts at -1 dB and 50 ms. The limiter's 5 ms look-ahead is declared latency, so `effects.latency`, `workspace.cells.latency` and the mixer's compensation count it:
+ * the other tracks stay in time with a limited one, and offline renders drop the lag from the front. It loads an AudioWorklet like the compressor. A lane or macro can drive `threshold`, `release` and `wet`.
+ */
 export type LimiterSlot = EffectSlotBase &
   Readonly<{
     type: "limiter";
@@ -99,6 +109,11 @@ export type LimiterSlot = EffectSlotBase &
     /** Seconds to let go of the reduction, 0.001..5. */
     release: number;
   }>;
+/**
+ * A reverb insert that wraps `Reverb`. `decay` defaults to 1.5 and `preDelay` to 0.01. No audio is saved with the song: the impulse response is generated from `decay` and the context's sample rate with seeded noise, so the same slot sounds the same live, in an offline render and in a reopened file,
+ * and any app that calls `reverbImpulse(decay, sampleRate)` from `@audiorective/effects` gets the same samples. `wet` is the reverb's level against the dry signal. A lane or macro can drive `preDelay` and `wet`;
+ * `decay` is not audio-rate: writing it builds a new impulse response and crossfades to it while the old tail rings out, so it takes no lane and no macro target (`setParameterAutomation` throws). Change it with `setDeviceParameter`.
+ */
 export type ReverbSlot = EffectSlotBase &
   Readonly<{
     type: "reverb";
@@ -122,7 +137,10 @@ export type CustomSlot = EffectSlotBase &
 /**
  * A rack patch as an insert: the track's audio enters the patch through its `audio-in` modules and leaves through its `audio-out` modules to the next insert (stereo in, stereo out). `patch` is the complete state
  * of the modules, their params and cables; `parameters` lists the params the insert exposes as its device parameters, one row per `"moduleId.paramName"` (see `PatchState`), which a lane, a macro and `setDeviceParameter`
- * can drive like any other effect parameter. Build one with `rackSlot`; edit the patch with `project.editPatch`. `enabled` and `wet` work as on the other kinds (a bypassed patch passes the dry signal).
+ * can drive like any other effect parameter. Build one with `rackSlot`; edit the patch with `project.editPatch`. The track's audio enters the patch in stereo; modules with `voices` jacks do not fit an insert (a `voices` jack of one voice is mono).
+ * The patch's latency (the sum of the `latency` of the modules on the longest path from an `audio-in` to an `audio-out`) is the insert's latency, so the track lines up with the others and `wet` and bypass keep the dry signal in time. The rack is built from the slot on every context, so an offline render has the same patch, latency and sound as the live Workspace.
+ * A row's `value` is always the patch's value (a param the patch leaves out takes the row's `default`); a running rack follows rows without being rebuilt, and rows can be automated with `project.setParameterAutomation(deviceId, "moduleId.paramName", points)`.
+ * `saveDawProject` writes it as a `BuiltinDevice` with `deviceID="audiorective.insert.rack"` in the same JSON state entry as the other inserts. `enabled` and `wet` work as on the other kinds (a bypassed patch passes the dry signal).
  */
 export type RackSlot = EffectSlotBase &
   Readonly<{
@@ -162,7 +180,15 @@ export type EffectParameter = Readonly<{
   /** Unit of the values such as `"hertz"`, `"seconds"` or `"decibel"`; omitted for a plain number. */
   unit?: string;
 }>;
-/** An app-defined effect: what `defineEffect` returns. Give it to `WorkspaceOptions.effects`; put it on a track with `definition.slot(...)` and `project.setTrackEffects`. */
+/**
+ * An app-defined effect: what `defineEffect` returns. Give it to `WorkspaceOptions.effects`; put it on a track with `definition.slot(...)` and `project.setTrackEffects`. The definition is code, not song content: the song stores only the slot, so pass the definition again when you open a file.
+ * The Workspace writes every table value into `effect.params[id]` when it builds the effect and again on every edit (`setDeviceParameter`, `setTrackEffects`, Undo), without rebuilding it, so `create` runs once per slot. A table parameter the created effect does not expose as a numeric `param` is ignored with one warning.
+ * `create` may be asynchronous, and the Workspace also waits for the created effect's `ready` (an effect that loads an AudioWorklet or another resource) before `Workspace.create`, `sync()` or a light edit resolves, so the song never plays or renders through a slot that is still loading. There is no timeout: a `create` or `ready` that never settles keeps those calls pending.
+ * A slot is listed by `workspace.deviceParameters(effectDeviceId(trackId, slotId))` as `enabled`, `wet`, then the table, and set like any effect parameter, including through `applyEdits` with `expectedValue` and the MCP tools. Reordering, bypassing and removing slots keeps the chain click-free, and a removed slot's effect is disposed, as is every effect when the Workspace is.
+ * When the Workspace cannot build a slot (no definition with its `effect` ID, `create` throws, rejects or does not return an `Effect`, or `ready` rejects: the warning reads `effect "myapp.fuzz" could not load: <message>.` and the effect is disposed), the chain stays intact, the slot passes dry audio and `workspace.cells.warnings` gets one line such as `Track "Lead" insert "fuzz": effect "myapp.fuzz" has no definition in this Workspace.` The slot stays in the song, so a later Workspace that has the definition plays it.
+ * An effect that declares `latency` in its build callback delays the track, and the Workspace aligns the other tracks to it. Parameters are numbers, there is no effect state beyond the table, and there is no custom slot on the master. A parameter a macro drives cannot take a lane, and a macro target on a plain `Param` or a slot that passes dry drives nothing.
+ * `saveDawProject` writes the slot as a `BuiltinDevice` with `deviceID="audiorective.insert.custom"` and `deviceName` the effect ID, in the same JSON state entry as the built-in inserts, and `openDawProject` restores order, `enabled`, `wet`, effect ID and table. Other DAWs do not play it; use the audio fallback to share the sound.
+ */
 export type EffectDefinition = Readonly<{
   /** Unique name saved in the song as the slot's `effect`. */
   id: string;
@@ -403,7 +429,7 @@ const ranges = {
   rack: {},
 } satisfies Record<EffectSlot["type"], Partial<Record<EffectMacroParameter, readonly [number, number]>>>;
 
-/** The `[min, max]` a macro can drive for one effect slot's parameter (`wet` is 0 to 1; a custom or rack slot's parameter has the range of its row; Filter `frequency` 20 to 20000 Hz and `q` 0.1 to 20; Delay `delayTime` 0.01 to 1 s and `feedback` 0 to 0.95; Compressor `threshold` -100 to 0 dB, `ratio` 1 to 20, `knee` 0 to 40 dB, `attack` 0 to 1 s and `release` 0.001 to 5 s; Limiter `threshold` -100 to 0 dB and `release` 0.001 to 5 s; Reverb `preDelay` 0 to 1 s, since its `decay` is not audio-rate and has no macro range), or `undefined` when the slot's type has no such parameter. */
+/** Only one macro can own a given slot parameter. Removing a slot drops its mappings, and bypassing a slot keeps its macro phase and makes that insert dry. The `[min, max]` a macro can drive for one effect slot's parameter (`wet` is 0 to 1; a custom or rack slot's parameter has the range of its row; Filter `frequency` 20 to 20000 Hz and `q` 0.1 to 20; Delay `delayTime` 0.01 to 1 s and `feedback` 0 to 0.95; Compressor `threshold` -100 to 0 dB, `ratio` 1 to 20, `knee` 0 to 40 dB, `attack` 0 to 1 s and `release` 0.001 to 5 s; Limiter `threshold` -100 to 0 dB and `release` 0.001 to 5 s; Reverb `preDelay` 0 to 1 s, since its `decay` is not audio-rate and has no macro range), or `undefined` when the slot's type has no such parameter. */
 export function effectMacroRange(slot: EffectSlot, parameter: EffectMacroParameter): readonly [number, number] | undefined {
   if (parameter === "wet") return [0, 1];
   if (slot.type === "custom" || slot.type === "rack") {
