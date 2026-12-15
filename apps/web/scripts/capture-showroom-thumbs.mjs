@@ -48,8 +48,8 @@ const DEMOS = {
   livehouse: async () => wait(3000),
 };
 const APPS = {
-  "daw-studio": async () => wait(2000),
-  "dj-booth": async () => wait(2000),
+  "daw-studio": async () => wait(5000), // opened on its demo song
+  "dj-booth": async () => wait(6000), // the bundled track loads on deck A
   "slab-sampler": async () => wait(4000),
   "skiff-rack": async () => wait(2000),
   "guitar-rig": async () => wait(2000),
@@ -116,7 +116,7 @@ for (const [name, act] of Object.entries(DEMOS)) {
 for (const [name, act] of Object.entries(APPS)) {
   if (only.length && !only.includes(name)) continue;
   const page = await context.newPage();
-  await page.goto(`${base}/showroom/apps/${name}/`, { waitUntil: "load" });
+  await page.goto(`${base}/showroom/apps/${name}/${name === "daw-studio" ? "?project=demo" : ""}`, { waitUntil: "load" });
   await act(page);
   await page.screenshot({ path: join(out, `app-${name}.jpg`), clip: { x: 0, y: 0, width: 1280, height: 800 }, type: "jpeg", quality: 82 });
   await page.close();

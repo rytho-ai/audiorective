@@ -8,7 +8,7 @@ import { camelot, matchShift, shiftText } from "../engine/key";
 import { createDjEngine, type DjEngine } from "../engine/engine";
 import { PlayHistory } from "../state/history";
 import { DeckCtl } from "../state/deckctl";
-import { decodeTrack, loadDemoTracks, type TrackEntry } from "../state/tracks";
+import { BUILTIN_TRACK, decodeTrack, loadDemoTracks, type TrackEntry } from "../state/tracks";
 import { Commands } from "./commands";
 import type { IndicatorDef, LayoutDef, RouteDef, SettingsSection } from "./features";
 import { t } from "./i18n";
@@ -156,6 +156,9 @@ export class App {
   }
   async start() {
     this.library.value = await this.libraryLoader();
+    // a first visit has something to play: the bundled track waits on deck A (not playing) until a deck holds anything else
+    const builtin = this.library.value.find((e) => e.id === BUILTIN_TRACK.id);
+    if (builtin && !this.A.track.value && !this.B.track.value) void this.loadInto(this.A, builtin);
     this.refreshFx();
     const loop = () => {
       this.tick();

@@ -45,7 +45,7 @@ const appSource = (slug: string) => `https://github.com/audiorective/audiorectiv
         {
           apps.map((a) => (
             <DemoCard
-              href={`/showroom/apps/${a.slug}/`}
+              href={`/showroom/apps/${a.slug}/${a.query ?? ""}`}
               source={appSource(a.slug)}
               thumb={`/showroom/thumbs/app-${a.slug}.jpg`}
               title={a.title}

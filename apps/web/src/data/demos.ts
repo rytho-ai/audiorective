@@ -91,6 +91,8 @@ export interface App {
   title: string;
   blurb: string;
   packages: string[];
+  /** Query the showroom opens the app with, so it starts on something playable (DAW Studio: its demo song). */
+  query?: string;
 }
 
 /** Complete apps from the repository's apps/ folder; each build is served at /showroom/apps/<slug>/ (scripts/bundle-showroom-apps.mjs). */
@@ -100,6 +102,7 @@ export const apps: App[] = [
     title: "DAW Studio",
     blurb: "Arrangement, clip launcher, recording, rack and plug-in inserts, automation.",
     packages: ["daw", "launcher", "recorder", "rack", "host"],
+    query: "?project=demo",
   },
   {
     slug: "dj-booth",

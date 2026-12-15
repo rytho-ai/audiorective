@@ -47,6 +47,21 @@ interface DemoIndexRow {
  * The demo library: the five Creative Commons tracks (public/tracks/index.json rows whose title reads "Artist - Title") and the
  * GiantSteps previews, which are test data and sit in their own "test" crate. Nothing is stored: the list is rebuilt on every start.
  */
+/**
+ * The one track that ships with the app (public/demo/): a mix of the stems the audiorective site already uses, so a fresh visit has
+ * something to play before any file is added. It is always first in the library and is loaded on deck A at the first start.
+ */
+export const BUILTIN_TRACK: TrackEntry = {
+  id: "builtin:stems-groove",
+  title: "Stems Groove",
+  artist: "audiorective",
+  added: 0,
+  url: "demo/stems-groove.mp3",
+  crates: [], // not one of the Creative Commons demo tracks: it lists under All tracks only
+  truthBpm: null,
+  credit: { source: "the audiorective site's demo stems", license: "bundled with the repository" },
+};
+
 export async function loadDemoTracks(): Promise<TrackEntry[]> {
   let rows: DemoIndexRow[] = [];
   try {
@@ -57,18 +72,21 @@ export async function loadDemoTracks(): Promise<TrackEntry[]> {
   }
   const day = 86_400_000;
   const now = Date.now();
-  return rows.map((r, i) => {
-    const cc = r.title.includes(" - ");
-    const [artist, title] = cc ? r.title.split(" - ", 2) : ["GiantSteps preview", r.title];
-    return {
-      id: `demo:${r.file}`,
-      title: title!,
-      artist: artist!,
-      added: now - (cc ? 0 : day) - i * 1000,
-      url: `tracks/${r.file}`,
-      crates: cc ? ["demo"] : ["test"],
-      truthBpm: r.truthBpm,
-      credit: cc ? { source: "tracks/CREDITS.md", license: "Creative Commons Attribution" } : { source: "GiantSteps", license: "test data" },
-    } satisfies TrackEntry;
-  });
+  return [
+    { ...BUILTIN_TRACK, added: now },
+    ...rows.map((r, i) => {
+      const cc = r.title.includes(" - ");
+      const [artist, title] = cc ? r.title.split(" - ", 2) : ["GiantSteps preview", r.title];
+      return {
+        id: `demo:${r.file}`,
+        title: title!,
+        artist: artist!,
+        added: now - (cc ? 0 : day) - i * 1000,
+        url: `tracks/${r.file}`,
+        crates: cc ? ["demo"] : ["test"],
+        truthBpm: r.truthBpm,
+        credit: cc ? { source: "tracks/CREDITS.md", license: "Creative Commons Attribution" } : { source: "GiantSteps", license: "test data" },
+      } satisfies TrackEntry;
+    }),
+  ];
 }
