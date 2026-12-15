@@ -116,7 +116,9 @@ function memberRows(decl, checker) {
   // A type alias of an object type (`Readonly<{ … }>`) lists the properties of the resolved type.
   if (ts.isTypeAliasDeclaration(decl)) {
     const type = checker.getTypeAtLocation(decl.name);
-    for (const p of checker.getPropertiesOfType(type)) rows.push(`| \`${p.name}\` | ${docOf(p, checker) || "—"} |`);
+    // An array, a tuple or a primitive alias has no fields of its own to list.
+    const listable = !checker.isArrayType(type) && !checker.isTupleType(type) && (type.flags & ts.TypeFlags.Object || type.isIntersection());
+    for (const p of listable ? checker.getPropertiesOfType(type) : []) rows.push(`| \`${p.name}\` | ${docOf(p, checker) || "—"} |`);
   }
   return rows;
 }

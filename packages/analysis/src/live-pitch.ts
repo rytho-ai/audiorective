@@ -45,7 +45,8 @@ export interface LivePitchOptions {
  * A realtime tuner reading: the pitch of the monophonic sound flowing through it (a guitar, a bass, a voice), as a note and the cents off it. A pass-through
  * tap like `LiveLoudness`: wire `source → tuner.input`, and either `tuner.output → destination` or nothing (a dead-end branch keeps measuring).
  * `cells.reading` is a tracked read-only cell, a {@link LivePitchReading}: `voiced`, `hz`, `note`, `midi`, `cents`, `clarity` and `time` (the context time of the window the reading describes). The cell is replaced only when a pitch field changes, not at every hop. `window`, `hop` and `detectionLatency` are the declared timings in seconds. The worklet loads when
- * `ready` resolves; audio passes through unmetered until then.
+ * `ready` resolves; audio passes through unmetered until then. In a graph rendered with an `OfflineAudioContext` the audio still passes through unchanged, but a render that starts
+ * before `ready` has resolved does not run the tuner and the reading stays `voiced: false`: `await tuner.ready` before `startRendering()`.
  *
  * **Rate and latency.** A reading comes every `hop` seconds (default 10 ms), and a change shows `2.25 / minHz` seconds after the sound starts (75 ms at the
  * default 30 Hz, 32 ms with `minHz: 70`) plus a few readings to settle. The analysis is the code of `dspPitchAnalyzer` (McLeod pitch method), run on the page
@@ -161,6 +162,7 @@ export class LivePitch extends AudioProcessor<{}, { reading: ReadonlyCell<LivePi
       this._reading.value = Object.freeze(next);
   }
 
+  /** Ends the worklet and disconnects the tap. */
   override dispose(): void {
     this.disposed = true;
     if (this.node) {

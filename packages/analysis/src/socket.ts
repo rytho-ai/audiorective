@@ -244,6 +244,9 @@ export function describeRun<K extends AnalysisKind, Native>(
  * time is not a finite number or lies outside `[0, durationSeconds]` (out-of-range values are rejected, never clipped, so a wrong
  * sample-rate or unit mix-up shows up instead of being hidden), when `downbeats` are not a subset of `beats`, when `bpm` is not finite and above 0, when a loudness level is neither `null` nor a finite number, when a key has an unknown `tonic` or `mode`, a `confidence` outside 0 to 1, or `scores` that are malformed, repeat a key, increase, or do not start with the key itself, or when a tag has an empty `label` or `id`, a repeated `id` or a `score` outside 0 to 1 (the tags come back sorted by score, high to low), or when a chord stretch has an empty `label`, a time outside the audio, an `end` that is not after its `start`, or overlaps the stretch before it (the segments come back sorted by `start`).
  * `kind` is a built-in kind's name, the name of a kind added with `defineAnalysisKind` or its handle; the gate of a kind of your own is the one you gave it.
+ * The rest of the rules: `tempoCandidates` each have a finite `bpm` above 0 and a `weight` from 0 to 1, with weights that do not increase; `tags` and `chords` carry a non-empty `vocabulary`;
+ * a pitch result has a `hop` above 0, `frames` whose `time` lies inside the audio and strictly increases, an `hz` that is `null` or above 0, a `clarity` from 0 to 1, a `medianHz` that is `null` or above 0 and a
+ * `voicedRatio` from 0 to 1.
  * Throws `TypeError` for an unknown kind and `RangeError` when `durationSeconds` is not a finite number of at least 0.
  */
 export function normalizeAnalysis<K extends AnalysisKind>(kind: KindRef<K>, raw: unknown, durationSeconds: number): AnalysisResults[K] {
@@ -279,6 +282,8 @@ export interface HttpAnalyzerOptions {
  * A failed request, a non-2xx status, a body that is not JSON, or a wrong `version` or `kind` rejects with `AnalysisRequestError`
  * (`status` when a response arrived, `cause` when there is an underlying error); an invalid `result` rejects with `AnalysisResultError`.
  * Aborting through `options.signal` rejects with the platform `AbortError` (the signal's reason), not an `AnalysisRequestError`.
+ * The server answers one URL per kind: the request carries no kind, no query string and no multipart body. The body of a non-2xx answer is ignored. The server may return
+ * unsorted or duplicated times, which the gate repairs, but not times outside the audio, which it rejects.
  */
 export function httpAnalyzer<K extends AnalysisKind>(kindRef: KindRef<K>, options: HttpAnalyzerOptions): DescribedAnalyzer<K> {
   const kind = resolveKind(kindRef);

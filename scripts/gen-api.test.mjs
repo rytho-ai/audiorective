@@ -27,6 +27,8 @@ const files = {
     "  /** Linear output level. */",
     "  volume: number;",
     "}> {}",
+    "/** A pair of numbers. */",
+    "export type Pair = readonly [number, number];",
     "/** Shared name, root meaning. */",
     "export declare const shared: number;",
     "",
@@ -84,4 +86,8 @@ test("a missing name and an empty marker fail with the name", () => {
 
 test("a subclass lists the params it declares as a type argument of its base, with their JSDoc", () => {
   assert.match(render(loaded(), "Gain", null, "@audiorective/fixture"), /\| `params\.volume` \| Linear output level\. \|/);
+});
+
+test("an array or tuple alias lists no member rows", () => {
+  assert.doesNotMatch(render(loaded(), "Pair", null, "@audiorective/fixture"), /\| Member \|/);
 });

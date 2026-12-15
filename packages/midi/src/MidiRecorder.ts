@@ -92,9 +92,12 @@ let nextRecorderId = 0;
 /**
  * Records one `MidiSource`: a Web MIDI input, or a `MidiKeyboard` (every input and the on-screen keys). Note-on with velocity 0 counts as note-off; each message's Web MIDI timestamp (performance.now() based) is mapped onto the AudioContext clock.
  * It is also a clock scheduler: `clock.attach(recorder)` lets `record({ quantize, length })` start on a bar line and run for bars, like `AudioRecorder`.
+ * The app obtains permission, chooses the device and resumes the context; the recorder adds its own `midimessage` listener and makes no sound. It makes repeated takes, one per `record()`.
+ * Sustain pedal messages stay in the take's `events` and do not lengthen notes. The timestamp mapping is an estimate, not sample-accurate input timing or a device-latency correction; calibrate any monitor offset when placing the take.
  */
 export class MidiRecorder {
   readonly cells: Readonly<{
+    /** `"idle"`, `"armed"` (waiting for its start), `"recording"` or `"disposed"`. */
     state: ReadonlyCell<MidiRecorderState>;
     /** AudioContext time the armed take starts at; null unless a take is armed. */
     startsAt: ReadonlyCell<number | null>;

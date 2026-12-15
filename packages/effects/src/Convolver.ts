@@ -21,7 +21,9 @@ function cacheFor(ctx: BaseAudioContext): AudioBufferCache {
   return c;
 }
 
-/** Convolution reverb. Until an impulse response is in place (`cells.status` is `"loading"`, or `"error"` when `url` failed to load) only the `1 − wet` dry share passes; `wet: 1` stays silent. Bypass passes full dry. */
+/**
+ * Convolution reverb. The latest `load(url)` wins: a load superseded by a newer one, and one that settles after `dispose()`, is ignored silently. Each `load()` or `buffer` assignment re-arms `ready`.
+ * `cells.buffer` is the read-only cell behind the `buffer` accessor, so reading `convolver.buffer` inside an effect re-runs it when the buffer changes. Until an impulse response is in place (`cells.status` is `"loading"`, or `"error"` when `url` failed to load) only the `1 − wet` dry share passes; `wet: 1` stays silent. Bypass passes full dry. */
 export class Convolver extends Effect<{}, { buffer: ReadonlyCell<AudioBuffer | null> }> {
   static override readonly type: string = "Convolver";
   private readonly node: ConvolverNode;

@@ -70,7 +70,10 @@ const typeName = (effect: AnyEffect): string => (effect.constructor as typeof Ef
  * An ordered chain of effects between `input` and `output`. The chain owns its effects: `remove` and `dispose` dispose them.
  * Every edit is a short crossfade, so adding, removing or moving an effect never clicks, drops the signal or opens a
  * feedback loop, and the other effects keep their state (a delay's echoes keep ringing). A move runs as a removal followed
- * by an insertion, one after the other. Effects inside a chain take stereo input (a mono source is upmixed).
+ * by an insertion, one after the other; edits made during a hand-over queue behind it. Effects inside a chain take stereo input (a mono source is upmixed).
+ * It is an `AudioProcessor` with stable `input` and `output` nodes, declares the sum of its effects' latency and borrows the caller's audio context.
+ * `cells.effects` is the current order; an effect or `useValue` that reads it re-runs after every edit.
+ * `new EffectChain(ctx, effects, { signal })` disposes the chain and its effects when `signal` aborts.
  */
 export class EffectChain extends AudioProcessor<Record<never, never>, { effects: ReadonlyCell<readonly AnyEffect[]> }> {
   private readonly _input: GainNode;
@@ -166,7 +169,7 @@ export class EffectChain extends AudioProcessor<Record<never, never>, { effects:
     this.pump();
   }
 
-  /** The chain as plain data: each effect's type name and primitive parameter values, in order. */
+  /** The chain as plain data, `{ version: 1, effects: [{ type, params }] }`: each effect's type name (its class's `static type`) and every primitive parameter value, including `bypass` and `wet`, in order. */
   toJSON(): EffectChainJSON {
     return {
       version: 1,
@@ -182,7 +185,8 @@ export class EffectChain extends AudioProcessor<Record<never, never>, { effects:
   }
 
   /**
-   * Constructs a separate chain, recovering valid parts and reporting skipped bad data.
+   * Constructs a separate chain, recovering valid parts and reporting skipped bad data by `path`: unknown types, malformed entries and rejected params. Use it for a preview or a caller-composed two-chain morph.
+   * It does not await effect readiness, and its `signal` owns the new chain, as with the constructor.
    * This factory does not replace an existing live chain; use its `restore()` method for that.
    * Saved values initialize detached effects immediately; later writes retain normal smoothing.
    */
@@ -192,8 +196,10 @@ export class EffectChain extends AudioProcessor<Record<never, never>, { effects:
   }
 
   /**
-   * Transactionally loads a preset into this chain's stable input/output. Malformed data or a
-   * readiness failure returns issues, disposes the candidate effects, and leaves the live chain alone.
+   * Transactionally loads a preset into this chain's stable input/output. It validates the complete JSON shape, types, parameter names, values and ranges, then awaits every candidate effect's `ready`.
+   * Malformed data or a readiness failure returns issues, disposes the candidate effects, and leaves the live order, settings and wiring unchanged.
+   * On success the chain keeps its `input` and `output` (no reconnecting) and publishes the whole target order once; its remove/insert crossfades queue as one batch behind earlier edits, and edits made afterwards queue behind the replacement.
+   * A restore's `signal` does not dispose the chain or cancel an already committed batch.
    * The latest pending request wins; supersession, `signal`, or disposal rejects with AbortError.
    * Resolves after the target list is published and its crossfades are queued, not after they finish.
    */

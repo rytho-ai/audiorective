@@ -22,7 +22,12 @@ const CENTRE = 0.01;
  * `latency` is the resting delay, 10 ms (`Math.round(0.01 * sampleRate)` samples): it is declared, so the dry share of a partial `wet` is delayed to match.
  * `ready` resolves when the worklet has loaded; until then the wet arm is muted.
  */
-export class Vibrato extends Effect<{ rate: SchedulableParam; depth: SchedulableParam }> {
+export class Vibrato extends Effect<{
+  /** LFO rate in Hz, 0.5..20. */
+  rate: SchedulableParam;
+  /** Peak pitch deviation in cents (100 is a semitone), 0..100; stays right when `rate` changes. */
+  depth: SchedulableParam;
+}> {
   static override readonly type: string = "Vibrato";
   constructor(ctx: BaseAudioContext, opts: VibratoOptions = {}) {
     let loaded!: Promise<void>;

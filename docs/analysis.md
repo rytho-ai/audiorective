@@ -10,11 +10,11 @@ title: Analysis
 | Live meters | Measure while audio plays: an `AudioNode` in, levels or a tuner reading out. Not analyzers: no socket, no catalog. | `/live`                                                          |
 | Parts       | What analyzers are made of: FFT, STFT, mel filters, windows, PCM preparation, verified download, a queue.          | `/dsp`                                                           |
 
-The root (`@audiorective/analysis`) holds the socket: the result types, `Analyzer`, `normalizeAnalysis`, `httpAnalyzer`, `staticAnalyzer`, the errors, the `catalog` of analyzers, `createAnalyzer` to make any listed one by id, `registerAnalyzer` to list your own, `defineAnalyzer` and `defineModelAnalyzer` to write one, `defineAnalysisKind` to add a category of your own, and `withOptions` and `fallbackAnalyzer` to combine them. Importing the root, `/dsp`, `/loudness` or a catalog loads no model code and no `onnxruntime-web`: that optional peer is imported by your app and passed in, so an app that never runs a model never loads it. Every source of a kind (a built-in, your own, an HTTP server or a precomputed result) is a `DescribedAnalyzer<K>`: one shape, so code written against one analyzer of a kind works with any other, and your own is indistinguishable from a built-in.
+The package never imports `onnxruntime-web`. Your app imports it and passes it in as `ort`, so an app that never runs a model never loads it. Every analyzer, built in or your own, is a `DescribedAnalyzer<K>`: one shape, so code written against one analyzer of a kind works with any other.
 
 ## Pick an analyzer
 
-Every category lists its analyzers in a catalog: licence of what runs, whether commercial use is allowed, sample rate and download size. Listing downloads nothing.
+Every category lists its analyzers in a catalog: license, whether commercial use is allowed, sample rate and download size. Listing downloads nothing. `createAnalyzer(id, options)` builds a listed analyzer by id, and `defaultAnalyzerId(kind)` is the recommended id of a category.
 
 ```typescript
 import { catalog, defaultAnalyzerId } from "@audiorective/analysis";
@@ -24,9 +24,7 @@ for (const info of catalog("key")) console.log(info.id, info.license, info.comme
 console.log(defaultAnalyzerId("beats"), beatsCatalog.length); // "beats/beat-this-small0", 2
 ```
 
-`catalog(kind)` lists the built-ins (the recommended default first), then the analyzers added with `registerAnalyzer`, in registration order; the built-ins of every category (`onsets`, `beats`, `key`, `loudness`, `tags`, `chords`, `pitch`) are plain data in the root, so they are listed without importing any category entry; only an analyzer you add with `registerAnalyzer` appears once the module that registers it has run. Each category entry also exports its own `<category>Catalog` (the built-ins only). Sizes are decimal MB everywhere (`downloadBytes / 1e6`: 10 557 237 bytes is 10.6 MB).
-
-`createAnalyzer(id, options)` turns any id `catalog()` lists into the analyzer, with **one options type** for every id: `CreateAnalyzerOptions`, the `ModelOptions` (`{ ort?, fetch?, executionProviders?, modelUrl?, modelSha256? }`, `ort` optional here) plus the field of one analyzer: Beat This!'s `postprocessing`, DDC's `threshold`, EfficientAT's `padToSeconds`, LV-Chordia's `soxr`, madmom's `assets`, `pitch/dsp`'s `pitch` and `acceptNoncommercialLicense`. `ort` is required by the type, and checked at runtime, for every built-in that runs an ONNX model: `createAnalyzer("beats/beat-this-small0")` does not compile, and called without `ort` anyway (through a `string`) it rejects with a `TypeError` naming the id, before anything is imported or downloaded. An analyzer that needs no model (`"key/dsp"`, `"loudness/bs1770"`, `"pitch/dsp"`, and your own registered ids that wrap no ONNX model, such as a [wasm library](#3-wrap-a-third-party-wasm-library)) takes no `ort`: `createAnalyzer("key/dsp")` and `createAnalyzer("key/mine", {})` both work, and a factory you register that does need `ort` checks it itself. It loads a built-in's category entry with a dynamic `import()` when you call it, so the root still holds no model code, and returns a promise. A built-in id is typed exactly (`createAnalyzer("key/dsp")` is a `DescribedAnalyzer<"key", DspKeyNative>`); any other id is typed by its prefix. **An id is `"<kind>/<name>"`** (`"key/mine"`; `registerAnalyzer` throws `TypeError` for any other shape), so a literal `"key/mine"` or a variable typed `AnalyzerId<"key">` (that is `` `key/${string}` ``) returns a `DescribedAnalyzer<"key">`, and a plain `string` (an id read from a setting) returns a `DescribedAnalyzer<AnalysisKind>`. An id nobody listed rejects with `TypeError`, and so does one whose analyzer turns out to be of another kind than its prefix. `defaultAnalyzerId(kind)` returns the literal id of the recommended built-in (`"onsets/ddc"`, `"beats/beat-this-small0"`, `"key/s-key"`, `"loudness/bs1770"`, `"tags/efficientat"`, `"chords/lv-chordia"`, `"pitch/dsp"`), so it goes into `createAnalyzer` without a cast.
+A model analyzer needs `ort`. `key/dsp`, `loudness/bs1770` and `pitch/dsp` need no model and take no options.
 
 ```typescript fragment: needs onnxruntime-web and a model download, which the doc check does not install
 import * as ort from "onnxruntime-web/wasm";
@@ -39,55 +37,9 @@ const key = await createAnalyzer("key/dsp"); // no model, no options
 console.log((await beats(audio)).bpm, (await key(audio)).tonic, beats.info.name);
 ```
 
-**Non-commercial analyzers are opt-in.** An entry with `commercialUse: false` (the four [madmom](#madmom-opt-in-non-commercial) analyzers, `onsets/madmom`, `beats/madmom`, `key/madmom` and `chords/madmom`, whose weights are CC BY-NC-SA 4.0) is never the default of its category, is listed after the defaults, downloads nothing until your code calls its factory, and needs `acceptNoncommercialLicense: true` (type `NoncommercialAcknowledgement`) in the options. Without it the factory, and `createAnalyzer` for any such id (including one you registered with `commercialUse: false`), throws `TypeError` before it imports or fetches anything. The flag says you have read the licence and your use is non-commercial; it changes nothing else.
+Every model analyzer shares one lifecycle. The first call downloads the model, checks its SHA-256 and loads it. Calls and `dispose()` run one after another. A failed download rejects with `AnalysisRequestError`, and the next call retries. None uses a DOM API, so each runs in a Worker. The SHA-256 check needs Web Crypto, so serve the page over HTTPS or from localhost.
 
-**Copyleft is a separate flag.** `commercialUse` says "the licence forbids commercial use" (madmom's weights). `copyleft: true` (`AnalyzerInfo.copyleft`, absent or false by default) says "using this obliges your product to release its own source under the licence": an AGPL or GPL analyzer, for example a wrapped [Essentia.js](#3-wrap-a-third-party-wasm-library). AGPL allows commercial use, so such an entry has `commercialUse: true` **and** `copyleft: true`; the flag is for you to filter on, there is no acknowledgement gate and `createAnalyzer` builds it without one. None of the built-ins is copyleft. LV-Chordia's LGPL Soxr resampler is a separate, replaceable wasm with its own notices, not copyleft for your app in the AGPL or GPL sense, so its entry is not marked. A closed-source commercial product offers only `info.commercialUse && !info.copyleft`; an open-source product under a compatible licence can offer a copyleft entry, and says so in its menu.
-
-**A settings menu.** List a kind, hide what you may not offer, and make the chosen id. `commercialUse: false` entries must not be offered in a commercial product, nor `copyleft: true` entries in a closed-source one: filter them out, as below. `downloadBytes` is for the label (`downloadBytes / 1e6` MB; 0 means nothing to download).
-
-```typescript fragment: needs onnxruntime-web and a model download, which the doc check does not install
-import * as ort from "onnxruntime-web/wasm";
-import { catalog, createAnalyzer, type AnalyzerInfo } from "@audiorective/analysis";
-
-const COMMERCIAL_PRODUCT = true; // closed-source and commercial
-const choices = (): readonly AnalyzerInfo[] => catalog("key").filter((info) => !COMMERCIAL_PRODUCT || (info.commercialUse && !info.copyleft));
-const label = (info: AnalyzerInfo) => `${info.name}${info.downloadBytes ? ` (${(info.downloadBytes / 1e6).toFixed(1)} MB)` : ""}`;
-console.log(choices().map(label));
-
-const chosen = await createAnalyzer(choices()[0]!.id, { ort }); // a built-in or your own: one call
-```
-
-**Listing your own: register a factory.** `registerAnalyzer(info, factory)` adds an entry to `catalog(info.kind)` and lets `createAnalyzer(info.id, options)` build it. `info` is the `defineAnalyzer` info plus `kind`, and its `id` must be `"<kind>/<name>"` with that same kind. The factory takes the call's options (so it can use that call's `ort`) and returns the analyzer, or a promise of it. Nothing is built until `createAnalyzer` is called. Registering an id again **replaces** the earlier entry (info and factory, same place in the list), so a module that runs twice (HMR, tests) is safe; a built-in id throws `TypeError`.
-
-```typescript fragment: needs onnxruntime-web and a model download, which the doc check does not install
-import * as ort from "onnxruntime-web/wasm";
-import { createAnalyzer, defineModelAnalyzer, registerAnalyzer, type CreateAnalyzerOptions } from "@audiorective/analysis";
-
-const info = { id: "key/mine", kind: "key", name: "My key model", license: "MIT", sampleRate: 16000, downloadBytes: 5_000_000 } as const;
-
-registerAnalyzer(info, ({ ort }: CreateAnalyzerOptions) =>
-  defineModelAnalyzer("key", info, {
-    load: () => ort.InferenceSession.create(new Uint8Array(0)), // see "Your own model" for a real load
-    run: async () => ({}),
-    toResult: () => ({ tonic: "C", mode: "major", confidence: 0 }),
-    release: (session) => session.release(),
-  }),
-);
-
-const mine = await createAnalyzer("key/mine", { ort }); // a DescribedAnalyzer<"key">: the prefix of the id gives the kind
-```
-
-| Category   | Built-in analyzers (default first)                                                                             | Entry       |
-| ---------- | -------------------------------------------------------------------------------------------------------------- | ----------- |
-| `onsets`   | `ddcOnsetsAnalyzer` (MIT); opt-in `madmomOnsetsAnalyzer` (CC BY-NC-SA)                                         | `/onsets`   |
-| `beats`    | `beatThisAnalyzer` (MIT; `small0` or `final0`), plus `fitBeatGrid`; opt-in `madmomBeatsAnalyzer` (CC BY-NC-SA) | `/beats`    |
-| `key`      | `skeyAnalyzer` (MIT), `dspKeyAnalyzer` (no model); opt-in `madmomKeyAnalyzer` (CC BY-NC-SA)                    | `/key`      |
-| `loudness` | `loudnessAnalyzer`, plus the synchronous `measureLoudness`                                                     | `/loudness` |
-| `tags`     | `efficientAtAnalyzer` (MIT)                                                                                    | `/tags`     |
-| `chords`   | `lvChordiaAnalyzer` (MIT), plus `chordLabel`; opt-in `madmomChordsAnalyzer` (CC BY-NC-SA)                      | `/chords`   |
-| `pitch`    | `dspPitchAnalyzer` (no model), plus `noteFromHz`; live: `LivePitch` in `/live`                                 | `/pitch`    |
-
-Every analyzer is the same thing, a `DescribedAnalyzer<K, Native>`: a function from audio to the result of kind `K`, with `info` (what the catalog lists), `native()`, `analyzeWithNative()` and `dispose()`. `Native` is what the analyzer produced before the gate: a model's output arrays, the DSP key finder's pitch-class profile (`{ profile, ranked }`), the loudness measurement, an HTTP server's raw `result`. Model-backed analyzers take the same options: `{ ort, fetch?, executionProviders?, modelUrl?, modelSha256? }` (`ModelOptions`) plus their own fields (Beat This!: `model`, `postprocessing`; DDC: `threshold`; EfficientAT: `padToSeconds`), and every call takes the same options, `{ signal?, onProgress?(fraction, stage?) }`. **Create it once and reuse it**: the model downloads and loads on the first call, so an analyzer made per call reloads the model every time. Keep one for the life of the page (or Worker) and call `dispose()` when you are done; a later call loads it again. An analyzer that holds nothing (the DSP key finder, loudness, the HTTP and static plugs) resolves `dispose()` at once.
+**Create an analyzer once and reuse it.** One made per call loads its model every time. Call `dispose()` when you are done; a later call loads it again.
 
 ```typescript fragment: needs onnxruntime-web and a model download, which the doc check does not install
 import * as ort from "onnxruntime-web/wasm";
@@ -102,43 +54,25 @@ console.log(result.tonic, same.confidence, native.probabilities.classes); // nat
 await key.dispose();
 ```
 
-You never resample: each analyzer declares its rate in `info.sampleRate` (or `"native"`) and the audio is converted for you, once per source and rate. The socket result is checked and cut to the duration; `native()` is everything the model produced (raw times, logits, probabilities), unchecked, for research and debugging.
+**Non-commercial and copyleft entries.** An entry with `commercialUse: false` (the four [madmom](#madmom-opt-in-non-commercial) analyzers) is never a default and needs `acceptNoncommercialLicense: true`. An entry with `copyleft: true` obliges your product to release its source under the license, as AGPL does. A closed-source commercial product offers only `info.commercialUse && !info.copyleft`:
+
+```typescript fragment: needs onnxruntime-web and a model download, which the doc check does not install
+import * as ort from "onnxruntime-web/wasm";
+import { catalog, createAnalyzer, type AnalyzerInfo } from "@audiorective/analysis";
+
+const COMMERCIAL_PRODUCT = true; // closed-source and commercial
+const choices = (): readonly AnalyzerInfo[] => catalog("key").filter((info) => !COMMERCIAL_PRODUCT || (info.commercialUse && !info.copyleft));
+const label = (info: AnalyzerInfo) => `${info.name}${info.downloadBytes ? ` (${(info.downloadBytes / 1e6).toFixed(1)} MB)` : ""}`;
+console.log(choices().map(label));
+
+const chosen = await createAnalyzer(choices()[0]!.id, { ort }); // a built-in or your own: one call
+```
+
+To list your own analyzer, see [Write your own analyzer](#write-your-own-analyzer).
 
 ## The socket
 
-An analyzer of kind `K` is a function from audio to a promise of that kind's result. `PCMData` is planar: `{ channels: Float32Array[], sampleRate }`. A Node object of that shape works as is; an `AudioBuffer` does not (it has `getChannelData`, not `channels`), so convert it with core `pcmFromAudioBuffer` first, as the example below does. All times are seconds of the source audio.
-
-```typescript fragment: signature listing, not runnable code
-interface AnalysisResults {
-  onsets: { readonly times: readonly number[] };
-  beats: {
-    readonly beats: readonly number[];
-    readonly downbeats?: readonly number[];
-    readonly bpm?: number;
-    readonly tempoCandidates?: readonly { readonly bpm: number; readonly weight: number }[];
-  };
-  loudness: { readonly integratedLUFS: number | null; readonly truePeakDbTP: number | null; readonly samplePeakDbFS: number | null };
-  key: {
-    readonly tonic: "C" | "C#" | "D" | "D#" | "E" | "F" | "F#" | "G" | "G#" | "A" | "A#" | "B";
-    readonly mode: "major" | "minor";
-    readonly confidence: number;
-    readonly scores?: readonly { readonly tonic: string; readonly mode: "major" | "minor"; readonly score: number }[];
-  };
-  tags: { readonly tags: readonly { readonly label: string; readonly id: string; readonly score: number }[]; readonly vocabulary: string };
-  chords: { readonly segments: readonly { readonly start: number; readonly end: number; readonly label: string }[]; readonly vocabulary: string };
-  pitch: {
-    readonly hop: number;
-    readonly frames: readonly { readonly time: number; readonly hz: number | null; readonly clarity: number }[];
-    readonly medianHz: number | null;
-    readonly voicedRatio: number;
-  };
-}
-type AnalysisKind = keyof AnalysisResults;
-type AnalyzeOptions = { signal?: AbortSignal; onProgress?: (fraction: number, stage?: string) => void };
-type Analyzer<K extends AnalysisKind> = (audio: PCMData, options?: AnalyzeOptions) => Promise<AnalysisResults[K]>;
-```
-
-A kind of your own extends `AnalysisResults` by declaration merging and is registered with `defineAnalysisKind` ([A new category](#5-a-new-category)); the socket does not change. Aborting through `signal` rejects with the platform `AbortError`. `onProgress` is called with the fraction done (0 to 1, within a stage never backward) and, for an analyzer with phases, the stage name (`"model"`, `"spectrogram"`, `"inference"`); an analyzer with nothing to report never calls it. `Analyzer<K>` is the minimal socket; what `httpAnalyzer`, `staticAnalyzer`, `defineAnalyzer`, `defineModelAnalyzer` and every built-in return is `DescribedAnalyzer<K, Native>`, which is an `Analyzer<K>` plus `info`, `native()`, `analyzeWithNative()` and `dispose()`. `httpAnalyzer`'s `native()` is the response's raw `result`, `staticAnalyzer`'s is the result you gave it.
+An analyzer of kind `K` is a function from audio to a promise of that kind's result. The audio is planar `PCMData`: `{ channels: Float32Array[], sampleRate }`. Convert an `AudioBuffer` with core `pcmFromAudioBuffer` first, as below. Every time in a result is in seconds of the source audio. A kind of your own joins `AnalysisResults` by declaration merging ([A new category](#5-a-new-category)).
 
 ```typescript
 import { pcmFromAudioBuffer } from "@audiorective/core";
@@ -163,24 +97,7 @@ console.log(beats.length, bpm, times.length);
 
 ## The gate
 
-`normalizeAnalysis(kind, raw, durationSeconds)` (`kind` is a name or the handle of `defineAnalysisKind`) checks any analyzer's output before the app sees it, and `httpAnalyzer` and `staticAnalyzer` call it for you. Write it into your own analyzers too. It returns a fresh result and never mutates `raw`.
-
-| Rule                       | Behaviour                                                                                                                                                                                                                                                                       |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Times are finite numbers   | `NaN`, `Infinity` and non-numbers are rejected.                                                                                                                                                                                                                                 |
-| Times are inside the audio | A time below 0 or above `durationSeconds` is rejected, never clipped, so a unit or sample-rate mix-up shows.                                                                                                                                                                    |
-| Sorted, no duplicates      | Times are sorted ascending and exact duplicates are dropped. This is the only repair the gate makes.                                                                                                                                                                            |
-| `downbeats` are beats      | Every downbeat must equal a time in `beats` (after sorting); a stray one is rejected.                                                                                                                                                                                           |
-| `bpm` is usable            | Finite and above 0.                                                                                                                                                                                                                                                             |
-| `tempoCandidates`          | Each `bpm` finite and above 0, each `weight` from 0 to 1, weights not increasing (most likely first).                                                                                                                                                                           |
-| Loudness levels            | `integratedLUFS`, `truePeakDbTP` and `samplePeakDbFS` are `null` (or missing, which reads as `null`) or a finite number.                                                                                                                                                        |
-| Key names                  | `tonic` is one of the 12 sharp names (`"A#"`, never `"Bb"`) and `mode` is `"major"` or `"minor"`; anything else is rejected.                                                                                                                                                    |
-| Key `confidence`           | A number from 0 to 1.                                                                                                                                                                                                                                                           |
-| Key `scores`               | Each entry a valid `tonic`, `mode` and finite `score`; no key twice; scores not increasing (best first); the first entry is the `tonic` and `mode` above.                                                                                                                       |
-| Tags                       | Each tag has a non-empty `label` and `id`, `id`s are unique and `score` is a number from 0 to 1; the list comes back sorted by score, high to low (ties keep the order given). `vocabulary` is a non-empty string.                                                              |
-| Chords                     | `segments` are `{ start, end, label }` with `0 <= start < end <= duration` and a non-blank `label` (Harte syntax; kept as given, never flattened); they come back sorted by `start` and must not overlap (touching is fine, gaps are fine). `vocabulary` is a non-empty string. |
-| Pitch                      | `hop` is above 0; `frames` are `{ time, hz, clarity }` with `time` inside the audio and strictly increasing, `hz` `null` or above 0 and `clarity` from 0 to 1; `medianHz` is `null` or above 0 and `voicedRatio` from 0 to 1.                                                   |
-| Unknown fields             | Dropped from the result.                                                                                                                                                                                                                                                        |
+Every analyzer's output passes `normalizeAnalysis(kind, raw, durationSeconds)` before your app sees it. `httpAnalyzer`, `staticAnalyzer`, `defineAnalyzer` and `defineModelAnalyzer` run it for you. It never clips: a time outside the audio is rejected, so a unit or sample-rate mix-up shows. Its only repair is to sort times and drop exact duplicates. A bad value throws `AnalysisResultError` with the `kind` and the `field`. The rules of each kind are on `normalizeAnalysis` in the [Reference](#reference).
 
 ```typescript
 import { AnalysisResultError, normalizeAnalysis } from "@audiorective/analysis";
@@ -193,63 +110,19 @@ try {
 }
 ```
 
-`AnalysisResultError` carries `kind` and `field` (`times[3]`, `downbeats[0]`, `bpm`, `tempoCandidates[1].weight`, `scores[2].tonic`, or `result` when the whole value is not an object).
-
 ## The HTTP contract
 
-`httpAnalyzer(kind, { url, headers?, fetch?, bitDepth? })` talks to any server that follows this spec. `fetch` replaces the global one (tests, custom transports); `bitDepth` is 16 (default), 24 or 32.
-
-**Request.** `POST` to `url` (one URL per kind; the server decides routing). Header `Content-Type: audio/wav`, plus any `headers` you pass. The body is the whole audio as a WAV file, with the sample rate and channel count of the input. There is no query string and no multipart. The kind is not sent; it is implied by the URL.
-
-**Response.** Status 200 with a JSON body:
+`httpAnalyzer(kind, { url })` talks to any server that follows this contract. The request is a `POST` of the whole audio as a WAV file, with `Content-Type: audio/wav`. A server answers one URL per kind, so the request does not name the kind. The response is a status 200 JSON envelope:
 
 ```json
 { "version": 1, "kind": "beats", "result": { "beats": [0.5, 1.0, 1.5], "downbeats": [0.5], "bpm": 120 } }
 ```
 
-- `version` must be the number `1`.
-- `kind` must equal the kind the client asked for.
-- `result` has the shape in `AnalysisResults` for that kind, in seconds of the uploaded audio. The client runs it through the gate, so a server may return unsorted or duplicated times, but not out-of-range ones.
-
-**Errors.** Any non-2xx status is a failure; the body is ignored, so servers can put a human message in it. CORS applies as for any `fetch`: a browser app needs the server to allow its origin and the `Content-Type` and any custom headers.
-
-**Versioning.** `version` changes only when the envelope or an existing kind's result shape changes incompatibly. A client rejects a version it does not know. New kinds and new optional result fields do not bump it.
-
-A minimal server therefore reads the WAV body, runs its engine, and answers with the envelope. A kind that the server does not implement answers 404 or 501.
+`version` must be `1` and `kind` must be the kind asked for. `result` has the shape of that kind in `AnalysisResults`, in seconds of the uploaded audio. A server may return unsorted or duplicated times, but not out-of-range ones. Any non-2xx status is a failure, and its body is ignored. A browser app needs the server to allow its origin and its headers (CORS).
 
 ## Live analysis
 
-`LiveAnalyzer` is the realtime tap: an `AudioProcessor` that owns an `AnalyserNode` as a **pass-through** (`source → analyser.input`, `analyser.output → destination`) and reads the spectrum or waveform of what is playing now. It is not an `Analyzer<K>`: that socket takes finished `PCMData` and resolves a result once, while `LiveAnalyzer` is polled every frame and has no result type.
-
-```typescript fragment: signature listing, not runnable code
-import { LiveAnalyzer, type LiveAnalyzerOptions } from "@audiorective/analysis/live";
-
-class LiveAnalyzer extends AudioProcessor {
-  readonly node: AnalyserNode;
-  override get input(): AudioNode; // === output; the pass-through node
-  get output(): AudioNode;
-  get binCount(): number; // fftSize / 2 — length of a frequency buffer
-  get fftSize(): number; // length of a waveform buffer
-
-  createFrequencyBuffer(): Uint8Array<ArrayBuffer>; // sized to binCount
-  createWaveformBuffer(): Uint8Array<ArrayBuffer>; // sized to fftSize
-  readFrequencies(out: Uint8Array): void; // 0–255 per bin (getByteFrequencyData)
-  readWaveform(out: Uint8Array): void; // 0–255, 128 = silence (getByteTimeDomainData)
-  createFloatWaveformBuffer(): Float32Array<ArrayBuffer>; // sized to fftSize
-  readFloatWaveform(out: Float32Array): void; // -1..1, 0 = silence (getFloatTimeDomainData), what a level meter reads
-  createFloatFrequencyBuffer(): Float32Array<ArrayBuffer>; // sized to binCount
-  readFrequenciesDb(out: Float32Array): void; // decibels per bin, unclamped, -Infinity when silent (getFloatFrequencyData)
-
-  constructor(context: BaseAudioContext, options?: LiveAnalyzerOptions);
-}
-
-interface LiveAnalyzerOptions {
-  fftSize?: number; // default 2048
-  smoothingTimeConstant?: number; // default 0.8
-  minDecibels?: number;
-  maxDecibels?: number;
-}
-```
+`LiveAnalyzer` is the realtime tap for drawing a spectrum or a waveform. Wire it between a source and the destination, then read it every frame. It is not an `Analyzer<K>`: that socket resolves a result once from finished audio, while `LiveAnalyzer` is polled and has no result type.
 
 ```typescript
 const analyser = new LiveAnalyzer(ctx, { fftSize: 256 });
@@ -261,13 +134,13 @@ const bins = analyser.createFrequencyBuffer();
 analyser.readFrequencies(bins); // bins[i] = 0–255
 ```
 
-`LivePitch` (a tuner reading) and `LiveLoudness` are the other taps; see [Live pitch](#live-pitch) and [Live loudness](#live-loudness).
+`LivePitch` (a tuner reading) and `LiveLoudness` are the other taps: see [Live pitch](#live-pitch) and [Live loudness](#live-loudness).
 
-**Live analyzer data is not reactive** — it changes every audio frame with no signal to subscribe to. Poll it from your render loop, **not** from an `effect()` or `useValue()`. See [pixijs.md](./pixijs.md) for the `effect`-vs-render-loop decision in a full app.
+**Live analyzer data is not reactive.** Poll it from your render loop, not from an `effect()` or `useValue()`. See [pixijs.md](./pixijs.md) for the `effect`-versus-render-loop decision in a full app.
 
 ## Spectrum
 
-`fft(frame)` and `measureSpectrogram(audio, options?)` are plain functions: pure TypeScript, synchronous, no DOM, no dependency, so they run in a Worker or in Node. The Beat This! front end runs the same transform, window and mel filters (its parity test against torchaudio holds at 8.6e-6).
+`measureSpectrogram` turns a whole signal into a spectrogram, and `fft` transforms one frame. `createStft` and `melFilterbank` build your own front end. They are pure TypeScript, synchronous and free of DOM, so they run in a Worker or in Node. Run a long file in a Worker.
 
 ```typescript
 import { fft, measureSpectrogram, windowFunction } from "@audiorective/analysis/dsp";
@@ -286,39 +159,9 @@ const { frames, bins, data, times, frequencies } = measureSpectrogram(decoded, {
 console.log(frames, bins, data[3 * bins + 10], times[3], frequencies[10]); // value of frame 3, band 10, with its time and centre frequency
 ```
 
-**`fft(frame)`** takes any array-like of numbers and returns `{ real, imag, magnitude }`, each a `Float32Array` of `size / 2 + 1` values for bins 0 (DC) to `size / 2` (Nyquist). A real input mirrors its own upper half, so that half is not returned. The transform is `X[k] = sum x[n] e^(-2 pi i k n / size)` with no scaling, so a sine of amplitude `A` exactly on bin `k` reads `A * size / 2` in `magnitude[k]`, and Parseval holds as `sum x^2 = (|X0|^2 + 2 sum |Xk|^2 + |X(size/2)|^2) / size`. It is computed in 64-bit floats; the plan for each size is cached.
-
-**`createStft(size, hop, window)`** is the transform behind `measureSpectrogram`, for your own front end. Frames are centred: frame `t` covers samples `t * hop - size / 2` to `t * hop + size / 2` (the signal is reflected at both ends) and is stamped with its centre, `stft.frameTime(t, sampleRate)` = `t * hop / sampleRate`; its start is that minus `size / 2 / sampleRate`. `stft.frameCount(samples)` gives `1 + floor(samples / hop)`, and `stft.magnitudes(signal, frame, out)` writes one frame's magnitudes into `out`. `melFilterbank({ sampleRate, fftSize, bands, fMin?, fMax? })` builds the Slaney mel filters; `apply(magnitude)` turns one spectrum into `bands` values.
-
-**`windowFunction(kind, length, periodic = true)`** gives `"hann"`, `"hamming"`, `"blackman"` or `"rectangular"` as a `Float64Array`. The periodic form (default) is the one for spectral analysis; `periodic: false` is the symmetric form for filter design.
-
-**`measureSpectrogram(audio, options)`** averages the channels to mono and returns a `Spectrogram`:
-
-| Field         | Meaning                                                                                                                              |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `frames`      | `1 + floor(samples / hop)`, 0 for empty audio. Frames are centred: frame `t` is centred on sample `t * hop`, reflected at both ends. |
-| `bins`        | Values per frame: `fftSize / 2 + 1` for `"linear"` and `"log"`, `melBands` for `"mel"`.                                              |
-| `data`        | `Float32Array` of `frames * bins`, row-major: frame `t`, bin `b` is `data[t * bins + b]`.                                            |
-| `times`       | The centre of every frame in seconds, `t * hop / sampleRate`.                                                                        |
-| `frequencies` | The frequency of every bin in hertz: `b * sampleRate / fftSize`, or the centre of the mel triangle.                                  |
-
-| Option     | Default     | Meaning                                                                                                                                  |
-| ---------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `fftSize`  | 2048        | Power of two from 2 to 65536.                                                                                                            |
-| `hop`      | `fftSize/4` | Samples between frame centres.                                                                                                           |
-| `window`   | `"hann"`    | The window of each frame.                                                                                                                |
-| `scale`    | `"linear"`  | `"linear"`: one row per FFT bin, values are **amplitudes**. `"log"`: the same bins in **decibels**. `"mel"`: mel bands, in **decibels**. |
-| `melBands` | 128         | Mel rows for `scale: "mel"`.                                                                                                             |
-| `minHz`    | 0           | Lowest mel edge.                                                                                                                         |
-| `maxHz`    | Nyquist     | Highest mel edge, at most the Nyquist frequency.                                                                                         |
-
-Amplitudes are scaled so a sine of amplitude `A` on a bin centre reads `A` (the window's coherent gain is divided out), so `"log"` values are decibels relative to a full-scale sine and a 0.5 sine reads -6.02 dB. Between bins the peak reads up to 1.4 dB lower (Hann scalloping). Decibels are floored at -120. The mel rows are unit-height triangles on the Slaney mel scale (the scale of librosa and torchaudio, `norm = None`), with corners evenly spaced in mel from `minHz` to `maxHz`; with a small `fftSize` and many bands the lowest triangles can fall between two FFT bins and read the floor, so raise `fftSize` or lower `melBands`. The first and last frames reach past the ends of the audio and see its reflection, so they are the least reliable.
-
-The cost is linear in the length (a minute of mono at 48 kHz with `fftSize` 2048 and `hop` 512 is about 5600 frames). It runs in one synchronous call; for a long file run it in a Worker.
-
 ## Loudness
 
-`measureLoudness(audio)` measures a piece of audio as ITU-R BS.1770-4 defines it and returns `{ integratedLUFS, truePeakDbTP, samplePeakDbFS }`. `loudnessAnalyzer` is the same measurement as an `Analyzer<"loudness">`, so loudness is requested like any kind and a server can answer it through `httpAnalyzer("loudness", ...)`. Both are pure TypeScript with no dependency and no DOM, synchronous in the core and cheap (a minute of stereo at 48 kHz takes well under a second).
+`measureLoudness(audio)` measures integrated loudness, true peak and sample peak as ITU-R BS.1770-4 defines them. `loudnessAnalyzer` is the same measurement as an `Analyzer<"loudness">`, so loudness is requested like any kind and a server can answer it through `httpAnalyzer("loudness", ...)`. A true peak above 0 dBTP means the signal clips between samples even when no sample does.
 
 ```typescript
 import { loudnessAnalyzer, measureLoudness } from "@audiorective/analysis/loudness";
@@ -330,17 +173,9 @@ const same = await loudnessAnalyzer(mix); // the measurement through the gate
 console.log(integratedLUFS, truePeakDbTP, samplePeakDbFS, same.integratedLUFS);
 ```
 
-| Field            | Meaning                                                                                                                                                                                                            |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `integratedLUFS` | Gated integrated loudness: K-weighting, 400 ms blocks every 100 ms, the absolute gate at -70 LUFS and the relative gate 10 LU below. `null` for silence and for audio shorter than 400 ms.                         |
-| `truePeakDbTP`   | The highest level of the signal between the samples, from 4 times oversampling with the interpolation filter of BS.1770-4 Annex 2, at every sample rate. Never below `samplePeakDbFS`. `null` for digital silence. |
-| `samplePeakDbFS` | The highest absolute sample over all channels. `null` for digital silence.                                                                                                                                         |
-
-Every channel counts with weight 1, which is right for mono and stereo; the extra weight of surround channels is not applied. A true peak above 0 dBTP means the signal clips between samples even when no sample does. The oversampling filter of the standard is deliberately cheap: its response is within about 0.2 dB, so the true peak can read up to about 0.2 dB off an ideal interpolator (on one real stereo mix it read 0.16 dB above, and on another 0.24 dB below, what `ffmpeg -af ebur128=peak=true` printed; integrated loudness agreed within 0.03 LU). The offline renders of `@audiorective/daw` (`renderMixRange`, `renderStems`) return this measurement for their audio.
-
 ### Loudness in a Worker (a recipe)
 
-`measureLoudness` is one synchronous call: a minute of stereo takes well under a second, but an hour-long file blocks the thread that runs it. `PCMData` is plain `Float32Array`s, so move the work to a Worker and transfer the channels instead of copying them:
+`measureLoudness` is one synchronous call, so an hour-long file blocks the thread that runs it. `PCMData` is plain `Float32Array`s, so run the call in a Worker and transfer the channels instead of copying them:
 
 ```typescript
 // loudness.worker.ts
@@ -383,7 +218,7 @@ Transferring detaches the arrays on the calling side, so keep a copy if you stil
 
 ## Live loudness
 
-`LiveLoudness` is the realtime form of `measureLoudness`: an `AudioProcessor` that runs the BS.1770-4 meter in an AudioWorklet and reports momentary, short-term and integrated loudness and the true peak. Like `LiveAnalyzer` it is a pass-through tap (`source → meter.input`, `meter.output → destination`); the output may also stay unconnected, the meter keeps running.
+`LiveLoudness` is the realtime form of `measureLoudness`. It is a pass-through tap that reports momentary, short-term and integrated loudness and the true peak while audio plays.
 
 ```typescript
 import { effect } from "@audiorective/core";
@@ -405,22 +240,11 @@ effect(() => {
 meter.reset(); // start a new measurement: integrated and true peak begin again
 ```
 
-`cells.levels` is a tracked `ReadonlyCell<LiveLoudnessLevels>`; each value is `number | null`:
-
-| Field            | Meaning                                                                                                                                                              |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `momentaryLUFS`  | The last 400 ms, ungated. `null` until 400 ms of audio have passed since the start or `reset()`, and for silence.                                                    |
-| `shortTermLUFS`  | The last 3 s, ungated. `null` until 3 s have passed since the start or `reset()`, and for silence.                                                                   |
-| `integratedLUFS` | Gated integrated loudness since the start or the last `reset()`: the same two gates as `measureLoudness`. `null` until a block above -70 LUFS.                       |
-| `truePeakDbTP`   | The highest true peak since the start or the last `reset()`: 4 times oversampling with the filter and coefficients of `measureLoudness`. `null` for digital silence. |
-
-**How it differs from `measureLoudness`.** The numbers are the same: both run the same K-weighting coefficients, 400 ms blocks every 100 ms, gates and true-peak filter, and on a 997 Hz tone at -20 dBFS the live integrated, momentary and short-term values and the true peak equal the offline ones to 0.001 LU (tested on an `OfflineAudioContext` and a realtime one). The difference is time. `measureLoudness` reads a finished buffer in one call and gives one answer; `LiveLoudness` runs for as long as audio flows, keeps momentary and short-term over a sliding window, and holds the integrated value and true peak since a `reset()` you choose. The integrated gate is applied from a histogram of block powers in 0.05 LU steps, so memory stays constant however long it runs and the relative gate is quantized to 0.05 LU,.
-
-The meter counts both channels of a stereo input with weight 1; the node has two channels, so a mono source is upmixed to both and reads 3 LU above its mono measurement (as it would on a speaker pair). The cost is about 0.7% of one CPU core per meter (measured on an `OfflineAudioContext` render in headless Chromium), so meter the master or a few buses, not every track. Read the values from the cell (an `effect`, `subscribe` or `useValue`); they change about every 100 ms, so they need no render-loop polling. `dispose()` ends the worklet.
+`cells.levels` is a tracked cell, so read it from an `effect`, `subscribe` or `useValue`. It changes about 10 times a second and needs no render-loop polling. A mono source is upmixed to both channels and reads 3 LU above its mono measurement. `dispose()` ends the worklet.
 
 ## Onsets
 
-`ddcOnsetsAnalyzer` is a ready `DescribedAnalyzer<"onsets", DdcOnsetsNative>` from `@audiorective/analysis/onsets`, and the default of the category (`createAnalyzer("onsets/ddc", { ort })`). It runs the onset network of [Dance Dance Convolution](https://github.com/chrisdonahue/ddc_onset) (Donahue, Lipton and McAuley, ICML 2017; MIT) in your `onnxruntime-web` and returns where sounds start: drum hits, plucks, note attacks. Use the times as **suggestions** for slicing or for markers on a waveform; they are not beats (that is [`/beats`](#beat-this)), not notes and not a tempo. The model, its front end and the peak picking are OpenMIRLab's [`ddc-onset-infer`](https://github.com/openmirlab/ddc-onset-infer) JavaScript entry, vendored unmodified under `packages/analysis/src/vendor/openmirlab/ddc-onset` (commit in its `PROVENANCE.md`). The model is the CHALLENGE-difficulty network, whose peak picker is tuned for music.
+`ddcOnsetsAnalyzer` (`onsets/ddc`, from `@audiorective/analysis/onsets`) is the default onset analyzer. It returns where sounds start: drum hits, plucks, note attacks. Use the times as suggestions for slicing or for markers on a waveform. They are not beats (see [Beat This!](#beat-this)), not notes and not a tempo.
 
 ```typescript fragment: needs onnxruntime-web and a model download, which the doc check does not install
 import * as ort from "onnxruntime-web/wasm"; // the wasm entry: see "Host the ONNX Runtime files"
@@ -435,27 +259,9 @@ console.log(times.length, result.times[0], native.salience.frames, native.onsetF
 await detect.dispose();
 ```
 
-`ddcOnsetsAnalyzer({ ort, threshold?, fetch?, executionProviders?, modelUrl?, modelSha256? })` (the `ModelOptions` plus `threshold`) follows the lifecycle of the other model analyzers: the first call downloads the model (1 296 035 bytes) and the front-end table (290 398 bytes, the filter banks of the log-mel input), checks both SHA-256, creates the session, and later calls reuse it; calls and `dispose()` run one after another; a failed download rejects with `AnalysisRequestError` and the next call retries; no session is created from unverified bytes. Each call mixes the channels to mono and resamples to 44 100 Hz with core `resamplePCM`, computes three log-mel spectrograms (1024, 2048 and 4096-sample windows, 10 ms hop), runs the network once over the whole signal and picks the peaks of the salience curve.
-
-- **`threshold`.** From 0 to 1, default 0.20 (the upstream music setting): a peak counts when its salience reaches it. Lower finds fainter hits and more false ones; higher keeps the clear ones. It is fixed when you create the analyzer and applies to every call; an out-of-range value throws `RangeError` then. The salience itself is a score, not a calibrated probability.
-- **Past the end.** The network pads its input, so its last frames lie past the end of the audio (`ceil((samples + 512) / 441)` frames of 10 ms for 44 100 Hz samples). `{ times }` drops an onset past the duration, as `pastEnd: "clip"` does for every analyzer; `native()` keeps everything. An onset exactly at the end is kept. Audio with no samples gives `{ times: [] }`.
-- **`native()`.** `{ salience, onsetFrames, onsets, fps: 100, threshold }`: `salience` is a `NativeArray` (`frames` values, `classes` 1; the value of frame `t` is at 10 ms times `t`), `onsetFrames` the picked frame indices and `onsets` the same in seconds, untouched.
-- **Progress and abort.** `onProgress(fraction, stage)` reports `"model"` (only while the first call downloads; 0 at the start and 1 at the end), then `"frontend"` and `"inference"`, each from 0 to 1. Aborting rejects with the signal's reason; it takes effect while downloading, between front-end blocks and between the stages, but not inside the network run or the (synchronous) peak picking. Run it in a Worker to keep a page responsive: the entry uses no DOM API, and the SHA-256 check needs Web Crypto (HTTPS or localhost).
-- **Your own file.** Pass `modelUrl` **and** `modelSha256` (lowercase hex); `modelUrl` alone throws a `TypeError` when the analyzer is created. The model must take `features` of shape `[frames, 80, 3]` and return `salience` of shape `[frames]` (what `openmirlab/ddc-onset-onnx` does). The front-end table is always the pinned one.
-- **Cost and quality.** On one wasm thread in headless Chromium a 277 s stereo track (48 kHz) took 11.4 s and a 306 s one 13.7 s, about 4 % of the track's length, most of it the front end and the network. On "Disco High" (277 s) it found 1 498 onsets (5.4 a second); on a sparse piece, "Friends Forever" (306 s), 1 338 (4.4 a second) with long gaps in quiet passages. On a rendered 120 s drum loop (kick, snare, quiet hats) every kick and snare was found within 50 ms and nothing outside the hits was reported, but only 16 % of the quiet hats between them were: the network is trained on music with steps, so it favours the clear hits. These are observations, not a benchmark against annotated onsets.
-
-| File            | Bytes     | sha256                                                             | Pinned URL                                                                                                        |
-| --------------- | --------- | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
-| `ddc.onnx`      | 1,296,035 | `083c62ab98d0baded129c26da13fbee21574190e17e53ebcb69c33ff2c7d6d2e` | `https://huggingface.co/openmirlab/ddc-onset-onnx/resolve/f30b26179313a7507fced84afd1767c138993314/ddc.onnx`      |
-| `frontend.json` | 290,398   | `1d70a8e97c9528703aeb536aa280277243bd4f7a21f918ab503a07446d204717` | `https://huggingface.co/openmirlab/ddc-onset-onnx/resolve/f30b26179313a7507fced84afd1767c138993314/frontend.json` |
-
-**Licence.** The model weights and the vendored code are MIT (`THIRD_PARTY_NOTICES.md` in the vendored folder names the DDC reference code, Donahue's MIT-licensed PyTorch port, and the FFT audiorective contributed). `catalog("onsets")` lists it with `commercialUse: true`.
-
-**An opt-in alternative.** `madmomOnsetsAnalyzer` (`onsets/madmom`) runs madmom's CNN onset detector for comparison: 44 100 Hz, at least 6 s of audio, non-commercial weights. See [madmom](#madmom-opt-in-non-commercial).
-
 ## Beat This!
 
-`beatThisAnalyzer` is a ready `DescribedAnalyzer<"beats", BeatThisNative>` from the separate entry `@audiorective/analysis/beats`. It runs [Beat This!](https://github.com/CPJKU/beat_this) (Foscarin, Schlüter and Widmer, ISMIR 2024), a transformer that tracks beats and downbeats, in your `onnxruntime-web`. The root entry stays free of ONNX: `onnxruntime-web` is an optional peer dependency that you import and pass in (the verified version is 1.23.2), so an app that never calls it never loads it. No model ships in the package: by default the first call downloads the pinned model from Hugging Face and checks its SHA-256, or you host a file and give its URL and checksum. The model code (front end, chunking, peak picking, DBN) is OpenMIRLab's [`beat-this-infer`](https://github.com/openmirlab/beat-this-infer) JavaScript entry, vendored unmodified under `packages/analysis/src/vendor/openmirlab/beat-this` (commit in its `PROVENANCE.md`).
+`beatThisAnalyzer` (`beats/beat-this-small0`, from `@audiorective/analysis/beats`) tracks beats and downbeats and reads a `bpm` and `tempoCandidates` from them. The first call downloads a pinned model from Hugging Face. To serve the file yourself, pass `modelUrl` and `modelSha256`. See [Host the ONNX Runtime files](#host-the-onnx-runtime-files) for `ort`.
 
 ```typescript fragment: needs onnxruntime-web and a hosted model, which the doc check does not install
 import * as ort from "onnxruntime-web/wasm"; // the wasm entry, not the default one: see "Host the ONNX Runtime files"
@@ -478,28 +284,15 @@ console.log(beats.length, downbeats?.length, bpm, tempoCandidates); // e.g. 142 
 await analyze.dispose(); // frees the model when you are done
 ```
 
-`beatThisAnalyzer({ ort, model?, modelUrl?, modelSha256?, postprocessing?, fetch?, executionProviders? })` (the `ModelOptions` plus `model` and `postprocessing`) returns a `DescribedAnalyzer` (see [Pick an analyzer](#pick-an-analyzer)): the analyzer itself, plus `info`, `native()` (the logits as `{ data, frames, classes }` and the raw beat times), `analyzeWithNative()` and `dispose()`. The first call downloads the model, checks its SHA-256 and creates the session; later calls reuse it. Calls and `dispose()` run one after another, so a `dispose()` waits for the calls before it. Each call mixes the channels to mono, resamples to 22 050 Hz with core `resamplePCM`, computes the log-mel spectrogram, runs the network over 30 s chunks that overlap as in the reference implementation, and turns the beat and downbeat logits into times: by default it picks peaks (local maxima of a logit above 0, the maximum within 60 ms, with downbeats snapped to the nearest beat), or with `postprocessing: "dbn"` it decodes them with a bar-and-tempo model (see [Peaks or DBN](#peaks-or-dbn)). The result passes the gate. A longer piece costs more chunks, not more memory per chunk.
-
-- **Progress and abort.** `onProgress(fraction, stage)` of a call (`analyze(audio, { signal, onProgress })`) reports each stage (`"model"`, `"spectrogram"`, `"inference"`) with a fraction from 0 to 1. It belongs to that call alone, so a queue of calls can each drive their own progress bar. Calls run one after another, and the call that downloads the model gets the `model` stage. The model stage reports its start and its end (0 and 1), not the bytes. Aborting rejects with the signal's reason; the network run itself cannot be interrupted, so an abort takes effect between chunks (a few seconds at most) and while downloading. The DBN is synchronous, so an abort that arrives while it runs takes effect when it ends (under half a second for a 5-minute track).
-- **Peaks or DBN.** `postprocessing: "peaks"` (the default) takes local maxima of the logits and is instant. `postprocessing: "dbn"` runs the same model and then decodes the logits with madmom's dynamic Bayesian network, the option Beat This! itself offers: a hidden Markov model over the position in a bar of 3 or 4 beats and the tempo (55 to 215 BPM), decoded with Viterbi. Set it when you create the analyzer, `beatThisAnalyzer({ ..., postprocessing: "dbn" })`; it applies to every call. To compare both, make one analyzer per mode (each loads its own session; `dispose()` the one you no longer need). The result is the same `beats` kind through the same gate. See [Peaks or DBN](#peaks-or-dbn) for when to choose it.
-- **Worker.** The entry uses no DOM API: the spectrogram, the chunking and the post-processing are plain JavaScript, and the resampler is core's. The SHA-256 check needs Web Crypto, so serve the page over HTTPS or localhost. Create the analyzer inside a Worker, post the `PCMData` channels in (transfer them), post `onProgress` events out, and call `controller.abort()` through a message. `onnxruntime-web` itself must be importable in the worker; its wasm files load from `ort.env.wasm.wasmPaths`, which you set before the first call. Set `ort.env.wasm.numThreads` as you like; with several threads the page needs cross-origin isolation.
-- **Which model, and your own file.** `model` is `"small0"` (the default) or `"final0"`; each downloads from a pinned Hugging Face revision and must match the SHA-256 pinned in the entry, so a changed or truncated file never reaches `onnxruntime-web` (Hugging Face `resolve` URLs send CORS headers; cache the file or serve it yourself if you need it offline). To serve a file yourself, pass `modelUrl` **and** `modelSha256` (lowercase hex): `beatThisAnalyzer({ modelUrl, ... })` without `modelSha256` throws a `TypeError` when it is created. A checksum that does not match, a server answering an error status and a network failure all reject with `AnalysisRequestError`, and no session is created from unverified bytes. The model must take `spect` of shape `[batch, frames, 128]` with a free frame count and return `beat` and `downbeat` logits, which is what the published OpenMIRLab files do. A model with a fixed frame count only handles pieces of at least 30 s.
-- **What a beat time marks.** A beat time is the network's estimate of where a listener taps, on a 20 ms frame grid, not the first sample of a sound's attack. Against the Ballroom beat annotations (`small0`, 24 excerpts, 1 513 beats matched within 70 ms) the offset, predicted minus annotated, has a median of +3 ms and a mean of +4 ms (standard deviation 14 ms); the pipeline adds no delay of its own. An onset detector marks the start of the attack and reads earlier than a beat on a sound with a slow attack, so a gap of some milliseconds between the two is expected. A fitted grid (a constant-tempo line through many beats) removes the 20 ms quantisation.
-
 ### Peaks or DBN
 
-Peak picking trusts each frame on its own, so it can add a beat at an echo, drop one in a quiet bar, and mark far more downbeats than bars: on ten GiantSteps previews it returned 64 to 186 downbeats per 2 minutes where the DBN returned 52 to 71 (about one beat in four, as the music is). The DBN scores a whole path through bar position and tempo, so a missing beat is filled in on the tempo grid, a stray one is dropped, downbeats keep a steady bar length (3 or 4 beats, chosen per piece), and a drifting tempo is followed. Choose `"dbn"` when you need downbeats or bars (a bar counter, loops that must start on bar 1, phrase-aligned effects) or when the tempo drifts (live bands, a ramp, a rubato intro). Keep `"peaks"` when you want to see everything the model heard, when the music has no steady meter, or when 0.4 s is too much.
-
-- **Cost.** The Viterbi step is synchronous (it cannot be interrupted) and runs on the thread of the analyzer after the network. It took 0.35 to 0.5 s for a 5-minute track (15 300 frames) in headless Chromium, about 70 ms per minute of audio, and about 5 MB of back-pointers while it runs. The network run itself takes many times longer (tens of seconds for such a track on one wasm thread), so the DBN is a small fraction of the total. Run the analyzer in a Worker as above and it costs nothing visible.
-- **What differs from peaks.** It has no threshold on the logits beyond trimming the silent head and tail, always returns beats on the tempo grid of one bar length, and its tempo prior covers 55 to 215 BPM, so a piece slower or faster than that is read in another octave. Like any tracker with a tempo prior it can also read a sparse 100 BPM pulse as 200 BPM (madmom does the same on the same input). Downbeats are always one of the beats.
-- **Same result type.** Beats are on the 20 ms frame grid in both modes, `bpm` and `tempoCandidates` are read from the gaps as before, and [`fitBeatGrid`](#beat-grid) still applies on top when you want a constant-tempo DJ grid: the DBN steadies the beats, it does not make them a line. On the ten GiantSteps previews the fitted rms residual stayed within about 3 ms of the peaks' result (better on some tracks, worse on others) and `confidence` rose on the tracks the peaks tracked worst (0.35 to 0.49 and 0.20 to 0.38 with `small0`), so run the fit on either.
-- **Faithful port.** The code is OpenMIRLab's JavaScript port of madmom's `DBNDownBeatTrackingProcessor` with the parameters Beat This! uses (`beats_per_bar=[3, 4]`, `min_bpm=55`, `max_bpm=215`, `transition_lambda=100`, 50 fps), vendored with madmom's BSD licence in `packages/analysis/src/vendor/openmirlab/beat-this/THIRD_PARTY_NOTICES.md`. OpenMIRLab checks it against madmom's goldens and its own comparisons; none of madmom's models are used.
+`postprocessing` sets how the model's output becomes times. `"peaks"` (the default) takes local maxima of the logits and is instant. `"dbn"` decodes the same logits with a bar-and-tempo model. It gives steadier beats and downbeats, especially when the tempo drifts. Choose `"dbn"` when you need downbeats or bars, such as a bar counter or loops that start on bar 1. The mode is fixed when you create the analyzer, so make one analyzer per mode to compare them. `fitBeatGrid` ([Beat grid](#beat-grid)) still applies on top of either.
 
 ### Host the ONNX Runtime files
 
-Import `onnxruntime-web/wasm`, not `onnxruntime-web`. The default entry is the WebGPU/JSEP build and asks for `ort-wasm-simd-threaded.jsep.mjs` next to the page, a file an app does not host; the `/wasm` entry is the plain CPU build, which needs two files from `node_modules/onnxruntime-web/dist/`: `ort-wasm-simd-threaded.wasm` and `ort-wasm-simd-threaded.mjs`. Point `ort.env.wasm.wasmPaths` at them (as URLs) before the first call. These file names are the same in `onnxruntime-web` 1.22 and 1.23.2, the version the model entries are verified with; copy both files from the version you install, since the loader and the wasm must match.
+Import `onnxruntime-web/wasm`, not `onnxruntime-web`. The default entry is the WebGPU build and loads `ort-wasm-simd-threaded.jsep.mjs`, a file an app does not host. The `/wasm` entry is the CPU build. It needs `ort-wasm-simd-threaded.wasm` and `ort-wasm-simd-threaded.mjs` from `node_modules/onnxruntime-web/dist/`. Point `ort.env.wasm.wasmPaths` at them before the first call, and copy both files from the version you install.
 
-In a Vite app, import both files as URLs so they are served in dev and emitted as hashed assets in a build. The package's `exports` do not expose `dist`, so a small plugin resolves them next to the entry that node finds (this is `apps/daw-studio/vite-ort.mjs`, shared by its config and its beat worker):
+In a Vite app, import both files as URLs, so they are served in dev and emitted as hashed assets in a build. The package's `exports` do not expose `dist`, so a small plugin resolves them (this is `apps/daw-studio/vite-ort.mjs`):
 
 ```js fragment: vite-ort.mjs, a Vite plugin; needs vite, which the doc check does not install
 // vite-ort.mjs
@@ -549,65 +342,38 @@ ort.env.wasm.numThreads = 1; // see below for more
 ort.env.wasm.proxy = false;
 ```
 
-A single thread needs no special headers. `numThreads` above 1 uses `SharedArrayBuffer`, which the browser only allows on a cross-origin isolated page: serve the page (and the worker script) with `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` (or `credentialless`). Everything the page loads then has to allow it: the model file and the `.wasm` need `Cross-Origin-Resource-Policy: cross-origin` or CORS if they come from another origin. Without isolation ORT falls back to one thread.
+A single thread needs no special headers. `numThreads` above 1 needs a cross-origin isolated page: serve it with `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` (or `credentialless`). Without isolation, ORT falls back to one thread.
 
 ### Which model
 
-| Model    | File size | Measured on 30 s of audio | Pick it when                                                                                                                 |
-| -------- | --------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `small0` | 10.6 MB   | about 5 s                 | The default: it fits a page load and loses little. On rendered songs and Ballroom it scored beat F 0.97 and downbeat F 0.96. |
-| `final0` | 83.2 MB   | about 8 s                 | You want the best accuracy and can pay the download once (cache it). Beat F 0.98, downbeat F 0.97 on the same sets.          |
-
-Timings are one 20-core Linux machine, headless Chromium, `onnxruntime-web` 1.22 (before the move to the OpenMIRLab entries and 1.23.2) on the WASM backend with one thread, including the first model fetch from localhost; a 3 minute song takes about 25 s with `small0`. The models are exported with fp32 weights.
-
-**Get the models.** OpenMIRLab publishes both files on Hugging Face ([`openmirlab/beat-this-onnx`](https://huggingface.co/openmirlab/beat-this-onnx)), each compared with the unpatched PyTorch model before release (logits within 1e-3, identical beat times). `model: "small0"` and `model: "final0"` use these pinned revisions and checksums; with `modelUrl` you pass the checksum yourself:
-
-| File                    | Bytes      | sha256                                                             | Pinned URL                                                                                                                |
-| ----------------------- | ---------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
-| `beat_this_small0.onnx` | 10,557,237 | `74b5d843cf6ace5fd67045b3fa3825a1ed1d4c04ccc6063631484efa2455846d` | `https://huggingface.co/openmirlab/beat-this-onnx/resolve/1677583e5382330c61ea206c5b84a1460f5cbe0a/beat_this_small0.onnx` |
-| `beat_this_final0.onnx` | 83,164,295 | `44405c59fe2448e89bada9b2aba865268f510a4e7643cec91023fdf92497981d` | `https://huggingface.co/openmirlab/beat-this-onnx/resolve/1677583e5382330c61ea206c5b84a1460f5cbe0a/beat_this_final0.onnx` |
-
-A page can also copy a file next to the app and pass it as `modelUrl` with its `modelSha256`. A new export gets a new revision, never a replaced file. How the files are made and verified is documented in the [`openmirlab/beat-this-infer`](https://github.com/openmirlab/beat-this-infer) repository and on the model card.
+`model` is `"small0"` (the default, 10.6 MB) or `"final0"` (83.2 MB). Each downloads from a pinned revision and must match the SHA-256 pinned in the entry. Offer `final0` only where [a low grid confidence](#when-to-offer-final0) calls for it.
 
 ### Licence
 
-The Beat This! code and its published weights are both MIT-licensed. The upstream README, section "License", says: "The code and the published model weights are released under the MIT license (LICENSE). Note that some of the training files are fully copyrighted or under limited Creative Commons licenses, and it is up to the user to assess whether this may impact their use case." Keep the copyright line (Institute of Computational Perception, JKU Linz) with a model you redistribute, and read the training-data note before shipping the model in a product. The converted ONNX files carry the same terms. This package contains no weights.
+The Beat This! code and weights are MIT. `catalog("beats")` lists the license, and its `notes` carry the upstream caveat: the README leaves the license review of some training data to you. Read it before you ship the model in a product.
 
 ### Tempo and the half-time caveat
 
-Beat This! outputs beats, not a tempo. `bpm` and `tempoCandidates` are derived from the gaps between neighbouring beats: the gaps are grouped, the largest group gives the main tempo (averaged over 8-beat spans so the 20 ms grid of the beat times washes out), and its weight is its share of all gaps. Up to two further groups holding 10% of the gaps or more are listed with their own shares, which is how a tempo change or a mix of levels shows. The x2 and x1/2 readings of every group are added at half that group's weight, unless a found group already sits within 7%; readings outside 30-300 BPM are left out. `bpm` is the first candidate. Downbeats are not used: the bar length does not say which octave a listener counts.
-
-The caveat is real: the network tracks the pulse it finds most natural, and music that can be felt at half or double speed (a slow hip-hop beat with a snare on the third beat only, a fast drum and bass loop) can come out at either. The beats are then right for one reading and twice or half as dense as the other. The gate cannot tell. An app that needs the tempo should show the candidates and let the user pick one, and should halve or double the beat list itself (every second beat, or beats plus midpoints) when the user does. The tempo of music with a tempo change is the dominant one; read the beats for the rest.
-
-**An opt-in alternative.** `madmomBeatsAnalyzer` (`beats/madmom`) runs madmom's eight-network downbeat tracker with its own 100 fps DBN for comparison: at least 6 s of audio, non-commercial weights. Its tempo candidates come from the same derivation as above. See [madmom](#madmom-opt-in-non-commercial).
+Beat This! outputs beats, not a tempo. `bpm` and `tempoCandidates` are read from the gaps between beats, and the candidates include the double and the half of the main tempo. The network tracks the pulse it finds most natural, so music that can be felt at half or double speed can come out at either. The gate cannot tell. Show the candidates and let the user pick one. When they do, halve or double the beat list yourself: keep every second beat, or add the midpoints.
 
 ## Key
 
-The key of a piece is one result per track: a `tonic`, a `mode` (`"major"` or `"minor"`), a `confidence` from 0 to 1 and, optionally, the candidate keys in `scores`. It travels on the same socket as beats, so `httpAnalyzer("key", { url })`, `staticAnalyzer("key", result)` and `normalizeAnalysis("key", raw, duration)` work as they do for `beats`. Two analyzers ship; pick by whether you can download a model.
+The key is one result per track: a `tonic`, a `mode`, a `confidence` from 0 to 1 and, optionally, `scores`. Two analyzers ship. Pick by whether you can download a model.
 
-| Analyzer                    | Entry                        | Needs                             | GiantSteps Key (604 tracks) correct / MIREX score | Time for a 2 minute track            |
-| --------------------------- | ---------------------------- | --------------------------------- | ------------------------------------------------- | ------------------------------------ |
-| `skeyAnalyzer` (S-KEY)      | `@audiorective/analysis/key` | `onnxruntime-web`, a 328 KB model | 64.4 % / 0.721                                    | about 0.9 s (Node, WASM, one thread) |
-| `dspKeyAnalyzer` (built-in) | `@audiorective/analysis/key` | nothing                           | 59.9 % / 0.684                                    | about 0.4 s (Node, one thread)       |
+| Analyzer                        | Needs                                                  |
+| ------------------------------- | ------------------------------------------------------ |
+| `skeyAnalyzer` (S-KEY, default) | `onnxruntime-web` and a 328 KB model                   |
+| `dspKeyAnalyzer` (no model)     | nothing: plain TypeScript, so it also runs in a Worker |
 
-**Pick S-KEY** when the app can fetch a 328 KB file and load `onnxruntime-web`: on the same 604 tracks it names the right key on 65 tracks that the built-in analyzer misses and loses 38 that it gets (McNemar chi-square 6.6), and its `confidence` is a usable probability. **Pick `dspKeyAnalyzer()`** when there must be no download and no dependency, or the work runs where ONNX does not: it is plain TypeScript and runs in a Worker. S-KEY is the recommended default. The built-in's figure flatters it: its front end and its key profile were chosen while looking at these same 604 tracks (and the profile itself comes from Beatport tracks), while S-KEY was not tuned on them, so on other music expect the gap to be at least this wide. Neither is a perfect tagger. GiantSteps is electronic dance music with one annotated key per two-minute preview; roughly one track in six gets a key that is not even a fifth, relative or parallel of the annotation.
+Pick S-KEY when the app can fetch the model. Pick `dspKeyAnalyzer()` when there must be no download and no dependency.
 
 ### The key result
 
-```typescript fragment: signature listing, not runnable code
-interface KeyResult {
-  readonly tonic: "C" | "C#" | "D" | "D#" | "E" | "F" | "F#" | "G" | "G#" | "A" | "A#" | "B"; // sharps only: B flat is "A#"
-  readonly mode: "major" | "minor";
-  readonly confidence: number; // 0 to 1
-  readonly scores?: readonly { tonic; mode; score }[]; // best first; the first entry is tonic and mode
-}
-```
-
-`confidence` is not a probability you can compare across analyzers. `0` means no key was found (silence); the key is then `C` major. Only the order of `scores` is portable between analyzers; the number is a probability for S-KEY and a correlation for `dspKeyAnalyzer`. One key covers the whole track: a track that modulates reads as its main key, so a DJ app that needs the key of a section should analyze that section's audio.
+`confidence` is not comparable across analyzers, and `0` means no key was found (`dspKeyAnalyzer` reports silence as C major with `0`). Only the order of `scores` is portable between analyzers: the number is a probability for S-KEY and a correlation for `dspKeyAnalyzer`. One key covers the whole track, so a track that modulates reads as its main key. To get the key of a section, analyze that section's audio.
 
 ### The built-in analyzer
 
-`dspKeyAnalyzer()` returns a `DescribedAnalyzer<"key", DspKeyNative>` (id `"key/dsp"`) with no model and no dependency. `native()` is `{ profile, ranked }`: the 12 pitch-class energies from C to B (`null` for digital silence) and the correlation with all 24 keys, best first; `dispose()` resolves at once.
+`dspKeyAnalyzer()` (id `key/dsp`) needs no model and no dependency.
 
 ```typescript
 import { pcmFromAudioBuffer } from "@audiorective/core";
@@ -624,11 +390,9 @@ const { tonic, mode, confidence, scores } = await analyze(pcmFromAudioBuffer(dec
 console.log(tonic, mode, confidence.toFixed(2), scores?.[1]); // e.g. "F" "minor" "0.74" { tonic: "G#", mode: "major", score: 0.82 }
 ```
 
-It mixes the channels to mono, cuts 0.19 s frames (half overlapping), takes the strongest 30 spectral peaks of each between 25 Hz and 3.5 kHz that persist into the neighbouring frames (which drops drum hits), spreads each peak onto a 36-bin pitch-class profile with its first four harmonics, sums the profiles over the track, corrects a tuning offset of up to a third of a semitone once for the whole track, and correlates the 12 pitch-class energies with the 24 rotations of the Beatport major and minor profiles of Faraldo et al. (2017). `confidence` is the correlation of the best key, mapped from 0.4 (0) to 0.9 (1); `scores` lists the five best keys by correlation. On the GiantSteps tracks the share of right keys is 32 % in the lowest fifth of confidence values and 74 % in the highest. A call yields to the event loop about every 25 ms, so `signal` takes effect while it runs and rejects with the signal's reason; `onProgress` reports the fraction done (no stage).
-
 ### S-KEY
 
-`skeyAnalyzer` is a ready `DescribedAnalyzer<"key", SkeyNative>` from the separate entry `@audiorective/analysis/key`. It runs [S-KEY](https://github.com/deezer/skey) (Deezer, "S-KEY: Self-supervised Learning of Major and Minor Keys from Audio", ICASSP 2025), a small convolutional network over a variable-Q transform, in your `onnxruntime-web`. Everything about hosting the ONNX Runtime files is as for [Beat This!](#host-the-onnx-runtime-files).
+`skeyAnalyzer` (`key/s-key`, from `@audiorective/analysis/key`) runs S-KEY (Deezer, ICASSP 2025) in your `onnxruntime-web`. Hosting the ONNX Runtime files works as for [Beat This!](#host-the-onnx-runtime-files).
 
 ```typescript fragment: needs onnxruntime-web and a hosted model, which the doc check does not install
 import * as ort from "onnxruntime-web/wasm";
@@ -650,32 +414,9 @@ console.log(tonic, mode, confidence, scores?.length); // e.g. "A" "minor" 0.9 24
 await analyze.dispose();
 ```
 
-`skeyAnalyzer({ ort, modelUrl?, modelSha256?, fetch?, executionProviders? })` takes exactly the `ModelOptions` and has `native()` (the 24 probabilities as `{ data, frames: 1, classes: 24 }`, in the S-KEY checkpoint order: 12 major keys from A, then 12 minor keys from B, sharp spellings), `analyzeWithNative()` and `dispose()` like every analyzer; the per-call `onProgress(fraction, stage)` stages are `"model"` and `"inference"`. The first call downloads the model, checks its SHA-256 and creates the session, later calls reuse it, and calls and `dispose()` run one after another. The network run is OpenMIRLab's [`skey-infer`](https://github.com/openmirlab/skey-infer) JavaScript entry, vendored unmodified under `packages/analysis/src/vendor/openmirlab/skey`. Each call mixes to mono, resamples to 22 050 Hz with core `resamplePCM` and runs the network once over the whole signal. `scores` holds all 24 keys by softmax probability and `confidence` is the probability of the best key: on GiantSteps the share of right keys was 37 % when it was below 0.42, 55 % from 0.42 to 0.65 and 79 % or better above 0.77. The network run cannot be interrupted, so an abort takes effect before it starts and after it ends; a 2 minute track takes about a second.
-
-- **The model.** The file is 328,055 bytes (sha256 `3255ada85908d37cc7ba2820e03637cab66558e5748f17542cefb7c9074fea88`). OpenMIRLab publishes it on Hugging Face ([`openmirlab/skey-onnx`](https://huggingface.co/openmirlab/skey-onnx)), checked against the unpatched PyTorch pipeline; the default is the pinned revision, `https://huggingface.co/openmirlab/skey-onnx/resolve/399b821bea196e8ec7b67e66604845a02cd209df/skey.onnx`, whose checksum above is checked before a session is created. To serve a copy yourself pass `modelUrl` **and** `modelSha256` (without the checksum `skeyAnalyzer` throws a `TypeError` when it is created). The same file is committed at [`packages/analysis/tests/fixtures/skey.onnx`](../packages/analysis/tests/fixtures/skey.onnx) with its licence, for the tests. The npm package contains no model. It takes `audio` of shape `[1, samples]` (mono, 22 050 Hz, any length) and returns `[1, 24]` probabilities (the order is documented in the `skey-infer` repository).
-- **Licence.** The S-KEY code and weights are MIT, Copyright (c) 2019-present, Deezer SA (`packages/analysis/tests/fixtures/skey.LICENSE`). Keep that notice with a copy of the model you redistribute.
-- **Memory and length.** The network sees the whole signal at once, so memory grows with the track: in Node with the WASM backend a 2 minute track peaked at about 0.4 GB, 10 minutes at 1.1 GB and 20 minutes at 2.2 GB (about 100 MB per minute) and took 1.1, 4.9 and 8.8 s. The WASM heap is limited to 4 GB, so analyze a mix longer than about 30 minutes in pieces and take the key of each.
-
-**Opt-in alternative.** `madmomKeyAnalyzer` (`key/madmom`, CC BY-NC-SA 4.0, non-commercial, at least 6 s of audio) reads the key from madmom's CNN for comparison; it is not the default and was not measured on GiantSteps here. Its 24 labels are madmom's own order, not S-KEY's. See [madmom](#madmom-opt-in-non-commercial).
-
-### How the numbers were measured
-
-GiantSteps Key (Knees et al., ISMIR 2015): the 604 Beatport two-minute previews with the dataset's key annotations (every file checked against its md5), decoded to mono, scored with the MIREX weighting (correct 1, a perfect fifth 0.5, relative major or minor 0.3, parallel 0.2). Flat annotations are read as their sharp spelling.
-
-| Analyzer or profile                            | Correct | Fifth | Relative | Parallel | Other | MIREX |
-| ---------------------------------------------- | ------- | ----- | -------- | -------- | ----- | ----- |
-| S-KEY                                          | 64.4 %  | 10.4  | 5.8      | 3.6      | 15.7  | 0.721 |
-| `dspKeyAnalyzer`: Beatport profiles (shipped)  | 59.9 %  | 9.3   | 8.9      | 5.6      | 16.2  | 0.684 |
-| `dspKeyAnalyzer` front end, Beatport gated     | 58.8 %  | 9.6   | 8.4      | 7.9      | 15.2  | 0.677 |
-| `dspKeyAnalyzer` front end, EDM profile (EDMA) | 55.0 %  | 8.6   | 6.8      | 12.4     | 17.2  | 0.638 |
-| `dspKeyAnalyzer` front end, Krumhansl-Kessler  | 49.3 %  | 7.6   | 7.0      | 16.4     | 19.7  | 0.585 |
-| `dspKeyAnalyzer` front end, Temperley          | 41.4 %  | 8.1   | 14.9     | 10.3     | 25.3  | 0.520 |
-
-The profile is the only difference between the five `dspKeyAnalyzer` rows. The dance-music profiles beat the concert-music ones because the annotations are mostly minor (about 85 %) with the tonic and fifth strong. The shipped front end and profile were chosen on these same 604 tracks, so the built-in figure is slightly optimistic; S-KEY was not tuned on them. Profiles that force every track into minor score higher here (Faraldo et al. report 64 % for that choice) and are wrong for any music that is not mostly minor, so they are not used.
-
 ### Harmonic mixing notation (a recipe)
 
-Camelot (and Open Key) notation is a relabelling of the 24 keys, so it is a table in your app, not an API. A key is compatible with the same number, the number one up or down, and the same number in the other letter.
+Camelot (and Open Key) notation is a relabelling of the 24 keys, so it is a table in your app, not an API. A key mixes with the same number, the number one up or down, and the same number in the other letter.
 
 ```typescript
 import type { KeyResult } from "@audiorective/analysis";
@@ -722,7 +463,7 @@ console.log(camelot({ tonic: "A", mode: "minor" }), compatible("8A")); // "8A" [
 
 ## Beat grid
 
-A tracker's beats are not a DJ grid. Beat This! reports beat times on a 20 ms frame grid, with runs of irregular beats in breakdowns, so a naive grid built from the first two beats drifted by seconds on 6 of 10 real tracks. `fitBeatGrid(beats, options?)` turns the beat list into a constant-tempo line you can sync, loop and quantize against. It is pure and synchronous like `measureLoudness` (a few milliseconds for a song), so call it right after the analyzer.
+A tracker's beats are not a DJ grid. Beat This! reports beat times on a 20 ms frame grid, with runs of irregular beats in breakdowns. `fitBeatGrid(beats, options?)` turns the beat list into a constant-tempo line you can sync, loop and quantize against. It is pure and synchronous, so call it right after the analyzer. It returns `null`, not a default tempo, when there is no steady grid. Show an empty state then.
 
 ```typescript
 import { fitBeatGrid } from "@audiorective/analysis/beats";
@@ -740,31 +481,17 @@ if (!grid) {
 }
 ```
 
-It finds the longest steady run of beats, fits `t0 + k * period` through it by least squares, then refits on every beat within a shrinking tolerance down to 35 ms; the beats that never come within 35 ms are the outliers (tempo drift, missed or extra beats). The result is `null`, never an exception and never `NaN`, when there is no grid: fewer than 8 usable beats (silence and a pure tone give none or one beat), fewer than 8 that survive the fit, or a tempo outside 30 to 300 BPM. Non-finite and negative times are ignored and the input need not be sorted.
-
-| Field                                   | Meaning                                                                                                                                                                                     |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `bpm`, `period`                         | Tempo and seconds per beat, from the fitted slope (not the median gap, so the 20 ms frame grid washes out).                                                                                 |
-| `t0`                                    | Beat 0 in seconds: the first grid line at or after time 0, so `0 <= t0 < period`.                                                                                                           |
-| `barOffset`, `firstDownbeat`            | Which beat number (0 to `beatsPerBar - 1`) starts a bar, by vote of the `downbeats` option that sit within 50 ms of the line (0 without them), and its time.                                |
-| `beatsPerBar`                           | The option, default 4. Downbeats are not used to find the metre.                                                                                                                            |
-| `rmsResidual`, `maxResidual`            | Root-mean-square and largest distance in seconds between the line and the beats it was fitted on. On nine of the ten GiantSteps probe tracks the rms was 0.0076 to 0.0148 (7.6 to 14.8 ms). |
-| `beatCount`, `outliers`, `outlierShare` | Input beats, beats off the line by 35 ms or more, and their ratio.                                                                                                                          |
-| `confidence`, `octaveAmbiguous`         | Below.                                                                                                                                                                                      |
-
 ### Confidence
 
-`confidence` is from 0 to 1: the smaller of `1 - 2 * outlierShare` and `1 - (rmsResidual * 1000 - 5) / 20` (the residual in milliseconds), clamped, and capped at 0.75 when `octaveAmbiguous`. So a 25% outlier share or a 15 ms rms residual gives 0.5, and a clean fit gives 1. **Below 0.5 is low**: the beats wander, so a sync or loop against the grid will audibly slip. `octaveAmbiguous` is true when the tempo is outside `comfortableBpm` (default 80 to 135 BPM), where the tracker often counts half or double: the line is fine but the app should show x2 and ÷2 readings (multiply or halve `bpm`; for ÷2 keep the beats on the downbeat parity, for x2 add the midpoints) and let the user pick. Octave ambiguity only caps the score at 0.75, so it never makes a good fit low by itself: show the x2 and ÷2 choice, but still trust the line.
-
-Measured on the ten GiantSteps tracks with `small0`: nine fit within 15 ms rms and annotated tempo within 1 BPM; the tenth, 3787878, scores 0.20 (rms 17.8 ms) because the tracker's beats wander, and the tracker also reads it at 115.5 BPM against an annotated 130. Other tracks have a quarter or more of their beats off the line (confidence 0.35 to 0.57) but fit within 15 ms rms: the score is deliberately a trust level for locking two tracks together, not a quality mark for the tracker.
+`confidence` is a trust level for locking two tracks together. Below 0.5 the beats wander, and a sync or loop against the grid will slip. `octaveAmbiguous` is true when the tempo is outside `comfortableBpm`, where a tracker often counts half or double. It caps `confidence` at 0.75, so the line is still worth trusting. Show x2 and ÷2 readings and let the user pick: for x2 add the midpoints, and for ÷2 keep every second beat.
 
 ### When to offer `final0`
 
-Offer the 83 MB model ([Which model](#which-model)) when the `small0` grid is low (`confidence < 0.5`) or the user reports a drifting sync: it is more accurate (beat F 0.98 against 0.97) and the analysis is a one-time cost per track, so re-run just that track with `final0`, fit again and keep the better `confidence`. Do not ship it as the default; the download costs more than the gain on a steady track.
+When the `small0` grid has `confidence` below 0.5, or the user reports a drifting sync, re-run that one track with `final0` ([Which model](#which-model)), fit again and keep the better `confidence`. The analysis is a one-time cost per track. Do not make the 83.2 MB model the default.
 
 ### Cross-check the tempo (a recipe)
 
-The grid can be steady and still wrong: the tracker may lock onto a pulse that is not the beat. A cheap, independent measurement catches that: look at the tempo near the grid's at which the audio's spectral flux (how fast the spectrum changes) repeats most strongly. If the grid's tempo is where the audio repeats, they agree; if the strongest repeat is a few percent away, the grid sits beside the real pulse. It is a few dozen lines, not API, so adapt it to your music. Treat a disagreement as a lower confidence, or as a prompt to run `final0`. It checks the tempo near the grid's, not the octave: a tracker that counts half or double is `octaveAmbiguous`'s job.
+The grid can be steady and still wrong, because the tracker may lock onto a pulse that is not the beat. An independent check is the tempo near the grid's at which the audio's spectral flux repeats most strongly. If it is a few percent away from the grid's tempo, treat the grid as less certain, or run `final0`. It checks the tempo near the grid's, not the octave. It is a few dozen lines, not API, so adapt it to your music.
 
 ```typescript
 import { measureSpectrogram } from "@audiorective/analysis/dsp";
@@ -805,11 +532,9 @@ const trusted = off < 0.02 && grid.confidence >= 0.5;
 console.log(off, trusted);
 ```
 
-On the ten GiantSteps tracks the strongest repeat was within 0.2% of the grid's tempo on nine and 5.8% away on 3787878, the track whose grid reads 115.5 BPM against an annotated 130: that grid is not trusted whatever its fit. Run it in a Worker for a long track like any spectrogram.
-
 ## Tags
 
-`efficientAtAnalyzer` is a ready `DescribedAnalyzer<"tags", EfficientAtNative>` from `@audiorective/analysis/tags`, and the default of the category (`createAnalyzer("tags/efficientat", { ort })`). It runs [EfficientAT](https://github.com/fschmid56/EfficientAT) (Schmid, Koutini and Widmer; the `mn04` size, trained on Google AudioSet) in your `onnxruntime-web` and says what the **whole clip sounds like**: a score for each of the 527 AudioSet labels (instruments, voices, genres, noises). There are no times (it does not say where the guitar plays) and no verdict: several labels are high at once, a score is an independent sigmoid, not a probability that sums to 1, and the top label of a list is not a claim that the track "is" that instrument. The model, its front end and the ranking are OpenMIRLab's [`efficientat-infer`](https://github.com/openmirlab/efficientat-infer) JavaScript entry, vendored unmodified under `packages/analysis/src/vendor/openmirlab/efficientat` (commit in its `PROVENANCE.md`).
+`efficientAtAnalyzer` (`tags/efficientat`, from `@audiorective/analysis/tags`) says what the whole clip sounds like: a score for each of the 527 AudioSet labels (instruments, voices, genres, noises). There are no times. Several labels are high at once, and a score is not a probability.
 
 ```typescript fragment: needs onnxruntime-web and a model download, which the doc check does not install
 import * as ort from "onnxruntime-web/wasm"; // the wasm entry: see "Host the ONNX Runtime files"
@@ -828,29 +553,11 @@ console.log(result.tags.length, native.scores.classes, native.embedding.classes)
 await tagger.dispose();
 ```
 
-**The result.** `TagsResult` is `{ tags, vocabulary }`. `tags` lists **every** label of the vocabulary as `{ label, id, score }`, sorted by `score` from high to low (ties keep the vocabulary's order); `id` is the label's stable identifier (for AudioSet its MID, such as `"/m/0342h"`), unique in the list; `score` is from 0 to 1. `vocabulary` names the label set (`"audioset-527"`): scores of two analyzers are only comparable when it is the same. Taking "the top few above a threshold" is the app's job, and the generic labels (`Music`, `Musical instrument`, noise and room descriptions) are on almost every track, so an app that shows tags skips them: `isGenericTag(tag)` from the root says whether a tag is one, and `GENERIC_TAG_LABELS` is the set of those AudioSet labels (both are plain data, importable without the `/tags` entry). Any analyzer of this kind, a server through `httpAnalyzer("tags", ...)` or your own through `defineAnalyzer("tags", ...)`, returns the same shape and passes the same gate.
-
-`efficientAtAnalyzer({ ort, padToSeconds?, fetch?, executionProviders?, modelUrl?, modelSha256? })` (the `ModelOptions` plus `padToSeconds`) follows the lifecycle of the other model analyzers: the first call downloads the model (3 971 465 bytes) and three small tables (the front end, the label names and the MIDs), checks all four SHA-256, creates the session, and later calls reuse it; calls and `dispose()` run one after another; a failed download rejects with `AnalysisRequestError` and the next call retries; no session is created from unverified bytes. Each call mixes the channels to mono, resamples to 32 000 Hz with core `resamplePCM`, computes the log-mel features (a native port of the TorchAudio front end) and runs the network once over the **whole** clip: no windowing and no averaging over ten-second windows.
-
-- **`padToSeconds`.** The network was trained on ten-second clips, and a short clip can rank labels differently from the same clip padded. The package never pads on its own; pass `padToSeconds: 10` to right-pad shorter audio with silence to that length (the padded clip is what is tagged). A value shorter than the audio rejects the call with `RangeError` (nothing is cut); a non-positive or non-finite one throws `RangeError` when the analyzer is created.
-- **Short and empty audio.** The front end needs more than 513 samples at 32 000 Hz (16 ms) after padding. Audio with no samples, shorter than that without `padToSeconds`, or with a non-finite sample rejects with `RangeError` or `TypeError` before anything downloads.
-- **`native()`.** `{ scores, labels, mids, embedding, audio, artifactSha256 }`, untouched: `scores` is a `NativeArray` (`frames` 1, `classes` 527) in the native AudioSet order, `labels` and `mids` the 527 names and identifiers in that order, `embedding` a `NativeArray` (`frames` 1, `classes` 384) of unnormalized pooled features (not aligned to text, not a CLAP embedding), `audio` the samples given, read (with padding) and `padToSeconds`, `artifactSha256` the hashes of the four files the result came from.
-- **Progress and abort.** `onProgress(fraction, stage)` reports `"model"` (only while the first call downloads the four files; 0 at the start and 1 at the end), then `"frontend"` and `"inference"`. Aborting rejects with the signal's reason; it takes effect while downloading and between the stages, not inside the front end or the network run. The entry uses no DOM API, so it runs in a Worker, and the SHA-256 check needs Web Crypto (HTTPS or localhost).
-- **Your own file.** Pass `modelUrl` **and** `modelSha256` (lowercase hex); `modelUrl` alone throws a `TypeError` when the analyzer is created. The model must take `mel` of shape `[1, 128, frames]` and return `scores` (1 by 527) and `embedding` (1 by 384), as `openmirlab/efficientat-onnx` does. The three tables are always the pinned ones.
-- **Cost and quality.** On one wasm thread in headless Chromium the whole clip took 1.2 s for 120 s of audio and 2.0 to 3.7 s for 195 to 306 s tracks (about 1 % of the track's length), plus the one-time download of 4.0 MB. On six Creative Commons dance tracks the top labels were `Music` (0.79 to 0.91) followed by genres (`Disco`, `House music`, `Electronic music`, `Dubstep`, `Afrobeat`, 0.14 to 0.37); instruments such as `Drum kit` appeared at about 0.1. Scores over a whole track are low for any one instrument, because the model was trained on ten-second clips. These are observations, not a benchmark.
-
-| File                    | Bytes     | sha256                                                             | Pinned URL                                                                                                                  |
-| ----------------------- | --------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| `efficientat-mn04.onnx` | 3,971,465 | `9e0ae96a80492e8d0d1d80777cd2899490b5b463d4544f67be589533e8443e04` | `https://huggingface.co/openmirlab/efficientat-onnx/resolve/d6ba82db26b1edb479db7281f40ff839cf29d877/efficientat-mn04.onnx` |
-| `frontend.json`         | 39,584    | `85a292543d0773a6b6602c902ea2b12619ceae3396a2af2dd11a3fb19237044a` | `https://huggingface.co/openmirlab/efficientat-onnx/resolve/d6ba82db26b1edb479db7281f40ff839cf29d877/frontend.json`         |
-| `labels.json`           | 8,974     | `4b1d62bc36855a053d516caabf1d5c97904148778176f34bd6b1356de92f2399` | `https://huggingface.co/openmirlab/efficientat-onnx/resolve/d6ba82db26b1edb479db7281f40ff839cf29d877/labels.json`           |
-| `mids.json`             | 7,900     | `a103aa5b915da2043010de5abcaff2f3c1b8403c785d029ff353c3ccd6fde524` | `https://huggingface.co/openmirlab/efficientat-onnx/resolve/d6ba82db26b1edb479db7281f40ff839cf29d877/mids.json`             |
-
-**Licence.** The upstream repository is MIT; the checkpoint carries no separate licence file, and the author's written clarification (linked in the vendored `NOTICE`) is the documented basis for distributing and using it, including commercially. The vendored code is MIT with the TorchAudio-derived front-end maths noticed in `THIRD_PARTY_NOTICES.md`. The 527 label names come from the AudioSet ontology (CC BY-SA 4.0; credit it where you show them). `catalog("tags")` lists it with `commercialUse: true` and `downloadBytes` 4 027 923 (the model and the three tables).
+`tags` lists every label of the vocabulary, sorted by score. Generic labels such as `Music` fit almost every track, so an app that shows tags skips them: `isGenericTag(tag)` says whether a tag is one, and `GENERIC_TAG_LABELS` is the set. Both come from the root, not from `/tags`. The model was trained on ten-second clips. Pass `padToSeconds: 10` to pad shorter audio with silence. The package never pads on its own. The AudioSet label list is CC BY-SA 4.0, so credit it where you show the labels.
 
 ## Chords
 
-`lvChordiaAnalyzer` is a ready `DescribedAnalyzer<"chords", LvChordiaNative>` from `@audiorective/analysis/chords`, and the default of the category (`createAnalyzer("chords/lv-chordia", { ort })`). It runs [LV-Chordia](https://github.com/music-x-lab/ISMIR2019-Large-Vocabulary-Chord-Recognition) (Jiang, Chen, Li and Xia, ISMIR 2019; Music X Lab, MIT) in your `onnxruntime-web` and says **which chord sounds when**: stretches of the audio, each with a label from a vocabulary of 301 chords (major, minor, diminished, augmented, suspended, sevenths, ninths, elevenths, thirteenths, inversions and no chord). The labels are never reduced to major and minor, and the result has no confidence per chord: the model's six probability heads are not a chord confidence.
+`lvChordiaAnalyzer` (`chords/lv-chordia`, from `@audiorective/analysis/chords`) says which chord sounds when: stretches of the audio, each with a label from a vocabulary of 301 chords in Harte syntax. The labels are never reduced to major and minor, and there is no confidence per chord.
 
 ```typescript fragment: needs onnxruntime-web and a model download, which the doc check does not install
 import * as ort from "onnxruntime-web/wasm"; // the wasm entry: see "Host the ONNX Runtime files"
@@ -869,9 +576,7 @@ console.log(result.segments.length, native.rawChords.length, native.probabilitie
 await chords.dispose();
 ```
 
-**The result.** `ChordsResult` is `{ segments, vocabulary }`. Each segment is `{ start, end, label }` in seconds of the source: ascending, not overlapping (touching is the usual case), inside the audio, with a non-blank `label` in [Harte syntax](https://ismir2005.ismir.net/proceedings/1080.pdf) (`root:quality(degrees)/bass`): `"C:maj"`, `"A:min7"`, `"G:sus4(b7)"`, `"D:maj/3"` (first inversion), `"N"` for no chord and `"X"` for a stretch the analyzer could not label. `vocabulary` names the label set (`"lv-301"`): compare it before comparing chords across analyzers. The gate keeps the labels as given, rejects overlapping or out-of-range stretches with the field named, and sorts by `start`. Any analyzer of this kind, a server through `httpAnalyzer("chords", ...)` or a precomputed result through `staticAnalyzer("chords", ...)`, goes through the same checks.
-
-**`chordLabel(harte)`** is the display form, a pure function (no model; the data keeps Harte). The bass is spelled from the root's letter, `E#` and `B#` are written `F` and `C`, and a label it does not understand comes back unchanged so a vocabulary of your own still displays.
+`chordLabel(harte)` turns a label into the form a screen shows, such as `D:maj/3` into `D/F#`. The data keeps Harte syntax, so use `chordLabel` for display only.
 
 ```typescript
 import { chordLabel } from "@audiorective/analysis/chords";
@@ -880,25 +585,7 @@ const shown = ["C:maj", "A:min7", "B:hdim7", "G:sus4(b7)", "D:maj/3", "C:min/b7"
 console.log(shown.join(" ")); // C Am7 Bm7b5 G7sus4 D/F# Cm/Bb N.C. ?
 ```
 
-| Harte                                                   | Display                                |
-| ------------------------------------------------------- | -------------------------------------- |
-| `C:maj`, `C:min`, `C:dim`, `C:aug`                      | `C`, `Cm`, `Cdim`, `Caug`              |
-| `C:7`, `C:maj7`, `C:min7`, `C:dim7`, `C:hdim7`          | `C7`, `Cmaj7`, `Cm7`, `Cdim7`, `Cm7b5` |
-| `C:9`, `C:maj9`, `C:min9`, `C:11`, `C:13`               | `C9`, `Cmaj9`, `Cm9`, `C11`, `C13`     |
-| `C:sus2`, `C:sus4`, `C:sus4(b7)`                        | `Csus2`, `Csus4`, `C7sus4`             |
-| `D:maj/3`, `D:min/b3`, `D:maj/5`, `D:min/b7`, `D:maj/2` | `D/F#`, `Dm/F`, `D/A`, `Dm/C`, `D/E`   |
-| `N`, `X`                                                | `N.C.`, `?`                            |
-
-`lvChordiaAnalyzer({ ort, soxr?, fetch?, executionProviders?, modelUrl?, modelSha256? })` (the `ModelOptions` plus `soxr`) follows the lifecycle of the other model analyzers: the first call downloads the model (9 595 856 bytes), the tuning index, the chord table and one tuning plan, loads the Soxr resampler, checks every SHA-256 and creates the session; later calls reuse them; calls and `dispose()` run one after another; a failed download rejects with `AnalysisRequestError` and the next call retries; no session is created from unverified bytes. Each call mixes the channels to mono, resamples to 22 050 Hz with core `resamplePCM`, estimates the tuning, computes the hybrid constant-Q features (resampling with Soxr), runs the five networks as one model and decodes the chords with an HMM, all in the vendored OpenMIRLab `createLVChordia` instance.
-
-- **The end of the audio.** The networks pad their input, so the last stretch ends past the end of the audio (`native.analyzedDurationSeconds`, a multiple of 512 / 22 050 s). The socket view cuts it at the source duration (`pastEnd: "clip"`); `native()` keeps the padded endpoint. Only that endpoint differs: the times of the socket view are `rawChords` at native precision (not the two-decimal public form).
-- **`native()`.** `{ rawChords, chords, probabilities, frames, frameDurationSeconds, durationSeconds, analyzedDurationSeconds, sampleRate, tuning, dictionary }`, untouched: `rawChords` is `[start, end, label][]` before rounding; `chords` is the rounded public form (`{ start_time, end_time, chord }`, two decimals) the upstream Python package returns; `probabilities` has the six heads `triad` (73 classes), `bass` (13), `seventh` (4), `ninth` (4), `eleventh` (3) and `thirteenth` (3), each a `NativeArray` of `frames` rows (frame-major, ensemble-averaged, not calibrated); `tuning` is the offset in semitones the front end estimated from the audio.
-- **Short and bad audio.** Audio with fewer than 2 samples at 22 050 Hz rejects with `RangeError`, and a non-finite sample with `TypeError`, both before anything downloads. **Silence and very quiet audio were not part of what the model's JavaScript port was verified on** (upstream reports they differ numerically from the Python reference although the final chord lists matched, and a flat-spectrum impulse has an automatic-tuning round-off edge): silence comes back as one `N` stretch and an impulse as `N`, a very quiet progression is still read, and no numeric claim is made about the probabilities there. Check such input yourself.
-- **Progress and abort.** `onProgress(fraction, stage)` reports `"model"` (only while the first call loads: 0 at the start and 1 at the end), then `"tuning"`, `"cqt"`, `"inference"` and `"decoding"`, each from 0 to 1. Aborting rejects with the signal's reason; it takes effect while downloading and between the stages, not inside the synchronous front end, the network run or the decode. Run it in a Worker: the entry uses no DOM API, and the SHA-256 check needs Web Crypto (HTTPS or localhost).
-- **Your own file.** Pass `modelUrl` **and** `modelSha256` (lowercase hex); `modelUrl` alone throws a `TypeError` when the analyzer is created. The model must take `cqt` and return the six heads `triad`, `bass`, `seventh`, `ninth`, `eleventh` and `thirteenth`, as `openmirlab/lv-chordia-onnx` does. The tables and plans are always the pinned ones.
-- **Cost and quality.** In headless Chromium on one wasm thread, three Creative Commons dance and house tracks of 195.8, 275.3 and 276.8 s took 24.1, 32.2 and 33.8 s inside a Worker (about 12 % of the track's length, the 9.6 MB download of the first one included) and came back as 28, 137 and 64 stretches; a rendered C - Am - F - G progression of 3 s a chord was read as exactly that. Most of the time is the network (87 % on two minutes of audio), then the constant-Q features (8 %) and the tuning (4 %). These are observations on a few tracks, not an accuracy benchmark, and not a statement about other browsers, phones or WebGPU.
-
-**The Soxr resampler.** LV-Chordia's constant-Q front end resamples with Soxr compiled to WebAssembly, which is **LGPL-2.1-or-later** (`wasm-audio-resampler@2.0.0`: the wrapper is MIT, libsoxr is not relicensed). The package ships it (`dist/vendor/openmirlab/lv-chordia/assets/soxr.wasm`, 99 386 bytes, with `COPYING.LESSER`, `LICENSE.soxr`, `LICENSE.wrapper` and `DEPENDENCY.txt`, which names the corresponding source and the rebuild route) and loads it at the URL `new URL("./vendor/openmirlab/lv-chordia/assets/soxr.wasm", import.meta.url)` gives next to `chords.js`; its loader is a lazy chunk of the entry. The binary's SHA-256 is checked before it runs. A bundler that follows `new URL(..., import.meta.url)` (Vite, in the app and in a Worker) emits it as a hashed asset and rewrites the URL, so nothing else is needed; a host that does not (or that serves the package from a CDN that drops it) passes `soxr: { wasmUrl, wasmSha256?, factory? }`. `wasmUrl` is where `soxr.wasm` is served (the pinned binary from your own origin needs no checksum; a rebuilt one needs `wasmSha256`), and `factory` builds the module from the bytes: the `Soxr` factory of `wasm-audio-resampler`'s `soxr_wasm.js` as a default export (the vendored folder's `assets/soxr-factory.mjs`). To use a rebuilt or replacement resampler, rebuild it from the source named in `DEPENDENCY.txt` and pass both. Nothing is fetched from a CDN by default.
+LV-Chordia runs a Soxr resampler that is LGPL-2.1-or-later. The package ships it as a separate, replaceable wasm next to the `/chords` entry. A bundler that follows `new URL(..., import.meta.url)` emits it for you. A host that does not, or a CDN that drops the file, passes `soxr: { wasmUrl }`:
 
 ```typescript fragment: needs onnxruntime-web and a model download, which the doc check does not install
 import * as ort from "onnxruntime-web/wasm";
@@ -910,21 +597,9 @@ const chords = lvChordiaAnalyzer({
 });
 ```
 
-| File                       | Bytes                     | sha256                                                             | Pinned URL                                                                                                             |
-| -------------------------- | ------------------------- | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| `lv_chordia.onnx`          | 9,595,856                 | `3ab5f4ca5c2a9434e7acba195ba268b9d6e3c6bd6fe801f3fb5351b42358bfc0` | `https://huggingface.co/openmirlab/lv-chordia-onnx/resolve/30ca3b290eeed981539a6c8a757da18613972b21/lv_chordia.onnx`   |
-| `dsp/manifest.json`        | 38,851                    | `a3b8a5b7043c757e8718192ee974d63dd3c458b36b1b7263dbf9f416bb8cad9c` | `https://huggingface.co/openmirlab/lv-chordia-onnx/resolve/30ca3b290eeed981539a6c8a757da18613972b21/dsp/manifest.json` |
-| `chords.json`              | 12,441                    | `8f5d25b694fc4e581e6a0d6cd9f07648dae2a2e1926a9d3287baaa4a76b62b0b` | `https://huggingface.co/openmirlab/lv-chordia-onnx/resolve/30ca3b290eeed981539a6c8a757da18613972b21/chords.json`       |
-| `dsp/plan-NN.json`, `.bin` | 37,966 to 40,110 together | each in `dsp/manifest.json`                                        | one pair for the tuning the audio selects, next to the manifest (100 pairs exist; a track downloads one)               |
-| `soxr.wasm`                | 99,386                    | `8ba2dbc5fcb132feb603ef0393b9bee4dba8bf7d5ce45ed6da21ec119586b207` | shipped in the package                                                                                                 |
-
-**Licence.** The model and the vendored code are MIT (Music X Lab; OpenMIRLab's JavaScript port, with the librosa-derived constant-Q and tuning maths noticed in `THIRD_PARTY_NOTICES.md`). The Soxr resampler is LGPL-2.1-or-later and is kept as a separate, replaceable binary with its notices and source route, as above; a product that redistributes it keeps those notices and the way to replace it. `catalog("chords")` lists the analyzer with `commercialUse: true` and `downloadBytes` 9 786 644 (the model, the two tables, the Soxr wasm and the largest tuning plan, 40 110 bytes), and its `notes` name the LGPL component.
-
-**An opt-in alternative.** `madmomChordsAnalyzer` (`chords/madmom`, CC BY-NC-SA 4.0) labels major, minor and no-chord (vocabulary `"majmin-25"`) on a 100 ms grid for comparison, when those 25 labels are enough: at least 6 s of audio, 44 100 Hz. `chordLabel` shows its labels (`A:min` is `Am`). See [madmom](#madmom-opt-in-non-commercial).
-
 ## Pitch
 
-The pitch of a sound is its fundamental frequency, F0: 110 Hz for an A2 string, 440 Hz for A4. `dspPitchAnalyzer` (id `"pitch/dsp"`, entry `@audiorective/analysis/pitch`) follows it over time and returns a `PitchResult`: one frame every `hop` seconds with the frequency in Hz (`null` when nothing is pitched), and how clear the pitch was. It needs no model and no download, runs in a Worker, and works at the audio's own sample rate. `LivePitch` (entry `/live`) is the same detector as a tuner on a live `AudioNode`. Both are for **one voice or instrument at a time** (a guitar, a bass, a singer, a hummed tune): a chord or a full mix has no single pitch, and no setting makes them read one.
+`dspPitchAnalyzer` follows the fundamental frequency (F0) of one voice or instrument over time. `LivePitch` is the same detector as a tuner on a live `AudioNode`. Neither needs a model. Both read one sound at a time: a chord or a full mix has no single pitch, and no setting makes them read one.
 
 | You want                                                | Use                                                                          |
 | ------------------------------------------------------- | ---------------------------------------------------------------------------- |
@@ -932,16 +607,7 @@ The pitch of a sound is its fundamental frequency, F0: 110 Hz for an A2 string, 
 | The pitch curve of a recording (a melody line, a vocal) | `dspPitchAnalyzer()`: `frames` of `{ time, hz, clarity }`                    |
 | A hummed tune as MIDI notes                             | the curve, then `noteFromHz` per frame and your own segmentation             |
 
-```typescript fragment: signature listing, not runnable code
-interface PitchResult {
-  readonly hop: number; // seconds between frames; frame i is at time i * hop, from 0 to the end of the audio
-  readonly frames: readonly { readonly time: number; readonly hz: number | null; readonly clarity: number }[];
-  readonly medianHz: number | null; // median of the voiced frames; null when none
-  readonly voicedRatio: number; // the share of frames that are voiced, 0 to 1
-}
-```
-
-`hz` is `null` for an unvoiced frame (silence, noise, speech consonants, a clarity below `minClarity`); `clarity` is given for every frame, 0 for noise and about 1 for a clean tone, so you can apply your own threshold. Each frame's window is centred on its `time` (a frame near either end is moved inside the audio), and every time is in seconds of the source.
+`hz` is `null` for an unvoiced frame. `clarity` is given for every frame, so you can apply your own threshold.
 
 ```typescript
 import { dspPitchAnalyzer, noteFromHz } from "@audiorective/analysis/pitch";
@@ -954,52 +620,23 @@ const sung = frames.filter((frame) => frame.hz !== null && frame.clarity > 0.9);
 console.log(medianHz, voicedRatio, sung[0] && noteFromHz(sung[0].hz!)); // e.g. 220.4 0.62 { midi: 57, note: "A3", cents: 3.1 }
 ```
 
-`dspPitchAnalyzer(options?)` takes `{ minHz = 30, maxHz = 2000, hop = 0.01, minClarity = 0.8, minLevelDb = -60, smoothing = 5 }` and has `native()` (the raw per-frame `hz` (0 where no peak was found), `clarity` and `rms`, before the thresholds and the smoothing), `analyzeWithNative()` and `dispose()` like every analyzer. `createAnalyzer("pitch/dsp", { pitch: { minHz: 70 } })` makes it from the catalog. `noteFromHz(hz, a4 = 440)` returns `{ midi, note, cents }` (`noteFromHz(82.41)` is `{ midi: 40, note: "E2", cents: 0.0 }`, sharps only, middle C is `"C4"`); `hzFromMidi(midi, a4)` and `noteName(midi)` are the other two directions.
-
 ### How it works, and the window you pay for
 
-The detector is the McLeod pitch method (McLeod and Wyvill, "A smarter way to find pitch", ICMC 2005), written from the paper. A frame is `2.25 / minHz` seconds long. Its normalised square difference function (the autocorrelation divided by the energy of the two overlapping parts, computed through an FFT) is 1 at a lag of one period for a periodic sound; the first peak within 7 % of the highest one is the period, and a parabola through the three points around it gives the fractional lag. `clarity` is the height of that peak. A frame is voiced when its clarity is at least `minClarity` and its level at least `minLevelDb`; a median over `smoothing` frames then removes isolated octave jumps. McLeod's method was chosen over YIN because its clarity is a natural 0 to 1, it is independent of level, and its first-peak rule avoids the sub-octave errors a deep-trough rule can make on harmonic-rich plucked tones; pYIN (a probabilistic YIN with a Viterbi pass) was measured against and not needed: the curve was already free of octave errors on the tones below, and a Viterbi pass would add latency.
-
-**Low notes need a long window.** To hear a period the frame must hold a couple of them, so the window is set by the lowest pitch you ask for, and it is also the latency of the live reading:
-
-| `minHz`      | Window | Reads down to                | Use                                               |
-| ------------ | ------ | ---------------------------- | ------------------------------------------------- |
-| 30 (default) | 75 ms  | B0 (30.9 Hz), 5-string bass  | everything                                        |
-| 70           | 32 ms  | guitar low E (82 Hz), voices | guitar, voice (a 4-string bass at 41 Hz needs 35) |
-| 160          | 14 ms  | violin, flute, soprano       | quick, high instruments                           |
-
-A pitch below `minHz` has no full period in the window and reads an octave or more too high; a pitch above `maxHz` is not looked for. The upper limit is 2 kHz by default (C7 is 2093 Hz) and at most a quarter of the sample rate.
+A frame is `2.25 / minHz` seconds long, and that window is also the latency of the live reading: 75 ms at the default 30 Hz, 32 ms at `minHz: 70`. A pitch below `minHz` reads an octave or more too high, and a pitch above `maxHz` is not looked for. Set `minHz` just below the lowest note you expect.
 
 ### Accuracy
 
-Measured in Chromium on synthetic tones at 44.1 and 48 kHz, 100 frames (hop 10 ms) per note: a sine, and a Karplus-Strong plucked string (harmonic-rich, decaying, with the loop delay tuned so its true fundamental is exact). The error is `1200 log2(measured / true)` in cents.
-
-| Note | Hz      | Sine: median error (max) | Plucked string: median error (max) | Octave errors |
-| ---- | ------- | ------------------------ | ---------------------------------- | ------------- |
-| B0   | 30.868  | 0.000 c (0.000)          | 0.006 to 0.010 c (0.026)           | 0             |
-| E1   | 41.203  | 0.000 c (0.000)          | 0.003 to 0.041 c (0.100)           | 0             |
-| E2   | 82.407  | 0.000 c (0.000)          | 0.000 to 0.007 c (0.024)           | 0             |
-| A2   | 110     | 0.000 c (0.000)          | 0.001 to 0.034 c (0.126)           | 0             |
-| E4   | 329.628 | 0.000 c (0.001)          | 0.003 to 0.013 c (0.052)           | 0             |
-| A4   | 440     | 0.000 c (0.001)          | 0.002 to 0.005 c (0.026)           | 0             |
-| C6   | 1046.5  | 0.007 to 0.010 c (0.020) | 0.007 to 0.009 c (0.023)           | 0             |
-
-Every note is within 0.15 c of the truth in every frame (the ranges are the two sample rates), so a clean synthetic tone is far inside the 1 cent a tuner needs. More tests, same method: a weak fundamental, a sawtooth, odd harmonics only and a missing fundamental at 41, 110, 440 and 1047 Hz read the right pitch with no octave errors and within 3 cents; a glide from 110 to 220 Hz in 2 s is followed within 0.45 c of the instantaneous frequency; a 50 cent vibrato at 5.5 Hz stays inside its range and averages 440 Hz; silence, white noise and noise low-passed by a one-pole filter (0.9 and 0.98) are 0 % voiced (clarity at most 0.09, 0.26 and 0.46); a 2 kHz sine is within 1 c. **These are synthetic tones.** A real instrument adds noise, inharmonicity, a pick attack and room sound, so expect cents of scatter on a real string, and judge a tuner with your own recordings.
-
-Cost: about 42 ms of computing per second of audio at the default `minHz` (24x faster than real time) and 18 ms at `minHz: 70`, hop 10 ms, one thread of Chromium on this development machine; `hop: 0.02` halves it.
+The tests use synthetic tones only. A sine and a plucked string read within 1 cent, harder tones (a weak or missing fundamental, a sawtooth) within 3 cents, and a glide within 5 cents. Silence and white noise read as unvoiced. Judge a tuner with your own recordings.
 
 ### Limits
 
-- **One sound at a time.** A chord gives whichever period dominates, a mix gives the bass or the loudest voice; there is no polyphonic mode and no model for it in this package. Separate the source first.
-- **A louder layer an octave below wins.** A voice doubled an octave down, or a bass line under a melody, reads the lower pitch with a high `clarity`: clarity says how periodic the sound is, not that it is the pitch you meant. A weak or missing fundamental is the opposite case and is read correctly (the audible pitch, the period of the harmonics).
-- **Octave errors on real voices** show as a frame an octave off in a run of correct ones; `smoothing` (default 5 frames) removes isolated ones, and keeping frames with `clarity > 0.9` removes most of the rest. Breathy voices, creaky voice and the first 30 ms of a pluck have low clarity: expect `null` there.
-- **A note change can read an octave low for a few frames.** With a low `minHz` the window is long (75 ms at 30 Hz), so at a note change it holds the end of one note and the start of the next, and their mix can look most periodic at twice the period. On a real bass line compared against librosa's pYIN, about 7 % of voiced frames were an octave low this way, in runs of 1 to 3 frames at note changes (pYIN itself read an octave low on more frames, in the held notes). Set `minHz` just below the lowest note you expect, which shortens the window, and drop short runs that jump an octave and back. On a real vocal the same comparison found octave errors on 0.7 % of frames.
-- **Below `minHz` and above `maxHz` is not looked for**; very low rumble (hum, wind) with a high level can read as a low pitch. Remove it with a high-pass filter first.
-- The sound is judged by its period alone: a vibrato of 50 cents is smoothed by the 32 to 75 ms window, so the curve is a slightly blurred copy of the true one.
+- **One sound at a time.** A chord gives whichever period dominates, and a mix gives the bass or the loudest voice. Separate the source first.
+- **A louder layer an octave below wins**, and its `clarity` stays high. Clarity says how periodic the sound is, not that it is the pitch you meant.
+- **Isolated octave errors** are removed by `smoothing` (default 5 frames).
 
 ### Live pitch
 
-`LivePitch(context, options?)` is a pass-through tap like `LiveLoudness`: `source → tuner.input`, then `tuner.output → destination`, or **nothing** (a dead-end branch keeps measuring, which is the usual way to add a tuner to a microphone you already play). `cells.reading` is a tracked `ReadonlyCell<PitchReading>`.
+`LivePitch(context, options?)` is a pass-through tap like `LiveLoudness`. Wire `source → tuner.input`, then `tuner.output → destination`, or nothing: a dead-end branch keeps measuring, which is the usual way to add a tuner to a microphone you already play. `cells.reading` is a tracked cell.
 
 ```typescript
 import { effect } from "@audiorective/core";
@@ -1023,21 +660,9 @@ effect(() => {
 });
 ```
 
-| Field     | Meaning                                                                                                 |
-| --------- | ------------------------------------------------------------------------------------------------------- |
-| `voiced`  | A steady pitch is heard. When `false`, `hz`, `midi`, `note` and `cents` are `null`.                     |
-| `hz`      | The pitch in Hz, smoothed.                                                                              |
-| `note`    | The nearest note: `"E2"`, `"A#3"` (sharps only).                                                        |
-| `midi`    | Its MIDI number (A4 is 69).                                                                             |
-| `cents`   | How far `hz` is from that note, about -50 to 50 (up to 60 on a held note, see below); negative is flat. |
-| `clarity` | 0 to 1, how periodic the latest frame was; also given while not voiced.                                 |
-| `time`    | The audio time the reading describes: context seconds at the centre of its analysis window (see below). |
+`cells.reading` holds a `LivePitchReading`, a `PitchReading` plus `time`. After `if (reading.voiced)`, the fields `hz`, `midi`, `note` and `cents` are plain values, not `| null`.
 
-`cells.reading` holds a `LivePitchReading`, a `PitchReading` plus `time`. `PitchReading` is a union on `voiced`: after `if (reading.voiced)`, `hz`, `midi`, `note` and `cents` are `number` / `string`, with no null checks; in the other branch they are `null`. A `const { voiced, note } = reading` destructuring narrows too (TypeScript 4.6 and later), but only while the fields come from one `const` destructuring of the whole reading.
-
-`LivePitch` options (all optional): `minHz` (30), `maxHz` (2000), `hop` (0.01 s), `minClarity` (0.8), `minLevelDb` (-55 dBFS), `hold` (0.06 s, see below) and `a4` (440 Hz, the tuning of `note` and `cents`).
-
-**Which audio a reading describes (`time`).** `reading.time` is in **context time**: seconds on the clock of `ctx.currentTime`, the base of `start(when)` and of every anchor. It is the centre of the analysis window of the frame that produced the reading, which is also how a frame of `dspPitchAnalyzer` is timed, so a live reading lines up with the offline frame of the same `time` with no fitted lag (measured on a three-note melody: the starts and ends of every voiced run within 6.1 ms of the offline run, hop 10 ms, and the pitch at the same time within 0.12 cents). It is when the sound **entered the tap**, not when it is heard: it leaves out a microphone's input latency and the output delay. To draw a reading where it is heard, or to compare it with something scheduled, keep it in context time and convert only at the end with the shared map (`engine.time` or `timeMapOf(ctx)`, see [Page time and audio time](./core-time.md#page-time-and-audio-time-enginetime)); never read it against `performance.now()`. It is 0 before the first reading.
+`time` is in context time, the clock of `ctx.currentTime`. It is when the sound entered the tap, not when it is heard. To draw a reading where it is heard, keep it in context time and convert only at the end with `engine.time` (see [Page time and audio time](./core-time.md#page-time-and-audio-time-enginetime)). `tuner.detectionLatency` is the longest a sound waits before a reading reports it.
 
 ```typescript
 import { effect } from "@audiorective/core";
@@ -1059,47 +684,27 @@ effect(() => {
 console.log(`detection ${(tuner.detectionLatency * 1000).toFixed(0)} ms (window ${tuner.window * 1000} ms, hop ${tuner.hop * 1000} ms)`);
 ```
 
-**Declared latency.** `tuner.window` (seconds of audio per reading, `2.25 / minHz` rounded to whole samples), `tuner.hop` (seconds between readings) and `tuner.detectionLatency` are numbers fixed by the options, readable at once. `detectionLatency` is `window + hop`: the longest a sound waits before a reading reports it, because a reading needs a window that holds the new sound and readings come once per hop (42 ms with `minHz: 70`, 76 ms with the default 30 Hz). It is a bound, not a typical delay: a note well above `minHz` is reported sooner, after about four periods (measured, onset to first reading with `minHz: 70`: 10 ms for 440 Hz, 20 ms for 220 Hz, 30 ms for 110 Hz and for 72 Hz; the bound is 42.2 ms). It leaves out the hand-off from the audio thread to the page and the input device's own latency. It is not the `latency` param of the processor, which is the delay the tap adds to the audio passing through, and that is 0.
-
-**Rate and latency.** A reading comes every `hop` (100 a second by default; the cell changes only when a field changes, see below). A new note shows after about the window of the table above plus a few readings: measured on plucked strings with the live tracker, the reading was on the right note within 2 cents **70 ms** after the start of an E1 (window 75 ms, `minHz` 30), **30 ms** after an E2 and **20 ms** after an A4 (window 32 ms, `minHz` 70), and **60 ms** after a C6. The audio thread only copies samples; the detector runs on the page thread at about 0.25 ms per reading (2.5 % of a core at the defaults).
-
-**Steady on a held note.** The reading is the median of the last 5 frames, so noise of a few cents does not move it (over 40 readings of a held string the cents moved by at most 0.7 c, and the note name never changed). A frame that disagrees with the held note by 80 cents or more is only followed when 3 in a row agree, so a one-frame octave error never shows. A dip in clarity shorter than `hold` (a decaying string, a pluck) keeps the last reading; longer than that, or silence, gives `voiced: false`. The note name sticks until the pitch is 60 cents away from it, so a note on the boundary between two names does not flicker (this is why `cents` can read up to ±60).
-
-**When the cell changes.** `cells.reading` is replaced only when a field of the reading changes (`voiced`, `hz`, `note`, `cents` or `clarity`), not at every hop, and a change of `time` alone does not count. A perfectly steady note with a steady `clarity` (a synthesised tone) therefore pushes no new reading, and `reading.time` stays at the window of the latest change. Read the cell as "the latest value and when it was reached": a reading holds until the next one, so a curve built from the readings is a step function over `time`. A real voice or string changes `clarity` nearly every hop, so a new reading comes about every hop. An app that wants a frame on every tick polls `cells.reading.value` itself, on its own clock.
-
-**How long a note is held.** `hold` is the number of seconds the last reading stays after the sound stops or loses its pitch (default 0.06). The held reading is the last one, with the `clarity` of the latest frame, and a new note during the hold replaces it as usual. A tuner display wants a longer hold so the note stays readable while a string dies away: `new LivePitch(ctx, { minHz: 70, hold: 1 })`. `hold: 0` drops the reading at the first frame that is not voiced. It must be a finite number of at least 0 (`RangeError` otherwise). **Pick `hold` for the job.** The default suits a display: a short dip in clarity does not blank the note. A pitch corrector, a pitch curve or a measurement wants `hold: 0`: the held reading keeps the old note for the first 60 ms of the next sound or silence, and that stale pitch is then read as the pitch of the new one (against `dspPitchAnalyzer` on a sung line, the 90th-percentile error was 12 cents with the default and 1.6 with `hold: 0`, and 0.81 against 0.87 of the frames agreed on voiced or not). Measured on a 220 Hz tone that stops, the reading went unvoiced 70 ms (`hold: 0`), 130 ms (default) and 1070 ms (`hold: 1`) after the sound stopped.
-
-**In an offline graph.** `LivePitch` is safe to construct in a graph that is rendered with an `OfflineAudioContext`, also when the render starts at once. The audio passes through input to output unchanged. The worklet loads asynchronously, so a render that starts before `ready` has resolved does not run the tuner: the reading stays `voiced: false` and `ready` resolves after the render. To measure pitch in an offline render, `await tuner.ready` before `startRendering()`; to analyze a finished buffer, `dspPitchAnalyzer` needs no worklet. A context without AudioWorklet rejects `ready` (`WorkletUnavailableError`) and the tap still passes the audio.
-
-`dispose()` ends the worklet. The tuner cannot read a pitch from a mix: connect it to one instrument.
+`cells.reading` is replaced only when a pitch field changes, so a perfectly steady synthesized tone pushes no new reading. To get a value on every tick, poll `cells.reading.value` on your own clock. A display wants a longer `hold`, so the note stays readable while a string dies away. A pitch corrector or a measurement wants `hold: 0`, because a held reading is stale pitch carried into the next sound. In an offline graph, `await tuner.ready` before `startRendering()`. `dispose()` ends the worklet.
 
 ## madmom (opt-in, non-commercial)
 
-[madmom](https://github.com/CPJKU/madmom) (Böck, Korzeniowski, Schlüter, Krebs and Widmer; Johannes Kepler University Linz and OFAI) is a music-information-retrieval toolbox whose networks cover four of the categories above. The package offers each as an alternative analyzer in its own category, next to the defaults and never instead of them:
+[madmom](https://github.com/CPJKU/madmom) is a music-information-retrieval toolbox. The package offers its networks as an alternative analyzer in four categories, next to the defaults and never instead of them.
 
-| Category | Factory                | Catalog id      | What it is                                                        | Download (bytes) |
-| -------- | ---------------------- | --------------- | ----------------------------------------------------------------- | ---------------- |
-| `key`    | `madmomKeyAnalyzer`    | `key/madmom`    | Whole-piece key, a CNN with 24 outputs                            | 3,171,263        |
-| `onsets` | `madmomOnsetsAnalyzer` | `onsets/madmom` | Where sounds start, a CNN on 100 fps log-mel input                | 1,605,501        |
-| `chords` | `madmomChordsAnalyzer` | `chords/madmom` | 12 major, 12 minor and no-chord (25 labels), DeepChroma and a CRF | 2,331,303        |
-| `beats`  | `madmomBeatsAnalyzer`  | `beats/madmom`  | Beats and downbeats, eight BLSTMs and a 100 fps DBN over 3/4 bars | 3,476,641        |
+| Category | Factory                | Catalog id      |
+| -------- | ---------------------- | --------------- |
+| `key`    | `madmomKeyAnalyzer`    | `key/madmom`    |
+| `onsets` | `madmomOnsetsAnalyzer` | `onsets/madmom` |
+| `chords` | `madmomChordsAnalyzer` | `chords/madmom` |
+| `beats`  | `madmomBeatsAnalyzer`  | `beats/madmom`  |
 
-**The licence, in plain terms.** audiorective ships only madmom's source code (BSD-2-Clause and MIT: OpenMIRLab's `madmom-infer` JavaScript entry, vendored unmodified, with its notices). The neural networks and the learned CRF are madmom's own weights, **CC BY-NC-SA 4.0: non-commercial use only, with attribution and ShareAlike**, and they are downloaded at runtime from OpenMIRLab's Hugging Face repository; no copy is in this package or its tests. So the analyzers are opt-in:
+The package ships only madmom's source code (BSD-2-Clause and MIT). The networks are madmom's own weights, **CC BY-NC-SA 4.0: non-commercial use only, with attribution and ShareAlike**, and they are downloaded at runtime. So the analyzers are opt-in:
 
-- A madmom analyzer is never a default (`defaultAnalyzerId` never returns it), and `catalog(kind)` lists it after the defaults with `commercialUse: false`, `license: "CC-BY-NC-SA-4.0"` and the licence in `notes`.
-- Nothing is downloaded unless your code calls a madmom factory (or `createAnalyzer` on a madmom id) and then analyzes. Listing a catalog and creating the defaults never touch a madmom file.
-- Every factory needs `acceptNoncommercialLicense: true` and throws `TypeError` without it; `createAnalyzer("key/madmom", { ort, acceptNoncommercialLicense: true })` takes the same flag and throws `TypeError` without it, before it imports or fetches anything.
-- **What it means for your app.** You may use these analyzers where your use is non-commercial (a research tool, a free open-source hobby app, a classroom). A product you sell, a paid tier, an app that earns money, or a service for a company is not that: do not offer them there. If you redistribute the downloaded weights or a derivative (a converted or fine-tuned model) it must stay under CC BY-NC-SA 4.0 with attribution. The flag records your statement; it is not legal advice and it grants no rights, so read the [licence](https://creativecommons.org/licenses/by-nc-sa/4.0/) and madmom's [model notice](https://github.com/CPJKU/madmom_models/blob/7e3dc1b0cad499792767074d03c38b194b9b0a79/LICENSE). The apps in this repository that read `catalog()` filter on `commercialUse` (`dj-booth` and `daw-studio` offer only `commercialUse: true` entries), so a madmom entry never appears in their menus.
+- A madmom analyzer is never a default, and `catalog(kind)` lists it after the defaults with `commercialUse: false`.
+- Nothing is downloaded until your code calls a madmom factory (or `createAnalyzer` on a madmom id) and then analyzes.
+- Every factory needs `acceptNoncommercialLicense: true` and throws `TypeError` without it. `createAnalyzer` takes the same flag.
+- Use them only where your use is non-commercial. The flag records your statement and grants no rights, so read the [license](https://creativecommons.org/licenses/by-nc-sa/4.0/).
 
-```typescript
-import { catalog } from "@audiorective/analysis";
-
-// What a commercial product may offer: the entries whose licence allows it. Every madmom entry is filtered out.
-const COMMERCIAL_PRODUCT = true;
-const offered = (kind: "key" | "onsets" | "chords" | "beats") => catalog(kind).filter((info) => info.commercialUse || !COMMERCIAL_PRODUCT);
-console.log(offered("key").map((info) => info.id)); // ["key/s-key", "key/dsp"]
-console.log(catalog("key").find((info) => info.id === "key/madmom")?.license); // "CC-BY-NC-SA-4.0"
-```
+Each task needs at least 6 s of audio (`info.minSeconds`).
 
 ```typescript fragment: needs onnxruntime-web and a model download, which the doc check does not install
 import * as ort from "onnxruntime-web/wasm";
@@ -1119,45 +724,13 @@ await key.dispose();
 await beats.dispose();
 ```
 
-**What each factory does.** `madmom<Task>Analyzer({ ort, acceptNoncommercialLicense: true, fetch?, executionProviders?, modelUrl?, modelSha256?, assets? })` (`MadmomOptions`: the `ModelOptions` plus the flag and `assets`) follows the lifecycle of the other model analyzers. Each call mixes the channels to mono and resamples to **44 100 Hz** with core `resamplePCM` (the rate madmom's front ends read), then hands the signal to one reusable instance of OpenMIRLab's `createMadmom` for the task: it computes the task's spectrogram features, runs the network and decodes (peak picking, CRF or DBN). The files of the task are downloaded, their SHA-256 checked and the session created on the first call (and again after `dispose()` or a failed load); later calls reuse them; calls and `dispose()` run one after another; a failed download rejects with `AnalysisRequestError` (`madmom model server answered HTTP <status>.`) and the next call retries; no session is created from unverified bytes. Each analyzer holds its own task instance, so keep one analyzer per task, as with the other categories. madmom's code is imported with a dynamic `import()` on the first call (a separate chunk in a bundler), so an app that never calls a madmom factory never fetches it; option mistakes (`modelUrl` without `modelSha256`, `assets` with `modelUrl`) still throw when the analyzer is created, while a malformed `assets` record is reported by the first call as `AnalysisRequestError`.
-
-- **Six seconds.** madmom's tasks need at least 6 s of audio (`info.minSeconds` is 6). Shorter audio rejects with `RangeError` before anything is downloaded, and so does a non-finite sample (`TypeError`).
-- **`key`.** The result is built from madmom's own 24-label map, not S-KEY's: index 0 to 11 are the major keys from A (`A`, `Bb`, `B`, `C`, `Db`, `D`, `Eb`, `E`, `F`, `F#`, `G`, `Ab`), 12 to 23 the minor keys from A (`A`, `Bb`, `B`, `C`, `C#`, `D`, `D#`, `E`, `F`, `F#`, `G`, `G#`); **index 12 is A minor** (S-KEY's index 12 is B minor), and the flat spellings become the sharp tonics the socket uses (`Bb` is `A#`). `scores` lists all 24 keys by the network's softmax probability, best first; `confidence` is the probability of the best key. `native()` is `{ key, keyIndex, probabilities, labels }` (`probabilities` is `{ data, frames: 1, classes: 24 }` in madmom's order, `labels` the 24 madmom spellings).
-- **`onsets`.** `{ times }` is madmom's default picker on the 100 fps activation (a value of at least 0.5, onsets combined within 30 ms). `native()` is `{ activations, onsets, frameRate: 100 }` (`activations` is `{ data, frames, classes: 1 }`, one value per 10 ms frame).
-- **`chords`.** `{ segments, vocabulary: "majmin-25" }` from madmom's `{ start, end, label }` stretches on its 100 ms grid: the labels are `A:maj` to `G#:maj`, `A:min` to `G#:min` (roots A, A#, B, C, C#, D, D#, E, F, F#, G, G#) and `N` for no chord; `chordLabel` shows them (`A:min` is `Am`, `A#:maj` is `A#`, `N` is `N.C.`). There is no confidence per chord: the chroma in `native()` is 12 independent activations, not a chord probability. `native()` is `{ chords, chroma, frameRate: 10 }` (`chroma` is `{ data, frames, classes: 12 }`).
-- **`beats`.** The downbeat task: `{ beats, downbeats, bpm?, tempoCandidates? }`, with `bpm` and `tempoCandidates` from the same gap derivation as Beat This! (see [Tempo and the half-time caveat](#tempo-and-the-half-time-caveat)); the DBN runs on madmom's native 100 fps grid with its own tempo range and bars of 3 or 4 beats, and Beat This!'s logit transform does not apply. `native()` is `{ activations, beats, downbeats, frameRate: 100 }` (`activations` is `{ data, frames, classes: 2 }`: the beat probability at `data[2 * t]` and the downbeat probability at `data[2 * t + 1]`). Like any tracker it picks the pulse it finds most natural: on a rendered 100 BPM drum loop with a hat on every eighth it followed the hats at 200 BPM (the 100 BPM reading is the second tempo candidate), so show the candidates here too.
-- **The end of the audio.** The networks pad their input, so the last chord stretch ends past the end of the audio (the padded endpoint is `ceil(samples / 4410) * 0.1` s); the socket views cut onsets, beats and chords at the source duration (`pastEnd: "clip"`), and `native()` keeps them untouched.
-- **Progress and abort.** `onProgress(fraction, stage)` reports `"model"` (only while the first call downloads), then `"frontend"`, `"inference"` and `"decode"`. Aborting rejects with the signal's reason; it takes effect between the stages, not inside the synchronous front end, the network run or the CRF and DBN decodes. Run it in a Worker: the entry uses no DOM API (a Worker was not part of what the upstream delivery verified), and the SHA-256 check needs Web Crypto (HTTPS or localhost).
-- **In a Web Worker.** All four analyzers were verified in a Chromium dedicated module Worker (the vendored chunk, the model and table fetches, and `onnxruntime-web`'s wasm all load there): results, native activations (within 1e-6; they were bit-identical), `dispose()` then re-analyse, and abort match the main thread. In a Worker, create the analyzers there and set the wasm location on the Worker's own `ort` import before the first call: `ort.env.wasm.numThreads = 1; ort.env.wasm.wasmPaths = { mjs: loaderUrl, wasm: binaryUrl }` (the URLs of `ort-wasm-simd-threaded.mjs` and `.wasm`, for example Vite `?url` imports). Render with `OfflineAudioContext` on the main thread and transfer the PCM, since a Worker has none.
-- **Your own files.** `modelUrl` **and** `modelSha256` replace the network file of the task only (the tables stay pinned); `modelUrl` alone throws `TypeError` when the analyzer is created. `assets` replaces every file of the task, each as `{ url, sha256 }` keyed by the file names below (a mirror or your own origin); give `assets` or `modelUrl`, not both.
-- **Cost and quality.** In headless Chromium on one wasm thread (the model files read from local disk, so the times include loading them), on two Creative Commons tracks, "Disco High" (276.8 s) and "Soul House" (195.8 s). Onsets: DDC found 1 498 and 1 137, madmom 2 152 and 1 761 (10.2 and 6.7 s against 10.8 and 7.7 s). Beats: Beat This! and madmom both read 129 and 120 BPM with 585 and 386 against 584 and 387 beats and the same 146 and 97 downbeats (21.5 and 15.1 s against 12.9 and 9.5 s). Key: S-KEY and madmom both read D# minor and C minor (confidence 0.63 and 0.84 against 0.90 and 0.99; the numbers are each network's own softmax, not comparable). Chords: LV-Chordia 64 and 28 stretches in 31.6 and 22.5 s (301 labels), madmom 97 and 101 stretches in 1.1 and 0.9 s (25 labels, so it flips between close major and minor readings more often). These are observations on two tracks, not an accuracy benchmark, and not a statement about other browsers, phones or WebGPU.
-
-The files each task downloads, from [`openmirlab/madmom-onnx`](https://huggingface.co/openmirlab/madmom-onnx/tree/2a4fa648509169294a8a024cc1f21a18c4ca62d5) at the pinned revision `2a4fa648509169294a8a024cc1f21a18c4ca62d5` (URL: `https://huggingface.co/openmirlab/madmom-onnx/resolve/2a4fa648509169294a8a024cc1f21a18c4ca62d5/<file>`):
-
-| Task        | File                      | Bytes     | sha256                                                             |
-| ----------- | ------------------------- | --------- | ------------------------------------------------------------------ |
-| key         | `key.onnx`                | 2,731,261 | `3d614fc6460cfca1c32ea77c2a8aa862351bef955a7dde93d7f01bbda6f9bca8` |
-| key, onsets | `cnn-frontend.json`       | 440,002   | `89a2f85f48ca1456d493808ba31ed0ee0abd3c5927f720469dfa6f890e4cb121` |
-| onsets      | `onset.onnx`              | 1,165,499 | `4a122dff53d0e57a3e589382d920bebef9521b567cf80cbec43a69040232630e` |
-| chords      | `deep-chroma.onnx`        | 2,153,033 | `23f2a055d6d906a857c47f3261936c347a22c645a20a616e6ddf745429d8235c` |
-| chords      | `chords-frontend.json`    | 174,045   | `f967654a4a731a037a645e5159809af7ade2f27b6d36d240567eabdb5903cb72` |
-| chords      | `crf-layout.json`         | 225       | `9bc32ad0d308817d56e32546167d4e6d9d56dffae4b914161d506796418ebc73` |
-| chords      | `crf-weights.f32`         | 4,000     | `108d3149f933ea53123108d90b9516d6160d1db75ff5b9ac1707d5afb39c831b` |
-| downbeats   | `downbeats.onnx`          | 3,208,503 | `c26ceee949dfcd0d252f15824e97e1f5d2d7ed9b45427fea0b2db21a75698e8a` |
-| downbeats   | `downbeats-frontend.json` | 267,906   | `abecc95fdeccfeea9d0f1bf652bae19da5c9fe54e81c16c677a15a32dd068917` |
-| downbeats   | `dbn-config.json`         | 232       | `7c9685ce01b664a210777784b98ca92dc1522015348eb5c0063d54a1670cbf68` |
-
-A task's total is the `downloadBytes` of its catalog entry.
-
-**Licence notices.** The vendored source (`packages/analysis/src/vendor/openmirlab/madmom`, commit in its `PROVENANCE.md`) is BSD-2-Clause (JKU and OFAI's madmom notice) with MIT parts (the FFT and the DBN port from audiorective); `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES.md` ship in the package at `dist/vendor/openmirlab/madmom/`. The weights are a separate work: they stay CC BY-NC-SA 4.0 whatever the ONNX conversion or the code around them is licensed as.
-
 ## Write your own analyzer
 
 There are five levels. Use the lowest one that fits.
 
 ### 1. Your own method for an existing category
 
-`defineAnalyzer(kind, info, run)` wraps a function. Before your function runs, the audio is downmixed to mono and resampled to `info.sampleRate` (each rate once per source, cached); after it, the result passes `normalizeAnalysis` against the source duration, so a broken result fails with `AnalysisResultError` naming the field. Calls run one at a time per analyzer. What you get back is the full `DescribedAnalyzer`: `native()` returns what your function returned, `analyzeWithNative()` both views, `dispose()` resolves once the calls ahead of it have finished (there is no model to release). Pass `{ run, toResult }` instead of a function when `run` produces something richer than the result (a profile, scores): `native()` returns that, `toResult` turns it into the category's result for the gate (typed as that kind's result).
+`defineAnalyzer(kind, info, run)` wraps a function. Before it runs, the audio is downmixed to mono and resampled to `info.sampleRate`. After it, the result passes `normalizeAnalysis`, so a broken result fails with `AnalysisResultError` naming the field. Pass `{ run, toResult }` when `run` produces something richer than the result. Then `native()` returns what `run` produced. `defineAnalyzer` registers nothing: to list the analyzer in `catalog` and let `createAnalyzer` build it, pass it to `registerAnalyzer(info, () => analyzer)`.
 
 ```typescript
 import { defineAnalyzer } from "@audiorective/analysis";
@@ -1182,11 +755,11 @@ export const energyOnsets = defineAnalyzer(
 );
 ```
 
-`info` needs `id`, `name`, `license` and `sampleRate` (a number or `"native"`); `commercialUse` defaults to true, `copyleft` to false, `downloadBytes` to 0. To list it in `catalog("onsets")` and let `createAnalyzer` build it, pass it to `registerAnalyzer(info, () => analyzer)`; `defineAnalyzer` itself registers nothing. The function gets `{ mono, sampleRate, duration, source }`: `mono` is shared and cached, so do not write to it. Times must lie within the audio: by default a time past the end fails with `AnalysisResultError`; `pastEnd: "clip"` drops onset and beat times past the end instead (a model that pads its input often reports a few). `minSeconds` rejects shorter audio with `RangeError`. Aborting rejects with the signal's reason, before the call and after your function returns; check `signal` inside it for a long loop.
+`info` needs `id`, `name`, `license` and `sampleRate` (a number or `"native"`). Your function gets `{ mono, sampleRate, duration, source }`. `mono` is shared and cached, so do not write to it. A time past the end fails with `AnalysisResultError` unless you set `pastEnd: "clip"`.
 
 ### 2. Your own model
 
-`defineModelAnalyzer(kind, info, { load, run, toResult?, release? })` is `defineAnalyzer` for a model. It owns what every model analyzer repeats: the lazy load (run on the first call, retried after a failure, a failure is never kept), the serial queue (calls and `dispose()` share it, so a release never lands in the middle of a run), `release` on `dispose()`, and the two views of one run. The result is the same `DescribedAnalyzer` as `defineAnalyzer` makes, with `native()` returning what `run` produced and `dispose()` calling `release`. Give your analyzer the `ModelOptions` field names (`ort`, `fetch`, `executionProviders`, `modelUrl`, `modelSha256`) when you wrap it in a factory, so it is built the same way as the built-ins. `run` returns what the model produced (this is `native()`); `toResult` turns it into the category's result (typed as that kind's result, so a wrong field is a compile error), which then passes the gate (omit it when the native output already has that shape). You pass no type arguments: the kind literal, what `load` returns and what `run` returns give `K`, `Model` and `Native`.
+`defineModelAnalyzer(kind, info, { load, run, toResult?, release? })` is `defineAnalyzer` for a model. It owns the lazy load, the serial queue, `release` on `dispose()` and the two views of one run. You pass no type arguments: the kind, what `load` returns and what `run` returns give the types.
 
 ```typescript
 import { createAnalyzer, defineModelAnalyzer, registerAnalyzer, type KeyTonic, type OrtModule } from "@audiorective/analysis";
@@ -1233,25 +806,22 @@ registerAnalyzer(info, ({ ort }) => {
 export const myKey = await createAnalyzer("key/mine", { ort }); // or call myKeyAnalyzer(ort) yourself
 ```
 
-`registerAnalyzer` is the last step because the catalog lists info (it must not build anything), while the model analyzer needs `ort`, which only the caller of `createAnalyzer` has: the factory defers the build until then.
+`registerAnalyzer` comes last because the catalog lists info and must not build anything, while the model analyzer needs the `ort` of the `createAnalyzer` call.
 
-- **Probability to `confidence`.** A model that ends in a softmax reports the probability of its best class as `confidence` (a number from 0 to 1) and lists every class in `scores`, best first. The built-in S-KEY does exactly this. A model without a softmax maps its own score to 0 to 1; only the order of `scores` is portable across analyzers.
-- **Native output.** Give array outputs as `{ data, frames, classes }`: row-major, the value of frame `t` and class `c` is `data[t * classes + c]` (`frames` is 1 for a clip-level output). Beat This! gives `beatLogits` and `downbeatLogits` this way, S-KEY gives `probabilities`.
-- **Use it like any analyzer.** Create it once and reuse it for every file (the model above downloads and loads once); call `await myKey.dispose()` when done, and a later call loads it again. A rejection from `load` that is not an `AnalysisRequestError` becomes one; a checksum mismatch, an HTTP error or a network failure from `fetchVerified` is already one.
-- **Parts in `/dsp`.** `preparePCM(audio, { sampleRate })` is the preparation `defineAnalyzer` runs (mean downmix, core `resamplePCM`, cached per source and rate). `fetchVerified(kind, url, sha256, options?)` downloads and checks the SHA-256 before returning bytes; `kind` (`"key"`, `"beats"`, ...) is the category the analyzer belongs to, and only labels the `AnalysisRequestError` a failed download throws (its message and `error.kind`), so that a caller can tell which analysis failed. `lazy(load, release?)` and `serialQueue()` are the holder and the queue the helper uses, for code that does not fit `defineModelAnalyzer`. `createStft`, `melFilterbank`, `windowFunction` and `fft` build a front end (see [Spectrum](#spectrum)).
+- **Probability to `confidence`.** A model that ends in a softmax reports the probability of its best class as `confidence` and lists every class in `scores`, best first.
+- **Native output.** Give array outputs as `{ data, frames, classes }`: the value of frame `t` and class `c` is `data[t * classes + c]`.
+- **Parts in `/dsp`.** `preparePCM`, `fetchVerified`, `lazy` and `serialQueue` are the parts `defineModelAnalyzer` uses, for code that does not fit it. `fft`, `createStft`, `melFilterbank` and `windowFunction` build a front end (see [Spectrum](#spectrum)).
 
 ### 3. Wrap a third-party wasm library
 
-A library that analyses audio in its own WebAssembly (Essentia.js, a Rust or C++ build) is wrapped with the same two calls as a model: `defineModelAnalyzer` for the analyzer, `registerAnalyzer` to list it. It needs no `ort`, so `createAnalyzer("beats/essentia")` takes no options. Never add such a library to the package or make it a default: your app depends on it, registers it, and decides who sees it.
+A library that analyzes audio in its own WebAssembly (Essentia.js, a Rust or C++ build) is wrapped with the same two calls as a model: `defineModelAnalyzer` for the analyzer, `registerAnalyzer` to list it. It needs no `ort`, so `createAnalyzer("beats/essentia")` takes no options. Never add such a library to the package or make it a default: your app depends on it and decides who sees it.
 
-- **`load` and `release` with a wasm singleton.** A wasm module is process-wide: instantiate it once per Worker, in a module-level promise, and never again. `load` takes that module and creates an _instance_ of the library's class (cheap); `release` frees the instance. The wasm memory itself stays for the life of the Worker, so `dispose()` frees the instance, not the module, and a later call creates a new instance from the same module. A failed initialisation must not be kept: clear the promise when it rejects so the next call retries.
-- **Free what the library allocates.** Embind-style wasm (Emscripten's `vector<float>` and friends) returns vectors that JavaScript's garbage collector does not free: call `.delete()` on every vector you create and every one it returns, in a `finally`, or each run leaks wasm memory.
-- **Sample rate.** Set `info.sampleRate` to what the library needs (`44100` for Essentia); the audio arrives already downmixed and resampled.
-- **Mark the licence.** Put the library's SPDX `license` in `info`, and `copyleft: true` for a copyleft one ([above](#2-your-own-model)). The catalog then tells a closed-source product not to offer it.
-- **Run it in a Worker.** The calls are synchronous wasm. Create the analyzer inside a Worker (the module Worker `new Worker(new URL("./worker.ts", import.meta.url), { type: "module" })`), post the PCM in and the result out, and transfer the channels.
-- **tsconfig.** `@audiorective/core` types use `Symbol.dispose`, so `lib` needs `"ESNext"` (`"lib": ["ESNext", "DOM"]`). A Worker file next to the DOM lib has `self: Window`: do not cast `self` to `Worker`; declare a typed sender instead, `const post = (message: Reply): void => postMessage(message);`, and do not add the `WebWorker` lib beside `DOM` (hundreds of duplicate declarations).
+- **Create the wasm module once per Worker**, in a module-level promise, and clear the promise when it rejects. `load` creates an instance from it, and `release` frees the instance.
+- **Free what the library allocates.** Embind-style wasm returns vectors that JavaScript's garbage collector does not free. Call `.delete()` on every vector, in a `finally`, or each run leaks wasm memory.
+- **Set `info.sampleRate`** to what the library needs. Put its SPDX `license` in `info`, and `copyleft: true` for a copyleft one.
+- **Run it in a Worker.** The calls are synchronous wasm.
 
-The pattern, with a stand-in for the library's API (this block is type-checked):
+The pattern, with a stand-in for the library's API:
 
 ```typescript
 import { defineModelAnalyzer, registerAnalyzer } from "@audiorective/analysis";
@@ -1304,11 +874,7 @@ registerAnalyzer({ ...info, kind: "beats" }, () => wasmBeats());
 // later, in the Worker: const beats = await createAnalyzer("beats/wasm-lib"); no options
 ```
 
-**Worked example: Essentia.js (AGPL-3.0).** [Essentia.js](https://mtg.github.io/essentia.js/) is the MTG's Essentia compiled to wasm. This wraps two of its algorithms, `RhythmExtractor2013` (beats and tempo) and `KeyExtractor`, as `beats/essentia` and `key/essentia`. It was run in a Chromium module Worker on two music tracks (read as 128.99 BPM with D# minor, and 119.99 BPM with C minor), and `dispose()` followed by a new run gave identical results.
-
-**The AGPL consequence, plainly.** Essentia.js is AGPL-3.0. A product that includes it (a web app that ships it to its users' browsers does) must offer the **complete source of the combined work under the AGPL** to every user, network users included. That is allowed for commercial products, so `commercialUse` stays true, but it is not possible for a closed-source product, so the entries say `copyleft: true`. Offer these two only in an app you are willing to release under the AGPL; a closed-source commercial app keeps them out of its menu (`info.commercialUse && !info.copyleft`). This is not legal advice: read [the licence](https://www.gnu.org/licenses/agpl-3.0.html), and ask the MTG whether a commercial licence is available if you need to stay closed.
-
-Essentia's own quirks, none of them about audiorective: its ES builds ship **no types** (only `dist/core_api.d.ts` for the core class), so you declare the two modules you import; the wasm module **initialises asynchronously**, so `EssentiaJS` appears on it some time after the import resolves and you wait for it; every vector must be **freed** (`arrayToVector` and every vector an algorithm returns); and its algorithms return `any`, so you give the results their real shape with a cast at that one place.
+Essentia.js is AGPL-3.0, so its entries set `copyleft: true`, and a closed-source commercial app keeps them out of its menu. This wraps its `RhythmExtractor2013` and `KeyExtractor`:
 
 ```typescript fragment: imports essentia.js, which the doc check does not install (AGPL-3.0, an app dependency, never a dependency of this repository)
 // essentia-shims.d.ts: the ES builds have no types
@@ -1458,13 +1024,7 @@ self.onmessage = async (event: MessageEvent<PCMData>) => {
 
 ### 4. Combine analyzers
 
-Both helpers return the same `DescribedAnalyzer` shape, so the result goes wherever an analyzer goes.
-
-`withOptions(analyzer, defaults | adjust)` gives every call default options, instead of rebuilding `info`, `native`, `analyzeWithNative` and `dispose` by hand: an object of defaults (the options of a call win field by field) or a function that gets the call's options and returns the ones to use. It covers `native()` and `analyzeWithNative()` too.
-
-`fallbackAnalyzer(primary, fallback)` is "the server first, the built-in if it fails". `fallback` is an analyzer, or a function that makes one (sync or async; called on first need, so a model fallback loads only when used). It falls back on `AnalysisRequestError` and on `AnalysisResultError` (a server that answers garbage has failed too), and rethrows everything else: an abort of the call's `signal`, and `RangeError` and `TypeError`, which are about the audio or the call, not the primary. `info` is the primary's, `native()` is the native output of whichever analyzer answered, and `dispose()` disposes both.
-
-An analyzer that sends the audio to a server must send it untouched: declare `sampleRate: "native"` and read `source` (the untouched `PCMData`) instead of `mono`, which `defineAnalyzer` has downmixed and resampled. `httpAnalyzer` already does this.
+`withOptions(analyzer, defaults | adjust)` gives every call default options. `fallbackAnalyzer(primary, fallback)` is "the server first, the built-in if it fails". `fallback` is an analyzer, or a function that makes one on first need. Both return a `DescribedAnalyzer`. An analyzer that sends the audio to a server must send it untouched: declare `sampleRate: "native"` and read `source` instead of `mono`.
 
 ```typescript fragment: needs a server and onnxruntime-web, which the doc check does not provide
 import * as ort from "onnxruntime-web/wasm";
@@ -1481,23 +1041,11 @@ const beats = withOptions(
 
 ### 5. A new category
 
-A result that fits no built-in kind (song sections, a transcription, a structure map) is a category of your own. Three steps: say what its result is, register its gate, then write analyzers of it exactly as for a built-in.
+A result that fits no built-in kind (song sections, a transcription) is a category of your own. Say what its result is, register its gate, then write analyzers of it as for a built-in.
 
-1. **The type.** Add it to `AnalysisResults` by declaration merging, in a module of your app (the declaration is global to your project once that file is part of it):
-
-   ```ts
-   declare module "@audiorective/analysis" {
-     interface AnalysisResults {
-       segments: { readonly segments: readonly { start: number; end: number; label: string }[] };
-     }
-   }
-   ```
-
-   `AnalysisKind` is `keyof AnalysisResults`, so `"segments"` is now a kind everywhere in the types.
-
-2. **The gate.** `defineAnalysisKind(kind, gate)` registers the checker that every result of the kind passes (the `normalizeAnalysis` of your kind) and returns a **handle**. `gate(raw, ctx)` gets what an analyzer produced and returns the result as a fresh value, or rejects it. `ctx` is a `GateContext`: `duration` (the source's, in seconds), `fail(field, problem)` (throws `AnalysisResultError`), `times(field, value)` (finite times inside `[0, duration]`, returned sorted and de-duplicated), `spans(field, value)` (`{ start, end, label }` with `0 <= start < end <= duration` and a non-empty string `label`, returned sorted by `start`, and no two spans overlapping: one that starts before the previous one ends fails naming `<field>[i].start`, while spans that touch, `end == next start`, are allowed; a result of consecutive spans such as sections or chords uses this as is), `number(field, value, range?)` (a finite number, within `{ min?, max? }`) and `string(field, value)`. A gate that throws anything else rejects with `AnalysisResultError` too.
-
-3. **Use the handle.** `httpAnalyzer`, `staticAnalyzer`, `defineAnalyzer`, `defineModelAnalyzer`, `registerAnalyzer`, `normalizeAnalysis` and `catalog` take the handle where they take a kind. Export the handle from the module that registers it and import it where you use it: importing runs the registration first, so a kind cannot be used before it exists (a kind name used before its registration throws `TypeError`). The plain name keeps working once it is registered. Ids stay `"<kind>/<name>"` (`"segments/halves"`).
+1. **The type.** Add it to `AnalysisResults` by declaration merging, as in the example below.
+2. **The gate.** `defineAnalysisKind(kind, gate)` registers the checker every result of the kind passes and returns a **handle**. `gate(raw, ctx)` returns the result as a fresh value, or rejects it with `ctx.fail`. `ctx` is a `GateContext` with the checks `times`, `spans`, `number` and `string`.
+3. **Use the handle.** Pass it where a kind goes: `httpAnalyzer`, `staticAnalyzer`, `defineAnalyzer`, `defineModelAnalyzer`, `registerAnalyzer`, `normalizeAnalysis` and `catalog`. Export it from the module that registers it and import it where you use it, so the registration runs first. A kind name used before its registration throws `TypeError`.
 
 ```typescript
 import {
@@ -1549,8 +1097,6 @@ console.log(
   server.info.id,
 );
 ```
-
-Registering a kind again **replaces** its gate (a module that runs twice, HMR and tests are safe), for the old handle and the name too. A built-in kind (`onsets`, `beats`, `key`, `loudness`, `tags`, `chords`) cannot be replaced: `defineAnalysisKind` throws `TypeError`. `defaultAnalyzerId(handle)` throws `RangeError` (a kind of your own has no built-in analyzer), and `catalog(handle)` lists what you registered with `registerAnalyzer`. The built-in kinds are registered through the same function, so a result of your own kind is checked the way theirs are.
 
 ## Common errors
 
@@ -1681,6 +1227,1168 @@ Registering a kind again **replaces** its gate (a module that runs twice, HMR an
 | `a4 must be a positive frequency in Hz, got <n>.`                                                                                                         | `LivePitch`'s `a4` is 0, negative or `NaN`                                                                                                                                                                                     | Pass the tuning, such as `440`                                                                                                                                                   |
 | `noteFromHz needs a positive frequency in Hz, got <n>.`                                                                                                   | `noteFromHz` got 0, a negative number or `NaN` (an unvoiced frame's `null` must be skipped first)                                                                                                                              | Check `frame.hz !== null` before calling                                                                                                                                         |
 | `noteFromHz needs a positive a4 in Hz, got <n>.`                                                                                                          | `noteFromHz`'s second argument is not a positive number                                                                                                                                                                        | Pass the tuning, such as `440`                                                                                                                                                   |
+
+## Reference
+
+### The socket and its results
+
+<!-- api: analysis AnalysisResults AnalysisKind AnalyzeOptions Analyzer DescribedAnalyzer AnalyzerInfo OnsetsResult BeatsResult TempoCandidate LoudnessResult KeyResult KeyCandidate TagsResult Tag ChordsResult ChordSegment PitchResult PitchFrame -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/analysis. Edit the JSDoc in packages/analysis/src, not this block. -->
+
+Maps each analysis kind to the result an analyzer of that kind returns. Every time is in seconds of the source audio. New kinds extend this interface; the socket itself does not change.
+
+```typescript fragment: generated from the declarations
+interface AnalysisResults {
+  onsets: OnsetsResult;
+  beats: BeatsResult;
+  loudness: LoudnessResult;
+  key: KeyResult;
+  tags: TagsResult;
+  chords: ChordsResult;
+  pitch: PitchResult;
+}
+```
+
+| Member     | What it does |
+| ---------- | ------------ |
+| `onsets`   | —            |
+| `beats`    | —            |
+| `loudness` | —            |
+| `key`      | —            |
+| `tags`     | —            |
+| `chords`   | —            |
+| `pitch`    | —            |
+
+The name of an analysis, a key of `AnalysisResults`. A kind of your own joins it by declaration merging, then `defineAnalysisKind` registers its gate: `ts declare module "@audiorective/analysis" { interface AnalysisResults { sections: { sections: { start: number; end: number; label: string }[] }; } } `
+
+```typescript fragment: generated from the declarations
+type AnalysisKind = keyof AnalysisResults;
+```
+
+Options every analyzer call accepts, the same for every analyzer.
+
+```typescript fragment: generated from the declarations
+interface AnalyzeOptions {
+  readonly signal?: AbortSignal;
+  readonly onProgress?: (fraction: number, stage?: string) => void;
+}
+```
+
+| Member       | What it does                                                                                                                                                                                                                                                                                                                                                                     |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `signal`     | Aborts the analysis; the returned promise then rejects with the platform `AbortError` (the signal's reason).                                                                                                                                                                                                                                                                     |
+| `onProgress` | Called as the analysis advances. `fraction` is the fraction done, 0 to 1 (not time remaining); within one `stage` it does not go down. `stage` names the phase when the analyzer has several (Beat This!: `"model"`, `"spectrogram"`, `"inference"`; S-KEY: `"model"`, `"inference"`) and is `undefined` when it has one. An analyzer that has nothing to report never calls it. |
+
+The socket: any function from audio to the result of kind `K` (a built-in, a wasm or ONNX wrapper, an HTTP plug). The minimal shape; see `DescribedAnalyzer` for what every analyzer in this package returns.
+
+```typescript fragment: generated from the declarations
+type Analyzer<K extends AnalysisKind> = (audio: PCMData, options?: AnalyzeOptions) => Promise<AnalysisResults[K]>;
+```
+
+The one shape every analyzer has, built-in or your own: calling it returns the category's result (the socket view: checked by `normalizeAnalysis` and cut to the source duration), and it carries `info`, `native()`, `analyzeWithNative()` and `dispose()`. It is an `Analyzer<K>`, so it goes wherever an analyzer goes. `Native` is what the analyzer produced before the gate: a model's output arrays, the DSP key finder's pitch-class profile, the loudness measurement, an HTTP server's raw `result`. `native()` and `analyzeWithNative()` run the same analysis as a call and are not checked by the gate (they may contain times past the end).
+
+```typescript fragment: generated from the declarations
+type DescribedAnalyzer<K extends AnalysisKind, Native = unknown> = Analyzer<K> & {
+  readonly info: AnalyzerInfo<K>;
+  native(audio: PCMData, options?: AnalyzeOptions): Promise<Native>;
+  analyzeWithNative(
+    audio: PCMData,
+    options?: AnalyzeOptions,
+  ): Promise<{
+    result: AnalysisResults[K];
+    native: Native;
+  }>;
+  dispose(): Promise<void>;
+};
+```
+
+| Member              | What it does                                                                                                                                                             |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `info`              | What the analyzer says about itself; listed in `catalog(kind)` when registered.                                                                                          |
+| `native`            | What the analyzer produced for `audio`, untouched.                                                                                                                       |
+| `analyzeWithNative` | Both views from one run.                                                                                                                                                 |
+| `dispose`           | Releases what the analyzer holds (a loaded model, caches) once the calls ahead of it have finished; a later call loads it again. Resolves at once when it holds nothing. |
+
+What a catalog lists about one analyzer. Listing a catalog downloads nothing.
+
+```typescript fragment: generated from the declarations
+interface AnalyzerInfo<K extends AnalysisKind = AnalysisKind> {
+  readonly id: string;
+  readonly kind: K;
+  readonly name: string;
+  readonly license: string;
+  readonly commercialUse: boolean;
+  readonly copyleft?: boolean;
+  readonly sampleRate: number | "native";
+  readonly downloadBytes: number;
+  readonly minSeconds?: number;
+  readonly notes?: string;
+}
+```
+
+| Member          | What it does                                                                                                                                                                                                                                                                                                                                                                      |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`            | Unique id: the category and a name, such as `"beats/beat-this-small0"`.                                                                                                                                                                                                                                                                                                           |
+| `kind`          | The category the analyzer belongs to.                                                                                                                                                                                                                                                                                                                                             |
+| `name`          | Display name, such as `"Beat This! (small)"`.                                                                                                                                                                                                                                                                                                                                     |
+| `license`       | SPDX licence of what runs: for a model, the weights' licence (it can differ from the code's).                                                                                                                                                                                                                                                                                     |
+| `commercialUse` | False when the licence forbids commercial use (for example CC BY-NC-SA weights).                                                                                                                                                                                                                                                                                                  |
+| `copyleft`      | True when using it obliges the product to release its own source under the licence (AGPL, GPL). Absent or false otherwise (none of the built-ins is copyleft). Not the same as `commercialUse`: an AGPL analyzer may be used commercially, in a product that is itself open source. Filter a closed-source commercial product's menu with `info.commercialUse && !info.copyleft`. |
+| `sampleRate`    | The rate the analyzer works at; the audio is resampled to it for you. `"native"` takes the audio's own rate.                                                                                                                                                                                                                                                                      |
+| `downloadBytes` | Bytes downloaded on first use (model and assets); 0 for pure code.                                                                                                                                                                                                                                                                                                                |
+| `minSeconds`    | Shortest audio it accepts, in seconds; shorter audio rejects with `RangeError`.                                                                                                                                                                                                                                                                                                   |
+| `notes`         | One line on what it is good and bad at.                                                                                                                                                                                                                                                                                                                                           |
+
+Onset (transient) times of a piece of audio.
+
+```typescript fragment: generated from the declarations
+interface OnsetsResult {
+  readonly times: readonly number[];
+}
+```
+
+| Member  | What it does                                                      |
+| ------- | ----------------------------------------------------------------- |
+| `times` | Onset times in seconds of the source audio, ascending and unique. |
+
+Beat grid of a piece of audio.
+
+```typescript fragment: generated from the declarations
+interface BeatsResult {
+  readonly beats: readonly number[];
+  readonly downbeats?: readonly number[];
+  readonly bpm?: number;
+  readonly tempoCandidates?: readonly TempoCandidate[];
+}
+```
+
+| Member            | What it does                                                                                                                                                                                                                     |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `beats`           | Beat times in seconds of the source audio, ascending and unique.                                                                                                                                                                 |
+| `downbeats`       | Times in seconds of the beats that start a bar; each one is also in `beats`.                                                                                                                                                     |
+| `bpm`             | Tempo in beats per minute; finite and above 0. An analyzer that returns `tempoCandidates` sets it to the first candidate.                                                                                                        |
+| `tempoCandidates` | Other readings of the tempo, most likely first: includes the double and the half of the main tempo, because a tracker often counts at the wrong octave. Each `weight` is from 0 to 1 and weights do not increase along the list. |
+
+One reading of the tempo: beats per minute and how likely it is, from 0 to 1.
+
+```typescript fragment: generated from the declarations
+interface TempoCandidate {
+  readonly bpm: number;
+  readonly weight: number;
+}
+```
+
+| Member   | What it does                                   |
+| -------- | ---------------------------------------------- |
+| `bpm`    | Tempo in beats per minute; finite and above 0. |
+| `weight` | Likelihood from 0 to 1; higher is more likely. |
+
+Loudness and peak level of a piece of audio, measured as ITU-R BS.1770-4 defines them. Each value is `null` when it is undefined for the audio.
+
+```typescript fragment: generated from the declarations
+interface LoudnessResult {
+  readonly integratedLUFS: number | null;
+  readonly truePeakDbTP: number | null;
+  readonly samplePeakDbFS: number | null;
+}
+```
+
+| Member           | What it does                                                                                                                                              |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `integratedLUFS` | Gated integrated loudness in LUFS. `null` for silence and for audio shorter than one 400 ms block.                                                        |
+| `truePeakDbTP`   | True peak in dBTP: the highest level of the signal between the samples, from 4 times oversampling. At least `samplePeakDbFS`. `null` for digital silence. |
+| `samplePeakDbFS` | Sample peak in dBFS: the highest absolute sample over all channels. `null` for digital silence.                                                           |
+
+The musical key of a piece of audio: one key for the whole piece.
+
+```typescript fragment: generated from the declarations
+interface KeyResult {
+  readonly tonic: KeyTonic;
+  readonly mode: KeyMode;
+  readonly confidence: number;
+  readonly scores?: readonly KeyCandidate[];
+}
+```
+
+| Member       | What it does                                                                                                        |
+| ------------ | ------------------------------------------------------------------------------------------------------------------- |
+| `tonic`      | The tonic, a pitch class name with sharps. A flat key is its sharp spelling: `"A#"` for B flat.                     |
+| `mode`       | The mode.                                                                                                           |
+| `confidence` | How far to trust the key, from 0 to 1. Not a probability; 0 means no key could be found (silence).                  |
+| `scores`     | Other readings, best first; the first entry is the key above. Scores are finite and do not increase along the list. |
+
+One reading of the key and how well it fits.
+
+```typescript fragment: generated from the declarations
+interface KeyCandidate {
+  readonly tonic: KeyTonic;
+  readonly mode: KeyMode;
+  readonly score: number;
+}
+```
+
+| Member  | What it does                                                                                                                                               |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tonic` | The tonic, a pitch class name with sharps.                                                                                                                 |
+| `mode`  | The mode.                                                                                                                                                  |
+| `score` | Fit of this key; finite, larger is better. A probability for a model, a correlation for the built-in analyzer. Only the order across the list is portable. |
+
+Whole-clip labels of a piece of audio: what it sounds like (instruments, voices, genres), with no times.
+
+```typescript fragment: generated from the declarations
+interface TagsResult {
+  readonly tags: readonly Tag[];
+  readonly vocabulary: string;
+}
+```
+
+| Member       | What it does                                                                                                             |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| `tags`       | Every label of the vocabulary, with its score, sorted by `score` from high to low (ties keep the vocabulary's order).    |
+| `vocabulary` | Names the label set the scores belong to, such as `"audioset-527"`; compare it before comparing scores across analyzers. |
+
+One label of a tag vocabulary and how strongly the audio matches it.
+
+```typescript fragment: generated from the declarations
+interface Tag {
+  readonly label: string;
+  readonly id: string;
+  readonly score: number;
+}
+```
+
+| Member  | What it does                                                                                                                              |
+| ------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `label` | The label, such as `"Guitar"`; non-empty.                                                                                                 |
+| `id`    | The label's stable identifier in its vocabulary (for AudioSet, the MID such as `"/m/0342h"`); non-empty and unique within a result.       |
+| `score` | How strongly the audio matches, from 0 to 1. Each label is scored on its own (several can be high at once); not a calibrated probability. |
+
+The chords of a piece of audio over time: a chord for each stretch.
+
+```typescript fragment: generated from the declarations
+interface ChordsResult {
+  readonly segments: readonly ChordSegment[];
+  readonly vocabulary: string;
+}
+```
+
+| Member       | What it does                                                                                                                      |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| `segments`   | The chord stretches in time order. They do not overlap and lie within the audio; gaps between them mean no label was given there. |
+| `vocabulary` | Names the label set the chords come from, such as `"lv-301"`; compare it before comparing chords across analyzers.                |
+
+One stretch of the audio with one chord.
+
+```typescript fragment: generated from the declarations
+interface ChordSegment {
+  readonly start: number;
+  readonly end: number;
+  readonly label: string;
+}
+```
+
+| Member  | What it does                                                                                                                                                                                                                                                                                                                                                                                               |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `start` | Start in seconds of the source audio; at least 0 and before `end`.                                                                                                                                                                                                                                                                                                                                         |
+| `end`   | End in seconds of the source audio; after `start` and at most the audio duration.                                                                                                                                                                                                                                                                                                                          |
+| `label` | The chord in Harte syntax (`root:quality(degrees)/bass`): `"C:maj"`, `"A:min7"`, `"D:maj/3"` (first inversion), `"N"` for no chord and `"X"` for a stretch the analyzer could not label. Non-empty. Never flattened to major or minor: extensions and the bass note stay in the label. `chordLabel` from `@audiorective/analysis/chords` turns it into the form a screen shows (`"C"`, `"Am7"`, `"D/F#"`). |
+
+The fundamental frequency (F0) of a monophonic sound over time: one frame every `hop` seconds.
+
+```typescript fragment: generated from the declarations
+interface PitchResult {
+  readonly hop: number;
+  readonly frames: readonly PitchFrame[];
+  readonly medianHz: number | null;
+  readonly voicedRatio: number;
+}
+```
+
+| Member        | What it does                                                                                    |
+| ------------- | ----------------------------------------------------------------------------------------------- |
+| `hop`         | Seconds between frames: frame `i` is at `time = i * hop`. Above 0.                              |
+| `frames`      | The frames in time order, from time 0 to the end of the audio. Empty for audio with no samples. |
+| `medianHz`    | The median of the voiced frames' `hz`; `null` when no frame is voiced.                          |
+| `voicedRatio` | The share of frames that are voiced, from 0 to 1; 0 for no frames.                              |
+
+One frame of a pitch curve.
+
+```typescript fragment: generated from the declarations
+interface PitchFrame {
+  readonly time: number;
+  readonly hz: number | null;
+  readonly clarity: number;
+}
+```
+
+| Member    | What it does                                                                                                                                  |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `time`    | Centre of the analysis window in seconds of the source audio: `index * hop`; at least 0 and at most the audio duration.                       |
+| `hz`      | The fundamental frequency in Hz (above 0), or `null` when the frame is unvoiced: silence, noise, or a clarity below the analyzer's threshold. |
+| `clarity` | How periodic the frame is, from 0 (noise) to 1 (a clean tone). Also given for unvoiced frames, so a caller can apply its own threshold.       |
+
+<!-- /api -->
+
+### Catalog and creation
+
+<!-- api: analysis catalog createAnalyzer defaultAnalyzerId registerAnalyzer CreateAnalyzerOptions ModelOptions MadmomOptions MadmomAssets SoxrOptions -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/analysis. Edit the JSDoc in packages/analysis/src, not this block. -->
+
+The analyzers of a kind, in a stable order: the built-ins first, the recommended default first among them, then the ones added with `registerAnalyzer`, in registration order. Listing downloads nothing. Throws `TypeError` for a kind that is not registered (a kind of your own needs `defineAnalysisKind` first).
+
+```typescript fragment: generated from the declarations
+function catalog<K extends AnalysisKind>(kindRef: KindRef<K>): readonly AnalyzerInfo[];
+```
+
+Makes the analyzer with catalog id `id`: any id `catalog(kind)` lists, a built-in or one you added with `registerAnalyzer`, with one options type (`CreateAnalyzerOptions`: the `ModelOptions` with `ort` optional, plus the fields of one analyzer: Beat This!'s `postprocessing`, DDC's `threshold`, EfficientAT's `padToSeconds`, LV-Chordia's `soxr`, madmom's `assets`). `ort` is required (and typed so) for every built-in that runs an ONNX model: without it the promise rejects with `TypeError` naming the id, before anything is imported or downloaded; an analyzer that needs no model (`key/dsp`, `loudness/bs1770`, `pitch/dsp`, a wrapped wasm library you registered) takes none, so `createAnalyzer(id)` and `createAnalyzer(id, {})` work for it. Call it once per analyzer and keep the result (a model analyzer loads its model on its first call). Ids are `"<kind>/<name>"`, and the type follows the prefix: a built-in id returns its exact type (`createAnalyzer("key/dsp")` is a `DescribedAnalyzer<"key", DspKeyNative>`; the ids that need no model take no `ort` (`pitch/dsp` reads its settings from `options.pitch`)), any other id typed `AnalyzerId<K>` (`"key/mine"`, or a variable you typed `` `key/${string}` ``) returns a `DescribedAnalyzer<K>`, and a plain `string` returns a `DescribedAnalyzer<AnalysisKind>`. A built-in's category entry is loaded with a dynamic `import()` on the call, so the root imports no model code until you ask for one, and the promise rejects with the entry's load error if it cannot load. Rejects with `TypeError` for an id that is not in the catalog, and when the analyzer built is of another kind than the id's prefix. An analyzer whose `commercialUse` is false (the four madmom ids, or one you registered so) needs `acceptNoncommercialLicense: true` in `options`: without it the promise rejects with `TypeError` before the entry is imported or anything is downloaded.
+
+```typescript fragment: generated from the declarations
+function createAnalyzer<Id extends ModelFreeAnalyzerId>(id: Id, options?: CreateAnalyzerOptions): Promise<CreatedAnalyzer<Id>>;
+function createAnalyzer<Id extends NoncommercialAnalyzerId>(
+  id: Id,
+  options: WithOrt<CreateAnalyzerOptions> & NoncommercialAcknowledgement,
+): Promise<CreatedAnalyzer<Id>>;
+function createAnalyzer<Id extends Exclude<BuiltinAnalyzerId, NoncommercialAnalyzerId | ModelFreeAnalyzerId>>(
+  id: Id,
+  options: WithOrt<CreateAnalyzerOptions>,
+): Promise<CreatedAnalyzer<Id>>;
+function createAnalyzer<Id extends AnalyzerId>(id: Id, ...options: RegisteredOptions<Id>): Promise<DescribedAnalyzer<KindOfId<Id>>>;
+function createAnalyzer<Id extends string>(id: Id, ...options: RegisteredOptions<Id>): Promise<DescribedAnalyzer<AnalysisKind>>;
+```
+
+The id of the recommended built-in analyzer of a kind: the first entry of its built-in catalog, typed as that literal (`"onsets/ddc"`, `"beats/beat-this-small0"`, `"key/s-key"`, `"loudness/bs1770"`, `"tags/efficientat"`, `"chords/lv-chordia"`, `"pitch/dsp"`) so `createAnalyzer(defaultAnalyzerId(kind), options)` needs no cast. Throws `RangeError` when the category has no built-in analyzer (a type of `never`), and `TypeError` for an unknown kind.
+
+```typescript fragment: generated from the declarations
+function defaultAnalyzerId<K extends AnalysisKind>(kindRef: KindRef<K>): DefaultAnalyzerId<K>;
+```
+
+Lists an analyzer in `catalog(info.kind)` and lets `createAnalyzer(info.id, options)` build it by calling `factory(options)`. The factory runs on every `createAnalyzer` call (so it can use the `ort` of that call) and may be asynchronous; it should return a new analyzer each time. Registering an id again replaces the earlier entry (info and factory, keeping its place in the list), so a module that runs twice (HMR, tests) is safe. The id must be `"<kind>/<name>"` with `kind` equal to `info.kind` and a non-empty name, so `createAnalyzer` can type it from the id; any other id, and a built-in id, throws `TypeError`. A bad `sampleRate` throws `RangeError`. Nothing is built or downloaded until `createAnalyzer` is called.
+
+```typescript fragment: generated from the declarations
+function registerAnalyzer<K extends AnalysisKind>(info: RegisterInfo<K>, factory: AnalyzerFactory<K>): void;
+```
+
+What `createAnalyzer` passes to a factory: the `ModelOptions`, plus `postprocessing` (only Beat This! reads it), `threshold` (only DDC reads it), `padToSeconds` (only EfficientAT reads it), `soxr` (only LV-Chordia reads it), `assets` (only madmom reads it) and `acceptNoncommercialLicense` (required by the analyzers whose licence forbids commercial use); others ignore them.
+
+```typescript fragment: generated from the declarations
+interface CreateAnalyzerOptions extends Omit<ModelOptions, "ort"> {
+  readonly ort?: OrtModule;
+  readonly postprocessing?: "peaks" | "dbn";
+  readonly threshold?: number;
+  readonly padToSeconds?: number;
+  readonly soxr?: SoxrOptions;
+  readonly pitch?: DspPitchOptions;
+  readonly assets?: MadmomAssets;
+  readonly acceptNoncommercialLicense?: true;
+}
+```
+
+| Member                       | What it does                                                                                                                                                                                                                                                                                                                                       |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ort`                        | The `onnxruntime-web` module. Optional here because an analyzer that needs no ONNX model (the DSP key finder, a wrapped wasm library) takes none; every built-in analyzer that runs a model needs it, and `createAnalyzer` rejects with a `TypeError` naming the id when it is missing. A factory you register that does need it checks it itself. |
+| `postprocessing`             | Beat This! only: `"peaks"` (default) or `"dbn"`.                                                                                                                                                                                                                                                                                                   |
+| `threshold`                  | `onsets/ddc` only: the salience a peak needs to count as an onset, 0 to 1; 0.20 by default.                                                                                                                                                                                                                                                        |
+| `padToSeconds`               | `tags/efficientat` only: pad shorter audio with silence to this many seconds before tagging (the model was trained on 10 s clips); never done unless you set it.                                                                                                                                                                                   |
+| `soxr`                       | `chords/lv-chordia` only: where its Soxr resampler comes from instead of the copy the package ships (see `SoxrOptions`).                                                                                                                                                                                                                           |
+| `pitch`                      | `pitch/dsp` only: its range, hop and thresholds (see `DspPitchOptions`).                                                                                                                                                                                                                                                                           |
+| `assets`                     | The madmom ids only: every file of the task as `{ url, sha256 }`, in place of the pinned Hugging Face files (see `MadmomAssets`).                                                                                                                                                                                                                  |
+| `acceptNoncommercialLicense` | `true` confirms you have read the licence of the weights and that your use is non-commercial. `createAnalyzer` requires it for every analyzer whose `commercialUse` is false (the madmom ids) and throws `TypeError` without it, before it imports or downloads anything.                                                                          |
+
+The options every ONNX-model analyzer factory takes (`ort` is required there). `createAnalyzer` and the factories you give `registerAnalyzer` take `CreateAnalyzerOptions`, the same fields with `ort` optional. A factory adds its own fields (Beat This!: `model`, `postprocessing`).
+
+```typescript fragment: generated from the declarations
+interface ModelOptions {
+  readonly ort: OrtModule;
+  readonly fetch?: typeof fetch;
+  readonly executionProviders?: string[];
+  readonly modelUrl?: string | URL;
+  readonly modelSha256?: string;
+}
+```
+
+| Member               | What it does                                                                                                                                           |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ort`                | The `onnxruntime-web` module. Choose its wasm path and thread count on `ort.env.wasm` before the first call.                                           |
+| `fetch`              | The `fetch` for model files; defaults to the global one.                                                                                               |
+| `executionProviders` | ONNX execution providers; default `["wasm"]`.                                                                                                          |
+| `modelUrl`           | URL of a model file to use instead of the pinned download (a mirror, or a copy served from your own origin). Requires `modelSha256`.                   |
+| `modelSha256`        | Lowercase hex SHA-256 of the file at `modelUrl`; required with it, and checked before a session is created. The pinned models' checksums are built in. |
+
+Options of the four madmom factories (`madmomKeyAnalyzer`, `madmomOnsetsAnalyzer`, `madmomChordsAnalyzer`, `madmomBeatsAnalyzer`): the `ModelOptions`, the licence acknowledgement and, optionally, every file of the task from your own origin.
+
+```typescript fragment: generated from the declarations
+interface MadmomOptions extends ModelOptions, NoncommercialAcknowledgement {
+  readonly assets?: MadmomAssets;
+}
+```
+
+| Member   | What it does                                                                                                                                                                                    |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `assets` | Every file of the task as `{ url, sha256 }`, in place of the pinned Hugging Face files; a complete replacement (see `MadmomAssets`). Not with `modelUrl`, which replaces the network file only. |
+
+Where a madmom task gets its files: one entry per file of the task, each a `url` and the lowercase hex `sha256` of the bytes there (checked before the file is used). A complete replacement, so a mirror or a copy on your own origin needs every file of the task; `Object.keys` of the pinned set are the names (`key.onnx`, `cnn-frontend.json`; `onset.onnx`, `cnn-frontend.json`; `deep-chroma.onnx`, `chords-frontend.json`, `crf-layout.json`, `crf-weights.f32`; `downbeats.onnx`, `downbeats-frontend.json`, `dbn-config.json`).
+
+```typescript fragment: generated from the declarations
+type MadmomAssets = Readonly<
+  Record<
+    string,
+    {
+      readonly url: string;
+      readonly sha256: string;
+    }
+  >
+>;
+```
+
+Where LV-Chordia gets its Soxr resampler (the `wasm-audio-resampler@2.0.0` WebAssembly module and its loader). The package ships both and resolves the wasm next to its own entry, which works wherever the bundler or the server keeps that file beside the entry; set this when it does not (a host that rewrites asset URLs, a CDN or your own origin, a rebuilt resampler).
+
+```typescript fragment: generated from the declarations
+interface SoxrOptions {
+  readonly factory?: (options: { wasmBinary: Uint8Array }) => Promise<unknown>;
+  readonly wasmUrl?: string | URL;
+  readonly wasmSha256?: string;
+}
+```
+
+| Member       | What it does                                                                                                                                                                                                                           |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `factory`    | Builds the resampler module from the wasm bytes: the `Soxr` factory of `wasm-audio-resampler`'s loader (its `soxr_wasm.js`) as an ES module default export. Default: the loader the package ships.                                     |
+| `wasmUrl`    | URL of `soxr.wasm`. Default: the copy the package ships, next to its `/chords` entry.                                                                                                                                                  |
+| `wasmSha256` | Lowercase hex SHA-256 of the file at `wasmUrl`; the binary is checked before it runs. Default: the pinned `wasm-audio-resampler@2.0.0` binary's, so a copy of it served from another URL needs none, and a different build needs this. |
+
+<!-- /api -->
+
+### The gate and the HTTP plug
+
+<!-- api: analysis normalizeAnalysis httpAnalyzer HttpAnalyzerOptions staticAnalyzer AnalysisResultError AnalysisRequestError isGenericTag GENERIC_TAG_LABELS -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/analysis. Edit the JSDoc in packages/analysis/src, not this block. -->
+
+The gate every analyzer's output passes before an app sees it. Returns a fresh result of kind `kind` with times sorted and de-duplicated (exact equality), and drops fields the kind does not define. Throws `AnalysisResultError` (naming the kind and field) when a time is not a finite number or lies outside `[0, durationSeconds]` (out-of-range values are rejected, never clipped, so a wrong sample-rate or unit mix-up shows up instead of being hidden), when `downbeats` are not a subset of `beats`, when `bpm` is not finite and above 0, when a loudness level is neither `null` nor a finite number, when a key has an unknown `tonic` or `mode`, a `confidence` outside 0 to 1, or `scores` that are malformed, repeat a key, increase, or do not start with the key itself, or when a tag has an empty `label` or `id`, a repeated `id` or a `score` outside 0 to 1 (the tags come back sorted by score, high to low), or when a chord stretch has an empty `label`, a time outside the audio, an `end` that is not after its `start`, or overlaps the stretch before it (the segments come back sorted by `start`). `kind` is a built-in kind's name, the name of a kind added with `defineAnalysisKind` or its handle; the gate of a kind of your own is the one you gave it. The rest of the rules: `tempoCandidates` each have a finite `bpm` above 0 and a `weight` from 0 to 1, with weights that do not increase; `tags` and `chords` carry a non-empty `vocabulary`; a pitch result has a `hop` above 0, `frames` whose `time` lies inside the audio and strictly increases, an `hz` that is `null` or above 0, a `clarity` from 0 to 1, a `medianHz` that is `null` or above 0 and a `voicedRatio` from 0 to 1. Throws `TypeError` for an unknown kind and `RangeError` when `durationSeconds` is not a finite number of at least 0.
+
+```typescript fragment: generated from the declarations
+function normalizeAnalysis<K extends AnalysisKind>(kind: KindRef<K>, raw: unknown, durationSeconds: number): AnalysisResults[K];
+```
+
+An analyzer that sends the audio to an HTTP server (`native()` is the response's raw `result`; `dispose()` does nothing). It POSTs the audio as WAV bytes (`Content-Type: audio/wav`, same sample rate and channels as the input) and expects JSON `{ "version": 1, "kind": "<kind>", "result": { ... } }`; `result` then passes `normalizeAnalysis`. A failed request, a non-2xx status, a body that is not JSON, or a wrong `version` or `kind` rejects with `AnalysisRequestError` (`status` when a response arrived, `cause` when there is an underlying error); an invalid `result` rejects with `AnalysisResultError`. Aborting through `options.signal` rejects with the platform `AbortError` (the signal's reason), not an `AnalysisRequestError`. The server answers one URL per kind: the request carries no kind, no query string and no multipart body. The body of a non-2xx answer is ignored. The server may return unsorted or duplicated times, which the gate repairs, but not times outside the audio, which it rejects.
+
+```typescript fragment: generated from the declarations
+function httpAnalyzer<K extends AnalysisKind>(kindRef: KindRef<K>, options: HttpAnalyzerOptions): DescribedAnalyzer<K>;
+```
+
+Options of `httpAnalyzer`.
+
+```typescript fragment: generated from the declarations
+interface HttpAnalyzerOptions {
+  readonly url: string | URL;
+  readonly headers?: HeadersInit;
+  readonly fetch?: typeof fetch;
+  readonly bitDepth?: 16 | 24 | 32;
+}
+```
+
+| Member     | What it does                                                                          |
+| ---------- | ------------------------------------------------------------------------------------- |
+| `url`      | The endpoint that receives the POST.                                                  |
+| `headers`  | Extra request headers, such as `Authorization`. `Content-Type` is always `audio/wav`. |
+| `fetch`    | The `fetch` to use; defaults to the global one.                                       |
+| `bitDepth` | Sample format of the uploaded WAV: 16 (default), 24 or 32.                            |
+
+An analyzer that ignores the audio and returns `result` (`native()` is `result` as given; `dispose()` does nothing), checked by `normalizeAnalysis` against each call's audio duration. For tests, demos, and times you already have. Rejects with the signal's reason when `options.signal` is already aborted.
+
+```typescript fragment: generated from the declarations
+function staticAnalyzer<K extends AnalysisKind>(kindRef: KindRef<K>, result: AnalysisResults[K]): DescribedAnalyzer<K, AnalysisResults[K]>;
+```
+
+Thrown when an analyzer's output breaks the rules of its kind; `kind` and `field` name what was wrong (`times[3]`, `bpm`).
+
+```typescript fragment: generated from the declarations
+class AnalysisResultError extends Error {
+  readonly kind: AnalysisKind;
+  readonly field: string;
+  constructor(kind: AnalysisKind, field: string, problem: string);
+}
+```
+
+| Member  | What it does                                                                                             |
+| ------- | -------------------------------------------------------------------------------------------------------- |
+| `kind`  | The analysis kind whose result was rejected.                                                             |
+| `field` | The offending field, for example `times[3]` or `bpm`; `result` when the whole value has the wrong shape. |
+
+Thrown when `httpAnalyzer` could not get a valid response; `status` is the HTTP status when one arrived, `cause` the underlying error.
+
+```typescript fragment: generated from the declarations
+class AnalysisRequestError extends Error {
+  readonly kind: AnalysisKind;
+  readonly status: number | undefined;
+  constructor(
+    kind: AnalysisKind,
+    message: string,
+    options?: {
+      status?: number;
+      cause?: unknown;
+    },
+  );
+}
+```
+
+| Member   | What it does                                                                     |
+| -------- | -------------------------------------------------------------------------------- |
+| `kind`   | The analysis kind that was requested.                                            |
+| `status` | The HTTP status code, or `undefined` when no response arrived (network failure). |
+
+Whether `tag` (a `Tag`, or any object with its AudioSet `label`) is one of `GENERIC_TAG_LABELS`.
+
+```typescript fragment: generated from the declarations
+function isGenericTag(tag: Pick<Tag, "label">): boolean;
+```
+
+The AudioSet labels of the `tags` kind that fit almost every track or are not about the sound of the music: broad parents ("Music", "Musical instrument"), noise and silence, and room or setting descriptions. An app that shows the best few tags of a track skips these (`isGenericTag`) so the list says something.
+
+```typescript fragment: generated from the declarations
+GENERIC_TAG_LABELS: ReadonlySet<string>;
+```
+
+<!-- /api -->
+
+### Writing analyzers
+
+<!-- api: analysis defineAnalyzer defineModelAnalyzer defineAnalysisKind withOptions fallbackAnalyzer GateContext -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/analysis. Edit the JSDoc in packages/analysis/src, not this block. -->
+
+Wraps your function as an analyzer of a built-in category, in the full `DescribedAnalyzer` shape. Before your function runs, the audio is downmixed and resampled to `info.sampleRate` (each rate once per source, cached); after, the result passes `normalizeAnalysis` against the source duration, so a broken result fails with `AnalysisResultError` naming the field. Calls run one at a time per analyzer; a signal that is already aborted rejects with its reason before the function starts, and one aborted while the function runs rejects after it returns. With a function, what it returns is the raw result: the gate checks it and `native()` returns it as it came. Pass `{ run, toResult }` instead when the function produces something richer (a profile, scores, an embedding): `run` returns it, `native()` returns it untouched, and `toResult` turns it into the category's raw result for the gate. `dispose()` resolves once the calls ahead of it have finished (there is no model to release). Throws `RangeError` for a `sampleRate` that is not a positive number or `"native"`. It is not listed in the catalog: to list it and let `createAnalyzer` build it, pass it to `registerAnalyzer`.
+
+```typescript fragment: generated from the declarations
+function defineAnalyzer<K extends AnalysisKind>(
+  kind: KindRef<K>,
+  info: AnalyzerInfoInput,
+  run: (audio: PreparedAudio, options: RunOptions) => AnalysisResults[K] | Promise<AnalysisResults[K]>,
+): DescribedAnalyzer<K, AnalysisResults[K]>;
+function defineAnalyzer<K extends AnalysisKind, Native>(
+  kind: KindRef<K>,
+  info: AnalyzerInfoInput,
+  spec: {
+    run(audio: PreparedAudio, options: RunOptions): Native | Promise<Native>;
+    toResult(native: Native, audio: PreparedAudio): AnalysisResults[K];
+  },
+): DescribedAnalyzer<K, Native>;
+```
+
+Builds a model-backed analyzer from its parts, in the full `DescribedAnalyzer` shape. It owns what every model analyzer repeats: the lazy load (retried after a failure, never cached when it fails), the serial queue (calls and `dispose()` share it, so a release never lands in the middle of a run), the audio preparation and result checks of `defineAnalyzer`, and the two views of one run (`native`, `analyzeWithNative`). All share one loaded model: it loads on the first call, and `dispose()` releases it (a later call loads it again).
+
+```typescript fragment: generated from the declarations
+function defineModelAnalyzer<K extends AnalysisKind, Model, Native>(
+  kindRef: KindRef<K>,
+  info: AnalyzerInfoInput,
+  spec: ModelSpec<Model, Native, K>,
+): DescribedAnalyzer<K, Native>;
+```
+
+Adds a category of analysis. `gate` is the kind's result checker: it gets what an analyzer produced and a `GateContext`, and returns the result (a fresh value; the raw one is never given to the app) or rejects it with `context.fail(field, problem)`. A gate that throws anything else rejects with `AnalysisResultError` too. The returned handle goes wherever a kind goes (`httpAnalyzer`, `staticAnalyzer`, `defineAnalyzer`, `defineModelAnalyzer`, `registerAnalyzer`, `normalizeAnalysis`, `catalog`); the plain name keeps working once the kind is registered. Ids of analyzers of the kind stay `"<kind>/<name>"`. For the TypeScript type of the result, declare it on `AnalysisResults` first (declaration merging; see the guide). Registering a kind again replaces its gate (a module that runs twice is safe: HMR, tests); a built-in kind (`onsets`, `beats`, `key`, `loudness`, `tags`) throws `TypeError`, as does an empty `kind` or one with a `/`.
+
+```typescript fragment: generated from the declarations
+function defineAnalysisKind<K extends AnalysisKind>(kind: K, gate: KindGate<K>): AnalysisKindHandle<K>;
+```
+
+Wraps `analyzer` so every call uses default call options, in the same `DescribedAnalyzer` shape (`info` and `dispose()` are the analyzer's own; `native` and `analyzeWithNative` get the same options as a plain call). Pass an object of defaults (`{ onProgress }`, `{ signal }`): the options of a call win field by field. Pass a function to combine them yourself: it gets the call's options (`{}` when the call gave none) and returns the ones to use. `ts const logged = withOptions(analyzer, { onProgress: (fraction, stage) => console.log(stage, fraction) }); `
+
+```typescript fragment: generated from the declarations
+function withOptions<K extends AnalysisKind, Native>(
+  analyzer: DescribedAnalyzer<K, Native>,
+  defaultsOrAdjust: AnalyzeOptions | ((options: AnalyzeOptions) => AnalyzeOptions),
+): DescribedAnalyzer<K, Native>;
+```
+
+An analyzer that tries `primary` and, when it cannot answer, runs `fallback`: "the server first, the built-in when it is down". `fallback` is an analyzer or a function that makes one (sync or async), called on first need and kept until `dispose()` (a later fallback call makes it again), so a fallback that loads a model costs nothing while the primary works. It falls back on `AnalysisRequestError` (offline, HTTP error, model load failure) and on `AnalysisResultError` (the primary answered with an invalid result, which is the primary failing too). It rethrows everything else: an abort (the call's `signal` aborted, whichever analyzer was running), `RangeError` and `TypeError`, which are about the audio or the call, not the primary. If the fallback fails, its error is thrown. `info` is the primary's, `native()` is the native output of whichever analyzer answered, and `dispose()` disposes both (the fallback only if it was made), even if one of them rejects (the first rejection is rethrown). Both must make the same kind; a custom analyzer that sends untouched audio to a server declares `sampleRate: "native"` and reads `source` in `defineAnalyzer`.
+
+```typescript fragment: generated from the declarations
+function fallbackAnalyzer<K extends AnalysisKind, N1, N2>(
+  primary: DescribedAnalyzer<K, N1>,
+  fallback: DescribedAnalyzer<K, N2> | (() => DescribedAnalyzer<K, N2> | Promise<DescribedAnalyzer<K, N2>>),
+): DescribedAnalyzer<K, N1 | N2>;
+```
+
+What a kind's gate gets next to the raw value: the audio's duration and the checks every result of a new kind needs. Each check returns the checked (and, for lists, normalized) value, or throws `AnalysisResultError` naming the kind and `field`.
+
+```typescript fragment: generated from the declarations
+interface GateContext {
+  readonly duration: number;
+  fail(field: string, problem: string): never;
+  times(field: string, value: unknown): number[];
+  spans(field: string, value: unknown): Span[];
+  number(field: string, value: unknown, range?: NumberRange): number;
+  string(field: string, value: unknown): string;
+}
+```
+
+| Member     | What it does                                                                                                                                                                                                                                                                                                                                                                                               |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `duration` | Duration of the source audio in seconds.                                                                                                                                                                                                                                                                                                                                                                   |
+| `fail()`   | Rejects the result: throws `AnalysisResultError(kind, field, problem)`; the message reads `Analysis result for "<kind>" is invalid: <field> <problem>.`                                                                                                                                                                                                                                                    |
+| `times()`  | A list of times: finite numbers inside `[0, duration]`. Returns it sorted, with exact duplicates removed.                                                                                                                                                                                                                                                                                                  |
+| `spans()`  | A list of `{ start, end, label }`: finite times with `0 <= start < end <= duration`, a non-empty string `label`, and no two spans overlapping (a span may start exactly where the previous one ends). Returns fresh objects sorted by `start`, so the result is ascending and non-overlapping. An overlap fails naming the later span's `start` by its position in the input, such as `segments[3].start`. |
+| `number()` | A finite number, inside `range` when one is given.                                                                                                                                                                                                                                                                                                                                                         |
+| `string()` | A string (it can be empty; use `spans` or your own check for labels that must not be).                                                                                                                                                                                                                                                                                                                     |
+
+<!-- /api -->
+
+### Spectrum and parts
+
+<!-- api: analysis/dsp fft createStft windowFunction melFilterbank measureSpectrogram SpectrogramOptions Spectrogram fetchVerified preparePCM lazy serialQueue -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/analysis. Edit the JSDoc in packages/analysis/src, not this block. -->
+
+The discrete Fourier transform of one real frame, `X[k] = sum x[n] e^(-2 pi i k n / size)`, with no scaling and no window (multiply the frame by {@link windowFunction} first). `frame.length` must be a power of two from 2 to 65536. Because the input is real, the upper half of the spectrum mirrors the lower, so only bins `0 ... size / 2` come back. Bin `k` is at `k * sampleRate / size` hertz. Parseval holds in this form: `sum x[n]^2 = (|X[0]|^2 + 2 sum_{k=1}^{size/2-1} |X[k]|^2 + |X[size/2]|^2) / size`. Computed in 64-bit floats, returned as 32-bit.
+
+```typescript fragment: generated from the declarations
+function fft(frame: ArrayLike<number>): FftResult;
+```
+
+Builds the transform for `size`, `hop` and `window` (a name, or the `size` samples to use).
+
+```typescript fragment: generated from the declarations
+function createStft(size: number, hop: number, window: WindowKind | Float64Array): Stft;
+```
+
+The samples of a window of `length` points. `periodic` (default `true`) is the form for spectral analysis, where the window repeats with period `length` (`0.5 - 0.5 cos(2 pi i / length)` for Hann); `false` is the symmetric form for filter design (period `length - 1`).
+
+```typescript fragment: generated from the declarations
+function windowFunction(kind: WindowKind, length: number, periodic?: boolean): Float64Array;
+```
+
+Builds a mel filterbank for magnitude spectra of `fftSize` at `sampleRate` (the same filters as `torchaudio.functional.melscale_fbanks(norm=None, mel_scale="slaney")`). Throws `SpectrumArgumentError` for a size that is not a power of two, `bands` below 1 or a frequency range that is not `0 <= fMin < fMax <= sampleRate / 2`.
+
+```typescript fragment: generated from the declarations
+function melFilterbank(options: MelFilterbankOptions): MelFilterbank;
+```
+
+The short-time Fourier magnitude spectrogram of `audio` (every channel averaged to mono). Frames are centred: frame `t` is centred on sample `t * hop`, with the signal reflected at both ends, so the first frame is centred on the first sample and there are `1 + floor(samples / hop)` frames (the framing of `torch.stft(center=True)` and of the Beat This! front end). Amplitudes are scaled so that a sine of amplitude `A` peaks at `A` in its bin whatever the window and size (the window's coherent gain is divided out). `"log"` and `"mel"` give decibels relative to a full-scale sine (0 dB), floored at -120 dB. The mel rows are triangular filters over the amplitude bins with unit height, so a sine on a filter's centre reads about its amplitude. Pure, synchronous and free of DOM.
+
+```typescript fragment: generated from the declarations
+function measureSpectrogram(audio: PCMData, options?: SpectrogramOptions): Spectrogram;
+```
+
+Options of {@link measureSpectrogram}.
+
+```typescript fragment: generated from the declarations
+interface SpectrogramOptions {
+  fftSize?: number;
+  hop?: number;
+  window?: WindowKind;
+  scale?: "linear" | "log" | "mel";
+  melBands?: number;
+  minHz?: number;
+  maxHz?: number;
+}
+```
+
+| Member     | What it does                                                                                                                                                                                                  |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `fftSize`  | Transform size, a power of two from 2 to 65536. Default 2048.                                                                                                                                                 |
+| `hop`      | Samples between the centres of neighbouring frames, at least 1. Default `fftSize / 4`.                                                                                                                        |
+| `window`   | The window applied to each frame. Default `"hann"`.                                                                                                                                                           |
+| `scale`    | `"linear"` (default): one row per FFT bin (`fftSize / 2 + 1`), values are amplitudes. `"log"`: the same bins in decibels. `"mel"`: `melBands` rows spaced evenly on the Slaney mel scale, values in decibels. |
+| `melBands` | Mel rows for `scale: "mel"`, at least 1. Default 128.                                                                                                                                                         |
+| `minHz`    | Lowest frequency of the mel rows in hertz. Default 0.                                                                                                                                                         |
+| `maxHz`    | Highest frequency of the mel rows in hertz, at most the Nyquist frequency. Default the Nyquist frequency.                                                                                                     |
+
+A spectrogram: `frames` rows in time, `bins` columns in frequency, row-major in `data`.
+
+```typescript fragment: generated from the declarations
+interface Spectrogram {
+  readonly frames: number;
+  readonly bins: number;
+  readonly data: Float32Array;
+  readonly times: Float32Array;
+  readonly frequencies: Float32Array;
+}
+```
+
+| Member        | What it does                                                                                                                                                        |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `frames`      | Number of frames (time steps): `1 + floor(samples / hop)`, 0 for empty audio.                                                                                       |
+| `bins`        | Values per frame: FFT bins for `"linear"` and `"log"`, `melBands` for `"mel"`.                                                                                      |
+| `data`        | `frames * bins` values, frame after frame: the value of frame `t` and bin `b` is `data[t * bins + b]`. Amplitudes for `"linear"`, decibels for `"log"` and `"mel"`. |
+| `times`       | The time of the centre of every frame in seconds: `t * hop / sampleRate`.                                                                                           |
+| `frequencies` | The frequency of every bin in hertz: the FFT bin frequency, or the centre of the mel triangle.                                                                      |
+
+Downloads a file and checks its SHA-256 before returning the bytes, so a session is never created from unverified bytes. A failed download, a non-2xx answer or a wrong checksum rejects with `AnalysisRequestError(kind, ...)` (`status` is the HTTP status when there was one); nothing is kept on failure, so a later call downloads again. `sha256` is lowercase hex.
+
+```typescript fragment: generated from the declarations
+function fetchVerified(kind: AnalysisKind, url: string | URL, sha256: string, options?: FetchVerifiedOptions): Promise<Uint8Array>;
+```
+
+Mono at a chosen rate: the mean of the channels, resampled with core's Kaiser-windowed sinc (`resamplePCM`), the same preparation the built-in analyzers use. `sampleRate: "native"` only downmixes. The result is cached per source object and rate, so a second analyzer of the same audio at the same rate does not resample again; pass a new `PCMData` object after changing the samples. Throws `RangeError` for a rate that is not a positive finite number.
+
+```typescript fragment: generated from the declarations
+function preparePCM(
+  audio: PCMData,
+  options: {
+    readonly sampleRate: number | "native";
+  },
+): PreparedPCM;
+```
+
+Loads a value once, on first use, and keeps it. `get()` calls that arrive while the load runs share it. A failed load is not kept, so the next `get()` loads again. `reset()` forgets the value and passes it to `release` (waiting for a load that is still running), so a later `get()` loads a fresh one.
+
+```typescript fragment: generated from the declarations
+function lazy<T>(
+  load: () => Promise<T>,
+  release?: (value: T) => void | Promise<void>,
+): {
+  get(): Promise<T>;
+  reset(): Promise<void>;
+};
+```
+
+Runs tasks one after the other. A rejected task does not stop the ones behind it, so a failed model download can be retried. A model session must not run two calls at once, so every call to one goes through here.
+
+```typescript fragment: generated from the declarations
+function serialQueue(): <T>(task: () => Promise<T>) => Promise<T>;
+```
+
+<!-- /api -->
+
+### Loudness
+
+<!-- api: analysis/loudness measureLoudness loudnessAnalyzer -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/analysis. Edit the JSDoc in packages/analysis/src, not this block. -->
+
+Measures the integrated loudness (BS.1770-4 with the two gates), the true peak (4 times oversampling with the interpolation filter of the standard's Annex 2, at every sample rate) and the sample peak of `audio`. Every channel counts with weight 1 (mono and stereo; surround weights are not applied). The true peak is at least the sample peak. Pure, synchronous and free of DOM, so it runs anywhere, including in a Worker; the cost is linear in the length (a minute of stereo at 48 kHz takes well under a second).
+
+```typescript fragment: generated from the declarations
+function measureLoudness(audio: PCMData): LoudnessResult;
+```
+
+The built-in loudness analyzer: `measureLoudness` behind the socket, so loudness can be requested like any other kind (and swapped for a server through `httpAnalyzer("loudness", ...)`). It measures every channel at the audio's own rate (id `"loudness/bs1770"`). `native()` is the measurement itself; `dispose()` resolves at once. Rejects with the signal's reason when `options.signal` is already aborted.
+
+```typescript fragment: generated from the declarations
+loudnessAnalyzer: DescribedAnalyzer<"loudness", LoudnessResult>;
+```
+
+<!-- /api -->
+
+### Live taps
+
+<!-- api: analysis/live LiveAnalyzer LiveAnalyzerOptions LiveLoudness LiveLoudnessLevels LivePitch LivePitchOptions LivePitchReading PitchReading -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/analysis. Edit the JSDoc in packages/analysis/src, not this block. -->
+
+A pass-through tap that exposes the realtime spectrum and waveform of audio flowing through it. Wrap any node by wiring `source → analyser.input` and `analyser.output → destination`. LiveAnalyzer data is **not reactive** — it changes every audio frame with no signal to subscribe to. Poll it from your render loop (`app.ticker`, `requestAnimationFrame`, `useFrame`), not from an `effect()` or `useValue()`. `ts const analyser = new LiveAnalyzer(ctx, { fftSize: 256 }); synth.output.connect(analyser.input); analyser.output.connect(ctx.destination); const bins = analyser.createFrequencyBuffer(); // each frame: analyser.readFrequencies(bins); // bins[i] = 0–255 `
+
+```typescript fragment: generated from the declarations
+class LiveAnalyzer extends AudioProcessor {
+  readonly node: AnalyserNode;
+  constructor(context: BaseAudioContext, options?: LiveAnalyzerOptions);
+  get input(): AudioNode;
+  get output(): AudioNode;
+  get binCount(): number;
+  get fftSize(): number;
+  createFrequencyBuffer(): Uint8Array<ArrayBuffer>;
+  createWaveformBuffer(): Uint8Array<ArrayBuffer>;
+  readFrequencies(out: Uint8Array<ArrayBufferLike>): void;
+  readWaveform(out: Uint8Array<ArrayBufferLike>): void;
+  createFloatFrequencyBuffer(): Float32Array<ArrayBuffer>;
+  readFrequenciesDb(out: Float32Array<ArrayBufferLike>): void;
+  createFloatWaveformBuffer(): Float32Array<ArrayBuffer>;
+  readFloatWaveform(out: Float32Array<ArrayBufferLike>): void;
+  dispose(): void;
+}
+```
+
+| Member                         | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `node`                         | The underlying `AnalyserNode`, for `getByteFrequencyData` and the other native readers; it is both `input` and `output`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `input`                        | Node that receives sound for `connect(processor)`; undefined (default) for a source.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `output`                       | Node the processor's sound leaves from, or undefined for a sink with no audio out. `connect` wires from it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `binCount`                     | Number of frequency bins (`fftSize / 2`) — the length of a frequency buffer.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `fftSize`                      | FFT window size — the length of a waveform buffer.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `createFrequencyBuffer()`      | Allocate a byte buffer sized for {@link readFrequencies}.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `createWaveformBuffer()`       | Allocate a byte buffer sized for {@link readWaveform}.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `readFrequencies()`            | Fill `out` with per-bin frequency magnitudes (0–255). `out` may be typed `Uint8Array` (a field, a parameter); a view of a `SharedArrayBuffer` is refused by the browser. Poll once per frame.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `readWaveform()`               | Fill `out` with the time-domain waveform (0–255, 128 = silence). Poll once per frame.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `createFloatFrequencyBuffer()` | Allocate a float buffer sized for {@link readFrequenciesDb}.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `readFrequenciesDb()`          | Fill `out` with the per-bin magnitudes in decibels (`getFloatFrequencyData`): unclamped, so a silent bin reads `-Infinity` and `minDecibels` / `maxDecibels` do not apply, the form for a spectrum plot or a peak search. Smoothed over time by `smoothingTimeConstant`. Poll once per frame.                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `createFloatWaveformBuffer()`  | Allocate a float buffer sized for {@link readFloatWaveform}.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `readFloatWaveform()`          | Fill `out` with the time-domain waveform as floats (-1..1 for in-range audio, 0 = silence), the form level meters and peak readouts need. Poll once per frame.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `dispose()`                    | Stops, disconnects and releases everything this processor owns. Safe to call twice. It disconnects everything connected with `connect()` and every edge that fed it, disposes every graph made with `defineGraph`, stops all effects, and calls `dispose()` on every param in `params` (cleaning up bind effects and `ParamSync` registrations). It also stops and disconnects any internally created `ConstantSourceNode`s and the silent gain that keeps them alive, leaves every engine the processor was registered with (so the engine does not dispose it a second time), and clears, closes and disconnects every node made with the `worklet` helper. Cells are not disposed: they are plain reactive containers with no audio-graph resources. |
+
+```typescript fragment: generated from the declarations
+interface LiveAnalyzerOptions {
+  fftSize?: number;
+  smoothingTimeConstant?: number;
+  minDecibels?: number;
+  maxDecibels?: number;
+}
+```
+
+| Member                  | What it does                                                 |
+| ----------------------- | ------------------------------------------------------------ |
+| `fftSize`               | FFT window size (power of two, 32–32768). Default 2048.      |
+| `smoothingTimeConstant` | 0–1 time-averaging of frequency data. Default 0.8.           |
+| `minDecibels`           | Lower bound of the dB range mapped onto byte frequency data. |
+| `maxDecibels`           | Upper bound of the dB range mapped onto byte frequency data. |
+
+A realtime loudness meter: ITU-R BS.1770-4 on the audio thread, a pass-through tap like {@link LiveAnalyzer}. Wire `source → meter.input` and `meter.output → destination` (the output may also stay unconnected: the meter keeps running). `cells.levels` is a tracked read-only cell that holds momentary (400 ms), short-term (3 s) and integrated (gated, since `reset()`) loudness and the true peak, and changes about 10 times a second. The worklet loads when `ready` resolves; audio passes through unmetered until then. Both channels of the stereo input count with weight 1 (a mono source is upmixed to both, so it reads 3 LU above its mono measurement, as it would on a stereo speaker pair). It differs from `measureLoudness` in time, not in numbers: `measureLoudness` reads a finished buffer in one call, while this runs for as long as audio flows, reports the loudness of the recent past, and holds its integrated value since a `reset()` of your choosing. The K-weighting, gating and true-peak filter are the same code, so on the same audio the integrated value and the true peak agree. `ts const meter = new LiveLoudness(ctx); await meter.ready; master.connect(meter.input); meter.output.connect(ctx.destination); effect(() => console.log(meter.cells.levels.value.momentaryLUFS)); `
+
+```typescript fragment: generated from the declarations
+class LiveLoudness extends AudioProcessor<
+  {},
+  {
+    levels: ReadonlyCell<LiveLoudnessLevels>;
+  }
+> {
+  readonly ready: Promise<void>;
+  constructor(context: BaseAudioContext);
+  get input(): GainNode;
+  get output(): GainNode;
+  reset(): void;
+  dispose(): void;
+}
+```
+
+| Member         | What it does                                                                                                                                                                                                                         |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ready`        | Resolves when the worklet is loaded and metering; rejects (`WorkletUnavailableError`) when the context has no AudioWorklet.                                                                                                          |
+| `input`        | The node to connect audio into.                                                                                                                                                                                                      |
+| `output`       | The metered audio, unchanged.                                                                                                                                                                                                        |
+| `reset()`      | Forget everything measured so far: the integrated loudness, the true peak and the momentary and short-term windows start again, and `cells.levels` reads all `null`. The filters keep their state, so there is no click or settling. |
+| `dispose()`    | Ends the worklet and disconnects the tap.                                                                                                                                                                                            |
+| `cells.levels` | —                                                                                                                                                                                                                                    |
+
+What a {@link LiveLoudness} meter reads right now. Each value is `null` while it is undefined: before enough audio has passed, and for silence.
+
+```typescript fragment: generated from the declarations
+interface LiveLoudnessLevels {
+  readonly momentaryLUFS: number | null;
+  readonly shortTermLUFS: number | null;
+  readonly integratedLUFS: number | null;
+  readonly truePeakDbTP: number | null;
+}
+```
+
+| Member           | What it does                                                                                                                                        |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `momentaryLUFS`  | Momentary loudness in LUFS: the last 400 ms, ungated. `null` until 400 ms have passed since the start or `reset()`.                                 |
+| `shortTermLUFS`  | Short-term loudness in LUFS: the last 3 s, ungated. `null` until 3 s have passed since the start or `reset()`.                                      |
+| `integratedLUFS` | Gated integrated loudness in LUFS since the start or the last `reset()`, as `measureLoudness` gates it. `null` until a block above -70 LUFS exists. |
+| `truePeakDbTP`   | True peak in dBTP since the start or the last `reset()` (4 times oversampling, the filter of `measureLoudness`). `null` for digital silence.        |
+
+A realtime tuner reading: the pitch of the monophonic sound flowing through it (a guitar, a bass, a voice), as a note and the cents off it. A pass-through tap like `LiveLoudness`: wire `source → tuner.input`, and either `tuner.output → destination` or nothing (a dead-end branch keeps measuring). `cells.reading` is a tracked read-only cell, a {@link LivePitchReading}: `voiced`, `hz`, `note`, `midi`, `cents`, `clarity` and `time` (the context time of the window the reading describes). The cell is replaced only when a pitch field changes, not at every hop. `window`, `hop` and `detectionLatency` are the declared timings in seconds. The worklet loads when `ready` resolves; audio passes through unmetered until then. In a graph rendered with an `OfflineAudioContext` the audio still passes through unchanged, but a render that starts before `ready` has resolved does not run the tuner and the reading stays `voiced: false`: `await tuner.ready` before `startRendering()`. **Rate and latency.** A reading comes every `hop` seconds (default 10 ms), and a change shows `2.25 / minHz` seconds after the sound starts (75 ms at the default 30 Hz, 32 ms with `minHz: 70`) plus a few readings to settle. The analysis is the code of `dspPitchAnalyzer` (McLeod pitch method), run on the page thread: about 0.25 ms per reading, 2.5 % of a core at the default settings. The reading is steady: it is the median of the last 5 frames, a jump of 80 cents or more is followed only after 3 frames agree (a one-frame octave error never shows), a dip in clarity shorter than `hold` (60 ms by default) keeps the last reading, and the note name stays until the pitch is 60 cents from it (so `cents` can read up to ±60 and a note on the edge between two names does not flicker). Silence and noise give `voiced: false`. ``ts const tuner = new LivePitch(ctx, { minHz: 70 }); await tuner.ready; guitar.connect(tuner.input); // no output needed effect(() => { const { voiced, note, cents } = tuner.cells.reading.value; console.log(voiced ? `${note} ${cents!.toFixed(0)} cents` : "-"); }); ``
+
+```typescript fragment: generated from the declarations
+class LivePitch extends AudioProcessor<
+  {},
+  {
+    reading: ReadonlyCell<LivePitchReading>;
+  }
+> {
+  readonly ready: Promise<void>;
+  readonly window: number;
+  readonly hop: number;
+  readonly detectionLatency: number;
+  constructor(context: BaseAudioContext, options?: LivePitchOptions);
+  get input(): GainNode;
+  get output(): GainNode;
+  dispose(): void;
+}
+```
+
+| Member             | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ready`            | Resolves when the worklet is loaded and listening; rejects (`WorkletUnavailableError`) when the context has no AudioWorklet.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `window`           | Seconds of audio each reading analyses (`2.25 / minHz`, rounded to whole samples).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `hop`              | Seconds between readings (`hop`, rounded to whole samples).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `detectionLatency` | The longest it takes, in seconds, from the start of a sound to the reading that reports it: one analysis window (a reading needs a window that holds the new sound) plus one hop (readings are computed once per hop). A note well above `minHz` is reported sooner (about four periods: 10 ms for 440 Hz, 20 ms for 220 Hz, with the 32 ms window of `minHz: 70`), so this is the figure for a worst-case latency readout. It is declared from the options, not measured, and leaves out the hand-off from the audio thread to the page and the input device. `reading.time` is the window centre, so a reading is published about `window / 2` after its `time`. Not the `latency` param, which is the delay this tap adds to the audio passing through (0). |
+| `input`            | The node to connect audio into.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `output`           | The audio, unchanged.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `dispose()`        | Ends the worklet and disconnects the tap.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `cells.reading`    | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+
+Options of {@link LivePitch}; every field is optional.
+
+```typescript fragment: generated from the declarations
+interface LivePitchOptions {
+  minHz?: number;
+  maxHz?: number;
+  hop?: number;
+  minClarity?: number;
+  minLevelDb?: number;
+  hold?: number;
+  a4?: number;
+}
+```
+
+| Member       | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `minHz`      | Lowest pitch to track, in Hz. Default 30 (the low B of a 5-string bass). The analysis window is 2.25 periods of it, so it is also the latency: 75 ms at 30 Hz, 32 ms at 70 Hz (a guitar's low E is 82 Hz, a voice rarely goes below 80 Hz). Pitches below it read an octave or more too high.                                                                                                                                                                                                                                                            |
+| `maxHz`      | Highest pitch to track, in Hz. Default 2000.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `hop`        | Seconds between readings. Default 0.01 (100 readings a second).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `minClarity` | A frame counts as voiced from this clarity up, 0 to 1. Default 0.8.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `minLevelDb` | Frames quieter than this level in dBFS are not voiced. Default -55.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `hold`       | Seconds the last reading is kept after the sound stops or loses its pitch, before the reading goes `voiced: false`. Default 0.06: a dip in clarity (a decaying string, a pluck) shorter than that changes nothing. A tuner display wants about 1, so the note stays readable while a string dies away; a corrector or a measurement wants 0, because the held note is stale pitch carried into the next sound. 0 drops the reading at the first frame that is not voiced. While held, the reading is the last one, with the clarity of the latest frame. |
+| `a4`         | Frequency of A4 in Hz, for the note names and cents. Default 440.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+
+A {@link PitchReading} with the audio time it describes. `time` is in **context time**, seconds on the clock of `ctx.currentTime` (the same base as `start(when)` and the anchors of `engine.time`): the centre of the analysis window of the frame that produced this reading, so it lines up with a frame of `dspPitchAnalyzer` run on the same audio (those are centred on their `time` too). It is when the sound **entered the tap**, not when it is heard: for a microphone it leaves out the input device's latency, and for a signal that goes on to the speakers, `engine.time` (`timeMapOf(ctx)`) turns it into the moment it is heard. The reading is published about `detectionLatency` seconds after `time`. Before the first reading it is 0.
+
+```typescript fragment: generated from the declarations
+type LivePitchReading = PitchReading & {
+  readonly time: number;
+};
+```
+
+What a tuner shows right now: a union on `voiced`, so `if (reading.voiced)` narrows `hz`, `midi`, `note` and `cents` to non-null values. A reading that is not voiced has `null` in all four.
+
+```typescript fragment: generated from the declarations
+type PitchReading =
+  | {
+      readonly voiced: true;
+      readonly hz: number;
+      readonly midi: number;
+      readonly note: string;
+      readonly cents: number;
+      readonly clarity: number;
+    }
+  | {
+      readonly voiced: false;
+      readonly hz: null;
+      readonly midi: null;
+      readonly note: null;
+      readonly cents: null;
+      readonly clarity: number;
+    };
+```
+
+<!-- /api -->
+
+### Onsets
+
+<!-- api: analysis/onsets ddcOnsetsAnalyzer -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/analysis. Edit the JSDoc in packages/analysis/src, not this block. -->
+
+Dance Dance Convolution as an onset analyzer: the times where a sound starts (drum hits, plucks, note attacks), a suggestion layer for slicing, not a beat grid or a transcription. 1.3 MB model plus a 0.3 MB front-end table. Each call downmixes to mono, resamples to 44 100 Hz and hands the signal to one reusable OpenMIRLab `createDDCOnset` instance: it computes three log-mel spectrograms (1024, 2048 and 4096-sample windows, 10 ms hop), runs the network once over the whole signal and picks the peaks of the salience curve. The model and the front-end table are downloaded, their SHA-256 checked and the session created on the first call (and again after `dispose()` or a failed load); later calls reuse them. Calls and `dispose()` run one after the other. The result passes `normalizeAnalysis`. The network pads the end of its input, so it can report onsets past the end of the audio: `{ times }` drops them (`pastEnd: "clip"`), `native()` keeps them. Audio with no samples gives no onsets. `onProgress(fraction, stage)` of a call reports the stages `"model"` (only while the first call downloads), `"frontend"` and `"inference"`, each from 0 to 1. Aborting through `options.signal` rejects with the signal's reason; it takes effect between the stages and while the front end runs in blocks, but not inside the synchronous picking or a running network. A model that cannot be fetched, whose checksum does not match or that cannot be loaded rejects with `AnalysisRequestError`, and no session is created from unverified bytes. `modelUrl` without `modelSha256` throws a `TypeError` when the analyzer is created; a custom model must take `features` of shape `[frames, 80, 3]` and return `salience` of shape `[frames]`, as `openmirlab/ddc-onset-onnx` does. The front-end table is always the pinned one.
+
+```typescript fragment: generated from the declarations
+function ddcOnsetsAnalyzer(options: DdcOnsetsOptions): DdcOnsetsAnalyzer;
+```
+
+<!-- /api -->
+
+### Beats and the beat grid
+
+<!-- api: analysis/beats beatThisAnalyzer BeatThisOptions BeatThisPostprocessing fitBeatGrid BeatGrid BeatGridOptions -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/analysis. Edit the JSDoc in packages/analysis/src, not this block. -->
+
+Beat This! as an analyzer: beats and downbeats of the audio, a `bpm` and `tempoCandidates` read from the gaps between beats. Each call downmixes to mono, resamples to 22 050 Hz and hands the signal to one reusable OpenMIRLab `createBeatThis` instance: it computes the log-mel spectrogram and runs the model over 30 s chunks the way the reference implementation does. The model is downloaded, its SHA-256 checked and the session created on the first call (and again after `dispose()` or a failed load); later calls reuse them. Calls and `dispose()` run one after the other. The result passes `normalizeAnalysis`. `onProgress(fraction, stage)` of a call reports the stages `"model"` (only while the first call downloads the model), `"spectrogram"` and `"inference"`, each from 0 to 1. `postprocessing` is `"peaks"` (default) or `"dbn"`; the model run is the same, only the last step differs. Aborting through `options.signal` rejects with the signal's reason; it takes effect between chunks (one network run, a few seconds at most). The DBN runs synchronously, so an abort that arrives during it takes effect when it ends (under half a second for a 5-minute track). A model that cannot be fetched, whose checksum does not match or that cannot be loaded rejects with `AnalysisRequestError`, and no session is created from unverified bytes. `modelUrl` without `modelSha256` throws a `TypeError` when the analyzer is created. A custom model must take `spect` of shape `[batch, frames, 128]` with a free frame count and return `beat` and `downbeat` logits, as the OpenMIRLab models on Hugging Face (`openmirlab/beat-this-onnx`) do.
+
+```typescript fragment: generated from the declarations
+function beatThisAnalyzer(options: BeatThisOptions): BeatThisAnalyzer;
+```
+
+Options of `beatThisAnalyzer`: the `ModelOptions` every model-backed analyzer takes, plus the model and the post-processing.
+
+```typescript fragment: generated from the declarations
+interface BeatThisOptions extends ModelOptions {
+  readonly model?: "small0" | "final0";
+  readonly postprocessing?: BeatThisPostprocessing;
+}
+```
+
+| Member           | What it does                                                                                                                                                                                                          |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `model`          | The pinned model to use: `"small0"` (default, 10.6 MB) or `"final0"` (83.2 MB; decimal MB, bytes / 1e6). Downloaded from Hugging Face on the first call and kept; its SHA-256 is checked before a session is created. |
+| `postprocessing` | Post-processing of every call; `"peaks"` when absent. The model run is the same for both; make one analyzer per mode when you need both.                                                                              |
+
+How the beat and downbeat logits become times. `"peaks"` picks the local maxima of a logit above 0, the maximum within 60 ms, with downbeats snapped to the nearest beat (fast, no musical model); `"dbn"` decodes them with madmom's dynamic Bayesian network, a model of bar position and tempo (steadier beats and downbeats, especially when the tempo drifts; under half a second for a 5-minute track). The DBN reads bars of 3 or 4 beats at 55 to 215 BPM, so a piece slower or faster than that is read in another octave. The beats come back on the 20 ms frame grid in both modes, and `fitBeatGrid` still applies on top of either.
+
+```typescript fragment: generated from the declarations
+type BeatThisPostprocessing = "peaks" | "dbn";
+```
+
+Fits a constant-tempo grid to beat times. Returns `null`, never throws and never returns NaN, when there is no grid to find: fewer than 8 usable beats (silence, a pure tone, a track with no pulse), fewer than 8 beats that survive the fit, or a tempo outside 30 to 300 BPM. Non-finite and negative times are ignored; the input need not be sorted. The work is a fixed number of passes over the beats, so it always ends. Read `confidence` before trusting the grid; see the "Beat grid" section of `docs/analysis.md` for when to offer a slower, more accurate model and how to cross-check the tempo.
+
+```typescript fragment: generated from the declarations
+function fitBeatGrid(beats: readonly number[], options?: BeatGridOptions): BeatGrid | null;
+```
+
+A constant-tempo beat grid: beat `k` is at `t0 + k * period`.
+
+```typescript fragment: generated from the declarations
+interface BeatGrid {
+  readonly bpm: number;
+  readonly period: number;
+  readonly t0: number;
+  readonly firstDownbeat: number;
+  readonly beatsPerBar: number;
+  readonly barOffset: number;
+  readonly confidence: number;
+  readonly octaveAmbiguous: boolean;
+  readonly beatCount: number;
+  readonly outliers: number;
+  readonly outlierShare: number;
+  readonly rmsResidual: number;
+  readonly maxResidual: number;
+}
+```
+
+| Member            | What it does                                                                                                                                                                                                                                                                                                                                             |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bpm`             | Tempo in beats per minute: `60 / period`; finite.                                                                                                                                                                                                                                                                                                        |
+| `period`          | Seconds per beat; finite, from 0.2 to 2 (30 to 300 BPM).                                                                                                                                                                                                                                                                                                 |
+| `t0`              | Time of beat 0 in seconds: the first grid line at or after time 0 (from 0 up to, not including, `period`).                                                                                                                                                                                                                                               |
+| `firstDownbeat`   | Time of the first downbeat in seconds: `t0 + barOffset * period`.                                                                                                                                                                                                                                                                                        |
+| `beatsPerBar`     | —                                                                                                                                                                                                                                                                                                                                                        |
+| `barOffset`       | Which beat number (from 0 to `beatsPerBar - 1`, counted from beat 0) starts a bar.                                                                                                                                                                                                                                                                       |
+| `confidence`      | How far to trust the grid, from 0 to 1. The smaller of `1 - 2 * outlierShare` and `1 - (rmsResidual * 1000 - 5) / 20` (so an outlier share of 25 % or an `rmsResidual` of 15 ms (0.015) gives 0.5 and a clean fit gives 1), and at most 0.75 when `octaveAmbiguous`. Below 0.5 is low: do not trust a sync, loop or quantize against it without a check. |
+| `octaveAmbiguous` | The tempo is outside `comfortableBpm`, where a tracker often counts half or double: check it, or offer x2 / ÷2.                                                                                                                                                                                                                                          |
+| `beatCount`       | Input beats the fit used.                                                                                                                                                                                                                                                                                                                                |
+| `outliers`        | Input beats further than 35 ms from the fitted line (tempo drift, missed or extra beats).                                                                                                                                                                                                                                                                |
+| `outlierShare`    | `outliers / beatCount`, from 0 to 1.                                                                                                                                                                                                                                                                                                                     |
+| `rmsResidual`     | Root-mean-square distance in seconds between the line and the beats it was fitted on.                                                                                                                                                                                                                                                                    |
+| `maxResidual`     | Largest such distance in seconds.                                                                                                                                                                                                                                                                                                                        |
+
+Options of `fitBeatGrid`.
+
+```typescript fragment: generated from the declarations
+interface BeatGridOptions {
+  readonly beatsPerBar?: number;
+  readonly downbeats?: readonly number[];
+  readonly comfortableBpm?: readonly [number, number];
+}
+```
+
+| Member           | What it does                                                                                                                         |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `beatsPerBar`    | Beats per bar; default 4. Must be a whole number from 1 to 16 (anything else uses 4).                                                |
+| `downbeats`      | The tracker's downbeat times in seconds; the most common bar position among them becomes `barOffset`. Without them `barOffset` is 0. |
+| `comfortableBpm` | BPM range outside which a tempo is flagged `octaveAmbiguous` (a tracker often counts it at half or double). Default `[80, 135]`.     |
+
+<!-- /api -->
+
+### Key
+
+<!-- api: analysis/key skeyAnalyzer dspKeyAnalyzer -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/analysis. Edit the JSDoc in packages/analysis/src, not this block. -->
+
+S-KEY as an analyzer: the key of the whole piece, from a 328 KB network (Deezer, ICASSP 2025, MIT). Each call downmixes to mono, resamples to 22 050 Hz and runs the network once over the whole signal through one reusable OpenMIRLab `createSKey` instance (a variable-time-constant-Q front end is part of the graph). `scores` lists all 24 keys by the network's softmax probability, best first; `confidence` is the probability of the best key. The model is downloaded, its SHA-256 checked and the session created on the first call (and again after `dispose()` or a failed load); later calls reuse it. Calls and `dispose()` run one after the other. The result passes `normalizeAnalysis`. Audio shorter than a second, or silence, still returns the network's reading; check `confidence`; audio with no samples rejects with a `RangeError`. `onProgress(fraction, stage)` of a call reports the stages `"model"` (only while the first call downloads the model) and `"inference"` (0 when it starts, 1 when it ends). Aborting through `options.signal` rejects with the signal's reason; it takes effect before the run starts and after it ends, since a network run cannot be interrupted. A model that cannot be fetched, whose checksum does not match or that cannot be loaded rejects with `AnalysisRequestError`, and no session is created from unverified bytes. `modelUrl` without `modelSha256` throws a `TypeError` when the analyzer is created. A custom model must take `audio` of shape `[1, samples]` (mono, 22 050 Hz, free length) and return `probs`, 24 probabilities of shape `[1, 24]` in the order of the pinned model (see the OpenMIRLab `skey-infer` repository).
+
+```typescript fragment: generated from the declarations
+function skeyAnalyzer(options: SkeyOptions): SkeyAnalyzer;
+```
+
+The built-in key analyzer with no model and no dependency (a pure-TypeScript front end, so it runs in a Worker). It sums the pitch-class energy of the whole piece (spectral peaks of 0.19 s frames, a harmonic pitch class profile, a once-per-piece tuning correction) and correlates it with the 24 rotations of the Beatport major and minor profiles of Faraldo et al. (2017). `confidence` is the correlation of the best key, mapped from 0.4 to 0 and from 0.9 to 1; `scores` lists the five best keys by correlation. One key for the whole piece: a piece that modulates reads as its main key. Silence returns `C` major with `confidence` 0. It works at the audio's own rate (id `"key/dsp"`). Calls yield to the event loop about every 25 ms, so `options.signal` takes effect while it runs and rejects with the signal's reason; `options.onProgress(fraction)` reports 0 to 1 with no stage. Takes no options and holds nothing: `dispose()` resolves at once.
+
+```typescript fragment: generated from the declarations
+function dspKeyAnalyzer(): DescribedAnalyzer<"key", DspKeyNative>;
+```
+
+<!-- /api -->
+
+### Tags
+
+<!-- api: analysis/tags efficientAtAnalyzer -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/analysis. Edit the JSDoc in packages/analysis/src, not this block. -->
+
+EfficientAT (mn04) as a tag analyzer: what the whole clip sounds like, as a score for each of the 527 AudioSet labels (instruments, voices, genres, noises). There are no times and no single "this is a guitar track" verdict: several labels are high at once, and a score is not a probability. 4.0 MB: the model and three small tables. Each call downmixes to mono, resamples to 32 000 Hz and hands the signal to one reusable OpenMIRLab `createEfficientAT` instance, which computes the log-mel features and runs the network once over the whole clip: no windowing, no padding unless you set `padToSeconds`. The model and tables are downloaded, their SHA-256 checked and the session created on the first call (and again after `dispose()` or a failed load); later calls reuse them. Calls and `dispose()` run one after the other. The socket view `{ tags, vocabulary: "audioset-527" }` lists all 527 labels, best first, with the MID as `id`. Audio with no samples, with fewer than 514 samples at 32 000 Hz after padding, or with a non-finite sample rejects with `RangeError` or `TypeError` before anything is downloaded. `onProgress(fraction, stage)` of a call reports the stages `"model"` (only while the first call downloads), `"frontend"` and `"inference"`, each from 0 to 1. Aborting through `options.signal` rejects with the signal's reason; it takes effect between the stages, not inside the synchronous front end or a running network. A model that cannot be fetched, whose checksum does not match or that cannot be loaded rejects with `AnalysisRequestError`, and no session is created from unverified bytes. `modelUrl` without `modelSha256` throws a `TypeError` when the analyzer is created; a custom model must read `mel` of shape `[1, 128, frames]` and return `scores` (1 by 527) and `embedding` (1 by 384), as `openmirlab/efficientat-onnx` does. The three tables are always the pinned ones.
+
+```typescript fragment: generated from the declarations
+function efficientAtAnalyzer(options: EfficientAtOptions): EfficientAtAnalyzer;
+```
+
+<!-- /api -->
+
+### Chords
+
+<!-- api: analysis/chords lvChordiaAnalyzer chordLabel -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/analysis. Edit the JSDoc in packages/analysis/src, not this block. -->
+
+LV-Chordia as a chord analyzer: which chord sounds when, as stretches of the audio labelled in Harte syntax from a 301-label vocabulary: major, minor, diminished, augmented, suspended, sevenths, ninths, elevenths and thirteenths, first and later inversions (`"D:maj/3"`) and no chord (`"N"`). Chords are never reduced to major or minor. 9.8 MB: the model, two small tables, the Soxr resampler and one tuning plan. Each call downmixes to mono, resamples to 22 050 Hz and hands the signal to one reusable OpenMIRLab `createLVChordia` instance: it estimates the tuning, computes the constant-Q features (resampling with Soxr), runs the five networks as one ONNX model and decodes the chords with an HMM. The model, tables and resampler are downloaded or loaded, their SHA-256 checked and the session created on the first call (and again after `dispose()` or a failed load); later calls reuse them. Calls and `dispose()` run one after the other. The result passes `normalizeAnalysis`. The networks pad the end of their input, so the last stretch ends past the end of the audio: `{ segments }` cuts it at the end (`pastEnd: "clip"`), `native()` keeps the padded endpoint. The decode is deterministic and has no confidence per chord (`probabilities` in `native()` are per-frame heads, not chord confidences). The run is synchronous DSP between the stages, so run it in a Worker. `onProgress(fraction, stage)` of a call reports the stages `"model"` (only while the first call loads), `"tuning"`, `"cqt"`, `"inference"` and `"decoding"`, each from 0 to 1. Aborting through `options.signal` rejects with the signal's reason; it takes effect between the stages and downloads, not inside the synchronous front end or a running network. A model that cannot be fetched, whose checksum does not match or that cannot be loaded rejects with `AnalysisRequestError`, and no session is created from unverified bytes. `modelUrl` without `modelSha256` throws a `TypeError` when the analyzer is created; a custom model must take `cqt` and return the six heads `triad`, `bass`, `seventh`, `ninth`, `eleventh` and `thirteenth`, as `openmirlab/lv-chordia-onnx` does. The tables are always the pinned ones. Audio with fewer than 2 samples at 22 050 Hz rejects with `RangeError`, a non-finite sample with `TypeError`, both before anything is downloaded. Silence and very quiet audio were not part of what the model's JavaScript port was checked on and can decode differently from the Python reference; check such input yourself.
+
+```typescript fragment: generated from the declarations
+function lvChordiaAnalyzer(options: LvChordiaOptions): LvChordiaAnalyzer;
+```
+
+The display form of a Harte chord label, as a musician reads it on a lead sheet. The label syntax is `root:quality(degrees)/bass`; the vocabulary of the built-in analyzer (`"lv-301"`) uses these qualities: `maj`, `min`, `dim`, `aug`, `7`, `maj7`, `min7`, `dim7`, `hdim7`, `9`, `maj9`, `min9`, `11`, `13`, `sus2`, `sus4`, `sus4(b7)`, and the bass degrees `2`, `3`, `b3`, `5`, `b7`. | Harte | Display | | --- | --- | | `"C:maj"` | `"C"` | | `"A:min7"` | `"Am7"` | | `"B:hdim7"` | `"Bm7b5"` | | `"E:sus4(b7)"` | `"E7sus4"` | | `"D:maj/3"` | `"D/F#"` | | `"C:min/b7"` | `"Cm/Bb"` | | `"N"` (no chord) | `"N.C."` | | `"X"` (unknown) | `"?"` | A root alone (`"G"`) is the major triad. The bass is spelled from the root's letter, so `"D:maj/3"` is `D/F#` and `"Eb:maj/3"` is `Eb/G`; `E#` and `B#` are written `F` and `C`. A label this function does not understand comes back unchanged, so a vocabulary of your own still displays. The data keeps the Harte label: this is for display only, never for comparison.
+
+```typescript fragment: generated from the declarations
+function chordLabel(harte: string): string;
+```
+
+<!-- /api -->
+
+### Pitch
+
+<!-- api: analysis/pitch dspPitchAnalyzer noteFromHz hzFromMidi noteName -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/analysis. Edit the JSDoc in packages/analysis/src, not this block. -->
+
+The built-in pitch analyzer with no model, no download and no dependency (so it runs in a Worker): the McLeod pitch method (McLeod and Wyvill, 2005; written from the paper) on frames every `hop` seconds. Each frame is `2.25 / minHz` seconds long and centred on its time (a frame near either end of the audio is moved inside it); its normalised square difference function is computed through an FFT, the first peak within 7 % of the highest is the period, and a parabola through the three points around it gives the fractional lag. `clarity` is the height of that peak. A frame is voiced when its clarity is at least `minClarity` and its level at least `minLevelDb`; a median filter over `smoothing` frames then removes isolated octave jumps. Id `"pitch/dsp"`, works at the audio's own rate. Monophonic only: a chord or a mix has no single pitch, and the result is then whichever period dominates. A fundamental that is weak or missing reads as its audible pitch (the period of the harmonics), and a louder layer an octave below wins. Calls yield to the event loop about every 25 ms, so `options.signal` takes effect while it runs and rejects with the signal's reason; `options.onProgress(fraction)` reports 0 to 1 with no stage. Takes no model and holds nothing: `dispose()` resolves at once. Throws `RangeError` when an option is out of range.
+
+```typescript fragment: generated from the declarations
+function dspPitchAnalyzer(options?: DspPitchOptions): DescribedAnalyzer<"pitch", DspPitchNative>;
+```
+
+The nearest note of a frequency in the equal-tempered scale, and how far off it is. `noteFromHz(82.41)` is `{ midi: 40, note: "E2", cents: 0.01 }`; `a4` is the tuning (default 440 Hz). Sharps only (`"A#3"`, never `"Bb3"`); the octave follows scientific pitch notation (middle C is `"C4"`, MIDI 60). Throws `RangeError` for a frequency that is not a positive finite number.
+
+```typescript fragment: generated from the declarations
+function noteFromHz(hz: number, a4?: number): PitchNote;
+```
+
+The frequency in Hz of a MIDI note number for a tuning where A4 is `a4` Hz: `hzFromMidi(69)` is 440.
+
+```typescript fragment: generated from the declarations
+function hzFromMidi(midi: number, a4?: number): number;
+```
+
+The name of a MIDI note number in scientific pitch notation: `noteName(69)` is `"A4"`, `noteName(61)` is `"C#4"`.
+
+```typescript fragment: generated from the declarations
+function noteName(midi: number): string;
+```
+
+<!-- /api -->
+
+### madmom analyzers
+
+<!-- api: analysis/key madmomKeyAnalyzer -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/analysis. Edit the JSDoc in packages/analysis/src, not this block. -->
+
+madmom's genre-agnostic key CNN as a key analyzer: the key of the whole piece, an alternative to the default (`skeyAnalyzer`) for comparison. 3.2 MB: the model and a 0.4 MB front-end table. **Non-commercial and opt-in.** The source is BSD and MIT, but the network is madmom's own weights, CC BY-NC-SA 4.0: for non-commercial use only. The entry is never a default, nothing is downloaded until you call this factory and then analyze, and the factory throws `TypeError` unless `options.acceptNoncommercialLicense` is `true`, the statement that you have read the licence and your use is non-commercial. Each call downmixes to mono, resamples to 44 100 Hz and runs madmom's network once over the whole signal through one reusable OpenMIRLab `createMadmom` instance (`task: "key"`). The result is built from madmom's own label map (it is not S-KEY's: index 12 is A minor, and the flat spellings `Bb`, `Db`, `Eb` and `Ab` become the sharp tonics `A#`, `C#`, `D#` and `G#`). `scores` lists all 24 keys by probability, best first; `confidence` is the probability of the best key. The files are downloaded, their SHA-256 checked and the session created on the first call (and again after `dispose()` or a failed load); later calls reuse them. Calls and `dispose()` run one after the other. The result passes `normalizeAnalysis`. Audio shorter than 6 seconds rejects with `RangeError` before anything is downloaded (`info.minSeconds`). `onProgress(fraction, stage)` reports `"model"` (only while the first call downloads), `"frontend"`, `"inference"` and `"decode"`. Aborting rejects with the signal's reason; it takes effect between the stages, not inside the synchronous front end or a running network. A file that cannot be fetched, whose checksum does not match or that cannot be loaded rejects with `AnalysisRequestError`, and no session is created from unverified bytes. `modelUrl` (the network only) needs `modelSha256`; `assets` replaces every file.
+
+```typescript fragment: generated from the declarations
+function madmomKeyAnalyzer(options: MadmomOptions): MadmomKeyAnalyzer;
+```
+
+<!-- /api -->
+
+<!-- api: analysis/onsets madmomOnsetsAnalyzer -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/analysis. Edit the JSDoc in packages/analysis/src, not this block. -->
+
+madmom's CNN onset detector as an onset analyzer: the times where a sound starts, an alternative to the default (`ddcOnsetsAnalyzer`) for comparison. 1.6 MB: the 1.2 MB model and a 0.4 MB front-end table. **Non-commercial and opt-in.** The source is BSD and MIT, but the network is madmom's own weights, CC BY-NC-SA 4.0: for non-commercial use only. The entry is never a default, nothing is downloaded until you call this factory and then analyze, and the factory throws `TypeError` unless `options.acceptNoncommercialLicense` is `true`, the statement that you have read the licence and your use is non-commercial. Each call downmixes to mono, resamples to 44 100 Hz and hands the signal to one reusable OpenMIRLab `createMadmom` instance (`task: "onsets"`): it computes the three log-mel spectrograms, runs the network over the whole signal and picks the peaks of its 100 fps activation. The files are downloaded, their SHA-256 checked and the session created on the first call (and again after `dispose()` or a failed load); later calls reuse them. Calls and `dispose()` run one after the other. The result passes `normalizeAnalysis`. Audio shorter than 6 seconds rejects with `RangeError` before anything is downloaded (`info.minSeconds`). The network pads the end of its input, so it can report an onset past the end of the audio: `{ times }` drops it (`pastEnd: "clip"`), `native()` keeps it. `onProgress(fraction, stage)` reports `"model"` (only while the first call downloads), `"frontend"`, `"inference"` and `"decode"`. Aborting rejects with the signal's reason; it takes effect between the stages, not inside the synchronous front end or a running network. A file that cannot be fetched, whose checksum does not match or that cannot be loaded rejects with `AnalysisRequestError`, and no session is created from unverified bytes. `modelUrl` (the network only) needs `modelSha256`; `assets` replaces every file.
+
+```typescript fragment: generated from the declarations
+function madmomOnsetsAnalyzer(options: MadmomOptions): MadmomOnsetsAnalyzer;
+```
+
+<!-- /api -->
+
+<!-- api: analysis/chords madmomChordsAnalyzer -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/analysis. Edit the JSDoc in packages/analysis/src, not this block. -->
+
+madmom's DeepChroma and CRF chord recognizer as a chord analyzer: major and minor chords and no-chord, an alternative to the default (`lvChordiaAnalyzer`) for comparison when its 25 labels are enough. 2.3 MB: the network, a 0.2 MB front-end table and the learned CRF. **Non-commercial and opt-in.** The source is BSD and MIT, but the network and the CRF are madmom's own weights, CC BY-NC-SA 4.0: for non-commercial use only. The entry is never a default, nothing is downloaded until you call this factory and then analyze, and the factory throws `TypeError` unless `options.acceptNoncommercialLicense` is `true`, the statement that you have read the licence and your use is non-commercial. Each call downmixes to mono, resamples to 44 100 Hz and hands the signal to one reusable OpenMIRLab `createMadmom` instance (`task: "chords"`): it computes the context spectrogram, runs the network for the chroma and decodes the chords with madmom's CRF. The view `{ segments, vocabulary: "majmin-25" }` keeps the labels in Harte syntax (`chordLabel` shows them as `"A"`, `"Am"`). The files are downloaded, their SHA-256 checked and the session created on the first call (and again after `dispose()` or a failed load); later calls reuse them. Calls and `dispose()` run one after the other. The result passes `normalizeAnalysis`. Audio shorter than 6 seconds rejects with `RangeError` before anything is downloaded (`info.minSeconds`). The last stretch ends past the end of the audio (the network pads its input): `{ segments }` cuts it at the end (`pastEnd: "clip"`), `native()` keeps the padded endpoint. The decode is deterministic and has no confidence per chord. `onProgress(fraction, stage)` reports `"model"` (only while the first call downloads), `"frontend"`, `"inference"` and `"decode"`. Aborting rejects with the signal's reason; it takes effect between the stages, not inside the synchronous front end, a running network or the CRF. A file that cannot be fetched, whose checksum does not match or that cannot be loaded rejects with `AnalysisRequestError`, and no session is created from unverified bytes. `modelUrl` (the network only) needs `modelSha256`; `assets` replaces every file.
+
+```typescript fragment: generated from the declarations
+function madmomChordsAnalyzer(options: MadmomOptions): MadmomChordsAnalyzer;
+```
+
+<!-- /api -->
+
+<!-- api: analysis/beats madmomBeatsAnalyzer -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/analysis. Edit the JSDoc in packages/analysis/src, not this block. -->
+
+madmom's RNN downbeat tracker as a beat analyzer: beats and downbeats of the audio, with a `bpm` and `tempoCandidates` read from the gaps between beats (the same derivation as Beat This!). An alternative to the default (`beatThisAnalyzer`) for comparison. 3.5 MB. **Non-commercial and opt-in.** The source is BSD and MIT, but the eight networks are madmom's own weights, CC BY-NC-SA 4.0: for non-commercial use only. The entry is never a default, nothing is downloaded until you call this factory and then analyze, and the factory throws `TypeError` unless `options.acceptNoncommercialLicense` is `true`, the statement that you have read the licence and your use is non-commercial. Each call downmixes to mono, resamples to 44 100 Hz and hands the signal to one reusable OpenMIRLab `createMadmom` instance (`task: "downbeats"`): it computes the 100 fps spectrogram features, runs the networks as one ONNX model and decodes the activations with madmom's own dynamic Bayesian network over bars of 3 or 4 beats. The DBN stays on madmom's native 100 fps grid with its own tempo range; Beat This!'s logit transform does not apply. The files are downloaded, their SHA-256 checked and the session created on the first call (and again after `dispose()` or a failed load); later calls reuse them. Calls and `dispose()` run one after the other. The result passes `normalizeAnalysis`. Audio shorter than 6 seconds rejects with `RangeError` before anything is downloaded (`info.minSeconds`). The network pads the end of its input, so a beat can lie past the end of the audio: `{ beats }` drops it (`pastEnd: "clip"`), `native()` keeps it. `onProgress(fraction, stage)` reports `"model"` (only while the first call downloads), `"frontend"`, `"inference"` and `"decode"`. Aborting rejects with the signal's reason; it takes effect between the stages, not inside the synchronous front end, a running network or the DBN. A file that cannot be fetched, whose checksum does not match or that cannot be loaded rejects with `AnalysisRequestError`, and no session is created from unverified bytes. `modelUrl` (the network only) needs `modelSha256`; `assets` replaces every file.
+
+```typescript fragment: generated from the declarations
+function madmomBeatsAnalyzer(options: MadmomOptions): MadmomBeatsAnalyzer;
+```
+
+<!-- /api -->
 
 ## Exports
 

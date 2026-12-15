@@ -123,14 +123,6 @@ type EditClipSelector =
     }>;
 ```
 
-| Member      | What it does                                                                                                                                      |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `clipId`    | Opaque existing clip ID; mutually exclusive with fromCopy. Excluded in this union branch; omit this field.                                        |
-| `fromCopy`  | Excluded in this union branch; omit this field. Earlier operation alias from as; selects its created clips, optionally narrowed by track or name. |
-| `trackId`   | Excluded in this union branch; omit this field. Opaque track ID narrowing a fromCopy result; omitted to allow any track.                          |
-| `trackName` | Excluded in this union branch; omit this field. Exact track display name narrowing a fromCopy result; omitted for no name filter.                 |
-| `name`      | Excluded in this union branch; omit this field. Exact clip display name narrowing a fromCopy result; omitted for no name filter.                  |
-
 <!-- /api -->
 
 ### Edit receipt
@@ -195,11 +187,6 @@ type ProjectEditReceipt = Readonly<
     }
 >;
 ```
-
-| Member    | What it does                                                                                    |
-| --------- | ----------------------------------------------------------------------------------------------- |
-| `status`  | Outcome tag: applied commits the request, while conflict or rejected changes nothing.           |
-| `version` | Opaque project version after a successful request, or the unchanged current version on failure. |
 
 <!-- /api -->
 

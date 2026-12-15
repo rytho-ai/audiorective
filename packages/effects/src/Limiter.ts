@@ -11,7 +11,11 @@ export interface LimiterOptions extends EffectOptions {
   lookAhead?: number;
 }
 
-/** Brickwall: infinite ratio, hard knee, windowed-peak detection over `lookAhead`. The worklet loads asynchronously; only the `1 − wet` dry share passes until ready (`wet: 1` is silent). */
+/**
+ * Brickwall: infinite ratio, hard knee, 1 ms attack, windowed-peak detection over `lookAhead`; only `threshold`, `release` and `lookAhead` are options (ratio, knee and attack are fixed). The worklet loads asynchronously; only the `1 − wet` dry share passes until ready (`wet: 1` is silent).
+ * Output peaks never exceed `threshold`, from the first sample of a render (float rounding aside): each output sample is also held at or below the ceiling, so the residue the smoothing leaves on a sudden transient is removed too.
+ * Same worklet core, `ready` behavior and `cells.reduction` as `Compressor`; it has no key input. `lookAhead` is fixed at construction and declared as latency.
+ */
 export class Limiter extends Effect<{ threshold: SchedulableParam; release: SchedulableParam }, { reduction: ReadonlyCell<number> }> {
   static override readonly type: string = "Limiter";
   private readonly core: DynamicsCore;

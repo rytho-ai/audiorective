@@ -331,72 +331,11 @@ One edge: `[from, to]`, or `[from, to, options]` for ports, a label, a fade or a
 type GraphEdge = readonly [GraphSource, GraphSink] | readonly [GraphSource, GraphSink, EdgeOptions];
 ```
 
-| Member               | What it does                                                                                                                                                                                                                                |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `0`                  | —                                                                                                                                                                                                                                           |
-| `1`                  | —                                                                                                                                                                                                                                           |
-| `length`             | —                                                                                                                                                                                                                                           |
-| `toString`           | Returns a string representation of an array.                                                                                                                                                                                                |
-| `toLocaleString`     | Returns a string representation of an array. The elements are converted to string using their toLocaleString methods.                                                                                                                       |
-| `concat`             | Combines two or more arrays.                                                                                                                                                                                                                |
-| `join`               | Adds all the elements of an array separated by the specified separator string.                                                                                                                                                              |
-| `slice`              | Returns a section of an array.                                                                                                                                                                                                              |
-| `indexOf`            | Returns the index of the first occurrence of a value in an array.                                                                                                                                                                           |
-| `lastIndexOf`        | Returns the index of the last occurrence of a specified value in an array.                                                                                                                                                                  |
-| `every`              | Determines whether all the members of an array satisfy the specified test.                                                                                                                                                                  |
-| `some`               | Determines whether the specified callback function returns true for any element of an array.                                                                                                                                                |
-| `forEach`            | Performs the specified action for each element in an array.                                                                                                                                                                                 |
-| `map`                | Calls a defined callback function on each element of an array, and returns an array that contains the results.                                                                                                                              |
-| `filter`             | Returns the elements of an array that meet the condition specified in a callback function.                                                                                                                                                  |
-| `reduce`             | Calls the specified callback function for all the elements in an array. The return value of the callback function is the accumulated result, and is provided as an argument in the next call to the callback function.                      |
-| `reduceRight`        | Calls the specified callback function for all the elements in an array, in descending order. The return value of the callback function is the accumulated result, and is provided as an argument in the next call to the callback function. |
-| `find`               | Returns the value of the first element in the array where predicate is true, and undefined otherwise.                                                                                                                                       |
-| `findIndex`          | Returns the index of the first element in the array where predicate is true, and -1 otherwise.                                                                                                                                              |
-| `entries`            | Returns an iterable of key, value pairs for every entry in the array                                                                                                                                                                        |
-| `keys`               | Returns an iterable of keys in the array                                                                                                                                                                                                    |
-| `values`             | Returns an iterable of values in the array                                                                                                                                                                                                  |
-| `includes`           | Determines whether an array includes a certain element, returning true or false as appropriate.                                                                                                                                             |
-| `flatMap`            | Calls a defined callback function on each element of an array. Then, flattens the result into a new array. This is identical to a map followed by flat with depth 1.                                                                        |
-| `flat`               | Returns a new array with all sub-array elements concatenated into it recursively up to the specified depth.                                                                                                                                 |
-| `at`                 | Returns the item located at the specified index.                                                                                                                                                                                            |
-| `__@iterator@465`    | Iterator of values in the array.                                                                                                                                                                                                            |
-| `__@unscopables@730` | Is an object whose properties have the value 'true' when they will be absent when used in a 'with' statement.                                                                                                                               |
-| `2`                  | —                                                                                                                                                                                                                                           |
-
 What the function given to `defineGraph` returns: edges, where a falsy entry (`false`, `null`, `undefined`) is skipped, so a branch can be written inline as `condition && [from, to]`.
 
 ```typescript fragment: generated from the declarations
 type EdgeList = ReadonlyArray<GraphEdge | false | null | undefined>;
 ```
-
-| Member               | What it does                                                                                                                                                                                                                                |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `length`             | Gets the length of the array. This is a number one higher than the highest element defined in an array.                                                                                                                                     |
-| `toString`           | Returns a string representation of an array.                                                                                                                                                                                                |
-| `toLocaleString`     | Returns a string representation of an array. The elements are converted to string using their toLocaleString methods.                                                                                                                       |
-| `concat`             | Combines two or more arrays.                                                                                                                                                                                                                |
-| `join`               | Adds all the elements of an array separated by the specified separator string.                                                                                                                                                              |
-| `slice`              | Returns a section of an array.                                                                                                                                                                                                              |
-| `indexOf`            | Returns the index of the first occurrence of a value in an array.                                                                                                                                                                           |
-| `lastIndexOf`        | Returns the index of the last occurrence of a specified value in an array.                                                                                                                                                                  |
-| `every`              | Determines whether all the members of an array satisfy the specified test.                                                                                                                                                                  |
-| `some`               | Determines whether the specified callback function returns true for any element of an array.                                                                                                                                                |
-| `forEach`            | Performs the specified action for each element in an array.                                                                                                                                                                                 |
-| `map`                | Calls a defined callback function on each element of an array, and returns an array that contains the results.                                                                                                                              |
-| `filter`             | Returns the elements of an array that meet the condition specified in a callback function.                                                                                                                                                  |
-| `reduce`             | Calls the specified callback function for all the elements in an array. The return value of the callback function is the accumulated result, and is provided as an argument in the next call to the callback function.                      |
-| `reduceRight`        | Calls the specified callback function for all the elements in an array, in descending order. The return value of the callback function is the accumulated result, and is provided as an argument in the next call to the callback function. |
-| `find`               | Returns the value of the first element in the array where predicate is true, and undefined otherwise.                                                                                                                                       |
-| `findIndex`          | Returns the index of the first element in the array where predicate is true, and -1 otherwise.                                                                                                                                              |
-| `entries`            | Returns an iterable of key, value pairs for every entry in the array                                                                                                                                                                        |
-| `keys`               | Returns an iterable of keys in the array                                                                                                                                                                                                    |
-| `values`             | Returns an iterable of values in the array                                                                                                                                                                                                  |
-| `includes`           | Determines whether an array includes a certain element, returning true or false as appropriate.                                                                                                                                             |
-| `flatMap`            | Calls a defined callback function on each element of an array. Then, flattens the result into a new array. This is identical to a map followed by flat with depth 1.                                                                        |
-| `flat`               | Returns a new array with all sub-array elements concatenated into it recursively up to the specified depth.                                                                                                                                 |
-| `at`                 | Returns the item located at the specified index.                                                                                                                                                                                            |
-| `__@iterator@465`    | Iterator of values in the array.                                                                                                                                                                                                            |
-| `__@unscopables@730` | Is an object whose properties have the value 'true' when they will be absent when used in a 'with' statement.                                                                                                                               |
 
 ```typescript fragment: generated from the declarations
 interface EdgeOptions {
@@ -555,10 +494,6 @@ type EdgeVerdict =
       message: string;
     };
 ```
-
-| Member | What it does                                                  |
-| ------ | ------------------------------------------------------------- |
-| `ok`   | True: the edge can be added. False: the edge cannot be added. |
 
 <!-- /api -->
 

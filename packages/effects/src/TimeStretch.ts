@@ -30,9 +30,13 @@ export interface TimeStretchLoadOptions {
 export interface TimeStretchOptions {
   /** Output length divided by input length: 8 / 10.43 shortens a 92 BPM loop to 120 BPM, so `ratio = fromBpm / toBpm`. */
   ratio: number;
-  /** Optional increasing interior correspondences, in frames. The start and end are implicit. */
+  /**
+   * Optional interior correspondences that move transients locally, in frames. Both frame columns must be strictly increasing integers; `(0, 0)` and `(inputFrames, outputFrames)` are implicit.
+   * On a two-second 48 kHz input, `{ ratio: 1, anchors: [{ sourceFrame: 48000, outputFrame: 62400 }] }` moves a transient from 1.0 to 1.3 seconds and keeps the output two seconds long.
+   * Both engines honour anchors; a Rubber Band module must export `rb_set_key_frame_map` for jobs with anchors.
+   */
   anchors?: readonly TimeStretchAnchor[];
-  /** The input is one loop cycle: the result has exactly `round(frames * ratio)` frames and wraps back to its start without a seam. */
+  /** The input is one loop cycle: the stretcher sees the cycle wrapped with its own ends on both sides and the result is cut back to exactly `round(frames * ratio)` frames, so it wraps back to its start without a seam. Set the `AudioBufferSourceNode`'s `loop` to play it. */
   loop?: boolean;
   /** Aborting rejects `process` with an `AbortError`. */
   signal?: AbortSignal;
@@ -47,6 +51,10 @@ const LOOP_MARGIN = 0.5;
  * `await TimeStretch.load()` uses Signalsmith Stretch (an `OfflineAudioContext` render, no wasm to host);
  * `await TimeStretch.load({ wasmUrl })` uses Rubber Band rendered in a worker, the compiled module cached per URL. Every cancellation
  * (an aborted `signal` or `dispose()`) rejects with an `AbortError`, so `error.name === "AbortError"` tells it from a failure.
+ * Importing the `@audiorective/effects/time-stretch` entry avoids evaluating the live effects and creates no nodes or DOM. Processing needs a browser: `OfflineAudioContext` and AudioWorklet for the default engine, Web Workers and WASM for Rubber Band.
+ * The Signalsmith engine renders in the page's audio thread, not a Worker, and a started render cannot be cancelled (an abort rejects at once and skips the remaining segments); each Rubber Band job owns its Worker and each Signalsmith job its `OfflineAudioContext`, so concurrent calls are independent.
+ * `dispose()` is idempotent, prevents further processing and owns no audio context; failure or cancellation of one job does not prevent another call on a live stretcher.
+ * Rubber Band is GPL: the package ships no Rubber Band WASM, you host a `rubberband-wasm3.3` C-ABI build and pass its URL (a `blob:` or object URL works for a file the user picks).
  */
 export class TimeStretch {
   private disposed = false;
@@ -55,7 +63,7 @@ export class TimeStretch {
   /**
    * Returns a stretcher on the chosen engine. `"signalsmith"` loads the optional peer `signalsmith-stretch` (rejects with an install hint
    * when absent); `"rubberband"` fetches and compiles the wasm at `wasmUrl` (once per URL). Rejects with RangeError for `"rubberband"` without
-   * `wasmUrl` or `"signalsmith"` with one.
+   * `wasmUrl` or `"signalsmith"` with one, or for an unknown `engine`; rejects with an `Error` when the wasm URL does not respond 200, and with an `AbortError` when `signal` aborts.
    */
   static async load(options: TimeStretchLoadOptions = {}): Promise<TimeStretch> {
     const { wasmUrl, signal } = options;
@@ -98,7 +106,9 @@ export class TimeStretch {
   /**
    * Returns a new buffer of `round(input.length * ratio)` frames at the input's sample rate; `ratio` is output duration over input duration (2 plays twice as long).
    * The Signalsmith engine does not limit its output: a full-scale input can come back peaking up to about 1.3 (+2.5 dB), which a float buffer holds
-   * but a destination clips; lower the gain or limit it downstream if that matters. Rejects with RangeError for a bad `ratio`, `anchors` or non-finite samples, and with `AbortError` on cancellation. */
+   * but a destination clips; lower the gain (a `-3 dB` `GainNode` or `Limiter`) or limit it downstream if that matters. `process` returns the float samples as they are, so a stretched clip keeps its level relative to an unstretched one.
+   * `ratio` must be finite and positive and give a positive safe-integer frame count; the input needs finite samples. Private copies of the source are transferred to each job, so the caller's buffer stays attached and unchanged. Each job produces a complete render with variable processing time.
+   * Rejects with RangeError for a bad `ratio`, `anchors` or non-finite samples, with an `Error` for Rubber Band when `Worker` is missing, the module's ABI is unsupported or it lacks anchor support, and with `AbortError` on cancellation. */
   async process(input: AudioBuffer, options: TimeStretchOptions): Promise<AudioBuffer> {
     const { ratio, anchors = [], loop = false, signal } = options;
     if (this.disposed) throw new Error("TimeStretch is disposed.");

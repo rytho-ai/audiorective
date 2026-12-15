@@ -117,7 +117,10 @@ export type ParsedMidi = Readonly<{
 
 /** What notes play into: a `Sampler` or `WebClapHost` is one; for your own synth, pass an object with these two methods. */
 export interface Instrument {
-  /** Start `note` (0-127) at audio-context time `options.when` (default now) with `options.velocity` 0..1 (default 1) on `options.channel` 0-15 (default 0). */
+  /**
+   * Start `note` (0-127) at audio-context time `options.when` (default now) with `options.velocity` 0..1 (default 1) on `options.channel` 0-15 (default 0).
+   * `when` is absolute AudioContext seconds. When the call returns an object with `cancel()` (a `Sampler` voice event, a `WebClapEvent`, a `MidiToCvNote`), a `MidiClip` uses it to revoke a note that has not started.
+   */
   noteOn(
     note: number,
     options?: Readonly<{
@@ -145,6 +148,7 @@ export interface Instrument {
   /**
    * True when `noteOn` applies `detune` and `expression` itself (the built-in sampler does). A `MidiClip` then passes them to `noteOn`; for an instrument without it that has `scheduleMidi`,
    * a note with `detune` or `expression` is sent as MPE-style MIDI messages (see `mpeNoteMessages`) on a channel from 2 to 16.
+   * The device must honor RPN 0, because the bend range is set to 48 semitones either side of centre; `gain` curves are not sent. An instrument of your own that wants the curves sets this to true and reads them from `noteOn`.
    */
   readonly appliesExpression?: boolean;
 }
@@ -166,7 +170,7 @@ export type MidiTakeEvent = Readonly<{
 }>;
 /** One recorded take. */
 export type MidiTake = Readonly<{
-  /** Notes in beats from the take's start (at the clock's tempo; 120 BPM when no clock is attached), velocity 0..1. Notes still held at the end are closed there; anything played before the start or after the end is left out. Ready for `new MidiClip(take.notes)`. */
+  /** Notes in beats from the take's start (at the clock's tempo; 120 BPM when no clock is attached), velocity 0..1. Overlapping note-ons of one channel and pitch pair with note-offs first in, first out; a note-off with no note-on yields no note. Notes still held at the end are closed there; anything played before the start or after the end is left out. Ready for `new MidiClip(take.notes)`. */
   notes: readonly MidiNote[];
   /** Take length in beats. */
   duration: number;
@@ -323,7 +327,7 @@ export function normalizeNotes(notes: readonly NoteInit[], owner: string): reado
 }
 
 const prefixes = new WeakMap<readonly MidiNote[], number[]>();
-/** Inclusive intersection for display, in beats. Notes must be sorted by start and immutable. */
+/** The notes that intersect the inclusive beat interval `range`, including a sustained note that starts before it, for display. `pitches` limits the result to `{ low, high }`, inclusive. Notes must be sorted by start and immutable. */
 export function visibleMidiNotes(
   notes: readonly MidiNote[],
   range: MidiRange,

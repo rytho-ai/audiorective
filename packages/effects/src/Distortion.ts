@@ -5,11 +5,28 @@ import { oversampleLatency } from "./internal/oversampling";
 import { fadeTo, LEAD, SMOOTHING } from "./internal/smoothing";
 
 export interface DistortionOptions extends EffectOptions {
-  /** 0..1 drive (pre-gain into the curve). Default 0.4; writes glide, so a drag never clicks. */
+  /**
+   * 0..1 drive. Default 0.4; writes glide on every path, so a drag never clicks.
+   * With the default curve it sets how hard the signal clips (0 passes a signal within ±1 unchanged, 1 is close to a square) and, with it, the level: see `Distortion`.
+   * With a custom `curve` it is a pre-gain in front of the curve, from 0 dB at 0 to +24 dB at 1 (`10 ** (24 * distortion / 20)`, so the default 0.4 gives +9.6 dB); the curve itself never changes.
+   * That pre-gain is never below 0 dB, so a stage that needs input gain below unity needs its own `GainNode` in front. Pass `distortion: 0` to hear the curve alone.
+   */
   distortion?: number;
-  /** The transfer function, input -1..1 → output; default a soft clip that approaches a square as drive grows. Sampled once at construction. */
+  /**
+   * The transfer function, input -1..1 → output; default a soft clip that approaches a square as drive grows (Tone.js's shape, normalized to unity peak).
+   * Sampled once at construction at 4097 points over -1..1 (both ends included) and read back with linear interpolation by the native `WaveShaperNode` and the oversampled worklet alike,
+   * so every `oversample` setting plays the same shape apart from aliasing. An input beyond ±1 is clamped to the ends of the table.
+   * Throws when the curve returns a non-finite number for any sampled input.
+   */
   curve?: (x: number) => number;
-  /** Oversampling inside the effect, to keep high drive from aliasing. Default "none". "2x" and "4x" run in the effect's own AudioWorklet with short polyphase filters and declare their latency in `latency` (exact sample counts), so a graph keeps parallel paths aligned. Await `ready` before the first sound when oversampling. */
+  /**
+   * Oversampling inside the effect, to keep high drive from aliasing. Default `"none"`: the native `WaveShaperNode`, latency 0, `ready` already resolved.
+   * `"2x"` and `"4x"` run in the effect's own AudioWorklet with linear-phase half-band filters (23 taps at 2x; 35 and 9 taps at 4x) and follow the input's channel count.
+   * They declare their exact latency, 11 (2x) or 19 (4x) samples at any sample rate, so a graph that sums a parallel dry path stays in phase.
+   * `cells.status` is `"loading"` until the module is in; only the dry share passes meanwhile, so await `ready` before the first sound.
+   * Stages in series add their latencies and resample separately; for a multi-stage nonlinearity where latency matters, write one custom worklet that oversamples once around all the stages.
+   * Any other value throws.
+   */
   oversample?: "none" | "2x" | "4x";
 }
 
@@ -147,6 +164,11 @@ function workletArm(ctx: BaseAudioContext, oversample: "2x" | "4x", table: Float
 /**
  * Waveshaper distortion. `distortion` is the drive: with the default curve it sets the curve's hardness (0 passes the signal unchanged; above 0 a quiet signal also comes out louder, up to about +13 dB at 0.23 peak, see docs/effects.md),
  * with a custom `curve` it is a pre-gain from 0 dB to +24 dB. Writes glide, so a drag never clicks.
+ * The default curve is normalized so its peak is 1 at every `distortion`: its slope at 0 is `1 + k / π` with `k = 100 × distortion`, so a small signal is lifted more than a large one
+ * and a drive control on a fixed-level source changes loudness, not only tone. A level that must stay put needs a gain after the effect that the app sets from `distortion`.
+ * Inputs are clamped to ±1 on every path, also at `distortion: 0`: a signal that peaks above 1 is flattened to ±1, so lower the level before it or use a custom `curve` that covers the range.
+ * Silence in is silence out (no DC offset) at every drive.
+ * A drive change stays click-free: the default curve on `"none"` crossfades between prebuilt shaper arms over 10 ms, a custom curve on `"none"` glides the pre-gain (time constant 3 ms), and the oversampled worklet glides the drive itself with the same 3 ms constant.
  * `oversample: "2x" | "4x"` runs the shaper in the effect's own worklet at 2 or 4 times the sample rate with linear-phase
  * half-band filters; `latency` is then 11 (2x) or 19 (4x) samples at any sample rate, and `ready` resolves when the worklet is loaded.
  */

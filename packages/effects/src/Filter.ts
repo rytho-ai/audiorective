@@ -13,8 +13,10 @@ export interface FilterOptions extends EffectOptions {
   type?: BiquadFilterType;
   /**
    * Resonance, -40..1000; defaults to 1. For `lowpass` and `highpass` it is in decibels (Q_linear = 10^(Q/20); -3.0103 is
-   * Butterworth, 0.7071 linear). For `bandpass`, `notch`, `allpass` and `peaking` it is linear and must stay above 0. Shelves ignore it.
-   * With `rolloff` -24 or -48 every cascaded stage gets the same value.
+   * Butterworth, 0.7071 linear; 0 is no resonance bump and the default 1 a slight +1 dB peak). For `bandpass`, `notch`, `allpass` and `peaking` it is linear and must stay above 0:
+   * at 0 or below the filter degenerates without throwing (`bandpass` and `allpass` pass the signal unchanged, `notch` is silent, `peaking` is a flat boost of `gain`). Shelves ignore it.
+   * With `rolloff` -24 or -48 every cascaded stage gets the same value. Two Butterworth stages (`Q: -3.0103`, `rolloff: -24`) make a Linkwitz-Riley 4th-order response (-6 dB at the corner),
+   * so a `lowpass` and a `highpass` at the same `frequency` sum flat within 0.1 dB and form a crossover.
    */
   Q?: number;
   /** Shelf or peaking boost in dB, -40..40; defaults to 0. */
@@ -23,7 +25,7 @@ export interface FilterOptions extends EffectOptions {
   rolloff?: -12 | -24 | -48;
 }
 
-/** `params.frequency`, `params.Q` and `params.gain` writes smooth over 10 ms automatically; scheduled ramps stay exact. */
+/** `params.frequency`, `params.Q` and `params.gain` writes smooth over 10 ms automatically; scheduled ramps stay exact. Latency is 0. */
 export class Filter extends Effect<{
   /** Cutoff in Hz; value writes already smooth over 10 ms by default. */
   frequency: SchedulableParam;
@@ -31,6 +33,7 @@ export class Filter extends Effect<{
   Q: SchedulableParam;
   /** Gain in dB; value writes already smooth over 10 ms by default. */
   gain: SchedulableParam;
+  /** Response shape. A fixed list (core `choices`, also at `params.type.choices`): a write outside the eight `BiquadFilterType` names throws a `RangeError` naming them, and the filter keeps the type it plays. */
   type: Param<BiquadFilterType>;
 }> {
   static override readonly type: string = "Filter";
@@ -89,7 +92,7 @@ export class Filter extends Effect<{
     this.stageCount = stageCount;
   }
 
-  /** Snapshot the combined wet and dry response. Frequencies outside Nyquist follow the native NaN convention. */
+  /** Fills equal-length `Float32Array` results from the current parameter values: frequencies in Hz, magnitudes as linear amplitude, phases in radians. Includes every stage selected by `rolloff` and the phase-sensitive wet/dry sum. Frequencies outside Nyquist follow the native NaN convention. */
   getFrequencyResponse(frequencies: Float32Array<ArrayBuffer>, magnitudes: Float32Array<ArrayBuffer>, phases: Float32Array<ArrayBuffer>): void {
     // Audio-rate fanout drives the live stages. A disconnected calculator reads the same parameter snapshot.
     const node = (this.responseBiquad ??= new BiquadFilterNode(this.context));
