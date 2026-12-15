@@ -96,9 +96,10 @@ types: AudioEngineOptions, BeatEvent, BeatTiming, BufferPlayerOptions, BuildHelp
   NoteName, NumberParamSpec, OctaveDepth, PCMData, ParamBind, ParamCheck, ParamDescription, ParamKind, ParamOptions,
   ParamRange, ParamScale, ParamSpec, ParamValueDescription, ParamsOf, PcmFromAudioBufferOptions, PlayOptions,
   PlaySoundOptions, Random, Readable, RefusedEdge, RenderOfflineOptions, ReportValue, ResamplePCMOptions,
-  ResampleQuality, SamplerOptions, ScheduledEvent, SecondsOf, SignalAccessor, Sound, SoundFactory, SoundHit, SoundVoice,
-  SpatialOptions, TableSetOptions, TableSetResult, TimeMapOptions, TimeWatch, TimeWatchOptions, TimeWatchStats,
-  TimedBeatEvent, TimedEvent, ToggleParamSpec, ValueRange, ValuesOf, Voice, WavFormat, WorkletWatch
+  ResampleQuality, SamplerOptions, SchedulableParamOptions, ScheduledEvent, SecondsOf, SignalAccessor, Sound,
+  SoundFactory, SoundHit, SoundVoice, SpatialOptions, TableSetOptions, TableSetResult, TimeMapOptions, TimeWatch,
+  TimeWatchOptions, TimeWatchStats, TimedBeatEvent, TimedEvent, ToggleParamSpec, ValueRange, ValuesOf, Voice, WavFormat,
+  WorkletWatch
 ```
 
 ### `@audiorective/core/peaks`

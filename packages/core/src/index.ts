@@ -1,6 +1,7 @@
 export { Param } from "./Param";
 export type { ParamKind, ParamCheck } from "./Param";
 export { SchedulableParam } from "./SchedulableParam";
+export type { SchedulableParamOptions } from "./SchedulableParam";
 export { ParamSync, DEFAULT_SYNC_INTERVAL_MS } from "./ParamSync";
 export { AudioProcessor } from "./AudioProcessor";
 export { AudioEngine, createEngine } from "./AudioEngine";

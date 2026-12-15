@@ -5,14 +5,23 @@ import { ParamSync } from "./ParamSync";
 /** Seconds a smoothed write waits before it starts: `currentTime` lags the audio thread by a render buffer, and an event in the past would start part-way along its curve. */
 const SMOOTHING_LEAD = 0.01;
 
+/** Options of `new SchedulableParam(...)`. The `param` and `schedulableParam` build helpers fill `audioParam`, `audioContext` and `map` for you. */
 export interface SchedulableParamOptions extends ParamOptions<number> {
+  /** Milliseconds between `ParamSync` read-backs of the native value into `.value`; default 100 (about 10 Hz). */
   syncInterval?: number;
+  /** The native parameter this param drives and reads back. */
   audioParam: AudioParam;
+  /** The context that owns `audioParam`; its clock times the scheduling methods. */
   audioContext: BaseAudioContext;
   /** Seconds a `.value` write takes to settle, like `setTargetAtTime`; 0 (default) jumps like a native AudioParam. */
   smoothing?: number;
   /** Conversion between this param's unit and the `AudioParam`'s: `to` for every value sent, `from` for every value read back. Omitted when both share a unit. */
-  map?: { to: (value: number) => number; from: (native: number) => number };
+  map?: {
+    /** Param value to the native `AudioParam` unit, for every value sent. */
+    to: (value: number) => number;
+    /** Native `AudioParam` value back to the param's unit, for every value read back. */
+    from: (native: number) => number;
+  };
 }
 
 /**

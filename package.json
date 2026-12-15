@@ -26,7 +26,7 @@
     "format-fix": "prettier . --write",
     "eval:release": "node evals/run_release_evals.mjs",
     "release": "bumpp -r --all",
-    "check:api-docs": "node scripts/gen-api.mjs"
+    "check:api-docs": "node scripts/gen-api.mjs && node --test scripts/gen-api.test.mjs"
   },
   "keywords": [],
   "author": "",
