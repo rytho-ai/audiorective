@@ -152,7 +152,7 @@ connectMcpBridge(tools, "ws://127.0.0.1:7793");
 
 `prefix` namespaces the names, `notes` goes first in `list_module_types` (state the signal convention there), `ignore` lists module types `read_patch` does not warn about, and `decorate(view)` adds an app's own fields and `hints` to `read_patch`. The tools live in `rack`, not `mcp`, so `mcp` keeps importing no other package (as `daw/mcp` does); their `McpTool` type is structurally the same as the page's, and a test keeps the two assignable.
 
-A hosted rack can take a second signal, a key, the same way. `SidechainIn` (`sidechain-in`) is a stereo pass-through with a `level` param like `AudioIn`; `host.sidechain` is the node whose signal feeds the `in` jack of every module of the `sidechain` types. A DAW rack insert uses it for the key another track sends it ([sidechains between tracks](./daw.md#sidechains-between-tracks)); patch its `out` on to an envelope follower or a control input. The key reaches the output only if you cable it there.
+A hosted rack can take a second signal, a key, the same way. `SidechainIn` (`sidechain-in`) is a stereo pass-through with a `level` param like `AudioIn`; `host.sidechain` is the node whose signal feeds the `in` jack of every module of the `sidechain` types. A DAW rack insert uses it for the key another track sends it ([sidechains between tracks](./daw-mixing.md#sidechains-between-tracks)); patch its `out` on to an envelope follower or a control input. The key reaches the output only if you cable it there.
 
 ## Exports
 

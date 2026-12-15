@@ -244,13 +244,13 @@ grid.setLayout({
 
 **Scope.** The grid is a plain table of buttons: a scene button per row (`launcher.launchScene(clips)`), a button per clip (`clip.launch()`), Cancel for all queued launches (`launcher.cancelQueued()`), a return-all button (`launcher.stopAll()`) and a `↩` per track (`track.stop()`). `data-clip-state` is its only visual state. It has no playback progress, per-clip colours, one-shot marker, gate or repeat press handling (`release()`), and no keyboard model beyond focusable buttons. For a performance grid that needs any of those, read the same launcher cells (`clip.playing`, `clip.queued`, `clip.position`, `launcher.queued`) and build the grid in your framework; the launcher is the contract, not the widget.
 
-`launch(command)` wraps every command a button issues (an app can start playback first); `cancel()` replaces the Cancel button's `launcher.cancelQueued()`. The widget's `dispose()` removes its own DOM and subscription. See the [DAW example](./daw.md#clip-launcher) for wiring.
+`launch(command)` wraps every command a button issues (an app can start playback first); `cancel()` replaces the Cancel button's `launcher.cancelQueued()`. The widget's `dispose()` removes its own DOM and subscription. See the [DAW example](./daw-session.md#clip-launcher) for wiring.
 
 ## Spectrum and EQ editor
 
 `mountSpectrum(root, { sampleRate, fftSize, read })` projects borrowed FFT dB values onto a log-frequency axis. A Web Audio analyser can supply the values through `read: (bins) => analyser.getFloatFrequencyData(bins)`. The reader receives `fftSize / 2` entries. The widget releases its animation frame on destruction. The caller owns the analyser and its audio connection.
 
-`mountEqEditor(root, { bands, readResponse })` edits borrowed numeric controls. Each band has a stable ID, label and reactive `frequency`, with optional `gain` and `q` controls. Pass a response function that fills **linear magnitudes** at the supplied frequencies. Drag or use Left and Right to change frequency. Gain-enabled bands also use vertical movement and Up or Down. Page Up, Page Down and the wheel adjust Q when supplied. The widget can run against standalone Params and generated analysis data, or it can borrow feedback from [the DAW runtime](./daw.md#effects).
+`mountEqEditor(root, { bands, readResponse })` edits borrowed numeric controls. Each band has a stable ID, label and reactive `frequency`, with optional `gain` and `q` controls. Pass a response function that fills **linear magnitudes** at the supplied frequencies. Drag or use Left and Right to change frequency. Gain-enabled bands also use vertical movement and Up or Down. Page Up, Page Down and the wheel adjust Q when supplied. The widget can run against standalone Params and generated analysis data, or it can borrow feedback from [the DAW runtime](./daw-mixing.md#effects).
 
 ## Warp markers
 

@@ -118,7 +118,7 @@ for (const slice of loop.slices(audioStart, window.time.lookAheadEnd)) {
 }
 ```
 
-Use `slice.cycle` when identifying scheduled events. Intersect each stem with the common range and let short stems fall silent until the shared repeat. See [DAW range audition](./daw.md#audition-a-range-across-audio-tracks) for an implementation.
+Use `slice.cycle` when identifying scheduled events. Intersect each stem with the common range and let short stems fall silent until the shared repeat. See [DAW range audition](./daw-arrange.md#audition-a-range-across-audio-tracks) for an implementation.
 
 ## Timeline — the beat↔time mapping
 

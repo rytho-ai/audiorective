@@ -598,7 +598,7 @@ type ParsedMidiTrack = Readonly<{
 }>;
 ```
 
-Load a file into a clip with `new MidiClip(parseMidi(bytes).notes, { instrument })`. To follow the file's tempo, set the transport tempo from `tempos[0].bpm` yourself. A velocity-zero note-on is a note-off; overlapping notes of the same track, channel and pitch pair first in, first out; an unmatched off is ignored and an unclosed on ends at the file end. `ParsedMidi.notes` is the note projection of the whole file; `tracks` keeps each track's name, notes and non-note channel messages (sysex, text and key signatures are still dropped), which is what [`importMidiFile`](./daw.md#exchange-with-other-daws) turns into project tracks. Running status and a Latin-1 or UTF-8 track name are read. URL fetches and File reads belong to the caller.
+Load a file into a clip with `new MidiClip(parseMidi(bytes).notes, { instrument })`. To follow the file's tempo, set the transport tempo from `tempos[0].bpm` yourself. A velocity-zero note-on is a note-off; overlapping notes of the same track, channel and pitch pair first in, first out; an unmatched off is ignored and an unclosed on ends at the file end. `ParsedMidi.notes` is the note projection of the whole file; `tracks` keeps each track's name, notes and non-note channel messages (sysex, text and key signatures are still dropped), which is what [`importMidiFile`](./daw-files.md#exchange-with-other-daws) turns into project tracks. Running status and a Latin-1 or UTF-8 track name are read. URL fetches and File reads belong to the caller.
 
 `writeMidi(input): Uint8Array` is the encoder: a format 1 Standard MIDI File from beats, the counterpart of `parseMidi`.
 
@@ -636,7 +636,7 @@ Beats round to ticks at `ppq`; a note that would round to zero length is written
 
 ## Piano-roll view
 
-Select and edit a clip with the piano roll. `pianoRollModel(clip)` (from `@audiorective/widgets/piano-roll`) adapts a `MidiClip` to the view's model: its notes follow the clip, and the selection is the model's own `selection` cell (a beat range, or null). `pianoRollModel(clip, { window: { start, end } })` marks the part of the notes a clip plays (beats, or a getter): notes entirely outside it are drawn dimmed and the unplayed stretches shaded, and editing is unchanged. A clip of `@audiorective/daw` plays `[clip.sourceOffset, clip.sourceOffset + clip.duration)` of its notes; see [MIDI clip windows](./daw.md#midi-clip-windows).
+Select and edit a clip with the piano roll. `pianoRollModel(clip)` (from `@audiorective/widgets/piano-roll`) adapts a `MidiClip` to the view's model: its notes follow the clip, and the selection is the model's own `selection` cell (a beat range, or null). `pianoRollModel(clip, { window: { start, end } })` marks the part of the notes a clip plays (beats, or a getter): notes entirely outside it are drawn dimmed and the unplayed stretches shaded, and editing is unchanged. A clip of `@audiorective/daw` plays `[clip.sourceOffset, clip.sourceOffset + clip.duration)` of its notes; see [MIDI clip windows](./daw-arrange.md#midi-clip-windows).
 
 ```typescript
 import { MidiClip, midiGrid, parseMidi } from "@audiorective/midi";

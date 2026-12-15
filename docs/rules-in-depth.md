@@ -102,33 +102,33 @@ For MIDI, notes are beats with velocity 0..1 and play into an instrument (a `Sam
 
 ## Which reference to read
 
-| If you're doing…                                                                                                          | Also read                                                   |
-| ------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| Designing a whole audio app (multiple sources, multiple UIs, spatial)                                                     | `references/designing-audio-apps.md`                        |
-| Choosing a playback primitive (Sampler vs BufferPlayer vs FilePlayer)                                                     | `references/choosing-playback.md`                           |
-| Sequencing, transport, tempo, a step sequencer or drum machine, re-queueing hits after an edit                            | `references/clock.md` + `references/sequencer.md`           |
-| Deciding what goes in the audio layer vs the UI; Cell vs Param; which layer or package owns a feature                     | `references/architecture.md`                                |
-| Writing or modifying an `AudioProcessor` subclass                                                                         | the `audio-processor-authoring` skill                       |
-| Waveforms, spectrum/EQ, meters, mixer controls, source-bound curves, steps and clip inspectors                            | `references/widgets.md`                                     |
-| Custom drawing, per-cell/visual plugins, source/view mappings, arrangement gestures and zoom                              | `references/widgets-advanced.md`                            |
-| Plain Play/Pause, time, seek and volume controls without a waveform                                                       | `references/widgets.md` → Plain player controls             |
-| Curves, transport beat loops, finite native bindings, macro target adapters                                               | `references/automation.md`                                  |
-| Source-time automation on a stretched WavePlayer selection                                                                | `references/player.md` + `references/automation.md`         |
-| Stretching audio, moving an interior transient, seamless loops, cancelling a pitch-preserving render                      | `references/effects.md` → TimeStretch                       |
-| MIDI files, piano-roll layout/drawing/plugins, note drag/resize and caller-owned audition                                 | `references/midi.md`                                        |
-| Capturing Web MIDI messages and projecting a note take against the audio clock                                            | `references/midi.md` → Record a MIDI take                   |
-| Takes, tempo, beat MIDI, clip editing/stretch/warp, Session launch, step sequencing, bus routing and DAWproject save/open | `references/daw.md`                                         |
-| Edit a running Project, wait with `flush()`, or rebuild with `sync()`                                                     | `references/daw.md` → Apply Project edits to the live graph |
-| Host a WebCLAP device, choose a CLAP ID from a bundle, bind a Param or save a patch                                       | `references/host.md` + `references/daw.md`                  |
-| Observing player state (`cells`), loading phases, cancel, cached sources, audition                                        | `references/player.md` + `references/widgets.md`            |
-| React UI bound to an engine                                                                                               | `references/react.md`                                       |
-| Next.js / Remix / Astro / any app that renders on a server                                                                | `references/client-boundary.md`                             |
-| 3D scene with spatial audio (three.js)                                                                                    | `references/threejs.md` + `architecture.md`                 |
-| 3D scene with spatial audio (PlayCanvas)                                                                                  | `references/playcanvas.md` + `architecture.md`              |
-| PixiJS (2D) audio visualizer or interactive canvas                                                                        | `references/pixijs.md`                                      |
-| Sharing state between React and an imperative view (three.js, Canvas2D, WebGPU)                                           | `references/architecture.md`                                |
-| Adding effects, bypass, ducking, effect chains, replacing Tone.js effects, offline export                                 | `references/effects.md`                                     |
-| Understanding rationale ("why does this exist?")                                                                          | `references/overview.md`                                    |
+| If you're doing…                                                                                                          | Also read                                                             |
+| ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Designing a whole audio app (multiple sources, multiple UIs, spatial)                                                     | `references/designing-audio-apps.md`                                  |
+| Choosing a playback primitive (Sampler vs BufferPlayer vs FilePlayer)                                                     | `references/choosing-playback.md`                                     |
+| Sequencing, transport, tempo, a step sequencer or drum machine, re-queueing hits after an edit                            | `references/clock.md` + `references/sequencer.md`                     |
+| Deciding what goes in the audio layer vs the UI; Cell vs Param; which layer or package owns a feature                     | `references/architecture.md`                                          |
+| Writing or modifying an `AudioProcessor` subclass                                                                         | the `audio-processor-authoring` skill                                 |
+| Waveforms, spectrum/EQ, meters, mixer controls, source-bound curves, steps and clip inspectors                            | `references/widgets.md`                                               |
+| Custom drawing, per-cell/visual plugins, source/view mappings, arrangement gestures and zoom                              | `references/widgets-advanced.md`                                      |
+| Plain Play/Pause, time, seek and volume controls without a waveform                                                       | `references/widgets.md` → Plain player controls                       |
+| Curves, transport beat loops, finite native bindings, macro target adapters                                               | `references/automation.md`                                            |
+| Source-time automation on a stretched WavePlayer selection                                                                | `references/player.md` + `references/automation.md`                   |
+| Stretching audio, moving an interior transient, seamless loops, cancelling a pitch-preserving render                      | `references/effects.md` → TimeStretch                                 |
+| MIDI files, piano-roll layout/drawing/plugins, note drag/resize and caller-owned audition                                 | `references/midi.md`                                                  |
+| Capturing Web MIDI messages and projecting a note take against the audio clock                                            | `references/midi.md` → Record a MIDI take                             |
+| Takes, tempo, beat MIDI, clip editing/stretch/warp, Session launch, step sequencing, bus routing and DAWproject save/open | `references/daw.md`                                                   |
+| Edit a running Project, wait with `flush()`, or rebuild with `sync()`                                                     | `references/daw-workspace.md` → Apply Project edits to the live graph |
+| Host a WebCLAP device, choose a CLAP ID from a bundle, bind a Param or save a patch                                       | `references/host.md` + `references/daw.md`                            |
+| Observing player state (`cells`), loading phases, cancel, cached sources, audition                                        | `references/player.md` + `references/widgets.md`                      |
+| React UI bound to an engine                                                                                               | `references/react.md`                                                 |
+| Next.js / Remix / Astro / any app that renders on a server                                                                | `references/client-boundary.md`                                       |
+| 3D scene with spatial audio (three.js)                                                                                    | `references/threejs.md` + `architecture.md`                           |
+| 3D scene with spatial audio (PlayCanvas)                                                                                  | `references/playcanvas.md` + `architecture.md`                        |
+| PixiJS (2D) audio visualizer or interactive canvas                                                                        | `references/pixijs.md`                                                |
+| Sharing state between React and an imperative view (three.js, Canvas2D, WebGPU)                                           | `references/architecture.md`                                          |
+| Adding effects, bypass, ducking, effect chains, replacing Tone.js effects, offline export                                 | `references/effects.md`                                               |
+| Understanding rationale ("why does this exist?")                                                                          | `references/overview.md`                                              |
 
 ## Errors by area: full prefix list
 

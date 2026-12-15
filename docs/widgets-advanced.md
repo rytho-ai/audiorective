@@ -274,7 +274,7 @@ function attachEditors(
 
 The caller owns `curve`, `tool`, anchors and playback; neither view owns or stops them. `AutomationCurve` rejects an empty point list, so its command reports final-point deletion as an owner validation error here. Project/other array owners may support `[]`. The widget rolls rejected previews back to the authoritative source even if a command throws; it does not choose a replacement curve policy. Disabled tools yield input and cancel active previews, so switching tools needs no detach/remount or second enabled store. External curve/marker snapshot replacement cancels stale gestures; replacement updates retained handles and focus. EQ presets update mounted EQ controls; this does not impose a separate preemption rule on every live native parameter drag.
 
-For a Project clip, project `points` with readonlyCell over `project.cells.revision` and the latest clip. Derive inverses from [the clip source window](./daw.md#clip-gain-automation). Original source seconds, output seconds, project seconds and musical beats are different domains. `viewBreakpoints` supplies interior view times at piecewise slope changes for drawing only. It does not rewrite source points. Pass `viewBreakpoints` as a readonly array, such as `clip.stretch?.anchors?.map(({ outputFrame }) => outputFrame / clip.sampleRate)`. Optional overlay `snap` receives view time; Alt bypasses it. All commits return points in the owner's domain.
+For a Project clip, project `points` with readonlyCell over `project.cells.revision` and the latest clip. Derive inverses from [the clip source window](./daw-arrange.md#clip-gain-automation). Original source seconds, output seconds, project seconds and musical beats are different domains. `viewBreakpoints` supplies interior view times at piecewise slope changes for drawing only. It does not rewrite source points. Pass `viewBreakpoints` as a readonly array, such as `clip.stretch?.anchors?.map(({ outputFrame }) => outputFrame / clip.sampleRate)`. Optional overlay `snap` receives view time; Alt bypasses it. All commits return points in the owner's domain.
 
 ### Reactive option shapes
 
@@ -293,7 +293,7 @@ For a Project clip, project `points` with readonlyCell over `project.cells.revis
 
 `view.attach(createWarpMarkers({ anchors, sampleRate, sourceFrames, sourceFrameAt, onCommit }))` mounts a seconds-view marker editor. `anchors` is a `Readable<readonly WaveStretchAnchor[]>` of source/output frame pairs. Pass the existing anchors cell directly, or `readonlyCell(() => currentAnchors())` over the owner array. Supply a conversion from waveform seconds to source frames for new markers. Double-click to add a marker, drag it to change its output position, or move a focused marker with the arrow keys. Shift increases the keyboard step. Delete removes a marker and Escape cancels a drag. The view commits on release and renders neighboring markers in order. It borrows the anchors and leaves audio processing and undo to the caller. `WaveStretchAnchor` is the player-owned `{ sourceFrame, outputFrame }` type, also exported from widgets root. `ClipStretchAnchor` in `@audiorective/daw/project` has the same shape. A readable `disabled` gate yields input to another tool; replacing anchors cancels a stale preview while preserving marker DOM and focus. Dispose the attachment when removing the view.
 
-For a Workspace clip, follow the [prepared stretch example](./daw.md#pitch-preserving-clip-stretch): await preparation, then execute the prepared `apply()` inside the app's history transaction. The marker callback does not record history by itself.
+For a Workspace clip, follow the [prepared stretch example](./daw-arrange.md#pitch-preserving-clip-stretch): await preparation, then execute the prepared `apply()` inside the app's history transaction. The marker callback does not record history by itself.
 
 ## Step grid reference
 
@@ -433,7 +433,7 @@ Each lane is one pitch and each step one slot of `beatsPerBar / stepsPerBar` bea
 
 Every change calls `edit(recipe)` once with a draft note array, so the wrapper decides undo and persistence. A drag is one change: while the pointer is down the lanes show the dragged value at once but `edit` is not called, and on release it is called once with all the drag's writes (a drag that ends where it began, or a cancelled pointer, calls it never), so one Undo reverts the whole drag, as a piano-roll gesture does. The model gives the grid this through `model.beginGesture()`, which returns `{ commit(), cancel() }`; without `edit` the source's own `edit` is used (a `MidiClip` or `clip.midi`). Reads come from `source.notes`, so notes changed by anything else (a piano roll, an undo, an import) redraw the grid. Notes beyond the lane length, or between slots, are left untouched and not shown. Only a note whose pitch is a lane pitch appears. The model imports `@audiorective/midi` types and no DAW code.
 
-To make the M and S buttons silence a lane's pitch in playback, pass `filters: { workspace, trackId }` with the [`Workspace`](./daw.md#mute-and-solo-a-pitch) that plays the clip and the ID of the track that holds it:
+To make the M and S buttons silence a lane's pitch in playback, pass `filters: { workspace, trackId }` with the [`Workspace`](./daw-arrange.md#mute-and-solo-a-pitch) that plays the clip and the ID of the track that holds it:
 
 ```typescript
 // `clip` is the MIDI clip's note model (`clip.midi` of a project clip)
@@ -461,7 +461,7 @@ A lane's `muted` and `solo` then read `workspace.cells.pitchFilters` for its pit
 | `fromBufferPlayer(player)` | Play/Stop, volume        | No seek bar or time readout: `BufferPlayer` exposes no persistent playhead or reactive duration | Missing audio or a closed context                        |
 | `workspace.player`         | Play/Pause, seek         | Project seconds, reactive duration and position changes from transport actions                  | A rejected `Workspace.play()` request                    |
 
-When opening or creating a Workspace for speaker playback, pass `{ destination: context.destination }`. For an existing graph, route `workspace.output` from the app. See [DAW playback controls](./daw.md#mount-playback-controls).
+When opening or creating a Workspace for speaker playback, pass `{ destination: context.destination }`. For an existing graph, route `workspace.output` from the app. See [DAW playback controls](./daw-workspace.md#mount-playback-controls).
 
 `FilePlayer.play()` rejects like `HTMLMediaElement.play()` (`NotAllowedError` for an autoplay block), and the adapter passes that rejection to the view, which shows a notice. A play request made elsewhere rejects to its own caller; the widget reports only its own attempts. `BufferPlayer` starts from the beginning after Stop. For a seekable in-memory track, use `WavePlayer`.
 

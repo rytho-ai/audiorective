@@ -75,7 +75,7 @@ const lookahead = new Lookahead(audioContext);
 wobble.dispose(); // stops the LFO and disconnects every node the callback passed to own()
 ```
 
-The same class can be a track insert in a DAW `Project`: see [custom effects](./daw.md#custom-effects).
+The same class can be a track insert in a DAW `Project`: see [custom effects](./daw-mixing.md#custom-effects).
 
 `AnyEffect` is the exported common type for heterogeneous insert lists and shared controls over `params.wet`, `params.bypass`, `cells.status` and `ready`. Effect-specific params remain typed on each concrete effect.
 
@@ -201,7 +201,7 @@ export class Crusher extends Effect<CrusherParams> {
 
 `packages/effects/tests/worklet-effect-example.browser.test.ts` runs this code in an `OfflineAudioContext`: it checks the effect becomes `ready`, `bits: 3` quantises a sine, two renders are sample-identical, `latency` is 0 and bypass passes the input.
 
-To use it on a DAW track, wrap it in an effect definition. `Workspace` waits for `ready` before it plays or renders, and bounces include the effect ([custom effects](./daw.md#custom-effects)):
+To use it on a DAW track, wrap it in an effect definition. `Workspace` waits for `ready` before it plays or renders, and bounces include the effect ([custom effects](./daw-mixing.md#custom-effects)):
 
 ```typescript
 import { Project, defineEffect } from "@audiorective/daw/project";
@@ -640,7 +640,7 @@ What was tried, at the same latency (`blockMs` 40, 266 Hz and the sweep above): 
 
 ## TimeStretch
 
-`TimeStretch` renders pitch-preserving duration and timing changes: an `AudioBuffer` in, an `AudioBuffer` out. Import `@audiorective/effects/time-stretch` to avoid evaluating the live effects/audio-runtime implementations. Importing it creates no nodes or DOM. Processing needs a browser (`OfflineAudioContext` and AudioWorklet for the default engine; Web Workers and WASM for Rubber Band). Pass a loaded `TimeStretch` as the `stretch` option of `openWorkspace` (see [DAW](./daw.md#stretched-audio-from-another-daw)) to keep the pitch of audio a `.dawproject` from another DAW stretches by its warp markers.
+`TimeStretch` renders pitch-preserving duration and timing changes: an `AudioBuffer` in, an `AudioBuffer` out. Import `@audiorective/effects/time-stretch` to avoid evaluating the live effects/audio-runtime implementations. Importing it creates no nodes or DOM. Processing needs a browser (`OfflineAudioContext` and AudioWorklet for the default engine; Web Workers and WASM for Rubber Band). Pass a loaded `TimeStretch` as the `stretch` option of `openWorkspace` (see [DAW](./daw-arrange.md#stretched-audio-from-another-daw)) to keep the pitch of audio a `.dawproject` from another DAW stretches by its warp markers.
 
 Two engines render the same `process` contract; choose one at `load`:
 
@@ -696,7 +696,7 @@ Each call owns its own Worker (Rubber Band) or `OfflineAudioContext` (Signalsmit
 | `TimeStretch allocation failed.` / `TimeStretch could not create a Rubber Band state.`                                             | The supplied module could not allocate its processing resources.                                                                          |
 | `TimeStretch worker failed.` / `Rubber Band exited: <code>`                                                                        | Worker execution or the supplied module failed; inspect the browser's worker error and module compatibility.                              |
 
-For DAW clip edits, pass the loaded processor to `workspace.prepareAudioClipStretch(clipId, ratio, processor, { anchors, signal })`, call the prepared edit's `apply()`, then await `workspace.flush()`; see [pitch-preserving clip stretch](./daw.md#pitch-preserving-clip-stretch) for ownership and undo. The rendered WAV provides standard DAWproject playback. The original window, ratio and anchors are Audiorective-private entries that other DAWs may drop. Use streaming `saveWorkspaceTo(workspace, writableStream)` when playback or a retained original source is file-backed.
+For DAW clip edits, pass the loaded processor to `workspace.prepareAudioClipStretch(clipId, ratio, processor, { anchors, signal })`, call the prepared edit's `apply()`, then await `workspace.flush()`; see [pitch-preserving clip stretch](./daw-arrange.md#pitch-preserving-clip-stretch) for ownership and undo. The rendered WAV provides standard DAWproject playback. The original window, ratio and anchors are Audiorective-private entries that other DAWs may drop. Use streaming `saveWorkspaceTo(workspace, writableStream)` when playback or a retained original source is file-backed.
 
 See [WavePlayer composition](./player.md#compose-offline-stretch-and-a-selector) for module loading, audio routing, selection mapping, and cleanup with a waveform selector.
 
@@ -769,7 +769,7 @@ ducker.params.bypass.value = true; // auto-duck off: audio and meter recover tog
 
 **Keying from a long-tailed kick.** A `Ducker` keyed by the kick's own audio stays ducked for as long as that audio is above `threshold`. An 808's tail sits above the default −30 dBFS for most of the beat, so the duck never lets go between kicks. Raise `threshold` until only the body of the hit crosses it and shorten `release`: −12 dBFS with `release: 0.12` recovers between kicks in a groovebox with 808s. Or key from a signal that is short by design, a click or transient-only copy of the hit, and leave the long audio out of `sidechain`. For an exact duck per hit, or one a retracted sequenced hit must take back, the app schedules its own gain envelope on a `GainNode` from the hit times (`setTargetAtTime` down at each `when`, back up after it) and rebuilds that list when a hit is retracted; `Ducker` has no hit-time input.
 
-A host that routes one signal to another's effect reads the effect's extra inputs by name from `keyInputs` (`Ducker`: `{ sidechain }`; `Compressor`: `{ sidechain }`; an effect with none: `{}`); a DAW track's [sidechain](./daw.md#sidechains-between-tracks) connects there.
+A host that routes one signal to another's effect reads the effect's extra inputs by name from `keyInputs` (`Ducker`: `{ sidechain }`; `Compressor`: `{ sidechain }`; an effect with none: `{}`); a DAW track's [sidechain](./daw-mixing.md#sidechains-between-tracks) connects there.
 
 `attack` and `release` are the seconds a full-depth change takes (linear in dB), so `release: 0.3` recovers 8 dB over 300 ms. `threshold` is the sidechain's peak level in dBFS; a 50 ms peak follower keeps speech from chattering the gate. `depth`, `attack`, `release` and `threshold` are `SchedulableParam`s. The core runs in an `AudioWorkletNode`, so, like `Compressor`, only the `1 − wet` dry share passes until `cells.status` is `"ready"` (`wet: 1` is silent).
 
@@ -1071,7 +1071,7 @@ Only the latest pending restore may commit. A newer request, the job's `signal`,
 
 For a separate chain—for example, a preview or caller-composed two-chain morph—use `EffectChain.fromJSON(context, json, { types, signal? })`. This tolerant factory returns `{ chain, issues }`, keeps valid entries and settings, and reports unknown types, malformed entries or rejected params by `path`. It does not replace a running chain or await effect readiness. Its signal owns the newly constructed chain, as with the constructor. `EffectChainFromJSONOptions` describes factory ownership; `EffectChainRestoreOptions` describes one live load job.
 
-The DAW's built-in track inserts are a [separate, data-driven effect list](./daw.md#effects) built on `EffectChain`.
+The DAW's built-in track inserts are a [separate, data-driven effect list](./daw-mixing.md#effects) built on `EffectChain`.
 
 ## Offline export
 
