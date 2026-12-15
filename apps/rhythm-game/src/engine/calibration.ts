@@ -63,13 +63,13 @@ export function createTapRun(o: TapRunOptions) {
       const t = o.heardAt(pageTime);
       let best = -1;
       for (let i = 0; i < o.times.length; i++) if (best < 0 || Math.abs(o.times[i]! - t) < Math.abs(o.times[best]! - t)) best = i;
-      if (best < 0 || Math.abs(o.times[best]! - t) > MAX_TAP_DISTANCE_S) return o.sink.status("離拍點太遠，再試一次");
-      if (best < COUNT_IN) return o.sink.status(`先聽 ${COUNT_IN} 下，再跟著敲空白鍵`);
+      if (best < 0 || Math.abs(o.times[best]! - t) > MAX_TAP_DISTANCE_S) return o.sink.status("Too far from the beat, try again");
+      if (best < COUNT_IN) return o.sink.status(`Listen to ${COUNT_IN} clicks, then tap Space along`);
       const off = (t - o.times[best]!) * 1000;
       firstTapAt ??= pageTime;
       offsets.push(off);
       o.sink.tap(offsets.length - 1, off);
-      o.sink.status(`第 ${offsets.length} / ${TAPS} 下`);
+      o.sink.status(`Tap ${offsets.length} / ${TAPS}`);
       if (offsets.length === TAPS) {
         // Steady since the first counted tap? A step before it (the stream restart) is over and does not count.
         const watch = o.watch(firstTapAt);

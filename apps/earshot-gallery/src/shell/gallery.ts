@@ -361,7 +361,7 @@ export function createGallery(container: HTMLElement): GalleryInternal {
   };
   function declutterPlacards() {
     const onTable = ex.radio.object.parent === tb.tableSpot;
-    setLineText(tb.sub, onTable ? "收音機在上面" : "空著，可以放東西");
+    setLineText(tb.sub, onTable ? "The radio is on it" : "Empty, room for something");
     tb.label.position.x = onTable ? -0.8 : 0; // step aside so the radio's stem does not cross it
     const settled = blend >= 1;
     const placed: DOMRect[] = Array.from(labels.domElement.querySelectorAll<HTMLElement>(".sg-plac-table .sg-card, .sg-plac-you"))

@@ -28,7 +28,7 @@ export type Judgment = {
   kind: "perfect" | "good" | "miss" | "wrong";
   /** Signed offset in ms: negative = early, positive = late. `null`/omitted for miss or wrong. */
   offsetMs?: number | null;
-  /** Override of the label (used by `wrong`, e.g. "要用 F / J"). */
+  /** Override of the label (used by `wrong`, e.g. "Use F / J"). */
   text?: string;
 };
 
@@ -62,7 +62,7 @@ export interface CalibrationResult {
   stable?: boolean;
   /** Why the run was called unstable, shown on the card. */
   reason?: string;
-  /** Only on `calibrate:apply` / `visual-calibrate:apply`: the player applied an unstable result with 仍要套用. */
+  /** Only on `calibrate:apply` / `visual-calibrate:apply`: the player applied an unstable result with Apply anyway. */
   forced?: boolean;
 }
 
@@ -98,7 +98,7 @@ export interface ShellEvents {
   pause: Record<string, never>;
   resume: Record<string, never>;
   restart: Record<string, never>;
-  /** The results or pause screen's 回到開始. The shell shows the start screen. */
+  /** The results or pause screen's Main menu. The shell shows the start screen. */
   menu: Record<string, never>;
   layout: { layout: Layout };
   theme: { theme: Theme };

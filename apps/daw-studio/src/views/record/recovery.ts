@@ -15,7 +15,7 @@ export function newCheckpointName(title: string): string {
     .replace(/[^\p{L}\p{N} _-]/gu, "_")
     .replace(/-+/g, "-")
     .slice(0, 48);
-  return `${t || translate("zh-Hant", "app.untitled")}--${crypto.randomUUID()}${EXT}`;
+  return `${t || translate("en", "app.untitled")}--${crypto.randomUUID()}${EXT}`;
 }
 
 /** The project name part of a checkpoint file name. */

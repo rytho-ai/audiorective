@@ -95,11 +95,17 @@ export const TEXT = {
   fonts: [
     ['800 30px "Barlow Condensed"', "0123456789"],
     ['600 18px "Barlow Condensed"', "NO.1 BPM ms"],
-    ['900 44px "Noto Sans TC"', "落拍練習曲完美良好失誤漏連擊準備就位早晚分數遠光燈按空白鍵紙花能量綻放全開鼓心鼓邊"],
-    ['500 16px "Noto Sans TC"', "琥珀色道釘是鼓心按白反光圈邊大顆的兩鍵一起要用"],
+    [
+      '900 44px "Noto Sans TC"',
+      "Downbeat Etude No.1 Perfect Good Miss Wrong Combo Ready Set Early Late Score HIGH BEAMS Press Space CONFETTI BURST Rim Center",
+    ],
+    ['500 16px "Noto Sans TC"', "Amber studs are the center; press F / J. White rings are the rim; press D / K. Big notes take both keys. Use"],
     ["700 30px Fredoka", "DFJKL0123456789"],
     ["500 16px Fredoka", "No.1 BPM ms"],
-    ['700 52px "LXGW WenKai TC"', "落拍練習曲完美良好失誤漏連擊準備就位早晚分數紙花能量綻放全開鼓心鼓邊"],
-    ['400 16px "LXGW WenKai TC"', "珊瑚色紙片是鼓心按青綠圈邊大顆的兩鍵一起要用"],
+    ['700 52px "LXGW WenKai TC"', "Downbeat Etude No.1 Perfect Good Miss Wrong Combo Ready Set Early Late Score CONFETTI BURST Rim Center"],
+    [
+      '400 16px "LXGW WenKai TC"',
+      "Coral paper chips are the center; press F / J. Teal rings are the rim; press D / K. Big notes take both keys. Use",
+    ],
   ] as const,
 };

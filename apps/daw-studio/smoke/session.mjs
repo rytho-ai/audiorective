@@ -70,7 +70,7 @@ await run("session", async ({ newStudio }) => {
   await page.locator('[data-role="stop"]').click();
   await page.locator('[data-play-mode="loop"]').click();
 
-  // ---- capture to arrangement: lay 前奏 then 主歌 after the end of the song, one Undo step, and render it
+  // ---- capture to arrangement: lay Intro then Verse after the end of the song, one Undo step, and render it
   const barBeats = 4;
   const from = 37; // well past the last bar of the 32-bar song, so the region holds only what the capture adds
   const region = { startBeat: (from - 1) * barBeats, endBeat: (from - 1 + 4) * barBeats }; // the first four bars of the capture
@@ -83,7 +83,7 @@ await run("session", async ({ newStudio }) => {
   await page.locator('[data-role="capture-start"]').fill(String(from));
   await page.locator('[data-role="capture-start"]').press("Tab");
   await page.locator('[data-role="capture-run"]').click();
-  await waitToast(page, /已擷取 前奏 → 主歌/);
+  await waitToast(page, /已擷取 Intro → Verse/);
   const clipsAfter = await page.evaluate(() => window.app.project.tracks.reduce((n, t) => n + t.clips.length, 0));
   assert.ok(clipsAfter > clipsBefore, `capture added clips (${clipsBefore} -> ${clipsAfter})`);
   const rendered = await renderRange(page, region);

@@ -79,7 +79,7 @@ function build() {
       engine.radioDeck.loopEnd = buf.duration;
     }));
 
-  /** Call from the 開始聆聽 gesture: resumes the context and starts the three sources. */
+  /** Call from the Start listening gesture: resumes the context and starts the three sources. */
   const startListening = async () => {
     await engine.core.resume();
     await load();

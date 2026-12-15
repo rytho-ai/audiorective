@@ -15,21 +15,22 @@ export interface Ctl {
   setPhase(p: Phase): void;
 }
 
-export const THEME_NAME: Record<Theme, string> = { night: "深夜道路", paper: "紙雕立體" };
-export const LAYOUT_NAME: Record<Layout, string> = { drum: "鼓線", highway: "公路" };
-const LAYOUT_BLURB: Record<Layout, string> = { drum: "音符由右滾向鼓面", highway: "五線公路 · 長按音符" };
-const THEME_BLURB: Record<Theme, string> = { night: "橘色路燈 · 反光路釘", paper: "層疊紙山 · 紙片音符" };
+export const THEME_NAME: Record<Theme, string> = { night: "Night Road", paper: "Papercraft" };
+export const LAYOUT_NAME: Record<Layout, string> = { drum: "Drum line", highway: "Highway" };
+const LAYOUT_BLURB: Record<Layout, string> = { drum: "Notes roll in from the right", highway: "Five-lane road · hold notes" };
+const THEME_BLURB: Record<Theme, string> = { night: "Orange streetlights · road studs", paper: "Layered paper hills · paper notes" };
 const SENTENCE: Record<Layout, string> = {
-  drum: "音符滾到鼓面時按下：鼓心用 F / J，鼓邊用 D / K，大音符兩鍵一起按。",
-  highway: "音符沿著路面朝你駛來，碰到底線的那一瞬間按下對應的鍵；長條音符要按住到結束。",
+  drum: "Press when a note reaches the drum: center with F / J, rim with D / K, and both keys for a big note.",
+  highway:
+    "Notes drive toward you down the road. Press the matching key the instant a note hits the bottom line, and hold long notes until they end.",
 };
 const KEYS: Record<Layout, string[]> = { drum: ["D", "F", "J", "K"], highway: ["D", "F", "J", "K", "L"] };
 const DOT = ["#e5735c", "#3f8f86", "#e3b23c", "#3f8f86", "#e5735c"];
 const LABELS: Record<Layout, { perfect: string; good: string; miss: string }> = {
-  drum: { perfect: "完美", good: "好", miss: "漏拍" },
-  highway: { perfect: "完美", good: "良好", miss: "失誤" },
+  drum: { perfect: "Perfect", good: "Good", miss: "Miss" },
+  highway: { perfect: "Perfect", good: "Good", miss: "Miss" },
 };
-const END_TITLE: Record<Theme, string> = { night: "抵達終點", paper: "演奏完成" };
+const END_TITLE: Record<Theme, string> = { night: "Journey complete", paper: "Performance complete" };
 const sgn = (v: number, d = 0) => (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(d);
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
@@ -60,8 +61,8 @@ export function createScreens(host: HTMLElement, S: State, ctl: Ctl): Screens {
   const root = host;
   root.classList.add("rg");
   root.innerHTML = `<canvas class="rg-scene"></canvas>
-    <div class="rg-ctl"><button type="button" data-act="theme"></button><button type="button" data-act="layout"></button><button type="button" data-act="pause" hidden><b>暫停</b><kbd>Esc</kbd></button></div>
-    <details class="rg-readout" hidden><summary>時間實測</summary><dl></dl></details>
+    <div class="rg-ctl"><button type="button" data-act="theme"></button><button type="button" data-act="layout"></button><button type="button" data-act="pause" hidden><b>Pause</b><kbd>Esc</kbd></button></div>
+    <details class="rg-readout" hidden><summary>Timing readout</summary><dl></dl></details>
     <div class="rg-veil" hidden><div class="rg-card"></div></div>`;
   const scene = root.querySelector<HTMLCanvasElement>(".rg-scene")!;
   const veil = root.querySelector<HTMLElement>(".rg-veil")!;
@@ -90,50 +91,50 @@ export function createScreens(host: HTMLElement, S: State, ctl: Ctl): Screens {
       )
       .join("");
     const keys = KEYS[L].map((l, i) => `<i style="--c:${DOT[L === "drum" ? [0, 1, 2, 3][i]! : i]}"><u></u>${l}</i>`).join("");
-    const energy = S.energyEnabled ? `能量過半後按空白鍵可啟動加成（分數 ×2）。` : "";
-    return `<h1>落拍</h1><div class="sub2">練習曲 NO.1 · 120 BPM</div>
-      <div class="lab">版面</div><div class="picker" role="group" aria-label="版面">${lp}</div>
-      <div class="lab">主題</div><div class="picker" role="group" aria-label="主題">${tp}</div>
+    const energy = S.energyEnabled ? `Once the energy bar is past half, press Space for a bonus (score ×2). ` : "";
+    return `<h1>Downbeat</h1><div class="sub2">ETUDE NO.1 · 120 BPM</div>
+      <div class="lab">Layout</div><div class="picker" role="group" aria-label="Layout">${lp}</div>
+      <div class="lab">Theme</div><div class="picker" role="group" aria-label="Theme">${tp}</div>
       <p>${SENTENCE[L]}</p><div class="keys">${keys}</div>
-      <div class="hintl">${energy}按 T 隨時切換主題。</div>
-      <div class="btns">${btn("start", "開始")}${btn("calibrate", "校準延遲", true)}</div>`;
+      <div class="hintl">${energy}Press T any time to switch theme.</div>
+      <div class="btns">${btn("start", "Start")}${btn("calibrate", "Calibrate latency", true)}</div>`;
   }
   function pauseCard() {
-    return `<h3>暫停</h3><p>音樂與譜面都停在原位，按「繼續」從這裡接著玩。</p><div class="btns">${btn("resume", "繼續")}${btn("restart", "重新開始", true)}${btn("menu", "回到開始", true)}</div>`;
+    return `<h3>Paused</h3><p>The music and chart are stopped where they were. Press Resume to carry on from here.</p><div class="btns">${btn("resume", "Resume")}${btn("restart", "Restart", true)}${btn("menu", "Main menu", true)}</div>`;
   }
   function calCard() {
     const running = cal.state === "running",
       a = cal.mode === "audio";
-    const tabs = `<div class="tabs"><button type="button" class="tab ${a ? "on" : ""}" data-mode="audio" ${running ? "disabled" : ""}>聽覺校準</button><button type="button" class="tab ${!a ? "on" : ""}" data-mode="visual" ${running ? "disabled" : ""}>視覺校準（選用）</button></div>`;
+    const tabs = `<div class="tabs"><button type="button" class="tab ${a ? "on" : ""}" data-mode="audio" ${running ? "disabled" : ""}>Audio calibration</button><button type="button" class="tab ${!a ? "on" : ""}" data-mode="visual" ${running ? "disabled" : ""}>Visual calibration (optional)</button></div>`;
     const intro = a
-      ? "跟著喀答聲按空白鍵，共 8 下。結果會修正判定時間：你習慣偏早或偏晚、再加上裝置延遲，都會被算進去。"
-      : "畫面上方的圓盤會閃一下，看到閃光就按空白鍵，共 8 下。這一步只影響音符「畫在哪裡」，不改判定。";
+      ? "Tap Space along with the clicks, 8 times. The result adjusts judging: whether you tend to be early or late, plus your device latency, is taken into account."
+      : "The disc at the top of the screen will flash. Tap Space when you see it, 8 times. This only changes where notes are drawn, not how they are judged.";
     const taps = cal.taps
       .map((v, i) => `<div class="tap ${v != null ? "on" : ""}"><small>${i + 1}</small><b>${v != null ? sgn(v) : "·"}</b></div>`)
       .join("");
     const unstable = cal.state === "result" && cal.result?.stable === false;
     const res =
       cal.state === "result" && cal.result
-        ? `<div class="calres"><div><span>中位數</span><b>${sgn(cal.result.medianMs, 1)} ms</b></div><div><span>離散</span><b>±${cal.result.spreadMs.toFixed(1)} ms</b></div></div>${
+        ? `<div class="calres"><div><span>Median</span><b>${sgn(cal.result.medianMs, 1)} ms</b></div><div><span>Spread</span><b>±${cal.result.spreadMs.toFixed(1)} ms</b></div></div>${
             unstable
-              ? `<div class="warn" role="alert"><b>平台時鐘不穩，這次結果不可靠，請重試。</b><span>${esc(cal.result.reason ?? "")}</span></div>`
-              : `<p class="hint sub">正值代表你按得比聽到／看到的時間晚。</p>`
+              ? `<div class="warn" role="alert"><b>The platform clock was unstable, so this result is unreliable. Please retry.</b><span>${esc(cal.result.reason ?? "")}</span></div>`
+              : `<p class="hint sub">A positive value means you tapped later than you heard / saw the cue.</p>`
           }`
         : "";
     const done = cal.applied[cal.mode];
     const applied =
       cal.state === "idle" && done
-        ? `<div class="applied">已套用：中位數 ${sgn(done.medianMs, 1)} ms${done.stable === false ? "（不穩，已強制）" : ""}</div>`
+        ? `<div class="applied">Applied: median ${sgn(done.medianMs, 1)} ms${done.stable === false ? " (unstable, forced)" : ""}</div>`
         : "";
     const buttons =
       cal.state === "idle"
-        ? btn(a ? "cal-start" : "vcal-start", a ? "開始校準" : "開始視覺校準") + btn("cal-back", "返回", true)
+        ? btn(a ? "cal-start" : "vcal-start", a ? "Start calibration" : "Start visual calibration") + btn("cal-back", "Back", true)
         : running
-          ? btn("cal-cancel", "取消", true)
+          ? btn("cal-cancel", "Cancel", true)
           : unstable
-            ? btn("cal-retry", "重試") + btn("cal-force", "仍要套用", true)
-            : btn("cal-apply", "套用") + btn("cal-retry", "重試", true);
-    return `<h3>校準</h3>${tabs}<p>${intro}</p>${cal.state === "idle" ? "" : `<div class="taps">${taps}</div>`}<div class="status">${esc(cal.status)}</div>${res}${applied}<div class="btns">${buttons}</div>`;
+            ? btn("cal-retry", "Retry") + btn("cal-force", "Apply anyway", true)
+            : btn("cal-apply", "Apply") + btn("cal-retry", "Retry", true);
+    return `<h3>Calibration</h3>${tabs}<p>${intro}</p>${cal.state === "idle" ? "" : `<div class="taps">${taps}</div>`}<div class="status">${esc(cal.status)}</div>${res}${applied}<div class="btns">${buttons}</div>`;
   }
   function resultsCard() {
     const r = results;
@@ -143,11 +144,11 @@ export function createScreens(host: HTMLElement, S: State, ctl: Ctl): Screens {
       mean = o.length ? o.reduce((a, b) => a + b, 0) / o.length : 0;
     const sd = o.length ? Math.sqrt(o.reduce((a, b) => a + (b - mean) ** 2, 0) / o.length) : 0;
     return `<h3>${END_TITLE[S.theme]}</h3>
-      <div class="stats"><div class="p"><b>${r.perfect}</b><span>${lab.perfect}</span></div><div class="g"><b>${r.good}</b><span>${lab.good}</span></div><div class="m"><b>${r.miss}</b><span>${lab.miss}</span></div><div class="c"><b>${r.maxCombo}</b><span>最高連擊</span></div></div>
-      ${r.score != null ? `<div class="final">分數<b>${r.score}</b></div>` : ""}
+      <div class="stats"><div class="p"><b>${r.perfect}</b><span>${lab.perfect}</span></div><div class="g"><b>${r.good}</b><span>${lab.good}</span></div><div class="m"><b>${r.miss}</b><span>${lab.miss}</span></div><div class="c"><b>${r.maxCombo}</b><span>Max combo</span></div></div>
+      ${r.score != null ? `<div class="final">Score<b>${r.score}</b></div>` : ""}
       <canvas class="hist"></canvas>
-      <div class="sub">命中偏移（左早 ← → 右晚），每格 10 ms，虛線 ±40 ms。${o.length ? `平均 ${sgn(mean, 1)} ms，σ ${sd.toFixed(1)} ms。` : "沒有命中。"}</div>
-      <div class="btns">${btn("restart", "再玩一次")}${btn("menu", "回到開始", true)}</div>`;
+      <div class="sub">Hit offsets (left early ← → right late), 10 ms per bin, dashed lines at ±40 ms. ${o.length ? `Mean ${sgn(mean, 1)} ms, σ ${sd.toFixed(1)} ms.` : "No hits."}</div>
+      <div class="btns">${btn("restart", "Play again")}${btn("menu", "Main menu", true)}</div>`;
   }
 
   function drawHist(c: HTMLCanvasElement, offs: number[]) {
@@ -199,9 +200,9 @@ export function createScreens(host: HTMLElement, S: State, ctl: Ctl): Screens {
     x.fillStyle = col.dim;
     (
       [
-        [-100, "−100 早"],
+        [-100, "−100 early"],
         [0, "0"],
-        [100, "晚 +100"],
+        [100, "late +100"],
       ] as const
     ).forEach(([v, t]) => {
       x.textAlign = v < 0 ? "left" : v > 0 ? "right" : "center";
@@ -236,9 +237,9 @@ export function createScreens(host: HTMLElement, S: State, ctl: Ctl): Screens {
     root.dataset.theme = S.theme;
     root.dataset.layout = S.layout;
     root.querySelector<HTMLElement>('[data-act="theme"]')!.innerHTML =
-      `<span>主題</span><b>${THEME_NAME[S.theme]}</b><span>→ ${THEME_NAME[o(S.theme)]}</span><kbd>T</kbd>`;
+      `<span>Theme</span><b>${THEME_NAME[S.theme]}</b><span>→ ${THEME_NAME[o(S.theme)]}</span><kbd>T</kbd>`;
     root.querySelector<HTMLElement>('[data-act="layout"]')!.innerHTML =
-      `<span>版面</span><b>${LAYOUT_NAME[S.layout]}</b><span>→ ${LAYOUT_NAME[S.layout === "drum" ? "highway" : "drum"]}</span>`;
+      `<span>Layout</span><b>${LAYOUT_NAME[S.layout]}</b><span>→ ${LAYOUT_NAME[S.layout === "drum" ? "highway" : "drum"]}</span>`;
     root.querySelector<HTMLElement>('[data-act="pause"]')!.hidden = S.phase !== "play";
   }
 
@@ -304,7 +305,7 @@ export function createScreens(host: HTMLElement, S: State, ctl: Ctl): Screens {
       case "vcal-start":
         cal.state = "running";
         cal.taps.fill(null);
-        cal.status = "準備中…";
+        cal.status = "Getting ready…";
         finishCal(null);
         render();
         ctl.emit(`${pre}:start` as EventName, {} as never);
@@ -318,14 +319,14 @@ export function createScreens(host: HTMLElement, S: State, ctl: Ctl): Screens {
       case "cal-retry":
         cal.state = "running";
         cal.taps.fill(null);
-        cal.status = "再來一次…";
+        cal.status = "One more time…";
         finishCal(null);
         render();
         ctl.emit(`${pre}:retry` as EventName, {} as never);
         break;
       case "cal-apply":
       case "cal-force":
-        // an unstable result is applied only through 仍要套用 (cal-force); the card does not offer 套用 for it
+        // an unstable result is applied only through Apply anyway (cal-force); the card does not offer Apply for it
         if (cal.result && (b.dataset.act === "cal-force" || cal.result.stable !== false)) {
           cal.applied[cal.mode] = cal.result;
           const r = cal.result;
@@ -386,7 +387,7 @@ export function createScreens(host: HTMLElement, S: State, ctl: Ctl): Screens {
     calResult(r) {
       cal.result = r;
       cal.state = "result";
-      cal.status = r.stable === false ? "不穩，建議重試" : "完成";
+      cal.status = r.stable === false ? "Unstable, retry recommended" : "Done";
       if (S.phase === "calibrate") render();
     },
     destroy() {

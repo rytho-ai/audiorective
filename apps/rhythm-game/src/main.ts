@@ -21,13 +21,13 @@ if (new URLSearchParams(location.search).has("shelldemo")) {
 
   // ---- shell events -> engine ------------------------------------------------------------------
   shell.on("start", () => {
-    shell.setCountdown("準備");
+    shell.setCountdown("Ready");
     void engine.start();
   });
   shell.on("pause", () => engine.pause());
   shell.on("resume", () => engine.resume());
   shell.on("restart", () => {
-    shell.setCountdown("準備");
+    shell.setCountdown("Ready");
     void engine.restart();
   });
   shell.on("menu", () => engine.stop());
@@ -73,7 +73,7 @@ if (new URLSearchParams(location.search).has("shelldemo")) {
       shell.draw(now);
       shell.setProgress(Math.max(0, Math.min(1, engine.heardSongTime() / SONG_SECONDS)));
       const beat = engine.heardBeat();
-      shell.setCountdown(beat < -3 ? "準備" : beat < -2 ? "3" : beat < -1 ? "2" : beat < 0 ? "1" : null);
+      shell.setCountdown(beat < -3 ? "Ready" : beat < -2 ? "3" : beat < -1 ? "2" : beat < 0 ? "1" : null);
     } else {
       shell.draw(-2); // at rest: a constant
     }

@@ -4,9 +4,9 @@ import { EXHIBIT_IDS } from "../engine";
 import { useEngine } from "./context";
 
 const BASE: Record<ExhibitId, Omit<ConsoleItem, "volume" | "muted" | "selected">> = {
-  radio: { id: "radio", name: "旋轉收音機", color: "#ff6a3d" },
-  bird: { id: "bird", name: "飛鳥", color: "#5fd4c0" },
-  fountain: { id: "fountain", name: "噴泉", color: "#8fa2ff" },
+  radio: { id: "radio", name: "Spinning Radio", color: "#ff6a3d" },
+  bird: { id: "bird", name: "Flying Bird", color: "#5fd4c0" },
+  fountain: { id: "fountain", name: "Fountain", color: "#8fa2ff" },
 };
 
 /** The console: every number comes from the engine's params and cells, nothing is copied into React state. */

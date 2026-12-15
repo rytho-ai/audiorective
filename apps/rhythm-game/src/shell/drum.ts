@@ -160,12 +160,13 @@ export function createDrum(cv: HTMLCanvasElement, g: CanvasRenderingContext2D, S
   function wrap(text: string, x: number, y: number, maxW: number, lh: number) {
     let line = "",
       yy = y;
-    for (const ch of text) {
-      if (g.measureText(line + ch).width > maxW && !"，。；、：！？）".includes(ch)) {
+    for (const word of text.split(" ")) {
+      const next = line ? `${line} ${word}` : word;
+      if (line && g.measureText(next).width > maxW) {
         g.fillText(line, x, yy);
-        line = ch;
+        line = word;
         yy += lh;
-      } else line += ch;
+      } else line = next;
     }
     g.fillText(line, x, yy);
   }
@@ -343,9 +344,9 @@ export function createDrum(cv: HTMLCanvasElement, g: CanvasRenderingContext2D, S
     }
     g.restore();
   }
-  const JL = { perfect: "完美", good: "好", miss: "漏拍", wrong: "按錯鍵" };
+  const JL = { perfect: "Perfect", good: "Good", miss: "Miss", wrong: "Wrong key" };
   const subText = (j: { offsetMs?: number | null }) =>
-    j.offsetMs == null ? "" : `${j.offsetMs < 0 ? "早" : "晚"} ${Math.abs(j.offsetMs).toFixed(0)} ms`;
+    j.offsetMs == null ? "" : `${j.offsetMs < 0 ? "early" : "late"} ${Math.abs(j.offsetMs).toFixed(0)} ms`;
   function judgeNight(perf: number) {
     const j = S.live;
     if (!j) return;
@@ -393,12 +394,13 @@ export function createDrum(cv: HTMLCanvasElement, g: CanvasRenderingContext2D, S
     g.fillStyle = "#f2efe6";
     g.font = `900 56px ${TXTF()},sans-serif`;
     g.letterSpacing = "3px";
-    g.fillText("落拍", 420, 96);
+    g.fillText("Downbeat", 420, 96);
+    const titleW = g.measureText("Downbeat").width + 8 * 3;
     g.letterSpacing = "0px";
     g.fillStyle = "#ff9a2e";
     g.font = '600 18px "Barlow Condensed",sans-serif';
     g.letterSpacing = "2.5px";
-    g.fillText("練習曲 NO.1 · 120 BPM", 420 + 56 * 2 + 3 * 2 + 28, 96);
+    g.fillText("ETUDE NO.1 · 120 BPM", 420 + titleW + 28, 96);
     g.letterSpacing = "0px";
     const sc = String(Math.min(999999, Math.floor(st.disp))).padStart(6, "0");
     for (let i = 0; i < 6; i++) {
@@ -435,7 +437,7 @@ export function createDrum(cv: HTMLCanvasElement, g: CanvasRenderingContext2D, S
     g.fillText(String(S.combo), 0, -6);
     g.font = `900 14px ${TXTF()},sans-serif`;
     g.letterSpacing = "4px";
-    g.fillText("連擊", 2, 40);
+    g.fillText("Combo", 2, 40);
     g.letterSpacing = "0px";
     g.restore();
     g.fillStyle = "rgba(242,239,230,.12)";
@@ -446,15 +448,15 @@ export function createDrum(cv: HTMLCanvasElement, g: CanvasRenderingContext2D, S
     g.font = `500 14px ${TXTF()},sans-serif`;
     g.textAlign = "left";
     g.textBaseline = "alphabetic";
-    wrap("琥珀色道釘是鼓心，按 F／J；白色反光圈是鼓邊，按 D／K。大顆的兩鍵一起按。", 1060, 706, 300, 24);
+    wrap("Amber studs are the center: press F / J. White rings are the rim: press D / K. Big notes take both keys.", 1060, 706, 300, 24);
   }
   function keysNight() {
     (
       [
-        ["D", "r", "鼓邊"],
-        ["F", "c", "鼓心"],
-        ["J", "c", "鼓心"],
-        ["K", "r", "鼓邊"],
+        ["D", "r", "Rim"],
+        ["F", "c", "Center"],
+        ["J", "c", "Center"],
+        ["K", "r", "Rim"],
       ] as const
     ).forEach(([l, t, lab], i) => {
       const x = 420 + i * 148,
@@ -682,15 +684,15 @@ export function createDrum(cv: HTMLCanvasElement, g: CanvasRenderingContext2D, S
     g.textAlign = "left";
     g.fillStyle = "#3b2a22";
     g.font = `700 64px ${TXTF()},serif`;
-    g.fillText("落拍", 400, 105);
+    g.fillText("Downbeat", 400, 105);
     g.font = '500 17px "Fredoka",sans-serif';
     g.letterSpacing = "1px";
-    g.fillText("練習曲 No.1 · 120 BPM", 400, 140);
+    g.fillText("Etude No.1 · 120 BPM", 400, 140);
     g.letterSpacing = "0px";
     // score (the mockup showed none in this theme; a small line so setScore is visible everywhere)
     g.fillStyle = "#6b5243";
     g.font = `400 16px ${TXTF()},serif`;
-    g.fillText("分數", 400, 178);
+    g.fillText("Score", 400, 178);
     g.fillStyle = "#3b2a22";
     g.font = '700 26px "Fredoka",sans-serif';
     g.letterSpacing = "1.5px";
@@ -736,7 +738,7 @@ export function createDrum(cv: HTMLCanvasElement, g: CanvasRenderingContext2D, S
     g.fillStyle = "#3b2a22";
     g.font = `700 18px ${TXTF()},serif`;
     g.letterSpacing = "5px";
-    g.fillText("連擊", 3, 64);
+    g.fillText("Combo", 3, 64);
     g.letterSpacing = "0px";
     g.restore();
     g.restore();
@@ -747,15 +749,15 @@ export function createDrum(cv: HTMLCanvasElement, g: CanvasRenderingContext2D, S
     g.fillStyle = "#fff";
     g.font = `400 16px ${TXTF()},serif`;
     g.textAlign = "left";
-    wrap("珊瑚色紙片是鼓心，按 F／J；青綠色紙圈是鼓邊，按 D／K。大顆的兩鍵一起按。", 1010, 806, 320, 26);
+    wrap("Coral paper chips are the center: F / J. Teal rings are the rim: D / K. Big notes take both keys.", 1010, 806, 320, 26);
   }
   function keysPaper() {
     (
       [
-        ["D", "r", "鼓邊", -3],
-        ["F", "c", "鼓心", 2],
-        ["J", "c", "鼓心", -1],
-        ["K", "r", "鼓邊", 3],
+        ["D", "r", "Rim", -3],
+        ["F", "c", "Center", 2],
+        ["J", "c", "Center", -1],
+        ["K", "r", "Rim", 3],
       ] as const
     ).forEach(([l, t, lab, rot], i) => {
       const x = 420 + i * 140,

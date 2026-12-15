@@ -108,15 +108,15 @@ interface ExhibitOpts {
 
 /** What an exhibit's label says; the app feeds it, the shell only lays it out. */
 export interface ExhibitInfo {
-  /** what it is, before the distance while not picked ("固定不動") */
+  /** what it is, before the distance while not picked ("Standing still") */
   kind: string;
-  /** live distance and direction ("2.0 公尺 · 左前 40°") */
+  /** live distance and direction ("2.0 m · Front left 40°") */
   where: string;
   /** one sentence, shown only while picked */
   detail?: string;
   /** link shown only while picked */
   action?: { text: string; onClick: () => void };
-  /** quiet text after the action link ("或直接拖過去") */
+  /** quiet text after the action link ("or just drag it over") */
   alt?: string;
 }
 
@@ -266,7 +266,7 @@ export function buildRadio(): Exhibit {
     object: g,
     model: m,
     hit,
-    name: "旋轉收音機",
+    name: "Spinning Radio",
     placardAt: [0, 0.72, 0],
     ring: [0.28, 1.35, 0.012],
     light: [0, 0.4, 0.2],
@@ -318,7 +318,7 @@ export function buildBird(): Exhibit {
     object: g,
     model: m,
     hit,
-    name: "飛鳥",
+    name: "Flying Bird",
     placardAt: [0, 0.62, 0],
     ring: [0.35, 1.6, 0],
     light: [0, 0.3, 0],
@@ -380,7 +380,7 @@ export function buildFountain(): Exhibit {
     object: g,
     model: m,
     hit,
-    name: "噴泉",
+    name: "Fountain",
     placardAt: [0, 1.8, 0],
     ring: [1.0, 2.5, 0.015],
     light: [0, 1.4, 0],
@@ -488,10 +488,10 @@ export function buildTable(aniso: number): {
   line.position.set(0, T.topY + 0.004, 0);
   table.add(line);
 
-  const tp = makePlacard("木桌");
+  const tp = makePlacard("Wooden Table");
   tp.root.classList.add("sg-plac-table");
   const sub = tp.card.querySelector<HTMLElement>(".sg-card-line")!;
-  setText(sub, "空著，可以放東西");
+  setText(sub, "Empty, room for something");
   const label = new CSS2DObject(tp.root);
   label.position.set(0, T.topY + 0.3, 0);
   table.add(label);
@@ -551,7 +551,7 @@ export function buildVisitor(): { visitor: THREE.Group; head: THREE.Object3D; fi
 
   const you = document.createElement("div");
   you.className = "sg-plac sg-plac-you";
-  you.textContent = "你";
+  you.textContent = "You";
   const label = new CSS2DObject(you);
   label.position.set(0, 0.42, 0);
   head.add(label);

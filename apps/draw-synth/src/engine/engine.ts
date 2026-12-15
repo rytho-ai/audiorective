@@ -9,7 +9,7 @@ import { Synth } from "./synth";
 import { Brush, N, PRESETS, type Tool, harmonics, playedWave, setHarmonic, sidebands, smoothAll, toTable } from "./wave";
 
 export const RATIOS = [0.5, 1, 1.5, 2, 3, 3.5, 4, 7];
-export const START_PRESET = 2; // 鋸齒: the wave the synth starts with
+export const START_PRESET = 2; // saw: the wave the synth starts with
 export const BETA_MAX = 8; // FM depth 1 = 8 rad of phase modulation
 export const bpmOf = (v: number) => 70 + v * 90;
 export const releaseOf = (v: number) => 0.06 + v * 1.1;
@@ -210,7 +210,7 @@ export class DrawEngine {
       this.requestReplace();
     } else this.gesture = null;
   }
-  /** Set the harmonic of the *heard* cycle (after 抹平): the drawn cycle is scaled by the smoothing gain's inverse. */
+  /** Set the harmonic of the *heard* cycle (after smooth): the drawn cycle is scaled by the smoothing gain's inverse. */
   setHarm(h: number, amp: number) {
     const kc = 2 + 62 * (1 - this.knobs.smooth) ** 2;
     const g = this.knobs.smooth <= 0.001 ? 1 : 1 / (1 + (h / kc) ** 4);
@@ -337,11 +337,11 @@ export class DrawEngine {
       if (step % 4 === 0) s.playKick(when);
       else if (step % 4 === 2) s.playHat(when);
     }
-    // a pluck: the Env decays over the 釋放 time while the gate is held for it, so MidiToCv (which frees a voice the moment its gate
+    // a pluck: the Env decays over the release time while the gate is held for it, so MidiToCv (which frees a voice the moment its gate
     // falls, tail or not) gives each overlapping note its own voice instead of cutting the last tail
     this.scheduled = this.scheduled.filter((e) => e.when > now - 0.5);
     this.scheduled.push({ bar: this.bar, step, when, ev: s.note(this.pattern.heard[step]!, when, releaseOf(this.knobs.release)) });
-    // 變形: drawn wave toward a sine and back across the bar, one linear ramp per step, scheduled on the audio clock
+    // morph: drawn wave toward a sine and back across the bar, one linear ramp per step, scheduled on the audio clock
     const m = (k: number) => this.knobs.morph * (1 - Math.cos((2 * Math.PI * k) / 16)) * 0.5;
     const p = s.vco.params.morph;
     p.setValueAtTime(m(step), when);

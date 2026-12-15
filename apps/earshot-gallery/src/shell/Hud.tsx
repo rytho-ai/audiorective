@@ -5,7 +5,7 @@ import type { GalleryInternal, ViewMode } from "./types";
 function Compass({ g }: { g: GalleryInternal }) {
   const s = useSyncExternalStore(g.hud.subscribe, g.hud.get);
   return (
-    <svg className="sg-compass" viewBox="0 0 100 100" role="img" aria-label="聽覺羅盤：展品相對於你面對方向的位置">
+    <svg className="sg-compass" viewBox="0 0 100 100" role="img" aria-label="Listening compass: where each exhibit is relative to the way you face">
       <circle cx="50" cy="50" r="46" fill="rgba(13,11,9,.6)" stroke="rgba(236,228,211,.16)" />
       <path d="M50 50 L33 12 A42 42 0 0 1 67 12 Z" fill="rgba(236,228,211,.1)" />
       <circle cx="50" cy="50" r="3" fill="#ece4d3" />
@@ -38,18 +38,18 @@ export function Hud({ g, onLeave, children }: { g: GalleryInternal; onLeave?: ()
     <div className={"sg-hud" + (s.playing ? "" : " is-entry")}>
       {!s.playing && (
         <div className="sg-entry">
-          <h1>會搬家的聲音展覽館</h1>
-          <p>戴上耳機。聲音會跟著展品的位置、你面對的方向和距離改變。</p>
+          <h1>A sound gallery that moves with you</h1>
+          <p>Put on headphones. The sound shifts with each exhibit's position, the way you face, and how far away you are.</p>
           <button className="sg-start" onClick={() => g.emit("start")}>
-            開始聆聽
+            Start listening
           </button>
-          <span className="sg-entry-note">瀏覽器要你先點一下，才會放出聲音。</span>
+          <span className="sg-entry-note">Your browser needs a click before it will play sound.</span>
           <span className="sg-entry-brand">Earshot Gallery</span>
         </div>
       )}
 
       <div className="sg-wordmark">
-        <span>會搬家的聲音展覽館</span>
+        <span>A sound gallery that moves with you</span>
         <span>Earshot Gallery</span>
       </div>
 
@@ -59,32 +59,32 @@ export function Hud({ g, onLeave, children }: { g: GalleryInternal; onLeave?: ()
 
       <div className="sg-bottomright">
         <div className="sg-controls">
-          <div role="group" aria-label="視角">
+          <div role="group" aria-label="View">
             <button
               className={"sg-text-btn" + (s.view === "firstPerson" ? " is-on" : "")}
               aria-pressed={s.view === "firstPerson"}
               onClick={() => setView("firstPerson")}
             >
-              第一人稱
+              First person
             </button>
             <button
               className={"sg-text-btn" + (s.view === "topDown" ? " is-on" : "")}
               aria-pressed={s.view === "topDown"}
               onClick={() => setView("topDown")}
             >
-              俯瞰
+              Top-down
             </button>
           </div>
           <button className="sg-text-btn" onClick={() => g.emit("toggle", "bird")}>
-            {s.present.bird ? "收回飛鳥" : "放出飛鳥"}
+            {s.present.bird ? "Recall the bird" : "Release the bird"}
           </button>
           {onLeave && (
             <button className="sg-text-btn" onClick={onLeave}>
-              離開展廳
+              Leave gallery
             </button>
           )}
         </div>
-        <p className="sg-hint">WASD 走動 · 拖曳轉頭 · V 俯瞰</p>
+        <p className="sg-hint">WASD to walk · drag to look · V for top-down</p>
       </div>
     </div>
   );

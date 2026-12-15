@@ -17,7 +17,7 @@ export function renderRow(ctx: Ctx): void {
     row.append(g);
   }
   if (ctx.state.chain.length < PEDAL_TYPES.length) {
-    const add = el("button", "gear addslot", "<b>＋</b>加效果器");
+    const add = el("button", "gear addslot", "<b>+</b>Add pedal");
     add.addEventListener("click", () => $("#rig-lib", ctx.root).scrollIntoView({ behavior: "smooth", block: "center" }));
     row.append(add);
   }
@@ -107,7 +107,7 @@ export function installRowDrag(ctx: Ctx): () => void {
     const fr = $(".floor", ctx.root).getBoundingClientRect();
     if (cancel || e.clientY < fr.top - 30 || e.clientY > fr.bottom + 30) {
       ctx.render();
-      ctx.toast("已取消，順序不變");
+      ctx.toast("Cancelled, order unchanged");
       return;
     }
     const others = [...row.querySelectorAll<HTMLElement>(".pedal")].filter((x) => x !== d.p);

@@ -5,7 +5,7 @@ import { t } from "../../i18n";
 import { glowClips } from "../../motion";
 
 /** The agent's writer name: every edit, undo and selection it makes is recorded under it. */
-export const AGENT = "助理";
+export const AGENT = "Assistant";
 
 export type RunStatus = "applied" | "noop" | "conflict" | "rejected" | "error" | "read" | "ok";
 

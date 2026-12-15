@@ -17,7 +17,7 @@ const isExhibit = (x: unknown): x is ExhibitId => typeof x === "string" && (EXHI
 const NEEDS_SCENE = "The gallery view is not mounted (the visitor left). Call set_scene with { entered: true } first.";
 const obj = (a: unknown): Record<string, unknown> => (a && typeof a === "object" ? (a as Record<string, unknown>) : {});
 
-const NAMES: Record<ExhibitId, string> = { radio: "旋轉收音機 (radio)", bird: "飛鳥 (bird)", fountain: "噴泉 (fountain)" };
+const NAMES: Record<ExhibitId, string> = { radio: "Spinning Radio (radio)", bird: "Flying Bird (bird)", fountain: "Fountain (fountain)" };
 const idEnum = { type: "string", enum: [...EXHIBIT_IDS] };
 
 /** Where each exhibit's sound comes from, seen from the visitor's head. Metres, degrees clockwise from the facing direction. */
@@ -128,7 +128,7 @@ async function measureHearing(args: Record<string, unknown>): Promise<McpToolRes
   const eng = getEngine();
   const blocked = await audioBlockedResult(eng.core.context);
   if (blocked) return blocked;
-  if (!eng.started) return fail("The exhibits are not playing yet: call start_listening first (or press 開始聆聽).");
+  if (!eng.started) return fail("The exhibits are not playing yet: call start_listening first (or press Start listening).");
   const g = session.gallery;
   const seconds = args.seconds === undefined ? 4 : Number(args.seconds);
   if (!Number.isFinite(seconds) || seconds < 0.25 || seconds > 60) return fail("seconds must be between 0.25 and 60.");
@@ -349,7 +349,7 @@ const tools: McpTool[] = [
       if (typeof m !== "boolean") return fail("mounted must be true or false.");
       getEngine().ui.consoleOn.value = m;
       await sleep(150);
-      return ok({ consoleMounted: getEngine().ui.consoleOn.value, domHasConsole: !!document.querySelector('section[aria-label="控制台"]') });
+      return ok({ consoleMounted: getEngine().ui.consoleOn.value, domHasConsole: !!document.querySelector('section[aria-label="Console"]') });
     },
   },
   {
@@ -393,7 +393,7 @@ const tools: McpTool[] = [
   {
     name: "start_listening",
     description:
-      "Resume the audio context and start the three exhibits (what 開始聆聽 does). A browser keeps audio suspended until someone has clicked the page: if so this returns an error asking for a click.",
+      "Resume the audio context and start the three exhibits (what Start listening does). A browser keeps audio suspended until someone has clicked the page: if so this returns an error asking for a click.",
     inputSchema: { type: "object", properties: {} },
     call: async () => {
       const eng = getEngine();

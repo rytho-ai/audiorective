@@ -7,7 +7,7 @@ import { AGENT } from "../assistant/agent";
 /** One answer under a comment. */
 export interface CommentReply {
   id: string;
-  /** The writer's id (the person's name, or the assistant's "助理"). */
+  /** The writer's id (the person's name, or the assistant's "Assistant"). */
   author: string;
   text: string;
   /** Epoch milliseconds. */

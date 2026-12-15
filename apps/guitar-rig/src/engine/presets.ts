@@ -61,13 +61,13 @@ function make(m: Make): PresetData {
 export function factoryPresets(): PresetData[] {
   return [
     make({
-      name: "清音 Clean",
+      name: "Clean",
       chain: ["compressor", "chorus", "echo", "reverb"],
       on: ["compressor", "chorus", "reverb"],
       amp: { gain: 2.5, master: 6 },
     }),
     make({
-      name: "藍調 Blues",
+      name: "Blues",
       chain: ["compressor", "overdrive", "echo", "reverb"],
       on: ["compressor", "overdrive", "reverb"],
       knobs: { overdrive: { drive: 4, tone: 5.5, level: 6.5 }, echo: { time: 360, repeats: 28, mix: 24 } },
@@ -79,7 +79,7 @@ export function factoryPresets(): PresetData[] {
       ],
     }),
     make({
-      name: "鋒利 Lead",
+      name: "Lead",
       chain: ["compressor", "fuzz", "chorus", "echo", "reverb"],
       on: ["compressor", "fuzz", "echo", "reverb"],
       knobs: { fuzz: { fuzz: 7, volume: 4.5 }, echo: { time: 420, repeats: 42, mix: 32 } },

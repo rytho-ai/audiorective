@@ -1,4 +1,4 @@
-// (e) Mixer: a send knob into the 殘響 return bus and an output route into the 鼓組 group, both changed with the real
+// (e) Mixer: a send knob into the Reverb return bus and an output route into the Drum bus group, both changed with the real
 // mouse, then offline renders (library renderMixRange, Keys alone) prove the send adds wet signal and the bus level
 // scales the track. Undo restores each change as one step.
 import { assert, renderRange, run, settledBox } from "./lib.mjs";
@@ -18,7 +18,7 @@ await run("mixer", async ({ newStudio }) => {
   const base = await renderRange(page, region, ["keys"]);
   assert.ok(base.rms > 0.001, `Keys alone must be audible (rms ${base.rms})`);
 
-  // ---- send knob 殘響: drag the knob up with the mouse
+  // ---- send knob Reverb: drag the knob up with the mouse
   const before = await track(page, "keys");
   assert.equal(before.sends.find((s) => s.busId === "bus-reverb").gain, 0.2);
   const knob = strip("keys").locator('[data-send="bus-reverb"] [role="slider"]');
@@ -42,13 +42,13 @@ await run("mixer", async ({ newStudio }) => {
     () => window.app.project.tracks.find((t) => t.id === "keys").routing.sends.find((s) => s.busId === "bus-reverb").gain > 0.9,
   );
 
-  // ---- bus: turn the 鼓組 group almost off, then route Keys into it; the dry signal now passes the quiet bus
+  // ---- bus: turn the Drum bus group almost off, then route Keys into it; the dry signal now passes the quiet bus
   const groupFader = strip("bus-drums").locator('[data-role="volume"] input[type="range"]');
   await groupFader.scrollIntoViewIfNeeded(); // the group strip sits past the right edge of the strip row
   const gb = await settledBox(page, groupFader);
   await page.mouse.click(gb.x + gb.width / 2, gb.y + gb.height * 0.95); // bottom of the fader
   await page.waitForFunction(() => window.app.project.tracks.find((t) => t.id === "bus-drums").volume < 0.2);
-  await strip("keys").locator("select.mx-out").selectOption({ label: "鼓組" });
+  await strip("keys").locator("select.mx-out").selectOption({ label: "Drum bus" });
   await page.waitForFunction(() => window.app.project.tracks.find((t) => t.id === "keys").routing.outputBusId === "bus-drums");
   const routed = await renderRange(page, region, ["keys"]);
   console.log(`keys into the quiet group: rms ${routed.rms.toFixed(4)} (was ${sent.rms.toFixed(4)})`);

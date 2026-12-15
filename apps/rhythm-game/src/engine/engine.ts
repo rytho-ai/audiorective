@@ -78,7 +78,7 @@ export function createGameEngine() {
     return { ...samplers };
   });
   const ctx = audio.core.context;
-  // The first gesture anywhere on the page resumes the audio (not only the 開始 button), so a person or an agent that
+  // The first gesture anywhere on the page resumes the audio (not only the Start button), so a person or an agent that
   // clicks the page once has working sound. The library re-arms it if the context suspends again.
   const stopAutoStart = audio.core.autoStart(window, { events: GESTURE_EVENTS });
   const samplers = { kick: audio.kick, snare: audio.snare, hat: audio.hat, crash: audio.crash, clap: audio.clap, bass: audio.bass, lead: audio.lead };
@@ -185,27 +185,27 @@ export function createGameEngine() {
   }
   function readoutRows() {
     const p = platform();
-    const nr = "未回報";
+    const nr = "not reported";
     const rows = [
-      { label: "取樣率", value: `${p.sampleRate} Hz · ${p.state}` },
-      { label: "基礎延遲", value: p.baseLatency === null ? nr : ms(p.baseLatency) },
-      { label: "輸出延遲", value: p.outputLatency === null ? nr : p.outputLatency === 0 ? "0.0 ms（平台回報 0）" : ms(p.outputLatency) },
+      { label: "Sample rate", value: `${p.sampleRate} Hz · ${p.state}` },
+      { label: "Base latency", value: p.baseLatency === null ? nr : ms(p.baseLatency) },
+      { label: "Output latency", value: p.outputLatency === null ? nr : p.outputLatency === 0 ? "0.0 ms (platform reports 0)" : ms(p.outputLatency) },
       {
-        label: "輸出時間戳",
+        label: "Output timestamp",
         value: p.outputTimestamp
-          ? `ctx ${p.outputTimestamp.contextTime.toFixed(3)} s · 領先 ${ms(p.currentTime - p.outputTimestamp.contextTime)}`
+          ? `ctx ${p.outputTimestamp.contextTime.toFixed(3)} s · ahead ${ms(p.currentTime - p.outputTimestamp.contextTime)}`
           : nr,
       },
       {
-        label: "聽到時間（時間映射 − (currentTime − 輸出延遲)）",
+        label: "Heard time (time map − (currentTime − output latency))",
         value: p.outputLatency === null ? nr : `${((p.heard - (p.currentTime - p.outputLatency)) * 1000).toFixed(1)} ms`,
       },
-      { label: "圖延遲", value: `${((p.graphLatencySamples / p.sampleRate) * 1000).toFixed(1)} ms` },
-      { label: "調度餘裕", value: margin.count ? `最小 ${ms(margin.min)} · 平均 ${ms(margin.mean)} (${margin.count})` : "尚無" },
-      { label: "調度落後", value: `${clock.misses.value} 次` },
-      { label: "聽到的位置", value: `${heardSongTime().toFixed(3)} s` },
+      { label: "Graph latency", value: `${((p.graphLatencySamples / p.sampleRate) * 1000).toFixed(1)} ms` },
+      { label: "Scheduling margin", value: margin.count ? `min ${ms(margin.min)} · mean ${ms(margin.mean)} (${margin.count})` : "none yet" },
+      { label: "Scheduling misses", value: `${clock.misses.value}` },
+      { label: "Heard position", value: `${heardSongTime().toFixed(3)} s` },
       {
-        label: "校準（聽覺／視覺）",
+        label: "Calibration (audio / visual)",
         value: `${offsets.audioMs >= 0 ? "+" : ""}${offsets.audioMs.toFixed(1)} / ${offsets.visualMs >= 0 ? "+" : ""}${offsets.visualMs.toFixed(1)} ms`,
       },
     ];
@@ -224,7 +224,7 @@ export function createGameEngine() {
   /** click track on its own Clock + StepSequencer: 4 beats per bar, first one accented, 120 BPM */
   async function startAudioCalibration(sink: CalSink) {
     stopCalibration();
-    sink.status("準備中…");
+    sink.status("Getting ready…");
     await audio.core.resume();
     const times: number[] = [];
     const seen = new Set<number>();
@@ -258,7 +258,7 @@ export function createGameEngine() {
         seq.dispose();
       },
     });
-    sink.status(`先聽 ${COUNT_IN} 下，再跟著敲空白鍵`);
+    sink.status(`Listen to ${COUNT_IN} clicks, then tap Space along`);
   }
 
   /** a flash every 0.5 s, on the same axis and path as the notes; each next flash is armed when the last one is heard to end */
@@ -285,7 +285,7 @@ export function createGameEngine() {
     cal = c;
     sink.flashAt?.(first);
     armNext(first);
-    sink.status(`先看 ${COUNT_IN} 下，再跟著敲空白鍵`);
+    sink.status(`Watch ${COUNT_IN} flashes, then tap Space along`);
   }
 
   function applyCalibration(kind: "audio" | "visual", medianMs: number) {

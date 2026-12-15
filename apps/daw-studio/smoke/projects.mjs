@@ -182,24 +182,24 @@ await run("projects", async ({ newStudio }) => {
   await fileMenu(page, "file.close");
   await startScreen(page);
   await page.locator('[data-role="start-demo"]').click();
-  await open(page, "示範歌曲 · C 小調");
+  await open(page, "Demo song · C minor");
   assert.ok((await tracks(page)) >= 12, "demo has its tracks");
-  await waitSaved(page, "示範歌曲 · C 小調", await tracks(page));
+  await waitSaved(page, "Demo song · C minor", await tracks(page));
 
   // ---- autosave setting: off keeps the stored copy, leaving asks, on saves again
   await page.evaluate(() => (window.app.settings.autosaveOn.value = false));
-  const before = (await stored(page)).find((m) => m.name === "示範歌曲 · C 小調").modifiedAt;
+  const before = (await stored(page)).find((m) => m.name === "Demo song · C minor").modifiedAt;
   await addTrack(page, "midi");
   await page.waitForTimeout(1500);
-  assert.equal((await stored(page)).find((m) => m.name === "示範歌曲 · C 小調").modifiedAt, before, "autosave off: nothing written");
+  assert.equal((await stored(page)).find((m) => m.name === "Demo song · C minor").modifiedAt, before, "autosave off: nothing written");
   await fileMenu(page, "file.close");
   assert.match(await page.locator(".modal h3").innerText(), /關閉專案/);
-  assert.match(await page.locator(".modal p").innerText(), /示範歌曲/, "the unsaved-change confirm names the project");
+  assert.match(await page.locator(".modal p").innerText(), /Demo song/, "the unsaved-change confirm names the project");
   await page.locator('[data-role="confirm-cancel"]').click();
   assert.equal(await page.evaluate(() => document.body.dataset.start ?? ""), "", "cancel stays in the project");
   await page.evaluate(() => (window.app.settings.autosaveOn.value = true));
   await page.waitForFunction(async () => true);
-  await waitSaved(page, "示範歌曲 · C 小調", 17);
+  await waitSaved(page, "Demo song · C minor", 17);
 
   // ---- migration of the old single autosave (kv/current of database version 1)
   const origin = new URL(page.url()).origin;

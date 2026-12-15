@@ -64,13 +64,13 @@ export function gameTools(engine: GameEngine, shell: Shell, play: Play, player: 
   async function begin(): Promise<string | null> {
     const sp = shell.getState().phase;
     if (sp === "calibrate") return "the calibration card is open: nothing to start from (the person has to close it)";
-    if (sp === "start") click("開始");
-    else if (sp === "results") click("再玩一次");
+    if (sp === "start") click("Start");
+    else if (sp === "results") click("Play again");
     else if (sp === "play") {
-      click("暫停");
+      click("Pause");
       await sleep(250);
-      click("重新開始");
-    } else if (sp === "paused") click("重新開始");
+      click("Restart");
+    } else if (sp === "paused") click("Restart");
     // a new run is "playing" with the clock back at the start
     const started = await until(() => engine.phase === "playing" && engine.heardBeat() < 0.5 && shell.getState().phase === "play", 4000);
     return started ? null : `the game did not start (engine ${engine.phase}, shell ${shell.getState().phase}, audio ${engine.ctx.state})`;
@@ -257,16 +257,16 @@ export function gameTools(engine: GameEngine, shell: Shell, play: Play, player: 
         }
         if (a === "pause") {
           if (sp !== "play") return fail(`nothing to pause: the screen is '${sp}'`, state());
-          click("暫停");
+          click("Pause");
           await until(() => engine.phase === "paused", 2000);
         } else if (a === "resume") {
           if (sp !== "paused") return fail(`nothing to resume: the screen is '${sp}'`, state());
-          click("繼續");
+          click("Resume");
           await until(() => engine.phase === "playing", 2000);
         } else if (a === "menu") {
           if (sp !== "paused" && sp !== "results") return fail(`'menu' needs the pause or results card; the screen is '${sp}'`, state());
           player.stop();
-          click("回到開始");
+          click("Main menu");
           await until(() => engine.phase === "idle", 2000);
         } else return fail("action must be start, pause, resume, restart or menu");
         return ok(state());

@@ -16,10 +16,10 @@ const FN = {
 };
 const PC = ["#e5735c", "#3f8f86", "#e3b23c", "#3f8f86", "#e5735c"]; // paper lane colours
 const TH = {
-  night: { YS: 760, keyY: 821, bloom: "遠光燈", bloomOn: "遠光燈全開" },
-  paper: { YS: 774, keyY: 847, bloom: "紙花能量", bloomOn: "紙花綻放" },
+  night: { YS: 760, keyY: 821, bloom: "HIGH BEAMS", bloomOn: "HIGH BEAMS ON" },
+  paper: { YS: 774, keyY: 847, bloom: "CONFETTI", bloomOn: "CONFETTI BURST" },
 };
-const JN = { perfect: "完美", good: "良好", miss: "失誤", wrong: "按錯" };
+const JN = { perfect: "Perfect", good: "Good", miss: "Miss", wrong: "Wrong" };
 const PSH = "rgba(90,58,40,.28)";
 const CONF = ["#e5735c", "#3f8f86", "#e3b23c"];
 const easeOutBack = (x: number) => {
@@ -202,7 +202,7 @@ export function createHighway(cv: HTMLCanvasElement, g: CanvasRenderingContext2D
     dt: number;
   }
 
-  // ================= 深夜道路 =================
+  // ================= Night Road =================
   function sceneNight(V: V) {
     const { pulse, bl, perf } = V,
       { L, R, Y0, YS, top } = G,
@@ -308,7 +308,7 @@ export function createHighway(cv: HTMLCanvasElement, g: CanvasRenderingContext2D
     }
   }
 
-  // ================= 紙雕立體 =================
+  // ================= Papercraft =================
   const lift = (x: CanvasRenderingContext2D, k: number) => {
     x.shadowColor = PSH;
     x.shadowBlur = 10 * k;
@@ -704,7 +704,7 @@ export function createHighway(cv: HTMLCanvasElement, g: CanvasRenderingContext2D
   }
 
   // ================= HUD =================
-  const jOff = (L: Judgment) => (L.offsetMs == null ? "" : `${L.offsetMs < 0 ? "早" : "晚"} ${Math.abs(Math.round(L.offsetMs))} ms`);
+  const jOff = (L: Judgment) => (L.offsetMs == null ? "" : `${L.offsetMs < 0 ? "early" : "late"} ${Math.abs(Math.round(L.offsetMs))} ms`);
   function countdown(font: string, col: string, bg: boolean) {
     if (!S.countdown) return;
     g.save();
@@ -757,8 +757,8 @@ export function createHighway(cv: HTMLCanvasElement, g: CanvasRenderingContext2D
     const { perf, pulse, bl } = V,
       { L, R } = G,
       lx = L + 48;
-    txt("落拍", lx, 68, `900 56px ${FN.nz}`, "#f2efe6", "left", 3.4);
-    txt("練習曲 NO.1 · 120 BPM", lx, 112, `600 18px ${FN.n}`, "#ff9a2e", "left", 2.5);
+    txt("Downbeat", lx, 68, `900 56px ${FN.nz}`, "#f2efe6", "left", 3.4);
+    txt("ETUDE NO.1 · 120 BPM", lx, 112, `600 18px ${FN.n}`, "#ff9a2e", "left", 2.5);
     const str = String(Math.min(999999, S.score)).padStart(6, "0");
     str.split("").forEach((ch, i) => {
       const o = odo[i]!;
@@ -796,8 +796,8 @@ export function createHighway(cv: HTMLCanvasElement, g: CanvasRenderingContext2D
         lvl = clamp(S.energy, 0, 1),
         on = Math.round(lvl * 12);
       txt(bl ? TH.night.bloomOn : TH.night.bloom, lx, gy - 20, `900 15px ${FN.nz}`, bl || ready ? "#ffb347" : "#9aa0ae", "left", 2);
-      if (ready) txt("按空白鍵", lx + 194, gy - 20, `900 14px ${FN.nz}`, "#f2efe6", "right", 1);
-      if (bl) txt("分數 ×2", lx + 194, gy - 20, `800 17px ${FN.n}`, "#ffd08a", "right", 1.5);
+      if (ready) txt("Press Space", lx + 194, gy - 20, `900 14px ${FN.nz}`, "#f2efe6", "right", 1);
+      if (bl) txt("Score ×2", lx + 194, gy - 20, `800 17px ${FN.n}`, "#ffd08a", "right", 1.5);
       for (let i = 0; i < 12; i++) {
         const lit = i < on;
         if (lit && (ready || bl)) shadow("rgba(255,154,46,.8)", 8 + pulse * 8, 0, 0);
@@ -842,7 +842,7 @@ export function createHighway(cv: HTMLCanvasElement, g: CanvasRenderingContext2D
       g.arc(0, 0, 81, 0, 7);
       g.stroke();
       txt(String(S.combo), 0, -9, `800 76px ${FN.n}`, "#07080c");
-      txt("連擊", 0, 41, `900 14px ${FN.nz}`, "#07080c", "center", 4.2);
+      txt("Combo", 0, 41, `900 14px ${FN.nz}`, "#07080c", "center", 4.2);
       g.restore();
     }
     const Lv = S.live;
@@ -884,8 +884,8 @@ export function createHighway(cv: HTMLCanvasElement, g: CanvasRenderingContext2D
     const { perf, pulse, bl } = V,
       { L, R } = G,
       lx = L + 56;
-    txt("落拍", lx, 76, `700 64px ${FN.pz}`, "#3b2a22", "left");
-    txt("練習曲 No.1 · 120 BPM", lx, 123, `500 17px ${FN.p}`, "#3b2a22", "left", 1);
+    txt("Downbeat", lx, 76, `700 64px ${FN.pz}`, "#3b2a22", "left");
+    txt("Etude No.1 · 120 BPM", lx, 123, `500 17px ${FN.p}`, "#3b2a22", "left", 1);
     const sc2 = String(Math.min(999999, S.score)).padStart(6, "0"),
       sp = clamp(1 - (perf - (S.live?.at ?? -9e9)) / 140, 0, 1);
     paperCard(
@@ -897,7 +897,7 @@ export function createHighway(cv: HTMLCanvasElement, g: CanvasRenderingContext2D
       10,
       "#fbf6ec",
       () => {
-        txt("分數", -78, 1, `400 16px ${FN.pz}`, "#6b5243", "left");
+        txt("Score", -78, 1, `400 16px ${FN.pz}`, "#6b5243", "left");
         txt(sc2, 88, 1, `700 28px ${FN.p}`, "#3b2a22", "right", 1.5);
       },
       [3, 5],
@@ -918,7 +918,7 @@ export function createHighway(cv: HTMLCanvasElement, g: CanvasRenderingContext2D
         () => {
           txt(bl ? TH.paper.bloomOn : TH.paper.bloom, -86, -16, `700 15px ${FN.pz}`, bl || ready ? "#c4563f" : "#6b5243", "left", 1.5);
           if (bl) txt("×2", 86, -16, `700 17px ${FN.p}`, "#c4563f", "right");
-          else if (ready) txt("按空白鍵", 86, -16, `700 13px ${FN.pz}`, "#3f8f86", "right");
+          else if (ready) txt("Press Space", 86, -16, `700 13px ${FN.pz}`, "#3f8f86", "right");
           rr(-86, 2, 172, 16, 8);
           g.fillStyle = "#eadcc6";
           g.fill();
@@ -976,7 +976,7 @@ export function createHighway(cv: HTMLCanvasElement, g: CanvasRenderingContext2D
       g.scale(pop, pop);
       txt(String(S.combo), 0, 0, `700 80px ${FN.p}`, "#3f8f86");
       g.restore();
-      txt("連擊", 0, 41, `700 18px ${FN.pz}`, "#3b2a22", "center", 5.4);
+      txt("Combo", 0, 41, `700 18px ${FN.pz}`, "#3b2a22", "center", 5.4);
       g.restore();
     }
     const Lv = S.live;

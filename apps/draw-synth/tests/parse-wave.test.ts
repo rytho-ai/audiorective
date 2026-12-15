@@ -14,7 +14,7 @@ describe("set_wave argument parsing", () => {
     expect(() => parseWave({ harmonics: [1.5] }, "t")).toThrow(/outside 0 to 1/);
   });
   it("accepts a preset by name, by English alias and by index", () => {
-    expect(parseWave({ preset: "方波" }, "t").preset).toBe(1);
+    expect(parseWave({ preset: "Square" }, "t").preset).toBe(1);
     expect(parseWave({ preset: "saw" }, "t").preset).toBe(2);
     expect(parseWave({ preset: 5 }, "t").preset).toBe(5);
   });

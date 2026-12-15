@@ -24,7 +24,7 @@ export interface Skin {
 
 export const SKINS: Record<SkinName, Skin> = {
   field: {
-    label: "深軍綠",
+    label: "Olive Drab",
     glow: true,
     plate: { color: 0x4a5236, metalness: 0.45, roughness: 0.48 },
     shell: 0x16170f,
@@ -45,7 +45,7 @@ export const SKINS: Record<SkinName, Skin> = {
     boxInk: "#e6dfc2",
   },
   gunmetal: {
-    label: "槍灰",
+    label: "Gunmetal",
     glow: true,
     plate: { color: 0x6c6c74, metalness: 0.6, roughness: 0.42 },
     shell: 0x141416,
@@ -66,7 +66,7 @@ export const SKINS: Record<SkinName, Skin> = {
     boxInk: "#dedcd7",
   },
   vintage: {
-    label: "奶茶復古",
+    label: "Milk Tea Retro",
     glow: false,
     plate: { color: 0xd8c8a8, metalness: 0.05, roughness: 0.62 },
     shell: 0x5a3f2c,
@@ -87,7 +87,7 @@ export const SKINS: Record<SkinName, Skin> = {
     boxInk: "#5a4636",
   },
   pearl: {
-    label: "珍珠白",
+    label: "Pearl White",
     glow: true,
     plate: { color: 0xe6e3dc, metalness: 0.28, roughness: 0.38 },
     shell: 0x2a2927,

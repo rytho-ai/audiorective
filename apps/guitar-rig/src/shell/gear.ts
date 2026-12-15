@@ -46,14 +46,14 @@ export function pedalEl(ctx: Ctx, id: string, big: boolean): HTMLElement {
   });
 
   const stomp = el("button", "stomp") as HTMLButtonElement;
-  stomp.setAttribute("aria-label", `${d.zh} 開關`);
+  stomp.setAttribute("aria-label", `${d.name} bypass switch`);
   stomp.addEventListener("pointerdown", (e) => e.stopPropagation());
   stomp.addEventListener("click", (e) => {
     e.stopPropagation();
     const prev = state.on[id]!;
     state.on[id] = !prev;
     ctx.render();
-    ctx.toast(`${d.zh} ${state.on[id] ? "開" : "關"}`);
+    ctx.toast(`${d.name} ${state.on[id] ? "on" : "off"}`);
     ctx.emit("bypass", { id, type: d.type, on: !prev, bypassed: prev }, () => {
       state.on[id] = prev;
       ctx.render();
@@ -102,7 +102,7 @@ export function ampEl(ctx: Ctx, big: boolean): HTMLElement {
 
   if (big) {
     const mic = el("i", "mic");
-    mic.setAttribute("aria-label", "麥克風位置");
+    mic.setAttribute("aria-label", "Microphone position");
     const place = () => {
       mic.style.left = state.mic.x * 100 + "%";
       mic.style.top = state.mic.y * 100 + "%";

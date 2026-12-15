@@ -50,7 +50,7 @@ const bindings = (v: unknown): MidiBinding[] | undefined => {
 /** Default values and validators. A stored value that fails its validator falls back to the default. */
 const SCHEMA = {
   // 一般
-  language: ["zh-Hant" as Language, oneOf<Language>("zh-Hant", "en")],
+  language: ["en" as Language, oneOf<Language>("zh-Hant", "en")],
   theme: ["midnight" as ThemeChoice, oneOf<ThemeChoice>("midnight", "slate", "canvas", "orchid", "system")],
   reduceMotion: ["system" as ReduceMotion, oneOf<ReduceMotion>("system", "on", "off")],
   // 音訊

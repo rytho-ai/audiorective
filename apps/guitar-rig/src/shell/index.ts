@@ -104,7 +104,7 @@ export function createRig(container: HTMLElement, options: RigOptions = {}): Rig
   const riffBtn = $<HTMLButtonElement>("#rig-riff", container);
   const paintRiff = () => {
     riffBtn.classList.toggle("on", state.riff);
-    riffBtn.textContent = state.riff ? "停止樂句" : "循環樂句";
+    riffBtn.textContent = state.riff ? "Stop riff" : "Loop riff";
   };
   pluckBtn.addEventListener("click", () => bus.emit("pluck", { note: null }));
   riffBtn.addEventListener("click", () => {

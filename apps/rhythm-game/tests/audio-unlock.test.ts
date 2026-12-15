@@ -12,7 +12,7 @@ afterEach(() => {
   engine = null;
 });
 
-test("a click on the bare page (not on 開始) resumes the audio; with no gesture it stays locked", async () => {
+test("a click on the bare page (not on Start) resumes the audio; with no gesture it stays locked", async () => {
   engine = createGameEngine();
   expect(engine.ctx.state).toBe("suspended");
   await new Promise((r) => setTimeout(r, 150));

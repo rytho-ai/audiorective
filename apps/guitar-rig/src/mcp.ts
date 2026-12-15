@@ -278,7 +278,7 @@ export function rigTools({ rig, e, presets, wake }: Deps): McpTool[] {
         audio.live?.close();
         const cur = rig.getState().input;
         rig.setInput({ source: "test", deviceId: cur.deviceId, gain: cur.gain, gate: cur.gate });
-        rig.setInputStatus("測試音源", "info");
+        rig.setInputStatus("Test source", "info");
         if (typeof v.riff === "boolean") {
           rig.setRiff(v.riff);
           audio.test.setRiff(v.riff);
@@ -452,7 +452,7 @@ export function connectRigMcp(deps: Deps) {
   const bridge = connectMcpBridge(tools, `ws://127.0.0.1:${port}`, {
     audio: deps.e.context,
     onStatus: (connected) => {
-      if (connected) deps.rig.toast(`MCP 已連線（port ${port}）`);
+      if (connected) deps.rig.toast(`MCP connected (port ${port})`);
     },
   });
   return bridge;

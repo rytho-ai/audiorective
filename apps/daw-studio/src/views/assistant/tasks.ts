@@ -41,13 +41,13 @@ export const TASKS: Task[] = [
       return t("assistant.task.copyKeys");
     },
     async plan(app) {
-      const [chorus, outro] = ["副歌", "尾奏"].map((n) => sections(app).find((s) => s.name === n));
-      const err = need(chorus, "副歌") ?? need(outro, "尾奏");
+      const [chorus, outro] = ["Chorus", "Outro"].map((n) => sections(app).find((s) => s.name === n));
+      const err = need(chorus, "Chorus") ?? need(outro, "Outro");
       if (err) return err;
       const keys = trackNamed(app, "Keys");
       if (!keys) return t("assistant.task.noTrack", { name: "Keys" });
       const src = keys.clips.filter((c) => inside(c, chorus!));
-      if (!src.length) return t("assistant.task.noClip", { section: "副歌", name: "Keys" });
+      if (!src.length) return t("assistant.task.noClip", { section: "Chorus", name: "Keys" });
       const ops: unknown[] = [];
       // the outro already has Keys clips: clear the span first, because an apply_edits request may not overlap clips
       const span = Math.max(...src.map((c) => c.startBeat + c.durationBeats)) - chorus!.start;
@@ -63,13 +63,13 @@ export const TASKS: Task[] = [
       return t("assistant.task.bassOctave");
     },
     async plan(app) {
-      const verse = sections(app).find((s) => s.name === "主歌");
-      const err = need(verse, "主歌");
+      const verse = sections(app).find((s) => s.name === "Verse");
+      const err = need(verse, "Verse");
       if (err) return err;
       const bass = trackNamed(app, "Bass");
       if (!bass) return t("assistant.task.noTrack", { name: "Bass" });
       const clip = bass.clips.find((c) => inside(c, verse!));
-      if (!clip) return t("assistant.task.noClip", { section: "主歌", name: "Bass" });
+      if (!clip) return t("assistant.task.noClip", { section: "Verse", name: "Bass" });
       const read = await callTool(app, "read_notes", { clipId: clip.id });
       const rows: Array<{ pitch: number; start: number; duration: number; velocity: number }> = read.data?.notes ?? read.data?.rows ?? [];
       if (!rows.length) return t("assistant.task.noBassNotes");
@@ -94,8 +94,8 @@ export const TASKS: Task[] = [
       return t("assistant.task.leadFill");
     },
     async plan(app) {
-      const chorus = sections(app).find((s) => s.name === "副歌");
-      const err = need(chorus, "副歌");
+      const chorus = sections(app).find((s) => s.name === "Chorus");
+      const err = need(chorus, "Chorus");
       if (err) return err;
       const lead = trackNamed(app, "Lead");
       if (!lead) return t("assistant.task.noTrack", { name: "Lead" });
@@ -118,7 +118,7 @@ export const TASKS: Task[] = [
     async plan(app) {
       const fx = trackNamed(app, "FX");
       if (!fx) return t("assistant.task.noTrack", { name: "FX" });
-      const chorus = sections(app).find((s) => s.name === "副歌");
+      const chorus = sections(app).find((s) => s.name === "Chorus");
       const bar = app.project.meterMap.barBeatsAt(0);
       const risers = fx.clips.filter((c) => (c.name ?? "").includes("Riser"));
       // the riser that leads into the chorus, else the first one that has room
@@ -144,8 +144,8 @@ export const TASKS: Task[] = [
       return t("assistant.task.padFade");
     },
     async plan(app) {
-      const outro = sections(app).find((s) => s.name === "尾奏");
-      const err = need(outro, "尾奏");
+      const outro = sections(app).find((s) => s.name === "Outro");
+      const err = need(outro, "Outro");
       if (err) return err;
       const pad = trackNamed(app, "Pad");
       if (!pad) return t("assistant.task.noTrack", { name: "Pad" });

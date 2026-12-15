@@ -12,22 +12,22 @@ const rig = createRig(document.getElementById("root")!);
 rig.setMeter("in", -Infinity);
 rig.setMeter("out", -Infinity);
 rig.setLatency({ input: null, processing: null, output: null });
-rig.setInputStatus("測試音源", "info");
+rig.setInputStatus("Test source", "info");
 
 function describeError(error: unknown): string {
   const name = error instanceof DOMException || error instanceof Error ? error.name : "";
   switch (name) {
     case "NotAllowedError":
     case "SecurityError":
-      return "麥克風權限被拒絕：請在瀏覽器網址列允許麥克風後再試。測試音源仍可使用。";
+      return "Microphone permission denied: allow the microphone in the browser's address bar and try again. The test source still works.";
     case "NotFoundError":
-      return "找不到輸入裝置：請接上麥克風或音訊介面。測試音源仍可使用。";
+      return "No input device found: plug in a microphone or audio interface. The test source still works.";
     case "NotReadableError":
-      return "輸入裝置無法使用（可能被其他程式占用）。測試音源仍可使用。";
+      return "The input device is unavailable (it may be in use by another app). The test source still works.";
     case "OverconstrainedError":
-      return "找不到選定的輸入裝置（可能已拔除）。測試音源仍可使用。";
+      return "The selected input device was not found (it may be unplugged). The test source still works.";
     default:
-      return `無法開啟輸入：${error instanceof Error ? error.message : String(error)}`;
+      return `Could not open the input: ${error instanceof Error ? error.message : String(error)}`;
   }
 }
 
@@ -35,14 +35,14 @@ async function refreshDevices(): Promise<void> {
   try {
     const all = await navigator.mediaDevices.enumerateDevices();
     const inputs = all.filter((d) => d.kind === "audioinput" && d.deviceId !== "default" && d.deviceId !== "communications");
-    rig.setInputDevices(inputs.map((d, i) => ({ id: d.deviceId, label: d.label || `輸入裝置 ${i + 1}` })));
+    rig.setInputDevices(inputs.map((d, i) => ({ id: d.deviceId, label: d.label || `Input device ${i + 1}` })));
   } catch {
     /* no mediaDevices (insecure page): the picker keeps only the system default */
   }
 }
 
 function flag(v: boolean | undefined): string {
-  return v === true ? "開" : v === false ? "關" : "未回報";
+  return v === true ? "on" : v === false ? "off" : "not reported";
 }
 
 async function main(): Promise<void> {
@@ -147,7 +147,7 @@ async function main(): Promise<void> {
       void refreshDevices();
       const ok = s.echoCancellation === false && s.noiseSuppression === false && s.autoGainControl === false;
       rig.setInputStatus(
-        `${ok ? "吉他輸入已開啟" : "輸入已開啟，但瀏覽器沒有關掉語音處理"}：回音消除 ${flag(s.echoCancellation)} · 降噪 ${flag(s.noiseSuppression)} · 自動增益 ${flag(s.autoGainControl)}`,
+        `${ok ? "Guitar input open" : "Input open, but the browser did not turn off voice processing"}: echo cancellation ${flag(s.echoCancellation)} · noise suppression ${flag(s.noiseSuppression)} · auto gain ${flag(s.autoGainControl)}`,
         ok ? "ok" : "warn",
       );
       return true;
@@ -171,7 +171,7 @@ async function main(): Promise<void> {
       } else {
         audio.source.value = "test";
         audio.live?.close();
-        rig.setInputStatus("測試音源", "info");
+        rig.setInputStatus("Test source", "info");
       }
     } else if (i.changed === "device" && i.source === "live") {
       if (!(await openLive(i.deviceId))) return false;
@@ -186,7 +186,10 @@ async function main(): Promise<void> {
         audio.source.value = "test";
         const cur = rig.getState().input;
         rig.setInput({ source: "test", deviceId: cur.deviceId, gain: cur.gain, gate: cur.gate });
-        rig.setInputStatus("輸入裝置已斷開（拔除或權限被收回）。已切回測試音源，其餘功能照常。", "warn");
+        rig.setInputStatus(
+          "Input device disconnected (unplugged or permission revoked). Switched back to the test source; everything else works as before.",
+          "warn",
+        );
         audio.live!.close();
         void refreshDevices();
       }

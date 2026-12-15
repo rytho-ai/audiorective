@@ -351,7 +351,7 @@ describe("the new pedals: auto wah, vibrato and bit crusher", () => {
     for (const t of NEW) {
       expect(PEDALS[t].knobs.length).toBeGreaterThanOrEqual(2);
       expect(PEDALS[t].en.length).toBeLessThanOrEqual(9);
-      expect(PEDALS[t].zh.length).toBeLessThanOrEqual(4);
+      expect(PEDALS[t].name.length).toBeLessThanOrEqual(12);
       for (const k of PEDALS[t].knobs) expect(knobValue(k, k.def)).toBeGreaterThanOrEqual(k.min);
     }
     // each new pedal has its own typeface, none shared with another pedal

@@ -1,4 +1,6 @@
-# Earshot Gallery (會搬家的聲音展覽館)
+# Earshot Gallery
+
+_A sound gallery that moves with you._
 
 Walk a small night gallery with headphones on. Three exhibits make sound (a radio on a turntable, a bird circling overhead, a fountain) and each sound comes from
 where the exhibit is, relative to where you are and which way you face. Pick the radio up and carry it to the table, and its sound moves with it. A React console
@@ -9,20 +11,20 @@ pnpm --filter @audiorective/earshot-gallery dev     # http://127.0.0.1:5398
 ```
 
 Build the packages the app imports once first: `pnpm --filter @audiorective/core --filter @audiorective/react --filter @audiorective/threejs --filter @audiorective/mcp --filter @audiorective/recorder build`.
-Wear headphones: the left/right and front/back cues are binaural. Audio starts when you press 「開始聆聽」 (a browser rule). `?mcp` (or `?mcp=<port>`) opens the agent bridge, see below.
+Wear headphones: the left/right and front/back cues are binaural. Audio starts when you press 「Start listening」 (a browser rule). `?mcp` (or `?mcp=<port>`) opens the agent bridge, see below.
 
 ## Controls
 
-| Input                               | Does                                                                       |
-| ----------------------------------- | -------------------------------------------------------------------------- |
-| `W A S D`                           | walk                                                                       |
-| `← → ↑ ↓`, or drag the background   | turn and look                                                              |
-| `V`, or the 第一人稱 / 俯瞰 buttons | switch between first person and the top-down view                          |
-| click an exhibit                    | pick it (its label grows, the console row follows)                         |
-| drag the radio onto the table       | carry it there; `B` carries it back to the turntable                       |
-| 收回飛鳥 / 放回飛鳥                 | take the bird out of the scene (it goes silent) or back                    |
-| 離開展廳                            | leave; coming back puts you at the door, the radio stays where you left it |
-| console sliders                     | volume; with a slider focused the arrows change it and walking keys pause  |
+| Input                                       | Does                                                                       |
+| ------------------------------------------- | -------------------------------------------------------------------------- |
+| `W A S D`                                   | walk                                                                       |
+| `← → ↑ ↓`, or drag the background           | turn and look                                                              |
+| `V`, or the First person / Top-down buttons | switch between first person and the top-down view                          |
+| click an exhibit                            | pick it (its label grows, the console row follows)                         |
+| drag the radio onto the table               | carry it there; `B` carries it back to the turntable                       |
+| Recall the bird / Release the bird          | take the bird out of the scene (it goes silent) or back                    |
+| Leave gallery                               | leave; coming back puts you at the door, the radio stays where you left it |
+| console sliders                             | volume; with a slider focused the arrows change it and walking keys pause  |
 
 ## How it uses the library
 
