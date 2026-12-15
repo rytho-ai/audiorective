@@ -4,6 +4,8 @@ title: Get Started
 
 Audiorective is a modular toolkit for Web Audio applications: instruments, sequencers, spatial scenes, visualizers, DAWs and audio tools.
 
+Pick what you need. Most packages solve one problem and work on their own with `core`, so an app installs and loads only the packages it uses. Plain Web Audio nodes mix in freely.
+
 The audio engine owns its state. Your interfaces read parameters, change values and call methods. React components and canvas or 3D views all control the same engine. None of them keeps its own copy of that state.
 
 ## Start with your coding agent

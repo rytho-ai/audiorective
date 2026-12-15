@@ -2,7 +2,9 @@
 
 The wholestack audio primitives for the web.
 
-Most Web Audio projects solve the same problems around the sound: state the UI can follow, scheduling, routing, latency and rendering. Audiorective solves them once, as small independent packages. It aims to do for the web what JUCE does for native audio.
+Most Web Audio projects solve the same problems around the sound: state the UI can follow, scheduling, routing, latency and rendering. Audiorective solves each one once, in its own small package. It aims to do for the web what JUCE does for native audio.
+
+**Pick what you need.** This is the core idea. Most packages solve one problem and work on their own with `core`. A drum machine can take `clock`, `sequencer` and `pads` and leave the rest; nothing else is installed or loaded. Plain Web Audio nodes mix in freely, so you can adopt one package without rewriting the rest of your audio code.
 
 The audio engine owns its state. React, three.js, PlayCanvas or a plain canvas read and change that state directly. There is no second copy to keep in sync.
 
