@@ -35,7 +35,7 @@ function remarkDocLinks() {
 }
 
 /** The sidebar badge on core, where every app starts. */
-const startHere = { text: "Start here", variant: "default" };
+const startHere = /** @type {const} */ ({ text: "Start here", variant: "default" });
 
 export default defineConfig({
   output: "static",
