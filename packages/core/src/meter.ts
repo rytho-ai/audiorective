@@ -6,9 +6,9 @@ import { registerWorklet } from "./registerWorklet";
 
 /** What a meter reads at one moment on one channel (one voice of a `voices` jack). All values are sample magnitudes, 0 for silence. */
 export interface ChannelLevel {
-  /** The highest sample magnitude in the last interval. */
+  /** The highest sample magnitude in the last interval. A full-scale signal reads 1; take `20 * Math.log10(x)` for dB. */
   peak: number;
-  /** The root-mean-square of the last interval. */
+  /** The root-mean-square of the last interval, as a sample magnitude. */
   rms: number;
   /** A decaying peak: jumps to `peak` and then falls by 20 dB per `decay` seconds; what a level bar or an LED glow draws. */
   hold: number;
@@ -16,9 +16,9 @@ export interface ChannelLevel {
 
 /** Options of `createMeter` and `AudioEngine.meter`. */
 export interface MeterOptions {
-  /** How many channels to report, counted from the first: for a `voices` jack, how many voices. Default: all the channels of the signal, and for a `voices` jack the module's `activeVoices`, followed live. */
+  /** How many channels to report, counted from the first: for a `voices` jack, how many voices. Default: all the channels of the signal, and for a `voices` jack the module's `activeVoices`, followed live; a number pins the count. Web Audio copies every channel of a tap into the worklet, so a tap that reports one voice sits on a narrower node and costs about a mono tap. */
   voices?: number;
-  /** Reports per second, 1 to 120 (default 30). A meter that sees no change posts nothing, whatever the rate. */
+  /** Reports per second, 1 to 120 (default 30). The worklet posts only the taps whose numbers changed: a steady signal posts nothing, and a silent one posts once more when its `hold` has run out and then nothing at all, so a rack of quiet jacks costs no main-thread work. */
   rate?: number;
   /** Seconds a decaying peak (`hold`) takes to fall by 20 dB (default 0.3). */
   decay?: number;
@@ -183,7 +183,10 @@ function release(context: BaseAudioContext, bank: Bank, slot: number): void {
   }
 }
 
-/** The levels of a signal, as a reactive cell. Made by `createMeter` or `AudioEngine.meter`; dispose it when the signal is no longer drawn. */
+/**
+ * The levels of a signal, as a reactive cell of `readonly ChannelLevel[]`: one entry per channel, or per voice for a `voices` jack. Made by `createMeter` or `AudioEngine.meter`.
+ * Dispose it with the thing it draws: it does not follow its module's disposal, and the engine only disposes the meters that are left when it is disposed itself.
+ */
 export class Meter extends ReadonlyCell<readonly ChannelLevel[]> {
   private _ready: Promise<void> | undefined;
   private readonly _tap: () => Promise<void>;
@@ -212,34 +215,34 @@ export class Meter extends ReadonlyCell<readonly ChannelLevel[]> {
   }
 
   /**
-   * Resolves when the meter listens (at once when the context already has the meter worklet); rejects when the worklet cannot be loaded. A meter taps its signal when it is first read
+   * Resolves when the meter listens (at once when the context already has the meter worklet, which `Catalog.load(context)` loads with the module types; otherwise when the load ends); rejects when the context has no worklet. A meter taps its signal when it is first read
    * (`value`, `peak`, `rms`, `subscribe` or this), so one that nobody reads, such as every meter of an offline render, costs the audio thread nothing.
    */
   get ready(): Promise<void> {
     return (this._ready ??= this._tap());
   }
 
-  /** The levels, one entry per channel; the first read starts the meter. Tracked. */
+  /** The levels, one entry per channel (per voice for a `voices` jack); the first read starts the meter. Tracked. */
   override get value(): readonly ChannelLevel[] {
     void this.ready;
     return super.value;
   }
 
-  /** The loudest channel's decaying peak (`hold`), tracked. */
+  /** The loudest channel's `hold`, tracked. */
   get peak(): number {
     let max = 0;
     for (const l of this.value) if (l.hold > max) max = l.hold;
     return max;
   }
 
-  /** The highest `rms` over the channels, tracked. */
+  /** The loudest channel's `rms`, tracked. */
   get rms(): number {
     let max = 0;
     for (const l of this.value) if (l.rms > max) max = l.rms;
     return max;
   }
 
-  /** Stops listening and frees the tap. Safe to call twice. */
+  /** Stops listening and frees the tap. Safe to call twice. `[Symbol.dispose]` does the same. */
   dispose(): void {
     this._stop();
   }
@@ -250,10 +253,11 @@ export class Meter extends ReadonlyCell<readonly ChannelLevel[]> {
 }
 
 /**
- * Listens to a signal and reports its levels at a low rate, without an `AnalyserNode` per signal. Every meter of a context shares one worklet node (32 taps per node);
- * the worklet keeps peak, RMS and a decaying peak for each channel, posts only the taps whose numbers changed, and a silent tap posts nothing once its decay has run
+ * Listens to a signal and reports its levels at a low rate, without an `AnalyserNode` and a polling loop per signal; use it for panel LEDs, cable glow and level bars. Every meter of a context shares worklet nodes (32 taps per node), so a hundred meters are a few nodes and a few messages a second.
+ * The worklet keeps peak, RMS and a decaying peak for each channel, posts only the taps whose numbers changed, and a silent tap posts nothing once its decay has run
  * out. A `voices` jack reports one `ChannelLevel` per voice, which an `AnalyserNode` (it reads channel 0 only) cannot. The meter only reads: it adds no latency and
- * changes no sound. It taps the signal only once the meter is first read or subscribed to. Throws when `options` are out of range or the target has no output.
+ * changes no sound. It taps the signal only once the meter is first read (`value`, `peak`, `rms`, `subscribe` or `ready`), so a meter nobody reads, such as every meter of an offline render, costs the audio thread nothing.
+ * The worklet loads once per context (`loadMeters`, or `Catalog.load`); a meter made before that starts when the load ends. Throws when `options` are out of range or the target has no output.
  */
 export function createMeter(context: BaseAudioContext, target: MeterTarget, options: MeterOptions = {}): Meter {
   const rate = options.rate ?? DEFAULT_RATE;

@@ -30,10 +30,15 @@ export interface BufferPlayerOptions {
  * start() builds a fresh node and `rate` is rebound to its playbackRate — see
  * SchedulableParam.rebind. Scheduled rate automation belongs to the current play
  * session; stop() ends it and the next start() re-anchors to the base rate.
+ * `params.rate` stays one stable reference, so `useValue(player.params.rate)` gives a live pitch readout.
+ * `params.volume` binds once to the persistent output gain and never rebinds, so fades work across starts.
+ * A phase-locked multi-stem instrument is several `BufferPlayer`s that share one `start(t0)` and are ramped together; the layering is composition.
  */
 export class BufferPlayer extends AudioProcessor<
   {
+    /** Output gain 0..1. */
     volume: SchedulableParam;
+    /** Playback rate, schedulable (the point of this class). `read()` returns the live `playbackRate` during an automation; `.value` returns the last `ParamSync` sample (about 10 Hz). */
     rate: SchedulableParam;
     loop: Param<boolean>;
     loopStart: Param<number>;
@@ -81,6 +86,7 @@ export class BufferPlayer extends AudioProcessor<
     this._baseRate = opts.playbackRate ?? 1;
   }
 
+  /** The output gain; connect it to `Spatial`, an EQ or `ctx.destination`. */
   get output(): AudioNode {
     return this._output;
   }

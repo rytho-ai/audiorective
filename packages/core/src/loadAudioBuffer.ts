@@ -1,4 +1,4 @@
-/** Fetch a URL and decode it into an AudioBuffer on the given context. */
+/** Fetch a URL and decode it into an AudioBuffer on the given context. Any `BaseAudioContext` works, so it serves `renderOffline` too. */
 export async function loadAudioBuffer(ctx: BaseAudioContext, url: string): Promise<AudioBuffer> {
   const res = await fetch(url);
   if (!res.ok) {
@@ -11,7 +11,7 @@ export async function loadAudioBuffer(ctx: BaseAudioContext, url: string): Promi
 /**
  * Caches decoded AudioBuffers by URL and dedupes concurrent loads. One decoded
  * buffer can feed many Samplers/voices. Lifetime is explicit — call clear()
- * to release.
+ * to release. Takes any `BaseAudioContext`.
  */
 export class AudioBufferCache {
   private readonly ctx: BaseAudioContext;

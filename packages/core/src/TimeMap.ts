@@ -76,7 +76,14 @@ function median(values: number[]): number {
  * output is right now in both clocks, smoothed with a median so a stale pair does not show. It does not use `outputLatency`, which is
  * an estimate that can read several ms away from the pair; `outputLatency` is used only when no usable pair exists (an older Safari, an
  * `OfflineAudioContext`, a zeroed pair), as `currentTime` minus `outputLatency`. The graph latency (`engine.latency`) is subtracted for
- * "heard" values, never for `outputAt`.
+ * "heard" values, never for `outputAt`. The speaker, DAC or Bluetooth delay beyond what the browser reports is not known to anyone.
+ *
+ * **Smoothing.** About 1 pair in 100 read is stale (17 to 24 ms off). The map keeps the median of the offsets read in the last 500 ms,
+ * so a lone stale pair never shows. It reads the pair itself every 50 ms while the context runs (a timer that costs about 0.1 percent
+ * of one core), so an app with no frame loop gets the same smoothing. Only a map less than a quarter of a second old, with fewer than
+ * 5 pairs in that window, answers with the newest pair as it is. In headless Chromium the frame-to-frame error of a drawn playhead was
+ * p99 0.35 ms, against 9.0 ms from the old `currentTime`-based formula and 5.7 ms from an unfiltered pair. A step of 6 ms or more that
+ * 3 samples in a row agree on, or any single jump over 50 ms (the 100 to 200 ms step after a stream restart), is followed at once.
  */
 export class TimeMap {
   private readonly context: AudioContext;
@@ -105,7 +112,7 @@ export class TimeMap {
     return this.heardAt(performance.now());
   }
 
-  /** Context time, seconds, that the listener was hearing at page time `performanceTime` (ms; pass `event.timeStamp`, `MIDIMessageEvent.timeStamp` or `performance.now()`). Compare it with times you scheduled with `start(when)`. */
+  /** Context time, seconds, that the listener was hearing at page time `performanceTime` (ms; pass `event.timeStamp`, `MIDIMessageEvent.timeStamp` or `performance.now()`). Compare it with times you scheduled with `start(when)`. It is exact even if the handler runs late, because the event's own timestamp is converted. */
   heardAt(performanceTime: number): number {
     return this.outputAt(performanceTime) - this.graphLatency();
   }
@@ -119,7 +126,7 @@ export class TimeMap {
     return this.context.currentTime - latency + (performanceTime - performance.now()) / 1000;
   }
 
-  /** Page time, ms (the scale of `performance.now()`), at which a sound scheduled with `start(contextTime)` is heard. Use it to time a visual to a sound. */
+  /** Page time, ms (the scale of `performance.now()`), at which a sound scheduled with `start(contextTime)` is heard. The graph latency is added back, so this is when the sound is heard, not when it leaves the output stage. Use it to time a visual to a sound. */
   performanceAt(contextTime: number): number {
     const offset = this.offset();
     if (offset !== undefined) return (contextTime + this.graphLatency() - offset) * 1000;
@@ -127,7 +134,7 @@ export class TimeMap {
     return performance.now() + (contextTime + this.graphLatency() - (this.context.currentTime - latency)) * 1000;
   }
 
-  /** Runs `callback` once, on the page, when the sound scheduled with `start(contextTime)` is heard (soon, if that is already past). Within a few ms; for a drawn effect call it once and draw on the next frame. Returns a function that cancels it. */
+  /** Runs `callback` once, on the page, when the sound scheduled with `start(contextTime)` is heard (soon, if that is already past). It re-reads the map while it waits, so a step moves the target rather than firing early. It fires within a few ms (timer resolution), so use it to start a drawn effect, not to schedule audio. Returns a function that cancels it. */
   atHeard(contextTime: number, callback: () => void): () => void {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const cancel = (): void => {
@@ -154,7 +161,8 @@ export class TimeMap {
    * Opens a window on the output timestamp and reports whether it stayed steady inside it: no step (a persistent jump of 6 ms or more, as
    * 100-200 ms after a stream restart), no slew (more than 1.5 ms per second over at least 1 s) and a running context. The window starts at
    * `options.since` (default now), so a calibration that starts after a stream restart has settled reads steady, and one that starts in
-   * the middle of it reads the step with its size and age in `reason` and `stats`. The window reaches back at most 30 s.
+   * the middle of it reads the step with its size and age in `reason` and `stats`. The window reaches back at most 30 s. It reads the map's
+   * own record, so it holds no timer. Open a watch around a calibration, show `reason` when `stable` is false, and repeat the run.
    */
   watch(options: TimeWatchOptions = {}): TimeWatch {
     const since = options.since ?? performance.now();

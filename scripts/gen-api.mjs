@@ -101,6 +101,18 @@ function memberRows(decl, checker) {
     const label = m.name.getText().startsWith("[") ? m.name.getText() : `${symbol.name}${call ? "()" : ""}`;
     rows.push(`| \`${label}\` | ${docOf(symbol, checker) || "—"} |`);
   }
+  // A processor declares its params and cells as type arguments of its base class, so they are not own members: list each
+  // inherited `params` / `cells` entry, with the JSDoc written on it in the type argument.
+  if (ts.isClassDeclaration(decl) && decl.name) {
+    const instance = checker.getDeclaredTypeOfSymbol(checker.getSymbolAtLocation(decl.name));
+    for (const registry of ["params", "cells"]) {
+      const prop = seen.has(registry) ? null : instance.getProperty(registry);
+      if (!prop) continue;
+      for (const entry of checker.getPropertiesOfType(checker.getTypeOfSymbol(prop))) {
+        rows.push(`| \`${registry}.${entry.name}\` | ${docOf(entry, checker) || "—"} |`);
+      }
+    }
+  }
   // A type alias of an object type (`Readonly<{ … }>`) lists the properties of the resolved type.
   if (ts.isTypeAliasDeclaration(decl)) {
     const type = checker.getTypeAtLocation(decl.name);

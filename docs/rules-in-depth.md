@@ -91,8 +91,8 @@ For MIDI, notes are beats with velocity 0..1 and play into an instrument (a `Sam
 
 | Task                                                            | Page and section                                                                              |
 | --------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| Param vs SchedulableParam vs Cell, `bind` rules, `.value` / `$` | [Params and State](./core-params.md): Concepts; Param, SchedulableParam, Cell                 |
-| Automation ramps that don't behave                              | [Params and State](./core-params.md): Automation Gotchas                                      |
+| Param vs SchedulableParam vs Cell, `bind` rules, `.value` / `$` | [Params and State](./core-params.md): Plain or schedulable; Cell or Param?; Reference         |
+| Automation ramps that don't behave                              | [Params and State](./core-params.md): Automation gotchas                                      |
 | Wiring processors together, bypass, latency compensation        | [Processors and Graphs](./core-processors.md): Graph helpers (`defineGraph`), Latency (PDC)   |
 | Playing samples, loops, or a streamed track                     | [Sound Playback](./core-playback.md)                                                          |
 | A playhead, a beat grid, or page events against scheduled sound | [Time](./core-time.md)                                                                        |

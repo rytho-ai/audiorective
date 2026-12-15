@@ -19,6 +19,14 @@ const files = {
     "  /** Lowest value; a write below it is kept. */",
     "  min?: number;",
     "}",
+    "declare class Base<P> {",
+    "  readonly params: P;",
+    "}",
+    "/** A processor with typed params. */",
+    "export declare class Gain extends Base<{",
+    "  /** Linear output level. */",
+    "  volume: number;",
+    "}> {}",
     "/** Shared name, root meaning. */",
     "export declare const shared: number;",
     "",
@@ -72,4 +80,8 @@ test("a name with two meanings asks for its entry, and the entry picks one", () 
 test("a missing name and an empty marker fail with the name", () => {
   assert.throws(() => pick(loaded().exports, "Nope", null, "@audiorective/fixture"), /does not export Nope/);
   assert.throws(() => renderBlock("fixture", "  ", () => loaded()), /names no export/);
+});
+
+test("a subclass lists the params it declares as a type argument of its base, with their JSDoc", () => {
+  assert.match(render(loaded(), "Gain", null, "@audiorective/fixture"), /\| `params\.volume` \| Linear output level\. \|/);
 });

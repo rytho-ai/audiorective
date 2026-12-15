@@ -14,6 +14,7 @@ export interface RenderOfflineOptions {
  * worklet-backed processors can finish loading), waits until every processor's
  * settling worklet (`{ settles: true }`, see `AudioProcessor.settled`) has taken the
  * messages posted during `setup`, and returns the render.
+ * `setup` may be async: await any processor's `ready` inside it before returning. The result is an `AudioBuffer` (decoded PCM), not file bytes.
  */
 export async function renderOffline(options: RenderOfflineOptions, setup: (ctx: OfflineAudioContext) => void | Promise<void>): Promise<AudioBuffer> {
   const sampleRate = options.sampleRate ?? 44100;

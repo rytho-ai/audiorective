@@ -1,6 +1,9 @@
 import { hash01 } from "./hash";
 
-/** A consumer-owned audio event that a scheduler may revoke after a transport or edit change. */
+/**
+ * A consumer-owned audio event that a scheduler may revoke after a transport or edit change.
+ * `Clock`'s `window.own(event, when)` accepts one (`@audiorective/clock` re-exports the type). A core `Voice` is not one; wrap it as the Clock docs show.
+ */
 export interface CancellableEvent {
   /** `time` is the audio-context time, in seconds, the retraction takes effect (a scheduler's `cancelFrom(time)`, or now for a transport change or refresh); an event that is already sounding may stop at it. Omitted: now. */
   cancel(time?: number): void;
@@ -13,6 +16,8 @@ export interface CancellableEvent {
  * The returned event's `cancel(time?)` forwards the optional audio-time boundary to `event`, then runs `undo` once; later calls do nothing. `onEnded` passes through to `event`.
  * Cancelling does not run `undo` for an event that already ended on its own.
  * With `event` null (an instrument that made no sound) there is nothing to cancel: it ends when cancelled, and `undo` still runs.
+ * Use it when a trigger does more than start a sound, such as scheduling a filter change: a scheduler that cancels and re-triggers pending events
+ * (a Clock `refresh()`, a stop, a `StepSequencer.reset()`) then retracts the extra scheduling too.
  */
 export function withCancel(event: CancellableEvent | null, undo: () => void): CancellableEvent {
   let cancelled = false;
@@ -40,7 +45,10 @@ export function withCancel(event: CancellableEvent | null, undo: () => void): Ca
   };
 }
 
-/** Converts between beats and absolute audio-context time. */
+/**
+ * Converts between beats and absolute audio-context time. `Timeline` satisfies it, `applyEventTransforms` uses it for the unit conversions,
+ * and `StepSequencer.schedule(window, timing)` and `ClipLauncher.schedule(window, timing)` take it.
+ */
 export type BeatTiming = Readonly<{
   /** Maps a quarter-note beat position to absolute AudioContext seconds. */
   beatToTime(beat: number): number;
@@ -48,7 +56,10 @@ export type BeatTiming = Readonly<{
   timeToBeat(time: number): number;
 }>;
 
-/** The one field every scheduler's outgoing event has: the absolute audio-context time it sounds. */
+/**
+ * The one field every scheduler's outgoing event has: the absolute audio-context time it sounds. This is the seconds form of an event, what a scheduler triggers.
+ * Because it is a distinct type from the beat form, a trigger's event type says "final, clamped, seconds".
+ */
 export type ScheduledEvent = Readonly<{
   /** Absolute AudioContext seconds at which the event sounds. */
   when: number;
@@ -63,13 +74,16 @@ export type TimedEvent = ScheduledEvent &
     velocity: number;
   }>;
 
-/** The one field every event has inside a transform pipeline: the beat it sounds at, before it is mapped to audio time. */
+/**
+ * The one field every event has inside a transform pipeline: the beat it sounds at, before it is mapped to audio time.
+ * A scheduler whose events have no duration or velocity (a clip launch) uses `BeatEvent` and the same transform contract.
+ */
 export type BeatEvent = Readonly<{
   /** Quarter-note beat position; 0 is the transport origin. */
   beat: number;
 }>;
 
-/** A beat event that also has a length in beats and a level. Its seconds form is a `TimedEvent`. */
+/** A beat event that also has a length in beats and a level, such as a step hit. Its seconds form is a `TimedEvent`. */
 export type TimedBeatEvent = BeatEvent &
   Readonly<{
     /** Positive event length in quarter-note beats. */
@@ -99,6 +113,7 @@ export type SecondsOf<E extends BeatEvent> = Readonly<
 /** The unit of the events a transform reads and returns: `"beat"` (the default) or `"second"`. */
 export type EventTransformUnit = "beat" | "second";
 
+/** What a transform receives alongside its events: `now`, `timing` and the two random sources. */
 export type EventTransformContext = Readonly<{
   /**
    * Earliest position an event may sound, in the transform's own unit: beats for a beat transform,
@@ -125,6 +140,7 @@ export type EventTransformContext = Readonly<{
  * beat arithmetic. With `unit: "second"` it reads and returns the same events in seconds (`when`, `duration`), for
  * adjustments that are really about time, such as millisecond jitter; the result is mapped back to beats for the next transform.
  * `apply` is pure: it keeps no state across windows and never triggers or cancels audio.
+ * It is data-shaped (`id`, serializable `params`, a pure `apply`) so it can be saved later.
  */
 export type EventTransform<E extends BeatEvent = BeatEvent> = Readonly<{
   /** Stable transform identifier used to attribute validation errors. */
@@ -197,6 +213,10 @@ function secondsToBeats(event: AnyEvent, timing: BeatTiming): AnyEvent {
  * the unit changes. Each output is validated and attributed to its transform `id`, and events with `velocity` 0 are dropped.
  * After the last transform the events are converted to seconds and one earlier than `context.now` (seconds) is moved to `now`.
  * `durationBeats`/`duration` and `velocity` are checked only on events that have them.
+ * `events` are beat events and `context.now` is in seconds. A seconds transform gets the events as `when` and `duration`, and its output is mapped back to `beat` and `durationBeats`
+ * before the next beat transform, so consecutive transforms of one unit never round-trip.
+ * Throws `Event transform "<id>" ...` naming the transform for an output with a non-finite `beat` (`when` for a seconds transform), a `durationBeats` (`duration`) that is not a finite number above 0,
+ * a `velocity` outside 0..1, or a `unit` other than `"beat"` or `"second"`. The scheduler then triggers and owns every returned event. `StepSequencer` uses it.
  */
 export function applyEventTransforms<E extends BeatEvent>(
   events: readonly E[],
@@ -252,6 +272,7 @@ export type HitTiming = Readonly<{
  * Resolves what a per-event `transform` returned against the event it was given. Beats win: a changed `beat` or `durationBeats` is mapped through `timing`,
  * then any `when` / `duration` delta is added; a changed `when` or `duration` alone moves the event in seconds and updates its beats.
  * Throws `Event transform "transform" returned an event without a finite "beat"` (likewise `when`, `durationBeats`) for a bad value.
+ * `StepSequencer` and `MidiClip` share it.
  */
 export function resolveHitEdit(hit: HitTiming, result: HitTiming, timing: BeatTiming): HitTiming {
   const bad = (field: string): never => {
