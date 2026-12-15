@@ -654,3 +654,32 @@
   font-size: 14px;
   overflow-wrap: anywhere;
 }
+
+.package-group + .package-group {
+  margin-top: 28px;
+}
+.package-group-label {
+  font: 11px/1.5 var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-dim);
+  margin: 0 0 10px;
+}
+.app-uses {
+  margin-top: 16px;
+  font: 11px/1.5 var(--mono);
+  color: var(--accent-2) !important;
+}
+/* A group's grid draws its own cell borders, so a row it does not fill stays empty. */
+.package-group .package-grid {
+  background: none;
+  border: 0;
+  gap: 0;
+}
+.package-group .package-card {
+  box-shadow: 0 0 0 0.5px var(--line);
+  border: 0.5px solid var(--line);
+}
+.start-section p code {
+  font-size: 0.85em;
+}
