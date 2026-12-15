@@ -18,14 +18,15 @@
     "check:skill-shape": "node scripts/check-skill-shape.mjs && node --test scripts/check-skill-shape.test.mjs",
     "check:mcp-page": "node --test scripts/check-mcp-page.test.mjs",
     "check:doc-links": "node scripts/check-doc-links.mjs && node --test scripts/check-doc-links.test.mjs",
-    "check": "pnpm check:layers && pnpm check:errors && pnpm check:exports && pnpm check:declarations && pnpm check:jsdoc && pnpm check:single-entry && pnpm check:vocabulary && pnpm check:doc-examples && pnpm check:doc-links && pnpm check:skill-shape && pnpm check:mcp-page",
+    "check": "pnpm check:layers && pnpm check:errors && pnpm check:exports && pnpm check:declarations && pnpm check:jsdoc && pnpm check:single-entry && pnpm check:vocabulary && pnpm check:doc-examples && pnpm check:doc-links && pnpm check:skill-shape && pnpm check:mcp-page && pnpm check:api-docs",
     "test": "pnpm check && pnpm -r run test -- --run",
     "lint": "oxlint --type-aware",
     "lint-fix": "oxlint --type-aware --fix",
     "format": "prettier . --check",
     "format-fix": "prettier . --write",
     "eval:release": "node evals/run_release_evals.mjs",
-    "release": "bumpp -r --all"
+    "release": "bumpp -r --all",
+    "check:api-docs": "node scripts/gen-api.mjs"
   },
   "keywords": [],
   "author": "",

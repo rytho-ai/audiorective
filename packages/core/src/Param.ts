@@ -201,6 +201,7 @@ export class Param<T> {
     this._stopEffect = undefined;
   }
 
+  /** Same as `dispose()`, so a param works with `using`. */
   [Symbol.dispose](): void {
     this.dispose();
   }

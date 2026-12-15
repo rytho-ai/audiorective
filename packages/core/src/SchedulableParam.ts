@@ -96,14 +96,17 @@ export class SchedulableParam extends Param<number> {
   }
 
   /**
-   * read realtime value from AudioParam directly
+   * The live `AudioParam.value`, in this param's unit. More current than `.value` while a ramp runs (`ParamSync` updates `.value`
+   * at about 10 Hz), but reading it is not tracked, so effects and subscribers do not follow it.
    */
   read(): number {
     return this._from(this._audioParam.value);
   }
 
   /**
-   * sync current value to the audioParam value underhood
+   * Copies the `AudioParam`'s current value into the signal without writing back. It leaves the signal alone while the
+   * `AudioParam` holds the 32-bit twin of the stored number, so a value you wrote survives the read-back, and subscribers
+   * hear only real moves (a ramp, an automation). `ParamSync` calls it on a timer.
    */
   syncFromAudio(): void {
     if (this._audioContext.currentTime < this._settleAt) return;
@@ -156,6 +159,7 @@ export class SchedulableParam extends Param<number> {
     return this;
   }
 
+  /** Stops the bind effect and stops `ParamSync` reading this param back. Safe to call twice. */
   override dispose(): void {
     super.dispose();
     ParamSync.for(this._audioContext).unregister(this);

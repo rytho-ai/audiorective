@@ -1,7 +1,10 @@
 import type { ParamSpec } from "./range";
 
 export interface ParamBind<T> {
-  /** Optional property reader; omitted when writes alone synchronize the binding. */
+  /**
+   * Optional property reader. It is read once, at construction, to seed the param (`default` applies when it returns `undefined`);
+   * later changes to the external state are not polled. Omit it when writes alone keep the binding in sync.
+   */
   get?: () => T;
   /** Optional property writer invoked on reactive changes; receives the unformatted value. */
   set?: (value: T) => void;
