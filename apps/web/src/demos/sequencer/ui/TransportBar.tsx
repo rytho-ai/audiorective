@@ -5,6 +5,7 @@ export function TransportBar() {
   const { core, machine } = useEngine();
   const state = useValue(machine.state);
   const bpm = useValue(machine.bpm);
+  const swing = useValue(machine.swing);
 
   const playing = state === "playing";
 
@@ -42,6 +43,21 @@ export function TransportBar() {
           }}
         />
         <output>{Math.round(bpm)} BPM</output>
+      </label>
+      <label>
+        Swing
+        <input
+          type="range"
+          min={0}
+          max={60}
+          step={1}
+          value={Math.round(swing * 100)}
+          aria-label="Swing"
+          onChange={(e) => {
+            machine.swing.value = Number(e.target.value) / 100;
+          }}
+        />
+        <output>{Math.round(swing * 100)}%</output>
       </label>
     </div>
   );

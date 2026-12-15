@@ -24,6 +24,9 @@ test("the showroom records, edits and auditions one take with its pedal messages
     context: context as unknown as AudioContext,
     output: {} as AudioNode,
     makeAuditioner: (read) => ({
+      loop: false,
+      noteOn() {},
+      noteOff() {},
       async play() {
         const state = read();
         heard = planMidiVoices(compileMidiPlaybackEvents(state.source ?? { events: [] }, state), state.duration);

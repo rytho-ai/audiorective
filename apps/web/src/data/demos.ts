@@ -57,7 +57,7 @@ export const demos: Demo[] = [
   {
     slug: "fx-chain",
     title: "FX Chain",
-    blurb: "Shape a drum loop with nine effects, then render four bars to a WAV file.",
+    blurb: "Build a pedalboard for a drum loop, reorder the effects, then render four bars to a WAV file.",
     thumb: "/showroom/fx-chain.jpg",
     route: "/showroom/fx-chain",
     source: "https://github.com/audiorective/audiorective/tree/main/apps/web/src/demos/fx-chain",

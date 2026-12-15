@@ -3,21 +3,21 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
 import "../../styles/demo.css";
 ---
 
-<BaseLayout title="MIDI Piano Roll" description="Explore MIDI notes with shared selection and customizable piano-roll views.">
+<BaseLayout title="MIDI Piano Roll" description="Play a keyboard and watch the notes land in a piano roll as you record them.">
   <main class="demo">
     <header class="demo-head">
       <div>
         <p class="demo-eyebrow"><a href="/showroom">Showroom</a> / MIDI</p>
-        <h1>Edit notes.<br />Hear the selection.</h1>
+        <h1>Play notes.<br />Watch them land.</h1>
       </div>
       <div>
-        <p class="demo-lede">A MIDI clip in a piano roll. Select a range to hear it, drag notes to change it, or open your own MIDI file.</p>
+        <p class="demo-lede">Play the keys here, or on your computer keyboard. Press Rec and your notes are written into a MIDI clip, snapped to the grid, while four bars loop under you.</p>
         <ul class="demo-packages"><li>@audiorective/midi</li><li>@audiorective/widgets</li><li>@audiorective/core</li></ul>
       </div>
     </header>
     <div id="midi-demo"></div>
     <div class="demo-footer">
-      <span>Example: two notes, with a tempo change from 120 to 60 BPM.</span>
+      <span>Loaded on start: two notes from a short MIDI file. Clear it to begin with an empty roll.</span>
       <span class="demo-row"><a href="/docs/midi">MIDI and piano-roll API <span aria-hidden="true">↗</span></a><a href="https://github.com/audiorective/audiorective/tree/main/apps/web/src/demos/midi">Source <span aria-hidden="true">↗</span></a></span>
     </div>
   </main>
@@ -64,6 +64,26 @@ import "../../styles/demo.css";
   }, { once: true });
 </script>
 
-<style>
+<style is:global>
   #midi-demo { min-width: 0; --piano-roll-height: 280px; --piano-roll-note-text: var(--bg); }
+  /* A note that sounds right now: bright with a light edge. */
+  #midi-demo .ar-pr-note[data-sounding="true"] { filter: brightness(1.3); outline: 2px solid var(--fg); outline-offset: 0; z-index: 1; }
+
+  #midi-demo [data-app-keys] { min-width: 0; }
+  #midi-demo .pk-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; font: 10px/1.5 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg-dim); }
+  #midi-demo .pk-bar output { font: inherit; color: var(--fg); }
+  #midi-demo .pk-bar button { min-width: 44px; min-height: 44px; font: 500 12px var(--mono); }
+  #midi-demo .pk-well { overflow-x: auto; overscroll-behavior-x: contain; background: var(--bg); border: 1px solid var(--line); border-radius: 2px; padding: 10px; margin-top: 8px; }
+  #midi-demo .pk-board { position: relative; display: flex; height: 168px; min-width: 600px; }
+  #midi-demo .pk-key { all: unset; box-sizing: border-box; }
+  .demo #midi-demo .pk-key { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 2px; min-height: 0; padding: 0 0 8px; border-radius: 0 0 2px 2px; font: 500 11px/1 var(--mono); cursor: pointer; touch-action: pan-x; user-select: none; -webkit-user-select: none; transition: background-color 0.08s, transform 0.08s; }
+  .demo #midi-demo .pk-white { flex: 1 1 0; background: color-mix(in srgb, var(--fg) 94%, var(--bg)); border: 1px solid var(--bg); color: #4b504a; }
+  .demo #midi-demo .pk-black { position: absolute; top: 0; z-index: 2; width: 4.6%; height: 62%; background: #1d1f1e; border: 1px solid #000; color: var(--fg-dim); padding-bottom: 6px; }
+  .demo #midi-demo .pk-key:hover:not([data-down="true"]) { border-color: var(--accent); }
+  .demo #midi-demo .pk-key:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; z-index: 3; }
+  .demo #midi-demo .pk-key[data-down="true"], .demo #midi-demo .pk-key[data-sounding="true"] { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+  .demo #midi-demo .pk-key[data-down="true"] { transform: translateY(1px); }
+  #midi-demo .pk-letter { font-size: 12px; font-weight: 600; }
+  #midi-demo .pk-name { font-size: 9px; opacity: 0.7; min-height: 9px; }
+  @media (prefers-reduced-motion: reduce) { .demo #midi-demo .pk-key { transition: none; } .demo #midi-demo .pk-key[data-down="true"] { transform: none; } }
 </style>

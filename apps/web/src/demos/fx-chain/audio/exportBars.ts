@@ -1,49 +1,33 @@
 import { renderOffline } from "@audiorective/core";
 import type { PitchShiftEngine } from "@audiorective/effects";
 import { createDrumKit } from "../../sequencer/audio/drumKit";
-import { FxChain, type InsertKey, type SendKey } from "./FxChain";
+import { FxChain, type InsertKey } from "./FxChain";
+import { FX, FX_KEYS, type FxKey } from "./fxParams";
 import { encodeWav } from "./wavEncode";
 
 export interface ChainSettings {
   engine: PitchShiftEngine;
-  pitch: number;
-  inserts: Record<InsertKey, { wet: number; value: number }>;
-  sends: Record<SendKey, number>;
-  compressor: { threshold: number; ratio: number };
+  /** Insert order, first to last. Applied when a chain is built, so it travels in `FxChainOptions`, not `applySettings`. */
+  order: InsertKey[];
+  /** Per effect: its wet (or send level) and the two main params the pedal's knobs drive. */
+  fx: Record<FxKey, { wet: number; a: number; b: number }>;
   limiter: { threshold: number };
 }
 
-const insertValue = {
-  pitchShift: (r: FxChain) => r.inserts.pitchShift.params.pitch,
-  filter: (r: FxChain) => r.inserts.filter.params.frequency,
-  frequencyShifter: (r: FxChain) => r.inserts.frequencyShifter.params.frequency,
-  distortion: (r: FxChain) => r.inserts.distortion.params.distortion,
-  phaser: (r: FxChain) => r.inserts.phaser.params.octaves,
-} as const;
-
 export function readSettings(chain: FxChain): ChainSettings {
-  const inserts = Object.fromEntries(
-    (Object.keys(insertValue) as InsertKey[]).map((k) => [k, { wet: chain.inserts[k].params.wet.value, value: insertValue[k](chain).value }]),
-  ) as ChainSettings["inserts"];
-  return {
-    engine: chain.inserts.pitchShift.engine,
-    pitch: chain.inserts.pitchShift.params.pitch.value,
-    inserts,
-    sends: { delay: chain.sends.delay.send.params.gain.value, reverb: chain.sends.reverb.send.params.gain.value },
-    compressor: { threshold: chain.compressor.params.threshold.value, ratio: chain.compressor.params.ratio.value },
-    limiter: { threshold: chain.limiter.params.threshold.value },
-  };
+  const fx = Object.fromEntries(
+    FX_KEYS.map((k) => [k, { wet: FX[k].wet(chain).value, a: FX[k].a(chain).value, b: FX[k].b(chain).value }]),
+  ) as ChainSettings["fx"];
+  return { engine: chain.inserts.pitchShift.engine, order: [...chain.order], fx, limiter: { threshold: chain.limiter.params.threshold.value } };
 }
 
 export function applySettings(chain: FxChain, s: ChainSettings): void {
-  for (const k of Object.keys(insertValue) as InsertKey[]) {
-    chain.inserts[k].params.wet.value = s.inserts[k].wet;
-    insertValue[k](chain).value = s.inserts[k].value;
+  for (const k of FX_KEYS) {
+    // a and b first: for pedals whose knob is the wet itself, the stored wet wins last
+    FX[k].a(chain).value = s.fx[k].a;
+    FX[k].b(chain).value = s.fx[k].b;
+    FX[k].wet(chain).value = s.fx[k].wet;
   }
-  chain.sends.delay.send.params.gain.value = s.sends.delay;
-  chain.sends.reverb.send.params.gain.value = s.sends.reverb;
-  chain.compressor.params.threshold.value = s.compressor.threshold;
-  chain.compressor.params.ratio.value = s.compressor.ratio;
   chain.limiter.params.threshold.value = s.limiter.threshold;
 }
 
@@ -51,7 +35,7 @@ export function applySettings(chain: FxChain, s: ChainSettings): void {
 export async function exportBars(bars: number, bpm: number, settings: ChainSettings, loop: AudioBuffer | null): Promise<Blob> {
   const seconds = (bars * 4 * 60) / bpm + 1;
   const buffer = await renderOffline({ seconds }, async (ctx) => {
-    const chain = new FxChain(ctx, { kit: createDrumKit(ctx), loop, pitchEngine: settings.engine });
+    const chain = new FxChain(ctx, { kit: createDrumKit(ctx), loop, pitchEngine: settings.engine, order: settings.order });
     chain.output.connect(ctx.destination);
     await chain.ready;
     applySettings(chain, settings);

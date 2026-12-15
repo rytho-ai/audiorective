@@ -1,9 +1,14 @@
-/** MIDI demo: one piano roll over a MIDI clip, caller-owned audition, and an optional take from a MIDI keyboard. */
+/** MIDI demo: one piano roll over a MIDI clip, a playable keyboard that records into it, caller-owned audition, and an optional take from a MIDI keyboard. */
 import { MidiRecorder } from "@audiorective/midi/web";
 import { batch, cell } from "@audiorective/core";
 import { MidiClip, midiGrid, parseMidi, type MidiPlaybackSource, type MidiTake } from "@audiorective/midi";
 import { mountPianoRoll, pianoRollModel } from "@audiorective/widgets/piano-roll";
 import type { Dependencies, MidiApp, Note, Range } from "./audition";
+import { mountKeyboard } from "./keyboard";
+import { BEATS_PER_BAR, noteOff as recordNoteOff, noteOn as recordNoteOn, soundingAt, type PendingNotes, type SnapMode } from "./live-record";
+
+/** Four bars: the loop length while recording. */
+const LOOP_BEATS = 4 * BEATS_PER_BAR;
 
 export function mountMidiApp(root: HTMLElement, deps: Dependencies): MidiApp {
   const clip = new MidiClip();
@@ -25,16 +30,19 @@ export function mountMidiApp(root: HTMLElement, deps: Dependencies): MidiApp {
   host.innerHTML = `<div class="demo-panel-header"><span>Piano roll</span><span class="demo-tool">MidiClip · PianoRoll</span></div>
     <div class="demo-row">
       <button data-control="play" type="button" class="is-primary">Play</button>
+      <button data-control="rec" type="button" aria-pressed="false">Rec</button>
+      <button data-control="clear" type="button">Clear</button>
       <label>Snap <select data-control="snap"><option value="beat">Beat</option><option value="downbeat">Bar</option><option value="off">Off</option></select></label>
       <span class="demo-spacer"></span>
       <input data-control="source" type="file" accept=".mid,.midi,audio/midi" aria-label="Open a MIDI file">
     </div>
     <div data-app-view="0"></div>
-    <p class="demo-hint">Drag across the grid to select a range, then Play to hear it. Drag a note to move it, or its edge to resize it.</p>
+    <div data-app-keys></div>
+    <p class="demo-hint">Press Rec, then play the keys: notes land in the roll at the playhead, snapped to the grid, and the four bars loop so you can layer more. Drag a note to move it, double-click to add or delete.</p>
     <div class="demo-row">
-      <button data-control="midi-access" type="button">Record from a MIDI keyboard</button>
+      <button data-control="midi-access" type="button">Connect a MIDI keyboard</button>
       <select data-control="midi-input" aria-label="MIDI input" hidden disabled><option value="">No MIDI input</option></select>
-      <button data-control="record" type="button" hidden disabled>Record</button>
+      <button data-control="record" type="button" hidden disabled>Record take</button>
       <button data-control="stop-record" type="button" hidden disabled>Stop</button>
       <button data-control="cancel-record" type="button" hidden disabled>Discard take</button>
     </div>
@@ -47,8 +55,30 @@ export function mountMidiApp(root: HTMLElement, deps: Dependencies): MidiApp {
   const firstRoot = host.querySelector<HTMLElement>('[data-app-view="0"]')!;
   const onNoteEdit: NonNullable<Parameters<typeof mountPianoRoll>[1]["onNoteEdit"]> = ({ note }) =>
     editNote(note.id, { start: note.start, duration: note.duration, pitch: note.pitch });
-  const first = mountPianoRoll(firstRoot, { model, snap: "beat", label: "Piano roll", onNoteEdit });
+  const first = mountPianoRoll(firstRoot, {
+    model,
+    snap: "beat",
+    label: "Piano roll",
+    onNoteEdit,
+    onNoteAdd: (note) => {
+      sound.pause();
+      clip.edit((draft) => void draft.push(note));
+      fitPitches();
+    },
+    onNoteDelete: (note) => {
+      sound.pause();
+      clip.edit((draft) => {
+        const at = draft.findIndex((value) => value.id === note.id);
+        if (at >= 0) draft.splice(at, 1);
+      });
+    },
+  });
   const views = () => [first];
+  let snapMode: SnapMode = "beat";
+  let recording = false;
+  const pending: PendingNotes = new Map();
+  const keyboard = mountKeyboard(host.querySelector<HTMLElement>("[data-app-keys]")!, { noteOn: pressKey, noteOff: releaseKey });
+  const loopLength = () => Math.max(length.value, 1);
   function updateSummary() {
     const state = model.getState(),
       range = state.selection;
@@ -82,6 +112,10 @@ export function mountMidiApp(root: HTMLElement, deps: Dependencies): MidiApp {
   function load(bytes: ArrayBuffer | Uint8Array) {
     alive();
     cancelRecording();
+    releasePending();
+    recording = false;
+    sound.loop = false;
+    control("rec").setAttribute("aria-pressed", "false");
     sound.pause();
     const parsed = parseMidi(bytes);
     batch(() => {
@@ -105,6 +139,7 @@ export function mountMidiApp(root: HTMLElement, deps: Dependencies): MidiApp {
     alive();
     if (recorder || startingRecord) throw new Error("Stop MIDI recording before playback.");
     await sound.play();
+    control("play").textContent = "Pause";
   }
   function report(error: unknown) {
     status.textContent = error instanceof Error ? error.message : String(error);
@@ -129,6 +164,7 @@ export function mountMidiApp(root: HTMLElement, deps: Dependencies): MidiApp {
       cancelRecording();
       status.textContent = "MIDI input disconnected; take discarded.";
     }
+    for (const input of inputs) listenTo(input);
     const connected = !!midiAccess;
     control("midi-access").hidden = connected;
     for (const name of ["midi-input", "record", "stop-record", "cancel-record"]) control(name).hidden = !connected;
@@ -137,6 +173,7 @@ export function mountMidiApp(root: HTMLElement, deps: Dependencies): MidiApp {
     control<HTMLButtonElement>("stop-record").disabled = !recorder;
     control<HTMLButtonElement>("cancel-record").disabled = !recorder;
     control<HTMLButtonElement>("play").disabled = !!recorder || startingRecord;
+    control<HTMLButtonElement>("rec").disabled = !!recorder || startingRecord;
   }
   async function connectMidi() {
     if (!navigator.requestMIDIAccess) throw new Error("Web MIDI is unavailable in this browser or context.");
@@ -228,11 +265,104 @@ export function mountMidiApp(root: HTMLElement, deps: Dependencies): MidiApp {
       view.scrollTo(0);
     }
     control<HTMLSelectElement>("snap").value = "off";
+    snapMode = "off";
     fitPitches();
     updateSummary();
     refreshInputs();
     status.textContent = `Recorded ${take.notes.length} notes and ${take.events.length} messages. Edit, then Play to audition.`;
   }
+  /** A key goes down: it sounds at once and, while Rec is on, is written into the clip at the playhead. */
+  function pressKey(pitch: number, velocity = 0.8) {
+    if (dead) return;
+    sound.noteOn(pitch, velocity);
+    if (!recording) return;
+    recordNoteOn(clip, pending, pitch, velocity, sound.position, snapMode, loopLength());
+    fitPitches();
+  }
+  function releaseKey(pitch: number) {
+    if (dead) return;
+    sound.noteOff(pitch);
+    if (recording) recordNoteOff(clip, pending, pitch, sound.position, snapMode, loopLength());
+  }
+  function releasePending() {
+    for (const pitch of [...pending.keys()]) recordNoteOff(clip, pending, pitch, sound.position, snapMode, loopLength());
+  }
+  function bars(beats: number) {
+    const count = Math.ceil(beats);
+    return {
+      beats: Array.from({ length: count + 1 }, (_, i) => i),
+      downbeats: Array.from({ length: Math.floor(count / BEATS_PER_BAR) + 1 }, (_, i) => i * BEATS_PER_BAR),
+    };
+  }
+  async function setRecording(on: boolean) {
+    alive();
+    if (on === recording) return;
+    if (on) {
+      if (recorder || startingRecord) throw new Error("Stop MIDI recording before playback.");
+      recording = true;
+      recordedSource = null;
+      batch(() => {
+        length.value = Math.max(length.value, LOOP_BEATS);
+        model.setSelection(null);
+      });
+      for (const view of views()) view.setGrid(bars(length.value));
+      sound.loop = true;
+      status.textContent = "Recording: play the keys.";
+      control("rec").setAttribute("aria-pressed", "true");
+      if (!sound.isPlaying) {
+        try {
+          await play();
+        } catch (error) {
+          recording = false;
+          sound.loop = false;
+          control("rec").setAttribute("aria-pressed", "false");
+          throw error;
+        }
+      }
+    } else {
+      releasePending();
+      recording = false;
+      sound.loop = false;
+      status.textContent = "Recorded. Play to hear it.";
+    }
+    control("rec").setAttribute("aria-pressed", String(recording));
+    updateSummary();
+  }
+  function clear() {
+    alive();
+    releasePending();
+    sound.pause();
+    sound.seek(0);
+    recordedSource = null;
+    clip.setNotes([]);
+    model.setSelection(null);
+    updateSummary();
+    status.textContent = "Cleared.";
+  }
+  /** MIDI keyboard keys feed the same keys as the on-screen ones (not while a take is being recorded). */
+  const attached = new Set<MIDIInput>();
+  function listenTo(input: MIDIInput) {
+    if (attached.has(input)) return;
+    attached.add(input);
+    input.addEventListener(
+      "midimessage",
+      (event) => {
+        if (recorder || startingRecord || dead) return;
+        const data = (event as MIDIMessageEvent).data;
+        if (!data || data.length < 3) return;
+        const kind = data[0] & 0xf0;
+        if (kind === 0x90 && data[2] > 0) pressKey(data[1], data[2] / 127);
+        else if (kind === 0x80 || kind === 0x90) releaseKey(data[1]);
+      },
+      { signal: events.signal },
+    );
+    openedInputs.add(input);
+    void input.open().catch(() => {});
+  }
+  listen("rec", "click", () => {
+    void setRecording(!recording).catch(report);
+  });
+  listen("clear", "click", clear);
   listen("midi-access", "click", () => {
     void connectMidi().catch(report);
   });
@@ -264,18 +394,39 @@ export function mountMidiApp(root: HTMLElement, deps: Dependencies): MidiApp {
         });
   });
   listen("play", "click", () => {
-    if (sound.isPlaying) sound.pause();
-    else void play().catch(report);
+    if (sound.isPlaying) {
+      void setRecording(false);
+      sound.pause();
+    } else void play().catch(report);
   });
   listen("snap", "change", () => {
     const mode = control<HTMLSelectElement>("snap").value;
-    if (mode === "off" || mode === "beat" || mode === "downbeat") for (const view of views()) view.setSnap(mode);
+    if (mode === "off" || mode === "beat" || mode === "downbeat") {
+      snapMode = mode;
+      for (const view of views()) view.setSnap(mode);
+    }
   });
+  /** Light the notes that sound at the playhead, in the roll and on the keyboard. */
+  let lit = "";
+  function lightSounding() {
+    const playing = sound.isPlaying;
+    const notes = playing ? soundingAt(model.getState().notes, sound.position) : [];
+    const key = notes.map((note) => note.id).join();
+    keyboard.setSounding(new Set(notes.map((note) => note.pitch)));
+    if (key === lit && !notes.length) return;
+    lit = key;
+    const ids = new Set(notes.map((note) => note.id));
+    for (const el of firstRoot.querySelectorAll<HTMLElement>("[data-note-id]")) {
+      if (ids.has(el.dataset.noteId!)) el.dataset.sounding = "true";
+      else delete el.dataset.sounding;
+    }
+  }
   let animation = 0;
   const tick = () => {
     if (dead) return;
     for (const view of views()) view.setPlayhead(sound.position);
     control<HTMLButtonElement>("play").textContent = sound.isPlaying ? "Pause" : "Play";
+    lightSounding();
     animation = requestAnimationFrame(tick);
   };
   animation = requestAnimationFrame(tick);
@@ -308,6 +459,7 @@ export function mountMidiApp(root: HTMLElement, deps: Dependencies): MidiApp {
       fileRequest++;
       cancelAnimationFrame(animation);
       events.abort();
+      keyboard.dispose();
       cancelRecording();
       for (const input of openedInputs) void input.close().catch(() => {});
       openedInputs.clear();

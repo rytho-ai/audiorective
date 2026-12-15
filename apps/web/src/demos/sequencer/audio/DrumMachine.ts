@@ -1,6 +1,7 @@
 import { AudioProcessor, Cell, Param, Sampler } from "@audiorective/core";
 import { Clock, CycleBarRuler, LinearBarRuler, Timeline, type CycleBarPoint, type TickSource } from "@audiorective/clock";
 import type { DrumKit, DrumVoiceId } from "./drumKit";
+import { PATTERN_PRESETS, SOFT_VELOCITY, type PatternPreset } from "./presets";
 import { DEFAULT_PATTERN_LENGTH, STEPS_PER_BAR } from "./stepFromPattern";
 
 /**
@@ -19,6 +20,8 @@ export interface DrumTrack {
   readonly label: string;
   readonly sampler: Sampler;
   readonly pattern: Cell<boolean[]>;
+  /** Per-step level, 0..1, read only where `pattern` is on. Defaults to 1 everywhere. */
+  readonly velocity: Cell<number[]>;
   readonly muted: Param<boolean>;
 }
 
@@ -80,6 +83,9 @@ export class DrumMachine extends AudioProcessor<{}, {}> {
   /** Steps in one pass — the cycle ruler's division and the pattern length. */
   readonly patternLength: number;
 
+  /** Swing 0..0.6: how far, as a fraction of a sixteenth, every off-beat sixteenth is delayed. */
+  readonly swing = new Param<number>({ default: 0, min: 0, max: 0.6, label: "Swing" });
+
   private readonly _master: GainNode;
   private readonly _timeline: Timeline<SequencerRulers>;
   private readonly _patternRuler: CycleBarRuler;
@@ -109,6 +115,7 @@ export class DrumMachine extends AudioProcessor<{}, {}> {
         label: TRACK_LABELS[id],
         sampler,
         pattern: new Cell(patternFromSteps(DEFAULT_PATTERNS[id], patternLength)),
+        velocity: new Cell(Array<number>(patternLength).fill(1)),
         muted: new Param<boolean>({ default: false, label: `${TRACK_LABELS[id]} mute` }),
       };
     });
@@ -128,11 +135,14 @@ export class DrumMachine extends AudioProcessor<{}, {}> {
       onTick: (window) => {
         // `step` is already folded into the cycle, so it indexes the pattern
         // directly -- and it stays in range across the loop wrap and any seek.
-        for (const { when, step } of window.rulers.pattern.grid(patternLength)) {
+        for (const { when: gridWhen, step } of window.rulers.pattern.grid(patternLength)) {
+          // Swing delays odd sixteenths in the scheduled time itself, so it is
+          // sample-accurate and follows tempo changes.
+          const when = step % 2 === 1 ? gridWhen + this.swing.value * (60 / this._timeline.bpm.value / 4) : gridWhen;
           for (const track of this.tracks) {
             if (track.muted.value) continue;
             if (!track.pattern.value[step]) continue;
-            track.sampler.trigger({ when });
+            track.sampler.trigger({ when, velocity: track.velocity.value[step] ?? 1 });
           }
         }
       },
@@ -186,6 +196,56 @@ export class DrumMachine extends AudioProcessor<{}, {}> {
     track.pattern.update((draft) => {
       draft[step] = !draft[step];
     });
+    // a fresh hit always starts at full level
+    track.velocity.update((draft) => {
+      draft[step] = 1;
+    });
+  }
+
+  /** Click cycle for one cell: off -> full -> soft -> off. */
+  cycleStep(trackId: DrumVoiceId, step: number): void {
+    const track = this.tracks.find((t) => t.id === trackId);
+    if (!track) return;
+    if (!track.pattern.value[step]) return this.toggleStep(trackId, step);
+    if ((track.velocity.value[step] ?? 1) >= 1) {
+      track.velocity.update((draft) => {
+        draft[step] = SOFT_VELOCITY;
+      });
+    } else {
+      this.toggleStep(trackId, step);
+    }
+  }
+
+  /** Replace every track's hits with a preset's, instantly and mid-playback. */
+  loadPreset(preset: PatternPreset): void {
+    for (const track of this.tracks) {
+      const spec = preset.tracks[track.id];
+      const pattern = Array<boolean>(this.patternLength).fill(false);
+      const velocity = Array<number>(this.patternLength).fill(1);
+      for (const s of spec?.full ?? []) if (s < this.patternLength) pattern[s] = true;
+      for (const s of spec?.soft ?? []) {
+        if (s >= this.patternLength) continue;
+        pattern[s] = true;
+        velocity[s] = SOFT_VELOCITY;
+      }
+      track.pattern.value = pattern;
+      track.velocity.value = velocity;
+    }
+  }
+
+  /** The id of the preset the current pattern equals exactly, or null once edited. */
+  get currentPresetId(): string | null {
+    const probe = (p: PatternPreset) =>
+      this.tracks.every((track) => {
+        const spec = p.tracks[track.id];
+        return track.pattern.value.every((on, s) => {
+          const full = spec?.full?.includes(s) ?? false;
+          const soft = spec?.soft?.includes(s) ?? false;
+          if (on !== (full || soft)) return false;
+          return !on || (track.velocity.value[s] ?? 1) === (soft ? SOFT_VELOCITY : 1);
+        });
+      });
+    return PATTERN_PRESETS.find(probe)?.id ?? null;
   }
 
   /** Play from a stop, or resume from a pause — whichever the state calls for. */

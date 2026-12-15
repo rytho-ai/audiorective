@@ -1,65 +1,185 @@
-/* FX Chain: effect cards as small raised cells inside the shared demo panel (demo.css styles the controls). */
-.fx-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: 1px;
-  padding: 1px;
-}
-.fx-card {
-  background: var(--bg);
-  box-shadow: 0 0 0 1px var(--line);
-  padding: 14px 16px 8px;
-  display: grid;
-  gap: 4px;
-  align-content: start;
-  min-width: 0;
-}
-.fx-card h2 {
-  margin: 0 0 4px;
-  font: 11px/1.5 var(--mono);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--fg);
-}
-.demo .fx-slider {
-  display: block;
-  font: 11px var(--mono);
-  color: var(--fg-dim);
-  text-transform: none;
-}
-.fx-slider > span {
+/* FX Chain pedalboard: pedals are dark wells on the raised panel; the shared demo.css styles the buttons. */
+.fx-board {
   display: flex;
-  justify-content: space-between;
-  gap: 12px;
+  align-items: stretch;
+  gap: 10px;
+  overflow-x: auto;
+  padding: 2px 2px 14px;
+  scrollbar-color: var(--control-line) transparent;
 }
-.fx-slider output,
-.fx-reduction output {
-  color: var(--fg);
-  font-variant-numeric: tabular-nums;
-}
-.demo .fx-slider input {
-  display: block;
-  width: 100%;
-  min-width: 0;
-}
-.fx-reduction {
+.fx-pedal {
+  flex: 0 0 216px;
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  gap: 14px;
+  align-content: start;
+  padding: 14px;
+  background: var(--bg);
+  border: 1px solid var(--control-line);
+  border-radius: 2px;
+}
+.fx-pedal header {
+  display: flex;
   align-items: center;
   gap: 10px;
+}
+.fx-pedal h2 {
+  flex: 1;
+  margin: 0;
+  font: 600 22px/1 var(--display);
+  color: var(--fg);
+}
+.fx-led {
+  width: 10px;
+  height: 10px;
+  background: var(--cell);
+  transition: background-color 0.15s;
+}
+.fx-pedal.is-on .fx-led {
+  background: var(--accent);
+}
+.fx-knobs {
+  display: flex;
+  justify-content: space-around;
+  gap: 8px;
+}
+.demo .fx-foot {
+  display: flex;
+  gap: 6px;
+}
+.demo .fx-foot .fx-switch {
+  flex: 1;
+}
+.demo .fx-mini {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 4px 8px;
+  font: 14px var(--mono);
+}
+.fx-arrow {
+  flex: 0 0 auto;
+  align-self: center;
+  font: 16px var(--mono);
+  color: var(--fg-dim);
+}
+.fx-sep {
+  flex: 0 0 auto;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  writing-mode: vertical-rl;
+  padding: 0 6px;
+  border-left: 1px solid var(--line);
+  font: 10px/1.5 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--fg-dim);
+}
+
+/* Knob: a dial with an accent arc, dragged up and down. */
+.fx-knob {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 4px;
+  user-select: none;
+  touch-action: none;
+  cursor: ns-resize;
+  border-radius: 2px;
   font: 11px var(--mono);
   color: var(--fg-dim);
-  padding: 6px 0 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
 }
-.fx-reduction i {
-  display: block;
-  height: 3px;
-  background: var(--control-line);
+.fx-knob:focus-visible,
+.fx-add > button:focus-visible,
+.fx-menu button:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 2px;
 }
-.fx-reduction b {
-  display: block;
-  height: 100%;
-  background: var(--accent);
+.demo button:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 2px;
+}
+.fx-knob output {
+  color: var(--fg);
+  text-transform: none;
+  letter-spacing: 0;
+}
+.fx-dial {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: var(--bg);
+  border: 1px solid var(--control-line);
+}
+.fx-dial::before {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  border-radius: 50%;
+  background: conic-gradient(from 225deg, var(--accent) calc(var(--p) * 270deg), var(--cell) 0 270deg, transparent 0);
+}
+.fx-dial::after {
+  content: "";
+  position: absolute;
+  inset: 11px;
+  border-radius: 50%;
+  background: var(--bg-raised);
+}
+.fx-tick {
+  position: absolute;
+  z-index: 1;
+  left: 50%;
+  top: 50%;
+  width: 2px;
+  height: 20px;
+  background: var(--fg);
+  transform-origin: 50% 0;
+  transform: translateX(-50%) rotate(calc(45deg + var(--p) * 270deg));
+}
+
+/* Add pedal: a dashed tile and a styled popup (no native select). */
+.fx-add {
+  flex: 0 0 150px;
+  display: flex;
+}
+.demo .fx-add > button {
+  width: 100%;
+  min-height: 200px;
+  border-style: dashed;
+}
+.fx-menu {
+  position: fixed;
+  z-index: 20;
+  width: 224px;
+  max-height: min(372px, calc(100vh - 16px));
+  overflow-y: auto;
+  padding: 4px;
+  background: var(--bg-raised);
+  border: 1px solid var(--control-line);
+  border-radius: 2px;
+  box-shadow: 0 10px 30px #0008;
+  display: grid;
+  align-content: start;
+}
+.fx-menu-group {
+  padding: 10px 10px 4px;
+  font: 10px/1.5 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--fg-dim);
+}
+.demo .fx-menu button {
+  display: flex;
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 44px;
+  border: 0;
+  text-align: left;
+}
+.demo .fx-menu button:hover:not(:disabled) {
+  background: var(--cell);
 }
 
 /* Pitch-shift engine switch: two small square buttons, the active one in the accent. */
@@ -68,10 +188,10 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  padding: 6px 0 10px;
 }
 .demo .fx-engine button {
-  min-height: 28px;
+  flex: 1;
+  min-height: 44px;
   padding: 4px 10px;
   font: 10px/1.5 var(--mono);
   text-transform: uppercase;
@@ -82,4 +202,10 @@
 }
 .demo .fx-engine-error {
   color: var(--accent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .fx-led,
+  .demo .fx-mini {
+    transition: none;
+  }
 }

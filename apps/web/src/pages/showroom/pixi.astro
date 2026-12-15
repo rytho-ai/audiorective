@@ -4,25 +4,25 @@ import PixiVisualizer from "../../demos/pixi/PixiVisualizer.tsx";
 import "../../styles/demo.css";
 ---
 
-<BaseLayout title="Pixi Spectrum Visualizer" description="A live spectrum drawn with PixiJS, with a drone synth you steer by dragging a puck.">
+<BaseLayout title="Pixi Spectrum Visualizer" description="A touch instrument on a PixiJS canvas: press and drag to play voices on a scale, with a live spectrum behind.">
   <main class="demo">
     <header class="demo-head">
       <div>
         <p class="demo-eyebrow"><a href="/showroom">Showroom</a> / Spectrum</p>
-        <h1>Drag the puck.<br />Watch the sound.</h1>
+        <h1>Touch to play.<br />Watch it ring.</h1>
       </div>
       <div>
-        <p class="demo-lede">A drone synth drawn as a live spectrum. Move the puck to open the filter and change the level, and see it in the bars.</p>
+        <p class="demo-lede">An XY synth on a live spectrum. Each finger is its own voice, snapped to A minor pentatonic, and the bars show what you play.</p>
         <ul class="demo-packages"><li>@audiorective/core</li><li>@audiorective/analysis</li></ul>
       </div>
     </header>
     <section class="demo-panel demo-panel--lead">
-      <div class="demo-panel-header"><span>Spectrum</span><span class="demo-tool">LiveAnalyzer · PixiJS</span></div>
+      <div class="demo-panel-header"><span>Spectrum</span><span class="demo-tool">XY synth · LiveAnalyzer · PixiJS</span></div>
       <div class="pixi-stage"><PixiVisualizer client:only="react" /></div>
-      <p class="demo-hint">Click to start the drone. Drag the puck: right raises the cutoff, up raises the level.</p>
+      <p class="demo-hint">Press and drag on the canvas. Left–right is pitch, up–down is brightness. Use more fingers for chords.</p>
     </section>
     <div class="demo-footer">
-      <span>Click again to stop the drone.</span>
+      <span>A2 to A4, up to 8 voices at once.</span>
       <span class="demo-row"><a href="/docs/pixijs">PixiJS guide <span aria-hidden="true">↗</span></a><a href="https://github.com/audiorective/audiorective/tree/main/apps/web/src/demos/pixi">Source <span aria-hidden="true">↗</span></a></span>
     </div>
   </main>

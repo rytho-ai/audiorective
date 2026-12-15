@@ -65,6 +65,11 @@
 .seq .step--on:hover:not(:disabled) {
   background: var(--accent);
 }
+/* soft hit: half-filled, dimmer orange over the gray cell */
+.seq .step--soft,
+.seq .step--soft:hover:not(:disabled) {
+  background: linear-gradient(to top, color-mix(in srgb, var(--accent) 65%, var(--cell)) 50%, var(--cell) 50%);
+}
 .seq .step--playhead {
   outline: 2px solid var(--fg);
   outline-offset: 1px;
@@ -76,6 +81,25 @@
 }
 .seq .tick--downbeat {
   color: var(--fg);
+}
+
+.seq .presets {
+  border-top: 0;
+  padding-top: 0;
+}
+.seq .presets button {
+  min-height: 44px;
+  font: 11px var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.demo .seq .presets button[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg);
+}
+.seq input[type="range"] {
+  min-height: 44px;
 }
 
 .seq .lab {

@@ -3,28 +3,29 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
 import "../../styles/demo.css";
 ---
 
-<BaseLayout title="Waveform Selector" description="Select and audition an audio range with a framework-independent Audiorective widget.">
+<BaseLayout title="Chop Sampler" description="Cut a loop into eight slices and play them from pads, with a framework-independent waveform and pad bank from Audiorective.">
   <main class="demo">
     <header class="demo-head">
       <div>
         <p class="demo-eyebrow"><a href="/showroom">Showroom</a> / Waveform</p>
-        <h1>Pick a range.<br />Loop what you hear.</h1>
+        <h1>Chop a loop.<br />Play the slices.</h1>
       </div>
       <div>
-        <p class="demo-lede">A waveform you can select on. Drag across it to loop a range, or click to listen from a position. Open your own audio file to try another sound.</p>
-        <ul class="demo-packages"><li>@audiorective/widgets</li><li>@audiorective/player</li></ul>
+        <p class="demo-lede">A drum loop cut into eight slices, one pad each. Tap the pads or press 1 to 8, then drag the edges on the waveform to re-cut it, or open your own audio.</p>
+        <ul class="demo-packages"><li>@audiorective/widgets</li><li>@audiorective/player</li><li>@audiorective/pads</li></ul>
       </div>
     </header>
     <section class="demo-panel demo-panel--lead">
-      <div class="demo-panel-header"><span>Waveform</span><span class="demo-tool">WavePlayer · WaveformSelector</span></div>
+      <div class="demo-panel-header"><span>Chop sampler</span><span class="demo-tool">WavePlayer · WaveformSelector · PadBank</span></div>
+      <div id="waveform-demo" aria-label="Waveform with eight slices"></div>
+      <div id="chop-pads" aria-label="Slice pads"></div>
       <div class="demo-row">
-        <button id="wf-play" type="button" class="is-primary" disabled>Play</button>
-        <button id="wf-loop" type="button" aria-pressed="false" disabled>Loop</button>
+        <button id="chop-again" type="button" disabled>Chop again</button>
+        <button id="chop-mode" type="button" aria-pressed="true" disabled>Cut on hits</button>
         <span class="demo-spacer"></span>
         <input id="wf-file" type="file" accept="audio/*" aria-label="Open an audio file" />
       </div>
-      <div id="waveform-demo" aria-label="Interactive waveform selector"></div>
-      <p class="demo-hint">Drag across the waveform to loop a range. Click to play from there. Drag the handles to resize the range.</p>
+      <p class="demo-hint">Hit a pad to play its slice. Drag a grip on the waveform to move the cut.</p>
       <div class="demo-readout"><output id="wf-status" aria-live="polite">Loading</output><output id="wf-numbers"></output></div>
     </section>
     <div class="demo-footer">
@@ -35,67 +36,148 @@ import "../../styles/demo.css";
 </BaseLayout>
 
 <script>
+  import { PadBank } from "@audiorective/pads";
   import { WavePlayer } from "@audiorective/player";
-  import { mountWaveformSelector, type WaveformSelectorHandle } from "@audiorective/widgets";
+  import { mountPadGrid, mountWaveformSelector, type WaveformSelectorHandle } from "@audiorective/widgets";
+  import { createSliceOverlay } from "../../demos/waveform/overlay";
+  import { SLICE_COUNT, evenBoundaries, sliceRange, transientBoundaries } from "../../demos/waveform/slices";
 
   const root = document.getElementById("waveform-demo")!;
-  const play = document.getElementById("wf-play") as HTMLButtonElement;
-  const loop = document.getElementById("wf-loop") as HTMLButtonElement;
+  const padRoot = document.getElementById("chop-pads")!;
+  const again = document.getElementById("chop-again") as HTMLButtonElement;
+  const modeButton = document.getElementById("chop-mode") as HTMLButtonElement;
   const file = document.getElementById("wf-file") as HTMLInputElement;
   const status = document.getElementById("wf-status")!;
   const numbers = document.getElementById("wf-numbers")!;
+  const ids = Array.from({ length: SLICE_COUNT }, (_, i) => `slice-${i + 1}`);
+
   let context: AudioContext | undefined;
   let widget: WaveformSelectorHandle | undefined;
   let player: WavePlayer | undefined;
+  let bank: PadBank | undefined;
+  let pads: { dispose(): void } | undefined;
+  let master: GainNode | undefined;
+  let boundaries: readonly number[] = [];
+  let buffer: AudioBuffer | null = null;
+  let onHits = true;
+  let last = 0;
   let frame = 0;
   let failed: string | null = null;
+  let detach: { dispose(): void } | undefined;
 
-  const time = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, "0")}`;
+  const overlay = createSliceOverlay((next) => {
+    boundaries = next;
+  });
 
+  function chop() {
+    if (!buffer) return;
+    boundaries = onHits ? transientBoundaries(buffer.getChannelData(0), buffer.sampleRate, SLICE_COUNT) : evenBoundaries(buffer.duration, SLICE_COUNT);
+    overlay.set(boundaries);
+  }
+
+  function useBuffer(next: AudioBuffer | null) {
+    buffer = next;
+    bank?.dispose();
+    bank = undefined;
+    if (!next || !context || !master) return;
+    bank = new PadBank(context, ids.map((id) => ({ id, sound: next })));
+    bank.output.connect(master);
+    chop();
+  }
+
+  function press(index: number) {
+    if (!bank || !context || !boundaries.length) return;
+    void context.resume();
+    const { offset, duration } = sliceRange(boundaries, index);
+    bank.trigger(ids[index], { offset, duration });
+    overlay.flash(index, Math.min(duration * 1000, 1200));
+    const button = padRoot.querySelector<HTMLElement>(`[data-pad-id="${ids[index]}"]`);
+    button?.classList.add("is-hit");
+    window.setTimeout(() => button?.classList.remove("is-hit"), 140);
+    last = index + 1;
+  }
+
+  const onKey = (event: KeyboardEvent) => {
+    const target = event.target as HTMLElement;
+    if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (target.closest("input, select, textarea")) return;
+    const n = Number(event.key);
+    if (n >= 1 && n <= SLICE_COUNT) press(n - 1);
+  };
+
+  let seen: unknown;
   function render() {
     frame = requestAnimationFrame(render);
-    if (!widget) return;
+    if (!widget || !player) return;
     const s = widget.getState();
-    play.textContent = s.isPlaying ? "Pause" : "Play";
-    play.disabled = loop.disabled = !s.duration || s.loading;
-    loop.setAttribute("aria-pressed", String(s.isLooping));
-    status.textContent = failed ?? s.error ?? (s.loading ? "Loading" : s.isPlaying ? "Playing" : s.duration ? "Ready" : "Loading");
-    const range = s.selection ? `Range ${time(s.selection.start)}–${time(s.selection.end)}` : "No range";
-    numbers.textContent = `${range} · ${time(s.position)} / ${time(s.duration)}`;
+    const version = player.cells.version.value;
+    if (version !== seen) {
+      seen = version;
+      useBuffer(player.buffer);
+    }
+    const ready = Boolean(buffer && boundaries.length) && !s.loading;
+    again.disabled = modeButton.disabled = !ready;
+    status.textContent = failed ?? s.error ?? (s.loading || !buffer ? "Loading" : `${SLICE_COUNT} slices`);
+    numbers.textContent = ready ? `${onHits ? "cut on hits" : "cut evenly"} · last: ${last ? `pad ${last}` : "none yet"}` : "";
   }
 
   function mount() {
     if (widget) return;
     context = new AudioContext();
+    master = context.createGain();
+    master.gain.value = 0.8;
+    master.connect(context.destination);
     player = new WavePlayer(context);
-    player.output.connect(context.destination);
-    widget = mountWaveformSelector(root, { player, source: "/stems/drums.mp3", controls: false });
-    widget.ready.catch((error) => { failed = String(error); });
+    widget = mountWaveformSelector(root, { player, source: "/stems/drums.mp3", controls: false, audition: false });
+    detach = widget.attach(overlay.plugin);
+    widget.ready.catch((error) => {
+      failed = String(error);
+    });
+    pads = mountPadGrid(padRoot, {
+      pads: ids.map((id, i) => ({ id, label: String(i + 1), key: String(i + 1) })),
+      press: (id) => {
+        press(ids.indexOf(id));
+      },
+    });
+    document.addEventListener("keydown", onKey);
     frame = requestAnimationFrame(render);
   }
 
-  play.addEventListener("click", () => {
-    if (!player) return;
-    if (player.cells.isPlaying.value) player.pause();
-    else void player.play().catch((error) => { failed = String(error); });
+  again.addEventListener("click", chop);
+  modeButton.addEventListener("click", () => {
+    onHits = !onHits;
+    modeButton.setAttribute("aria-pressed", String(onHits));
+    chop();
   });
-  loop.addEventListener("click", () => player?.setLooping(!player.cells.isLooping.value));
   file.addEventListener("change", () => {
     const chosen = file.files?.[0];
     file.value = "";
     if (!chosen || !widget) return;
     failed = null;
-    widget.load(chosen).catch((error) => { failed = String(error); });
+    widget.load(chosen).catch((error) => {
+      failed = String(error);
+    });
   });
 
   function cleanup() {
     cancelAnimationFrame(frame);
+    document.removeEventListener("keydown", onKey);
+    pads?.dispose();
+    pads = undefined;
+    bank?.dispose();
+    bank = undefined;
+    detach?.dispose();
+    detach = undefined;
     widget?.dispose();
     widget = undefined;
     player?.dispose();
     player = undefined;
     if (context && context.state !== "closed") void context.close();
     context = undefined;
+    master = undefined;
+    buffer = null;
+    boundaries = [];
+    seen = undefined;
   }
 
   mount();
@@ -106,7 +188,51 @@ import "../../styles/demo.css";
 
 <style>
   #waveform-demo { min-width: 0; --waveform-accent: var(--accent); }
-  /* The page owns the controls, hint and readout; hide the widget's duplicates. */
+  /* The page owns the controls, hint and readout; hide the widget's duplicates, its range and its playhead. */
   #waveform-demo :global(.ar-footer),
-  #waveform-demo :global(.ar-help) { display: none; }
+  #waveform-demo :global(.ar-help),
+  #waveform-demo :global(.ar-selection),
+  #waveform-demo :global(.ar-playhead) { display: none; }
+
+  #waveform-demo :global(.chop-overlay) { position: absolute; inset: 0; pointer-events: none; }
+  #waveform-demo :global(.chop-region) {
+    position: absolute; top: 0; bottom: 0; box-sizing: border-box;
+    border-left: 1px solid rgb(255 255 255 / 0.14);
+    transition: background-color 0.3s ease-out;
+  }
+  #waveform-demo :global(.chop-region:nth-of-type(odd)) { background: rgb(255 255 255 / 0.04); }
+  #waveform-demo :global(.chop-region::before) {
+    content: attr(data-index); position: absolute; top: 6px; left: 8px;
+    font: 10px var(--mono); letter-spacing: 0.08em; color: var(--fg-dim);
+  }
+  #waveform-demo :global(.chop-region.is-lit) { background: color-mix(in srgb, var(--accent) 38%, transparent); transition: none; }
+  #waveform-demo :global(.chop-region.is-lit::before) { color: var(--fg); }
+  #waveform-demo :global(.chop-grip) {
+    position: absolute; top: 0; bottom: 0; width: 24px; min-width: 0; min-height: 0; padding: 0;
+    transform: translateX(-50%); border: 0; border-radius: 0; background: transparent;
+    cursor: ew-resize; pointer-events: auto; touch-action: none;
+  }
+  #waveform-demo :global(.chop-grip::before) {
+    content: ""; position: absolute; top: 0; bottom: 0; left: calc(50% - 1px); width: 2px; background: var(--accent);
+  }
+  #waveform-demo :global(.chop-grip::after) {
+    content: ""; position: absolute; top: calc(50% - 10px); left: calc(50% - 5px); width: 10px; height: 20px;
+    background: var(--accent); border-radius: 2px;
+  }
+  #waveform-demo :global(.chop-grip:focus-visible) { outline: 2px solid var(--fg); outline-offset: -2px; }
+
+  #chop-pads :global(.ar-pad-grid) { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  #chop-pads :global(.ar-pad-grid button) {
+    min-height: 72px; background: var(--cell); border: 0; border-radius: 2px; color: #d9ddd8;
+    font: 500 14px var(--mono); letter-spacing: 0.08em; touch-action: manipulation; user-select: none;
+    transition: background-color 0.25s ease-out, color 0.25s ease-out;
+  }
+  #chop-pads :global(.ar-pad-grid button:hover) { background: #4f5551; }
+  #chop-pads :global(.ar-pad-grid button.is-hit),
+  #chop-pads :global(.ar-pad-grid button:active) { background: var(--accent); color: var(--bg); transition: none; }
+  #chop-pads :global(.ar-pad-grid button:focus-visible) { outline: 2px solid var(--fg); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) {
+    #waveform-demo :global(.chop-region),
+    #chop-pads :global(.ar-pad-grid button) { transition: none; }
+  }
 </style>

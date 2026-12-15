@@ -5,6 +5,7 @@ import { StepGrid } from "./StepGrid";
 import { TransportBar } from "./TransportBar";
 import { GraphDiagram } from "./GraphDiagram";
 import { LatencyControls } from "./LatencyControls";
+import { PATTERN_PRESETS } from "../audio/presets";
 import "./styles.css";
 
 /**
@@ -50,6 +51,25 @@ function LatencyLab() {
   );
 }
 
+function Presets() {
+  const { machine } = useEngine();
+  // re-derive whenever any track's hits change, so the pressed state drops on edit
+  for (const track of machine.tracks) {
+    useValue(track.pattern);
+    useValue(track.velocity);
+  }
+  const current = machine.currentPresetId;
+  return (
+    <div className="demo-row presets" role="group" aria-label="Pattern presets">
+      {PATTERN_PRESETS.map((preset) => (
+        <button key={preset.id} type="button" aria-pressed={current === preset.id} onClick={() => machine.loadPreset(preset)}>
+          {preset.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function Panel() {
   const { machine } = useEngine();
   const state = useValue(machine.state);
@@ -65,7 +85,8 @@ function Panel() {
       </div>
       <TransportBar />
       <StepGrid />
-      <p className="demo-hint">Click a cell to toggle a hit. M mutes a track.</p>
+      <Presets />
+      <p className="demo-hint">Click a cell to add a hit; click again for soft, again to remove. M mutes a track.</p>
       <div className="demo-row">
         <button type="button" aria-expanded={labOpen} onClick={() => setLabOpen((open) => !open)}>
           {labOpen ? "Hide latency lab" : "Show latency lab"}

@@ -4,7 +4,7 @@ import FxChainApp from "../../demos/fx-chain/FxChainApp.tsx";
 import "../../styles/demo.css";
 ---
 
-<BaseLayout title="FX Chain" description="Drums through five inserts, two sends, a compressor and a limiter, with offline export.">
+<BaseLayout title="FX Chain" description="A drum loop through a pedalboard of thirteen effects, in the order you choose, with offline export.">
   <main class="demo">
     <header class="demo-head">
       <div>
@@ -12,13 +12,13 @@ import "../../styles/demo.css";
         <h1>Shape the sound.<br />Export what you hear.</h1>
       </div>
       <div>
-        <p class="demo-lede">Press Play to loop drums, or hit the pads. Move any slider to change the sound, then render four bars to a WAV file.</p>
+        <p class="demo-lede">Press Play to loop drums, then build a pedalboard: turn the knobs, add pedals, and move them left or right to change the order. Render four bars to a WAV file and it matches what you hear.</p>
         <ul class="demo-packages"><li>@audiorective/effects</li><li>@audiorective/react</li><li>@audiorective/core</li></ul>
       </div>
     </header>
     <FxChainApp client:only="react" />
     <div class="demo-footer">
-      <span>Each wet slider crossfades a latency-matched dry path, so 0 and 1 never phase against each other.</span>
+      <span>Order is real: moving a pedal rebuilds the chain in that order, and each pedal's dry path is latency-matched so on and off never phase.</span>
       <span class="demo-row"><a href="/docs/effects">Effects guide <span aria-hidden="true">↗</span></a><a href="https://github.com/audiorective/audiorective/tree/main/apps/web/src/demos/fx-chain">Source <span aria-hidden="true">↗</span></a></span>
     </div>
   </main>
