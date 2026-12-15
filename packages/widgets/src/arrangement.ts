@@ -50,7 +50,11 @@ export type TimeRangeGestureOptions = Readonly<{
   onSelect(range: TimelineRange): void;
 }>;
 
-/** Select a nonempty interval, with an ordered preview regardless of drag direction. */
+/**
+ * Select a nonempty interval, with an ordered preview regardless of drag direction. It borrows a dedicated time surface.
+ * `timeAt(clientX, bypassSnap)` resolves scrolling, zoom, bounds and snapping; Alt sets `bypassSnap`. A click or a canceled gesture clears the preview. Escape, capture loss and disposal select nothing.
+ * Use `touch-action: none` on a surface that supports touch drag. The app stores the result and converts seconds to beats itself. Dispose before replacing the element.
+ */
 export function attachTimeRangeGesture(element: HTMLElement, options: TimeRangeGestureOptions): ClipGestureHandle {
   let drag: { pointerId: number; startX: number; time: number } | undefined;
   let disposed = false;
@@ -114,7 +118,11 @@ export function attachTimeRangeGesture(element: HTMLElement, options: TimeRangeG
   };
 }
 
-/** Continuous time-axis zoom with pointer anchoring and one redraw per animation frame. */
+/**
+ * Continuous time-axis zoom with pointer anchoring and one redraw per animation frame.
+ * Ctrl or Cmd plus wheel keeps the project time under the pointer fixed; the slider keeps the viewport center fixed. `ruler()` returns the current axis element after a redraw. The helper configures the slider's logarithmic coordinate, including native defaults.
+ * `getScale` must read tracked owner state: external scale changes then update the slider and ARIA in place without losing focus, while a plain local variable is not reactive. `zoomTo` and `zoomBy` take an optional browser client X anchor.
+ */
 export function attachTimelineZoom(options: TimelineZoomOptions): TimelineZoomHandle {
   const { viewport, slider } = options;
   const minimum = options.minScale ?? 2;

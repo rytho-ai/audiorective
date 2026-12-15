@@ -27,7 +27,11 @@ export type OverdubOptions = LoopTiming & {
 export type PunchOptions = LoopTiming & {
   /** Transport beat aligned to the loop buffer's first sample frame. */
   loopStartBeat: number;
-  /** The region replaced, in transport beats: [fromBeat, toBeat). It may wrap across the loop end, and must be shorter than the loop. */
+  /**
+   * The region replaced, in transport beats: [fromBeat, toBeat). It may wrap across the loop end, and must be shorter than the loop.
+   * `fromBeat` and `toBeat` are absolute transport beats for this capture occurrence, not offsets inside the loop: for a four-bar loop launched at beat 12, bars 3 and 4 of its second cycle are beats 36 to 44.
+   * Keep the planned range if capture begins late; frames the take does not cover keep the loop's audio.
+   */
   fromBeat: number;
   /** Exclusive replacement boundary in quarter-note transport beats; may wrap past the loop end. */
   toBeat: number;

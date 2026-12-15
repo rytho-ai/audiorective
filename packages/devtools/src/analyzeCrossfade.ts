@@ -40,7 +40,12 @@ export interface CrossfadeResult {
   controls: MeasurementControls;
 }
 
-/** Compare a linear crossfade with the two aligned, unchanged renders. */
+/**
+ * Compare a linear crossfade with the two aligned, unchanged renders.
+ * The result flags a click when the relative departure `dRel` is above 0.05 or the blend fraction jump `mStep` is above 0.2.
+ * The fraction is evaluated only where the two renders differ by more than a quarter of their maximum separation, so check `change`: nearly identical renders give little evidence.
+ * Check `controls.passed` first. The controls score a known hard step and an unchanged copy; for a real engine, also render a deliberate hard switch and a no-change trial at several phases.
+ */
 export function analyzeCrossfade(options: CrossfadeOptions): CrossfadeResult {
   const { actual, oldOnly, newOnly, sampleRate, startSample, durationSamples, windowSamples = Math.round(0.15 * sampleRate) } = options;
   for (const x of [actual, oldOnly, newOnly]) validate(x, sampleRate);

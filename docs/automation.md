@@ -2,9 +2,7 @@
 title: Automation
 ---
 
-`@audiorective/core/automation` provides editable curves, finite native bindings and
-beat-domain transport automation. Import this optional entry explicitly. It does not import the capability packages,
-effects, a DOM, or create an AudioContext. Curve data and sampling work in Node.
+`@audiorective/core/automation` is an optional entry that drives parameters from editable curves. It has three owners: a curve that stores points, a binding that plays a finite range in seconds, and a clip that plays in transport beats. Import the entry explicitly. It runs in Node and does not create an `AudioContext`.
 
 ## Choose the automation owner
 
@@ -16,12 +14,7 @@ effects, a DOM, or create an AudioContext. Curve data and sampling work in Node.
 
 ## Follow the transport
 
-`AutomationClip` treats curve times as beats. Its beat 0 is the transport's beat 0;
-attaching during playback uses the current position. `loop: true` repeats at
-`length` beats. An explicit length is positive and fixed; without it, length
-follows the last point, including after edits. A shorter length truncates the
-curve; a longer one holds its last value before wrapping. A looping curve needs
-a positive length. A finite single-point curve holds its constant value.
+An `AutomationClip` plays a curve against a `Clock`, so the automation follows tempo changes, seeks and repeats. Curve times are beats, and curve beat 0 is the transport's beat 0. `loop: true` repeats at `length` beats. Without an explicit `length`, the length follows the last point. A looping curve needs a positive length.
 
 ```typescript
 import { Clock } from "@audiorective/clock";
@@ -47,26 +40,11 @@ clock.start(context.currentTime + 0.1);
 // Cleanup: unsubscribe(); detach(); clip.dispose();
 ```
 
-The clip schedules ahead on the audio timeline and follows tempo ramps and live
-curve edits. Linear curves in beats become short linear segments in audio time
-(up to 1 ms each under a changing tempo); knots, hold jumps and loop seams retain
-their mapped event times. A future start leaves the target unchanged until it.
-Pause, stop, seek and detach cancel queued automation while holding the actual
-current target value. Resume and seek then continue at the transport's position.
-
-`cells.attached` is read-only owner state. The function returned by `clock.attach`
-detaches the clip; attach again to enable it at the current position. One clip
-follows one clock at a time; a second attachment rejects and preserves the first.
-`dispose()` and `[Symbol.dispose]()` detach and release the clip's curve watcher,
-and are safe twice. An optional constructor `signal` disposes on abort. The clip
-borrows its target and clock; dispose it before its target, and leave a shared
-clock alive when closing one panel.
+Pause, stop, seek and detach cancel queued automation and hold the target's current value. Resume and seek then continue at the transport's position. Dispose the clip before its target, and leave a shared clock alive when you close one panel. See [`AutomationClip`](#automationclip) for the rest.
 
 ## Automate a native parameter
 
-An audio owner creates the curve and binding, starts them from its playback
-methods, and disposes the binding before its target processor. UI edits the
-same curve through `.value`; it does not run a scheduling loop.
+A binding plays a curve on a native `AudioParam` for a finite range in seconds. The audio owner creates the curve and binding, starts them from its playback methods, and disposes the binding before its target processor. The UI edits the same curve through `.value`.
 
 ```typescript
 import { AudioProcessor, type SchedulableParam } from "@audiorective/core";
@@ -105,44 +83,23 @@ class AutomatedGain extends AudioProcessor<{ gain: SchedulableParam }> {
 }
 ```
 
-Connect the processor to a destination and resume the AudioContext from a user
-gesture. While it runs, replacing `processor.curve.value` immediately reprograms
-the remaining timeline from the current curve position. Changes can cause an
-intentional discontinuity at that position; smoothing is the caller's choice.
+Connect the processor to a destination and resume the `AudioContext` from a user gesture. While it runs, replacing `processor.curve.value` reprograms the remaining timeline from the current position. The change can cause a discontinuity there, and smoothing is up to you.
 
 ## Curve contract
 
-`new AutomationCurve(points)` exposes `.value`, `$(points)`, `$()` and
-`valueAt(time)`. Construction and `.value` replacements copy, sort and freeze
-snapshots and their points. Invalid `.value` replacements preserve the old
-snapshot. Use a new array to edit:
+An `AutomationCurve` holds the points and samples them. Assign a new array to edit it, because the points are frozen:
 
 ```typescript
 processor.curve.value = processor.curve.value.map((p, i) => (i === 1 ? { ...p, value: 0.5 } : p));
 ```
 
-`$` is the signal accessor, matching core Param/Cell. Reads through `$()` are tracked
-like `.value`. Writes through `$(points)` go through the same copy, sort, freeze and
-validation as `.value =`, so an invalid raw write throws and keeps the old snapshot.
+`$` is the raw signal accessor, as on a core `Param`. `$()` reads (tracked) and `$(points)` writes with the same validation as `.value =`.
 
-Each `AutomationPoint` contains `{ time, value, shape }` and optionally `curve` (see [Curved segments](#curved-segments)):
-
-- Times are finite, nonnegative and unique. Input order is normalized.
-- Values are finite. There is no implicit normalization, clamping, snapping, or
-  target-range enforcement; the caller validates its parameter's domain.
-- `shape: "linear" | "hold"` describes the segment **leaving** the point.
-  At an exact knot the new point's value applies.
-- At least one point is required. Outside the curve, sampling holds the nearest
-  endpoint. `valueAt` also accepts finite negative query times.
-- Times use caller-chosen units. A source-seconds curve, a normalized 0–1
-  envelope, and a beat curve are all data; the core attaches no musical identity.
+Each `AutomationPoint` is `{ time, value, shape }` with an optional `curve` (see [Curved segments](#curved-segments)). `shape: "linear" | "hold"` describes the segment leaving the point. Times use units you choose: seconds, a 0 to 1 envelope or beats. Nothing clamps values to the target's range, so validate your parameter's domain yourself.
 
 ### Curved segments
 
-A `"linear"` point may carry `curve`, a number from -1 to 1 that bends the
-segment leaving it. Absent or `0` is the straight ramp, so every existing curve
-is unchanged (a `curve` of `0` is not stored). With progress `u` from 0 to 1
-across the segment, the value is
+A `"linear"` point may carry `curve`, a number from -1 to 1 that bends the segment leaving it. `0` or absent is a straight ramp. With progress `u` from 0 to 1 across the segment, the value is
 
 ```text
 value = a + (b - a) * f(u),   f(u) = u ** (2 ** (-3 * curve))
@@ -152,31 +109,13 @@ f(0.5):  curve = -1       -0.5     0      0.5     1
                  slow start         straight       fast start, then flattens
 ```
 
-`curve: 1` rises fast then flattens (exponent 1/8), `curve: -1` starts slow then
-rises fast (exponent 8), and `+c` and `-c` are inverse curves (mirror images
-across the diagonal). Endpoints are exact. A `curve` that is not a finite number
-from -1 to 1 throws `RangeError("AutomationCurve point curve must be a finite
-number from -1 to 1.")`; a `curve` on a `"hold"` point (a step has no bend) is
-**dropped**, not refused, so toggling a point's shape never throws.
+`audioParamTarget` and `AutomationClip` approximate a bend with short linear ramps, so `cancelAndHoldAtTime` and reprogramming keep working.
 
-`audioParamTarget` approximates a bent segment with consecutive
-`linearRampToValueAtTime` sub-ramps (not `setValueCurveAtTime`, so
-`cancelAndHoldAtTime` and reprogramming keep working). The joints are spaced so
-every sub-ramp has the same gap to the curve, and there are as few as keep that
-gap within 0.5% of the segment's range, at most 64: 27 for `curve: 1`, 12 for
-`-1`, 5 for `0.1`. A straight segment stays one ramp. Offline renders of curves
-1, 0.4, -0.4 and -1 measured at most 0.48% of the range from `valueAt`.
-`AutomationClip` adds the joints to its 1 ms steps, so a bend keeps its steep end
-under a tempo change.
+Three helpers are for code that draws or edits curves:
 
-Three helpers are for anyone who draws or edits curves:
-
-- `curveProgress(u, curve?)` returns `f(u)`, the shaped progress from 0 to 1 across a segment.
-- `expandCurves(points, minGap?)` returns the polyline as plain linear points (no `curve`), for a
-  writer or target that knows only straight segments. `minGap` drops a sub-point closer than that to
-  the one before it.
-- `curveThrough(reached, at?)` returns the `curve` whose share of the segment's range reached at progress `at` (default 0.5) is
-  `reached`, so a drag handle on the middle of a segment can set the bend.
+- `curveProgress(u, curve?)` returns `f(u)`, the shaped progress across a segment.
+- `expandCurves(points, minGap?)` returns the polyline as plain linear points, for a writer or target that knows only straight segments.
+- `curveThrough(reached, at?)` returns the `curve` that has covered the share `reached` of the segment's range at progress `at`, so a drag handle on a segment can set the bend.
 
 ```typescript
 import { curveProgress, expandCurves, type AutomationPoint } from "@audiorective/core/automation";
@@ -193,12 +132,9 @@ const line = expandCurves(points).map((p) => [p.time, p.value]);
 const half = points[0].value + (points[1].value - points[0].value) * curveProgress(0.5, points[0].curve);
 ```
 
-Read `curve.value`/`curve.$()` inside an `alien-signals` effect or a framework
-binding to redraw editors and previews. An editor can attach its own stable IDs
-outside this numeric schedule. The curve has no audio resources or dispose
-method. Each binding or clip owns and disposes its own reactive subscription.
-
 ## Binding contract
+
+`AutomationBinding` plays one finite range of a curve on a target, in seconds.
 
 ```typescript
 const binding = new AutomationBinding(context, curve, target);
@@ -208,98 +144,30 @@ binding.stop();
 binding.dispose();
 ```
 
-The context needs only a `currentTime` getter; native targets must belong to that
-audio clock. Options are optional:
-
-| Option           | Meaning                                                             | Default                    |
-| ---------------- | ------------------------------------------------------------------- | -------------------------- |
-| `when`           | Absolute audio seconds; past times clamp to now, starting at `from` | now                        |
-| `from`           | Starting curve coordinate                                           | 0                          |
-| `to`             | Ending curve coordinate, inclusive                                  | max(from, last point time) |
-| `secondsPerUnit` | Positive constant time scale                                        | 1                          |
-
-Times are finite and nonnegative, `to >= from`, and the computed audio endpoint
-must be finite. Invalid options leave an existing run untouched. A zero-length
-range sets a constant. `to` is captured at start; extending a curve does not
-extend an existing run. Call `start` again to change the range or scale.
-
-`position` follows the audio clock and clamps to the range. After the endpoint,
-the final value holds and the binding remains subscribed until stop/dispose;
-edits then update that endpoint. Future starts retain their `from` position
-until `when`. `stop()` cancels events now, also before a future start, and retains
-the stopped position. A later start replaces the old run.
-
-All finite events are scheduled up front. Live edits replace events from now
-onward using the same anchor, without restarting sources. There is no JS timer,
-fixed scheduling lead, loop, tempo map or transport. Choose a common future
-`when` if a source and automation need a shared start. Use `AutomationClip` for musical-time conversion, repeat windows and
-tempo-driven re-anchoring through a `Clock`.
+All events are scheduled up front, and live edits reprogram from now onward. There is no timer, loop or tempo map. Use `AutomationClip` for those. Choose a common future `when` when a source and the automation must start together. See [`AutomationStartOptions`](#automationstartoptions) for the options and [`AutomationBinding`](#automationbinding) for the ownership rules.
 
 ## Native targets, observation and ownership
 
-`audioParamTarget(audioParam)` implements `AutomationTarget` with native
-`setValueAtTime`, `linearRampToValueAtTime` and `cancelAndHoldAtTime`. Stop holds
-the audio timeline, including an in-progress ramp, rather than using a stale UI
-snapshot. This requires native `cancelAndHoldAtTime` support.
+`audioParamTarget(audioParam)` wraps a native `AudioParam` as an `AutomationTarget`. Pass the native parameter explicitly, for example `effect.params.wet.audioParam`. A plain `Param<number>` supports immediate values only.
 
-Pass a native `AudioParam` explicitly, for example `effect.params.wet.audioParam`.
-A plain `Param<number>` supports immediate values only. A macro implemented by
-a SchedulableParam subclass may have additional fanout semantics; exposing its
-native backing here would bypass those semantics. Use a domain adapter instead.
+A binding or clip owns its target's scheduled events from its start time onward. Stop the binding before a manual `.value` write, target rebind, preset restore, bypass or reconnection, or processor destruction. A binding borrows its target and context, so dispose the binding before the processor.
 
-A binding or clip exclusively owns its target's scheduled events from its start time
-onward. Coordinate other writers yourself: stop the binding before a manual
-`.value` write, target rebind, preset restore, bypass/reconnection, or processor
-destruction. Bindings borrow targets and contexts; they dispose neither. Dispose
-the binding before the processor and create/restart bindings for replaced nodes.
-
-A curve describes the intended schedule. Existing SchedulableParam/ParamSync
-continues to poll native values into `.value`/`$` for UI; the binding adds no
-poller and does not redefine that behavior. Disconnected nodes can expose stale
-native getters. `binding.position` and `curve.valueAt(position)` give the planned
-value, not a measurement of rendered output. This API does not fix bypassed
-parameter readback or make a plain reactive Param sample-accurate.
+`binding.position` and `curve.valueAt(position)` give the planned value, not a measurement of the rendered output.
 
 ## Domain adapters and waveform composition
 
-`AutomationTarget` is a structural interface:
-
-```typescript
-interface AutomationTarget {
-  program(points: readonly AutomationPoint[], when: number): void;
-  hold(time: number): void;
-}
-```
-
-`program` receives nonempty frozen points in **relative seconds**, beginning at
-zero, plus an absolute audio start. It must replace subsequent events while
-preserving earlier ones. `hold(time)` cancels subsequent events and preserves
-the value at that absolute time. Adapters must implement the full contract; they
-own target resolution and nonlinear fanout. If programming throws, the binding
-attempts an immediate hold, becomes stopped, and rethrows the original error.
-Domain errors are not wrapped. Adapter signal reads do not become scheduling
-dependencies.
+An adapter lets a curve drive something that is not one native `AudioParam`, such as a macro that fans out to several parameters. Implement `AutomationTarget`: `program` receives nonempty frozen points in relative seconds plus an absolute audio start, and `hold` cancels later events at an absolute time. See [`AutomationTarget`](#automationtarget).
 
 For a waveform selection, an audio owner combines:
 
 - `WavePlayer` (`@audiorective/player`): decoded audio, selection, audition and stretch mapping.
 - waveform widget: drawing, selection gestures and external playhead.
-- core curve/binding: source-time envelope and native gain schedule.
-- a GainNode or effect's native parameter: the actual processing.
+- core curve and binding: source-time envelope and native gain schedule.
+- a `GainNode` or effect's native parameter: the actual processing.
 
-For output-time selection `[start, end]` and a source-time curve, the mapping is
-`from = player.outputToSource(start)`, `to = player.outputToSource(end)` and
-`secondsPerUnit = player.duration / player.sourceBuffer.duration`.
-`WavePlayer.attachSourceAutomation()` applies it at each start and re-anchors
-its binding on selection changes; custom owners can use these same conversions.
-The core does not read clip IDs, peaks,
-tracks or a Rack. It does not alter source PCM or waveform peaks. A processed
-preview or offline render must separately apply the same curve in the same time
-coordinates.
+For an output-time selection `[start, end]` and a source-time curve, the mapping is `from = player.outputToSource(start)`, `to = player.outputToSource(end)` and `secondsPerUnit = player.duration / player.sourceBuffer.duration`. `WavePlayer.attachSourceAutomation()` applies it at each start and re-anchors its binding on selection changes. The core does not alter source PCM or waveform peaks. A processed preview or offline render must apply the same curve in the same time coordinates.
 
-For a non-looping selection, attach the source-time binding directly to the
-`WavePlayer`. It reads the current selection and stretch version and shares
-the effective start time with the source:
+For a non-looping selection, attach the source-time binding to the `WavePlayer`. It shares the effective start time with the source:
 
 ```typescript
 const detach = player.attachSourceAutomation(binding);
@@ -308,23 +176,263 @@ await player.play({ when: context.currentTime + 0.1 });
 // Cleanup: detach(); binding.dispose(); player.dispose();
 ```
 
-The attachment replaces the caller's operation token and mapping for this
-single-playhead case. It invalidates a play still waiting for `context.resume()`
-when selection or stretch changes, and reprograms both source and binding after
-a queued selection edit. A stretch edit cancels a queued start. `play()` still
-resolves with the effective start time, or `null` when nothing started. Schedule
-with enough lookahead for `resume()` to settle; when a requested start has passed,
-source and envelope can only align at the next render quantum. Detach before
-direct writes to the target or replacing it. The player borrows the binding, so
-dispose the binding separately. Looping requires a different, repeating
-automation owner; this attachment rejects it. For custom players or multiple
-clip timelines, the app still owns their transport and coordinate conversion.
+`play()` resolves with the effective start time, or `null` when nothing started. Schedule with enough lookahead for `resume()` to settle. Detach before you write the target directly or replace it. The player borrows the binding, so dispose the binding separately. A looping selection needs a different, repeating automation owner, and this attachment rejects it. For custom players or several clip timelines, the app owns the transport and the coordinate conversion.
 
-For a DAW track macro, use `workspace.trackMacroAutomation(trackId, macroId)`
-when the macro is live. It returns the native `AutomationTarget` that fans the
-normalized curve out to every mapped parameter; check for an absent macro before
-binding it. For a custom processor, implement `program` and `hold` over all of
-its native targets. Macro lifetime, presets and mappings stay with that owner.
+For a DAW track macro, use `workspace.trackMacroAutomation(trackId, macroId)` when the macro is live. It returns the `AutomationTarget` that fans the normalized curve out to every mapped parameter. Check for an absent macro before binding it. For a custom processor, implement `program` and `hold` over all of its native targets.
+
+## Reference
+
+Everything below is generated from the declarations and their JSDoc.
+
+### AutomationPoint
+
+<!-- api: core/automation AutomationPoint -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/core. Edit the JSDoc in packages/core/src, not this block. -->
+
+Shape describes the segment leaving this point. Time is in caller-chosen units.
+
+```typescript fragment: generated from the declarations
+interface AutomationPoint {
+  readonly time: number;
+  readonly value: number;
+  readonly shape: "linear" | "hold";
+  readonly curve?: number;
+}
+```
+
+| Member  | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `time`  | Position on the curve in its own unit (seconds, or beats when played through an `AutomationClip`); 0 or more, unique per curve.                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `value` | Target amount in the bound parameter's units; not normalized automatically.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `shape` | Interpolation toward the next point: a linear ramp or a held value.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `curve` | Bend of the segment leaving this point, from -1 to 1; only a `"linear"` point has one, and absent or 0 is a straight ramp. With progress `u` from 0 to 1 across the segment the value is `a + (b - a) * u ** (2 ** (-3 * curve))`: 1 rises fast then flattens (exponent 1/8), -1 starts slow then rises fast (exponent 8), and `+c` and `-c` are mirror images across the diagonal. Endpoints are exact. A `curve` that is not a finite number from -1 to 1 throws `RangeError`. A `curve` on a `"hold"` point is dropped, not refused, so toggling a point's shape never throws. |
+
+<!-- /api -->
+
+### AutomationCurve
+
+<!-- api: core/automation AutomationCurve -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/core. Edit the JSDoc in packages/core/src, not this block. -->
+
+Immutable reactive snapshots through `.value`; `$` exposes the raw signal for advanced use. Construction and every `.value` replacement copy, sort and freeze the points; an invalid replacement throws and keeps the old snapshot. To edit, assign a new array. Times are finite, nonnegative and unique, in caller-chosen units. Values are finite; nothing is normalized, clamped or range-checked, so the caller validates its parameter's domain. At least one point is required. A `shape` describes the segment leaving its point, and at an exact point time the new point's value applies. The curve has no audio resources and no dispose method; read `.value` inside an effect or framework binding to redraw editors.
+
+```typescript fragment: generated from the declarations
+class AutomationCurve {
+  readonly $: SignalAccessor<readonly AutomationPoint[]>;
+  constructor(points: readonly AutomationPoint[]);
+  get value(): readonly AutomationPoint[];
+  set value(points: readonly AutomationPoint[]);
+  valueAt(time: number): number;
+}
+```
+
+| Member      | What it does                                                                                                                                                  |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `$`         | Raw signal of the points: `$()` reads (tracked), `$(points)` writes with the same validation as `.value =`.                                                   |
+| `value`     | The frozen points, sorted by time; assigning validates, sorts and copies them. Tracked.                                                                       |
+| `valueAt()` | Value at `time` (seconds, or beats when the clip plays it in beats); constant before the first point and after the last; finite negative queries are allowed. |
+
+<!-- /api -->
+
+### Curve helpers
+
+<!-- api: core/automation curveProgress curveThrough expandCurves -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/core. Edit the JSDoc in packages/core/src, not this block. -->
+
+Where a segment with this `curve` is at progress `u` (0 to 1): `u ** (2 ** (-3 * curve))`, exactly 0 at 0 and 1 at 1; `curve` 0 or absent leaves `u` as it is.
+
+```typescript fragment: generated from the declarations
+function curveProgress(u: number, curve?: number): number;
+```
+
+The `curve` (-1 to 1) whose segment has covered the fraction `reached` of its range at progress `at` (default the middle), for an editor that lets a handle on the segment be dragged: 0.5 at the middle is straight (0). A `reached` past what a curve of 1 or -1 gives is clamped to that curve. Rounded to thousandths, which is far finer than a hand sets it.
+
+```typescript fragment: generated from the declarations
+function curveThrough(reached: number, at?: number): number;
+```
+
+`points` with every bent segment replaced by the straight sub-ramps that follow it to within 1% of its range (the gap stays under 0.5%, with at most 64 of them): the same polyline for a reader or writer that knows only straight segments. The points come back without `curve`; a curve with no bend is returned as it is. `minGap` drops a sub-point closer than that to the one before it.
+
+```typescript fragment: generated from the declarations
+function expandCurves(points: readonly AutomationPoint[], minGap?: number): readonly AutomationPoint[];
+```
+
+<!-- /api -->
+
+### AutomationTarget
+
+<!-- api: core/automation AutomationTarget audioParamTarget -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/core. Edit the JSDoc in packages/core/src, not this block. -->
+
+Exclusive scheduling capability. program replaces events from `when` onward; points are nonempty, frozen and in relative seconds starting at zero. hold cancels future events while preserving the value at the supplied absolute audio time. Domain adapters own target resolution and nonlinear fanout, and must implement both methods. If `program` throws, the binding attempts an immediate hold, becomes stopped and rethrows the original error unwrapped. Signal reads inside an adapter do not become scheduling dependencies.
+
+```typescript fragment: generated from the declarations
+interface AutomationTarget {
+  program(points: readonly AutomationPoint[], when: number): void;
+  hold(time: number): void;
+}
+```
+
+| Member      | What it does                                                                                           |
+| ----------- | ------------------------------------------------------------------------------------------------------ |
+| `program()` | Replaces events from absolute AudioContext `when` seconds; point times are relative seconds from zero. |
+| `hold()`    | Cancels future events and holds the value at absolute audio `time` (seconds).                          |
+
+Explicitly targets a native timeline, including `schedulableParam.audioParam`. Pass the native `AudioParam`, for example `effect.params.wet.audioParam`; a plain `Param<number>` supports immediate values only. A macro implemented by a `SchedulableParam` subclass may fan out to several parameters, so use a domain adapter for it. Stop holds the audio timeline, including an in-progress ramp, and needs native `cancelAndHoldAtTime`. A bent segment is programmed as consecutive `linearRampToValueAtTime` sub-ramps, as few as keep every gap within 0.5% of the segment's range and at most 64 (not `setValueCurveAtTime`, so hold and reprogramming keep working).
+
+```typescript fragment: generated from the declarations
+function audioParamTarget(param: AudioParam): AutomationTarget;
+```
+
+<!-- /api -->
+
+### AutomationStartOptions
+
+<!-- api: core/automation AutomationStartOptions -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/core. Edit the JSDoc in packages/core/src, not this block. -->
+
+```typescript fragment: generated from the declarations
+interface AutomationStartOptions {
+  when?: number;
+  from?: number;
+  to?: number;
+  secondsPerUnit?: number;
+}
+```
+
+| Member           | What it does                                                            |
+| ---------------- | ----------------------------------------------------------------------- |
+| `when`           | Absolute audio seconds. A past time is clamped to now. Default: now.    |
+| `from`           | Curve position. Default: 0.                                             |
+| `to`             | Curve endpoint, captured at start. Default: max(from, last point time). |
+| `secondsPerUnit` | Constant conversion from curve units to audio seconds. Default: 1.      |
+
+<!-- /api -->
+
+### AutomationBinding
+
+<!-- api: core/automation AutomationBinding -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/core. Edit the JSDoc in packages/core/src, not this block. -->
+
+Finite native scheduling, with reactive reprogramming and explicit ownership/cleanup. The context needs only a `currentTime` getter, and native targets must belong to that audio clock. All finite events are scheduled up front, and live curve edits replace the events from now onward without restarting sources. There is no JS timer, loop, tempo map or transport; use `AutomationClip` for those. Choose a common future `when` when a source and the automation need a shared start. The binding owns its target's scheduled events from its start time onward: stop it before a manual `.value` write, target rebind, preset restore or processor destruction. It borrows its target and context and disposes neither; dispose it before the processor. It adds no poller and does not change `SchedulableParam` readback. `position` and `curve.valueAt(position)` give the planned value, not a measurement of the rendered output.
+
+```typescript fragment: generated from the declarations
+class AutomationBinding {
+  readonly context: Pick<BaseAudioContext, "currentTime">;
+  readonly curve: AutomationCurve;
+  constructor(context: Pick<BaseAudioContext, "currentTime">, curve: AutomationCurve, target: AutomationTarget);
+  get position(): number;
+  start(options?: AutomationStartOptions): void;
+  stop(): void;
+  dispose(): void;
+}
+```
+
+| Member      | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `context`   | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `curve`     | The curve this binding plays; edits reprogram the running automation.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `position`  | Audio-clock position, clamped to the range. After the endpoint the final value holds and the binding stays subscribed until stop or dispose; `stop` retains the stopped position.                                                                                                                                                                                                                                                                                                                                                                                               |
+| `start()`   | Plays the curve from `options.from` (curve units, default 0) to `options.to` at audio time `options.when` (default now), converting units with `secondsPerUnit` (default 1). Throws when disposed or an option is not finite. Times are nonnegative and `to >= from`; invalid options leave an existing run untouched. A zero-length range sets a constant. `to` is captured at start, so extending the curve does not extend a run; call `start` again to change the range or scale. A future `when` keeps the `from` position until then. A later start replaces the old run. |
+| `stop()`    | Cancel queued events now, including a not-yet-started run, and hold the current target value. Does not dispose the target.                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `dispose()` | Dispose before the borrowed target/processor. Safe to call repeatedly.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+
+<!-- /api -->
+
+### AutomationClip
+
+<!-- api: core/automation AutomationClip AutomationClipOptions AutomationClipWindow AutomationClipTransport -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/core. Edit the JSDoc in packages/core/src, not this block. -->
+
+Automation points in beats, aligned with a Clock: `clock.attach(clip)` maps curve beat 0 to transport beat 0. Follows live tempo and curve edits, including inside the look-ahead. Pause, stop, seek, detach and dispose cancel queued automation while holding the target's actual current value. Resume/seek continue at the clock's beat. Nonlinear beat/time mappings use linear segments no longer than 1 ms, with exact knots and loop seams. One clip follows one clock at a time and borrows its exclusive target; dispose before the target, and leave a shared clock alive when closing one panel. Curve time is in beats and its beat 0 is the transport's beat 0; attaching during playback uses the current position. A future start leaves the target unchanged until it. Linear curves become short linear segments in audio time (up to 1 ms each under a changing tempo); knots, hold jumps and loop seams keep their mapped times. `cells.attached` is read-only state. The function returned by `clock.attach` detaches the clip; attach again to enable it at the current position.
+
+```typescript fragment: generated from the declarations
+class AutomationClip {
+  readonly curve: AutomationCurve;
+  readonly cells: Readonly<{
+    attached: ReadonlyCell<boolean>;
+  }>;
+  constructor(curve: AutomationCurve, options: AutomationClipOptions);
+  attached(handle: AutomationClipTransport): () => void;
+  schedule(window: AutomationClipWindow, timing: BeatTiming): void;
+  reset(): void;
+  transport(
+    change: Readonly<{
+      type: string;
+    }>,
+  ): void;
+  dispose(): void;
+  [Symbol.dispose](): void;
+}
+```
+
+| Member             | What it does                                                                                                                                                         |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `curve`            | The curve this clip plays; edits reprogram the running automation.                                                                                                   |
+| `cells`            | —                                                                                                                                                                    |
+| `attached()`       | Clock scheduler contract; a single active transport owns the target timeline. A second attachment throws and keeps the first.                                        |
+| `schedule()`       | Clock scheduler contract; applications use clock.attach(clip).                                                                                                       |
+| `reset()`          | Clock scheduler contract: preserve actual current audio while cancelling the old mapping.                                                                            |
+| `transport()`      | Clock scheduler contract: a tempo edit re-times queued points from the transport.                                                                                    |
+| `dispose()`        | Detach, cancel owned automation and stop watching curve edits; safe to call twice. `[Symbol.dispose]()` does the same, and an aborted constructor `signal` calls it. |
+| `[Symbol.dispose]` | —                                                                                                                                                                    |
+
+```typescript fragment: generated from the declarations
+interface AutomationClipOptions {
+  target: AutomationTarget;
+  loop?: boolean;
+  length?: number;
+  signal?: AbortSignal;
+}
+```
+
+| Member   | What it does                                                                                                                                                                                                                                                 |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `target` | Exclusive destination; use audioParamTarget(param.audioParam) for a schedulable parameter.                                                                                                                                                                   |
+| `loop`   | Repeat every `length` beats. Default false.                                                                                                                                                                                                                  |
+| `length` | Positive beats; default the curve's last point time, following edits. A shorter length truncates the curve; a longer one holds its last value before wrapping. A looping clip needs a positive length. A finite single-point curve holds its constant value. |
+| `signal` | Aborting disposes the clip and detaches it from its clock.                                                                                                                                                                                                   |
+
+Structural clock scheduler window; applications attach the clip instead of calling schedule.
+
+```typescript fragment: generated from the declarations
+interface AutomationClipWindow {
+  beat: {
+    start: number;
+    end: number;
+  };
+  time: {
+    current: number;
+  };
+  own(event: CancellableEvent, when: number): void;
+}
+```
+
+| Member  | What it does                                                                          |
+| ------- | ------------------------------------------------------------------------------------- |
+| `beat`  | Quarter-note beat interval to schedule, half-open [start, end).                       |
+| `time`  | `current`: the audio-context time of the tick, in seconds.                            |
+| `own()` | Registers an event at absolute AudioContext seconds for later transport cancellation. |
+
+Structural Clock handle, so this pure module never imports a clock or constructs audio nodes.
+
+```typescript fragment: generated from the declarations
+interface AutomationClipTransport {
+  readonly timeline: BeatTiming & {
+    readonly now: number;
+  };
+  refresh(): void;
+  detach(): void;
+}
+```
+
+| Member      | What it does                                                                     |
+| ----------- | -------------------------------------------------------------------------------- |
+| `timeline`  | Borrowed beat/audio-time mapping with the current absolute AudioContext seconds. |
+| `refresh()` | Retracts and refills pending automation after an edit.                           |
+| `detach()`  | Stops following the transport and retracts owned automation.                     |
+
+<!-- /api -->
 
 ## Common errors
 

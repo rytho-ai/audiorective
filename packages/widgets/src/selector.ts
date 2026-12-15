@@ -14,7 +14,15 @@ import { mountWaveform } from "./waveform";
 import { createSelectionPlugin, type SnapMode } from "./selection";
 import { styles } from "./style";
 const format = (time: number) => `${Math.floor(time / 60)}:${(time % 60).toFixed(2).padStart(5, "0")}`;
-/** Mounts a waveform with range selection into `root`; returns a handle whose `dispose` removes it. */
+/**
+ * Mounts a waveform with range selection into `root`; returns a handle whose `dispose` removes it.
+ * Pass a shared `player` (a `WavePlayer` fits) and route its `output` once in the app, or pass `createPlayer` for a selector-owned player. The app supplies and closes the audio context, and playback gestures resume it.
+ * Each view keeps its own zoom, drawing and snap settings while it observes the same selection and load state as the other views on that player.
+ * A pointer selection previews locally and updates the shared owner once on release. Escape, pointer cancellation, capture loss, view removal or an external owner replacement cancel the preview.
+ * With `audition: false`, completed range edits change metadata and clicks seek without starting playback. By default, drawing or resizing a range auditions it in a loop, a click seeks and plays, and a click outside a selection clears it.
+ * Programmatic selection and keyboard edits never start a stopped player. Arrow keys move a handle by 0.01 seconds, or 0.1 with Shift. Snapping starts off, and Alt bypasses it while dragging.
+ * Callbacks, viewport, playhead and renderer times use committed output seconds. `dispose()` leaves a borrowed player, its selection, playback and pending loads alive.
+ */
 export const mountWaveformSelector: MountWaveformSelector = (root, options) => {
   const container = root.ownerDocument.createElement("section");
   container.className = "ar-widget ar-selector";

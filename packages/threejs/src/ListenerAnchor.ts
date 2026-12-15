@@ -10,8 +10,11 @@ const _up = new THREE.Vector3();
 /**
  * An Object3D that drives the engine's audio listener from its world pose: position, forward (-Z, like a three.js
  * camera) and up (+Y). Add it to the object whose ears you hear through (an avatar's head), not necessarily the camera.
- * Syncs during `renderer.render`, only when its pose changed, gliding over `smoothing` seconds. Use one per context
- * instead of `THREE.AudioListener`.
+ * Syncs during `renderer.render`, only when its pose changed, gliding over `smoothing` seconds (default 0.01) by the same rule as
+ * `PannerAnchor`, with `snap()` for a jump. Because it follows the object and not the rendering camera, switching cameras changes
+ * nothing that is heard. Use one per context instead of `THREE.AudioListener`: three's listener also writes `AudioContext.listener`,
+ * so two of them fight. A browser without listener AudioParams (older Firefox) gets the deprecated `setPosition` and
+ * `setOrientation`, written instantly.
  */
 export class ListenerAnchor extends THREE.Object3D {
   readonly listener: AudioListener;
@@ -31,7 +34,7 @@ export class ListenerAnchor extends THREE.Object3D {
       : null;
   }
 
-  /** Time constant in seconds; may be changed at any time. */
+  /** Time constant in seconds; may be changed at any time. A negative or non-finite value throws a `RangeError`. */
   get smoothing(): number {
     return this._smoothing;
   }

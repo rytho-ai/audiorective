@@ -61,7 +61,10 @@ export type ModuleParamSpec = NumberParamSpec | ChoiceParamSpec | ToggleParamSpe
 
 /** Factories for the params of a module definition. */
 export const param = {
-  /** A number with a range; bound to the worklet's AudioParam of the same name, or backed by a constant signal in a `build` module. */
+  /**
+   * A number with a range; an instance holds it as a `SchedulableParam`. In a `worklet` module it is bound to the worklet's AudioParam of the same name (declare it in `parameterDescriptors`); a `dsp` module
+   * binds every param itself; in a `build` module it is backed by a constant signal, `signals.<name>`.
+   */
   number: (options: Omit<NumberParamSpec, "kind">): NumberParamSpec => ({ ...options, kind: "number" }),
   /** One of a fixed list of strings. Plain state: a worklet does not see it unless the module forwards it. */
   choice: <const T extends string>(options: Omit<ChoiceParamSpec<T>, "kind">): ChoiceParamSpec<T> => ({ ...options, kind: "choice" }),
@@ -211,7 +214,10 @@ export interface ModulePathSpec<J> {
   from: JackKeys<J, "in">;
   /** The output jack's key. */
   to: JackKeys<J, "out">;
-  /** True when the route delays by at least one render quantum; default false. */
+  /**
+   * True when the route delays by at least one render quantum; default false. Declare it only for a route that really holds the signal, such as one through a `DelayNode`: it makes a feedback loop
+   * through the module legal. The graph uses paths for the latency solve (a module with two independent routes does not make one wait for the other) and the loop check.
+   */
   delays?: boolean;
 }
 
@@ -264,7 +270,10 @@ export interface ModuleType<
   readonly title: string;
   /** Plain JSON. Needs no instance and no AudioContext. */
   describe(): ModuleDescription;
-  /** Loads what the type needs (its worklet) once per context. After it resolves, `new` is synchronous. A worklet module throws if constructed before it. */
+  /**
+   * Loads what the type needs (its worklet) once per context; safe to call again. After it resolves, `new` is synchronous. A worklet module throws if constructed before it; a `build` module needs
+   * no `load` unless its definition gives one. `ModuleDefinition.load` adds preparation of your own.
+   */
   load(context: BaseAudioContext): Promise<void>;
 }
 /** The instance type of a module class (a subclass keeps its own type). */
@@ -520,7 +529,8 @@ export class Module<
   readonly [MODULE_BRAND] = true;
   /**
    * What the module's `dsp` kernel has reported with `io.report(...)`, merged: a plain object of numbers, strings, booleans and null, `{}` until the kernel reports. Updates at most
-   * `reportRate` times a second (default 30) and only when a reported value changed. Always `{}` for a module that is not a `dsp` module. Tracked.
+   * `reportRate` times a second (default 30) and only when a reported value changed. Always `{}` for a module that is not a `dsp` module. Tracked. A browser runs a worklet only when its output
+   * reaches the destination, so `state` moves once the module's output reaches the speakers or a node that does.
    */
   readonly state: ReadonlyCell<Readonly<Record<string, ReportValue>>>;
   private readonly _state = cell<Readonly<Record<string, ReportValue>>>(Object.freeze({}));
@@ -966,7 +976,10 @@ export class Module<
     this._built?.reset?.();
   }
 
-  /** Releases the jacks, params, signals and the worklet, removes the module's `connect` edges and leaves every engine it was registered with. Safe to call twice. */
+  /**
+   * Releases the jacks, params, signals and the worklet, removes the module's `connect` edges and leaves every engine it was registered with. Safe to call twice. The worklet's processor
+   * gets the message `{ dispose: true }` and stops by returning `false` from `process()`; a custom `worklet` module must do the same, or its node stays alive.
+   */
   override dispose(): void {
     if (this._moduleDisposed) return;
     this._moduleDisposed = true;

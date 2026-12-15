@@ -15,7 +15,7 @@ title: MCP
                 @audiorective/daw/mcp      mcpTools(workspace): the DAW's tools, for an app that has a Workspace
 ```
 
-The socket belongs to every app: `connectMcpBridge` takes a list of `{ name, description, inputSchema, call }` and knows nothing about a DAW. A synth, a drum machine or a visualizer writes its own tools or serves its params with `paramTools` (see [MCP for an app without the DAW](#mcp-for-an-app-without-the-daw)); a user-patched graph gets its tools from `rackTools` in `@audiorective/rack/mcp` (see [Rack](./rack.md#agent-tools)); a DAW app gets a ready list from `mcpTools`. All DAW logic is in `mcpTools`. The MCP server only relays `tools/list` and `tools/call`, so any other transport (a test, an in-page chat box) calls the same tools. `@audiorective/mcp/page` is browser-safe: it imports no `ws`, no MCP SDK and no `node:*` module.
+`connectMcpBridge` serves any list of `{ name, description, inputSchema, call }`. A synth, a drum machine or a visualizer writes its own tools or serves its params with `paramTools` (see [MCP for an app without the DAW](#mcp-for-an-app-without-the-daw)); a user-patched graph gets its tools from `rackTools` in `@audiorective/rack/mcp` (see [Rack](./rack.md#agent-tools)); a DAW app gets a ready list from `mcpTools`. `@audiorective/mcp/page` is browser-safe.
 
 ## Wire it up
 
@@ -43,9 +43,9 @@ const bridge = connectMcpBridge(tools, "ws://127.0.0.1:7777", { audio: ctx }); /
 // bridge.close() when the page unmounts
 ```
 
-`audio: ctx` lets the server report whether the page can sound, and `audioBlockedResult(ctx)` makes a sound-making tool answer with a readable "ask the person to click the page" error while the context is `suspended`, instead of a `play` that succeeds in silence. The agent calls `audiorective_status` first to see which tab it drives and whether audio runs (see [Page status](#page-status)).
+Pass `audio: ctx` so the agent can tell whether the page can sound, and return `audioBlockedResult(ctx)` from a tool that makes sound (see [Page status](#page-status)).
 
-Run the server and register it with the agent (see `packages/mcp/README.md`). In a checkout of this repository there is no `dist` until you build it, so run `pnpm --filter @audiorective/mcp build` first (`node packages/mcp/dist/cli.js --port 7777` then starts it; a fresh worktree fails with a missing-module error otherwise):
+Run the server and register it with the agent (see `packages/mcp/README.md`). In a checkout of this repository there is no `dist` until you build it, so run `pnpm --filter @audiorective/mcp build` first (`node packages/mcp/dist/cli.js --port 7777` then starts it):
 
 ```sh
 claude mcp add audiorective -- npx -y @audiorective/mcp --port 7777
@@ -55,11 +55,9 @@ claude mcp add audiorective -- npx -y @audiorective/mcp --port 7777
 # args = ["-y", "@audiorective/mcp", "--port", "7777"]
 ```
 
-Command line: `audiorective-mcp [--port 7777] [--wait-ms 10000] [--allow-origin <origin>]... [--allow-missing-origin] [--token <token>|auto]`. Every option takes `--name value` or `--name=value`. The server reads its command line strictly: an unknown flag (`-port`, a misspelt `--prot`), a stray argument or an option without its value prints `audiorective-mcp: unknown option "-port".` and the usage to stderr and exits with status 2, instead of falling back to a default. `--help` or `-h` prints the usage to stdout and exits 0 without starting a server.
+Run `audiorective-mcp --help` for the command line options. The server reads its command line strictly: an unknown flag or a stray argument prints the usage to stderr and exits with status 2.
 
-Pass the page's `AudioContext` so the agent can tell whether the page can sound: `connectMcpBridge(tools, url, { audio: ctx })` (or `audio: () => engine.ctx` when it is created later). See [Page status](#page-status).
-
-`mcpTools(workspace, options?)` returns `readonly McpTool[]`; its type is structurally the same as the `McpTool` of `@audiorective/mcp/page`, so the list passes straight to `connectMcpBridge` and `@audiorective/daw` takes no dependency on the MCP package. Each tool is `{ name, description, inputSchema, call(args) }` and a `mcpTools` tool's `call` never rejects: bad input, a conflict or a failure comes back as `{ content, isError: true }` so the agent can read it. `McpToolResult` is `{ content: string, isError?: boolean, data?: unknown, audio? }`; `content` is the only text the agent receives, and **`data` never reaches the agent**: the server forwards `content` (and `audio`, as an audio block) and drops `data`, which is for code that calls the tool directly (a test, an in-page caller). Put every number or fact the agent must see in `content`, as JSON text (`JSON.stringify(rows)`), and keep `data` as the same facts for in-page callers.
+`mcpTools(workspace, options?)` returns `readonly McpTool[]` that passes straight to `connectMcpBridge`. A `mcpTools` tool never rejects: bad input, a conflict or a failure comes back as `{ content, isError: true }`. **`McpToolResult.data` never reaches the agent**: put every number or fact the agent must see in `content`, as JSON text.
 
 ## MCP for an app without the DAW
 
@@ -104,11 +102,7 @@ The agent calls `audiorective_status` first (see [Page status](#page-status)). I
 | `set_params`          | `{ values: { name: value, ... } }` | Writes several params in one call, after checking the whole batch                                                                                       |
 | one per `actions` key | none                               | Runs the action's `update` and writes its patch                                                                                                         |
 
-**Validation.** `set_params` checks every value before it writes any. It refuses (an `isError` result, nothing written) an unknown or excluded name, a value of the wrong type, a number that is not finite or lies outside `min`..`max` (inclusive; a missing bound is unbounded) and a value outside `choices`; the message names the allowed range or choices so the agent can retry. It never clamps: an agent that asks for cutoff 50000 is told the range, not given 20000. Writes go through `param.value`, so a param's `validate` and `bind` apply; if one throws part-way through a batch, the earlier writes are restored and the failure is reported.
-
-**`choices` versus `min`/`max`.** On a core `Param`, `min`, `max` and `step` are metadata for a UI and are not enforced when code writes the value; `paramTools` enforces `min`/`max` for the agent because an agent has no slider to stop it. `choices` (`param({ default: "saw", choices: ["sine", "saw", "square"] })`) is enforced by the param itself for everyone, and `paramTools` reads the list from it.
-
-**Actions are validated, not clamped.** An action's patch goes through the same checks as `set_params`; one value outside its range refuses the action. Clamp inside `update` (the example uses `Math.max(20, ...)`), as the error the agent gets says. `onChange` runs once per successful call that changed something, not for refused calls, and an exception in it is ignored. `exclude` must name params of the registry; a misspelled name throws `ParamToolsError` instead of silently exposing the param.
+**Validation.** `set_params` checks the whole batch before it writes any value and never clamps; the message names the allowed range or choices so the agent can retry. On a core `Param`, `min` and `max` are metadata that code can write past, so `paramTools` enforces them for the agent. An action's patch is validated the same way, so clamp inside `update`.
 
 **Your own tools.** `paramTools` returns a plain array, so extend it with any `McpTool`:
 
@@ -122,9 +116,7 @@ const ping: McpTool = {
 connectMcpBridge([...paramTools(synth.params), ping], "ws://127.0.0.1:7777");
 ```
 
-A tool does not have to be about audio: any `call` the page can answer works. Return `{ content, isError: true }` for a failure the agent should read; a `call` that throws is sent as an error frame with the message. Start the server as in [Wire it up](#wire-it-up); the origin check, the optional pairing token and the single-page rule apply the same way.
-
-`paramTools` describes params structurally (`ParamLike`: `value`, `label`, `min`, `max`, `step`, `choices`), so it imports nothing from `@audiorective/core` and stays browser-safe; `processor.params` fits as is, as does any object with those fields.
+Any `call` the page can answer is a tool. Start the server as in [Wire it up](#wire-it-up).
 
 ## Tools
 
@@ -410,16 +402,16 @@ Frames are JSON text. The server sends, the page answers with the same `id`:
 
 The status frame and the `status` request are additive to the `audiorective.v1` subprotocol: a page that does not send them is still served (the status tool says it is an older page that reports nothing), and a server that does not know them ignores the frame (it has no `id`). Their version is the `v` field.
 
-`connectMcpBridge(tools, url, options?)` (from `@audiorective/mcp/page`) returns `{ close(), connect() }`. The message types and close codes both ends use live in one file of the package, so the page and the server cannot drift. It reconnects with a doubling delay (`reconnectMs` 500, `maxReconnectMs` 10000) and reports `onStatus(connected)`; a `WebSocket` constructor that throws (a bad URL) is reported as `onStatus(false)` and retried like any failed connection. `@audiorective/mcp` accepts one page at a time and listens on `127.0.0.1` only.
+`connectMcpBridge(tools, url, options?)` from `@audiorective/mcp/page` reconnects by itself. `@audiorective/mcp` accepts one page at a time.
 
 ## Page status
 
-An agent that drives "the page" has to know which page that is and whether it can make sound. The socket answers both itself, so no app writes it:
+The agent has to know which page it drives and whether that page can make sound. The socket answers both, so no app writes it:
 
-- **Identity.** On connect the page sends its `url`, `title` and a random page `id` (stable across that page's reconnects; a reload is a new id). Pass `info: () => ({ url, title })` only outside a browser.
-- **Audio.** With `audio: ctx` (an `AudioContext`, or a function returning it or `undefined`) the page reports `running`, `suspended`, `interrupted` or `closed` and sends a new status on every `statechange`. Without it the state is `unknown`. A browser keeps a new context `suspended` until the person clicks or presses a key on the page; an agent cannot do that.
-- **Status tool.** The server adds `audiorective_status` to the tool list of a connected page (listed first; a page tool with that name is hidden by it; an empty list still means no page). It also answers when no page is connected. It asks the page for a fresh state (2 s at most; an older page falls back to its last report) and returns text plus `structuredContent`: `{ connected, current: { page: { id, url, title }, reported, audio, connectedAt } | null, connections, previous: { …, endedAt, endedBy: "replaced" | "disconnected" } | null, changedSinceLastCheck, statusVersion }`. `changedSinceLastCheck` is true when this is a different page connection than the one the agent last read, and the text says the old reads are stale. The server's `instructions` tell the agent to call it first and when something looks wrong. URL and title are chosen by the page: the agent treats them as data.
-- **Tools that need sound.** `await audioBlockedResult(ctx)` (from `@audiorective/mcp/page`) returns `null` when the context is running and otherwise the standard `isError` result ("the browser holds audio paused until the person clicks the page; ask them to click, then try again", `data: { audio }`). It tries `ctx.resume()` once and waits `waitMs` (default 250) first. Return it from a play or listen tool: `const blocked = await audioBlockedResult(engine.ctx); if (blocked) return blocked;`.
+- **Identity.** The page sends its `url`, `title` and a random page `id` on connect. Pass `info: () => ({ url, title })` only outside a browser.
+- **Audio.** Pass `audio: ctx` and the page reports the context state, and a new status on every `statechange`. A browser keeps a new context `suspended` until the person clicks the page; an agent cannot do that.
+- **Status tool.** The server adds `audiorective_status` to the tool list. The agent calls it first, and again when a result looks wrong. URL and title are chosen by the page, so the agent treats them as data.
+- **Tools that need sound.** Return `audioBlockedResult(ctx)` when it is not `null`: `const blocked = await audioBlockedResult(engine.ctx); if (blocked) return blocked;`.
 
 ```ts
 import { audioBlockedResult, connectMcpBridge } from "@audiorective/mcp/page";
@@ -437,30 +429,26 @@ const tools = [
 connectMcpBridge(tools, "ws://127.0.0.1:7777", { audio: ctx });
 ```
 
-**Plain HTTP.** A request that is not a WebSocket upgrade (a browser tab, `curl`) gets `426 Upgrade Required` with `Connection: close` and a one-line body.
+**Two pages: the newest wins.** When a second page connects, the server closes the first and the bridge does not reconnect by itself. Show the person a "taken over by another page" state with a button for `bridge.connect()`, and handle it in `options.onReplaced()`.
 
-**Two pages: the newest wins.** When a second page connects, the server closes the first with WebSocket close code `4000` and reason `replaced by another page`. The bridge does not reconnect on that code (two pages that reconnected would take turns replacing each other forever): it calls `options.onReplaced()` and stays closed until the page calls `bridge.connect()` or reloads. Show the person a "taken over by another page" state with a button for `connect()`.
-
-**Listing before the page connects.** `tools/list` waits up to `--wait-ms` (default 10000) for a page, then answers with an empty list. A page that is connected but fails to answer `tools/list` (it errors, leaves or times out) makes `tools/list` fail with that message instead of returning an empty list. The server declares `tools.listChanged` and sends `notifications/tools/list_changed` when a page connects or disconnects, and its `instructions` tell the agent that an empty list means no page is connected yet. `tools/call` without a page returns the `No audiorective page is connected…` error at once.
+**Listing before the page connects.** `tools/list` waits up to `--wait-ms` (default 10000) for a page, then answers with an empty list. An empty list means no page is connected yet.
 
 ## Security and permissions
 
-The threat is another web page in the same browser opening a WebSocket to the local server to take the DAW page's place or read the agent's tool arguments. Browsers set `Origin` on every WebSocket handshake and a page cannot forge it, so the server refuses any page whose **origin** is not allowed; a process on the same machine can skip `Origin`, but it already has local access. A **pairing token** is optional defence in depth, and the app limits what the agent may do with **permissions**.
+The server refuses any page whose **origin** is not allowed, so another web page in the same browser cannot take the DAW page's place. A **pairing token** is optional extra protection, and the app limits what the agent may do with **permissions**.
 
-**Origins.** The handshake carries the page's `Origin` header. By default the server accepts only loopback origins on any port: `http://localhost:*`, `http://127.0.0.1:*` and `http://[::1]:*`, which covers a page on a local dev server. A page from any other origin, or a client that sends no `Origin` (a script, not a browser), gets HTTP 403 before any frame, and the server writes one line to stderr naming the origin (never the token). Name other origins with `--allow-origin` (repeatable; `scheme://host:*` means any port) or `allowedOrigins` in `PageBridge.listen`; `--allow-missing-origin` or `allowMissingOrigin` accepts a client with no `Origin`.
+**Origins.** The server accepts only loopback origins by default (`http://localhost:*`, `http://127.0.0.1:*`, `http://[::1]:*`). Name any other origin of your app with `--allow-origin` (repeatable) or `allowedOrigins` in `PageBridge.listen`. A rejected page sees only a failed connection, so check the server's stderr for the reason.
 
 ```sh
 claude mcp add audiorective -- npx -y @audiorective/mcp --port 7777 --allow-origin https://app.example.com
 ```
 
-**Pairing token (optional, off by default).** A server with no token accepts any page from an allowed origin. Add one when the page is served from a non-loopback origin (a LAN address or a tunnel) or the machine is shared: start the server with `--token <token>` or `AUDIORECTIVE_MCP_TOKEN=<token>` (22 or more letters, digits, `_` or `-`), or `--token auto` to make a random 256-bit token and print it on stderr (in code, `PageBridge.listen({ token })` and `createToken()`). The page then passes `connectMcpBridge(tools, url, { token })`. It travels as the WebSocket subprotocol `audiorective.token.<token>` next to `audiorective.v1`, not in the URL, so it stays out of request lines and logs; the server selects only `audiorective.v1`. The token is compared in constant time. "The newest page replaces the older one" applies only among pages that passed the checks, so a foreign page cannot displace the paired one.
+**Pairing token (optional, off by default).** Add one when the page is served from a non-loopback origin (a LAN address or a tunnel) or the machine is shared: start the server with `--token <token>`, `AUDIORECTIVE_MCP_TOKEN=<token>` or `--token auto`, then pass the same token to the page:
 
 ```ts
 declare const token: string; // for example from your bundler's environment variables
 connectMcpBridge(tools, "ws://192.168.1.20:7777", { token });
 ```
-
-A rejected page sees only a failed connection: `onStatus(false)` and a retry with backoff. Browsers do not show a WebSocket page the HTTP status, so check the server's stderr for the reason.
 
 **Permissions.** `mcpTools(workspace, { allow })` limits the tools by category. Disallowed tools are not in the tool list; a call for one anyway gets `No tool named "…". This page serves: …`.
 
@@ -484,6 +472,503 @@ A rejected page sees only a failed connection: `onStatus(false)` and a retry wit
 | `This app does not let the agent run operation "…" because it changes the project …` | `run_operation` with `allow` lacking `operations`                        | Tell the person; the app owner adds `operations` to `allow` if the agent may do it |
 | `This app does not let the agent read through operation "…" …`                       | A `readOnly` operation with `allow` lacking `read`                       | Tell the person; the app owner adds `read`                                         |
 | `No tool named "…". This page serves: …`                                             | The tool is outside `allow`, or does not exist                           | Use a listed tool; ask the person if the action needs a wider `allow`              |
+
+## Reference
+
+### Server
+
+<!-- api: mcp createMcpServer PageBridge AudiorectiveMcpOptions createToken STATUS_TOOL REPLACED_CODE BridgeStatus PageSnapshot PreviousPage BridgeToolInfo BridgeToolResult -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/mcp. Edit the JSDoc in packages/mcp/src, not this block. -->
+
+An MCP server whose tools are whatever the connected page serves. It holds no DAW logic and only relays `tools/list` and `tools/call`. Connect it to a transport. `tools/list` waits up to `bridge.waitMs` for a page, then answers with an empty list; a page that is connected but fails to answer makes it fail with that message. The server declares `tools.listChanged` and sends `notifications/tools/list_changed` when a page connects or disconnects. It adds the `audiorective_status` tool (`STATUS_TOOL`) to the list, first, and hides a page tool of that name; it answers when no page is connected too. The status result is text plus `structuredContent`: `{ statusVersion, connected, current, connections, previous, changedSinceLastCheck }`, where `changedSinceLastCheck` is true when the page connection differs from the one the agent last read. `tools/call` without a page returns an error at once.
+
+```typescript fragment: generated from the declarations
+function createMcpServer(bridge: PageBridge): Server;
+```
+
+The WebSocket side: accepts one page at a time (the newest) and relays `list` and `call` frames to it. A second page closes the first with `REPLACED_CODE`. A request that is not a WebSocket upgrade (a browser tab, `curl`) gets `426 Upgrade Required` and the connection closes. The server listens on `127.0.0.1` only unless `host` says otherwise.
+
+```typescript fragment: generated from the declarations
+class PageBridge {
+  readonly token: string | undefined;
+  readonly waitMs: number;
+  static listen(
+    options?: Pick<AudiorectiveMcpOptions, "port" | "host" | "timeoutMs" | "waitMs" | "allowedOrigins" | "allowMissingOrigin" | "token" | "log">,
+  ): Promise<PageBridge>;
+  get port(): number;
+  get connected(): boolean;
+  onChange(listener: () => void): () => void;
+  waitForPage(ms: number): Promise<boolean>;
+  status(fresh?: boolean): Promise<BridgeStatus>;
+  list(): Promise<BridgeToolInfo[]>;
+  call(name: string, args: unknown): Promise<BridgeToolResult>;
+  close(): Promise<void>;
+}
+```
+
+| Member          | What it does                                                                                                                                                                                                                                      |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `token`         | The pairing token a page must offer to connect, or undefined when the server does not require one.                                                                                                                                                |
+| `waitMs`        | How long `tools/list` waits for a page, in ms.                                                                                                                                                                                                    |
+| `listen()`      | Starts the WebSocket server on `options.port` (default 7777) bound to `options.host` (default `127.0.0.1`); rejects when the port is taken or when `allowedOrigins` holds an entry that is not an origin or `token` is not a valid pairing token. |
+| `port`          | The port the server listens on (useful when `port: 0` picked a free one).                                                                                                                                                                         |
+| `connected`     | True while a page is connected.                                                                                                                                                                                                                   |
+| `onChange()`    | Calls `listener` whenever a page connects or the current page disconnects. Returns an unsubscribe function.                                                                                                                                       |
+| `waitForPage()` | Resolves true once a page is connected, or false after `ms`.                                                                                                                                                                                      |
+| `status()`      | What is known of the current and the previous page. With `fresh`, first asks a page that speaks status for its live state (2 s at most).                                                                                                          |
+| `list()`        | Asks the connected page for its tool list; rejects when no page is connected or it does not answer within `timeoutMs` ms.                                                                                                                         |
+| `call()`        | Calls tool `name` on the connected page with `args`; rejects when no page is connected or it does not answer within `timeoutMs` ms.                                                                                                               |
+| `close()`       | Terminates the page socket and closes the server; resolves once the server is closed.                                                                                                                                                             |
+
+```typescript fragment: generated from the declarations
+type AudiorectiveMcpOptions = {
+  port?: number;
+  host?: string;
+  timeoutMs?: number;
+  waitMs?: number;
+  allowedOrigins?: readonly string[];
+  allowMissingOrigin?: boolean;
+  token?: string;
+  log?: (line: string) => void;
+};
+```
+
+| Member               | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `port`               | WebSocket port the page connects to. Default 7777; 0 picks a free one (see `port`).                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `host`               | Interface to listen on. Default 127.0.0.1: only pages on this machine can connect.                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `timeoutMs`          | How long to wait for the page to answer one call, in ms. Default 120000 (renders are slow).                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `waitMs`             | How long `tools/list` waits for a page to connect before answering with an empty list, in ms. Default 10000.                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `allowedOrigins`     | Origins a page may connect from: exact origins (`https://app.example.com`) or `scheme://host:*` for any port. A handshake from any other origin gets HTTP 403 before a frame is exchanged, so a web page the person happens to have open cannot take the DAW page's place or read the agent's tool arguments. Default `DEFAULT_ALLOWED_ORIGINS`: `http`, on `localhost`, `127.0.0.1` and `[::1]`, any port. That is the safest default an app on a dev server can use without configuration; an app served from another origin names it here. |
+| `allowMissingOrigin` | Accept a handshake that has no `Origin` header. Default false: browsers always send one, so a missing one means a script or tool, which the origin check cannot judge. Turn it on only for a non-browser client you started yourself.                                                                                                                                                                                                                                                                                                         |
+| `token`              | An optional pairing token (defence in depth on top of the origin check). Default: none, and a page from an allowed origin connects without one. When set (22 or more characters of letters, digits, `_` and `-`; `createToken()` makes one), a page must offer it as `connectMcpBridge(tools, url, { token })`. Use it when the page is served from a non-loopback origin or the machine is shared.                                                                                                                                           |
+| `log`                | Receives one line for each rejected handshake (it names the rejected origin, never the token). Default: `console.error`.                                                                                                                                                                                                                                                                                                                                                                                                                      |
+
+A new random pairing token: 256 bits from the system's secure random source, as 43 URL-safe characters.
+
+```typescript fragment: generated from the declarations
+function createToken(): string;
+```
+
+The name of the status tool the server itself adds to the page's tool list. A page tool with the same name is hidden by it.
+
+```typescript fragment: generated from the declarations
+STATUS_TOOL = "audiorective_status";
+```
+
+The WebSocket close code the server sends to a page that a newer page replaced. `connectMcpBridge` does not reconnect on it.
+
+```typescript fragment: generated from the declarations
+REPLACED_CODE = 4000;
+```
+
+The status tool's data: the current page, how many pages have connected, and the page it replaced, if any.
+
+```typescript fragment: generated from the declarations
+type BridgeStatus = {
+  connected: boolean;
+  current: PageSnapshot | null;
+  connections: number;
+  previous: PreviousPage | null;
+};
+```
+
+| Member        | What it does                                                                       |
+| ------------- | ---------------------------------------------------------------------------------- |
+| `connected`   | Whether a page is connected now.                                                   |
+| `current`     | The current page, or null.                                                         |
+| `connections` | How many page connections this server has seen (a reload or a second tab counts).  |
+| `previous`    | The page that was current before this one (replaced, reloaded or closed), or null. |
+
+What the server knows of one connected page: who it is (as the page said), when it connected and its audio state.
+
+```typescript fragment: generated from the declarations
+type PageSnapshot = {
+  page: BridgePageInfo;
+  reported: boolean;
+  audio: BridgeAudioState;
+  connectedAt: number;
+};
+```
+
+| Member        | What it does                                                                                                                               |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `page`        | Page-reported identity; `reported` is false for a page that never sent a status (an older `connectMcpBridge`), and id/url/title are empty. |
+| `reported`    | Whether the page has reported a status.                                                                                                    |
+| `audio`       | The page's audio state; `unknown` until it reports one.                                                                                    |
+| `connectedAt` | Epoch ms when this page's socket connected.                                                                                                |
+
+A page that is no longer current, with when and why it ended.
+
+```typescript fragment: generated from the declarations
+type PreviousPage = PageSnapshot & {
+  endedAt: number;
+  endedBy: "replaced" | "disconnected";
+};
+```
+
+| Member        | What it does                                                                                                                               |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `page`        | Page-reported identity; `reported` is false for a page that never sent a status (an older `connectMcpBridge`), and id/url/title are empty. |
+| `reported`    | Whether the page has reported a status.                                                                                                    |
+| `audio`       | The page's audio state; `unknown` until it reports one.                                                                                    |
+| `connectedAt` | Epoch ms when this page's socket connected.                                                                                                |
+| `endedAt`     | Epoch ms when it stopped being current.                                                                                                    |
+| `endedBy`     | `replaced` when a newer page took over, `disconnected` when it closed.                                                                     |
+
+One tool as the page reports it.
+
+```typescript fragment: generated from the declarations
+type BridgeToolInfo = {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+};
+```
+
+| Member        | What it does                                                             |
+| ------------- | ------------------------------------------------------------------------ |
+| `name`        | Unique tool identifier used in bridge calls; matched exactly.            |
+| `description` | Human-readable usage guidance advertised to MCP clients.                 |
+| `inputSchema` | JSON Schema describing accepted arguments; an object schema is expected. |
+
+What the page returns for a call.
+
+```typescript fragment: generated from the declarations
+type BridgeToolResult = {
+  content: string;
+  isError?: boolean;
+  audio?: {
+    mimeType: string;
+    base64: string;
+  };
+};
+```
+
+| Member    | What it does                                                     |
+| --------- | ---------------------------------------------------------------- |
+| `content` | Text returned to the MCP client; may encode structured data.     |
+| `isError` | Whether the result represents a tool failure; defaults to false. |
+| `audio`   | Optional inline audio payload; omitted for text-only results.    |
+
+<!-- /api -->
+
+### Page bridge
+
+<!-- api: mcp/page connectMcpBridge McpBridgeOptions McpBridgeSocket McpAudioContext McpPageInfo McpTool McpToolResult audioBlockedResult BridgeAudioState BridgePageInfo BridgePageStatus -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/mcp. Edit the JSDoc in packages/mcp/src, not this block. -->
+
+Serve `tools` to an agent server over a WebSocket, and keep the connection alive (it reconnects with backoff). Returns `{ close(), connect() }`: call `close()` when the page unmounts, and `connect()` to take the connection back after the server replaced this page (`onReplaced`). A `WebSocket` constructor that throws (a bad URL) is reported as `onStatus(false)` and retried like any failed connection. Frames are JSON. The page also sends `{ type: "status", v, page, audio }` on connect and when its audio state changes. The server sends `{ id, method: "list" }` and `{ id, method: "call", name, args }`; the page answers `{ id, result }` (`list`: `[{ name, description, inputSchema }]`; `call`: an `McpToolResult`) or `{ id, error: string }`.
+
+```typescript fragment: generated from the declarations
+function connectMcpBridge(
+  tools: readonly McpTool[],
+  url: string,
+  options?: McpBridgeOptions,
+): {
+  close(): void;
+  connect(): void;
+};
+```
+
+```typescript fragment: generated from the declarations
+type McpBridgeOptions = Readonly<{
+  WebSocket?: new (url: string, protocols?: string[]) => McpBridgeSocket;
+  reconnectMs?: number;
+  maxReconnectMs?: number;
+  onStatus?: (connected: boolean) => void;
+  onReplaced?: () => void;
+  token?: string;
+  audio?: McpAudioContext | (() => McpAudioContext | undefined);
+  info?: () => McpPageInfo;
+}>;
+```
+
+| Member           | What it does                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `WebSocket`      | Default: the global `WebSocket`.                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `reconnectMs`    | First reconnect delay in ms. Default 500; it doubles after each failure.                                                                                                                                                                                                                                                                                                                                                         |
+| `maxReconnectMs` | Longest reconnect delay in ms. Default 10000.                                                                                                                                                                                                                                                                                                                                                                                    |
+| `onStatus`       | Called with `true` when the server connects and `false` when it goes away.                                                                                                                                                                                                                                                                                                                                                       |
+| `onReplaced`     | Called when the server closed this page because a newer page connected (close code 4000). The bridge then stays closed and does not reconnect, so two open pages do not take turns replacing each other; call `connect()` on the handle to take the connection back.                                                                                                                                                             |
+| `token`          | The pairing token, only for a server that requires one (`--token`, `AUDIORECTIVE_MCP_TOKEN` or the `token` option; a default server needs none). It travels as a WebSocket subprotocol, not in the URL. Without the right token such a server refuses the page with HTTP 403 and the page only sees a failed connection (`onStatus(false)`, retried with backoff). Throws when it is not 22 or more letters, digits, `_` or `-`. |
+| `audio`          | The page's `AudioContext`, or a function that returns it (when it is created later; return `undefined` until then). The bridge tells the server whether it is `running` or `suspended` and keeps that current, so the agent can see that the page cannot sound yet. Without it the audio state is `unknown`.                                                                                                                     |
+| `info`           | Where the page's URL and title come from. Default: `location.href` and `document.title` when those globals exist. For tests and non-browser hosts.                                                                                                                                                                                                                                                                               |
+
+What `connectMcpBridge` accepts of a WebSocket: the browser's `WebSocket` or a compatible class.
+
+```typescript fragment: generated from the declarations
+type McpBridgeSocket = {
+  onopen: ((event: unknown) => void) | null;
+  onmessage: ((event: { data: unknown }) => void) | null;
+  onclose: ((event: { code?: number; reason?: string }) => void) | null;
+  onerror: ((event: unknown) => void) | null;
+  send(data: string): void;
+  close(): void;
+};
+```
+
+| Member      | What it does                                                                      |
+| ----------- | --------------------------------------------------------------------------------- |
+| `onopen`    | Connection-open callback installed by the bridge; null when unset.                |
+| `onmessage` | Incoming-frame callback installed by the bridge; null when unset.                 |
+| `onclose`   | Connection-close callback installed by the bridge; null when unset.               |
+| `onerror`   | Socket-error callback installed by the bridge; null when unset.                   |
+| `send`      | Sends one JSON text frame to the agent server; may throw if the socket is closed. |
+| `close`     | Closes this socket; the bridge decides whether to reconnect.                      |
+
+What the bridge needs of an `AudioContext`: its `state`, and `statechange` events when it has them. A real `AudioContext` fits.
+
+```typescript fragment: generated from the declarations
+type McpAudioContext = {
+  readonly state: string;
+  addEventListener?(type: "statechange", listener: () => void): void;
+  removeEventListener?(type: "statechange", listener: () => void): void;
+  resume?(): Promise<void>;
+};
+```
+
+| Member                | What it does                                                                                      |
+| --------------------- | ------------------------------------------------------------------------------------------------- |
+| `state`               | `running`, `suspended`, `closed` or (Safari) `interrupted`.                                       |
+| `addEventListener`    | Lets the bridge hear the state change; without it the state is read when the status is asked for. |
+| `removeEventListener` | Stops listening when the bridge closes.                                                           |
+| `resume`              | Used by `audioBlockedResult` to try once before it reports the audio as blocked.                  |
+
+What `McpBridgeOptions.info` returns.
+
+```typescript fragment: generated from the declarations
+type McpPageInfo = {
+  url?: string;
+  title?: string;
+};
+```
+
+| Member  | What it does      |
+| ------- | ----------------- |
+| `url`   | The page's URL.   |
+| `title` | The page's title. |
+
+One thing an agent can do in the app. Transport-neutral: the bridge, a test or plain code calls it the same way. `mcpTools` from `@audiorective/daw/mcp` returns a structurally identical type, so its tools pass straight to `connectMcpBridge`.
+
+```typescript fragment: generated from the declarations
+type McpTool = Readonly<{
+  name: string;
+  description: string;
+  inputSchema: Readonly<Record<string, unknown>>;
+  call(args: unknown): Promise<McpToolResult>;
+}>;
+```
+
+| Member        | What it does                                                                                                                                   |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`        | Unique tool identifier the agent calls; matched exactly.                                                                                       |
+| `description` | Plain-language purpose and argument guidance exposed to the agent.                                                                             |
+| `inputSchema` | JSON Schema (type `"object"`) of the arguments.                                                                                                |
+| `call`        | Should not reject: report bad arguments and failures as `{ isError: true }` results the agent can read. A rejection is sent as an error frame. |
+
+What a tool hands back: text the agent reads, whether it failed, and optional sound.
+
+```typescript fragment: generated from the declarations
+type McpToolResult = Readonly<{
+  content: string;
+  isError?: boolean;
+  data?: unknown;
+  audio?: Readonly<{
+    mimeType: string;
+    base64: string;
+  }>;
+}>;
+```
+
+| Member    | What it does                                                                                                                                                                                                |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `content` | The only text the agent receives. Put every number or fact the agent must see here, as JSON text; `data` does not reach it.                                                                                 |
+| `isError` | `true` when the call did nothing useful: bad input, a conflict, a rejection or a failure. `content` says why.                                                                                               |
+| `data`    | The same facts as `content`, as a plain value, for in-page code that calls the tool directly (a test, a UI). Never sent to the agent: the server drops it, so a number only here is invisible to the agent. |
+| `audio`   | Sound for the agent to hear, sent next to `content` as an MCP audio block.                                                                                                                                  |
+
+The standard answer for a tool that needs sound: `null` when the context is running, otherwise an `isError` result that says the browser holds audio paused until the person clicks the page, and tells the agent to ask them. It tries `resume()` once and waits `waitMs` (default 250) first, because a page that already had a gesture resumes at once. An agent cannot make the click itself.
+
+```typescript fragment: generated from the declarations
+function audioBlockedResult(
+  ctx: McpAudioContext | undefined,
+  options?: {
+    waitMs?: number;
+  },
+): Promise<{
+  content: string;
+  isError: true;
+  data: {
+    audio: BridgeAudioState;
+  };
+} | null>;
+```
+
+What the page's `AudioContext` is doing, as the page reports it. `unknown` means the app gave the bridge no context.
+
+```typescript fragment: generated from the declarations
+type BridgeAudioState = "running" | "suspended" | "interrupted" | "closed" | "unknown";
+```
+
+Who the page is, as the page reports it. A page chooses these strings, so the agent treats them as data.
+
+```typescript fragment: generated from the declarations
+type BridgePageInfo = {
+  id: string;
+  url: string;
+  title: string;
+};
+```
+
+| Member  | What it does                                                                                                                |
+| ------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `id`    | Random identifier of this page's bridge, stable across its reconnects; a different id means a different page (or a reload). |
+| `url`   | `location.href` of the page; empty when the page has no `location`.                                                         |
+| `title` | `document.title` of the page; empty when the page has no `document`.                                                        |
+
+The page's status: its identity and its audio state.
+
+```typescript fragment: generated from the declarations
+type BridgePageStatus = {
+  v: number;
+  page: BridgePageInfo;
+  audio: BridgeAudioState;
+};
+```
+
+| Member  | What it does                     |
+| ------- | -------------------------------- |
+| `v`     | Frame version, `STATUS_VERSION`. |
+| `page`  | Who the page is.                 |
+| `audio` | Whether the page can make sound. |
+
+<!-- /api -->
+
+### Param tools
+
+<!-- api: mcp/page paramTools ParamToolsOptions ParamToolsError ParamAction ParamChange ParamLike ParamLikeCheck ParamLikeRegistry ParamValues -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/mcp. Edit the JSDoc in packages/mcp/src, not this block. -->
+
+Tools over a processor's params, for an app that has no DAW: `describe_params` (names, labels, current values, `min`, `max`, `step`, `unit`, `scale`, `kind` and `choices`), `set_params` (`{ values: { name: value } }`) and one zero-argument tool per entry of `actions`. Pass the array to `connectMcpBridge`, next to your own `McpTool`s if you have any. `set_params` validates the whole patch before writing: an unknown or excluded name, a value of the wrong type, a number that is not finite or lies outside `min`..`max` (inclusive; an absent bound is unbounded) and a value outside `choices` are refused with an `isError` result that names the allowed range or choices. Nothing is written and nothing is clamped. Writes go through `param.value`, so `validate` and `bind` apply; if one throws mid-batch the earlier writes are restored and the failure is reported.
+
+```typescript fragment: generated from the declarations
+function paramTools<P extends ParamLikeRegistry, E extends keyof P & string = never>(params: P, options?: ParamToolsOptions<P, E>): McpTool[];
+```
+
+Options of `paramTools`. All optional.
+
+```typescript fragment: generated from the declarations
+type ParamToolsOptions<P, E extends keyof P & string = never> = Readonly<{
+  exclude?: readonly E[];
+  actions?: Readonly<Record<string, ParamAction<ParamValues<Omit<P, E>>>>>;
+  onChange?: (tool: string, changes: readonly ParamChange[]) => void;
+}>;
+```
+
+| Member     | What it does                                                                                                                                                                                                                                                     |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `exclude`  | Registry names the agent can neither read nor write; refused inside actions too. A name that is not in the registry throws `ParamToolsError`. Default none.                                                                                                      |
+| `actions`  | Extra tools, keyed by tool name (not `describe_params` or `set_params`). `update` is typed from the registry's value types.                                                                                                                                      |
+| `onChange` | Called once per successful `set_params` or action call that changed something, with the tool name and every param it changed (before and after, native units), so an app can keep a history to undo. Not called for refused calls. Exceptions in it are ignored. |
+
+Thrown by `paramTools` when its options are wrong: an `exclude` or action name that clashes or names no param. Fix the call; nothing is served.
+
+```typescript fragment: generated from the declarations
+class ParamToolsError extends Error {
+  constructor(message: string);
+}
+```
+
+A named agent action that changes several params at once; becomes its own zero-argument tool.
+
+```typescript fragment: generated from the declarations
+type ParamAction<V> = Readonly<{
+  description: string;
+  update: (current: Readonly<V>) => Partial<V>;
+}>;
+```
+
+| Member        | What it does                                                                                                                                                                                                                                                                                                                                                                                            |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `description` | What the action does, shown to the agent.                                                                                                                                                                                                                                                                                                                                                               |
+| `update`      | Returns the new values (native units) from the current ones. `current` has every readable param (not the excluded ones). The patch is validated exactly like `set_params`: a value outside `min`..`max` or `choices` is refused, never clamped, and the agent gets the allowed range in the error. Clamp inside `update` (for example `Math.max(20, current.cutoff * 0.7)`) so the action always lands. |
+
+One agent write to one param: registry key and native-unit values before and after.
+
+```typescript fragment: generated from the declarations
+type ParamChange = Readonly<{
+  name: string;
+  before: unknown;
+  after: unknown;
+}>;
+```
+
+| Member   | What it does                                                             |
+| -------- | ------------------------------------------------------------------------ |
+| `name`   | The param's key in the registry.                                         |
+| `before` | The value before the write, in the param's native unit; keep it to undo. |
+| `after`  | The value after the write, as the param reports it.                      |
+
+What `paramTools` needs of a param: a core `Param` (or `SchedulableParam`) fits as is, and so does any object with a `value`. Reading and writing go through `value`, so the param's own `validate` and `bind` apply.
+
+```typescript fragment: generated from the declarations
+type ParamLike<T> = {
+  value: T;
+  readonly label?: string;
+  readonly min?: number;
+  readonly max?: number;
+  readonly step?: number;
+  readonly choices?: readonly T[];
+  readonly unit?: string;
+  readonly scale?: string;
+  readonly kind?: string;
+  check?(value: unknown): ParamLikeCheck;
+};
+```
+
+| Member    | What it does                                                                                                                                                                                                                                           |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `value`   | Current value in the param's native unit; assigning it must throw to refuse (as `Param.value` does when `validate` or `choices` refuses).                                                                                                              |
+| `label`   | Display name shown to the agent; the registry key is shown when absent.                                                                                                                                                                                |
+| `min`     | Inclusive lower bound of a numeric value, in the native unit. Enforced by `set_params`; absent means unbounded below.                                                                                                                                  |
+| `max`     | Inclusive upper bound of a numeric value, in the native unit. Enforced by `set_params`; absent means unbounded above.                                                                                                                                  |
+| `step`    | Increment hint shown to the agent; not enforced.                                                                                                                                                                                                       |
+| `choices` | The only values a non-numeric param accepts; enforced by `set_params`. Absent means any value of the current type.                                                                                                                                     |
+| `unit`    | Free-text unit of the value (`"Hz"`, `"s"`); shown to the agent by `describe_params`.                                                                                                                                                                  |
+| `scale`   | How a control travels from `min` to `max` (`"linear"` or `"log"`); shown to the agent by `describe_params`.                                                                                                                                            |
+| `kind`    | What kind of control it is (`"number"`, `"choice"`, `"toggle"`, `"other"`); shown to the agent by `describe_params`.                                                                                                                                   |
+| `check`   | Asks whether a value would be accepted, without writing it. When present, `set_params` and actions validate through it and use its `message` as the refusal (core's `Param.check`); when absent they apply the `min`, `max` and `choices` rules above. |
+
+The answer of `ParamLike.check`: accepted with the value to write, or refused with the reason shown to the agent.
+
+```typescript fragment: generated from the declarations
+type ParamLikeCheck =
+  | {
+      readonly ok: true;
+      readonly value: unknown;
+    }
+  | {
+      readonly ok: false;
+      readonly message: string;
+    };
+```
+
+A registry of params keyed by name: core's `AudioProcessor['params']`.
+
+```typescript fragment: generated from the declarations
+type ParamLikeRegistry = Readonly<Record<string, ParamLike<any>>>;
+```
+
+The value type of each param in a registry: `{ cutoff: number; waveform: "sine" | "saw" }` for `{ cutoff: Param<number>; waveform: Param<"sine" | "saw"> }`.
+
+```typescript fragment: generated from the declarations
+type ParamValues<P> = {
+  readonly [K in keyof P & string]: P[K] extends ParamLike<infer T> ? T : never;
+};
+```
+
+<!-- /api -->
 
 ## Exports
 

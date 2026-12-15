@@ -4,7 +4,10 @@ import { effect } from "../detached-effect";
 import type { WavePlayer } from "@audiorective/player";
 import type { PlayerLike } from "./types";
 
-/** Everything a plain player needs. A blocked or failed play rejects as `FilePlayer.play()` does. */
+/**
+ * Everything a plain player needs: Play/Pause, seek and volume, from the reactive `currentTime` and `duration`. An unknown length is supported.
+ * A blocked or failed play rejects as `FilePlayer.play()` does (`NotAllowedError` for an autoplay block), and the view shows it as a notice. A track with no `src` also fails.
+ */
 export function fromFilePlayer(player: FilePlayer): PlayerLike {
   return {
     isPlaying: player.cells.isPlaying,
@@ -19,7 +22,10 @@ export function fromFilePlayer(player: FilePlayer): PlayerLike {
   };
 }
 
-/** Position comes from the audio clock (read per frame while playing); paused seeks arrive through `cells.playhead`. */
+/**
+ * Play/Pause, seek and volume. Position comes from the audio clock (read per frame while playing); paused seeks and committed versions arrive through `cells.playhead`.
+ * A request with no audio, or while it is still loading, rejects and the view shows it as a notice.
+ */
 export function fromWavePlayer(player: WavePlayer): PlayerLike {
   return {
     isPlaying: player.cells.isPlaying,
@@ -53,7 +59,8 @@ export function fromWavePlayer(player: WavePlayer): PlayerLike {
 
 /**
  * Start/stop and volume only. A BufferPlayer exposes no position, no reactive duration and no pause,
- * so there is no timeline, and `resumes` is false: the control reads "Stop" and play starts over.
+ * so there is no timeline, and `resumes` is false: the control reads "Stop" and play starts over. For a seekable in-memory track, use `WavePlayer`.
+ * Missing audio or a closed context rejects and shows as a notice.
  */
 export function fromBufferPlayer(player: BufferPlayer): PlayerLike {
   return {

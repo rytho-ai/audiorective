@@ -1,4 +1,4 @@
-/** Drives the Clock tick loop: `start(onTick)` begins calling `onTick` repeatedly, `stop()` ends it. A `Clock` picks one itself (`WorkerTickSource`); pass `tickSource` only for tests (`ManualTickSource`) or an offline render. Writing your own is never needed. */
+/** Drives the Clock tick loop: `start(onTick)` begins calling `onTick` repeatedly, `stop()` ends it. A `Clock` picks one itself (`WorkerTickSource`); pass `tickSource` only for tests (`ManualTickSource`) or an offline render. Writing your own is never needed. One source serves one `Clock`: the clock starts it on construction and stops it on `dispose()`, so create a fresh one per clock. */
 export interface TickSource {
   /** Begins periodic notifications; callback timing is wall-clock driven rather than audio accurate. */
   start(onTick: () => void): void;
@@ -62,7 +62,7 @@ self.onmessage = (e) => {
 `;
 
 /**
- * Web-Worker-based timer so ticks continue in background tabs (main-thread
+ * The default tick source: a Web-Worker timer, so ticks continue in background tabs (main-thread
  * setInterval/rAF throttles heavily when a tab is backgrounded). Falls back
  * to IntervalTickSource when Worker is unavailable.
  */

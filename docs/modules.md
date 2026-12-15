@@ -4,11 +4,11 @@ title: Modules
 
 A module is a processor declared as data: its params, its jacks (named inputs and outputs) and the paths between them. Declaring it gives a type that describes itself as plain JSON (for a UI, a saved patch or an agent), builds instances synchronously, and wires into [`defineGraph`](./core-processors.md#graph-helpers-definegraph) by jack, so the graph can solve its latency, refuse a loop that cannot sound, and fade cables in and out.
 
-Use a module when one thing has several named inputs and outputs, or when the same description must drive more than a class (a catalog, a patch file, agent tools). Ready-made oscillators, envelopes and the like are in [Synth modules](./synth.md); the song position as signals (`createSongClock`) is in [Clock](./clock.md#the-song-position-as-signals); a patch of modules and cables saved as JSON, with a live graph kept equal to it and tools for an agent, is [Rack](./rack.md). Use an [`AudioProcessor`](./authoring-processors.md) subclass for a single-input, single-output unit written once.
+Use a module when one thing has several named inputs and outputs, or when the same description must drive more than a class (a catalog, a patch file, agent tools). Ready-made oscillators and envelopes are in [Synth modules](./synth.md), the song position as signals is in [Clock](./clock.md#the-song-position-as-signals), and a patch saved as JSON with a live graph kept equal to it is [Rack](./rack.md). Use an [`AudioProcessor`](./authoring-processors.md) subclass for a single-input, single-output unit written once.
 
 ## Define a module
 
-`defineModule` takes `type` (a stable id for saved data), `title`, `params`, `jacks`, optional `paths`, and exactly one of `worklet` (one `AudioWorkletNode`) or `build` (native nodes). It returns a class.
+`defineModule` declares a module from its params, jacks and paths, around exactly one of `worklet`, `build` or `dsp`. It returns a class.
 
 ```typescript
 import { createCatalog, defineModule, jack, param } from "@audiorective/core";
@@ -65,42 +65,31 @@ export const Echo = defineModule({
 export const catalog = createCatalog([Amp, Echo]);
 ```
 
-- **`Type.load(context)`** loads what the type needs once per context (a worklet module registers its worklet) and is safe to call again. After it resolves, `new Type(context)` is synchronous. A worklet module constructed before `load` throws; a `build` module needs no `load`. `catalog.load(context)` loads every type. `ModuleDefinition.load` adds preparation of your own (a `build` function that creates a worklet with `env.worklet` loads it there).
-- **`Type.describe()`** returns plain JSON from the definition alone: no instance and no `AudioContext`. It lists each param (`kind`, `label`, `default`, `min`, `max`, `step`, `unit`, `scale`, `choices`), each jack (`label`, `description`, `direction`, `signal`, `voices` when it carries voices, and for a control input `moves` and the resolved `depth`) and the `paths` (`from`, `to`, `delays`).
-- **`createCatalog(items)`** returns `{ types, get(type), create(type, context, options?), load(context), describe() }` so data (a saved patch, an agent's request) names a type: `catalog.get("echo")`. Two types with one `type` throw. An item is a module type, or `catalogEntry(Type, options)` for a type that is always built with the same construction options; see [Construction options in a catalog](#construction-options-in-a-catalog).
+Call `await Type.load(context)` once per context before `new Type(context)`, or `catalog.load(context)` for every type in a catalog. Name types in a catalog with `createCatalog(items)` so data, such as a saved patch or an agent's request, can ask for one: `catalog.get("echo")`. Use `Type.describe()` to read a type as plain JSON, without an instance or an `AudioContext`.
 
 ## Params
 
-| Spec                                                                            | Instance            | Notes                                                                                               |
-| ------------------------------------------------------------------------------- | ------------------- | --------------------------------------------------------------------------------------------------- |
-| `param.number({ default, min, max, step?, label?, unit?, scale?, smoothing? })` | `SchedulableParam`  | `unit`, `scale`, `position`, `format` and `check` work as on any [`Param`](./core-params.md#paramt) |
-| `param.choice({ default, choices, label? })`                                    | `Param<"a" \| "b">` | Plain state: a worklet does not see it unless the module forwards it                                |
-| `param.toggle({ default, label? })`                                             | `Param<boolean>`    | Plain state, like a choice                                                                          |
-
-In a **worklet** module a number param is bound to the worklet's `AudioParam` of the same name (the worklet must declare it in `parameterDescriptors`). A **`dsp`** module generates its worklet and binds every param itself (see [Per-voice DSP](#per-voice-dsp)). In a **`build`** module a number param is backed by a constant signal, handed to `build` as `signals.<name>`: connect it to a native `AudioParam` whose own value is 0 (a `DelayNode`'s `delayTime` or a `GainNode`'s `gain` are 0 until you set them). `build` also gets `context`, `jacks`, the instance's `id` (a noise source can seed itself from it), `voices` (the instance's voices count), `sum(jack)` (see [Voices](#voices)) and `worklet(name, options?)`. `new Type(context, { id, params })` takes starting values; each is checked like `param.check` and a bad one throws.
+A param is a knob the module owns. Declare it with `param.number`, `param.choice` or `param.toggle`. A number param is bound to the worklet's `AudioParam` of the same name in a `worklet` module, and is handed to `build` as `signals.<name>` in a `build` module. Connect that signal to a native `AudioParam` whose own value is 0, such as a `DelayNode`'s `delayTime` or a `GainNode`'s `gain`. A choice or toggle is plain state: a worklet does not see it unless the module forwards it.
 
 ## Jacks
 
-`jack.audioIn()`, `jack.audioOut()`, `jack.controlIn({ moves?, depth? })` and `jack.controlOut()` each take `label`, `description`, `port` and `voices` (a `voices` input also takes `copy`; a control jack also takes `kind: "pitch" | "gate"`, which `describe()` and `jack.kind` report so a UI can colour a cable by what it carries, and which changes no sound: a control jack without it carries a modulation signal). **Every jack is a unity `GainNode` the module owns** (`module.jacks.out.node`): a cable is always a wire between two nodes, so the graph can solve, diff, fade and check it. A bare `AudioParam` cannot be an endpoint with the same guarantees, and an edge into one is invisible to loop detection, which is why a control input is a gain and not a param.
+A jack is a named input or output of a module, declared with `jack.audioIn`, `jack.audioOut`, `jack.controlIn` or `jack.controlOut`. A `worklet` module wires its audio jacks to the worklet's ports by order, or by `port`.
 
-- **`audioIn` and `audioOut` of a worklet module** are wired to the worklet's input and output ports: by `port`, or by order of declaration among the inputs (or outputs), not counting `moves` jacks. Two jacks on one port throw.
-- **One rule for a control input: `moves`.** `jack.controlIn({ moves: "cutoff" })` makes the library feed the jack's signal, multiplied by `depth`, into the param named `cutoff`, where it **adds** to the knob value: in a worklet module that is the worklet's `AudioParam` of that name, in a `build` module it is the param's own signal. The worklet reads the param, not a separate input. `moves` names a number param of the module, and `port` and `moves` never go on one jack. A control input without `moves` is a plain input the DSP reads itself (a worklet port).
-- **`depth`** is how far a signal of +1 moves the param: a number adds that much in the param's own unit, or `{ octaves }` multiplies the param by `2 ** (signal * octaves)`. The default is a number, **half the param's range**, `(max - min) / 2`, so a full-scale signal sweeps the whole range around its middle (a cutoff from 20 Hz to 20 kHz moves by about 10 kHz, not by 1 Hz). A number is linear in the param's unit also for a `scale: "log"` param; `{ octaves }` is the law for pitch and filter cutoff. See [Control depth in octaves](#control-depth-in-octaves).
-- **`jack.signal`** (`"audio"` or `"control"`) tells a UI or an agent how to offer the jack; the graph treats both as signal.
+To let a control input drive a param, declare it with `moves` and optionally `depth`: `jack.controlIn({ moves: "cutoff" })`. The library adds the signal to the knob value. A control input without `moves` is a plain input that the DSP reads itself. See [Control depth in octaves](#control-depth-in-octaves).
 
 ## Paths
 
-`paths` lists which input jack reaches which output jack and whether that route **delays** by at least one render quantum:
+`paths` lists which input jack reaches which output jack, and whether that route delays by at least one render quantum:
 
 ```text
 paths: [{ from: "in", to: "out", delays: true }]
 ```
 
-The default is every input reaching every output, delay-free. The graph uses the paths twice: the latency solve (a module with two independent routes does not make one wait for the other) and the loop check below. Declare `delays: true` only for a route that really holds the signal, such as one through a `DelayNode`: it makes a feedback loop through it legal.
+The default is every input reaching every output, delay-free. Declare `delays: true` only for a route that really holds the signal, such as one through a `DelayNode`.
 
 ## Voices
 
-A module instance carries a **voices count**: `new Type(context, { voices: 8 })`, a whole number from 1 to 16 (`MAX_VOICES`), 1 by default and fixed for the life of the instance. A jack made with `voices: true` carries **one channel per voice**: its `GainNode` has exactly `voices` channels, never mixed by a speaker layout. Other jacks are mono.
+A module instance carries a voices count, and a jack made with `voices: true` carries one channel per voice. Set the count with `new Type(context, { voices: 8 })`.
 
 ```typescript
 import { defineModule, jack } from "@audiorective/core";
@@ -117,7 +106,7 @@ export const Fold = defineModule({
 });
 ```
 
-The edge rules, applied by [`defineGraph`](./core-processors.md#graph-helpers-definegraph) and reported by `check` and `refused`:
+The edge rules, applied by [`defineGraph`](./core-processors.md#graph-helpers-definegraph):
 
 | From                        | Into                                             | Result                                                                                                            |
 | --------------------------- | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
@@ -126,20 +115,11 @@ The edge rules, applied by [`defineGraph`](./core-processors.md#graph-helpers-de
 | a mono output               | a mono input                                     | As before.                                                                                                        |
 | a `voices` output           | a mono input, a plain node, a processor, a param | **Refused** with `reason: "voices"`: fold the voices down first.                                                  |
 
-The refusal is static, by the jack's declaration, whatever the voices count: `graph.check(edge)` returns `{ ok: false, reason: "voices", message }` and an edge in the list lands in `graph.refused` with the same reason, naming both jacks and saying to fold the voices down first (a [`VoiceMix`](#fold-voices-down-with-voicemix), or a receiving jack with `voices: true`).
-
-The library handles the Web Audio facts a hand-built polyphony trips on, so a patch needs no twin jacks or voice-count analysis:
-
-- A worklet's output channel count is fixed when the node is made, so a `voices` output of a worklet or `dsp` module is made `voices` channels wide from the instance's voices count.
-- A mono cable and a `voices` cable on one jack both reach every voice: the mono cable ends on the jack's `spread` entry, which copies it to every channel, and the `voices` cable ends on the jack itself. Cables are plain `defineGraph` edges, faded and compensated like any other.
-- A module that folds its voices (a mixer, an output) declares the input `voices: true, copy: false`: a mono cable then ends on voice 1 only instead of being copied to every voice, so `sum` adds each cable once. A native down-mix only sums 2, 4 or 6 channels, so a `voices` input read by native nodes is folded with `sum(jack)` in `build`: a mono node carrying the exact sum of every voice, for any voice count. `module.sumVoices(jack)` does the same for a jack of an existing instance (a level tap on a `voices` output, say). `VoiceMix` is built on it.
-- An `AudioParam` input is mono, so a control input that `moves` a param on a `voices` jack needs a `dsp` module, which applies it per voice. `defineModule` throws for the other types.
-
-`module.activeVoices` (1 to `voices`, `voices` at first) limits the voices a module uses: a `dsp` module computes only the first `activeVoices` voices and leaves the rest silent, which is the cheap way to follow a Voices knob; `MidiToCv` allocates within it.
+Fold voices down with a [`VoiceMix`](#fold-voices-down-with-voicemix), or give the receiving jack `voices: true`. A module that folds its own voices declares the input `voices: true, copy: false` and reads it with `sum(jack)` in `build`. A control input that `moves` a param on a `voices` jack needs a `dsp` module.
 
 ## Per-voice DSP
 
-`dsp(kernel)` declares the DSP of a module as **mono code written once**. The library generates the `AudioWorklet`, calls `sample` once per sample frame for every active voice and keeps one `state` per voice.
+`dsp(kernel)` declares the DSP of a module as mono code written once. The library generates the `AudioWorklet`, calls `sample` once per sample frame for every active voice and keeps one `state` per voice.
 
 ```typescript
 import { defineModule, dsp, jack, param } from "@audiorective/core";
@@ -169,22 +149,11 @@ export const Vcf = defineModule({
 });
 ```
 
-- **`inputs`** is keyed by jack name: the sample of this voice (a mono jack reads the same value on every voice). A jack without a cable reads 0. A jack that `moves` a param is not in `inputs`; the library applies it.
-- **`params`** is keyed by param name, as this voice sees it: the knob value, plus what the control inputs that `moves` the param add (a number `depth` adds `depth * signal`), times `2 ** (octaves * signal)` for an octave depth. It is not clamped to the param's `min` and `max`. A choice is its index in `choices`, a toggle is 0 or 1. The values are read once per render quantum from the param's `AudioParam` (k-rate), so a knob moved by a scheduled ramp steps once per quantum.
-- **`outputs`** is keyed by jack name: write every key (each starts at 0 for every sample). A mono output takes voice 1's value.
-- **`state`** is the object `state()` made for this voice. A voice beyond `activeVoices` lets go of its state and starts from a fresh one when it is switched on; `module.reset()` makes fresh states for every voice.
-- **`connected`** is keyed by input jack name and says whether a cable reaches it now: `true` while a cable of a graph (a rack's, `defineGraph`, `connect`) ends on the jack, `false` for an unpatched one, a mono or a `voices` cable on a `voices` jack alike. A pulled cable counts as gone at once, before its fade ends. Use it to tell "unpatched" from "patched with silence", where `inputs` reads 0 for both.
-- **`voice`** is the index of the voice the call is for, 0 to `voices - 1`.
-- **`report(state)`** sends small state to the page; see [Know the inputs, report state](#know-the-inputs-report-state).
-- **`tables`** declares blocks of data the kernel reads as `io.tables.<name>`, replaced from the page with `module.tables.<name>.set`; see [Tables](#tables).
-- **`prelude`** is JavaScript that runs in the worklet before the kernel: constants, tables and helper functions the kernel calls. The kernel functions are **copied into the worklet as text**, so they cannot use variables from the code around them. A kernel that does (or that touches the page: `window`, `document`, `performance`) makes `defineModule` throw with the name it used, because the module is run once on silence when it is defined.
-- `options` adds `AudioWorkletNode` options (`processorOptions`), `latency` is in samples. Jacks are wired by order of declaration (a `dsp` module takes no `port`).
-
-The helper is named `dsp`, not for voices: a module with one voice (a sequencer, a clock) is still a kernel, and the per-voice work is the library's, not the author's. `module.worklet` is the generated `AudioWorkletNode`; its port accepts `{ reset: true }`.
+`sample` gets `inputs`, `outputs`, `params`, `state`, `connected`, `voice`, `report`, `tables` and `sampleRate`; the generated reference below lists each. The kernel functions are copied into the worklet as text, so they cannot use variables from the code around them. Put constants and helpers in the kernel's `prelude`. A kernel that breaks this makes `defineModule` throw with the name it used.
 
 ### Tables
 
-A kernel cannot take an array as a param, and the worklet cannot ask the page for one, so a block of data (a wavetable, an impulse response, a curve) is declared with **`tables`** and read with **`io.tables.<name>`**. Each table has a fixed `length` and an optional `init(index, size)` that fills it in the worklet (a function copied there as text, like the kernel: no outside variables). The table belongs to the module and is shared by every voice.
+A kernel cannot take an array as a param, so a block of data (a wavetable, an impulse response, a curve) is declared with `tables`, read with `io.tables.<name>`, and replaced from the page with `module.tables.<name>.set`.
 
 ```typescript
 import { createEngine, defineModule, dsp, jack, param } from "@audiorective/core";
@@ -225,16 +194,11 @@ await osc.tables.wave.set(
 ); // starts on that frame, 50 ms fade
 ```
 
-- **`io.tables.<name>.read(phase)`** is for a wavetable: `phase` 0 to 1 is one pass, linearly interpolated between the two nearest samples and wrapping at the end (a negative phase or one above 1 wraps too; it must be finite).
-- **`io.tables.<name>.at(index)`** is the sample at a whole index, for an impulse response or a curve (a fraction is floored; an index outside the table reads 0). **`.length`** is the declared length.
-- **`module.tables.<name>.set(data, { at?, fade?, transfer? })`** replaces the content with exactly `length` finite samples (a `Float32Array` or an array of numbers) and resolves to `{ frame, late }` once the worklet has taken it. `at` is a context time: the replace starts on that exact sample frame; a time already past starts at the next render quantum and reports `late: true`. `fade` is the crossfade in seconds (default 0.005; 0 swaps on the frame). `transfer: true` hands over the array's buffer instead of copying it.
-- **While a replace fades**, `read` and `at` return `(1 - m) * old + m * new` with `m` rising linearly from 0 to 1 over the fade, the same `m` on every voice at every frame, so the kernel needs no code for a click-free swap. A replace that lands during a fade bakes the mix so far into one table and fades from it to the new content, so nothing jumps. The old table is dropped when its fade ends: a module keeps at most the table and the one it is fading to.
-- **Offline.** A `set` that the worklet has not taken yet is part of `module.settled()`, so a render that starts after `await module.settled()` hears it, even one placed with `at`. A table keeps its content through `module.reset()`, which clears voice state only.
-- **Not in this release:** a table per voice, a replace of another length, reading a table back on the page and sharing a table between modules. Send small values to the page with `report`, and give the kernel a second table for a second sound.
+Before an offline render, `await module.settled()` so the render hears a `set`.
 
 ### Know the inputs, report state
 
-A kernel runs in the worklet and cannot ask the page anything, so two things come to it as data. **`io.connected.<jack>`** is whether a cable reaches that input jack. **`io.report({ ... })`** sends small state to the page, which reads it as the cell **`module.state`**: a plain object of numbers, strings, booleans and null, `{}` until the kernel reports. `report` merges (a key keeps its value until it is reported again), does nothing when the values equal the last reported ones, and the worklet posts at most `reportRate` times a second (default 30) and only when something changed, so calling it every sample from voice 0 is fine. A kernel whose output is not pulled by a destination does not run (a browser skips a worklet with nothing downstream), so `state` moves once the module's output reaches the speakers or a node that does.
+A kernel runs in the worklet and cannot ask the page anything. `io.connected.<jack>` tells it whether a cable reaches an input, and `io.report({ ... })` sends small state to the page as `module.state`.
 
 ```typescript
 import { createEngine, defineModule, dsp, effect, jack, param } from "@audiorective/core";
@@ -275,17 +239,15 @@ effect(() => {
 });
 ```
 
-The same port protocol serves a **custom `worklet` module**: the library posts `{ connected: { <input jack>: boolean }, linkSeq }` whenever a cable is patched or pulled (and again once the processor says `{ ready: true }`), and a processor that answers `{ linkAck: linkSeq }` makes `module.settled()` wait for it; a processor that posts `{ state: { ... } }` sets `module.state`. A port message reaches a processor at no fixed time, so before an offline render await `module.settled()` (a `dsp` module speaks the protocol; it resolves at once for a module with no worklet, and after 2 s whatever happens).
-
-`Jack.connected` is the same flag as a tracked cell on the page, for any module: `effect(() => cableLed.hidden = !seq.jacks.clock.connected.value)`. A raw `node.connect` that the graph does not know of is not counted.
+A custom `worklet` module can speak the same port protocol: the library posts `{ connected, linkSeq }` when a cable is patched or pulled, and a processor that posts `{ state: { ... } }` sets `module.state`. `Jack.connected` is the same flag as a tracked cell on the page.
 
 ## Control depth in octaves
 
-`jack.controlIn({ moves: "freq", depth: { octaves: 2 } })` makes a signal of +1 multiply the param by `2 ** 2`, and a signal of -1 by `2 ** -2`: `base * 2 ** (signal * octaves)`, exactly, with the knob value as the base. It applies **per voice** on a `voices` jack of a `dsp` module (the kernel's `params` already hold it). In a `build` module the jack is mono and `signals.<name>` is the converted signal: a small worklet computes `base * 2 ** (signal * octaves)` and the module connects it to a native param with value 0, as for any signal. Octave and number depths on one param combine as `(knob + added) * 2 ** octaves`. A custom `worklet` module cannot take an octave depth (its own worklet owns the param): use `dsp` or `build`.
+Use `depth: { octaves }` on a control input that moves a pitch or a filter cutoff: `jack.controlIn({ moves: "freq", depth: { octaves: 2 } })` makes a signal of +1 multiply the param by `2 ** 2`. It applies per voice on a `voices` jack of a `dsp` module. A custom `worklet` module cannot take an octave depth: use `dsp` or `build`.
 
 ## Fold voices down with `VoiceMix`
 
-`VoiceMix` takes a `voices` input and gives a stereo pair on its `left` and `right` outputs: the visible fold-down the edge rule asks for.
+`VoiceMix` takes a `voices` input and gives a stereo pair on its `left` and `right` outputs.
 
 ```typescript
 import { VoiceMix } from "@audiorective/core";
@@ -296,7 +258,7 @@ const mix = new VoiceMix(context, { voices: 8, params: { level: 0.7, spread: 0.4
 console.log(mix.jacks.left.direction, mix.params.spread.format());
 ```
 
-Voices are **summed**, never averaged: `level` (0 to 2, default 1) multiplies the sum. `spread` (0 to 1, default 0) puts voice `v` of `n` at pan `spread * (2v / (n - 1) - 1)`, voice 1 left and the last voice right; a single voice stays in the centre. The law is a balance: the near side keeps full level and the far side falls to 0, so `spread` 0 gives the plain sum on both sides. A mono cable into `in` is copied to every voice first, so it sums to `n` times its level.
+Voices are summed, never averaged. A mono cable into `in` is copied to every voice first, so it sums to `n` times its level.
 
 ## An instance
 
@@ -322,15 +284,11 @@ const graph = defineGraph(
 );
 ```
 
-An instance is an `AudioProcessor` with `type`, `title`, optional `id`, `params`, `jacks` (typed by key), `jack(name)` (`undefined` for a name the module lacks, for data-driven code), `paths`, `describe()` (the type's description plus `id` and each param's current `value`), `reset()`, and for a worklet module `worklet` (the `AudioWorkletNode`, to listen to its port). `reset()` clears audio state: a worklet module's processor receives `{ reset: true }` on its port, and a `build` module runs the `reset` its `build` returned; params keep their values. `build` may also return `latency` (samples) and `dispose`. `ModuleOf<typeof Amp>` is the instance type, and a subclass keeps its own. A `Module` typed without its definition (`Module`) iterates `params` and `jacks` without casts.
-
-A subclass of a module class (an app's own methods and observable state on top of the definition) can create further owned worklets with `this.createWorklet(name, options?)`, which `dispose()` closes like the module's own, and reads `module.jacks.<name>.node` to configure or tap a jack.
-
-`module.dispose()` disconnects the jacks, stops the worklet's processor (a message `{ dispose: true }`, answered by `process()` returning `false`; a custom `worklet` module must do the same, or its node stays alive) and closes its port, removes the module's `connect` edges and leaves every engine it was registered with. An instance as a plain endpoint (`[amp, echo]` or `amp.connect(echo)`) uses its first input jack and its first output jack.
+An instance is an `AudioProcessor` that also has `params`, `jacks`, `jack(name)`, `describe()` and `reset()`. `ModuleOf<typeof Amp>` is its type. Use an instance as a plain endpoint (`[amp, echo]` or `amp.connect(echo)`) to join its first input jack and first output jack. A custom `worklet` module must answer `{ dispose: true }` on its port by returning `false` from `process()`, or its node stays alive after `module.dispose()`.
 
 ## Construction options in a catalog
 
-A class that extends a module type can take constructor options a patch cannot state: `MidiToCv`'s `scale`, for a rack whose cables use another signal convention. Whoever builds from a catalog (a rack, a DAW's patch) builds through `catalog.create(type, context, options)`, and an entry made with `catalogEntry(Type, options)` carries the options every instance starts from:
+A class that extends a module type can take constructor options that a patch cannot state, such as `MidiToCv`'s `scale`. `catalogEntry(Type, options)` carries the options every instance a catalog builds starts from:
 
 ```typescript
 import { catalogEntry, createCatalog } from "@audiorective/core";
@@ -345,11 +303,11 @@ const keys = catalog.create("midi-to-cv", context, { id: "keys", voices: 8 });
 console.log(keys.voices);
 ```
 
-`options` are typed from the class's constructor (`MidiToCvOptions` here, without `id`). The options the builder passes override the entry's one by one, and `params` are laid over the entry's `params` (the entry's are defaults). `createRack` passes `id`, the patch's `params` and its `voices`, so those win and everything else (`scale`) comes from the entry. `catalog.get(type)` is still the bare class, and `describe()` is the type's own description.
+`createRack` passes `id`, the patch's `params` and its `voices`, so those win and everything else (`scale`) comes from the entry. `catalog.get(type)` is still the bare class.
 
 ## Loops
 
-A feedback loop sounds only when something in it delays by a render quantum or more; a loop in which every hop passes signal at once is silent in Web Audio. `defineGraph` therefore treats a loop as **delay-free only when every hop is known to be**: wires between native nodes other than a `DelayNode`, and module paths not declared `delays: true`. A loop through a `DelayNode`, a delaying path or a plain `AudioProcessor` (whose inside is unknown) is allowed.
+A feedback loop sounds only when something in it delays by a render quantum or more. `defineGraph` leaves out an edge that would close a loop in which every hop is delay-free, and lists it in `graph.refused`. A loop through a `DelayNode`, a path declared `delays: true` or a plain `AudioProcessor` is allowed.
 
 ```typescript fragment: continues the Amp and Echo definitions above, imported from the module that holds them
 import { defineGraph } from "@audiorective/core";
@@ -369,12 +327,11 @@ if (!verdict.ok && verdict.reason === "delay-free-loop") {
 }
 ```
 
-- **`graph.check(edge, { without })`** is a dry run (`without` lists edges to treat as removed, such as the cable being moved): `{ ok: true }`, or `{ ok: false, reason, message }` with `reason` one of `"delay-free-loop"` (with `loop`, the modules on the loop in order, by `id`), `"direction"` (an edge from an input jack or into an output jack) and `"duplicate"`. The loop above is allowed because it passes Echo's delaying path.
-- **`graph.refused`** is a tracked `ReadonlyCell` of the edges the graph left out of its last solve, each `{ edge, reason, message, loop? }`. `defineGraph` accepts edges in list order and leaves out the one that would close a delay-free loop, so a wrong cable never silences a patch; show `refused` to the user or the agent.
+Show `graph.refused` to the user or the agent, so a wrong cable never goes unexplained.
 
 ## Fade and compensation, per edge
 
-Edge options `fade` (seconds) and `compensate`, and graph options `fade` and `compensate`, shape each cable:
+Set `fade` (seconds) so a cable that is patched or pulled while sound plays does not click, and `compensate: false` on control cables so a delay does not shift them against the audio they move. Both go on an edge, or on the graph as a default:
 
 ```typescript fragment: continues the Amp and Echo definitions above, imported from the module that holds them
 import { defineGraph } from "@audiorective/core";
@@ -391,12 +348,9 @@ defineGraph(
 );
 ```
 
-- **`fade`** makes a cable that is added ramp in from silence over `fade` seconds, and a cable that is removed decay to silence over `fade` seconds before its nodes are released, so patching while sound plays does not click. The graph's `fade` is the default for edges that give none; `fade: 0` on an edge connects at once. A fading edge runs through its own gate `GainNode`, also when the edge is uncompensated or ends at an `AudioParam`. A graph built with a default `fade` fades its first edges in too. The options of an edge that stays in the list take effect when the edge is added again.
-- **`compensate: false`** keeps one edge out of latency compensation: no compensating delay, no gate for compensation, and no part in the join-point arrival math (it still counts for loops and `reaches`). Use it for control cables, where a delay would shift the control signal against the audio it moves, and where a join of control signals would otherwise get a compensating `DelayNode` per cable.
-
 ## Keep nodes equal to a list
 
-`engine.keyed(list, { key, create })` keeps one value per item, the node counterpart of what `defineGraph` does for edges:
+`engine.keyed(list, { key, create })` keeps one value per item of a list, the node counterpart of what `defineGraph` does for edges. Use it with a patch whose modules come and go:
 
 ```typescript fragment: continues the Amp and Echo definitions above, imported from the module that holds them
 import { AudioEngine, cell, type GraphEdge } from "@audiorective/core";
@@ -433,9 +387,849 @@ engine.defineGraph(
 );
 ```
 
-`keyed` runs `create` once for each new key (untracked, so what `create` reads does not subscribe it), keeps the value of a key that stays, and disposes the value of a key that vanished. A created `AudioProcessor` is registered with the engine. When an engine graph has a `fade`, a vanished value is disposed once the edges touching it have faded out. `get(key)` and `values()` are tracked, so an effect or a graph that reads them follows the list; `dispose()` disposes every value now (the engine calls it on its own `dispose()`). Two items with one key throw.
+Use `engine.resources()` after a cycle of adding and removing modules to catch a leak.
 
-`engine.resources()` returns `{ processors, edges }`: the processors registered with the engine and the edges held by its graphs and by `connect` calls on its context. Assert it is unchanged after a cycle of adding and removing modules to catch a leak. Native node counts are not available from Web Audio, so they are not there.
+## Reference
+
+### Module definition
+
+<!-- api: core defineModule ModuleDefinition ModuleType ModuleOptions ModuleOf Module ModuleBuildEnv ModuleBuilt ModuleWorklet ModulePathSpec ModulePath MAX_VOICES -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/core. Edit the JSDoc in packages/core/src, not this block. -->
+
+Declares a module: its params, jacks and the paths between them, around either one `AudioWorkletNode` (`worklet`) or native nodes (`build`). Returns a class with a static `type`, `title`, `describe()` and `load(context)`; `new Type(context, { id, params })` is synchronous once `load` has resolved.
+
+```typescript fragment: generated from the declarations
+function defineModule<const P extends Record<string, ModuleParamSpec>, const J extends Record<string, JackSpec>>(
+  definition: ModuleDefinition<P, J>,
+): ModuleType<P, J>;
+```
+
+The definition `defineModule` takes.
+
+```typescript fragment: generated from the declarations
+interface ModuleDefinition<P extends Record<string, ModuleParamSpec>, J extends Record<string, JackSpec>> {
+  type: string;
+  title: string;
+  description?: string;
+  params: P;
+  jacks: J;
+  paths?: readonly ModulePathSpec<J>[];
+  worklet?: ModuleWorklet;
+  dsp?: DspKernel<any>;
+  build?: (env: ModuleBuildEnv<P, J>) => ModuleBuilt | void;
+  load?: (context: BaseAudioContext) => Promise<void>;
+}
+```
+
+| Member        | What it does                                                                                                                                                                                                                                                                                         |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `type`        | Stable id used in saved data, for example `"vcf"`.                                                                                                                                                                                                                                                   |
+| `title`       | Display name.                                                                                                                                                                                                                                                                                        |
+| `description` | One sentence on what the module does.                                                                                                                                                                                                                                                                |
+| `params`      | The module's params.                                                                                                                                                                                                                                                                                 |
+| `jacks`       | The module's jacks.                                                                                                                                                                                                                                                                                  |
+| `paths`       | Which input reaches which output and whether the route delays. Default: every input reaches every output, delay-free.                                                                                                                                                                                |
+| `worklet`     | One `AudioWorkletNode`. Number params bind to its AudioParams of the same name; jacks map to its inputs and outputs by `port`. Exactly one of `worklet`, `build` and `dsp`.                                                                                                                          |
+| `dsp`         | Mono DSP written once (see `dsp`): the library generates the worklet, runs it for every voice and applies each control input to the param it moves, per voice. Exactly one of `worklet`, `build` and `dsp`. Jacks are wired by order (no `port`); a choice or toggle reaches the kernel as a number. |
+| `build`       | Native nodes: wire the jacks and params inside. Exactly one of `worklet`, `build` and `dsp`.                                                                                                                                                                                                         |
+| `load`        | Extra asynchronous preparation (for example registering a worklet the `build` function creates); `load` runs it once per context.                                                                                                                                                                    |
+
+What `defineModule` returns: a class with a static description.
+
+```typescript fragment: generated from the declarations
+interface ModuleType<
+  P extends Record<string, ModuleParamSpec> = Record<string, ModuleParamSpec>,
+  J extends Record<string, JackSpec> = Record<string, JackSpec>,
+> {
+  new (context: BaseAudioContext, options?: ModuleOptions<P>): Module<P, J>;
+  readonly type: string;
+  readonly title: string;
+  describe(): ModuleDescription;
+  load(context: BaseAudioContext): Promise<void>;
+}
+```
+
+| Member       | What it does                                                                                                                                                                                                                                                                                     |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `type`       | The definition's `type`.                                                                                                                                                                                                                                                                         |
+| `title`      | The definition's `title`.                                                                                                                                                                                                                                                                        |
+| `describe()` | Plain JSON. Needs no instance and no AudioContext.                                                                                                                                                                                                                                               |
+| `load()`     | Loads what the type needs (its worklet) once per context; safe to call again. After it resolves, `new` is synchronous. A worklet module throws if constructed before it; a `build` module needs no `load` unless its definition gives one. `ModuleDefinition.load` adds preparation of your own. |
+
+The options of a module constructor.
+
+```typescript fragment: generated from the declarations
+interface ModuleOptions<P> {
+  id?: string;
+  params?: Partial<ValuesOf<P>>;
+  voices?: number;
+}
+```
+
+| Member   | What it does                                                                                                                                                  |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`     | Names this instance in loop reports and saved data.                                                                                                           |
+| `params` | Starting values; each is checked like a write and a bad one throws.                                                                                           |
+| `voices` | How many voices the instance carries: the channels of each of its `voices` jacks, a whole number from 1 to 16. Fixed for the life of the instance. Default 1. |
+
+The instance type of a module class (a subclass keeps its own type).
+
+```typescript fragment: generated from the declarations
+type ModuleOf<T extends abstract new (...args: any[]) => Module<any, any>> = InstanceType<T>;
+```
+
+A processor declared as data: params, jacks and the paths between them. `defineModule` returns a subclass of this; every jack is a `GainNode` the module owns, so a module's cables are plain wires the graph can solve, diff, fade and check for loops.
+
+```typescript fragment: generated from the declarations
+class Module<
+  P extends Record<string, ModuleParamSpec> = Record<string, ModuleParamSpec>,
+  J extends Record<string, JackSpec> = Record<string, JackSpec>,
+> extends AudioProcessor<any, any> {
+  readonly type: string;
+  readonly title: string;
+  readonly id?: string;
+  readonly voices: number;
+  readonly params: ParamsOf<P>;
+  readonly jacks: {
+    readonly [K in keyof J]: Jack;
+  };
+  readonly paths: readonly ModulePath[];
+  readonly worklet: AudioWorkletNode | undefined;
+  readonly [MODULE_BRAND] = true;
+  readonly state: ReadonlyCell<Readonly<Record<string, ReportValue>>>;
+  readonly tables: Readonly<Record<string, ModuleTable>>;
+  get input(): AudioNode | undefined;
+  get output(): AudioNode | undefined;
+  settled(): Promise<void>;
+  get activeVoices(): number;
+  set activeVoices(n: number);
+  onActiveVoices(listener: (n: number) => void): () => void;
+  sumVoices(jack: Jack): GainNode;
+  jack(name: string): Jack | undefined;
+  describe(): ModuleInstanceDescription;
+  reset(): void;
+  dispose(): void;
+}
+```
+
+| Member             | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `type`             | The definition's `type`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `title`            | The definition's `title`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `id`               | The id given to the constructor, or undefined.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `voices`           | The voices count given to the constructor (1 by default): the channels of every `voices` jack.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `params`           | The module's params, typed from the definition.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `jacks`            | The module's jacks by key.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `paths`            | The declared routes from input jacks to output jacks; the graph's latency and loop checks follow them.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `worklet`          | The module's `AudioWorkletNode`, for a worklet module (to listen to its port); undefined for a `build` module.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `[MODULE_BRAND]`   | Marks a module for the graph without importing this class. Not for application code.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `state`            | What the module's `dsp` kernel has reported with `io.report(...)`, merged: a plain object of numbers, strings, booleans and null, `{}` until the kernel reports. Updates at most `reportRate` times a second (default 30) and only when a reported value changed. Always `{}` for a module that is not a `dsp` module. Tracked. A browser runs a worklet only when its output reaches the destination, so `state` moves once the module's output reaches the speakers or a node that does.                                                                                                                                                                                                                                        |
+| `tables`           | The tables the module's `dsp` kernel declared, by name: `module.tables.wave.set(data, { at, fade })` replaces one while the module plays. Naming a table the kernel did not declare throws and lists the declared ones. Empty for a module without `tables`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `input`            | The unity gain behind the first input jack, so a module is an endpoint like any processor; undefined when it has no input.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `output`           | The gain behind the first output jack; undefined when it has no output.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `settled()`        | Resolves when a worklet module's processor exists and has taken the latest state of its input jacks (`io.connected`). A port message reaches a processor at no fixed time, so an offline render that starts before it could run its first quanta with the old state; await this before `startRendering()`. A `dsp` module speaks the protocol; a custom `worklet` is waited for once it has answered a `{ connected, linkSeq }` message with `{ linkAck: linkSeq }` (post `{ ready: true }` when made, so the first message is not missed). A `tables.<name>.set` that the worklet has not yet taken is waited for too, so a render that follows hears it. Resolves at once for any other module, and after 2 s whatever happens. |
+| `activeVoices`     | How many of the module's voices are live: 1 to `voices`, `voices` at first. A `dsp` module computes only the first `activeVoices` voices (the rest are silent and start clean when switched on), which is the cheap way to follow a Voices knob; other module types keep the number for their own use (`MidiToCv` allocates within it).                                                                                                                                                                                                                                                                                                                                                                                           |
+| `onActiveVoices()` | Calls `listener(n)` each time `activeVoices` is set; returns a function that stops it. A meter of a `voices` jack follows the count this way.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `sumVoices()`      | A mono node that carries the exact sum of every voice of one of this module's `voices` jacks (an output to tap its level, say), for any voice count. The module owns the node and releases it on dispose. The jack must be one of this module's with `voices: true`.                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `jack()`           | A jack by name, for data-driven code; undefined when the module has no such jack.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `describe()`       | The type's description with this instance's `id` and the current value of every param.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `reset()`          | Clears audio state: delay lines, envelopes, phases. A worklet module's processor gets the message `{ reset: true }`; a `build` module runs the `reset` its function returned. Params keep their values, and so do a `dsp` module's `tables`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `dispose()`        | Releases the jacks, params, signals and the worklet, removes the module's `connect` edges and leaves every engine it was registered with. Safe to call twice. The worklet's processor gets the message `{ dispose: true }` and stops by returning `false` from `process()`; a custom `worklet` module must do the same, or its node stays alive.                                                                                                                                                                                                                                                                                                                                                                                  |
+
+What `build` gets to wire a native module.
+
+```typescript fragment: generated from the declarations
+interface ModuleBuildEnv<P, J> {
+  context: BaseAudioContext;
+  id: string | undefined;
+  voices: number;
+  params: ParamsOf<P>;
+  jacks: {
+    readonly [K in keyof J]: GainNode;
+  };
+  signals: {
+    readonly [K in keyof P as P[K] extends NumberParamSpec ? K : never]: AudioNode;
+  };
+  sum(jack: GainNode): GainNode;
+  worklet(name: string, options?: AudioWorkletNodeOptions): AudioWorkletNode;
+}
+```
+
+| Member      | What it does                                                                                                                                                                                                                                       |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `context`   | The context the module is built on.                                                                                                                                                                                                                |
+| `id`        | The `id` given to the constructor, or undefined (a noise source can seed itself from it, for example).                                                                                                                                             |
+| `voices`    | The instance's voices count: the channels of every `voices` jack, 1 by default.                                                                                                                                                                    |
+| `params`    | The module's params.                                                                                                                                                                                                                               |
+| `jacks`     | The unity `GainNode` behind every jack: connect an input jack into your nodes and your nodes into an output jack. A `voices` jack has `voices` channels (explicit, discrete).                                                                      |
+| `signals`   | Each number param as a signal: a node whose output is the knob value plus what the param's control inputs add, times `2 ** (octaves * signal)` for a control input with an octave depth. Connect it to a native `AudioParam` whose own value is 0. |
+| `sum()`     | A mono node that carries the sum of every voice of a `voices` input jack, exact for any voice count (a native down-mix only sums 2, 4 and 6 channels). The module owns it and releases it on dispose.                                              |
+| `worklet()` | Creates an `AudioWorkletNode` the module owns and closes on dispose. The worklet must have been registered by `load`.                                                                                                                              |
+
+What `build` may return.
+
+```typescript fragment: generated from the declarations
+interface ModuleBuilt {
+  latency?: number;
+  reset?(): void;
+  dispose?(): void;
+}
+```
+
+| Member      | What it does                                                                 |
+| ----------- | ---------------------------------------------------------------------------- |
+| `latency`   | Processing delay in samples that delay compensation adds up. Default 0.      |
+| `reset()`   | Called by `module.reset()`: clear delay lines, envelopes and phases.         |
+| `dispose()` | Called once by `module.dispose()`, before the jacks and params are released. |
+
+The worklet a module is built around.
+
+```typescript fragment: generated from the declarations
+interface ModuleWorklet {
+  name: string;
+  source: string;
+  latency?: number;
+  options?: AudioWorkletNodeOptions;
+}
+```
+
+| Member    | What it does                                                                                                                                                      |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`    | The name the processor registers itself under.                                                                                                                    |
+| `source`  | The worklet module's JavaScript source, loaded by `load`.                                                                                                         |
+| `latency` | Processing delay in samples that delay compensation adds up. Default 0.                                                                                           |
+| `options` | Extra `AudioWorkletNode` options (`processorOptions`, `outputChannelCount`, `channelInterpretation`, ...). The port counts come from the jacks unless given here. |
+
+One route in a definition's `paths`.
+
+```typescript fragment: generated from the declarations
+interface ModulePathSpec<J> {
+  from: JackKeys<J, "in">;
+  to: JackKeys<J, "out">;
+  delays?: boolean;
+}
+```
+
+| Member   | What it does                                                                                                                                                                                                                                                                                                                                                         |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `from`   | The input jack's key.                                                                                                                                                                                                                                                                                                                                                |
+| `to`     | The output jack's key.                                                                                                                                                                                                                                                                                                                                               |
+| `delays` | True when the route delays by at least one render quantum; default false. Declare it only for a route that really holds the signal, such as one through a `DelayNode`: it makes a feedback loop through the module legal. The graph uses paths for the latency solve (a module with two independent routes does not make one wait for the other) and the loop check. |
+
+One declared route through a module: `from` (an input jack) reaches `to` (an output jack), and `delays` says whether the route holds the signal for at least one render quantum.
+
+```typescript fragment: generated from the declarations
+interface ModulePath {
+  from: string;
+  to: string;
+  delays: boolean;
+}
+```
+
+| Member   | What it does                                                                                                            |
+| -------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `from`   | The input jack's key.                                                                                                   |
+| `to`     | The output jack's key.                                                                                                  |
+| `delays` | True when the route delays by at least one render quantum, which makes a feedback loop through it legal. Default false. |
+
+The most voices a module instance can carry (channels of a `voices` jack).
+
+```typescript fragment: generated from the declarations
+MAX_VOICES = 16;
+```
+
+<!-- /api -->
+
+### Params and descriptions
+
+<!-- api: core param NumberParamSpec ChoiceParamSpec ToggleParamSpec ModuleParamSpec ParamsOf ValuesOf ModuleDescription ParamDescription ParamValueDescription JackDescription ModuleInstanceDescription -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/core. Edit the JSDoc in packages/core/src, not this block. -->
+
+Factories for the params of a module definition.
+
+```typescript fragment: generated from the declarations
+param: {
+  number: (options: Omit<NumberParamSpec, "kind">) => NumberParamSpec;
+  choice: <const T extends string>(options: Omit<ChoiceParamSpec<T>, "kind">) => ChoiceParamSpec<T>;
+  toggle: (options: Omit<ToggleParamSpec, "kind">) => ToggleParamSpec;
+}
+```
+
+A number param of a module: a `SchedulableParam` on the instance.
+
+```typescript fragment: generated from the declarations
+interface NumberParamSpec {
+  readonly kind: "number";
+  readonly default: number;
+  readonly min: number;
+  readonly max: number;
+  readonly step?: number;
+  readonly label?: string;
+  readonly unit?: string;
+  readonly scale?: ParamScale;
+  readonly smoothing?: number;
+}
+```
+
+| Member      | What it does                                                                |
+| ----------- | --------------------------------------------------------------------------- |
+| `kind`      | Marks a number param.                                                       |
+| `default`   | Starting value, and what `reset()` writes back.                             |
+| `min`       | Lower bound for a control, in the param's unit.                             |
+| `max`       | Upper bound for a control, in the param's unit.                             |
+| `step`      | Increment for a control; absent means continuous.                           |
+| `label`     | Display name; defaults to the param's key.                                  |
+| `unit`      | Free-text unit, such as `"Hz"` or `"s"`.                                    |
+| `scale`     | How a control travels from `min` to `max`: `"linear"` (default) or `"log"`. |
+| `smoothing` | Seconds a `.value` write takes to settle; default 0.                        |
+
+A param that is one of a fixed list of strings: a `Param<T>` on the instance.
+
+```typescript fragment: generated from the declarations
+interface ChoiceParamSpec<T extends string = string> {
+  readonly kind: "choice";
+  readonly default: T;
+  readonly choices: readonly T[];
+  readonly label?: string;
+}
+```
+
+| Member    | What it does                               |
+| --------- | ------------------------------------------ |
+| `kind`    | Marks a choice param.                      |
+| `default` | Starting value; one of `choices`.          |
+| `choices` | The only values the param accepts.         |
+| `label`   | Display name; defaults to the param's key. |
+
+An on/off param: a `Param<boolean>` on the instance.
+
+```typescript fragment: generated from the declarations
+interface ToggleParamSpec {
+  readonly kind: "toggle";
+  readonly default: boolean;
+  readonly label?: string;
+}
+```
+
+| Member    | What it does                               |
+| --------- | ------------------------------------------ |
+| `kind`    | Marks a toggle param.                      |
+| `default` | Starting value.                            |
+| `label`   | Display name; defaults to the param's key. |
+
+Any param of a module definition.
+
+```typescript fragment: generated from the declarations
+type ModuleParamSpec = NumberParamSpec | ChoiceParamSpec | ToggleParamSpec;
+```
+
+The typed `params` registry of a module made from the param specs `P`.
+
+```typescript fragment: generated from the declarations
+type ParamsOf<P> = {
+  readonly [K in keyof P]: ParamOf<P[K]>;
+};
+```
+
+The plain values of the params `P`, keyed like the specs.
+
+```typescript fragment: generated from the declarations
+type ValuesOf<P> = {
+  [K in keyof P]: ValueOf<P[K]>;
+};
+```
+
+What a module type says of itself, as plain JSON: no instance and no `AudioContext` needed.
+
+```typescript fragment: generated from the declarations
+interface ModuleDescription {
+  type: string;
+  title: string;
+  description?: string;
+  params: Record<string, ParamDescription>;
+  jacks: Record<string, JackDescription>;
+  paths: ModulePath[];
+}
+```
+
+| Member        | What it does                                                       |
+| ------------- | ------------------------------------------------------------------ |
+| `type`        | The definition's `type`.                                           |
+| `title`       | Display name.                                                      |
+| `description` | One sentence on what the module does.                              |
+| `params`      | Every param by key.                                                |
+| `jacks`       | Every jack by key.                                                 |
+| `paths`       | Which input reaches which output, and which of those routes delay. |
+
+What `describe()` says of one param.
+
+```typescript fragment: generated from the declarations
+interface ParamDescription {
+  kind: "number" | "choice" | "toggle";
+  label: string;
+  default: number | string | boolean;
+  min?: number;
+  max?: number;
+  step?: number;
+  unit?: string;
+  scale?: ParamScale;
+  choices?: readonly string[];
+}
+```
+
+| Member    | What it does                          |
+| --------- | ------------------------------------- |
+| `kind`    | What kind of control the param wants. |
+| `label`   | Display name.                         |
+| `default` | Starting value.                       |
+| `min`     | Lower bound of a number param.        |
+| `max`     | Upper bound of a number param.        |
+| `step`    | Increment of a number param.          |
+| `unit`    | Unit of a number param.               |
+| `scale`   | Control travel of a number param.     |
+| `choices` | The values a choice param accepts.    |
+
+What `describe()` says of one param on an instance: the description plus its current value.
+
+```typescript fragment: generated from the declarations
+interface ParamValueDescription extends ParamDescription {
+  value: number | string | boolean;
+}
+```
+
+| Member  | What it does           |
+| ------- | ---------------------- |
+| `value` | The param's value now. |
+
+What `describe()` says of one jack.
+
+```typescript fragment: generated from the declarations
+interface JackDescription {
+  label: string;
+  description?: string;
+  direction: "in" | "out";
+  signal: "audio" | "control";
+  moves?: string;
+  depth?: ModDepth;
+  port?: number;
+  voices?: boolean;
+  copy?: false;
+  kind?: "pitch" | "gate";
+}
+```
+
+| Member        | What it does                                                                                                              |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `label`       | Display name.                                                                                                             |
+| `description` | One sentence on what the jack does.                                                                                       |
+| `direction`   | Which way the jack faces.                                                                                                 |
+| `signal`      | What the jack carries.                                                                                                    |
+| `moves`       | The param a control input moves.                                                                                          |
+| `depth`       | How far a signal of +1 moves the `moves` param (the default is resolved): a number in the param's unit, or `{ octaves }`. |
+| `port`        | The worklet port, when the definition fixed one.                                                                          |
+| `voices`      | True when the jack carries one channel per voice of the module instance. Absent for a mono jack.                          |
+| `copy`        | False for a `voices` input whose mono cable ends on voice 1 only (`copy: false`). Absent otherwise.                       |
+| `kind`        | `"pitch"` or `"gate"` for a control jack declared with that kind; absent for audio and for a modulation signal.           |
+
+What `describe()` says of an instance: the type's description plus its `id` and the current value of every param.
+
+```typescript fragment: generated from the declarations
+interface ModuleInstanceDescription extends Omit<ModuleDescription, "params"> {
+  id?: string;
+  voices: number;
+  params: Record<string, ParamValueDescription>;
+}
+```
+
+| Member   | What it does                                        |
+| -------- | --------------------------------------------------- |
+| `id`     | The id given to the constructor, when there is one. |
+| `voices` | The instance's voices count.                        |
+| `params` | Every param by key, with its current value.         |
+
+<!-- /api -->
+
+### Jacks
+
+<!-- api: core jack JackOptions ControlInOptions JackSpec JackDirection JackSignal ModDepth OctaveDepth Jack -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/core. Edit the JSDoc in packages/core/src, not this block. -->
+
+Factories for the jacks of a module definition.
+
+```typescript fragment: generated from the declarations
+jack: {
+  audioIn: (options?: JackOptions) => JackSpec<"in">;
+  audioOut: (options?: JackOptions) => JackSpec<"out">;
+  controlIn: (options?: ControlInOptions) => JackSpec<"in">;
+  controlOut: (options?: JackOptions) => JackSpec<"out">;
+}
+```
+
+Options every jack factory takes.
+
+```typescript fragment: generated from the declarations
+interface JackOptions {
+  label?: string;
+  description?: string;
+  port?: number;
+  voices?: boolean;
+  copy?: boolean;
+  kind?: "pitch" | "gate";
+}
+```
+
+| Member        | What it does                                                                                                                                                                                                                                                                                       |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `label`       | Display name; defaults to the jack's key.                                                                                                                                                                                                                                                          |
+| `description` | One sentence for a UI tooltip or an agent: what the jack does.                                                                                                                                                                                                                                     |
+| `port`        | For a `worklet` module: the worklet's input or output index this jack is wired to. Default: the order of declaration among the module's inputs (or outputs), not counting `moves` jacks. Not allowed together with `moves`.                                                                        |
+| `voices`      | The jack carries one channel per voice: as many channels as the module instance's `voices`. A mono output into a `voices` input is copied to every voice; a `voices` output into a mono input is refused (fold the voices down first, for example with `VoiceMix`). Default false: one channel.    |
+| `copy`        | For a `voices` input: whether a mono cable is copied to every voice (default true). `false` ends a mono cable on voice 1 only, for a module that folds its voices into one signal (`sum`) and must not count the copies: a mono cable is then summed once and a `voices` cable once per voice.     |
+| `kind`        | What a control jack carries, for a UI or an agent that colours cables: `"pitch"` (1 per octave) or `"gate"` (0 or 1, a rising edge starts something). A control jack without it carries a modulation signal (an envelope, an LFO, a level). Only a control jack may have one; it changes no sound. |
+
+Options of `jack.controlIn`.
+
+```typescript fragment: generated from the declarations
+interface ControlInOptions extends JackOptions {
+  moves?: string;
+  depth?: ModDepth;
+}
+```
+
+| Member  | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `moves` | The key of a number param this jack moves: the library feeds the jack's signal, multiplied by `depth`, into the param, where it adds to the knob value. In a `worklet` module that is the worklet's `AudioParam` of the same name; in a `build` module it is the param's own signal (`signals.<name>`). The module's DSP reads the param, not a separate input. Not allowed together with `port`. A control input without `moves` is a plain input the DSP reads itself.        |
+| `depth` | How far a signal of +1 moves the `moves` param: a number adds that much in the param's own unit (default: half the param's range, `(max - min) / 2`); `{ octaves }` multiplies the param by `2 ** (signal * octaves)`, exactly; use it for pitch and filter cutoff, because a number is linear in the param's unit also for a `scale: "log"` param. An octave depth needs a `dsp` or `build` module. With both kinds on one param the value is `(knob + added) * 2 ** octaves`. |
+
+A jack as declared by `jack.audioIn`, `jack.audioOut`, `jack.controlIn` or `jack.controlOut`.
+
+```typescript fragment: generated from the declarations
+interface JackSpec<D extends JackDirection = JackDirection> extends ControlInOptions {
+  readonly direction: D;
+  readonly signal: JackSignal;
+}
+```
+
+| Member      | What it does              |
+| ----------- | ------------------------- |
+| `direction` | Which way the jack faces. |
+| `signal`    | What the jack carries.    |
+
+Which way a jack faces: `"in"` takes a signal into the module, `"out"` sends one out of it.
+
+```typescript fragment: generated from the declarations
+type JackDirection = "in" | "out";
+```
+
+What a jack carries: `"audio"` or `"control"` (a signal that moves a knob). The graph treats both as plain signal; the label tells UIs and agents how to draw and offer the jack.
+
+```typescript fragment: generated from the declarations
+type JackSignal = "audio" | "control";
+```
+
+How far a control signal of +1 moves the param it feeds: a number in the param's own unit, or `{ octaves }` for an exact exponential law around the knob value.
+
+```typescript fragment: generated from the declarations
+type ModDepth = number | OctaveDepth;
+```
+
+An exponential control depth: a signal of +1 multiplies the param by `2 ** octaves`.
+
+```typescript fragment: generated from the declarations
+interface OctaveDepth {
+  octaves: number;
+}
+```
+
+| Member    | What it does                                                          |
+| --------- | --------------------------------------------------------------------- |
+| `octaves` | Octaves a signal of +1 moves the param; negative values move it down. |
+
+A named input or output of a module instance: the `GainNode` behind it and what the module says about it. Use a jack as an endpoint in `defineGraph` edges. Every jack is a unity `GainNode` the module owns (`jack.node`), so a cable is always a wire between two nodes that the graph can solve, diff, fade and check. A control input is a gain, not an `AudioParam`, for the same reason.
+
+```typescript fragment: generated from the declarations
+class Jack {
+  readonly name: string;
+  readonly label: string;
+  readonly description?: string;
+  readonly direction: JackDirection;
+  readonly signal: JackSignal;
+  readonly moves?: string;
+  readonly depth?: ModDepth;
+  readonly port?: number;
+  readonly voices: boolean;
+  readonly copy: boolean;
+  readonly kind?: "pitch" | "gate";
+  readonly spread?: GainNode;
+  readonly node: GainNode;
+  readonly owner: Module;
+  readonly connected: ReadonlyCell<boolean>;
+  constructor(init: {
+    name: string;
+    label: string;
+    description?: string;
+    direction: JackDirection;
+    signal: JackSignal;
+    moves?: string;
+    depth?: ModDepth;
+    port?: number;
+    voices?: boolean;
+    copy?: boolean;
+    kind?: "pitch" | "gate";
+    spread?: GainNode;
+    node: GainNode;
+    owner: Module;
+    onLink?: (connected: boolean) => void;
+  });
+}
+```
+
+| Member        | What it does                                                                                                                                                                                                                                                                                                                                                             |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `name`        | The jack's key in the module definition.                                                                                                                                                                                                                                                                                                                                 |
+| `label`       | Display name.                                                                                                                                                                                                                                                                                                                                                            |
+| `description` | One sentence on what the jack does, when the definition gave one.                                                                                                                                                                                                                                                                                                        |
+| `direction`   | Which way the jack faces.                                                                                                                                                                                                                                                                                                                                                |
+| `signal`      | What the jack carries.                                                                                                                                                                                                                                                                                                                                                   |
+| `moves`       | The param this control input moves, when it has one.                                                                                                                                                                                                                                                                                                                     |
+| `depth`       | How far a signal of +1 moves the `moves` param (see `ModDepth`); undefined without `moves`.                                                                                                                                                                                                                                                                              |
+| `port`        | The worklet port the jack is wired to, for a worklet module; undefined for a `moves` jack and for a build module.                                                                                                                                                                                                                                                        |
+| `voices`      | True when the jack carries one channel per voice of its module (`module.voices`).                                                                                                                                                                                                                                                                                        |
+| `copy`        | False for a `voices` input declared with `copy: false`: a mono cable ends on voice 1 only.                                                                                                                                                                                                                                                                               |
+| `kind`        | `"pitch"` or `"gate"` for a control jack declared with that `kind`; undefined for audio and for a plain modulation signal.                                                                                                                                                                                                                                               |
+| `spread`      | For a `voices` input of a module with more than one voice: the mono entry that copies a mono cable to every voice. The graph ends a cable that is not a `voices` output here. Undefined otherwise.                                                                                                                                                                       |
+| `node`        | The unity `GainNode` that is this jack: cables connect to it, the module's DSP reads from or writes to it.                                                                                                                                                                                                                                                               |
+| `owner`       | The module this jack belongs to.                                                                                                                                                                                                                                                                                                                                         |
+| `connected`   | True while a cable of a graph (`defineGraph`, `AudioProcessor.connect`, a rack) touches this jack: an input has a cable going in, an output one going out. A removed cable counts as gone at once, before its fade has finished. A raw `node.connect` the graph does not know of is not counted. A `dsp` kernel reads it for its input jacks as `io.connected`. Tracked. |
+
+<!-- /api -->
+
+### Per-voice DSP
+
+<!-- api: core dsp DspKernel DspIo DspTable DspTableSpec ReportValue ModuleTable TableSetOptions TableSetResult -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/core. Edit the JSDoc in packages/core/src, not this block. -->
+
+Declares the DSP of a module as a mono kernel: the library generates the `AudioWorklet`, runs `sample` for every voice of every sample frame and keeps one `state` per voice. Pass the result as `defineModule({ dsp })`. The name is neutral on purpose: a module with one voice (a sequencer, a clock) is still written as a kernel. A kernel that reads a block of data declares it in `tables`.
+
+```typescript fragment: generated from the declarations
+function dsp<S = undefined, T extends string = string>(kernel: DspKernel<S, T>): DspKernel<S, T>;
+```
+
+Mono DSP written once, for `defineModule({ dsp })`.
+
+```typescript fragment: generated from the declarations
+interface DspKernel<S = undefined, T extends string = string> {
+  tables?: Readonly<Record<T, DspTableSpec>>;
+  state?: () => S;
+  sample(io: DspIo<S, T>): void;
+  prelude?: string;
+  options?: AudioWorkletNodeOptions;
+  latency?: number;
+  reportRate?: number;
+}
+```
+
+| Member       | What it does                                                                                                                                                                                                                                                                                                        |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tables`     | Blocks of data the kernel reads, by name, shared by every voice: a wavetable, an impulse response, a curve. Read them with `io.tables.<name>`; replace one while the module plays with `module.tables.<name>.set(data)`, which crossfades. `module.reset()` leaves the content as it is.                            |
+| `state`      | Makes the state of one voice. Called once per voice when the module is built and again for a voice that is reset. Default: no state.                                                                                                                                                                                |
+| `sample()`   | Runs once per sample frame for each active voice. Read `inputs` and `params`, write every key of `outputs`.                                                                                                                                                                                                         |
+| `prelude`    | JavaScript source that runs in the worklet before the kernel: constants, tables and helper functions the kernel calls. The kernel functions are copied into the worklet as text, so they cannot use variables from the code around them; whatever they need besides `Math` and the other worklet globals goes here. |
+| `options`    | Extra `AudioWorkletNode` options, such as `processorOptions`. The port counts and channel counts come from the jacks.                                                                                                                                                                                               |
+| `latency`    | Processing delay in samples that delay compensation adds up. Default 0.                                                                                                                                                                                                                                             |
+| `reportRate` | The most posts per second `io.report` makes to the page, 1 to 120. Default 30.                                                                                                                                                                                                                                      |
+
+What a dsp kernel reads and writes for one sample frame of one voice.
+
+```typescript fragment: generated from the declarations
+interface DspIo<S = undefined, T extends string = string> {
+  readonly tables: Readonly<Record<T, DspTable>>;
+  readonly inputs: Readonly<Record<string, number>>;
+  outputs: Record<string, number>;
+  readonly params: Readonly<Record<string, number>>;
+  state: S;
+  readonly connected: Readonly<Record<string, boolean>>;
+  readonly voice: number;
+  report(state: Readonly<Record<string, ReportValue>>): void;
+  readonly sampleRate: number;
+}
+```
+
+| Member       | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tables`     | The kernel's tables by name, shared by every voice. Each is the one value the voices all see: while a replace fades, every voice reads the same mix at the same frame.                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `inputs`     | The module's input jacks that move no param, by jack name: this voice's sample. A jack without a cable reads 0. A mono jack reads the same value on every voice.                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `outputs`    | The module's output jacks, by jack name: write each one. A mono output takes voice 1's value.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `params`     | The module's params, by param name, as this voice sees them: the knob value, plus what the control inputs that `moves` the param add (`depth` per unit) and times `2^(octaves * signal)` for an octave depth. A choice is its index in `choices`; a toggle is 0 or 1. Not clamped to the param's `min` and `max`.                                                                                                                                                                                                                                                                                                      |
+| `state`      | This voice's own state, the object `state()` made for it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `connected`  | Whether a cable reaches each input jack, by jack name: `true` while a cable of a graph (a rack's, `defineGraph`, `connect`) ends on it, `false` for an unpatched jack. A `voices` jack counts a mono or a `voices` cable alike. It changes within a render quantum or two of the cable being patched or pulled (a pulled cable counts as gone at once, before its fade ends), the same for every voice, so a kernel can tell "unpatched" from "patched with silence" and fall back to its own clock.                                                                                                                   |
+| `voice`      | The index of the voice this call is for, 0 to `voices - 1`. A kernel that reports state usually does so from voice 0 only.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `report()`   | Sends small state to the page: the values given become `module.state.value` (merged into what was reported before; a key keeps its value until it is reported again). Call it from `sample` whenever a value changes, such as the step a sequencer is on; a call whose values equal the last reported does nothing and costs one comparison per key, and the worklet posts at most `reportRate` times a second (default 30) and only when something changed. The state belongs to the module, not to a voice: every voice's calls write the same object. Values are numbers, strings, booleans or null; keep it small. |
+| `sampleRate` | The context's sample rate in Hz.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+
+One table a kernel reads in the worklet. Both readers return the crossfaded value while a `module.tables.<name>.set` fades in.
+
+```typescript fragment: generated from the declarations
+interface DspTable {
+  readonly length: number;
+  read(phase: number): number;
+  at(index: number): number;
+}
+```
+
+| Member   | What it does                                                                                                                                                                                                                                          |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `length` | The table's fixed length in samples.                                                                                                                                                                                                                  |
+| `read()` | The value at `phase`, where 0 to 1 is one pass over the table: linear interpolation between the two nearest samples, wrapping at the end (phase 1 is phase 0). `phase` must be finite; a negative phase or one above 1 wraps. Use it for a wavetable. |
+| `at()`   | The sample at the whole index `index` (a fraction is floored); an index outside 0 to `length - 1` reads 0. Use it for an impulse response or a curve.                                                                                                 |
+
+The declaration of one table of a kernel.
+
+```typescript fragment: generated from the declarations
+interface DspTableSpec {
+  length: number;
+  init?: (index: number, size: number) => number;
+}
+```
+
+| Member   | What it does                                                                                                                                                                                                                                                                                                  |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `length` | The table's length in samples, a whole number from 2 to 1048576. Fixed: `set` replaces the content with exactly this many samples.                                                                                                                                                                            |
+| `init`   | The starting content, `init(index, size)` with `size` the table's length in samples: called once per index in the worklet, so it is copied there as text and cannot use variables from the code around it (put helpers in the kernel's `prelude`). A result that is not finite becomes 0. Default: all zeros. |
+
+A value a kernel reports to the page: what survives a structured clone and stays small.
+
+```typescript fragment: generated from the declarations
+type ReportValue = number | string | boolean | null;
+```
+
+One table of a `dsp` module, as the page sees it.
+
+```typescript fragment: generated from the declarations
+interface ModuleTable {
+  readonly length: number;
+  set(data: ArrayLike<number>, options?: TableSetOptions): Promise<TableSetResult>;
+}
+```
+
+| Member   | What it does                                                                                                                                                                                                                                                                                  |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `length` | The table's length in samples, as the kernel declared it.                                                                                                                                                                                                                                     |
+| `set()`  | Replaces the content with `data`, crossfaded. Resolves once the worklet has taken the replace: applied, or queued for `at` (a render that starts after `await module.settled()` hears it). Throws `RangeError` when `data` is not exactly `length` samples or has a value that is not finite. |
+
+What `module.tables.<name>.set` takes.
+
+```typescript fragment: generated from the declarations
+interface TableSetOptions {
+  at?: number;
+  fade?: number;
+  transfer?: boolean;
+}
+```
+
+| Member     | What it does                                                                                                                                                                                                                    |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `at`       | The context time in seconds at which the new content starts to fade in; the worklet places it on that exact sample frame. Default: the next render quantum. A time already past applies at the next quantum and reports `late`. |
+| `fade`     | How long the crossfade from the old content to the new takes, in seconds: 0 swaps on the frame, the default is 0.005. A replace that lands while a fade runs bakes the mix so far first, then fades from that.                  |
+| `transfer` | Hand over the array's buffer instead of copying it (a `Float32Array` that spans its whole buffer; any other input is copied). The caller must not use the array afterwards.                                                     |
+
+Where a `set` landed.
+
+```typescript fragment: generated from the declarations
+interface TableSetResult {
+  frame: number;
+  late: boolean;
+}
+```
+
+| Member  | What it does                                                                                                |
+| ------- | ----------------------------------------------------------------------------------------------------------- |
+| `frame` | The context frame the replace starts on (it fades in from there).                                           |
+| `late`  | `at` had already passed when the worklet received the set, so it starts at the next render quantum instead. |
+
+<!-- /api -->
+
+### Voice mix
+
+<!-- api: core VoiceMix -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/core. Edit the JSDoc in packages/core/src, not this block. -->
+
+Folds the voices of a `voices` input into a stereo pair: the visible fold-down a `voices` output needs before it reaches a mono input. Voice `v` of `n` sits at pan `spread * (2v / (n - 1) - 1)` (voice 1 left, the last voice right; a single voice is centred) with a balance law: the near side stays at full level and the far side falls to 0. `spread` 0 gives the plain sum on both sides. Voices are summed, never averaged.
+
+```typescript fragment: generated from the declarations
+VoiceMix: ModuleType<
+  {
+    readonly level: NumberParamSpec;
+    readonly spread: NumberParamSpec;
+  },
+  {
+    readonly in: JackSpec<"in">;
+    readonly left: JackSpec<"out">;
+    readonly right: JackSpec<"out">;
+  }
+>;
+```
+
+<!-- /api -->
+
+### Catalogs
+
+<!-- api: core createCatalog catalogEntry Catalog CatalogEntry ConstructionOptions -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/core. Edit the JSDoc in packages/core/src, not this block. -->
+
+Groups module types so data (a saved patch, an agent's request) can name them: `catalog.get("vcf")`. An item is a module type, or a `catalogEntry(Type, options)` that gives the type construction options of its own. Throws when two types share a name.
+
+```typescript fragment: generated from the declarations
+function createCatalog(items: ReadonlyArray<ModuleType | CatalogEntry>): Catalog;
+```
+
+A module type that carries fixed construction options for `createCatalog`: whoever builds from the catalog (`createRack`, a DAW's patch) calls `catalog.create(type, context, ...)`, which starts from these options. Use it for what the module's constructor takes and a patch cannot state, such as `MidiToCv`'s `scale`; `params` given here are defaults the instance's own `params` override, and `voices`, when the builder passes one, wins.
+
+```typescript fragment: generated from the declarations
+function catalogEntry<T extends ModuleType>(type: T, options: Omit<ConstructionOptions<T>, "id">): CatalogEntry<T>;
+```
+
+What `createCatalog` returns: a set of module types looked up by name.
+
+```typescript fragment: generated from the declarations
+interface Catalog {
+  readonly types: readonly ModuleType[];
+  get(type: string): ModuleType | undefined;
+  create(type: string, context: BaseAudioContext, options?: ModuleOptions<any>): Module;
+  load(context: BaseAudioContext): Promise<void>;
+  describe(): ModuleDescription[];
+}
+```
+
+| Member       | What it does                                                                                                                                                                                                                                                                                             |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `types`      | The types, in the order given.                                                                                                                                                                                                                                                                           |
+| `get()`      | The type with this `type` name, or undefined.                                                                                                                                                                                                                                                            |
+| `create()`   | Builds an instance of the type named `type`, starting from the options its catalog entry carries (`catalogEntry`): `options` override them one by one, and `options.params` are laid over the entry's `params`. Throws when the catalog has no such type. Synchronous once `load(context)` has resolved. |
+| `load()`     | Loads every type for the context (and the worklet of `engine.meter`); after it resolves every type constructs synchronously.                                                                                                                                                                             |
+| `describe()` | The description of every type, as plain JSON.                                                                                                                                                                                                                                                            |
+
+A module type with construction options of its own, made by `catalogEntry`.
+
+```typescript fragment: generated from the declarations
+interface CatalogEntry<T extends ModuleType = ModuleType> {
+  readonly type: T;
+  readonly options: Omit<ConstructionOptions<T>, "id">;
+}
+```
+
+| Member    | What it does                                               |
+| --------- | ---------------------------------------------------------- |
+| `type`    | The module type.                                           |
+| `options` | The options every instance the catalog builds starts from. |
+
+The options a module class's constructor takes after the context: `ModuleOptions` for a defined module, its own extension (`MidiToCvOptions`) for a subclass.
+
+```typescript fragment: generated from the declarations
+type ConstructionOptions<T> = T extends new (context: BaseAudioContext, options?: infer O) => unknown ? NonNullable<O> : never;
+```
+
+<!-- /api -->
 
 ## Common errors
 

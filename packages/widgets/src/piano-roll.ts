@@ -19,7 +19,12 @@ const DEFAULT_VELOCITY = 100 / 127;
 /** Half the width of a velocity handle: bars never sit closer than this to the lane edge. */
 const VELOCITY_INSET = 7;
 const VELOCITY_REACH = 9;
-/** Mounts a piano-roll view into `root`; returns a handle whose `dispose` removes it. */
+/**
+ * Mounts a piano-roll view into `root`; returns a handle whose `dispose` removes it. Every time it shows is in beats (quarter notes); velocity is 0..1.
+ * A move or resize gesture previews inside the widget and calls `onNoteEdit({ kind, previous, note })` once on release. A resize never makes a note shorter than 1/64 beat, or its own length when it is already shorter.
+ * When `onNoteAdd`, `onNoteEdit` or `onNoteDelete` throws, the gesture ends without the change and the error is logged and held in the handle's `error`.
+ * A custom model is any object with the four `PianoRollModel` methods.
+ */
 export function mountPianoRoll(root: HTMLElement, options: PianoRollOptions): PianoRollHandle {
   const container = document.createElement("section");
   container.className = "ar-widget ar-piano-roll";

@@ -16,6 +16,7 @@ import {
 } from "@audiorective/core";
 
 export type PadSpec = Readonly<{
+  /** Nonempty and unique within the bank. */
   id: string;
   /** A decoded sample or a sound factory. */
   sound: Sound;
@@ -39,9 +40,17 @@ export type PadSettings = Readonly<{
 }>;
 
 export type PadBankOptions = Readonly<{
-  /** Start value of `params.voices`: at most this many hits sound at once (a positive integer). A hit beyond it fades out the oldest one at its own start time over `params.release`. Default unlimited. */
+  /**
+   * Start value of `params.voices`: at most this many hits sound at once (a positive integer). Default unlimited.
+   * A hit that would be the `voices + 1`-th takes the oldest sounding hit (the one that starts first) at its own start time, with the `release` fade, through the same gate as choke.
+   * A hit queued ahead takes its voice when it begins, not when it is queued, and stopping it before it starts retracts the take.
+   * A hit already cut by a choke or a stop is not taken again.
+   * A hit whose sound ends on its own before a take is dropped from the count, which retracts a take that is no longer needed.
+   * `params.voices` can change at run time: lowering it fades the oldest sounding hits from now on, raising it takes nothing back, and `Infinity` means no cap.
+   * With a cap, `cells.activeVoices` and `cells.playing` leave out a hit from the moment it starts to fade, so `activeVoices` never exceeds `voices`. Without a cap, a fading hit counts until its fade ends.
+   */
   voices?: number;
-  /** Start value of `params.release`: seconds of fade-out applied when a voice is released; changes apply to voices released afterwards. Default 0.005. */
+  /** Start value of `params.release`: seconds of fade-out applied when a voice is cut, taken or stopped; `params.release.value = seconds` changes it live and applies to voices released afterwards. Default 0.005. */
   release?: number;
   /** Aborting the signal calls `dispose()`. */
   signal?: AbortSignal;
@@ -72,8 +81,19 @@ type Hit = {
 };
 
 /**
- * Named pads that each play their own sound, with choke groups. The caller owns the AudioContext and routing:
- * its output is not connected, `pads.connect(context.destination)`.
+ * Named pads that each play their own sound, with choke groups and an optional voice cap. The caller owns the AudioContext and routing:
+ * its output is not connected, `pads.connect(context.destination)`. An `OfflineAudioContext` works.
+ * Each pad plays a `Sound` (a note name, a buffer or a sound factory). Use it instead of core `Sampler` when a sequencer can edit or cancel a hit after the Clock has scheduled it, or when a future closed-hat hit must choke an open-hat hit only if that closed hit still exists.
+ * Both take the same `Sound` and `PlayOptions`.
+ *
+ * Choke: a hit in a choke group cuts every sounding voice of the pads in the same `group`, its own pad included, with the `release` fade, at its own native audio start time, even if it was scheduled first. Pads without a `group` layer freely. A committed choke whose deadline has arrived keeps its fade and cannot be undone; cancelling a hit before the deadline retracts its pending choke.
+ *
+ * `volume` scales only the bank `output`; a routed pad bypasses it. `cells.activeVoices` counts sounding voices (a hit scheduled ahead joins at its start time).
+ * `cells.playing` lists the ids of pads with a sounding voice, in pad order. `cells.pads` lists the current pad specs and changes on `assign` and `configure`.
+ * `cells.stolen` counts the takes the voice cap has made, a number that only grows; a retracted take never shows.
+ * For Clock-owned sequenced hits, wrap the voice as a `CancellableEvent` and pass it to `window.own(event, when)`, then call `clock.refresh()` after pattern edits. Manual hits stay unregistered.
+ * Aborting `options.signal` calls `dispose()`.
+ *
  * A native gain gate carries future choke so stopping the incoming hit before it starts can retract it.
  * Each pad feeds the bank `output` through its own gain; `routePad` redirects that gain, so pads in one choke group can have separate effects.
  */
@@ -314,6 +334,11 @@ export class PadBank extends AudioProcessor<
 
   /**
    * Play pad `id` once. Returns the voice, or null for an unknown id.
+   * Options are `velocity` (clamped to 0..1, applied once), `when` (a past time plays now), `pitch` (semitones: a buffer follows it as playback rate, a factory reads `hit.pitch`), `offset`, `duration`, `loop`, `loopStart` and `loopEnd`.
+   * A hit is held until its sound ends or the voice is stopped: a buffer plays to its end, a factory returns its own `duration` or sounds until `stop`.
+   * Non-finite values throw the `Sound hit needs ...` errors.
+   * A hit's own `loop`, `loopStart` and `loopEnd` override the pad's. With `loop`, `duration` is how long the loop is held before its release. A looping hit counts in `cells.activeVoices` and `cells.playing` until it is released. A factory or note-name pad ignores `loop`.
+   * The returned voice's `stop()` with no time or a past time releases it now; `stop(when)` schedules the release and is retractable like choke. A later `stop(when)` replaces an earlier pending one, and a stop after release has begun does nothing. Stopping a hit before it starts drops it and removes its choke.
    * A hit in a choke group fades out every sounding voice of the group at its own start time; stopping it before it starts retracts that.
    */
   trigger(id: string, options: PlayOptions = {}): Voice | null {
@@ -391,8 +416,8 @@ export class PadBank extends AudioProcessor<
 
   /**
    * Send one pad's sound to `destination` instead of the bank `output`, or back to it with `null`.
-   * Choke still works across pads routed apart, because it acts on each hit's gate before the routing.
-   * The caller owns `destination`; the bank only adds and removes its own edge into it. Unknown pad IDs throw.
+   * Choke still works across pads routed apart, because it acts on each hit's gate before the routing, so two pads in one group can feed different effects and still cut each other.
+   * The caller owns `destination`; the bank only adds and removes its own edge into it, and `dispose()` leaves the destination connected to the rest of your graph. Unknown pad IDs throw.
    */
   routePad(id: string, destination: AudioNode | null): void {
     this.assertAlive();
@@ -405,7 +430,8 @@ export class PadBank extends AudioProcessor<
   /**
    * Change a pad's choke group or loop settings for the hits triggered from now on; a key left out keeps its value,
    * and `group: null` or `undefined` (also `loop`, `loopStart`, `loopEnd` set to `undefined`) clears it.
-   * A hit already triggered keeps the group it had, so a choke compares each hit's own group. Updates `cells.pads`. Unknown pad IDs throw.
+   * A hit already triggered keeps the group it had, so a choke compares each hit's own group: a sounding hit of a pad that has since left the group is still cut by a later hit of the group, and a hit triggered before the pad joined a group is not.
+   * Use it for mute groups a player edits at run time instead of keeping your own list of live voices. Updates `cells.pads`. Unknown pad IDs throw.
    */
   configure(id: string, settings: PadSettings): void {
     this.assertAlive();
@@ -422,7 +448,7 @@ export class PadBank extends AudioProcessor<
     this.padStore.value = Object.freeze(untracked(() => this.padStore.value).map((item) => (item === pad ? Object.freeze(next as PadSpec) : item)));
   }
 
-  /** Replace a pad's sound; its sounding voices are released. */
+  /** Replace a pad's sound; its current and future hits are released and their future choke is retracted. */
   assign(id: string, sound: Sound): void {
     this.assertAlive();
     const pad = this.pad(id);

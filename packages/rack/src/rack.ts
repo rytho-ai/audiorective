@@ -130,6 +130,9 @@ const sameParam = (a: unknown, b: unknown) => Object.is(a, b);
  * Keeps a graph of live modules equal to a patch: a module for each entry of `patch.modules` (kept while its id and type stay), a cable for each entry of `patch.cables` that can exist (faded in
  * and out, with its `depth` as a gain), and each param at the value the patch states. The patch is the complete saved state: standalone, every edit and every knob moved on a module is
  * written into it; under a host (`host` and `apply` instead of `engine`) the host owns it, and the rack only follows. `problems` lists what could not be wired.
+ *
+ * The patch keeps what was written: a loaded file's `params: {}` stays empty and `1234.5678` stays `1234.5678` (the 32-bit twin an `AudioParam` reads back is never written), and only
+ * `rack.add` fills a new module's defaults. Under a host, `rack.dispose()` leaves the host's context and destination alone.
  */
 export function createRack(options: RackOptions): Rack {
   const hosted = options.host !== undefined;

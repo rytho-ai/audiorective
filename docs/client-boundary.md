@@ -2,15 +2,11 @@
 title: Server-rendered frameworks
 ---
 
-audiorective is client-only. `createEngine` builds a real `AudioContext`, so an engine module evaluated on a server throws `EngineEnvironmentError`.
-
-In Next.js, Remix, or Astro, mount the audio subtree behind a client-only boundary and use the plain API inside it. There is nothing SSR-specific to configure.
+audiorective is client-only. `createEngine` builds a real `AudioContext`, so an engine module evaluated on a server throws `EngineEnvironmentError`. In Next.js, Remix or Astro, mount the audio subtree behind a client-only boundary and use the plain API inside it.
 
 ## `'use client'` is not a boundary
 
-It marks a module as part of the client bundle. It does **not** stop the server from evaluating it — React still renders client components on the server to produce initial HTML, so `createEngine` runs in Node and throws.
-
-You need a boundary that skips the server render entirely.
+`'use client'` marks a module as part of the client bundle, but React still renders client components on the server, so `createEngine` runs in Node and throws. Use a boundary that skips the server render.
 
 ## The pattern
 
@@ -37,7 +33,7 @@ In the app router, `next/dynamic` with `ssr: false` must be called from a client
 <AudioWorkspace client:only="react" />
 ```
 
-**Inside the island**, module-scope `createEngine` is correct and canonical — the island guarantees the module only ever loads in a browser:
+**Inside the island**, call `createEngine` at module scope, because the island loads the module only in a browser:
 
 ```ts
 // audio/engine.ts — only ever imported from inside the island
@@ -50,11 +46,11 @@ export const { EngineProvider, useEngine } = createEngineContext(engine);
 
 ## Choosing the seam
 
-**Inside**: the engine module, and anything that imports it _transitively_. That last word is where this usually goes wrong — one engine-dependent hook re-exported from an otherwise-safe module pulls the whole audio graph into every page that imports it.
+Put the engine module, and anything that imports it transitively, inside the island. One engine-dependent hook re-exported from an otherwise safe module pulls the audio graph into every page that imports it.
 
-**Outside**: SEO text, navigation, layout, and reactive state with no Web Audio dependency. A plain `Cell` is just a signal, so a document model built on `Cell` is safe to read anywhere and usually belongs outside, keeping the static parts of the page prerendered.
+Put SEO text, navigation, layout and state with no Web Audio dependency outside. A plain `Cell` is just a signal, so a document model built on `Cell` is safe to read anywhere.
 
-Three rules that decide most seams:
+Three rules decide most seams:
 
 - **One provider per island.** If two sibling components both need the engine, put the island above both — two providers means two `autoStart` listeners on the document.
 - **Anything you want in the prerendered HTML must live outside the island**, including children passed into it. The island renders nothing on the server.
@@ -62,7 +58,7 @@ Three rules that decide most seams:
 
 ## For non-browser environments
 
-Supplying a context bypasses the check entirely — this is how you run against a mock or a host-provided context:
+Passing a context skips the environment check, so you can run against a mock or a host-provided context:
 
 ```ts fragment: application sketch; app-specific classes or callbacks omitted
 createEngine(setup, { context });

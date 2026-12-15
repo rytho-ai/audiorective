@@ -15,8 +15,8 @@ interface RulerEntry {
 /**
  * Owns the transport anchor + tempo curve — the beat<->time mapping itself.
  * Conversions are valid even while paused or before a Clock ever ticks.
- * Beat position is never stored beyond the anchor; see the clock design
- * spec's "The core is three things" section.
+ * Beat position is never stored beyond the anchor: it is derived, so it does not drift over a long session. The beat is the quarter-note axis unit; it
+ * carries no bars or downbeat until a ruler interprets it.
  */
 export class Timeline<TRulers extends Record<string, Ruler<unknown, unknown>> = Record<never, never>> {
   /** Tempo in beats per minute; a scheduled curve, so beat and time conversions follow its ramps. */

@@ -136,11 +136,11 @@ export type WaveformSelectorOptions = (
   audition?: boolean;
   /** Optional callback for half-open output-seconds selections; null clears the selection. */
   onSelectionChange?: (selection: Selection | null) => void;
-  /** Optional output-seconds positions for beat and downbeat guides. */
+  /** Optional beat and downbeat guides in original source seconds. The selector remaps them through `sourceToOutput` after edits. */
   grid?: {
-    /** Beat-guide positions in output seconds; an empty array draws no guides. */
+    /** Beat-guide positions in original source seconds; an empty array draws no guides. */
     beats: number[];
-    /** Bar-boundary guide positions in output seconds; an empty array draws no guides. */
+    /** Bar-boundary guide positions in original source seconds; an empty array draws no guides. */
     downbeats: number[];
   };
   /** Replace waveform drawing while retaining the selector's interaction and audio. */
@@ -148,7 +148,7 @@ export type WaveformSelectorOptions = (
 };
 
 export interface WaveformSelectorHandle extends PluginTarget<TimeViewPluginContext> {
-  /** Settles after the initial load; resolves immediately without an initial source. */
+  /** Settles after the initial load; resolves immediately without an initial source. Rejects if the initial load fails, so catch it. */
   readonly ready: Promise<void>;
   /** Player audio output for caller-owned routing; connecting it is the caller's responsibility. */
   readonly output: AudioNode;
@@ -162,11 +162,11 @@ export interface WaveformSelectorHandle extends PluginTarget<TimeViewPluginConte
   getAmplitudeZoom(): number;
   /** Scroll this view to output seconds. */
   scrollTo(seconds: number): void;
-  /** Replace the source. Only the latest request may update the widget. */
+  /** Replaces the audio and clears the selection. The latest request wins, even when an earlier decode finishes later. A failed current request rejects and sets `error`; a later load can recover. Catch the rejection. */
   load(source: string | File): Promise<void>;
-  /** Aborts the player's current load and discards its pending result. */
+  /** Aborts the player's current load and discards its pending result. On a shared player this affects every observing selector; disposing a borrowed view leaves the caller's load running. */
   cancelLoad(): void;
-  /** Commits a half-open output-seconds range; null clears the selection. */
+  /** Commits a half-open output-seconds range without starting playback; null clears the selection. Endpoints must be finite and satisfy `0 <= start < end <= duration`. */
   setSelection(selection: Selection | null): void;
   /** Returns the latest player and view snapshot; audio positions use output seconds. */
   getState(): WaveformSelectorState;
@@ -185,7 +185,7 @@ export type WaveformPeaks = {
   /** Source extent represented by these peak arrays, in seconds. */
   duration: number;
 };
-/** Peaks with their `duration` in seconds, or an AudioBuffer. */
+/** Peaks with their `duration` in seconds, or an AudioBuffer. `{ peaks }` is one symmetric amplitude per bin; `{ min, max }` needs matching nonempty arrays; an AudioBuffer's extrema are computed across channels. Peak values must be finite and `duration` finite and positive. */
 export type WaveformData =
   | {
       /** Per-bin linear peak magnitudes, ordered along the source time axis. */
@@ -214,7 +214,12 @@ export interface WaveformRendererInstance {
   /** Releases resources owned by this attachment or view; safe to call twice. */
   dispose?(): void;
 }
-/** Mount drawing once. The widget owns the container and calls dispose on cleanup. */
+/**
+ * Mount drawing once. The widget owns the container and calls dispose on cleanup.
+ * The widget calls `render` initially and on data, zoom and size changes; scrolling is native DOM movement and does not call it. Apply `amplitudeZoom` yourself if you want the public amplitude control; the default renderer clips enlarged peaks at the view's edges.
+ * The container is decorative and ignores pointer events: use a plugin for interactive overlays. A canvas renderer owns its backing resolution, and a live color or theme change is the renderer's job.
+ * The widget calls the returned `dispose()` once, including after an initial `render` failure. A factory that throws before returning must release its own extra resources. Renderer exceptions propagate to the caller of a synchronous operation; cleanup exceptions are logged and do not stop the rest of cleanup.
+ */
 export type WaveformRenderer = (container: HTMLElement) => WaveformRendererInstance;
 /** The visible window: `duration` is the full length in seconds; scroll and zoom are in pixels. */
 export type WaveformViewport = Readonly<{
@@ -274,7 +279,7 @@ export interface WaveformPluginContext extends WidgetPluginContext {
   scrollBy(pixels: number): void;
   /** Returns viewport bounds in client-space CSS pixels. */
   getViewportRect(): DOMRect;
-  /** Mount a full-size overlay; position children using timeToX(). */
+  /** Mount a full-size overlay; position children using timeToX(). Overlays default to `pointer-events: none`; an interactive child opts in with `pointer-events: auto`, and a control that handles its own pointer gesture calls `preventDefault()` on pointerdown so selection does not claim it. */
   mountOverlay(element: HTMLElement): Unsubscribe;
   /** Subscribes to viewport changes; returns a function that stops listening. */
   onViewportChange(listener: (viewport: WaveformViewport) => void): Unsubscribe;

@@ -26,7 +26,10 @@ export type ClipPianoRollModel = PianoRollModel & {
 const BAR = 4;
 const endOf = (notes: readonly MidiNote[]) => notes.reduce((end, n) => Math.max(end, n.start + n.duration), 0);
 
-/** Binds a piano roll to `clip`: `mountPianoRoll(root, { model: pianoRollModel(clip), onNoteEdit })`. */
+/**
+ * Binds a piano roll to `clip`: `mountPianoRoll(root, { model: pianoRollModel(clip), onNoteEdit })`.
+ * `getState()` returns a frozen snapshot that stays the same object until the notes, duration or selection change. `subscribe(listener)` runs once per commit and not on subscribe. The selection belongs to the model, and nothing clears it implicitly.
+ */
 export function pianoRollModel(clip: MidiClip, options: PianoRollModelOptions = {}): ClipPianoRollModel {
   const selection = cell<MidiRange | null>(null);
   const length = options.duration;

@@ -2,11 +2,9 @@
 title: PlayCanvas
 ---
 
-PlayCanvas bindings for `@audiorective/core`. The integration layer between an audiorective engine and a PlayCanvas application. Audio always lives in core; this package provides the scene-side glue — wiring the engine's `AudioContext` into PlayCanvas's `SoundManager`, and syncing scene transforms onto audio nodes.
+PlayCanvas bindings for `@audiorective/core`. Audio always lives in core. This package shares the engine's `AudioContext` with PlayCanvas's `SoundManager` and syncs entity transforms onto audio nodes. It ships `attach` (engine and app setup) and `bindPanner` (entity transform to `PannerNode`). See the [Reference](#reference).
 
-It follows the same **anchor model** as `@audiorective/threejs`: audiorective owns the entire audio graph (source → effects → `Spatial` panner → destination), and the renderer only drives the panner's transform. The whole audio layer is reused verbatim across renderers. Pre-panner effects (FOH-style EQ, bus compression, instrument coloration) are simply how you wire the graph — they come for free, with no special hook.
-
-Today the package ships `attach` (engine ↔ app setup) and `bindPanner` (entity transform → `PannerNode`).
+It follows the same anchor model as `@audiorective/threejs`: audiorective owns the whole audio graph (source, effects, `Spatial` panner, destination), and the renderer only drives the panner's transform.
 
 ## Dependencies
 
@@ -19,18 +17,6 @@ Today the package ships `attach` (engine ↔ app setup) and `bindPanner` (entity
     "playcanvas": ">=2.18.1"
   }
 }
-```
-
-The package binds almost entirely against PlayCanvas's stable public API (`Entity` transforms, the app `update` event), so it tracks the `peerDependencies` range without a pinned version matrix. Per-PR CI exercises it against the lockfile-pinned version.
-
-## Package structure
-
-```
-playcanvas/src/
-├── attach.ts        # share AudioContext + autoStart on the canvas
-├── bindPanner.ts    # entity world transform → PannerNode (per frame, glided)
-├── pose.ts          # internal: the change-only, gliding pose write
-└── index.ts
 ```
 
 ## Exports
@@ -48,14 +34,7 @@ types: BindPannerOptions, PannerBinding
 
 ## `attach(engine, app)`
 
-One-call setup that does two things:
-
-1. **Shares the `AudioContext`** between the engine and PlayCanvas's `SoundManager`.
-2. **Arms gesture autostart** on `app.graphicsDevice.canvas` via `engine.core.autoStart(canvas)`.
-
-Returns a detach function that unhooks the autostart listener.
-
-Accepts either a bare `AudioEngine` or the `{ core: AudioEngine }` wrapper returned by `createEngine`.
+`attach` shares the engine's `AudioContext` with PlayCanvas and starts the engine on the first gesture on the canvas.
 
 ```typescript
 import * as pc from "playcanvas";
@@ -70,61 +49,29 @@ const detach = attach(engine, app); // share AudioContext + arm autoStart
 
 ### AudioContext sharing — two valid orderings
 
-PlayCanvas's `SoundManager` lazy-creates an `AudioContext` on first use.
-
-**Path A — engine first (recommended).** `attach()` installs `engine.core.context` into PlayCanvas's `SoundManager` before any sound plays.
-
-**Path B — PlayCanvas first.** Construct the engine with `{ context: app.soundManager.context }`; `attach()` verifies the contexts match.
-
-If the two ever diverge, `attach` throws with actionable guidance.
+Call `attach(engine, app)` before any sound plays. If PlayCanvas must come first, construct the engine with `{ context: app.soundManager.context }`, and `attach` verifies the contexts match.
 
 ### Listener sync is automatic
 
-If the camera entity carries an `AudioListenerComponent` (PlayCanvas's standard idiom), PlayCanvas's `AudioListenerComponentSystem` drives `AudioContext.listener` from the camera's world transform **every frame, independent of any PlayCanvas sound instances**. Because the contexts agree, this spatializes all audiorective audio too. **The package ships nothing for listener sync** — you don't need it; just add an `audiolistener` component to the camera. Those listener writes are PlayCanvas's and are not smoothed by this package; for the HRTF consequence see [What the panning model adds](threejs.md#what-the-panning-model-adds).
+Add an `audiolistener` component to the camera. PlayCanvas then drives `AudioContext.listener` from the camera's transform, and the package ships no listener binding. Those writes are not smoothed; for the HRTF consequence see [What the panning model adds](threejs.md#what-the-panning-model-adds).
 
 ---
 
 ## `bindPanner(app, entity, panner, options?)`
 
-Drives an externally-owned `PannerNode` from a PlayCanvas entity's world transform, on the app's `update` event. The PlayCanvas counterpart to `@audiorective/threejs`'s `PannerAnchor`.
+`bindPanner` drives an externally-owned `PannerNode` from an entity's world transform on the app's `update` event. It is the counterpart to `@audiorective/threejs`'s `PannerAnchor`. Pass `engine.spatial.panner` and let the engine own teardown.
 
-```typescript fragment: signature listing, not runnable code
-function bindPanner(app: pc.AppBase, entity: pc.Entity, panner: PannerNode, options?: { smoothing?: number }): PannerBinding;
-
-interface PannerBinding {
-  (): void; // stops the sync, a plain disposer
-  snap(): void; // the next sync jumps instead of gliding
-  smoothing: number; // seconds, read/write, finite and 0 or more
-}
-```
-
-`smoothing` is a time constant in seconds (default 0.02, settled within three of it); 0 writes instantly. A value that is not a finite number 0 or more throws a `RangeError`, at the call or when set later.
-
-The returned value is a function, so `const off = bindPanner(...); off();` stops the sync as before; `binding.snap()` and `binding.smoothing` tune it.
+The returned binding is a disposer function. `binding.snap()` and `binding.smoothing` tune it.
 
 ### How it writes
 
-The rule is the one `PannerAnchor` uses ([How it writes](threejs.md#how-it-writes)):
-
-- **Only a change is written.** An `update` where the entity's world position and forward equal the last written writes nothing.
-- **A change glides.** The new values go to `panner.positionX/Y/Z` and `orientationX/Y/Z` with `setTargetAtTime(value, now, smoothing)`. An instant write per frame steps the panner once per frame, which you hear as clicks on a moving source.
-- **Some writes jump.** The write at call time (so the panner isn't silent-at-origin until the first frame), the write after `snap()`, every write with `smoothing: 0`, every write while the context is not running, and the write after 0.25 s of context time without an `update` jump to the pose.
-
-Call `binding.snap()` before or after moving the entity for an intended jump (a teleport, a respawn) so the sound arrives at once instead of gliding across the room. Walking afterwards glides again.
-
-> **Behaviour change.** Before, every `update` wrote `.value` directly. Now, right after a move on a running context, `panner.positionX.value` reads the gliding value, not the target. Pass `{ smoothing: 0 }` where code reads it back at once or needs instant writes.
-
-`bindPanner` does **not** own the panner's lifetime — it never disconnects or disposes it. The `Spatial` (or whoever created the panner) owns teardown; the disposer only stops the transform sync. Pass `engine.spatial.panner` in and let the engine own teardown.
-
-There is no listener binding: PlayCanvas's `AudioListenerComponent` keeps the listener (see above). Its writes are PlayCanvas's and this package does not smooth them. With `Spatial`'s `"HRTF"` panning model a turning head stays slightly grainy whatever is written; see [What the panning model adds](threejs.md#what-the-panning-model-adds).
-
-> Convention note: three.js's `getWorldDirection()` returns `+Z`, whereas PlayCanvas's `entity.forward` is `-Z`. Both mean "the way the object faces", so the panner orientation is consistent across renderers.
+The write rule is the one `PannerAnchor` uses ([How it writes](threejs.md#how-it-writes)). The call itself writes once, as a jump, so the panner is not silent at the origin until the first frame. Call `binding.snap()` for an intended jump, such as a teleport or a respawn.
 
 ---
 
 ## Usage
 
-The engine owns the audio graph (including `Spatial` → `ctx.destination`). The PlayCanvas layer is purely cosmetic: it binds `Spatial.panner` to a scene entity so moving the entity pans the audio, and an `AudioListenerComponent` on the camera moves the listener.
+The engine owns the audio graph. The PlayCanvas layer binds `Spatial.panner` to a scene entity, so moving the entity pans the audio, and an `AudioListenerComponent` on the camera moves the listener.
 
 ### Basic spatial synth
 
@@ -159,21 +106,19 @@ bindPanner(app, speaker, engine.spatial.panner);
 app.start();
 ```
 
-Spatialization config (`distanceModel`, `refDistance`, `maxDistance`, `rolloffFactor`, cone angles) lives on the `Spatial` constructor in core — not on a PlayCanvas `SoundComponent`. Note core uses `rolloffFactor` (lowercase `o`), unlike PlayCanvas's `rollOffFactor`.
-
-`Spatial` sets `panningModel = "HRTF"` explicitly, so you have full control over the panning model — there is no hard-coded value to work around.
+Spatialization config (`distanceModel`, `refDistance`, `maxDistance`, `rolloffFactor`, cone angles) lives on the `Spatial` constructor in core, not on a PlayCanvas `SoundComponent`. Core spells it `rolloffFactor`, unlike PlayCanvas's `rollOffFactor`.
 
 ### Audio without PlayCanvas
 
-Because the `Spatial` lives in core and already connects to `ctx.destination`, the engine produces sound with or without any scene mounted. Skip `bindPanner` and the panner stays at origin — fully audible.
+The `Spatial` lives in core, so the engine makes sound with or without a scene. Without `bindPanner` the panner stays at the origin and is fully audible.
 
 ---
 
 ## Sync directions
 
-**Visual → Audio** — `bindPanner` pushes the emitter entity's world position + forward into the `PannerNode` AudioParams; the camera's `AudioListenerComponent` pushes the camera transform into `AudioContext.listener`.
+Visual to audio: `bindPanner` pushes the entity's pose into the `PannerNode`, and the camera's `AudioListenerComponent` pushes the camera transform into `AudioContext.listener`.
 
-**Audio → Visual** — read `ComputedAccessor<T>` / `Param<T>` values from your `app.on('update', …)` callback or React component to drive visuals (e.g. analyser amplitude → emissive intensity).
+Audio to visual: read `ComputedAccessor<T>` or `Param<T>` values from your `app.on('update', ...)` callback or React component to drive visuals, such as analyser amplitude to emissive intensity.
 
 ---
 
@@ -181,23 +126,76 @@ Because the `Spatial` lives in core and already connects to `ctx.destination`, t
 
 `AudioProcessor.dispose()` is the cleanup primitive. The bindings do not own the audio:
 
-- `attach()`'s disposer only removes the gesture-autostart listeners. Calling it doesn't tear down the audio engine or close the AudioContext.
-- `bindPanner()`'s disposer only unhooks the per-frame `update` sync. It never disconnects the panner — `Spatial` owns that. (`app.destroy()` also tears down `update` listeners, but call the disposer explicitly if the app outlives the scene.)
-- Tie `engine.core.dispose()` / `processor.dispose()` to your own scene-cleanup path.
+- `attach()`'s disposer only removes the gesture listeners. It does not tear down the engine or close the context.
+- `bindPanner()`'s disposer only unhooks the per-frame sync. It never disconnects the panner.
+- Tie `engine.core.dispose()` and `processor.dispose()` to your own scene cleanup.
 
 ---
 
 ## Why pre-panner
 
-A real PA bakes its signature **before** the speakers; spatialization models propagation **after** the speakers. Source-character processing (FOH-style EQ, bus compression, instrument coloration) belongs upstream of the panner. In the anchor model that's just the natural wiring:
+Wire source-character effects (EQ, compression, coloration) before the panner:
 
 ```
 source → effects → spatial.panner → destination
 ```
 
-For HRTF panning plus nonlinear effects, pre- vs. post-panner placement is audibly different: HRTF convolution shapes the spectrum per-ear and per-azimuth, so EQ applied after it interacts with a moving target as the listener turns, and stereo-linked dynamics pump based on head position. Wiring effects before `spatial.input` avoids all of that.
+Effects placed after the panner process the spatialized signal instead of the source.
 
-The `Spatial Music Room (PlayCanvas)` showroom demo uses pre-panner EQ to make this audible — try it with the EQ pushed and the camera moving.
+## Reference
+
+### `attach`
+
+<!-- api: playcanvas attach -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/playcanvas. Edit the JSDoc in packages/playcanvas/src, not this block. -->
+
+One-call setup: shares the engine's `AudioContext` with PlayCanvas's `SoundManager` and arms `engine.core.autoStart(app.graphicsDevice.canvas)` so the first gesture on the canvas starts the engine. `engine` is a bare `AudioEngine` or the `{ core: AudioEngine }` wrapper that `createEngine` returns. Returns a detach function that only unhooks the auto-start listener; it never tears down the engine or closes the context. Call it before any sound plays and the engine's context is installed into the `SoundManager`. Or construct the engine with `{ context: app.soundManager.context }` first, and `attach` verifies the two match. It throws when `app.soundManager` is missing or the contexts differ. It does not sync the listener. Add an `audiolistener` component to the camera, and PlayCanvas drives `AudioContext.listener` from the camera every frame. Those writes are PlayCanvas's and are not smoothed by this package.
+
+```typescript fragment: generated from the declarations
+function attach(engine: EngineOrWrapper, app: AppBase): () => void;
+```
+
+<!-- /api -->
+
+### `bindPanner`
+
+<!-- api: playcanvas bindPanner BindPannerOptions PannerBinding -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/playcanvas. Edit the JSDoc in packages/playcanvas/src, not this block. -->
+
+Drives an externally-owned `PannerNode` from a PlayCanvas entity's world transform, on the app's `update` event. The PlayCanvas counterpart to `@audiorective/threejs`'s `PannerAnchor`. It writes only when the entity's world position or forward changed, and each change glides over `smoothing` seconds (`setTargetAtTime`) so a moving entity does not click. The first write, a write after `snap()`, writes with `smoothing` 0, writes while the context is not running, and the first write after 0.25 s of context time without an update jump instead. The call itself writes once, as a jump, so the panner isn't silent-at-origin until the first frame. On a running context, `panner.positionX.value` right after a move reads the gliding value, not the target; pass `{ smoothing: 0 }` where code reads it back at once. There is no listener binding: add an `audiolistener` component to the camera. It does **not** own the panner's lifetime — it never disconnects or disposes it. The `Spatial` (or whoever created the panner) owns teardown; this only stops syncing when the returned disposer runs. Convention note: three.js's `getWorldDirection()` returns `+Z`, whereas PlayCanvas's `entity.forward` is `-Z`. Both mean "the way the object faces", so the panner orientation is consistent across renderers.
+
+```typescript fragment: generated from the declarations
+function bindPanner(app: AppBase, entity: Entity, panner: PannerNode, options?: BindPannerOptions): PannerBinding;
+```
+
+Options for {@link bindPanner}.
+
+```typescript fragment: generated from the declarations
+interface BindPannerOptions {
+  smoothing?: number;
+}
+```
+
+| Member      | What it does                                                                                                                                                                                                                             |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `smoothing` | Time constant in seconds for gliding to each new pose, so movement does not click (settled within three of it). Defaults to 0.02. 0 writes poses instantly, which steps once per frame; use `snap()` for a single intended jump instead. |
+
+What `bindPanner` returns: a function that stops the sync (a plain disposer, so `const off = bindPanner(...); off()` works), with members to jump and to tune the glide.
+
+```typescript fragment: generated from the declarations
+interface PannerBinding {
+  (): void;
+  snap(): void;
+  smoothing: number;
+}
+```
+
+| Member      | What it does                                                                                                                                                    |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `snap()`    | Makes the next sync jump to the entity's current pose instead of gliding (for a teleport or a respawn).                                                         |
+| `smoothing` | Time constant in seconds for gliding to each new pose; may be changed at any time. Setting a value that is not a finite number 0 or more throws a `RangeError`. |
+
+<!-- /api -->
 
 ## Common errors
 

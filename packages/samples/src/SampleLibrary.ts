@@ -15,7 +15,9 @@ export type SampleLibraryState = Readonly<{
 }>;
 export type SampleLease = Readonly<{ buffer: AudioBuffer; release(): void }>;
 export type SampleLibraryOptions = {
+  /** Largest file `importFiles` accepts, in bytes. Default 64 MiB. A larger file gets an `error` row. */
   maxFileBytes?: number;
+  /** Limit on retained decoded PCM, in bytes. Default 256 MiB. It counts every decoded buffer the library holds, including removed samples with outstanding leases. */
   maxDecodedBytes?: number;
   /** Aborting the signal calls `dispose()`. */
   signal?: AbortSignal;
@@ -27,7 +29,17 @@ type Job = { resource?: Resource; finish(id: string | null): void };
 
 const empty = Object.freeze({ rows: Object.freeze([]), decodedBytes: 0, previewId: null, previewPlaying: false });
 
-/** A sequential File decoder and independent audition player. The caller owns the audio context. */
+/**
+ * A sequential File decoder and independent audition player. The caller owns the audio context.
+ *
+ * Connect `output` to an audition route and pass Files to `importFiles`. `state` is the only store of
+ * `rows`, `decodedBytes`, `previewId` and `previewPlaying`, and each change commits in one write.
+ * Inspect `state.value.rows` for per-file readiness and decoding errors. Imports decode one at a time.
+ * In a secure browser context, identical file bytes share one row (matched by content hash) even when the names differ.
+ * `dispose()` clears the rows and stops the preview; leases already acquired stay valid until released.
+ * `[Symbol.dispose]()` is the same call, and aborting `options.signal` also calls it.
+ * Projects can copy leased samples into their own clips with `Project.addAudioClip()`.
+ */
 export class SampleLibrary {
   readonly output: GainNode;
   private readonly source = cell<SampleLibraryState>(empty);
@@ -81,7 +93,7 @@ export class SampleLibrary {
     else this.abortSignal?.addEventListener("abort", this.onAbort, { once: true });
   }
 
-  /** Load files in order. Duplicate bytes resolve to the current row; a removed job resolves to null. */
+  /** Load files in order. The result holds one row id per input file, in input order. Duplicate bytes resolve to the current row; an import removed while pending resolves to `null`. */
   importFiles(files: readonly File[]): Promise<readonly (string | null)[]> {
     this.assertAlive();
     const results: Promise<string | null>[] = [];
@@ -159,7 +171,7 @@ export class SampleLibrary {
     }
   }
 
-  /** Borrow decoded PCM until release, including after its browser row has been removed. */
+  /** Borrow a ready sample's decoded `AudioBuffer` until `release()`, including after its row has been removed. Treat the PCM as read-only. Throws `Sample Library needs a ready sample.` for an unknown or unready id. */
   acquire(id: string): SampleLease {
     this.assertAlive();
     const resource = this.jobs.get(id)?.resource;
@@ -196,6 +208,7 @@ export class SampleLibrary {
 
   /**
    * Starts auditioning a ready sample through `output` and resolves once it has started, not when it ends: follow `state.previewPlaying` for the end.
+   * It plays independently of any transport and is safe to call from inside an effect.
    * A preview replaces the one running (which stops silently; nothing rejects with `AbortError`). Rejects when the sample is not ready or unknown (`Sample Library needs a ready sample.`).
    */
   async preview(id: string): Promise<void> {

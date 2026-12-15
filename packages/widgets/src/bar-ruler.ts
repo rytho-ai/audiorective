@@ -66,6 +66,10 @@ function validSignature(value: readonly [number, number] | undefined): value is 
 /**
  * Bar and beat ruler for a tempo-mapped timeline: a bar line and number per bar, beat ticks when zoomed in, labels thinned by powers of two when zoomed out.
  * Read `tempoMap`, `signature`, `pixelsPerSecond`, `duration` and `playhead` in core effects, so tracked sources redraw it. Disposing leaves the borrowed sources alone.
+ * A bar is `numerator * 4 / denominator` quarter-note beats and a beat tick is one `1/denominator` note, placed through `tempoMap.beatToSeconds`, so bars after a tempo change sit at their real positions. Bar lines are drawn from 4 px per bar, beat ticks from 7 px per beat.
+ * A bar's label shows when its one-based number divides by the smallest power of two that keeps labels `minLabelSpacing` px apart, measured at that bar, so labels stay put while scrolling. One `signature` covers the whole song; a mid-song meter change is not drawn.
+ * Invalid options throw at mount; a later invalid value (a scale of 0) draws nothing. A click calls `onSeek` and a drag does not, so it coexists with `attachTimeRangeGesture` on the same element. The ruler never calls the Project or the Workspace.
+ * Theme with `--ar-ruler-color`, `--ar-ruler-line`, `--ar-ruler-bar-line`, `--ar-ruler-beat-line`, `--ar-ruler-background`, `--ar-ruler-playhead` and `--ar-ruler-height`. The defaults follow the page's text color.
  */
 export function mountBarRuler(root: HTMLElement, options: BarRulerOptions): BarRulerHandle {
   const tempoOf = (): BarRulerTempoMap => (typeof options.tempoMap === "function" ? options.tempoMap() : options.tempoMap);

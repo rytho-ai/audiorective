@@ -112,7 +112,10 @@ function describeError(error: unknown): string {
   }
 }
 
-/** The WebSocket side: accepts one page at a time (the newest) and relays `list` and `call` frames to it. */
+/**
+ * The WebSocket side: accepts one page at a time (the newest) and relays `list` and `call` frames to it. A second page closes the first with `REPLACED_CODE`. A request that is not a WebSocket
+ * upgrade (a browser tab, `curl`) gets `426 Upgrade Required` and the connection closes. The server listens on `127.0.0.1` only unless `host` says otherwise.
+ */
 export class PageBridge {
   private readonly wss: WebSocketServer;
   private readonly http: HttpServer;
@@ -385,7 +388,14 @@ function describeSnapshot(snapshot: PageSnapshot): string {
   return `${who}, ${sound}`;
 }
 
-/** An MCP server whose tools are whatever the connected page serves. It holds no DAW logic. Connect it to a transport. */
+/**
+ * An MCP server whose tools are whatever the connected page serves. It holds no DAW logic and only relays `tools/list` and `tools/call`. Connect it to a transport.
+ *
+ * `tools/list` waits up to `bridge.waitMs` for a page, then answers with an empty list; a page that is connected but fails to answer makes it fail with that message. The server declares
+ * `tools.listChanged` and sends `notifications/tools/list_changed` when a page connects or disconnects. It adds the `audiorective_status` tool (`STATUS_TOOL`) to the list, first, and hides a
+ * page tool of that name; it answers when no page is connected too. The status result is text plus `structuredContent`: `{ statusVersion, connected, current, connections, previous, changedSinceLastCheck }`,
+ * where `changedSinceLastCheck` is true when the page connection differs from the one the agent last read. `tools/call` without a page returns an error at once.
+ */
 export function createMcpServer(bridge: PageBridge): Server {
   // The page this agent last read through the status tool, to say when it changed since.
   let seen: string | undefined;

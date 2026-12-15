@@ -24,14 +24,27 @@ export interface MissedGap {
 /** A pending or running refill of the look-ahead: `refresh()`'s waiter, and the one a resume queues. */
 type Refill = { queued: boolean; promise: Promise<void>; resolve: () => void };
 
+/**
+ * What `onTick` receives. Derive each event from data the window hands you exactly once and nothing is scheduled twice: iterate `rulers.<name>.grid(division)` (or `spans`)
+ * instead of computing beat positions by hand. The clock does not enforce this. An event may land past the window edge (a swing or humanize offset from an in-window grid point)
+ * and stays safe, because the grid point was handed out once.
+ */
 export type TickWindow<TRulers extends Record<string, Ruler<unknown, unknown>>> = CoreTickWindow & {
   /** Readings for each configured ruler over this half-open scheduling window. */
   rulers: { [K in keyof TRulers]: TRulers[K] extends Ruler<infer TWin, unknown> ? TWin : never };
-  /** Register an event and its absolute audio start time for transport and edit cancellation. */
+  /**
+   * Register an event and its absolute audio start time for transport and edit cancellation. `when` must be finite and not negative, else it throws a `RangeError` and cancels the event.
+   * Without `own`, sound the window scheduled keeps playing for up to the look-ahead after `pause()`. `pause`, `stop`, `seek`, `start` and `dispose` cancel owned events, sounding ones included;
+   * `refresh()` cancels those starting at or after now. The clock drops events that end by themselves. Register a handle with one clock only. A core `Voice` (from `Sampler.trigger()` or
+   * `PadBank.trigger()`) fits as `{ cancel: (time) => voice.stop(time), onEnded: (done) => void voice.playing.subscribe((playing) => playing || done()) }`.
+   */
   own(event: CancellableEvent, when: number): void;
 };
 
-/** The part of a tick window an attached scheduler reads: the beat span to fill, the audio time now, and `own` for cancellable events. */
+/**
+ * The part of a tick window an attached scheduler reads: the beat span to fill, the audio time now, and `own` for cancellable events. It has no `rulers`, because a scheduler is not tied to one timeline's ruler set:
+ * derive grid points from the half-open `beat` span and `timing.beatToTime(k * step)`, or read `timeline.rulers.<name>.at(beat)`. A hit that sounds after its slot (swing, an offset) and was retracted by `refresh()` is not in the new span: re-emit it.
+ */
 export interface SchedulerWindow {
   /** Quarter-note beat interval to schedule, half-open [start, end). */
   beat: {
@@ -142,11 +155,11 @@ export interface ClockOptions<TRulers extends Record<string, Ruler<unknown, unkn
    * and reported as `lostDuration`. 0 drops every missed beat.
    */
   lateTolerance?: number;
-  /** Worker wake-up period in seconds; defaults to 0.025. */
+  /** Worker wake-up period in seconds; defaults to 0.025. Keep it below `lookAhead`. It has no effect when you pass a `tickSource`. */
   tickInterval?: number;
   /** Called with every window. Optional: schedulers can instead follow the clock with `attach`. */
   onTick?: (window: TickWindow<TRulers>) => void;
-  /** Optional callback for an interval missed by the scheduling loop, once per late tick. Without it the clock warns once in the console. */
+  /** Optional callback for an interval missed by the scheduling loop, once per late tick. Without it the clock warns once in the console. The first tick after a start or seek is exempt, since there is no earlier window to have fallen behind. A scheduler of your own must accept an event whose time is already past; `StepSequencer` clamps its hits to now. */
   onMiss?: (gap: MissedGap) => void;
   /** Borrowed tick driver; defaults to an owned WorkerTickSource. */
   tickSource?: TickSource;
@@ -159,7 +172,7 @@ export interface ClockOptions<TRulers extends Record<string, Ruler<unknown, unkn
  * while playing.
  */
 export class Clock<TRulers extends Record<string, Ruler<unknown, unknown>> = Record<never, never>> {
-  /** Transport state. Read-only: only `start/pause/resume/stop` change it. Shared with `timeline.state`. */
+  /** Transport state: `"stopped"`, `"playing"` or `"paused"` (not the AudioContext's `"running"`). Read-only: only `start/pause/resume/stop` change it. Shared with `timeline.state`. */
   readonly state: ReadonlyCell<TransportState>;
   /** The time signature that bars (`"1m"`) are measured in. Default `[4, 4]`; writable. Attached schedulers read it through their handle. */
   readonly meter: Cell<TimeSignature>;
@@ -404,7 +417,8 @@ export class Clock<TRulers extends Record<string, Ruler<unknown, unknown>> = Rec
    * `pause()` cancelled the owned events of the look-ahead window, so the first window after a resume starts at
    * the paused beat (not where the pre-pause window ended) and is queued at once, in one microtask like `refresh()`.
    * The paused beat sounds one `tickInterval` from now, like a `start(when)` still ahead: every beat from the resume
-   * point on is queued before it is due, and `change.when` of the "resume" report is that time.
+   * point on is queued before it is due, and `change.when` of the "resume" report is that time. A note that pause, stop or seek cut stays cut: a window plays the notes that start inside it,
+   * so resume does not retrigger the rest of a note that began before the resume point.
    */
   resume(): void {
     if (this._timeline._transportState !== "paused") return;
@@ -456,7 +470,8 @@ export class Clock<TRulers extends Record<string, Ruler<unknown, unknown>> = Rec
    *
    * Resolves after the coalesced refill, including any further refresh requested synchronously by its
    * callbacks, or when a transport call cancels it. Stopped, paused or disposed: already resolved, no refill.
-   * Await it before starting an offline render; no manual tick or microtask fence is needed.
+   * Await it before starting an offline render; no manual tick or microtask fence is needed. Acts only while playing. A hit exactly at now belongs to the refill and is emitted once; an already-started hit
+   * (`when` before now) stays active. It does not touch manual pad hits or other unregistered sound. Any number of edits in one task rebuild the look-ahead once, so `batch()` is not needed for the re-queue.
    */
   refresh(): Promise<void> {
     if (this._disposed || this._timeline._transportState !== "playing") return Promise.resolve();

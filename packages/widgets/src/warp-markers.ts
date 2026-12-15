@@ -21,7 +21,11 @@ export interface WarpMarkerOptions {
   label?: string;
 }
 
-/** Borrowed seconds-view editor: arrows move, Delete removes. Drags preview locally; PCM processing remains caller-owned. */
+/**
+ * Borrowed seconds-view editor over source/output frame pairs. Double-click adds a marker, drag changes its output position, arrow keys move a focused marker (Shift for a larger step), Delete removes it and Escape cancels a drag.
+ * Drags preview locally and commit once on release. PCM processing, undo and history remain caller-owned.
+ * `anchors` is the player's `WaveStretchAnchor` pairs: pass the existing `ReadonlyCell`, or `readonlyCell(() => currentAnchors())` over an owner array. A readable `disabled` yields input to another tool. Replacing anchors cancels a stale preview and keeps the marker DOM and focus.
+ */
 export function createWarpMarkers(options: WarpMarkerOptions): TimeViewPlugin {
   const { sampleRate, sourceFrames } = options;
   if (!Number.isInteger(sampleRate) || sampleRate <= 0 || !Number.isInteger(sourceFrames) || sourceFrames < 1)

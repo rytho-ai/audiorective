@@ -78,11 +78,21 @@ export interface RecordOptions {
   signal?: AbortSignal;
 }
 export interface StreamRecordOptions extends Omit<RecordOptions, "onChunk"> {
-  /** Serial writer; up to 4096 frames/chunk and 64 pending chunks. Buffers are borrowed until settled; failure ends capture. */
+  /**
+   * Serial writer for long takes, called with ordered `{ startFrame, channels }` chunks of up to 4096 frames. The recorder waits for each call before the next, and the buffers are borrowed until it settles.
+   * Up to 64 chunks may remain pending, including an in-flight call; a slower writer fails the take (`AudioRecorder stream writer fell behind.`).
+   * On failure or cancellation the recorder stops capture, skips queued calls and waits for the in-flight call before rejecting, so the caller can then safely close its storage. It keeps the writer's original error, and cancellation rejects with `AbortError`.
+   * Do not close the external file before completion settles. The returned promise reports natural completion, writer failure and cancellation from the start, so observe it right away (`void recording.catch(showError)`).
+   */
   onChunk(chunk: RecordedAudioChunk): void | Promise<void>;
 }
 type CaptureOptions = Omit<RecordOptions, "onChunk"> & { onChunk?: StreamRecordOptions["onChunk"] };
 
+/**
+ * A buffered take. Each channel's `Float32Array` has exactly `endFrame - startFrame` samples, and the caller may edit or transfer them.
+ * The positions are the audio clock's raw sample positions; the recorder does not guess a round-trip input or monitor latency, so a Track or Clip owner places the take and applies any measured offset.
+ * To play a take, copy it into an `AudioBuffer`. A take with no captured frames rejects instead of passing as aligned silence.
+ */
 export interface RecordedAudio extends PCMData {
   /** Inclusive first captured sample frame on the AudioContext clock. */
   readonly startFrame: number;
@@ -94,7 +104,7 @@ export interface RecordedAudio extends PCMData {
   readonly endTime: number;
   /** The clock beat, in beats from the clock's beat 0, at `startTime` when the recorder was attached to a playing clock at the start, else null. */
   readonly startBeat: number | null;
-  /** Missing half-open ranges on the absolute AudioContext frame clock, filled with silence; omitted when none. */
+  /** Missing half-open ranges on the absolute AudioContext frame clock, filled with silence; omitted when none. A gap longer than two seconds rejects the take. Check `dropouts?.length` before treating a take as lossless. */
   readonly dropouts?: readonly Readonly<{
     /** Inclusive missing-frame boundary on the absolute AudioContext frame clock, per channel. */
     startFrame: number;
@@ -115,7 +125,7 @@ export interface RecordedAudioSpan {
   readonly startTime: number;
   /** Exclusive capture boundary in absolute AudioContext seconds. */
   readonly endTime: number;
-  /** Missing browser render frames, represented as silence in streamed PCM. */
+  /** Missing browser render frames, represented as silence in streamed PCM; omitted when none. A gap longer than two seconds rejects the take. Check `dropouts?.length` before treating a take as lossless. */
   readonly dropouts?: readonly Readonly<{
     /** Inclusive missing-frame boundary on the absolute AudioContext frame clock, per channel. */
     startFrame: number;
@@ -178,17 +188,24 @@ function abortError(): DOMException {
 export type AudioRecorderCells = {
   /** Capture lifecycle phase; initially idle and changed only by recorder commands. */
   state: ReadonlyCell<AudioRecorderState>;
-  /** Latest capture failure text; null when no error is recorded. */
+  /** Latest capture failure text; null when no error is recorded. It clears on a new `record`. A normal cancellation (`AbortError`) does not write it. */
   error: ReadonlyCell<string | null>;
-  /** AudioContext time the armed take starts at; null unless a take is armed. */
+  /** AudioContext time the armed take starts at; null unless a take is armed. An `OfflineAudioContext` renders only what is armed, so wait for it to be non-null before `startRendering()`. */
   startsAt: ReadonlyCell<number | null>;
-  /** AudioContext time the capture began; null unless a take is recording. */
+  /** AudioContext time the capture began; null unless a take is recording. On a live context it becomes non-null after the worklet starts capturing. `"armed"` or a null value alone does not prove that no audio was captured, because worklet messages can be queued while native capture continues. */
   startedAt: ReadonlyCell<number | null>;
 };
 
 /**
  * Borrowed input capture; the result retains raw AudioContext frame positions for later track placement.
  * It is also a clock scheduler: `clock.attach(recorder)` lets `record({ quantize, length })` start on a bar line and run for bars.
+ *
+ * It is headless, with an `input` node and no audible output. Connect a source to it (`mic.connect(recorder)`), route monitoring separately, and place the returned take yourself. It owns no microphone and no track.
+ * Only one take may be active at a time. Closing a live `AudioContext` during capture fails the take.
+ * Whatever is wired to `input` is processed from the start, armed or not, so a source or automation that reaches only the recorder runs on the audio clock and a take holds what played at that audio time.
+ * In an offline render, take delivery is asynchronous: return the take's promise from a `renderTimeline` action so the render waits for it.
+ * The capture worklet reaches the destination through a zero-gain sink, so it adds nothing to monitoring. Its registration uses a Blob URL and needs compatible Content Security Policy settings.
+ * `dispose()` ends an active take, detaches from the clock and leaves borrowed sources, streams and the context running; `[Symbol.dispose]()` is the same call.
  */
 export class AudioRecorder extends AudioProcessor<{}, AudioRecorderCells> {
   private readonly source: GainNode;
@@ -296,7 +313,7 @@ export class AudioRecorder extends AudioProcessor<{}, AudioRecorderCells> {
   get output(): undefined {
     return undefined;
   }
-  /** Preload worklet registration; actual live capture begins when `cells.startedAt` becomes non-null after `record()`. */
+  /** Preload worklet registration before a precise start; it does not mean capture has begun. Live capture begins when `cells.startedAt` becomes non-null after `record()`. */
   get ready(): Promise<void> {
     if (this.disposed) return Promise.reject(new Error("AudioRecorder is disposed."));
     return (this.registration ??= registerRecorder(this.context)
@@ -314,6 +331,14 @@ export class AudioRecorder extends AudioProcessor<{}, AudioRecorderCells> {
    * Records one take and resolves with it after it ends, at `length` or at `stop()`. A quantized start waits for the clock's next boundary, and the take
    * reports the actual first captured frame's beat as `startBeat` for buffered PCM, including a late quantized start. With `quantize` (or a note-value `length`) it rejects with `InvalidStateError` when the recorder is not attached to a Clock or, for `quantize`, the clock is not playing. Late worklet registration starts at the first available frame. Call it from a gesture on a running context.
    * Streaming returns a PCM-free span after capture and writes settle; failure/AbortError waits for an in-flight writer before rejecting.
+   * `quantize`, `length`, `when` and `signal` mean the same in both modes. Plain `record()` keeps the PCM in memory and suits short takes; pass `onChunk` for a long capture.
+   * `record()` resolves with what was captured when `stop()` ends the take early, and rejects with `AbortError` on `cancel()`; an app's Stop button calls `stop()`. A quick Stop before capture begins is a normal cancellation of both promises.
+   * `quantize` starts exactly on a boundary when the call falls on one, otherwise at the first boundary at least 50 ms ahead, so the capture graph exists before it.
+   * `length` as a note value is measured at the clock's tempo, and the capture worklet counts it from its own first captured frame, so a take is exactly `length` frames (`Math.round(seconds * sampleRate)` for seconds) even when the boundary has already passed or the render thread runs late.
+   * If native capture begins late, `startFrame` and `startTime` report the first frame actually captured and `startBeat` reports that frame's beat, not the requested bar line; use the returned placement without snapping it back, and note the beat need not be an integer.
+   * `startBeat` is null unless the recorder is attached to a playing clock at the start.
+   * A transport `start` cancels a still-pending quantized take; a quantized `record()` requested while a Workspace seek waits for media is cancelled the same way when the transport re-anchors, so request it again afterwards.
+   * A take already recording keeps the beat map from before the transport moved, including on a tempo ramp or a `clock.start()` jump.
    */
   record(options: StreamRecordOptions): Promise<RecordedAudioSpan>;
   /** Buffered take: resolves with PCM at length or early stop; Clock, signal and startBeat semantics apply. */
@@ -506,7 +531,8 @@ export class AudioRecorder extends AudioProcessor<{}, AudioRecorderCells> {
    * A valid future `when` is retained while the capture graph is being built. Streaming completion drains accepted writes.
    * Uses effective = max(when ?? now, now), rounded up to a sample frame. If it is after the first frame, keeps captured audio even while state is armed and the begin notification is queued.
    * Otherwise an omitted or past/present `when` cancels both promises with AbortError without setting cells.error; a future `when` rejects only Stop with RangeError and preserves the take. While preparing, the requested `when` or quantized boundary is the first frame: a future Stop not after it rejects at once, and a Stop after it that a later prepared start overtakes cancels.
-   * The result selector must match the active take, otherwise this rejects with InvalidStateError. All Stop failures reject its Promise.
+   * The result selector must match the active take, otherwise this rejects with InvalidStateError: use `stop({ result: "span" })` for `record({ onChunk })` and `stop()` for buffered `record()`. A take with a fixed `length` needs neither. All Stop failures reject its Promise.
+   * Times must be finite, non-negative seconds.
    */
   stop(options: { result: "span"; when?: number }): Promise<RecordedAudioSpan>;
   /** Buffered take: returns PCM at the clamped audio time; immediate Stop before the first frame cancels with AbortError without setting cells.error. Valid timed stops are retained during preparation. */

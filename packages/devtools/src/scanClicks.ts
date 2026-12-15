@@ -72,7 +72,7 @@ export interface ScanOptions {
   startSeconds?: number;
   /** End in seconds, exclusive. Default buffer duration. */
   endSeconds?: number;
-  /** One or more equal-length, aligned steady renders. Omit for a reference-free scan. */
+  /** One or more equal-length, aligned steady renders. Omit for a reference-free scan. Not allowed together with `dry`. */
   references?: readonly Float32Array[];
   /** Original input instead of aligned renders, for a delayed processor. */
   dry?: {
@@ -144,7 +144,14 @@ function scan(samples: Float32Array, options: ScanOptions) {
   return { peak, timeSeconds, framesAboveThreshold, frames, blindShare: frames ? blind / frames : 0, perFrame };
 }
 
-/** Find sharp edges without periodic twins (70–1100 Hz). Scans complete 128-sample frames overlapping the requested interval. */
+/**
+ * Find sharp edges without periodic twins (70–1100 Hz), for checking a voice or pitch shifter. Scans complete 128-sample frames overlapping the requested interval; a trailing partial frame cannot set the reference ceiling.
+ * Each frame chooses the period with the least unmatched second difference, and counts when its peak exceeds the background by more than `threshold`.
+ * Noise and consonants can cause false alarms. Small clicks can hide in noisy frames, especially when `blindShare` is high.
+ * Omit `references` and `dry` for a zero background. For a setting change, pass `references: [oldOnly, newOnly]` to subtract the largest aligned background across those renders and the two neighbouring frames.
+ * For a delayed live capture, pass `dry: { samples, latencySamples, spreadSamples }` instead: the search shifts back by the processor delay and covers the spread on each side plus one frame.
+ * Check `controls.passed` first.
+ */
 export function scanClicks(samples: Float32Array, options: ScanOptions): ClickScan {
   const { sampleRate, dry, references, threshold = 0.2, startSeconds = 0, endSeconds = samples.length / sampleRate } = options;
   validate(samples, sampleRate);

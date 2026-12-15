@@ -3,7 +3,7 @@ import { effect } from "./detached-effect";
 import { mountLevelMeter, type LevelMeterSource } from "./level-meter";
 
 export type MixerStripSettings = Readonly<{
-  /** User volume as a linear factor, 0..1; 1 is unity. */
+  /** User volume as a linear factor, 0..1.5; 1 is unity. */
   volume: number;
   /** Stereo position, -1 left to 1 right; 0 is centered. */
   pan: number;
@@ -74,7 +74,13 @@ function focusedDescendant(element: HTMLElement): HTMLElement | null {
   return active as HTMLElement;
 }
 
-/** Keyed controls over borrowed state. Omit unsupported master/mute/solo controls; the caller owns routing. */
+/**
+ * Keyed controls over borrowed state: volume and pan per strip, plus a master strip when both `state.masterVolume` and `editMaster` exist. Omit unsupported master, mute or solo controls; the widget creates no solo logic or routing, which the caller owns.
+ * Volume spans 0..1.5 and pan -1..1. Rows and controls keep their identity across owner updates and reorder, so extensions keep their subscriptions and focus.
+ * `meter(id)` receives a track ID, or `null` for a mounted master. Its `source` is the same dBFS callback or PCM reader `mountLevelMeter` takes, and its optional `dispose` runs when that meter is removed.
+ * `appendControls(id, strip)` adds app controls and may return a cleanup. Run that cleanup yourself too when you remove the extension early, and keep it idempotent.
+ * Ships no stylesheet.
+ */
 export function mountMixer(root: HTMLElement, options: MixerOptions) {
   const doc = root.ownerDocument;
   const labels = { pan: "Pan", volume: "Volume", master: "Master", mute: "Mute", solo: "Solo", ...options.labels };

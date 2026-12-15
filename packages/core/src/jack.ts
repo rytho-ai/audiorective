@@ -46,11 +46,16 @@ export interface OctaveDepth {
 
 /** Options of `jack.controlIn`. */
 export interface ControlInOptions extends JackOptions {
-  /** The key of a number param this jack moves: a signal of +1 adds `depth` to the param's value. Not allowed together with `port`. */
+  /**
+   * The key of a number param this jack moves: the library feeds the jack's signal, multiplied by `depth`, into the param, where it adds to the knob value. In a `worklet` module that is the worklet's
+   * `AudioParam` of the same name; in a `build` module it is the param's own signal (`signals.<name>`). The module's DSP reads the param, not a separate input. Not allowed together with `port`.
+   * A control input without `moves` is a plain input the DSP reads itself.
+   */
   moves?: string;
   /**
    * How far a signal of +1 moves the `moves` param: a number adds that much in the param's own unit (default: half the param's range, `(max - min) / 2`);
-   * `{ octaves }` multiplies the param by `2 ** (signal * octaves)`, exactly. An octave depth needs a `dsp` or `build` module. With both kinds on one param the
+   * `{ octaves }` multiplies the param by `2 ** (signal * octaves)`, exactly; use it for pitch and filter cutoff, because a number is linear in the param's unit also for a `scale: "log"` param.
+   * An octave depth needs a `dsp` or `build` module. With both kinds on one param the
    * value is `(knob + added) * 2 ** octaves`.
    */
   depth?: ModDepth;
@@ -86,7 +91,10 @@ export interface ModulePath {
   delays: boolean;
 }
 
-/** A named input or output of a module instance: the `GainNode` behind it and what the module says about it. Use a jack as an endpoint in `defineGraph` edges. */
+/**
+ * A named input or output of a module instance: the `GainNode` behind it and what the module says about it. Use a jack as an endpoint in `defineGraph` edges. Every jack is a unity `GainNode`
+ * the module owns (`jack.node`), so a cable is always a wire between two nodes that the graph can solve, diff, fade and check. A control input is a gain, not an `AudioParam`, for the same reason.
+ */
 export class Jack {
   /** The jack's key in the module definition. */
   readonly name: string;

@@ -13,7 +13,10 @@ export type PadGridOptions = Readonly<{
   press(id: string): void | (() => void);
 }>;
 
-/** Keyboard and pointer input for borrowed pads. Each press owns its own release. */
+/**
+ * Keyboard and pointer input for borrowed pads. Each press owns its own release.
+ * `press(id)` runs for pointer or focused keyboard input. Return a release callback when the sound is gated, or nothing for a one-shot. Releases run on key or pointer release, focus loss and destruction. The app owns mapping and sound.
+ */
 export function mountPadGrid(root: HTMLElement, { pads, press }: PadGridOptions) {
   const doc = root.ownerDocument;
   const view = doc.createElement("div");

@@ -31,7 +31,7 @@ function hasFinitePeaks(peaks: Peaks): boolean {
   return true;
 }
 const format = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, "0")}`;
-/** Mounts a waveform view into `root`; returns a handle whose `dispose` removes it. */
+/** Mounts a waveform view into `root`; returns a handle whose `dispose` removes it. Mounting from peaks or an AudioBuffer creates no AudioContext or audio nodes, and the view copies supplied peak arrays. */
 export function mountWaveform(root: HTMLElement, options: WaveformOptions = {}): WaveformHandle {
   const container = document.createElement("section");
   container.className = "ar-widget ar-waveform";

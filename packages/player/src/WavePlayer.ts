@@ -22,7 +22,10 @@ export type WaveStretchAnchor = Readonly<{
   /** Corresponding output position in sample frames per channel, measured from frame 0. */
   outputFrame: number;
 }>;
-/** A processor is borrowed; its lifetime belongs to the caller. `TimeStretch` from `@audiorective/effects/time-stretch` satisfies it. */
+/**
+ * A processor is borrowed; its lifetime belongs to the caller. `TimeStretch` from `@audiorective/effects/time-stretch` satisfies it.
+ * A custom processor must leave the borrowed input buffer unchanged and return a new `AudioBuffer` with the input's sample rate and channel count and exactly the rounded target frame count (`Math.round(sourceBuffer.length * ratio)`).
+ */
 export interface WaveStretchProcessor {
   /** Returns a stretched buffer; the borrowed processor must honor cancellation when supplied. */
   process(
@@ -40,7 +43,14 @@ export interface WaveStretchProcessor {
 export interface WavePlayerOptions {
   /** Borrowed stretch processor; without one stretch requests cannot be processed. */
   stretch?: WaveStretchProcessor;
-  /** Optional URL/cache adapter. Files use native loading; the player owns lifecycle and summary. */
+  /**
+   * Optional URL/cache adapter that replaces URL loading; File inputs use the built-in loader. It receives `(url, { context, signal, onProgress })` and returns `Promise<AudioBuffer>`.
+   * It reports actual `download`/`read` or `decode` phases through `onProgress`; the player owns the `peaks` phase, loading and error state, version commit and stale-result guards.
+   * A decoded cache hit can return its buffer without reporting artificial I/O phases. The returned buffer is borrowed and must be treated as immutable.
+   * Detach this waiter's progress observers when `signal` aborts or the adapter settles; shared cache work may continue for other readers.
+   * Byte reports need non-negative safe integers and `totalBytes: null` or a total at least as large as `loadedBytes`; invalid progress rejects the current load.
+   * The built-in HTTP loading rejects unsuccessful responses, text or SPA fallback content, and known-length transfers whose actual bytes do not match Content-Length. These failures clear loading and progress and allow a retry.
+   */
   loadSource?: WaveSourceLoader;
   /** Aborting the signal calls `dispose()`. */
   signal?: AbortSignal;
@@ -89,8 +99,12 @@ export interface WavePlayOptions {
    */
   quantize?: Quantize;
 }
+/**
+ * One committed revision of the playable audio, published as `cells.version`. The metadata object is frozen; its borrowed buffer and peak arrays are read-only by contract.
+ * Read `buffer` and `peaks` together for matching audio and display data.
+ */
 export interface PlaybackVersion {
-  /** Committed playback revision; changes when a load or stretch result is adopted. */
+  /** Committed playback revision; increases on every committed load or edit. */
   readonly revision: number;
   /** Original-source revision; retained across stretches of the same source. */
   readonly sourceRevision: number;
@@ -98,7 +112,7 @@ export interface PlaybackVersion {
   readonly buffer: AudioBuffer;
   /** Peak summary of the committed playback buffer, aligned to its sample frames. */
   readonly peaks: PeakSummary;
-  /** Requested output duration / original duration, rounded to a whole frame. */
+  /** Requested output duration / original duration, rounded to a whole frame: the actual output length is `Math.round(sourceBuffer.length * ratio)` frames. */
   readonly ratio: number;
 }
 
@@ -110,7 +124,13 @@ export type AudioRange = {
   end: number;
 };
 export type WavePlayerSource = string | File | AudioBuffer;
-/** Observable state. Effects and `useValue` track these; they are read-only, and change through the player's methods. */
+/**
+ * Observable state. Effects, `computed` and `useValue` track these and re-run when a value changes; `cells.x.subscribe(listener, { immediate })` is the callback form.
+ * The cells are read-only from outside: assigning `.value` is a type error and throws. Change state through `setSelection`, `setLooping`, `load`, `cancelLoad`, `setStretch`, `play` and `pause`.
+ * An operation that changes several fields commits them as one batch, so an effect never sees a half-applied state: a finished load updates `version`, `selection`, `isLooping`, `loading`, `loadProgress` and `error` together, and a finished stretch updates `version`, the scaled `selection` and `processing` together.
+ * Calling owner methods inside an effect does not subscribe that effect to the state those methods read.
+ * `buffer`, `duration` and `sourceBuffer` are tracked reads that change together with `cells.version`. `sourceToOutput` and `outputToSource` are plain calculations that never subscribe an effect; an effect that only uses them reads `cells.version.value` first so it follows source replacement and stretch.
+ */
 export type WavePlayerCells = {
   /** Committed selection in output seconds; the object is frozen. */
   selection: ReadonlyCell<Readonly<AudioRange> | null>;
@@ -160,8 +180,14 @@ type Store = {
 type Anchor = { time: number; offset: number; start: number; end: number };
 
 /**
- * Headless audio loading, range playback and non-destructive stretch. The caller owns context and routing.
+ * Headless audio loading, range playback and non-destructive stretch. The caller owns context and routing, and calls `dispose()`.
+ * It loads audio, selects a range in the committed output timeline and auditions it, and reuses core's `BufferPlayer`.
+ * `params.volume` is a standard `SchedulableParam`. Pass an optional borrowed offline stretch processor to render another duration while preserving pitch.
+ * Playback, selection, seek and `position` use committed output seconds; original source seconds remain available through `sourceBuffer` and the mapping helpers `sourceToOutput` and `outputToSource`. With ratio 1 the two timelines coincide.
  * It is also a clock scheduler: `clock.attach(player)` lets `play({ quantize })` start on a bar line.
+ *
+ * Loading through a shared view replaces the shared source for every view. Route `output` once, even with two views, to avoid doubling the signal.
+ * `options.signal` calls `dispose()` on abort; `[Symbol.dispose]()` is the same call. Mutating a disposed player throws `WavePlayer is disposed.`
  */
 export class WavePlayer extends AudioProcessor<{ volume: SchedulableParam }, WavePlayerCells> {
   private readonly player: BufferPlayer;
@@ -298,7 +324,7 @@ export class WavePlayer extends AudioProcessor<{ volume: SchedulableParam }, Wav
   get output(): AudioNode {
     return this.gain;
   }
-  /** Borrowed decoded source. Treat its PCM as immutable while in use. */
+  /** The committed playback buffer (after any stretch), borrowed; treat its PCM as immutable while in use. Tracked; changes together with `cells.version`. */
   get buffer(): AudioBuffer | null {
     void this.cells.version.value;
     return this.loadedBuffer;
@@ -311,11 +337,11 @@ export class WavePlayer extends AudioProcessor<{ volume: SchedulableParam }, Wav
   private get length(): number {
     return this.loadedBuffer?.duration ?? 0;
   }
-  /** Tracked. */
+  /** Seconds in the committed playback buffer. Tracked. */
   get duration(): number {
     return this.buffer?.duration ?? 0;
   }
-  /** The loaded audio before any stretch (`setStretch` leaves it untouched); null when nothing is loaded. Tracked. */
+  /** The loaded audio before any stretch (`setStretch` leaves it untouched); null when nothing is loaded. Treat its channel data as immutable while loaded. Tracked. */
   get sourceBuffer(): AudioBuffer | null {
     void this.cells.version.value;
     return this.original;
@@ -323,12 +349,12 @@ export class WavePlayer extends AudioProcessor<{ volume: SchedulableParam }, Wav
   private pcm(buffer: AudioBuffer): PCMData {
     return pcmFromAudioBuffer(buffer);
   }
-  /** Tracked: re-evaluates when a load or stretch changes the source/output mapping. */
+  /** Maps source seconds to committed output seconds, uniformly, using the actual durations. Clamps finite input, returns 0 without a source and throws `Time must be finite seconds.` for a non-finite time. Uniform offline editing only: there is no live warp or warp-marker map. Tracked: re-evaluates when a load or stretch changes the mapping. */
   sourceToOutput(seconds: number): number {
     void this.cells.version.value;
     return this.mapSourceToOutput(seconds);
   }
-  /** Tracked: re-evaluates when a load or stretch changes the source/output mapping. */
+  /** Maps committed output seconds back to source seconds; the inverse of `sourceToOutput`, with the same clamping and errors. Tracked. */
   outputToSource(seconds: number): number {
     void this.cells.version.value;
     return this.mapOutputToSource(seconds);
@@ -352,7 +378,14 @@ export class WavePlayer extends AudioProcessor<{ volume: SchedulableParam }, Wav
   private get running(): boolean {
     return untracked(() => this.cells.isPlaying.value && (this.looping || this.position < (this.anchor?.end ?? this.length)));
   }
-  /** Borrow a source-time binding and follow this player's non-looping playback. Detach before manual target writes. */
+  /**
+   * Borrow an `AutomationBinding` in original source seconds and follow this player's non-looping playback. The returned function detaches and stops it without disposing the binding or the player.
+   * The player starts and stops the binding on the same effective audio time as the sound, and maps its output selection and committed stretch ratio into the binding's source-time range, so the app needs no operation token or copied selection state.
+   * The binding must use the player's exact `AudioContext` (`Source automation must use the player's AudioContext.`). Attach before playback or during a non-looping run.
+   * `setLooping(true)` and `audition()` are unavailable while a binding is attached, because a finite binding does not repeat over loops (`Source automation requires non-looping playback.`).
+   * Detach before manual target writes or before changing the target; curve edits stay live through the binding itself. Detaching leaves playback running.
+   * If the selection changes while `play()` is still awaiting `context.resume()`, that play resolves `null` and starts neither sound nor automation. A selection edit after a future start was queued reissues both at the same `when`. A stretch edit cancels a queued start; a sounding run continues on its committed version until the stretch commits, then stops with its binding.
+   */
   attachSourceAutomation(binding: AutomationBinding): () => void {
     this.assertAlive();
     if (binding.context !== this.context) throw new Error("Source automation must use the player's AudioContext.");
@@ -478,6 +511,10 @@ export class WavePlayer extends AudioProcessor<{ volume: SchedulableParam }, Wav
   }
   /**
    * Starts playback and resolves with the audio time at which sound starts, or null when this call started nothing (nothing loaded, already playing, or superseded by a newer command).
+   * `when` is an absolute `AudioContext` time. When omitted or already past, it clamps to the current audio time; `play()` awaits `context.resume()` first, so a near `when` can pass while it waits. A non-finite or negative `when` rejects with `Start time must be finite, non-negative seconds.`
+   * The resolved value is the effective start time (`when` itself, or the clamped time): anchor other schedules to it, never to the requested time. A start at a requested future `when` is sample-accurate; a clamped start begins on the next render quantum.
+   * Before `when` the start is queued: `cells.isPlaying` is already true, the output is silent, and `position` holds the start offset. Calling `play()` while queued is a no-op that resolves `null`; pause or stop first to schedule a different time.
+   * `pause`, `stop`, `load`, a `setStretch` commit and `dispose` cancel the queued start. `seek`, `setSelection` and `setLooping` while queued keep the session and the same `when` and re-issue the start from the new position and bounds; a one-shot's end is measured from `when`.
    * It starts at the playhead (`position`) clamped into the selection: a playhead before the selection or at/past its end starts at the selection start, otherwise it continues from where it is; `stop()` rewinds the playhead to the selection start.
    * `quantize` waits for the clock's next boundary (see `WavePlayOptions`); `stop()` or, while attached, the clock stopping, pausing, seeking or detaching cancels a start still queued (`when` or `quantize`), resolving this call `null`; sound already playing continues.
    * With `quantize` it rejects with `InvalidStateError` when the player is not attached to a Clock or the clock is not playing, and with `RangeError` when `when` is also given.
@@ -593,7 +630,10 @@ export class WavePlayer extends AudioProcessor<{ volume: SchedulableParam }, Wav
   /**
    * Re-renders the output from the immutable original at `ratio` (output duration / original duration; 1 restores it) and commits audio and peaks, stopping playback at the committed playhead.
    * It rejects with the cause on failure (and the previous playable version stays); a request superseded by a newer `setStretch()`, `load()` or `dispose()` resolves without publishing.
-   * Rejects with `RangeError` for a non-positive ratio and `Error` when nothing is loaded or no stretch processor was given.
+   * Rejects with `RangeError` for a non-positive or non-finite ratio and `Error` when nothing is loaded or a ratio other than 1 has no stretch processor (`WavePlayer needs a stretch processor.`).
+   * It always processes the original source, so successive ratios do not compound. While it runs, `cells.processing` is true and the old version stays playable and visible; clear any busy indicator in `finally`. A failure leaves the version, selection, position and playback as they were, and `cells.error` stays for load failures.
+   * A successful edit commits audio and peaks together, stops playback, and scales the selection and held position by the new duration divided by the previous duration; loop mode is retained. Call `play()` or `audition()` from a user gesture to start the committed version. `setStretch(1)` restores the original buffer without invoking a processor.
+   * A newer edit cancels the older one; loading another source or disposing the player also cancels pending edits.
    */
   async setStretch(ratio: number): Promise<void> {
     this.assertAlive();
@@ -647,7 +687,7 @@ export class WavePlayer extends AudioProcessor<{ volume: SchedulableParam }, Wav
       if (id === this.editRequest) this.editAbort = null;
     }
   }
-  /** Cancel this load without publishing an error. Late decode/cache results are ignored. */
+  /** Cancel this load without publishing an error, and clear progress. Late decode/cache results are ignored: Web Audio decoding already in progress cannot be interrupted, and synchronous peaks work cannot be cancelled once started. An idle call preserves the committed version. */
   cancelLoad(): void {
     this.assertAlive();
     if (!this.loading) return;
@@ -680,6 +720,7 @@ export class WavePlayer extends AudioProcessor<{ volume: SchedulableParam }, Wav
   }
   /**
    * Replacing the source cancels playback, selection, loop and any older load. A failed load rejects with the cause and also writes `cells.error`, so handle it in one place.
+   * A URL or File is decoded with the supplied context; an `AudioBuffer` is borrowed without decoding or copying. Loading cancels any pending stretch and restores ratio 1, and clears the range, loop and position. Retry a failed load by calling `load` again.
    * A load superseded by a newer `load()`, `cancelLoad()` or `dispose()` resolves silently and touches neither `cells.error` nor the new load's state.
    */
   async load(source: WavePlayerSource): Promise<void> {

@@ -66,5 +66,5 @@ export interface StretchNode extends AudioNode {
   dropBuffers(toSeconds?: number): Promise<StretchSpan | void>;
 }
 
-/** The default export of `signalsmith-stretch`: creates a node on a context. Pass live options (see `LivePlayer`); `numberOfInputs: 0` is silent in a live context. */
+/** The default export of `signalsmith-stretch`: creates a node on a context. The offline render engine creates it with `numberOfInputs: 0`, which is silent in a live `AudioContext` with no error. Create it as `{ numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] }`, as `LivePlayer` does. */
 export type StretchFactory = (ctx: BaseAudioContext, options?: AudioWorkletNodeOptions) => Promise<StretchNode>;

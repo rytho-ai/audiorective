@@ -1,4 +1,9 @@
-/** Source I/O behind WavePlayer's loading lifecycle; no playback or view state. */
+/**
+ * Source I/O behind WavePlayer's loading lifecycle, published as `cells.loadProgress`; no playback or view state. It is null when idle, and before a custom adapter reports its first phase.
+ * URL streams report `download` and File streams report `read`. `totalBytes: null` means the size is unknown, including encoded HTTP bodies whose Content-Length describes compressed bytes: show the bytes received and an indeterminate indicator.
+ * A trustworthy positive total supports a download fraction; `decode` and `peaks` have no percentage. Peaks reduction is synchronous, so observers see its phase but the browser need not paint it. An `AudioBuffer` source skips I/O and decode.
+ * A successful load, a failure, `cancelLoad()` and disposal clear it.
+ */
 export type WaveLoadProgress =
   | Readonly<{
       /** Loading-stage discriminator; byte totals exist only during download or read. */

@@ -93,7 +93,13 @@ export type ClipGridOptions = {
   }>;
 };
 
-/** Renders a caller-owned scene layout over a launcher's cells. */
+/**
+ * Renders a caller-owned scene layout over a launcher's cells; call `setLayout` when the layout changes.
+ * A scene with `index` launches the launcher's scene `index`, so its `emptySlots` rule applies. Without it the row launches exactly its `clips`, at most one per track. Omit empty slots from a scene's `clips` instead of passing `null`.
+ * `data-clip-state` is `idle`, `queued` or `active`, kept in sync with the launcher's `playing` and `queued` cells, and is the grid's only visual state. The app owns `launcher.quantize`, which sets the quantize of every launch.
+ * The grid is a plain table of buttons: a scene button per row, a button per clip, Cancel for queued launches, a return-all button and a stop per track. It has no progress, per-clip colors, one-shot marker, gate or repeat press handling, and no keyboard model beyond focusable buttons. For a performance grid that needs those, read the launcher's cells (`clip.playing`, `clip.queued`, `clip.position`, `launcher.queued`) and build it in your framework.
+ * `dispose()` removes the grid's DOM and subscription.
+ */
 export function mountClipGrid(root: HTMLElement, options: ClipGridOptions) {
   const { launcher } = options;
   const run = (command: () => void) => (options.launch ? options.launch(command) : command());

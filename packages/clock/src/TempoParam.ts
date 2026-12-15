@@ -15,7 +15,7 @@ export interface TempoParamOptions extends ParamOptions<number> {
  * Standalone event-list-backed tempo curve. Mirrors SchedulableParam's
  * scheduling API surface but is not a reuse of it: it needs to evaluate and
  * integrate the curve analytically (beatToTime), which an AudioParam backing
- * can never support. Steps and linear/exponential ramps follow Web Audio semantics.
+ * can never support. Steps and linear/exponential ramps follow Web Audio semantics. `bpm.value` follows the interpolated tempo, refreshed every tick.
  */
 export class TempoParam extends Param<number> {
   private readonly _curve: TempoCurve;
@@ -27,7 +27,8 @@ export class TempoParam extends Param<number> {
   private readonly _listeners = new Set<(when: number) => void>();
   /**
    * Raw signal. Reads track like any `Param`; a write is a step at `now` on the tempo curve,
-   * exactly like `.value = x`, so `$(x)` and `.value = x` cannot diverge from the curve.
+   * exactly like `.value = x`, so `$(x)` and `.value = x` cannot diverge from the curve. It leaves later scheduled events intact: a queued step or ramp still overrides it when its time comes.
+   * During a ramp, call `cancelAndHoldAtTime(now)` before writing, or the ramp's queued end takes the tempo back toward its target.
    */
   declare readonly $: SignalAccessor<number>;
 
@@ -55,7 +56,7 @@ export class TempoParam extends Param<number> {
     return this;
   }
 
-  /** Remove every scheduled tempo event at or after audio-context `time` (seconds). */
+  /** Remove every scheduled tempo event at or after audio-context `time` (seconds). A ramp that ends at or after `time` is removed, so the tempo falls back to the ramp's start value. */
   cancelScheduledValues(time: number): this {
     this._cutSynthetic(time);
     this._curve.cancelScheduledValues(time);
@@ -63,7 +64,7 @@ export class TempoParam extends Param<number> {
     return this;
   }
 
-  /** Cancel events at or after `time` (seconds) and hold the tempo the curve has reached there. */
+  /** Cancel events at or after `time` (seconds) and hold the tempo the curve has reached there: a ramp keeps its slope up to `time`, then holds the interpolated value. */
   cancelAndHoldAtTime(time: number): this {
     this._cutSynthetic(time);
     this._curve.cancelAndHoldAtTime(time);
@@ -78,7 +79,8 @@ export class TempoParam extends Param<number> {
 
   /**
    * Ramp linearly in time from the previous event's value to `value` at `endTime`.
-   * With no scheduled event yet, the ramp starts from the current value at the current audio time.
+   * With no scheduled event yet, the ramp starts from the current value at the current audio time. Before the ramp's start event the value holds, and a ramp whose `endTime` is not after the previous event is a step.
+   * Beat and time conversion integrates the curve exactly, so beats stay on the grid across an accelerando, and scheduled steps and ramps count at once, before they play. A linear ramp's mean tempo is the average of its ends, so a ramp over `beats` ends at `start + beats * 60 / mean`.
    */
   linearRampToValueAtTime(value: number, endTime: number): this {
     this._ramp("linear", value, endTime);

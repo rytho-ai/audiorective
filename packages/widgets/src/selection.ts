@@ -19,7 +19,14 @@ type Gesture = {
   moved: boolean;
   original: Selection | null;
 };
-/** Creates the waveform selection plugin: drag to select, snapping per `options.snap`; pass it in the waveform's `plugins`. */
+/**
+ * Creates the waveform selection plugin: drag to select, snapping per `options.snap`. Attach it with `view.attach(plugin)` before calling its `setSelection`.
+ * Each plugin attaches to one view at a time and each view has one selection owner; dispose the attachment before reusing the plugin elsewhere.
+ * `onChange` reports displayed previews and cancellation rollbacks. `onCommit` runs after the owner accepts a finished edit; its `kind` is "pointer" (a newly drawn range or a handle resize), "keyboard", "programmatic" or "click".
+ * Grids use the current view's seconds and `setGrid` copies the arrays, so convert original source times yourself when the audio is edited.
+ * With a `model`, a completed gesture calls the owner once on release. Escape, pointer cancellation, lost capture, detachment and external owner replacement discard the preview, and detaching leaves the model's selection intact. Keep the model's timeline and duration consistent with the displayed data.
+ * Without a model, replacing the data or detaching clears the selection.
+ */
 export function createSelectionPlugin(options: SelectionPluginOptions = {}): SelectionPlugin {
   let range: Selection | null = null,
     context: WaveformPluginContext | null = null;
