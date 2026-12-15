@@ -158,6 +158,16 @@
   min-width: 0;
 }
 
+.demo-hint {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--fg-dim);
+}
+.demo [hidden] {
+  display: none !important;
+}
+
 /* Footer under a panel: a note on the left, a link on the right (the landing section footer). */
 .demo-footer {
   display: flex;

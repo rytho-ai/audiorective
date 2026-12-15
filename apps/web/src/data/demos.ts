@@ -12,7 +12,7 @@ export const demos: Demo[] = [
   {
     slug: "piano-roll",
     title: "MIDI Piano Roll",
-    blurb: "Inspect and edit MIDI notes in two shared views. Select a range, snap to beats and audition it.",
+    blurb: "Edit MIDI notes in a piano roll. Select a range to hear it, or record a take from a MIDI keyboard.",
     thumb: "/showroom/piano-roll.svg",
     route: "/showroom/piano-roll",
     source: "https://github.com/audiorective/audiorective/tree/main/apps/web/src/demos/midi",

@@ -132,6 +132,5 @@ export type MidiApp = {
   seek(beat: number): void;
   readonly position: number;
   readonly isPlaying: boolean;
-  removeSecondView(): void;
   dispose(): void;
 };

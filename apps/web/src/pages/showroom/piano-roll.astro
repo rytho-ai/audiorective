@@ -8,16 +8,16 @@ import "../../styles/demo.css";
     <header class="demo-head">
       <div>
         <p class="demo-eyebrow"><a href="/showroom">Showroom</a> / MIDI</p>
-        <h1>Edit a score.<br />Hear the selection.</h1>
+        <h1>Edit notes.<br />Hear the selection.</h1>
       </div>
       <div>
-        <p class="demo-lede">Two piano rolls share one score and one selection. Drag a range and press Play to hear it, drag notes to move or resize them, or record a take from a MIDI keyboard.</p>
+        <p class="demo-lede">A MIDI clip in a piano roll. Select a range to hear it, drag notes to change it, or open your own MIDI file.</p>
         <ul class="demo-packages"><li>@audiorective/midi</li><li>@audiorective/widgets</li><li>@audiorective/core</li></ul>
       </div>
     </header>
     <div id="midi-demo"></div>
     <div class="demo-footer">
-      <span class="demo-row"><button id="midi-example" type="button">Reload example score</button><output id="midi-status" aria-live="polite"></output></span>
+      <span>Example: two notes, with a tempo change from 120 to 60 BPM.</span>
       <span class="demo-row"><a href="/docs/midi">MIDI and piano-roll API <span aria-hidden="true">↗</span></a><a href="https://github.com/audiorective/audiorective/tree/main/apps/web/src/demos/midi">Source <span aria-hidden="true">↗</span></a></span>
     </div>
   </main>
@@ -37,8 +37,6 @@ import "../../styles/demo.css";
     output: master,
     makeAuditioner: (read) => createAuditioner(context, master, read),
   });
-  const status = document.getElementById("midi-status")!;
-  const loadButton = document.getElementById("midi-example")!;
   let request = 0;
 
   async function example() {
@@ -52,17 +50,14 @@ import "../../styles/demo.css";
       const bytes = await response.arrayBuffer();
       if (token !== request) return;
       app.load(bytes);
-      status.textContent = "Example score loaded.";
     } catch (error) {
-      if (token === request) status.textContent = String(error);
+      if (token === request) console.error(error);
     }
   }
 
-  loadButton.addEventListener("click", example);
   void example();
   window.addEventListener("pagehide", () => {
     ++request;
-    loadButton.removeEventListener("click", example);
     app.dispose();
     master.disconnect();
     void context.close();
