@@ -87,17 +87,18 @@ For MIDI, notes are beats with velocity 0..1 and play into an instrument (a `Sam
 
 ## Which core section to read
 
-[Core](./core.md) is the core API reference. Read the section you need rather than the whole file:
+[Core](./core.md) maps the core API reference across six pages. Read the page and section you need rather than all of them:
 
-| Task                                                            | Section of `core.md`                                         |
-| --------------------------------------------------------------- | ------------------------------------------------------------ |
-| Param vs SchedulableParam vs Cell, `bind` rules, `.value` / `$` | Core Concepts; API Reference → Param, SchedulableParam, Cell |
-| Automation ramps that don't behave                              | API Reference → Automation Gotchas                           |
-| Wiring processors together, bypass, latency compensation        | API Reference → Graph helpers (`defineGraph`), Latency (PDC) |
-| Playing samples, loops, or a streamed track                     | Sound Playback                                               |
-| Engine lifecycle, autoplay, `createEngine`                      | AudioEngine                                                  |
-| Spatial audio, spectrum/waveform analysis                       | API Reference → Spatial; Analysis → Live analysis            |
-| PCM min/max summaries and source-frame/time metadata            | PCM peak summaries / Common errors                           |
+| Task                                                            | Page and section                                                                              |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Param vs SchedulableParam vs Cell, `bind` rules, `.value` / `$` | [Params and State](./core-params.md): Concepts; Param, SchedulableParam, Cell                 |
+| Automation ramps that don't behave                              | [Params and State](./core-params.md): Automation Gotchas                                      |
+| Wiring processors together, bypass, latency compensation        | [Processors and Graphs](./core-processors.md): Graph helpers (`defineGraph`), Latency (PDC)   |
+| Playing samples, loops, or a streamed track                     | [Sound Playback](./core-playback.md)                                                          |
+| A playhead, a beat grid, or page events against scheduled sound | [Time](./core-time.md)                                                                        |
+| Engine lifecycle, autoplay, `createEngine`                      | [The Engine](./core-engine.md): AudioEngine                                                   |
+| Spatial audio, spectrum/waveform analysis                       | [Processors and Graphs](./core-processors.md): Spatial; Analysis → Live analysis              |
+| PCM min/max summaries and source-frame/time metadata            | [Rendering, PCM and WAV](./core-pcm.md): PCM peak summaries; [Core](./core.md): Common errors |
 
 ## Which reference to read
 
@@ -149,7 +150,7 @@ Every thrown message is listed, with cause and fix, in the reference for its are
 | `WebCLAP…`                                                                                                                                                                                                                                                                                | `references/host.md` → Common errors                                                        |
 | `defineModule…`, `Module "…`, `createCatalog:…`, `AudioEngine.keyed:…`, `defineGraph: … delay-free loop…`, `defineGraph: fade…`                                                                                                                                                           | `references/modules.md` → Common errors                                                     |
 | `createRack:…`, `Refused: …` (a rack verdict)                                                                                                                                                                                                                                             | `rack.md`                                                                                   |
-| `summarizePeaks:…`, `peakFrameRange:…`, `encodeWav:…`, `AudioEngine disposed…`, `AudioEngine is disposed.`, `AudioProcessor.connect:…`, `createEngine:…`, `Event transform…`, `loadAudioBuffer:…`, `registerWorklet:…`                                                                    | `references/core.md` → PCM peak summaries / Common errors                                   |
+| `summarizePeaks:…`, `peakFrameRange:…`, `encodeWav:…`, `AudioEngine disposed…`, `AudioEngine is disposed.`, `AudioProcessor.connect:…`, `createEngine:…`, `Event transform…`, `loadAudioBuffer:…`, `registerWorklet:…`                                                                    | `references/core-pcm.md` → PCM peak summaries; `references/core.md` → Common errors         |
 | `devtools:…`, `measureLatency:…`, `useEngine…`, `attach:…`                                                                                                                                                                                                                                | `references/devtools.md`, `references/react.md`, `references/playcanvas.md` → Common errors |
 | `TimeStretch…`, `Rubber Band…`                                                                                                                                                                                                                                                            | `references/effects.md` → TimeStretch                                                       |
 | `AutomationCurve…`, `AutomationBinding…`, `AutomationClip…`                                                                                                                                                                                                                               | `references/automation.md` → Common errors                                                  |

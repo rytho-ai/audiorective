@@ -74,6 +74,12 @@ export default defineConfig({
           label: "1 · Foundation",
           items: [
             { label: "Core", slug: "docs/core", badge: startHere },
+            { label: "Core: Params and State", slug: "docs/core-params" },
+            { label: "Core: Processors and Graphs", slug: "docs/core-processors" },
+            { label: "Core: Time", slug: "docs/core-time" },
+            { label: "Core: Sound Playback", slug: "docs/core-playback" },
+            { label: "Core: Rendering, PCM and WAV", slug: "docs/core-pcm" },
+            { label: "Core: The Engine", slug: "docs/core-engine" },
             { label: "Modules", slug: "docs/modules" },
           ],
         },

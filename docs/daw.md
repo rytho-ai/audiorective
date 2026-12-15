@@ -574,7 +574,7 @@ Clips can have a non-unique name, saved as the standard DAWproject clip name. Re
 
 Scenes follow the rule of the live `playChain`, so an export equals what the chain plays: each scene starts where the previous one ends and lasts as long as its longest slot clip (a bar when no slot has a clip), which puts scenes on bar lines when the clips are whole bars. A clip shorter than its scene repeats until the scene ends, as a launched clip loops; an empty slot is silent for that scene. Track volume automation applies as under a live chain with `workspace.arrangement.value = false`: it follows the song time counted from 0, while the Arrangement's clips are not heard.
 
-`encodeWav` (from `@audiorective/core`) turns any rendered PCM into a file; see [Encode WAV](./core.md#encode-wav).
+`encodeWav` (from `@audiorective/core`) turns any rendered PCM into a file; see [Encode WAV](./core-pcm.md#encode-wav).
 
 ```ts
 import { sessionFor } from "@audiorective/daw/project";

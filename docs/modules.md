@@ -2,7 +2,7 @@
 title: Modules
 ---
 
-A module is a processor declared as data: its params, its jacks (named inputs and outputs) and the paths between them. Declaring it gives a type that describes itself as plain JSON (for a UI, a saved patch or an agent), builds instances synchronously, and wires into [`defineGraph`](./core.md#graph-helpers-definegraph) by jack, so the graph can solve its latency, refuse a loop that cannot sound, and fade cables in and out.
+A module is a processor declared as data: its params, its jacks (named inputs and outputs) and the paths between them. Declaring it gives a type that describes itself as plain JSON (for a UI, a saved patch or an agent), builds instances synchronously, and wires into [`defineGraph`](./core-processors.md#graph-helpers-definegraph) by jack, so the graph can solve its latency, refuse a loop that cannot sound, and fade cables in and out.
 
 Use a module when one thing has several named inputs and outputs, or when the same description must drive more than a class (a catalog, a patch file, agent tools). Ready-made oscillators, envelopes and the like are in [Synth modules](./synth.md); the song position as signals (`createSongClock`) is in [Clock](./clock.md#the-song-position-as-signals); a patch of modules and cables saved as JSON, with a live graph kept equal to it and tools for an agent, is [Rack](./rack.md). Use an [`AudioProcessor`](./authoring-processors.md) subclass for a single-input, single-output unit written once.
 
@@ -71,11 +71,11 @@ export const catalog = createCatalog([Amp, Echo]);
 
 ## Params
 
-| Spec                                                                            | Instance            | Notes                                                                                        |
-| ------------------------------------------------------------------------------- | ------------------- | -------------------------------------------------------------------------------------------- |
-| `param.number({ default, min, max, step?, label?, unit?, scale?, smoothing? })` | `SchedulableParam`  | `unit`, `scale`, `position`, `format` and `check` work as on any [`Param`](./core.md#paramt) |
-| `param.choice({ default, choices, label? })`                                    | `Param<"a" \| "b">` | Plain state: a worklet does not see it unless the module forwards it                         |
-| `param.toggle({ default, label? })`                                             | `Param<boolean>`    | Plain state, like a choice                                                                   |
+| Spec                                                                            | Instance            | Notes                                                                                               |
+| ------------------------------------------------------------------------------- | ------------------- | --------------------------------------------------------------------------------------------------- |
+| `param.number({ default, min, max, step?, label?, unit?, scale?, smoothing? })` | `SchedulableParam`  | `unit`, `scale`, `position`, `format` and `check` work as on any [`Param`](./core-params.md#paramt) |
+| `param.choice({ default, choices, label? })`                                    | `Param<"a" \| "b">` | Plain state: a worklet does not see it unless the module forwards it                                |
+| `param.toggle({ default, label? })`                                             | `Param<boolean>`    | Plain state, like a choice                                                                          |
 
 In a **worklet** module a number param is bound to the worklet's `AudioParam` of the same name (the worklet must declare it in `parameterDescriptors`). A **`dsp`** module generates its worklet and binds every param itself (see [Per-voice DSP](#per-voice-dsp)). In a **`build`** module a number param is backed by a constant signal, handed to `build` as `signals.<name>`: connect it to a native `AudioParam` whose own value is 0 (a `DelayNode`'s `delayTime` or a `GainNode`'s `gain` are 0 until you set them). `build` also gets `context`, `jacks`, the instance's `id` (a noise source can seed itself from it), `voices` (the instance's voices count), `sum(jack)` (see [Voices](#voices)) and `worklet(name, options?)`. `new Type(context, { id, params })` takes starting values; each is checked like `param.check` and a bad one throws.
 
@@ -117,7 +117,7 @@ export const Fold = defineModule({
 });
 ```
 
-The edge rules, applied by [`defineGraph`](./core.md#graph-helpers-definegraph) and reported by `check` and `refused`:
+The edge rules, applied by [`defineGraph`](./core-processors.md#graph-helpers-definegraph) and reported by `check` and `refused`:
 
 | From                        | Into                                             | Result                                                                                                            |
 | --------------------------- | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
