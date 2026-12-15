@@ -34,7 +34,7 @@ function remarkDocLinks() {
   };
 }
 
-/** The sidebar badge on the packages most apps need first. */
+/** The sidebar badge on core, where every app starts. */
 const startHere = { text: "Start here", variant: "default" };
 
 export default defineConfig({
@@ -69,7 +69,7 @@ export default defineConfig({
             { label: "PixiJS", slug: "docs/pixijs" },
           ],
         },
-        // Package pages follow the layers in docs/architecture.md; "Start here" marks what most apps need first.
+        // Package pages follow the layers in docs/architecture.md; "Start here" marks core, where every app starts.
         {
           label: "1 · Foundation",
           items: [
@@ -81,9 +81,9 @@ export default defineConfig({
           label: "2 · Capabilities",
           items: [
             {
-              label: "Time",
+              label: "Time and notes",
               items: [
-                { label: "Clock", slug: "docs/clock", badge: startHere },
+                { label: "Clock", slug: "docs/clock" },
                 { label: "Clock: advanced", slug: "docs/clock-advanced" },
                 { label: "Sequencer", slug: "docs/sequencer" },
                 { label: "Sequencer: advanced", slug: "docs/sequencer-advanced" },
@@ -95,8 +95,9 @@ export default defineConfig({
             {
               label: "Sound",
               items: [
-                { label: "Effects", slug: "docs/effects", badge: startHere },
+                { label: "Effects", slug: "docs/effects" },
                 { label: "Synth modules", slug: "docs/synth" },
+                { label: "Pads", slug: "docs/pads" },
                 { label: "Rack", slug: "docs/rack" },
                 { label: "WebCLAP host", slug: "docs/host" },
               ],
@@ -107,7 +108,6 @@ export default defineConfig({
                 { label: "Player", slug: "docs/player" },
                 { label: "Recorder", slug: "docs/recorder" },
                 { label: "Samples", slug: "docs/samples" },
-                { label: "Pads", slug: "docs/pads" },
               ],
             },
             { label: "Analysis", slug: "docs/analysis" },
@@ -126,7 +126,7 @@ export default defineConfig({
         {
           label: "Beside core",
           items: [
-            { label: "React", slug: "docs/react", badge: startHere },
+            { label: "React", slug: "docs/react" },
             { label: "Three.js", slug: "docs/threejs" },
             { label: "PlayCanvas", slug: "docs/playcanvas" },
             { label: "Devtools", slug: "docs/devtools" },

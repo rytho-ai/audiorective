@@ -61,7 +61,7 @@ For Astro, Next.js, or another server-rendered framework, keep audio code behind
 
 ## Find what you need
 
-A common first set is `core`, `react`, `clock` and `effects`. The table below points to the page for each job.
+Start with `core`. The table below points to the page for each job.
 
 | I want to…                                         | Start with                                                                                                                                  |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -80,7 +80,7 @@ A common first set is `core`, `react`, `clock` and `effects`. The table below po
 | Let an AI agent drive my page                      | [MCP](./mcp.md)                                                                                                                             |
 | Plan a whole app with several sources and UIs      | [Designing Audio Apps](./designing-audio-apps.md)                                                                                           |
 
-[Installation](./installation.md) lists every package by layer, with its level, peer dependencies and environment requirements. The [showroom](/showroom) has working examples with source links.
+[Installation](./installation.md) lists every package by layer, with its peer dependencies and environment requirements. The [showroom](/showroom) has working examples with source links.
 
 ## Use the agent skills
 

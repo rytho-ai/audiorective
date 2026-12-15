@@ -53,56 +53,52 @@ The packages stack in layers. A package imports only the layers below it. The ca
 
 ```text
 3  App layer      widgets · daw · mcp
-2  Capabilities   time · sound · media · analysis   (each imports only core)
+2  Capabilities   time & notes · sound · media · analysis   (each imports only core)
 1  Foundation     core
    Beside core    react · threejs · playcanvas · devtools
 ```
 
-Each package also has a level:
-
-- **Start here**: a common first set.
-- **As needed**: adds one capability.
-- **Specialized**: for a particular kind of app.
+Start with `core`. Then add a package when your app needs what its "Use it for" column says.
 
 ### 1 · Foundation
 
-| Package                   | Level          | What it gives you                                                             |
-| ------------------------- | -------------- | ----------------------------------------------------------------------------- |
-| [`core`](./packages/core) | **Start here** | `Param`, `AudioProcessor`, engine, graph routing, playback, offline rendering |
+| Package                   | What it gives you                                                             | Use it for            |
+| ------------------------- | ----------------------------------------------------------------------------- | --------------------- |
+| [`core`](./packages/core) | `Param`, `AudioProcessor`, engine, graph routing, playback, offline rendering | Every app: start here |
 
 ### 2 · Capabilities
 
-| Area         | Package                             | Level          | What it gives you                                                         |
-| ------------ | ----------------------------------- | -------------- | ------------------------------------------------------------------------- |
-| **Time**     | [`clock`](./packages/clock)         | **Start here** | Transport, tempo, look-ahead scheduling, rulers                           |
-|              | [`sequencer`](./packages/sequencer) | As needed      | Step sequencer with one-line pattern notation                             |
-|              | [`launcher`](./packages/launcher)   | Specialized    | Clip launcher with quantized launches and scenes                          |
-|              | [`midi`](./packages/midi)           | Specialized    | MIDI note data, file parsing, browser MIDI recording                      |
-| **Sound**    | [`effects`](./packages/effects)     | **Start here** | Filters, delay, reverb, dynamics, pitch shift, channel strips, send buses |
-|              | [`synth`](./packages/synth)         | As needed      | Oscillator, LFO, envelope, VCA and noise modules                          |
-|              | [`rack`](./packages/rack)           | Specialized    | A modular patch as plain JSON, kept live as a module graph                |
-|              | [`host`](./packages/host)           | Specialized    | Host WebCLAP plug-ins in the browser                                      |
-| **Media**    | [`player`](./packages/player)       | As needed      | Range playback with selection and time-stretch                            |
-|              | [`recorder`](./packages/recorder)   | As needed      | Microphone input and PCM take capture                                     |
-|              | [`samples`](./packages/samples)     | Specialized    | Sample library import, storage and previews                               |
-|              | [`pads`](./packages/pads)           | Specialized    | Pad bank with choke groups                                                |
-| **Analysis** | [`analysis`](./packages/analysis)   | As needed      | Onsets, beats, key, chords, tags, loudness, pitch, and live meters        |
+| Area             | Package                             | What it gives you                                          | Use it for                                |
+| ---------------- | ----------------------------------- | ---------------------------------------------------------- | ----------------------------------------- |
+| **Time & notes** | [`clock`](./packages/clock)         | Transport, tempo, look-ahead scheduling, rulers            | Apps with tempo, beats or a play button   |
+|                  | [`sequencer`](./packages/sequencer) | Step sequencer with one-line pattern notation              | Drum machines and step grids              |
+|                  | [`launcher`](./packages/launcher)   | Clip launcher with quantized launches and scenes           | Live, loop-based performance              |
+|                  | [`midi`](./packages/midi)           | MIDI note data, file parsing, browser MIDI recording       | Apps that play, edit or record notes      |
+| **Sound**        | [`effects`](./packages/effects)     | Filters, delay, reverb, dynamics, pitch shift, mixing      | Apps that process or mix sound            |
+|                  | [`synth`](./packages/synth)         | Oscillator, LFO, envelope, VCA and noise modules           | Synthesizers built from parts             |
+|                  | [`pads`](./packages/pads)           | Pad bank with choke groups                                 | Drum pads and one-shot instruments        |
+|                  | [`rack`](./packages/rack)           | A modular patch as plain JSON, kept live as a module graph | Patching that users or agents can edit    |
+|                  | [`host`](./packages/host)           | Host WebCLAP plug-ins in the browser                       | Running third-party plug-ins              |
+| **Media**        | [`player`](./packages/player)       | Range playback with selection and time-stretch             | Sample editors and loop browsers          |
+|                  | [`recorder`](./packages/recorder)   | Microphone input and PCM take capture                      | Recording a voice, an instrument or a mix |
+|                  | [`samples`](./packages/samples)     | Sample library import, storage and previews                | Apps where users bring their own audio    |
+| **Analysis**     | [`analysis`](./packages/analysis)   | Onsets, beats, key, chords, tags, loudness, pitch, meters  | Beat or key detection, tuners and meters  |
 
 ### 3 · App layer
 
-| Package                         | Level       | What it gives you                                                            |
-| ------------------------------- | ----------- | ---------------------------------------------------------------------------- |
-| [`widgets`](./packages/widgets) | As needed   | Waveform, piano-roll and player views                                        |
-| [`daw`](./packages/daw)         | Specialized | Audio/MIDI projects, the DAWproject format, a browser playback runtime       |
-| [`mcp`](./packages/mcp)         | Specialized | Let an AI agent drive your audio page through MCP (imports no other package) |
+| Package                         | What it gives you                                                      | Use it for                                |
+| ------------------------------- | ---------------------------------------------------------------------- | ----------------------------------------- |
+| [`widgets`](./packages/widgets) | Waveform, piano-roll and player views                                  | Ready-made audio UI without a framework   |
+| [`daw`](./packages/daw)         | Audio/MIDI projects, the DAWproject format, a browser playback runtime | DAW-style editors and `.dawproject` files |
+| [`mcp`](./packages/mcp)         | An MCP bridge between an AI agent and your page                        | Letting an agent control your app         |
 
 ### Beside core: bindings and tooling
 
-| Package                                                                 | Level          | What it gives you                                |
-| ----------------------------------------------------------------------- | -------------- | ------------------------------------------------ |
-| [`react`](./packages/react)                                             | **Start here** | Hooks and an engine context                      |
-| [`threejs`](./packages/threejs) · [`playcanvas`](./packages/playcanvas) | As needed      | Spatial audio that follows scene objects         |
-| [`devtools`](./packages/devtools)                                       | Specialized    | Measure latency, tone levels and clicks in tests |
+| Package                                                                 | What it gives you                                | Use it for                      |
+| ----------------------------------------------------------------------- | ------------------------------------------------ | ------------------------------- |
+| [`react`](./packages/react)                                             | Hooks and an engine context                      | A React UI                      |
+| [`threejs`](./packages/threejs) · [`playcanvas`](./packages/playcanvas) | Spatial audio that follows scene objects         | 3D scenes with positional sound |
+| [`devtools`](./packages/devtools)                                       | Measure latency, tone levels and clicks in tests | Testing your own processors     |
 
 All packages use the `@audiorective/` scope and are released together under one version. [Installation](https://audiorective-showroom.vercel.app/docs/installation/) covers peer dependencies and environment requirements. [Architecture](https://audiorective-showroom.vercel.app/docs/architecture/#layers-and-dependency-direction) explains the layers.
 
