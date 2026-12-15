@@ -132,7 +132,7 @@ This example assumes the tempo stays fixed until capture ends. Concrete bar rule
 - **Permission and device errors** reject with the `DOMException` `getUserMedia` raised, unchanged: `NotAllowedError` (the user denied it), `NotFoundError` (no microphone), `NotReadableError` (the device is busy), `OverconstrainedError`, `SecurityError`. Branch on `error.name`.
 - **Monitoring** is a writable cell: `mic.cells.monitoring.value = true` routes the input to `context.destination` (default off). The recorder's input stays unaffected, so the monitor is never in the take. Use headphones, or `echoCancellation` stays on by default and cuts speaker feedback.
 - **`mic.cells.state`** is `"live"` until every track ends (for example the device is unplugged) or the input is disposed, then `"ended"`.
-- **Release:** `mic.dispose()` (or `[Symbol.dispose]()`) stops every track. An `AbortSignal` rejects `open` with its reason, stops a stream that arrives late, and after open calls `dispose()`.
+- **Release:** `mic.dispose()` (or `[Symbol.dispose]()`) stops every track. Release a microphone you opened if later setup (`connect` or `recorder.ready`) fails, as well as after the take. Leave a borrowed microphone alone: its creator disposes it. An `AbortSignal` rejects `open` with its reason, stops a stream that arrives late, and after open calls `dispose()`.
 
 ## Long takes
 
