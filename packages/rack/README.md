@@ -1,3 +1,43 @@
 # @audiorective/rack
 
-A patch as plain JSON (`Patch`: modules, params, cables with an optional `depth`) and `createRack`, which keeps a live graph of `@audiorective/core` modules equal to it, also under a host that owns the patch (a DAW track, an app's own store, an offline render). `checkPatch` and `rackEdits` work on patch data without an engine, and `@audiorective/rack/mcp` has `rackTools`, the agent tools generated from the catalog and the rack. Depends only on `@audiorective/core`. See the [rack documentation](../../docs/rack.md).
+A patch of modules and cables stored as plain JSON, plus a live graph that stays equal to it. Reach for it for modular-synth style patching, a patch that you save, undo or let an agent edit.
+
+## Install
+
+```sh
+npm install @audiorective/rack @audiorective/core @audiorective/synth
+```
+
+## Example
+
+```ts
+import { AudioEngine, cell, createCatalog } from "@audiorective/core";
+import { createRack, emptyPatch, type Patch } from "@audiorective/rack";
+import { Env, Lfo, Vca, Vco } from "@audiorective/synth";
+
+const catalog = createCatalog([Vco, Vca, Env, Lfo]);
+await catalog.load(context); // every module is built synchronously after this
+const engine = new AudioEngine(context);
+const patch = cell<Patch>(emptyPatch());
+const rack = createRack({ engine, catalog, patch, output: "vca" });
+
+rack.add("vco", { id: "osc", params: { frequency: 110 } });
+rack.add("vca", { id: "amp", params: { level: 0.8 } });
+rack.connect({ from: "osc.saw", to: "amp.in" });
+rack.setParam("amp.level", 0.5);
+```
+
+## What's inside
+
+- `Patch`: modules, params and cables (with optional `depth`) as JSON; `emptyPatch` and `checkPatch` work without an engine.
+- `createRack`: keeps live modules equal to the patch, on an engine or under a host that owns the patch (a DAW track, an offline render).
+- `rackEdits` and `checkCable`: pure edits and dry runs over patch data.
+- `AudioIn` and `AudioOut`: pass-through modules for racks used as inserts.
+- `/mcp`: `rackTools`, agent tools generated from the catalog and the rack.
+
+## Docs
+
+- [Rack guide](https://audiorective-showroom.vercel.app/docs/rack/)
+- [Modules](https://audiorective-showroom.vercel.app/docs/modules/)
+
+Part of [audiorective](https://github.com/audiorective/audiorective).

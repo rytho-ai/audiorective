@@ -1,5 +1,40 @@
 # @audiorective/daw
 
-Project ownership, browser playback and a narrow DAWproject 1.0 save/open workflow for audio, MIDI and WebCLAP devices. Import `@audiorective/daw/project` (model) and `@audiorective/daw/dawproject` (codec) in Node.js or the browser without audio; `@audiorective/daw/runtime` exposes `Workspace`, which borrows an `AudioContext` for playback; the root entry re-exports all three and adds `openWorkspace` and `saveWorkspace`. See [DAW project, runtime and DAWproject](../../docs/daw.md) for the API, file contents and supported scope.
+A small audio and MIDI project model with browser playback and save/open of `.dawproject` files. Reach for it when you are building a DAW-style editor, or when a tool needs to read and write projects in Node without any audio.
 
-`Project.tempoMap` converts project beats and seconds; step changes persist as DAWproject `TempoAutomation`. Audio clips stay anchored in seconds; MIDI clips are in beats, so their notes and controllers stretch with tempo. `Project.clipTimeSeconds()` maps either kind to the arrangement's second axis.
+## Install
+
+```sh
+npm install @audiorective/daw @audiorective/core
+```
+
+## Example
+
+```ts
+import { Project } from "@audiorective/daw/project";
+import { saveDawProject, openDawProject } from "@audiorective/daw/dawproject";
+
+const project = new Project({ title: "Demo", bpm: 120, signature: [4, 4] });
+project.addTrack("Keys", "midi");
+project.addTrack("Mic", "audio");
+
+const bytes = saveDawProject(project); // a .dawproject ZIP
+const { project: reopened, warnings } = openDawProject(bytes);
+project.dispose();
+reopened.dispose();
+```
+
+## What's inside
+
+- `/project`: `Project`, tracks, clips, tempo map and edits (Node or browser, no `AudioContext`).
+- `/dawproject`: the `.dawproject` codec (Node or browser, no `AudioContext`).
+- `/runtime`: `Workspace`, which plays a project through a caller-owned `AudioContext`.
+- `/selection`: shared selection state; `/mcp`: agent tools for a workspace (see `@audiorective/mcp`).
+- The root entry re-exports the four and adds `openWorkspace` and `saveWorkspace`.
+
+## Docs
+
+- [DAW guide](https://audiorective-showroom.vercel.app/docs/daw/)
+- [DAWproject support](https://audiorective-showroom.vercel.app/docs/dawproject-support/)
+
+Part of [audiorective](https://github.com/audiorective/audiorective).

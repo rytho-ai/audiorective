@@ -1,9 +1,38 @@
 # @audiorective/analysis
 
-Audio analysis in Audiorective, organised by category in three layers.
+Turns a piece of audio into facts about it: onsets, beat grid, key, loudness, tags, chords and pitch. Reach for it when you need to analyse a decoded buffer or meter a live signal, and swap analyzers (built-in, your own, or an HTTP backend) without changing result shapes.
 
-- **Categories** (`/onsets`, `/beats`, `/key`, `/loudness`, `/tags`, `/chords`, `/pitch`): a whole piece of audio in, one result out. Each category has one result shape, its socket; every source of it (a built-in, your own, an HTTP server, a precomputed result) is an `Analyzer` and returns that shape. Built in: `ddcOnsetsAnalyzer` (`/onsets`), `beatThisAnalyzer` and `fitBeatGrid` (`/beats`), `skeyAnalyzer` and `dspKeyAnalyzer` (`/key`), `loudnessAnalyzer` and `measureLoudness` (`/loudness`), `efficientAtAnalyzer` (`/tags`: what the whole clip sounds like, as scores for the 527 AudioSet labels), `lvChordiaAnalyzer` and `chordLabel` (`/chords`: which chord sounds when, as Harte labels; its LGPL Soxr resampler wasm ships in the package with its notices), `dspPitchAnalyzer` and `noteFromHz` (`/pitch`: the pitch of one voice or instrument over time, no model; `LivePitch` in `/live` is the tuner form). Opt-in and non-commercial: `madmomKeyAnalyzer`, `madmomOnsetsAnalyzer`, `madmomChordsAnalyzer` and `madmomBeatsAnalyzer` (madmom's networks, one per category, never a default; the weights are CC BY-NC-SA 4.0 and each factory needs `acceptNoncommercialLicense: true`).
-- **Live meters** (`/live`): `LiveAnalyzer` and `LiveLoudness` measure an `AudioNode` while it plays.
-- **Parts** (`/dsp`): FFT, STFT, mel filters, windows, `preparePCM`, `fetchVerified`, `lazy` and `serialQueue`, the pieces analyzers are built from.
+## Install
 
-The root holds the socket: result types, `Analyzer` (the minimal socket) and `DescribedAnalyzer` (the one shape every analyzer has: the result, plus `info`, `native()`, `analyzeWithNative()` and `dispose()`), `normalizeAnalysis`, `httpAnalyzer`, `staticAnalyzer`, the errors, `catalog(kind)` (licence, commercial use, sample rate and download size of every analyzer; it downloads nothing), `createAnalyzer(id, options)` (any listed analyzer by catalog id, one options type), `registerAnalyzer(info, factory)` (list your own), `defineAnalyzer` and `defineModelAnalyzer` for writing one, `defineAnalysisKind` for adding a category of your own, and `withOptions` and `fallbackAnalyzer` to combine them. Model-backed analyzers run in a caller-provided `onnxruntime-web` (an optional peer): importing the root, `/dsp`, `/loudness` or a catalog loads no model code. Models download from pinned Hugging Face revisions and are verified by SHA-256; they run OpenMIRLab's JavaScript inference code, vendored unmodified (`src/vendor/openmirlab/*/PROVENANCE.md`, with each entry's licence and third-party notices beside it). Depends only on `@audiorective/core`. See the [analysis documentation](../../docs/analysis.md).
+```sh
+npm install @audiorective/analysis @audiorective/core
+npm install onnxruntime-web   # optional peer, only for model-backed analyzers
+```
+
+## Example
+
+```ts
+import { pcmFromAudioBuffer } from "@audiorective/core";
+import { catalog, createAnalyzer, defaultAnalyzerId } from "@audiorective/analysis";
+
+async function detectKey(decoded: AudioBuffer) {
+  for (const info of catalog("key")) console.log(info.id, info.license, info.commercialUse); // downloads nothing
+  const key = await createAnalyzer("key/dsp"); // no model, no options
+  return (await key(pcmFromAudioBuffer(decoded))).tonic;
+}
+// Model analyzers also take onnxruntime-web: createAnalyzer(defaultAnalyzerId("beats"), { ort })
+```
+
+## What's inside
+
+- Root: the `Analyzer` socket, `catalog`, `createAnalyzer`, `httpAnalyzer`, `staticAnalyzer` and `defineAnalyzer` for writing your own.
+- Categories, one import path each: `/onsets`, `/beats`, `/key`, `/loudness`, `/tags`, `/chords`, `/pitch`.
+- `/live`: meters that measure an `AudioNode` while it plays (loudness, tuner).
+- `/dsp`: the parts analyzers are built from (FFT, STFT, mel filters, verified downloads, a queue).
+- Licence note: the opt-in `madmom*` analyzers use CC BY-NC-SA 4.0 weights and need `acceptNoncommercialLicense: true`; `catalog()` reports each analyzer's licence and commercial use.
+
+## Docs
+
+- [Analysis guide](https://audiorective-showroom.vercel.app/docs/analysis/)
+
+Part of [audiorective](https://github.com/audiorective/audiorective).

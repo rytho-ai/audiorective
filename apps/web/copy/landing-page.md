@@ -30,7 +30,7 @@ this file drive copy updates._
 Notes:
 
 - Sub-line `State · Clock · Analysis · Bindings` teases real packages; "Bindings" quietly signals framework-agnostic story.
-- Two CTAs: primary → docs/get-started, secondary → showroom.
+- Two CTAs: primary → docs/overview, secondary → showroom.
 
 ---
 

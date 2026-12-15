@@ -1,9 +1,46 @@
 # @audiorective/player
 
-Headless range playback for Audiorective. `WavePlayer` loads audio, selects ranges in the committed output timeline, and handles play/pause/seek/loop audition without DOM dependencies. It reuses core's `BufferPlayer` and works alone or with waveform widgets. Depends only on `@audiorective/core`.
+Headless range playback: load audio, select a range, then audition, loop and seek it. Reach for it for sample editors and loop browsers, alone or behind the waveform widgets.
 
-`player.cells` is the only way to observe it (`cells.loadProgress` reports download/read bytes, decode and peaks; `cells.playhead` follows seeks); `cancelLoad()` cancels the active load. Unknown totals remain indeterminate. `options.loadSource` can reuse a URL/decode cache while the player owns loading, errors and stale-result guards.
+## Install
 
-Pass `new WavePlayer(context, { stretch })` to borrow an offline processor such as `TimeStretch` from `@audiorective/effects/time-stretch` (`process(AudioBuffer, { ratio }) => Promise<AudioBuffer>`). `await player.setStretch(ratio)` always renders the original `sourceBuffer`, then stops playback and commits one `version` containing matching buffer, peaks and revision metadata. Pending or failed edits retain the old playable version and a failed `setStretch` rejects its promise; the latest edit wins. Ratio 1 restores the original without a processor.
+```sh
+npm install @audiorective/player @audiorective/core
+npm install signalsmith-stretch   # optional peer, for LivePlayer keylock and the default TimeStretch
+```
 
-Selections and position use committed output seconds; `sourceToOutput` and `outputToSource` map original source seconds. Metadata is frozen; treat borrowed source buffers and peak arrays as immutable. The caller owns the AudioContext and stretch processor, routes output, and disposes views before the player and processor. See the [player documentation](../../docs/player.md) for cells, shared-view ownership and cleanup, and the [complete stretch-and-selector example](../../docs/player.md#compose-offline-stretch-and-a-selector).
+## Example
+
+```ts
+import { WavePlayer } from "@audiorective/player";
+
+const context = new AudioContext();
+const player = new WavePlayer(context);
+player.output.connect(context.destination);
+
+try {
+  await player.load("/audio/loop.wav");
+  if (player.duration >= 2) player.setSelection({ start: 1, end: 2 });
+} catch (error) {
+  console.error(player.cells.error.value, error);
+}
+
+// From a user gesture:
+// await player.audition(); // loop the selection
+// player.pause();
+// player.dispose(); // leaves context open
+```
+
+## What's inside
+
+- `WavePlayer`: loads and decodes audio, selects ranges, plays, seeks and loops, with load progress in `player.cells`.
+- Offline stretch: pass a processor such as `TimeStretch` from `@audiorective/effects/time-stretch` and call `setStretch(ratio)`.
+- `LivePlayer`: a live seekable player with rate scheduling, keylock and scratch.
+- `clock.attach(player)` starts playback on a bar line with `play({ quantize: "1m" })`.
+
+## Docs
+
+- [Player guide](https://audiorective-showroom.vercel.app/docs/player/)
+- [Choosing playback](https://audiorective-showroom.vercel.app/docs/choosing-playback/)
+
+Part of [audiorective](https://github.com/audiorective/audiorective).
