@@ -6,16 +6,20 @@ import "../../styles/demo.css";
 <BaseLayout title="MIDI Piano Roll" description="Explore MIDI notes with shared selection and customizable piano-roll views.">
   <main class="demo">
     <header class="demo-head">
-      <ul class="demo-packages"><li>@audiorective/midi</li><li>@audiorective/widgets</li><li>@audiorective/core</li></ul>
-      <h1>MIDI piano roll</h1>
-      <p class="demo-lede">Two views of one score share notes and selection. Drag a range and press Play to hear it, drag notes to move or resize them, or record a take from a MIDI keyboard.</p>
-      <p class="demo-links"><a href="/docs/midi">MIDI and piano-roll API →</a><a href="https://github.com/audiorective/audiorective/tree/main/apps/web/src/demos/midi">Source ↗</a></p>
+      <div>
+        <p class="demo-eyebrow"><a href="/showroom">Showroom</a> / MIDI</p>
+        <h1>Edit a score.<br />Hear the selection.</h1>
+      </div>
+      <div>
+        <p class="demo-lede">Two piano rolls share one score and one selection. Drag a range and press Play to hear it, drag notes to move or resize them, or record a take from a MIDI keyboard.</p>
+        <ul class="demo-packages"><li>@audiorective/midi</li><li>@audiorective/widgets</li><li>@audiorective/core</li></ul>
+      </div>
     </header>
-    <div class="demo-row demo-load">
-      <button id="midi-example" type="button">Reload example score</button>
-      <output id="midi-status" aria-live="polite"></output>
-    </div>
     <div id="midi-demo"></div>
+    <div class="demo-footer">
+      <span class="demo-row"><button id="midi-example" type="button">Reload example score</button><output id="midi-status" aria-live="polite"></output></span>
+      <span class="demo-row"><a href="/docs/midi">MIDI and piano-roll API <span aria-hidden="true">↗</span></a><a href="https://github.com/audiorective/audiorective/tree/main/apps/web/src/demos/midi">Source <span aria-hidden="true">↗</span></a></span>
+    </div>
   </main>
 </BaseLayout>
 
@@ -66,6 +70,5 @@ import "../../styles/demo.css";
 </script>
 
 <style>
-  .demo-load { margin-bottom: 12px; }
-  #midi-demo { min-width: 0; --piano-roll-height: 280px; }
+  #midi-demo { min-width: 0; --piano-roll-height: 280px; --piano-roll-note-text: var(--bg); }
 </style>

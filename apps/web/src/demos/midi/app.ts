@@ -74,28 +74,30 @@ export function mountMidiApp(root: HTMLElement, deps: Dependencies): MidiApp {
     fileRequest = 0,
     inspectedId: string | null = null;
   const host = document.createElement("section");
-  host.className = "demo-panel";
-  host.innerHTML = `<div class="demo-row">
-      <button data-control="play" type="button" class="is-primary">Play</button><button data-control="pause" type="button">Pause</button>
+  host.className = "demo-panel demo-panel--lead";
+  host.innerHTML = `<div class="demo-panel-header"><span>Two views / one score</span><span class="demo-tool">PianoRoll</span></div>
+    <div class="demo-row">
+      <button data-control="play" type="button" class="is-primary">Play <span aria-hidden="true">▶</span></button><button data-control="pause" type="button">Pause</button>
       <label>Snap <select data-control="snap"><option value="beat">Beat</option><option value="downbeat">Bar</option><option value="off">Off</option></select></label>
       <label>Seek beat <input data-control="seek" type="number" min="0" value="0" step="0.1"></label>
       <label>Scroll to beat <input data-control="scroll" type="number" min="0" value="0" step="0.1"></label>
       <span class="demo-spacer"></span>
-      <label>Open MIDI <input data-control="source" type="file" accept=".mid,.midi,audio/midi"></label>
+      <input data-control="source" type="file" accept=".mid,.midi,audio/midi" aria-label="Open a MIDI file">
     </div>
-    <fieldset class="demo-group"><legend>Record a take</legend>
+    <div data-app-view="0"></div><div data-app-view="1" style="--waveform-accent:var(--accent-2)"></div>
+    <fieldset class="demo-block"><legend>Inspected note</legend><output data-control="inspection">Click a note in either view.</output>
+      <label>Pitch <input data-control="pitch" type="number" min="0" max="127" step="1" disabled></label>
+      <label>Velocity <input data-control="velocity" type="number" min="0" max="1" step="0.01" disabled></label>
+      <span class="demo-spacer"></span><button data-control="remove" type="button">Remove second view</button>
+    </fieldset>
+    <fieldset class="demo-block"><legend>Record a take</legend>
       <button data-control="midi-access" type="button">Connect MIDI keyboard</button>
       <label>Input <select data-control="midi-input" disabled><option value="">No MIDI input</option></select></label>
       <button data-control="record" type="button" disabled>Record</button>
       <button data-control="stop-record" type="button" disabled>Stop</button>
       <button data-control="cancel-record" type="button" disabled>Discard take</button>
     </fieldset>
-    <fieldset class="demo-group"><legend>Inspected note</legend><output data-control="inspection">Click a note in either view.</output>
-      <label>Pitch <input data-control="pitch" type="number" min="0" max="127" step="1" disabled></label>
-      <label>Velocity <input data-control="velocity" type="number" min="0" max="1" step="0.01" disabled></label>
-    </fieldset>
-    <div class="demo-row"><output data-control="summary"></output><output data-control="status" aria-live="polite"></output><span class="demo-spacer"></span><button data-control="remove" type="button">Remove second view</button></div>
-    <div data-app-view="0"></div><div data-app-view="1" style="--waveform-accent:#df9dff"></div>`;
+    <div class="demo-readout"><output data-control="status" aria-live="polite"></output><output data-control="summary"></output></div>`;
   root.append(host);
   const control = <T extends HTMLElement>(name: string) => host.querySelector<T>(`[data-control="${name}"]`)!;
   const status = control<HTMLOutputElement>("status");
