@@ -27,7 +27,9 @@ Everything else lives somewhere it is maintained with the code:
 Writing style:
 
 - Plain words, one idea per sentence, no em-dash asides, American spelling.
-- Never claim more than the code does.
+- Every statement is backed by the code, its JSDoc or a test; drop one you cannot back. Every example type-checks.
+- Start each section with one sentence on what the thing is for, so a newcomer can follow it.
+- Keep as little hand-written text as possible: link to a page or a generated block instead of restating it.
 - A heading's text is its anchor. Rename a heading only together with every link to it, including the skills' section names.
 - An example without `fragment:` in its fence is type-checked. Fix the example; do not turn it into a fragment.
 - A page over about 2,000 words of hand-written prose is a sign it mixes jobs. Split it into a hub and topic pages, as `core` and `daw` are.
