@@ -34,6 +34,9 @@ function remarkDocLinks() {
   };
 }
 
+/** The sidebar badge on the packages most apps need first. */
+const startHere = { text: "Start here", variant: "default" };
+
 export default defineConfig({
   output: "static",
   site: "https://audiorective-showroom.vercel.app",
@@ -66,44 +69,52 @@ export default defineConfig({
             { label: "PixiJS", slug: "docs/pixijs" },
           ],
         },
+        // Package pages follow the layers in docs/architecture.md; "Start here" marks what most apps need first.
         {
-          label: "Foundation",
+          label: "1 · Foundation",
           items: [
-            { label: "Core", slug: "docs/core" },
-            { label: "React", slug: "docs/react" },
-            { label: "Three.js", slug: "docs/threejs" },
-            { label: "PlayCanvas", slug: "docs/playcanvas" },
-          ],
-        },
-        {
-          label: "Time and sequencing",
-          items: [
-            { label: "Clock", slug: "docs/clock" },
-            { label: "Clock: advanced", slug: "docs/clock-advanced" },
-            { label: "Sequencer", slug: "docs/sequencer" },
-            { label: "Sequencer: advanced", slug: "docs/sequencer-advanced" },
-            { label: "Launcher", slug: "docs/launcher" },
-            { label: "Launcher: advanced", slug: "docs/launcher-advanced" },
-            { label: "MIDI and Piano Roll", slug: "docs/midi" },
-          ],
-        },
-        {
-          label: "Sound and DSP",
-          items: [
+            { label: "Core", slug: "docs/core", badge: startHere },
             { label: "Modules", slug: "docs/modules" },
-            { label: "Synth modules", slug: "docs/synth" },
-            { label: "Effects", slug: "docs/effects" },
-            { label: "Rack", slug: "docs/rack" },
-            { label: "WebCLAP host", slug: "docs/host" },
-            { label: "Player", slug: "docs/player" },
-            { label: "Recorder", slug: "docs/recorder" },
-            { label: "Samples", slug: "docs/samples" },
-            { label: "Pads", slug: "docs/pads" },
           ],
         },
-        { label: "Analysis", items: [{ label: "Analysis", slug: "docs/analysis" }] },
         {
-          label: "App layer",
+          label: "2 · Capabilities",
+          items: [
+            {
+              label: "Time",
+              items: [
+                { label: "Clock", slug: "docs/clock", badge: startHere },
+                { label: "Clock: advanced", slug: "docs/clock-advanced" },
+                { label: "Sequencer", slug: "docs/sequencer" },
+                { label: "Sequencer: advanced", slug: "docs/sequencer-advanced" },
+                { label: "Launcher", slug: "docs/launcher" },
+                { label: "Launcher: advanced", slug: "docs/launcher-advanced" },
+                { label: "MIDI and Piano Roll", slug: "docs/midi" },
+              ],
+            },
+            {
+              label: "Sound",
+              items: [
+                { label: "Effects", slug: "docs/effects", badge: startHere },
+                { label: "Synth modules", slug: "docs/synth" },
+                { label: "Rack", slug: "docs/rack" },
+                { label: "WebCLAP host", slug: "docs/host" },
+              ],
+            },
+            {
+              label: "Media",
+              items: [
+                { label: "Player", slug: "docs/player" },
+                { label: "Recorder", slug: "docs/recorder" },
+                { label: "Samples", slug: "docs/samples" },
+                { label: "Pads", slug: "docs/pads" },
+              ],
+            },
+            { label: "Analysis", slug: "docs/analysis" },
+          ],
+        },
+        {
+          label: "3 · App layer",
           items: [
             { label: "Widgets", slug: "docs/widgets" },
             { label: "Widgets: advanced", slug: "docs/widgets-advanced" },
@@ -112,7 +123,15 @@ export default defineConfig({
             { label: "MCP", slug: "docs/mcp" },
           ],
         },
-        { label: "Tooling", items: [{ label: "Devtools", slug: "docs/devtools" }] },
+        {
+          label: "Beside core",
+          items: [
+            { label: "React", slug: "docs/react", badge: startHere },
+            { label: "Three.js", slug: "docs/threejs" },
+            { label: "PlayCanvas", slug: "docs/playcanvas" },
+            { label: "Devtools", slug: "docs/devtools" },
+          ],
+        },
         {
           label: "Reference",
           items: [

@@ -48,6 +48,8 @@ For Astro, Next.js, or another server-rendered framework, keep audio code behind
 
 ## Find what you need
 
+Most apps start with `core`, then add `react`, `clock` and `effects`. [Installation](./installation.md) shows every package by layer, from `core` up to the app layer, each marked **Start here**, **As needed** or **Specialized**.
+
 | I want to…                                         | Start with                                                                                                                                  |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | Play one-shots, loops or long tracks               | [Choosing Playback](./choosing-playback.md): `Sampler`, `BufferPlayer`, `FilePlayer` in [Core](./core.md); [Player](./player.md) for ranges |
