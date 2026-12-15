@@ -142,7 +142,10 @@ export default defineConfig({
             { label: "DAW: Session and Clip Launcher", slug: "docs/daw-session" },
             { label: "DAW: Reference", slug: "docs/daw-reference" },
             { label: "DAWproject support", slug: "docs/dawproject-support" },
+            { label: "DAWproject: What Audiorective Writes", slug: "docs/dawproject-format" },
+            { label: "DAWproject: Files from Other Apps", slug: "docs/dawproject-other-apps" },
             { label: "MCP", slug: "docs/mcp" },
+            { label: "MCP: DAW Tools", slug: "docs/mcp-daw" },
           ],
         },
         {

@@ -90,7 +90,7 @@ type EditNotesEdit = Readonly<{
 
 Linked clips share notes, so an edit reaches every placement.
 
-**Every edit has an operation.** Each public editing method of `Project` and `ProjectSession` has a JSON operation of the same name. [MCP](./mcp.md#coverage-method-to-operation) lists the few that have none and every operation's fields.
+**Every edit has an operation.** Each public editing method of `Project` and `ProjectSession` has a JSON operation of the same name. [MCP](./mcp-daw.md#coverage-method-to-operation) lists the few that have none and every operation's fields.
 
 **Overlaps.** Clips on one track may overlap. Direct methods never reject an overlap, and every clip sounds. Only an `applyEdits` request checks. For the same guard on direct calls, check the neighbors with `project.findClips({ trackId, range })` first.
 
