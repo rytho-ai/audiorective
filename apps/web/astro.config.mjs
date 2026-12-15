@@ -49,6 +49,7 @@ export default defineConfig({
     starlight({
       title: "Audiorective",
       customCss: ["./src/styles/docs.css"],
+      components: { ThemeSelect: "./src/components/docs/ThemeSelect.astro" },
       social: [{ icon: "github", label: "GitHub", href: "https://github.com/audiorective/audiorective" }],
       sidebar: [
         {

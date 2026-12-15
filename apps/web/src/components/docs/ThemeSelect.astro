@@ -1,0 +1,93 @@
+---
+// Replaces Starlight's native <select> theme picker with a styled three-button toggle.
+// Same storage key and theme logic as Starlight's own ThemeSelect, so ThemeProvider's no-flash script still applies.
+import { Icon } from "@astrojs/starlight/components";
+
+const options = [
+  { value: "dark", label: Astro.locals.t("themeSelect.dark"), icon: "moon" },
+  { value: "light", label: Astro.locals.t("themeSelect.light"), icon: "sun" },
+  { value: "auto", label: Astro.locals.t("themeSelect.auto"), icon: "laptop" },
+] as const;
+---
+
+<ar-theme-toggle role="group" aria-label={Astro.locals.t("themeSelect.accessibleLabel")}>
+  {
+    options.map(({ value, label, icon }) => (
+      <button type="button" data-theme-value={value} aria-pressed="false" aria-label={label} title={label}>
+        <Icon name={icon} size="1rem" />
+      </button>
+    ))
+  }
+</ar-theme-toggle>
+
+<script>
+  type Theme = "auto" | "dark" | "light";
+  const storageKey = "starlight-theme";
+  const parseTheme = (theme: unknown): Theme => (theme === "dark" || theme === "light" ? theme : "auto");
+  const loadTheme = (): Theme => parseTheme(typeof localStorage !== "undefined" && localStorage.getItem(storageKey));
+  const preferred = (): "dark" | "light" => (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+
+  function apply(theme: Theme): void {
+    document.documentElement.dataset.theme = theme === "auto" ? preferred() : theme;
+    if (typeof localStorage !== "undefined") localStorage.setItem(storageKey, theme === "auto" ? "" : theme);
+    for (const button of document.querySelectorAll<HTMLButtonElement>("ar-theme-toggle button")) {
+      button.setAttribute("aria-pressed", String(button.dataset.themeValue === theme));
+    }
+  }
+
+  matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => {
+    if (loadTheme() === "auto") apply("auto");
+  });
+
+  class ThemeToggle extends HTMLElement {
+    connectedCallback() {
+      apply(loadTheme());
+      for (const button of this.querySelectorAll<HTMLButtonElement>("button")) {
+        button.addEventListener("click", () => apply(parseTheme(button.dataset.themeValue)));
+      }
+    }
+  }
+  if (!customElements.get("ar-theme-toggle")) customElements.define("ar-theme-toggle", ThemeToggle);
+</script>
+
+<style>
+  ar-theme-toggle {
+    display: inline-flex;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 0.5rem;
+  }
+  button {
+    display: grid;
+    place-items: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    padding: 0;
+    border: 0;
+    border-radius: 0.375rem;
+    background: transparent;
+    color: var(--sl-color-gray-3);
+    cursor: pointer;
+    transition:
+      background-color 160ms ease,
+      color 160ms ease;
+  }
+  button:hover {
+    background: var(--sl-color-gray-6);
+    color: var(--sl-color-gray-1);
+  }
+  button[aria-pressed="true"] {
+    background: var(--sl-color-accent-low);
+    color: var(--sl-color-accent-high);
+  }
+  button:focus-visible {
+    outline: 2px solid var(--sl-color-accent);
+    outline-offset: 1px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    button {
+      transition: none;
+    }
+  }
+</style>
