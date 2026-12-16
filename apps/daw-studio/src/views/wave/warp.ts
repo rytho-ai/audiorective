@@ -98,9 +98,9 @@ export function buildWarp(o: WarpOptions): () => void {
   const face = h("div", { class: "wv-warp-face", "data-role": "warp-face" });
   const lines = h("div", { class: "wv-warp-lines" });
   const handles = h("div", { class: "wv-warp-handles" });
-  const caption = h("span", { class: "wv-warp-caption" }, t("wave.bw.strip.hint"));
   face.append(lines, handles);
-  strip.append(face, caption);
+  strip.title = t("wave.bw.strip.hint");
+  strip.append(face);
   d.add(() => strip.replaceChildren());
 
   const start = clip.time;

@@ -354,14 +354,14 @@
 }
 .wv-warpstrip {
   flex: none;
-  padding: 6px 14px 4px;
+  padding: 5px 14px;
   background: var(--panel-2);
   border-bottom: 1px solid var(--border);
 }
 .wv-warp-face {
   --ar-warp-color: var(--agent);
   position: relative;
-  height: 76px;
+  height: 64px;
   overflow: hidden;
   border-radius: var(--r-sm);
   background: var(--bg);
@@ -426,10 +426,4 @@
 .wv-warp-marker:focus-visible {
   outline: 1px solid var(--accent);
   outline-offset: -1px;
-}
-.wv-warp-caption {
-  display: block;
-  margin-top: 4px;
-  color: var(--muted);
-  font-size: 11px;
 }
