@@ -142,7 +142,7 @@ export const devices: Messages<typeof zh> = {
   "devices.audition.placedSample": "Placed “{name}” on {track}",
   "devices.audition.addedEffect": "Added “{effect}” to {track}",
   "devices.audition.needRange": "Drag on the ruler to set a loop range, then audition it",
-  "devices.audition.noAudio": "There are no audio tracks in the range to audition",
+  "devices.audition.noClips": "There are no audio or MIDI clips in the range to audition",
   "devices.audition.failed": "Audition failed: {error}",
   "devices.audition.command": "Audition range",
   "browser.kind.midi": "MIDI track",
