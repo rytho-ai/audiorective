@@ -9,6 +9,8 @@ import type { SoundFactory } from "@audiorective/core";
 import { afterEach, describe, expect, test } from "vitest";
 import { Project, Workspace, renderMixRange, renderSession, sessionFor, type WorkspaceOptions } from "../src";
 import { LiveCapture, sleep } from "./helpers/live-capture";
+import { CLICK_BEAT, SRC_BPM, detectClicks, matchClicks } from "./helpers/warp-clicks";
+import { addWarped } from "./helpers/warp-run";
 import { fillSession } from "./session-slots";
 
 const RATE = 48_000;
@@ -248,5 +250,151 @@ describe("offline render equals the realtime output", () => {
     expect(result.peak).toBeGreaterThan(0.05);
     expect(result.dropouts).toBe(0);
     expect(result.diff).toBeLessThanOrEqual(TARGET);
+  }, 60_000);
+});
+
+/**
+ * Warped clips: the render follows the beat grid exactly as playback does. Two bars are held to the grid and to each other, since a stretcher's phase differs between
+ * runs by a fraction of a millisecond: each of live and offline lands within 5 ms of the beat with none missing, the mean live minus offline onset difference is within 0.5 ms
+ * (the largest single difference is reported), and the level of sustained material is within 0.5 dB.
+ */
+describe("a warped clip renders as it plays", () => {
+  type Scenario = { name: string; project: Project; options?: WorkspaceOptions; seconds: number; beats: number[]; from?: number };
+  const clicksOf = (first: number, last: number) => Array.from({ length: last - first }, (_, k) => first + k + CLICK_BEAT);
+  const mean = (values: readonly number[]) => values.reduce((sum, v) => sum + v, 0) / Math.max(1, values.length);
+
+  async function parity({ name, project, options = {}, seconds, beats, from = 0 }: Scenario) {
+    cleanups.push(() => project.dispose());
+    const run = await live(project, options, seconds);
+    const map = project.tempoMap;
+    // The same range as the capture, or its end when the render starts later.
+    const rendered = await renderMixRange(run.workspace, {
+      expectedVersion: run.workspace.project.cells.version.value,
+      range: { startSeconds: from, endSeconds: seconds },
+      prerollSeconds: 0,
+    });
+    if (rendered.status !== "rendered") throw new Error(rendered.status);
+    const grid = beats.map((beat) => map.beatToSeconds(beat)).filter((t) => t > from + 0.05 && t < seconds - 0.2);
+    // Only what sounds while the grid is checked counts, so a burst cut off by the end of the capture is not an extra.
+    const inGrid = <T extends { t: number }>(clicks: T[]) => clicks.filter((click) => click.t > grid[0]! - 0.08 && click.t < grid.at(-1)! + 0.08);
+    const heardLive = inGrid(detectClicks(run.data[0]!, 0));
+    const heardOffline = inGrid(detectClicks(rendered.audio.channels[0]!, 0).map((click) => ({ ...click, t: click.t + from })));
+    const live_ = matchClicks(grid, heardLive);
+    const offline_ = matchClicks(grid, heardOffline);
+    const pairs = grid.map((_, i) => [live_.matches[i]!, offline_.matches[i]!] as const).filter(([a, b]) => a.error !== null && b.error !== null);
+    const difference = pairs.map(([a, b]) => a.error! - b.error!);
+    const max = (matches: typeof live_.matches) => Math.max(...matches.filter((m) => m.error !== null).map((m) => Math.abs(m.error!)));
+    const result = {
+      onsets: grid.length,
+      liveMax: max(live_.matches),
+      offlineMax: max(offline_.matches),
+      liveMissing: live_.matches.filter((m) => m.error === null).length,
+      offlineMissing: offline_.matches.filter((m) => m.error === null).length,
+      extras: live_.extras + offline_.extras,
+      meanDifference: mean(difference),
+      maxDifference: Math.max(...difference.map(Math.abs)),
+    };
+    console.info(
+      `[offline-vs-live warped ${name}] ${result.onsets} onsets: live max |error| ${result.liveMax.toFixed(2)} ms, offline ${result.offlineMax.toFixed(2)} ms; missing live ${result.liveMissing} / offline ${result.offlineMissing}, extra ${result.extras}; ` +
+        `live minus offline: mean ${result.meanDifference.toFixed(3)} ms, largest ${result.maxDifference.toFixed(2)} ms`,
+    );
+    expect(result.onsets).toBeGreaterThan(8);
+    expect(result.liveMax).toBeLessThanOrEqual(5);
+    expect(result.offlineMax).toBeLessThanOrEqual(5);
+    expect(result.liveMissing).toBe(0);
+    expect(result.offlineMissing).toBe(0);
+    expect(result.extras).toBe(0);
+    expect(Math.abs(result.meanDifference)).toBeLessThanOrEqual(0.5);
+    return { ...result, warnings: rendered.warningEntries.map((entry) => entry.code) };
+  }
+
+  test.each([
+    ["stretch", "stretch"],
+    ["repitch", "repitch"],
+  ] as const)(
+    "%s, with a tempo step",
+    async (name, mode) => {
+      const project = new Project({ bpm: 120 });
+      project.setTempoChanges([{ beat: 12, bpm: 150 }]);
+      const track = project.addTrack("Clicks", "audio");
+      addWarped(project, track.id, 4, 0, mode);
+      await parity({ name: `${name} with a tempo step`, project, seconds: 11, beats: clicksOf(0, 32) });
+    },
+    60_000,
+  );
+
+  test("a clip that starts mid-song", async () => {
+    const project = new Project({ bpm: 120 });
+    const track = project.addTrack("Clicks", "audio");
+    addWarped(project, track.id, 3, 12);
+    await parity({ name: "stretch, starts at beat 12", project, seconds: 11, beats: clicksOf(12, 36) });
+  }, 60_000);
+
+  test("a clip that starts mid-song, rendered from the middle of the clip", async () => {
+    const project = new Project({ bpm: 120 });
+    const track = project.addTrack("Clicks", "audio");
+    addWarped(project, track.id, 3, 4);
+    await parity({ name: "stretch, rendered from second 5", project, seconds: 11, from: 5, beats: clicksOf(4, 28) });
+  }, 60_000);
+
+  test("a loop of the clip", async () => {
+    const project = new Project({ bpm: 120 });
+    const track = project.addTrack("Clicks", "audio");
+    const clip = addWarped(project, track.id, 1);
+    project.setClipLoop(clip.id, { startBeat: 2, endBeat: 6 });
+    project.resizeClip(clip.id, { end: 24 });
+    // The loop repeats beats 2 to 6 (clicks at 2.25, 3.25, 4.25, 5.25) over the clip's 24 beats.
+    const beats = [0.25, 1.25, ...Array.from({ length: 5 }, (_, pass) => [2, 3, 4, 5].map((k) => 2 + pass * 4 + (k - 2) + CLICK_BEAT)).flat()].filter(
+      (beat) => beat < 24,
+    );
+    await parity({ name: "stretch, clip loop 2 to 6", project, seconds: 11, beats });
+  }, 60_000);
+
+  test("without Signalsmith both play by repitch", async () => {
+    const project = new Project({ bpm: 120 });
+    const track = project.addTrack("Clicks", "audio");
+    addWarped(project, track.id, 3, 4);
+    const result = await parity({ name: "no engine", project, options: { warpStretch: false }, seconds: 10, beats: clicksOf(4, 28) });
+    // Repitch plays the same samples in both, and the render says so once.
+    expect(result.maxDifference).toBeLessThan(0.01);
+    expect(result.warnings.filter((code) => code === "warp.stretch-unavailable")).toHaveLength(1);
+  }, 60_000);
+
+  test("the level of sustained material", async () => {
+    const project = new Project({ bpm: 120 });
+    const track = project.addTrack("Texture", "audio");
+    // Slowly modulated noise and two tones: a level that moves, unlike a pure tone, so a stretcher that smeared it would show.
+    const seconds = (24 * 60) / SRC_BPM;
+    const noiseSource = noise(seconds, 11);
+    const source = Float32Array.from(noiseSource, (n, i) => {
+      const t = i / RATE;
+      return (
+        (0.35 + 0.3 * Math.sin(2 * Math.PI * 0.7 * t)) * (0.5 * Math.sin(2 * Math.PI * 300 * t) + 0.3 * Math.sin(2 * Math.PI * 1100 * t) + 0.4 * n)
+      );
+    });
+    project.addAudioClip(track.id, { sampleRate: RATE, channels: [source] }, 4, {
+      warp: {
+        mode: "stretch",
+        markers: [
+          { source: 0, beat: 0 },
+          { source: seconds, beat: 24 },
+        ],
+      },
+    });
+    project.setTempoChanges([{ beat: 16, bpm: 140 }]);
+    cleanups.push(() => project.dispose());
+    const length = 10;
+    const run = await live(project, {}, length);
+    const rendered = await offline(run.workspace, length);
+    const level = (x: ArrayLike<number>, from: number, to: number) => {
+      let sum = 0;
+      for (let i = Math.round(from * RATE); i < Math.round(to * RATE); i++) sum += x[i]! ** 2;
+      return Math.sqrt(sum / Math.round((to - from) * RATE));
+    };
+    // 1 s windows from a second after the clip starts (beat 4 is 2 s in) to a second before it ends.
+    const diffs = [3.5, 4.5, 5.5, 6.5, 7.5].map((from) => 20 * Math.log10(level(rendered[0]!, from, from + 1) / level(run.data[0]!, from, from + 1)));
+    console.info(`[offline-vs-live warped sustained] offline minus live level per 1 s window: ${diffs.map((d) => d.toFixed(3)).join(" ")} dB`);
+    expect(level(run.data[0]!, 3.5, 4.5)).toBeGreaterThan(0.05);
+    expect(Math.max(...diffs.map(Math.abs))).toBeLessThanOrEqual(0.5);
   }, 60_000);
 });

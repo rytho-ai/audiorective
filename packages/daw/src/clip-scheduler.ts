@@ -20,7 +20,7 @@ import type { WarnFn } from "./workspace-warning";
 import type { StretchFactory } from "@audiorective/player";
 
 /** The lead of a transport start that a warped stretch clip sounds in: a little more than the 120 ms latency of the stretch node. */
-const warpStartLead = 0.13;
+export const warpStartLead = 0.13;
 /** How many seconds ahead of the playhead a warped clip's audio is put into a stretch node. */
 const warpPrepareSeconds = 4;
 
@@ -164,7 +164,7 @@ export class ClipScheduler {
       for (const clip of runtime.clips) {
         if (clip.kind === "audio") {
           const destination = runtime.session?.arrangementInput ?? runtime.input;
-          if (clip.warp && this.warps.live) {
+          if (clip.warp) {
             for (const segment of segments)
               this.scheduleWarpedWindow(clip, destination, `track:${runtime.id}`, spanOf(segment), window, map, this.scheduled);
             continue;
@@ -174,7 +174,7 @@ export class ClipScheduler {
             this.scheduleAudioClipWindow(playing, destination, spanOf(segment), window, this.scheduled);
         }
       }
-      if (this.warps.live && segments.length)
+      if (segments.length)
         this.prepareWarpsAhead(
           runtime.clips,
           runtime.session?.arrangementInput ?? runtime.input,
@@ -242,7 +242,7 @@ export class ClipScheduler {
 
   /**
    * Schedule one window of a warped clip: its voice (on a node of the pool named by `poolKey`) plans the changes of playback speed and position that fall
-   * in `span` and sends the ones that are due. In an offline render the clip plays unwarped, as before.
+   * in `span` and sends the ones that are due. An offline render plays the same way, so a render matches playback.
    */
   scheduleWarpedWindow(
     clip: AudioClip,
@@ -253,7 +253,6 @@ export class ClipScheduler {
     map: TempoMap,
     scheduled: Map<string, AudioHandle>,
   ): void {
-    if (!this.warps.live) return this.scheduleAudioClipWindow(this.unwarped(clip, map), destination, span, window, scheduled);
     if (map.beatToSeconds(clip.time) >= span.end || map.beatToSeconds(clip.time + clip.duration) <= span.start || this.isSkipped(clip)) return;
     let voice = scheduled.get(clip.id) as ReturnType<Engine["voice"]> | undefined;
     const fresh = !voice;
@@ -270,9 +269,22 @@ export class ClipScheduler {
     if (fresh) window.own(voice, Math.max(0, span.audioTime(Math.max(span.start, map.beatToSeconds(clip.time)))));
   }
 
-  /** Put the audio of a warped clip into its engine ahead of its start; resolves when it is in (an offline context has nothing to prepare). */
+  /** Put the audio of a warped clip into its engine ahead of its start; resolves when it is in. */
   prepareWarped(poolKey: string, destination: AudioNode, clip: AudioClip): Promise<void> {
-    return this.warps.live ? this.warps.prepare(poolKey, destination, clip) : Promise.resolve();
+    return this.warps.prepare(poolKey, destination, clip);
+  }
+
+  /** Make the stretch nodes of every track with a warped `"stretch"` clip before an offline render starts (see `Engine.warm`). */
+  async warmWarps(tracks: Iterable<TrackRuntime>): Promise<void> {
+    await Promise.all(
+      [...tracks].map((runtime) =>
+        this.warps.warm(
+          `track:${runtime.id}`,
+          runtime.session?.arrangementInput ?? runtime.input,
+          runtime.clips.filter((clip): clip is AudioClip => clip.kind === "audio" && !!clip.warp),
+        ),
+      ),
+    );
   }
 
   /** Send the changes of every warped voice that fall in the look-ahead, and end the voices that are done. */
@@ -282,7 +294,6 @@ export class ClipScheduler {
 
   /** Put the audio of the warped clips of `tracks` that play at `position` (or within half a second of it) into their nodes, so a start or seek can wait for it. */
   prepareWarpedAt(tracks: Iterable<TrackRuntime>, position: number, map: TempoMap): Promise<void> | undefined {
-    if (!this.warps.live) return undefined;
     const reads: Promise<void>[] = [];
     for (const runtime of tracks)
       for (const clip of runtime.clips)
@@ -300,7 +311,11 @@ export class ClipScheduler {
    * stretcher needs about its own latency to produce full audio after a jump and a start that is nearer than that would lose the head of the clip.
    */
   startLead(tracks: Iterable<TrackRuntime>, position: number, map: TempoMap): number {
-    if (!this.warps.live) return playbackLead;
+    return Math.max(playbackLead, this.warpLead(tracks, position, map));
+  }
+
+  /** The lead a warped stretch clip that sounds at `position` needs, or 0 when there is none: an offline render has no other lead. */
+  warpLead(tracks: Iterable<TrackRuntime>, position: number, map: TempoMap): number {
     for (const runtime of tracks)
       for (const clip of runtime.clips)
         if (
@@ -309,8 +324,8 @@ export class ClipScheduler {
           map.beatToSeconds(clip.time) < position + warpStartLead &&
           map.beatToSeconds(clip.time + clip.duration) > position
         )
-          return Math.max(playbackLead, warpStartLead);
-    return playbackLead;
+          return warpStartLead;
+    return 0;
   }
 
   /** Release every warped voice and node (the workspace is disposed). */
@@ -537,6 +552,7 @@ export class ClipScheduler {
    */
   async settled(): Promise<void> {
     while (this.loading.size) await Promise.all([...this.loading]);
+    await this.warps.settled();
     for (const { error, skipping } of this.failures.values()) if (skipping) throw error;
     const hosts = [...this.messaged];
     this.messaged.clear();
@@ -581,7 +597,7 @@ export class ClipScheduler {
     if (reads.length) return Promise.all(reads).then(() => undefined);
   }
 
-  /** Warped clips as the last tempo map places them, played at the recording's own speed: what an offline render does until it follows the beat grid. */
+  /** Warped clips as the last tempo map places them, as plain clips at the recording's own speed: only to find the clips that abut and the media a window may need. */
   private readonly unwarpedViews = new WeakMap<AudioClip, { tempo: TempoMap; view: AudioClip }>();
 
   /**

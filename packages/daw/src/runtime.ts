@@ -139,7 +139,7 @@ export type WorkspaceOptions = {
   /**
    * The Signalsmith Stretch factory that plays warped audio clips in real time (the default export of the optional `signalsmith-stretch` package). Default: the Workspace imports that package itself
    * the first time a warped `"stretch"` clip plays. Pass `false` to skip it: warped `"stretch"` clips then play by repitch (the pitch moves with the speed) and `warnings` says so once per clip, as when the package is not installed.
-   * An offline render plays warped clips unwarped whatever this is, until offline playback follows the beat grid.
+   * Offline renders follow it too (`deviceOptions`), so a render plays a warped clip the way playback does.
    */
   warpStretch?: StretchFactory | false;
   /**
@@ -322,13 +322,17 @@ export class Workspace {
    * What another workspace needs to load the same devices and instruments: a render workspace, or this project saved and opened again.
    * Its `resolveBundle` asks this workspace's own `resolveBundle` first, then approves a bundle URL this workspace has loaded for the same CLAP ID.
    */
-  get deviceOptions(): Pick<WorkspaceOptions, "workletUrl" | "resolveBundle" | "instruments" | "stretch" | "effects" | "modules" | "generators"> {
+  get deviceOptions(): Pick<
+    WorkspaceOptions,
+    "workletUrl" | "resolveBundle" | "instruments" | "stretch" | "warpStretch" | "effects" | "modules" | "generators"
+  > {
     const resolve = this.options.resolveBundle;
     const loaded = this.loadedBundles;
     return {
       workletUrl: this.options.workletUrl,
       instruments: this.options.instruments,
       stretch: this.options.stretch,
+      warpStretch: this.options.warpStretch,
       effects: this.options.effects,
       modules: this.options.modules,
       generators: this.options.generators,
@@ -2249,7 +2253,10 @@ export class Workspace {
     this.activeTempoMap = untracked(() => this.project.tempoMap);
     const beat = this.activeTempoMap.secondsToBeat(position);
     const now = this.context.currentTime;
-    const lead = isOfflineContext(this.context) ? 0 : this.scheduler.startLead(this.tracks.values(), position, this.activeTempoMap);
+    // An offline render starts at once, unless a warped stretch clip sounds at the start: its node needs a lead of its own, as live.
+    const lead = isOfflineContext(this.context)
+      ? this.scheduler.warpLead(this.tracks.values(), position, this.activeTempoMap)
+      : this.scheduler.startLead(this.tracks.values(), position, this.activeTempoMap);
     const when = isOfflineContext(this.context) ? now : Math.ceil((now + lead) * this.context.sampleRate) / this.context.sampleRate;
     this.rebaseTempo(beat, when);
     this.scheduler.armSeekFade(when);
@@ -2753,6 +2760,11 @@ export class Workspace {
     await this.flush();
     await this.serialize(() => this.captureStates());
     return this.project;
+  }
+
+  /** @internal Makes the stretch nodes warped clips need before an offline render starts. Await it after `play()` and before `startRendering()`. */
+  prepareRender(): Promise<void> {
+    return this.scheduler.warmWarps(this.tracks.values());
   }
 
   /** @internal Resolves when the audio and device messages scheduled by the transport so far are in place. An offline render awaits it while suspended. */

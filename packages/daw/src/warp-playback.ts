@@ -29,6 +29,8 @@ const NEAR = 1e-4;
 const RATE_NEAR = 1e-7;
 /** A change this far in the past has taken effect in the worklet. */
 const EFFECTIVE = 0.01;
+/** An audio time no render reaches, for the change that wakes a stretch node of an offline render before it starts. */
+const farFuture = 1e6;
 
 /** One change of a voice's playback map: from `t` (AudioContext seconds) the voice plays `input` (seconds into its buffer) at `rate`, or is silent. */
 export type Entry = { t: number; active: boolean; input: number; rate: number; sent: boolean; source?: AudioBufferSourceNode };
@@ -463,9 +465,43 @@ export class Engine {
     private readonly option: StretchFactory | false | undefined,
   ) {}
 
-  /** Whether warped clips play in real time here: not in an offline render, which keeps the unwarped fallback until offline parity lands. */
-  get live(): boolean {
-    return typeof OfflineAudioContext === "undefined" || !(this.host.context instanceof OfflineAudioContext);
+  /** Loads and messages to a stretch node that are still on their way. An offline render waits for them before it resumes (`settled`). */
+  private readonly pending = new Set<Promise<unknown>>();
+  /** The window of the last `pump`, so `settled` can send what a load that just finished made ready. */
+  private lastPump = { now: 0, horizon: 0 };
+
+  private track<T>(promise: Promise<T>): Promise<T> {
+    this.pending.add(promise);
+    const done = () => void this.pending.delete(promise);
+    promise.then(done, done);
+    return promise;
+  }
+
+  /**
+   * Resolves when every load and every message to a stretch node so far has arrived, and the changes a finished load made ready have been sent. An offline render awaits this
+   * while it is suspended: a node that has not got a change when the render resumes would play the clip late.
+   */
+  async settled(): Promise<void> {
+    for (let round = 0; round < 100 && this.pending.size; round++) {
+      await Promise.all([...this.pending]);
+      this.pump(this.lastPump.now, this.lastPump.horizon);
+    }
+  }
+
+  /**
+   * Makes the stretch nodes of a track's pool before an offline render starts, each with a change scheduled far ahead: in an `OfflineAudioContext` a node whose first change is sent
+   * from a `suspend()` callback may stay silent, and a node that already holds one plays what it is sent later. The pool holds as many nodes as the track's clips can sound at once, at most two.
+   */
+  async warm(poolKey: string, destination: AudioNode, clips: readonly AudioClip[]): Promise<void> {
+    const stretching = clips.filter((clip) => clip.warp?.mode === "stretch").length;
+    if (this.disposed || !stretching) return;
+    await this.track(this.resolveFactory());
+    if (this.disposed || !this.factory) return;
+    const pool = this.poolFor(poolKey, destination);
+    while (pool.slots.length + pool.creating < Math.min(2, stretching)) await this.makeSlot(pool);
+    await this.track(
+      Promise.all(pool.slots.map((slot) => slot.node.schedule({ output: farFuture, active: true, input: 0, rate: 1 }).catch(() => undefined))),
+    );
   }
 
   private warnOnce(clipId: string, code: "warp.stretch-unavailable" | "warp.too-long" | "warp.voices", message: string): void {
@@ -505,8 +541,12 @@ export class Engine {
    * Gets a clip's audio into an engine ahead of its start: loads the stretch factory if the clip needs it, then the audio into a free node of the track's
    * pool (or an AudioBuffer for repitch). Resolves when it is in; never rejects.
    */
-  async prepare(poolKey: string, destination: AudioNode, clip: AudioClip): Promise<void> {
-    if (this.disposed || !this.live || !clip.warp) return;
+  prepare(poolKey: string, destination: AudioNode, clip: AudioClip): Promise<void> {
+    return this.track(this.prepared(poolKey, destination, clip));
+  }
+
+  private async prepared(poolKey: string, destination: AudioNode, clip: AudioClip): Promise<void> {
+    if (this.disposed || !clip.warp) return;
     try {
       if (clip.warp.mode === "stretch") await this.resolveFactory();
       if (this.disposed) return;
@@ -554,28 +594,45 @@ export class Engine {
 
   /** A slot of the track's pool that holds, or is free to be given, the audio of `clip`; undefined when both nodes are taken by other clips. */
   private async claim(poolKey: string, destination: AudioNode, clip: AudioClip, key: LoadKey): Promise<Slot | undefined> {
+    const pool = this.poolFor(poolKey, destination);
+    let slot = pool.slots.find((candidate) => sameKey(candidate.key, key) && this.takeable(candidate));
+    slot ??= pool.slots.filter((candidate) => this.takeable(candidate)).sort((a, b) => a.lastUsed - b.lastUsed)[0];
+    if (!slot && pool.slots.length + pool.creating < 2) slot = await this.makeSlot(pool);
+    if (!slot) return undefined;
+    if (!sameKey(slot.key, key)) this.load(slot, clip, key);
+    return slot;
+  }
+
+  /** The pool of nodes for a track, made when there is none; a pool that feeds another destination is let go. */
+  private poolFor(poolKey: string, destination: AudioNode): Pool {
     let pool = this.pools.get(poolKey);
     if (pool && pool.destination !== destination) {
       this.disposePool(poolKey);
       pool = undefined;
     }
     if (!pool) this.pools.set(poolKey, (pool = { destination, slots: [], creating: 0 }));
-    const now = this.host.context.currentTime;
-    let slot = pool.slots.find((candidate) => sameKey(candidate.key, key) && this.takeable(candidate));
-    slot ??= pool.slots.filter((candidate) => this.takeable(candidate)).sort((a, b) => a.lastUsed - b.lastUsed)[0];
-    if (!slot && pool.slots.length + pool.creating < 2) {
-      pool.creating++;
-      try {
-        const node = await this.factory!(this.host.context, { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] });
-        slot = { node, key: undefined, origin: 0, ready: false, loading: Promise.resolve(), owner: null, lastUsed: now };
-        pool.slots.push(slot);
-      } finally {
-        pool.creating--;
-      }
+    return pool;
+  }
+
+  /** A new empty stretch node in `pool`. */
+  private async makeSlot(pool: Pool): Promise<Slot> {
+    pool.creating++;
+    try {
+      const node = await this.factory!(this.host.context, { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] });
+      const slot: Slot = {
+        node,
+        key: undefined,
+        origin: 0,
+        ready: false,
+        loading: Promise.resolve(),
+        owner: null,
+        lastUsed: this.host.context.currentTime,
+      };
+      pool.slots.push(slot);
+      return slot;
+    } finally {
+      pool.creating--;
     }
-    if (!slot) return undefined;
-    if (!sameKey(slot.key, key)) this.load(slot, clip, key);
-    return slot;
   }
 
   private load(slot: Slot, clip: AudioClip, key: LoadKey): void {
@@ -593,6 +650,7 @@ export class Engine {
         slot.origin = baked.origin;
         slot.ready = true;
       });
+    void this.track(slot.loading.catch(() => undefined));
   }
 
   /** A voice that plays `clip`: on a node of the track's pool, or by repitch. Undefined while the engine is not ready for it (its audio is on the way). */
@@ -659,7 +717,7 @@ export class Engine {
       const change = entry.active
         ? { output: entry.t, active: true, input: Math.max(0, entry.input), rate: entry.rate }
         : { output: entry.t, active: false };
-      void voice.node.schedule(change).catch(() => undefined);
+      void this.track(voice.node.schedule(change).catch(() => undefined));
       return;
     }
     const audio = voice.buffer;
@@ -758,6 +816,7 @@ export class Engine {
 
   /** Send due changes of every voice, end finished ones and release nodes that have been idle for a long time. */
   pump(now: number, horizon: number): void {
+    this.lastPump = { now, horizon };
     for (const voice of [...this.voices]) voice.pump(now, horizon);
     this.sweep(now);
   }
