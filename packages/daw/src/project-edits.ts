@@ -164,7 +164,11 @@ export type ProjectClipQuery = Readonly<{
   relation?: "overlaps" | "contained";
 }>;
 
-/** An existing clip, or the clips an earlier operation of this request named with `as` (`fromCopy`, optionally narrowed by track or name). */
+/**
+ * An existing clip, or the clips an earlier operation of this request named with `as` (`fromCopy`, optionally narrowed by track or name).
+ * It is an object, never a bare ID string: `{ clipId: "<id>" }` for an existing timeline or slot clip, or `{ fromCopy: "<as name>", trackId?, trackName?, name? }`; the optional fields are not allowed with `clipId`.
+ * Anything else rejects with `Edit needs a clip selector such as { clipId: "…" }.`
+ */
 export type EditClipSelector =
   | Readonly<{
       /** Opaque existing clip ID; mutually exclusive with fromCopy. */
@@ -242,7 +246,7 @@ export type NewNoteEdit = Readonly<{
   expression?: NoteExpression;
 }>;
 
-/** Copy a beat range and insert the copy at `atBeat`, opening room on every track; later clips, tempo, markers and volume automation move later. Names the copies with `as`. */
+/** Copy a beat range and insert the copy at `atBeat`, opening room on every track; later clips, tempo, markers and volume automation move later. Names the copies with `as`. A copy is a window too, so it keeps the content its source had behind the window. */
 export type CopyRangeEdit = Readonly<{
   type: "copyRange";
   /** Half-open project-beat range to copy from every track. */
@@ -276,7 +280,7 @@ export type MoveClipEdit = Readonly<{
         atBeat?: never;
       }>;
 }>;
-/** Move one or both edges of a clip without deleting content; edges are absolute project beats (0 or more) for audio and MIDI clips alike. */
+/** Move one or both edges of a clip without deleting content; edges are absolute project beats (0 or more) for audio and MIDI clips alike. It is one undo step and, on a timeline clip, a request that ends with the clip on top of another is rejected (`code: "overlap"`). */
 export type ResizeClipEdit = Readonly<{
   type: "resizeClip";
   /** Clip selector resolved against the project or copies made earlier in this request. */
@@ -286,7 +290,7 @@ export type ResizeClipEdit = Readonly<{
   /** Exclusive new clip end in project beats; omitted to retain the current end and must follow the start. */
   end?: number;
 }>;
-/** Choose which part of a clip's content plays, keeping its position: content beats for MIDI, recording seconds for audio (stretched seconds when time-stretched). */
+/** Choose which part of a clip's content plays, keeping its position: content beats for MIDI, recording seconds for audio (stretched seconds when time-stretched). It is one undo step and, on a timeline clip, a request that ends with the clip on top of another is rejected (`code: "overlap"`). */
 export type SetClipSourceRangeEdit = Readonly<{
   type: "setClipSourceRange";
   /** Clip selector resolved against the project or copies made earlier in this request. */
@@ -489,7 +493,7 @@ export type MakeClipUniqueEdit = Readonly<{
   /** Clip selector resolved against the project or copies made earlier in this request. */
   clip: EditClipSelector;
 }>;
-/** New notes in a MIDI clip's content (timeline or Session slot). Read their IDs with `read_notes` or from the receipt's `createdNotes`. */
+/** New notes in a MIDI clip's content (timeline or Session slot). IDs are generated: read them with `read_notes` or from the receipt's `createdNotes`, which has one `{ clipId, ids }` per `addNotes` operation (empty `ids` when the request adds none). */
 export type AddNotesEdit = Readonly<{
   type: "addNotes";
   /** Clip selector resolved against the project or copies made earlier in this request. */
@@ -502,7 +506,7 @@ export type RemoveNotesEdit = Readonly<{
   type: "removeNotes";
   /** Clip selector resolved against the project or copies made earlier in this request. */
   clip: EditClipSelector;
-  /** Opaque IDs of existing notes in the selected MIDI clip; an unknown ID rejects the request. */
+  /** Opaque IDs of existing notes in the selected MIDI clip; an ID the clip lacks rejects the request with `note-not-found`. */
   noteIds: readonly string[];
 }>;
 /** Change notes by ID in content beats; an omitted field stays; velocity is 0 to 1. */
@@ -510,7 +514,7 @@ export type EditNotesEdit = Readonly<{
   type: "editNotes";
   /** Clip selector resolved against the project or copies made earlier in this request. */
   clip: EditClipSelector;
-  /** Existing notes to change by opaque ID; each row must supply at least one changed field. */
+  /** Existing notes to change by opaque ID; each row must supply at least one changed field, and an entry that changes nothing is rejected. */
   notes: readonly Readonly<{
     id: string;
     /** Integer MIDI note number 0..127, with 60 for middle C; omitted to retain the pitch. */
@@ -981,7 +985,7 @@ export type ProjectEditReceipt = Readonly<
       status: "applied";
       /** Opaque project version after a successful request, or the unchanged current version on failure. */
       version: ProjectVersion;
-      /** The history entry this edit made, undone or redid; omitted when the edit changed nothing or joined an open edit. */
+      /** The history entry this edit made, undone or redid (opaque, stable through undo and redo); omitted when the edit changed nothing or joined an open edit. */
       id?: string;
       /** The author of that history entry, when it has one. */
       author?: string;

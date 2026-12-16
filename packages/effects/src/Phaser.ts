@@ -22,7 +22,16 @@ export interface PhaserOptions extends EffectOptions {
  * The wet arm sums the input with the phased signal at equal gain, which is what produces the
  * notches; `wet` blends between the dry input and that phased mix.
  */
-export class Phaser extends Effect<{ frequency: SchedulableParam; Q: SchedulableParam; octaves: Param<number>; baseFrequency: Param<number> }> {
+export class Phaser extends Effect<{
+  /** LFO rate in Hz, 0..20. */
+  frequency: SchedulableParam;
+  /** Allpass Q shared by every stage, 0.1..100. */
+  Q: SchedulableParam;
+  /** Sweep range above `baseFrequency`, in octaves, 0..10. A NaN or infinite value, or one that makes the sweep overflow, is refused and the param keeps its value. */
+  octaves: Param<number>;
+  /** Bottom of the sweep, Hz, 20..10000. A NaN or infinite value, or one that makes the sweep overflow, is refused and the param keeps its value. */
+  baseFrequency: Param<number>;
+}> {
   static override readonly type: string = "Phaser";
   constructor(ctx: BaseAudioContext, opts: PhaserOptions = {}) {
     const stages = opts.stages ?? 10;

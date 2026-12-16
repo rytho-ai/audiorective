@@ -23,15 +23,15 @@ export type MixRangeOptions = Readonly<{
   seamBeats?: readonly number[];
   /**
    * Hear only these tracks, by id. Each still sounds through its own devices, instruments, inserts, volume, pan and automation, the bus it outputs to and the master,
-   * so the audio equals a live solo of the same tracks. Send returns (effect buses fed by a selected track) are included, as in a solo; selecting a bus track also
-   * brings in the tracks that feed it. A muted track stays silent, because mute wins over solo, and the project's own solo flags are ignored for this render.
+   * so the audio equals a live solo of the same tracks (within 1e-6 of the live capture). Send returns (effect buses fed by a selected track) are included, as in a solo; selecting a bus track also
+   * brings in the tracks that feed it. A muted track stays silent, because mute wins over solo, and the project's own solo flags are ignored for this render. A muted or soloed pitch of a MIDI track is silent in the render as it is live.
    * Peak, loudness and seams measure the sum of what sounds. The live project, playback and its version are untouched. Default: every track, with the project's own mute and solo.
    * Throws a `RangeError` for an empty list or an id that is not a track.
    */
   trackIds?: readonly string[];
   /**
    * Pass the sum through the master stage (the master volume). Default true, so the PCM is what the master output plays. `false` returns the sum of the track and bus outputs
-   * before that stage: the master volume does not apply, so a bounce placed on a track and played through the master again is not attenuated twice. Peak, loudness and seams measure what is returned.
+   * before that stage (the master volume; the song has no master effects): the master volume does not apply, so a bounce placed on a track and played through the master again is not attenuated twice. Peak, loudness and seams measure what is returned.
    */
   includeMaster?: boolean;
   /** Cancels the offline render with AbortError; omitted to render until completion. */

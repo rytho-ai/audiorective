@@ -123,6 +123,7 @@ export class LiveLoudness extends AudioProcessor<{}, { levels: ReadonlyCell<Live
       this._levels.value = Object.freeze(next);
   }
 
+  /** Ends the worklet and disconnects the tap. */
   override dispose(): void {
     this.disposed = true;
     if (this.node) {

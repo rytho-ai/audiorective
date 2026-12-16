@@ -23,7 +23,13 @@ function metaText(bytes: Uint8Array): string {
     .trim();
 }
 
-/** Parses a standard MIDI file (type 0 or 1). Notes are in beats and velocity 0..1; the file's own tempo is not applied. `tracks` keeps each track's name, notes and non-note channel messages. Throws `Invalid MIDI file.` on malformed bytes. */
+/**
+ * Parses a standard MIDI file (format 0 or 1, PPQ division). Notes are in beats and velocity 0..1; the file's own tempo is not applied, so the notes follow the transport.
+ * To follow the file's tempo, set the transport tempo from `tempos[0].bpm` yourself. Format 2 and SMPTE division are rejected.
+ * A note-on with velocity 0 is a note-off; overlapping notes of one track, channel and pitch pair first in, first out; an unmatched note-off is ignored and an unclosed note-on ends at the file's end.
+ * `tracks` keeps each track's name, notes and non-note channel messages; sysex, text and key signatures are dropped. Running status and Latin-1 or UTF-8 track names are read.
+ * Fetching a URL or reading a File is the caller's job. Throws `Invalid MIDI file.` on malformed bytes.
+ */
 export function parseMidi(input: ArrayBuffer | Uint8Array): ParsedMidi {
   const bytes = input instanceof Uint8Array ? input : new Uint8Array(input),
     view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);

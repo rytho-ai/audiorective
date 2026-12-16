@@ -56,7 +56,11 @@ export interface BuildHelpers {
   ): SchedulableParam;
   /** Creates tracked state initialized to the supplied value; no audio scheduling. `options.validate` refuses values before they are stored. */
   cell<T>(initial: T, options?: CellOptions<T>): Cell<T>;
-  /** Creates an `AudioWorkletNode` the processor owns: `dispose()` posts `{ dispose: true }` to the processor (which must then return `false` from `process()`), clears `port.onmessage`, closes the port and disconnects it. The worklet must already be registered (`await registerWorklet(...)`) before the processor is constructed. */
+  /**
+   * Creates an `AudioWorkletNode` the processor owns (`new AudioWorkletNode(context, name, options)`; pass `processorOptions` through `options`). `dispose()` posts `{ dispose: true }` to the worklet processor, which must then return `false` from `process()` because the browser keeps running a processor that returns `true` for as long as the page lives; it also sets `port.onmessage` to `null`, closes the port and disconnects the node.
+   * The constructor is synchronous, so register the module on the context first (`await registerWorklet(ctx, name, source)`, or with an engine, register on the context and pass it to `createEngine(setup, { context })`); an unregistered name makes the browser throw its own `InvalidStateError` ("Failed to construct 'AudioWorkletNode'").
+   * Read the node's `port` and `parameters` after `super()`, from a local you assigned the node to. A worklet node never joins the latency graph, so declare its latency on the processor.
+   */
   worklet(name: string, options?: AudioWorkletNodeOptions, watch?: WorkletWatch): AudioWorkletNode;
 }
 
@@ -117,17 +121,30 @@ export type BuildResult<P extends ParamRegistry, C extends CellRegistry> = (stri
           /** Required observable-state registry matching the processor's declared nonempty registry. */
           cells: C;
         }) & {
-    /** Processing delay in sample frames; defaults to 0 and may borrow a reactive parameter. */
+    /**
+     * Processing delay in sample frames; defaults to 0. Give a fixed number, a number derived from the context (`Math.round(0.01 * ctx.sampleRate)` survives a sample-rate change), or a `Param<number>` for a delay that changes at run time, such as a limiter's lookahead.
+     * A param made with the `param()` helper but not also placed in `params` has nothing to dispose it, so track it in `params` yourself or declare a plain number.
+     * With no `latency` and a `defineGraph` in the processor, the latency is derived as the longest path in samples from `input` to `output` through that graph; a declared value always wins, so a worklet-backed processor may still use `defineGraph` for its surrounding wiring.
+     */
     latency?: number | Param<number>;
   };
 
-/** Base class for anything that owns Web Audio nodes: reactive `params` and `cells`, a declared `latency`, `connect`/`disconnect`, and `dispose`. Subclasses pass a build callback to `super()`. */
+/**
+ * Base class for anything that owns Web Audio nodes: reactive `params` and `cells`, a declared `latency`, `connect`/`disconnect`, and `dispose`. Subclasses pass a build callback to `super()` that returns the registries.
+ * Declare both registry generics explicitly, for example `AudioProcessor<{}, {}>` for a processor with no reactive fields. A registry with no keys may be left out of the build result (`super(context, () => ({ latency: 0 }))`); a registry with declared keys stays required and fully typed.
+ * An effect that transforms incoming audio (EQ, compressor, reverb) declares both `input` and `output`; a source (synth, sampler, oscillator) declares only `output`, and `input` stays `undefined`. There are no effect or instrument subclasses, so code that needs an effect checks `processor.input !== undefined`.
+ * Inside a subclass, `this.defineGraph(fn, opts?)` wires nodes declaratively; call it after `super()` so the edge function can read `this.params`. The graph is disposed with the processor.
+ */
 export abstract class AudioProcessor<P extends ParamRegistry = ParamRegistry, C extends CellRegistry = CellRegistry> {
   readonly context: BaseAudioContext;
-  /** Frozen registry of the processor's `Param`s, keyed as declared in the build callback. */
+  /** Frozen registry of the processor's `Param`s, keyed as declared in the build callback and fully typed; frozen even when empty. */
   readonly params: Readonly<P>;
+  /** Frozen registry of the processor's cells, keyed as declared in the build callback and fully typed; frozen even when empty. */
   readonly cells: Readonly<C>;
-  /** Processing delay in samples that delay compensation (PDC) adds up along a graph path; 0 unless the build callback declares it. Writable at run time. */
+  /**
+   * Processing delay in samples: the fixed delay before the earliest output for an impulse at the input. Delay compensation (PDC) adds it up along a graph path; 0 unless the build callback declares it (see `BuildResult`), and writable at run time.
+   * Intentional musical delay (a delay line, a reverb tail, chorus modulation) is not latency and declares 0. A native node adds none on its own, except a `WaveShaperNode` with `oversample` `"2x"` or `"4x"`, whose resampling delay the browser chooses and no API reports.
+   */
   readonly latency: Param<number>;
   /** Whether the build callback supplied `latency` itself, rather than defaulting to 0. */
   readonly declaredLatency: boolean;
@@ -227,7 +244,7 @@ export abstract class AudioProcessor<P extends ParamRegistry = ParamRegistry, C 
     this.latency = declared instanceof Param ? declared : new Param({ default: declared ?? 0 });
   }
 
-  /** Node the processor's sound leaves from, or undefined for a sink with no audio out. */
+  /** Node the processor's sound leaves from, or undefined for a sink with no audio out. `connect` wires from it. */
   abstract get output(): AudioNode | undefined;
 
   /** Node that receives sound for `connect(processor)`; undefined (default) for a source. */
@@ -325,7 +342,10 @@ export abstract class AudioProcessor<P extends ParamRegistry = ParamRegistry, C 
     );
   }
 
-  /** Wires the reactive edge list `fn` returns and re-diffs it when what it read changes; pass `{ compensate: false }` to skip delay compensation. The graph is torn down with the processor. */
+  /**
+   * Wires the reactive edge list `fn` returns inside an `effect()`; each re-run diffs the new list against the current one by endpoint identity and makes only the `connect`/`disconnect` calls that changed, then re-solves delay compensation.
+   * Call it after `super()`, like `effect()` and `computed()`, so the callback can read `this.params`. `{ compensate: false }` keeps the diffing but skips compensating delays. The graph is disposed with the processor. See the standalone `defineGraph` for the edge forms.
+   */
   protected defineGraph<const E extends EdgeList>(fn: () => readonly [...ValidateEdges<E>], opts?: { compensate?: boolean }): GraphHandle;
   protected defineGraph(fn: () => EdgeList, opts?: { compensate?: boolean }): GraphHandle {
     const handle = defineGraphFn(fn, { context: this.context, compensate: opts?.compensate, owner: this });
@@ -333,7 +353,11 @@ export abstract class AudioProcessor<P extends ParamRegistry = ParamRegistry, C 
     return handle;
   }
 
-  /** Connects this processor's output to `destination` like AudioNode.connect and returns `destination`; a processor destination receives its `input` and a module `Jack` its jack. The edge joins the latency graph, so delay compensation sees it. */
+  /**
+   * Connects this processor's `output` to `destination` like `AudioNode.connect` and returns `destination`, so calls chain (`osc.connect(filter).connect(ctx.destination)`). The destination can be an `AudioNode`, an `AudioParam`, a `SchedulableParam` (its backing `AudioParam`), a module `Jack` or another processor (its `input`); `output` and `input` pick channel indices.
+   * Connecting the same edge twice is one connection. The edge joins the latency graph of the context, so delay compensation sees it; a bare `AudioWorkletNode` destination is connected directly and stays outside that graph, because its latency is unknown. Edges that nodes make among themselves (`node.connect(processor.input)`) are plain Web Audio and untouched.
+   * Do not wire the same pair through both `connect` and `defineGraph`: they share one physical connection, and removing it from one removes it for both. Throws when the processor is disposed, has no `output`, or the destination processor has no `input`.
+   */
   connect<T extends GraphSink>(destination: T, output = 0, input = 0): T {
     const name = this.constructor.name;
     if (this._disposed) throw new Error(`${name} is disposed.`);
@@ -354,8 +378,9 @@ export abstract class AudioProcessor<P extends ParamRegistry = ParamRegistry, C 
   }
 
   /**
-   * Removes the connection made by connect(destination, output, input), or all of this processor's connections when omitted.
-   * With `output` and/or `input` given only the edge on those ports goes; an omitted port matches any.
+   * Removes the connection made by `connect(destination, output, input)`, or every connection this processor made through `connect` when `destination` is omitted.
+   * With `output` and/or `input` given only the edge on those ports goes, so one of two edges that reach the same destination from different output ports can be removed while the other keeps carrying signal; an omitted port matches any.
+   * It covers latency-graph edges and wires to a bare `AudioWorkletNode` alike. `disconnect(processor)` and `disconnect(processor.input)` remove the same route, and a `SchedulableParam` and its underlying `AudioParam` identify the same destination.
    */
   disconnect(destination?: GraphSink, output?: number, input?: number): void {
     const endpointOf = (v: GraphSink) =>
@@ -381,7 +406,10 @@ export abstract class AudioProcessor<P extends ParamRegistry = ParamRegistry, C 
     this._nativeWires = kept;
   }
 
-  /** Stops, disconnects and releases everything this processor owns. Safe to call twice. */
+  /**
+   * Stops, disconnects and releases everything this processor owns. Safe to call twice. It disconnects everything connected with `connect()` and every edge that fed it, disposes every graph made with `defineGraph`, stops all effects, and calls `dispose()` on every param in `params` (cleaning up bind effects and `ParamSync` registrations).
+   * It also stops and disconnects any internally created `ConstantSourceNode`s and the silent gain that keeps them alive, leaves every engine the processor was registered with (so the engine does not dispose it a second time), and clears, closes and disconnects every node made with the `worklet` helper. Cells are not disposed: they are plain reactive containers with no audio-graph resources.
+   */
   dispose(): void {
     if (this._disposed) return;
     this._disposed = true;
@@ -432,6 +460,10 @@ export abstract class AudioProcessor<P extends ParamRegistry = ParamRegistry, C 
     this._silencer.disconnect();
   }
 
+  /**
+   * Calls `dispose()` (including a subclass override), so a `using` declaration disposes at scope exit. TypeScript needs the `esnext.disposable` lib (part of `"lib": ["esnext"]`) or `@types/node` 20+; add `"esnext.disposable"` to `compilerOptions.lib` when the editor reports that `dispose` does not exist on `SymbolConstructor`.
+   * At run time it needs a JavaScript engine that defines `Symbol.dispose` (Node 20+, current Chromium and Firefox); `dispose()` itself works everywhere.
+   */
   [Symbol.dispose](): void {
     this.dispose();
   }

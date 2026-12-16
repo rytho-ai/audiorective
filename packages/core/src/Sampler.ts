@@ -13,9 +13,9 @@ export interface SamplerOptions {
   lowNote?: number;
   /** Highest MIDI note `noteOn` plays; higher notes are ignored (it returns null). Default 127. */
   highNote?: number;
-  /** Max voices sounding at once. Default 32. */
+  /** Max voices sounding or scheduled at once. With `polyphony: 1` and `steal: "oldest"` each hit replaces the last one over `release`, the usual pad setup. Default 32. */
   polyphony?: number;
-  /** At the cap: release the oldest voice and play the new hit, or drop the new hit. Default "oldest". */
+  /** At the cap: release the oldest voice and play the new hit (`"oldest"`), or drop the new hit so `trigger` and `noteOn` return null (`"none"`). Default "oldest". */
   steal?: "oldest" | "none";
   /** Start value of `params.release`: seconds of fade-out applied when a voice is released (`noteOff`, `voice.stop`, steal, `stopAll`); changes apply to voices released afterwards. Default 0.005. */
   release?: number;
@@ -28,10 +28,23 @@ export interface SamplerOptions {
 /**
  * Polyphonic player of one `Sound`: each `trigger` or `noteOn` starts a new voice that layers over the others, up to `polyphony`.
  * Its output is not connected: `sampler.connect(context.destination)`.
+ * `PlayOptions.when` is absolute context time, so a sequencer can pass the `time` of each clock grid point straight through as `trigger({ when: time })`.
  */
 export class Sampler extends AudioProcessor<
-  { volume: SchedulableParam; release: Param<number>; sustain: Param<boolean> },
-  { activeVoices: ReadonlyCell<number>; heldNotes: ReadonlyCell<readonly number[]> }
+  {
+    /** Output gain, 0..1 and linear (convert dB with `dbToGain` from `@audiorective/effects`). Automate it for dynamics scheduled on the clock. */
+    volume: SchedulableParam;
+    /** Seconds a voice fades out when released (`noteOff`, `voice.stop`, steal, `stopAll`). It is read at release time, so `sampler.params.release.value = seconds` needs no rebuild and applies to voices released afterwards. */
+    release: Param<number>;
+    /** Sustain pedal (MIDI CC64), default false. While true, `noteOff` keeps the held voices sounding; setting it back to false releases every sustained voice at the current time. A sustained note struck again adds a voice as usual. */
+    sustain: Param<boolean>;
+  },
+  {
+    /** Voices sounding (started, not ended), never above `polyphony`, also during a steal. A voice scheduled ahead is not counted until the context clock reaches its `when`; a timer aligned to audio time updates it. */
+    activeVoices: ReadonlyCell<number>;
+    /** Notes with at least one sounding voice, ascending. The state a keyboard view reads. */
+    heldNotes: ReadonlyCell<readonly number[]>;
+  }
 > {
   /** `noteOn` applies `detune` and `expression` itself, so a `MidiClip` hands them over instead of sending MPE messages. */
   readonly appliesExpression = true;
@@ -87,11 +100,12 @@ export class Sampler extends AudioProcessor<
     }
   }
 
+  /** The summing gain of every voice; connect it with `sampler.connect(...)`. */
   override get output(): GainNode {
     return this._output;
   }
 
-  /** The sound new voices play; applies to the next hit. */
+  /** The sound new voices play; tracked by effects, and applies to the next hit. */
   get sound(): Sound | null {
     return this._sound.value;
   }
@@ -101,12 +115,15 @@ export class Sampler extends AudioProcessor<
     this._sound.value = sound;
   }
 
-  /** Play the sound once at its natural pitch. Returns the voice, or null if there is no sound or `steal: "none"` dropped it. */
+  /** Play the sound once at its natural pitch, held until `voice.stop()` unless `duration` is set. Returns the voice, or null if there is no sound or `steal: "none"` dropped it. */
   trigger(options: PlayOptions = {}): Voice | null {
     return this.start(null, options.pitch ?? 0, options);
   }
 
-  /** Start a voice for `note` (MIDI number or name), transposed from `rootNote`. A held note struck again adds a voice. Returns null outside `lowNote`..`highNote`. */
+  /**
+   * Start a voice for `note` (MIDI number or name), transposed by `note - rootNote + options.pitch` semitones, and hold it until `noteOff` or `voice.stop()`
+   * (`noteOn("C4", { loop: true })` loops until then). A note struck again adds a voice. Returns null outside `lowNote`..`highNote`.
+   */
   noteOn(note: number | NoteName, options: PlayOptions = {}): Voice | null {
     const number = noteNumber(note);
     if (number < this._lowNote || number > this._highNote) return null;

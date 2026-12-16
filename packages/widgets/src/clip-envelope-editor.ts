@@ -22,7 +22,10 @@ export type ClipEnvelopeEditorOptions = Readonly<{
   labels?: Partial<Record<keyof ClipEnvelope, string>>;
 }>;
 
-/** Editable clip envelope values over caller-owned settings. */
+/**
+ * Editable clip envelope values over caller-owned settings. A tracked `duration` change updates the fade limits in place, and combined fades are limited to the current duration.
+ * External envelope changes refresh the same fields. `dispose()` removes only the editor's observer and DOM; the caller keeps its Project and history.
+ */
 export function mountClipEnvelopeEditor(root: HTMLElement, options: ClipEnvelopeEditorOptions) {
   const doc = root.ownerDocument;
   const labels = { gain: "Clip gain", fadeIn: "Fade in (s)", fadeOut: "Fade out (s)", ...options.labels };

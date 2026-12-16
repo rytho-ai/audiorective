@@ -27,7 +27,10 @@ function allpassChain(ctx: BaseAudioContext, coefficients: number[]): { input: A
  * and summed, cancelling one sideband. A negative `frequency` flips the sine's
  * sign and so selects the lower sideband instead of the upper.
  */
-export class FrequencyShifter extends Effect<{ frequency: SchedulableParam }> {
+export class FrequencyShifter extends Effect<{
+  /** Shift in Hz; negative selects the lower sideband. */
+  frequency: SchedulableParam;
+}> {
   static override readonly type: string = "FrequencyShifter";
   private readonly oscillators: OscillatorNode[];
   private readonly freqSource: ConstantSourceNode;

@@ -26,13 +26,17 @@ export interface ExtensionDefinition<T> {
   readonly version: number;
   /** The value of a song that has no data for this extension yet. */
   defaultValue(): T;
-  /** Check data read from a file and return it as `T` (migrating from `version` when older); throw to fall back to `defaultValue()`. Default: accept it as is. */
+  /** Check data read from a file and return it as `T` (migrating from `version` when older); throw to fall back to `defaultValue()`, while the rejected data stays in the file until the app changes it. Default: accept it as is. */
   validate?(data: unknown, version: number): T;
-  /** An optional view of the data for AI agents: plain JSON that says what the data means ("pattern A sits at bars 1, 3, 5"). `read_project` shows it; without it the data is not shown. */
+  /**
+   * An optional view of the data for AI agents: plain JSON (same rules as the data) that says what the data means ("pattern A sits at bars 1, 3, 5"), in the app's own words and IDs the agent can use with the Project's clip operations.
+   * `read_project` shows it as `extensions`; without it the data is never shown, so raw data does not reach an agent unless the app chooses to. `project.extensionSummaries()` returns `[{ id, summary }]` for each extension that defines one and that this song has opened with `project.extension(definition)` (open each at startup).
+   * Keep it small: it is read on every `read_project`. It is not part of `overview()`, which describes the music only. A summary that is not JSON throws.
+   */
   summary?(data: T): unknown;
 }
 
-/** Define app data that belongs to a song. Read and change it with `project.extension(definition)`. */
+/** Define app data that belongs to a song. Read and change it with `project.extension(definition)`. Opening a file restores the extension's data. */
 export function defineExtension<T>(definition: {
   id: string;
   version?: number;
@@ -59,7 +63,8 @@ export const EXTENSION_ID = /^[A-Za-z0-9][A-Za-z0-9.-]{0,127}$/;
 
 /**
  * A song's data for one extension: read `value` (tracked) or `subscribe`; change it with `set` or `update`, which make a song change like any Project method.
- * Inside `project.edit(label, () => …)` the change joins that Undo step; on its own it is not an Undo step.
+ * Inside `project.edit(label, () => …)` the change joins that Undo step; on its own it changes the song version without an Undo step. `subscribe` reports every change including undo, redo and opening a file.
+ * Values are frozen JSON (no functions, dates, `undefined`, holes or non-finite numbers). Data saved by a newer `version` of the extension reads as `defaultValue()`, and `set` refuses to overwrite it, so an older app cannot damage it.
  */
 export interface ProjectExtension<T> {
   /** Definition that supplies this extension storage ID, format version and validation rules. */
@@ -109,7 +114,10 @@ export type JsonSchema = Readonly<{
  * A named edit an app adds to its songs: `project.operations.register(removeGap)`, then `project.operations.call("podcast.remove-gap", { start: 10, end: 20 })`.
  * `run` edits the song with Project methods; each call is one Undo step labelled `label` (default `description`), and if `run` throws, nothing changes.
  * With `readOnly: true` it is a query instead: it returns its result, makes no Undo step and cannot change the song.
- * `run` must be synchronous: a read-only `run` that returns a Promise makes `call` throw `Operation "…" must be synchronous.`, and nothing after its first `await` is guarded.
+ * `run` must be synchronous: a read-only `run` that returns a Promise makes `call` throw `Operation "…" must be synchronous.`, and nothing after its first `await` is guarded. Its result should be JSON when an agent calls it.
+ * Called inside `project.edit`, it joins that step, and `run` may itself use `project.edit` and `project.applyEdits`: inside an open edit both join its Undo step (`applyEdits` still rehearses first and changes nothing when it rejects, and its receipt then lists no clips).
+ * Operations belong to one Project object: register them again on a Project opened from a file. A read-only operation is reported by `list()` as `readOnly`; any Project method that changes the song inside its `run` (including `set` on an extension and `project.edit`) throws and changes nothing,
+ * and a note edit made directly on `clip.midi` (`edit` or `setNotes`) throws before it changes anything, so use a normal operation for writes. (A `MidiClip` from the midi package takes a write guard with `setWriteGuard`; the Project installs one on its clips while a query runs.)
  */
 export interface ProjectOperation<Args extends object = Readonly<Record<string, unknown>>, Result = unknown> {
   /** Unique name callers use, such as "podcast.remove-gap". */

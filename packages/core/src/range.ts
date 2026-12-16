@@ -27,7 +27,8 @@ export type ParamSpec = ParamRange &
     label?: string;
     /**
      * Free-text unit of the value: `"Hz"`, `"s"`, `"dB"`, `"%"`, `"st"`, `"ms"`, or the DAWproject words `"hertz"`, `"seconds"`, `"decibel"`,
-     * `"normalized"`. `formatParamValue` understands both spellings; any other text is printed after the number as is.
+     * `"normalized"`. `formatParamValue` understands both spellings; any other text is printed after the number as is. Prefer the
+     * symbols, and keep the DAWproject words where a file format fixes them.
      */
     unit?: string;
     /** Control travel; defaults to `"linear"`. `"log"` needs `min > 0`, or constructing a `Param` and calling the helpers throw a `RangeError`. */

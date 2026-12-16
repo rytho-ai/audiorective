@@ -59,7 +59,15 @@ export interface AutomationLaneHandle {
 const clamp = (value: number, max: number) => Math.max(0, Math.min(value, max));
 const round = (value: number) => Math.round(value * 100) / 100;
 
-/** Draw and edit a borrowed envelope, committing once per gesture. */
+/**
+ * Draw and edit a borrowed envelope, committing once per gesture. `points` needs only a tracked readonly `.value`, so an `AutomationCurve` fits directly. External updates keep the control DOM and focus.
+ * Click the graph to add a point and drag to move one. The picker sets an exact time and value, linear or hold, and deletes. The first pointer edit after zero anchors the default at zero. `timeUnit` is `seconds` or `beats`, and the widget does no beat/second conversion.
+ * A point added after every existing point also gives the old last point the `newPointShape`, because the "hold" an owner such as the DAW project stores on a curve's last point only marks its end. Other existing points keep their shape, and a new point never copies a neighbor's shape.
+ * A diamond in the middle of every linear segment between points that differ bends it. Drag it up or down (or Alt-drag anywhere on the segment) to set the leaving point's `curve`, double-click it to straighten, or use the Bend input (-1 to 1) from the keyboard. A bend is one commit, moving a point keeps its curve, and a hold has none.
+ * A value picked by pointer is rounded to hundredths on a linear axis and to four significant digits on a log axis. `defaultValue` is clamped into the range.
+ * Escape, pointer cancellation, capture loss, external point replacement or disposal discard stale previews without a commit. In an idle numeric field, Escape restores the owner value and lets the event continue. A later invalid `duration` cancels previews, clears the graph and disables inputs without throwing; a valid one restores them.
+ * `AutomationCurve` requires a nonempty curve, so deleting its final point is an owner validation error: catch it in `onCommit` and report it. A generic array owner may accept an empty list. A refused or throwing command restores the source values without replacing controls.
+ */
 export function mountAutomationLane(root: HTMLElement, options: AutomationLaneOptions): AutomationLaneHandle {
   const { maxValue } = options;
   const newShape: AutomationPointShape = options.newPointShape === "hold" ? "hold" : "linear";

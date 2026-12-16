@@ -2,91 +2,46 @@
 title: The Engine
 ---
 
-`createEngine` builds one `AudioContext` and the processors that share it. This page covers the engine's lifecycle, starting audio on a user gesture, changing the graph at run time, and the shared contracts that let packages work together.
+`createEngine` builds one `AudioContext` and the processors that share it. This page follows the engine through its life: build, first gesture, changes at run time, rebuild and dispose. It then explains the shared contracts that let packages work together. The [Reference](#reference) at the end lists every type and member.
 
-## AudioEngine
+## Build the engine
 
-### Lifecycle
-
-`AudioEngine` manages the top-level audio system lifecycle. The `AudioContext` is created eagerly at construction time (browser suspends it automatically via autoplay policy). Processors are registered via `register()` and wired up in the `createEngine` setup callback.
-
-Because the context is created eagerly, construction requires a browser. In an environment with no `AudioContext` constructor the engine throws [`EngineEnvironmentError`](#engineenvironmenterror) instead of building a half-formed graph.
-
-```
-createEngine() / new Engine()  →  context created                           →  state mirrors context ("suspended" until the browser allows audio)
-.core.resume()                 →  context.resume() (needs user gesture)      →  'running'
-.core.suspend()                →  context.suspend(), and autoStart stays off →  'suspended'
-.core.dispose()                →  processors disposed, context closed*      →  'closed' (terminal)
-```
-
-\* **Context ownership.** An engine that creates its own `AudioContext` closes it on `dispose()`. A context passed in (`new AudioEngine(ctx)`, `createEngine(setup, { context })`) is borrowed and is never closed by the engine; the caller closes it, though `engine.state` still reads `"closed"` after `dispose()`. The engine listens with `addEventListener("statechange")` rather than assigning `onstatechange`, so a borrowed context keeps its own handler, and `dispose()` removes the engine's listener.
-
-`engine.state` mirrors `AudioContext.state` as a `ReadonlyCell<AudioContextState>` (`"suspended" | "running" | "closed"`): read `engine.state.value`, track it in an effect, or `subscribe` to it. `engine.latency` is a `ReadonlyCell<number>`. Only the engine writes them. `suspend()`, `resume()` and `untilReady()` read the state untracked, so calling them inside an effect does not subscribe it. `dispose()` and an external close of the context (state `"closed"`) reject any pending `untilReady()` with an error. `resume()` resolves at once when the context is already running.
-
-**`suspend()` is a hold.** An explicit `engine.suspend()` (a Stop button) means "stay quiet": gestures on an `autoStart` target leave the context suspended until `engine.resume()` runs, which clears the hold. A context that is suspended for another reason, because the browser has not allowed audio yet or because it is interrupted (a phone call, a raw `context.suspend()`), still resumes on the first gesture.
-
-After `dispose()`, `resume()` and `suspend()` reject with `new DOMException("AudioEngine is disposed.", "InvalidStateError")`. A `resume()` or `suspend()` still awaiting the context when it closes leaves the state `"closed"`.
-
-The engine mirrors every `statechange` its context reports, not just the transition its own methods cause: a raw `context.resume()`/`context.suspend()` called on the underlying `AudioContext`, Safari's non-standard `interrupted` state (a phone call, Siri, another app taking the audio session), and `closed`. `interrupted` reads as `"suspended"`. `resume()` checks the real `context.state` rather than the mirror, so it reliably means "make sure the context is running now" even if the mirror was stale. A context that the browser lets run without a gesture starts `"running"` after its first `statechange`.
-
-**Cancelling with a signal.** The constructor and `createEngine` take `{ signal }`; aborting it calls `dispose()`, and an already aborted signal disposes the engine at construction. Processors registered and helper graphs built after teardown are immediately disposed as well, including setup results returned after an abort. `engine[Symbol.dispose]()` calls `dispose()` too.
-
-### AudioEngine
-
-```typescript fragment: signature listing, not runnable code
-class AudioEngine {
-  /** Without a context it creates one and closes it on dispose(). Aborting `options.signal` calls dispose(). */
-  constructor(existingContext?: AudioContext, options?: { signal?: AbortSignal });
-
-  get context(): AudioContext;
-  /** Mirrors AudioContext.state: "suspended" until resume() runs, then "running"; "closed" after dispose(). */
-  readonly state: ReadonlyCell<AudioContextState>;
-  readonly latency: ReadonlyCell<number>; // samples — see Latency (PDC)
-  get time(): TimeMap; // page time <-> audio time, shared per context
-  untilReady(): Promise<void>; // resolves when state becomes 'running'; rejects if the engine is disposed first
-
-  /** Suspends the context and holds it: `autoStart` gestures leave it suspended until `resume()` runs. Rejects with InvalidStateError after dispose(). */
-  suspend(): Promise<void>;
-  /** Resumes the context, and lifts the hold a `suspend()` placed on `autoStart`; call it from a user gesture. Resolves at once when already running; rejects with InvalidStateError after dispose(). */
-  resume(): Promise<void>;
-  /** Disposes registered processors and graphs, and closes a context the engine created. Safe to call twice. */
-  dispose(): void;
-  [Symbol.dispose](): void;
-
-  register<T extends AudioProcessor>(processor: T): T; // the engine disposes it with itself
-  unregister<T extends AudioProcessor>(processor: T): T; // releases it without disposing it; a never-registered processor is ignored
-  defineGraph(fn: () => EdgeList, opts?: Omit<GraphOptions, "context">): GraphHandle; // root graph, sink = ctx.destination
-  getPathLatency(proc: AudioProcessor): number; // throws LatencyUnknownError
-  keyed<D, V extends { dispose(): void }>(list: () => readonly D[], options: { key(item: D): string; create(item: D): V }): Keyed<V>; // one value per item, by key; see Modules
-  resources(): { processors: number; edges: number }; // live counts, for leak tests
-  meter(target: MeterTarget, options?: { voices?: number; rate?: number; decay?: number }): Meter; // levels of a signal as a cell; see Meters
-
-  autoStart(
-    target: EventTarget,
-    options?: { events?: readonly string[] }, // default: ["click", "keydown", "touchstart"]
-  ): () => void; // returns a detach function
-}
-```
-
-### `autoStart(target, options?)`
-
-Arms one-shot gesture listeners on `target` that call `resume()` on the first user interaction. Re-arms automatically if the engine state later drops from `running` (e.g. mobile background suspend), but not after the app's own `engine.suspend()`: that hold lasts until `engine.resume()`, so a Stop button is not undone by the next click. Disarms permanently when the engine is disposed. Returns a detach function that stops the effect and removes any armed listeners.
-
-This is the engine-side primitive used by `@audiorective/react`'s `EngineProvider` and `@audiorective/threejs`'s `attach()`. Use it directly in frameworks without a wrapper.
+`createEngine` is a setup-style factory. It creates the context at once, runs your `setup` callback, and registers every `AudioProcessor` you return. The engine controls are under `.core`, and your own properties stay at the top level with their types.
 
 ```typescript fragment: application sketch; app-specific classes or callbacks omitted
-// Vanilla
-const detach = engine.core.autoStart(document);
-// ...later
-detach();
+const engine = createEngine((ctx, { defineGraph }) => {
+  const synth = new Sampler(ctx, { sound: "C4" });
+  const sequencer = new Sequencer(synth, ctx);
 
-// Custom events
-engine.core.autoStart(canvas, { events: ["pointerdown"] });
+  // root graph: its sink is ctx.destination
+  defineGraph(() => [[synth, ctx.destination]]);
+
+  return { synth, sequencer };
+});
+
+engine.synth; // fully typed, no ! assertion
+engine.core.state.value; // AudioContextState
+engine.core.getPathLatency(engine.synth); // samples from synth.output to ctx.destination
 ```
 
-### Build the engine after async assets
+The engine disposes only the processors at the top level of the object you return. A plain composite that owns processors, such as a drum machine, is not one of them, so return it beside its processors:
 
-`createEngine`'s `setup` is synchronous. When the engine needs decoded buffers or an offline render, load them first and create the engine afterwards, inside an effect that disposes it on cleanup. Module-scope `createEngine` and `createEngineContext(engine)` assume the engine already exists, so use plain state in this shape:
+```typescript fragment: application sketch; app-specific classes or callbacks omitted
+const engine = createEngine((ctx) => {
+  const kit = new Kit(ctx); // AudioProcessor: registered and disposed by the engine
+  const machine = new DrumMachine(kit); // plain composite: kept on the result, not registered
+  return { machine, kit };
+});
+
+engine.machine.clock.dispose(); // yours to dispose
+engine.core.dispose(); // disposes kit
+```
+
+Because the context is created at construction, the engine needs a browser. Without an `AudioContext` constructor it throws [`EngineEnvironmentError`](#engineenvironmenterror) before `setup` runs.
+
+### Build after async assets
+
+`setup` is synchronous. When the engine needs decoded buffers or an offline render, load them first and create the engine afterwards, inside an effect that disposes it on cleanup. Module-scope `createEngine` and `createEngineContext(engine)` assume the engine already exists, so use plain state in this shape:
 
 ```tsx fragment: application sketch; app-specific classes or callbacks omitted
 function App() {
@@ -113,9 +68,33 @@ function App() {
 }
 ```
 
-### Add and remove processors at run time
+## The first gesture starts audio
 
-`register(processor)` hands a processor to the engine, which disposes it with itself. A processor that is disposed on its own (a module removed from a patch) leaves the engine by itself: `processor.dispose()` unregisters it from every engine that holds it, so repeated add and remove cycles do not accumulate processors. `engine.unregister(processor)` is the other direction: it releases a processor without disposing it, for one that moves to another owner or outlives the engine. It is safe for a processor the engine never held.
+A browser keeps the new context suspended until the user interacts with the page. `autoStart` listens for that first gesture and calls `resume()` for you. Use it directly in a framework without a wrapper.
+
+```typescript fragment: application sketch; app-specific classes or callbacks omitted
+const detach = engine.core.autoStart(document);
+// ...later
+detach();
+
+// Custom events
+engine.core.autoStart(canvas, { events: ["pointerdown"] });
+```
+
+A suspended context's `currentTime` is frozen, so anything scheduled "now" before the context runs lands at a stale time. When the gesture that starts audio also issues a command, such as a play button, await `resume()` first and then run the command:
+
+```typescript fragment: application sketch; app-specific classes or callbacks omitted
+async function onPlay() {
+  await engine.core.resume(); // resumes inside the click; resolves at once when already running
+  clock.start(); // now context.currentTime is live
+}
+```
+
+`engine.suspend()` is a hold. It means "stay quiet", so later gestures leave the context suspended until `engine.resume()` runs.
+
+## Change the graph at run time
+
+Add a processor with `register(processor)` and the engine disposes it with itself. A processor that is disposed on its own leaves the engine by itself. `unregister(processor)` releases a processor without disposing it, for one that moves to another owner.
 
 ```typescript fragment: application sketch; app-specific classes or callbacks omitted
 const voice = engine.core.register(new Voice(engine.core.context));
@@ -126,13 +105,13 @@ voice.dispose();
 engine.core.unregister(keeper);
 ```
 
-To keep a set of processors equal to a list of data (the modules of a patch, the tracks of a project), use `engine.keyed(list, { key, create })`: it creates the value of a new key, keeps the value of a key that stays and disposes the value of a key that vanished, after the edges that touch it have faded out when the graph has a `fade`. `engine.resources()` returns `{ processors, edges }` for a leak test of add and remove cycles. See [Modules](./modules.md#keep-nodes-equal-to-a-list).
+To keep a set of processors equal to a list of data, such as the modules of a patch or the tracks of a project, use `engine.keyed(list, { key, create })`. Use `engine.resources()` in a leak test of add and remove cycles. See [Modules](./modules.md#keep-nodes-equal-to-a-list).
 
-### Rebuild the context to change the sample rate or output device
+## Rebuild to change the sample rate or output device
 
 A live `AudioContext` has one sample rate for its life, so a new rate needs a new context. A new output device does too wherever `context.setSinkId()` is missing; where it exists, call it and keep everything. To rebuild, tear the engine down and build it again on the new context:
 
-1. Dispose the old engine (`engine.core.dispose()`): it disposes every registered processor and graph, and closes a context it created. A context you passed in is yours to close: `await oldContext.close()`.
+1. Dispose the old engine (`engine.core.dispose()`). A context you passed in is yours to close: `await oldContext.close()`.
 2. Create the new context (`new AudioContext({ sampleRate, sinkId })`).
 3. `await registerWorklet(newContext, name, source)` for every worklet. Registrations belong to one context, so the old ones do not carry over.
 4. `createEngine(setup, { context: newContext })`, then call `autoStart` again and detach the old one.
@@ -152,147 +131,26 @@ async function rebuild(old: Session, opts: { sampleRate?: number; sinkId?: strin
 }
 ```
 
-### First gesture resumes, then schedule
+## Dispose
 
-A suspended context's `currentTime` is frozen, so anything scheduled "now" before the context runs lands at a stale time. When the gesture that starts audio is also the one that issues a command (a launch, a play button), await `resume()` first, then run the command:
-
-```typescript fragment: application sketch; app-specific classes or callbacks omitted
-async function onPlay() {
-  await engine.core.resume(); // resumes inside the click; resolves at once when already running
-  clock.start(); // now context.currentTime is live
-}
-```
-
-`resume()` is safe to call on every command; it resolves immediately while the context is running.
-
-### `EngineEnvironmentError`
-
-```typescript
-class EngineEnvironmentError extends Error {}
-```
-
-Thrown by the `AudioEngine` constructor — and therefore by `createEngine` — when no `AudioContext` constructor exists and no context was supplied. It replaces a bare `ReferenceError: AudioContext is not defined`, and its message names the fix for the environment it landed in:
-
-- **No `window`** (a server or build-time render): audiorective is client-only. Render the audio subtree client-only so its modules are never evaluated on the server — see [Server-rendered frameworks](/docs/client-boundary/).
-- **A `window` but no Web Audio** (jsdom, for instance): pass a context explicitly, or run in a browser.
-
-### `createEngine(setup, options?)`
-
-Vue setup-style factory that replaces subclassing for the common case. User-defined properties are top-level; engine lifecycle is accessed via `.core`.
-
-```typescript fragment: signature listing, not runnable code
-function createEngine<T extends Record<string, unknown>>(
-  setup: (context: AudioContext, helpers: EngineSetupHelpers) => T,
-  options?: { context?: AudioContext; signal?: AbortSignal }, // aborting the signal disposes the engine
-): T & { core: AudioEngine };
-
-interface EngineSetupHelpers {
-  defineGraph: AudioEngine["defineGraph"];
-}
-```
-
-Auto-registers all `AudioProcessor` instances from the returned object. Only one reserved key: `"core"` — using it in the returned object is a compile-time type error and a runtime throw.
-
-Throws [`EngineEnvironmentError`](#engineenvironmenterror) if the environment has no `AudioContext` constructor. Passing your own context — `createEngine(setup, { context })` — bypasses the check entirely, which is how you run against a mock or a host-provided context. The throw happens before `setup` runs, so a failed call never leaves a partly built graph behind.
-
-**What gets registered.** Only values that are `AudioProcessor` instances at the top level of the returned object are registered, and `engine.core.dispose()` disposes exactly those, then closes a context the engine created. A processor nested inside another object (a plain composite such as a drum machine that owns processors) is not registered, and neither is the composite itself. Return the composite beside its processors, so the engine disposes the processors; the composite's own non-audio state (cells, timers, a `Clock`) is yours to tear down:
-
-```typescript fragment: application sketch; app-specific classes or callbacks omitted
-const engine = createEngine((ctx) => {
-  const kit = new Kit(ctx); // AudioProcessor: registered and disposed by the engine
-  const machine = new DrumMachine(kit); // plain composite: kept on the result, not registered
-  return { machine, kit };
-});
-
-engine.machine.clock.dispose(); // yours to dispose
-engine.core.dispose(); // disposes kit
-```
-
-A processor you build later, outside `setup`, joins with `engine.core.register(processor)`.
-
-The `setup` callback's original one-argument form (`createEngine((ctx) => …)`) still works — `helpers` is a second argument, so no existing consumer breaks.
-
-```typescript fragment: application sketch; app-specific classes or callbacks omitted
-const engine = createEngine((ctx, { defineGraph }) => {
-  const synth = new Sampler(ctx, { sound: "C4" });
-  const sequencer = new Sequencer(synth, ctx);
-
-  // root graph — its sink is ctx.destination, referenced directly, no reserved name
-  defineGraph(() => [[synth, ctx.destination]]);
-
-  return { synth, sequencer };
-});
-
-engine.synth; // Synth — fully typed, no ! assertion
-engine.sequencer; // Sequencer
-engine.core.resume(); // resume AudioContext
-engine.core.state.value; // AudioContextState
-engine.core.latency.value; // samples — longest path into ctx.destination
-engine.core.time.heard; // what the listener hears now (smooth); engine.core.time.heardAt(event.timeStamp) maps an event to audio time
-engine.core.getPathLatency(engine.synth); // samples from synth.output to ctx.destination
-engine.core.dispose(); // cleanup
-engine.core.context; // AudioContext
-```
+`engine.core.dispose()` ends the engine for good. It disposes the processors and graphs, closes a context the engine created, and leaves `engine.core.state` at `"closed"`. You can also tie the engine to an `AbortSignal` (`createEngine(setup, { signal })`), so aborting the signal disposes it.
 
 ## Shared contracts
 
-Structural types let capability modules cooperate without importing each other. A module that needs one declares it as a parameter type; any object with the same members satisfies it.
+Structural types describe what modules hand each other. Declare one as a parameter type, and any object with the same members satisfies it.
 
-```typescript fragment: signature listing, not runnable code
-import type {
-  BeatTiming,
-  CancellableEvent,
-  ScheduledEvent,
-  TimedEvent,
-  BeatEvent,
-  TimedBeatEvent,
-  SecondsOf,
-  EventTransform,
-  EventTransformContext,
-  EventTransformInput,
-} from "@audiorective/core";
-import { applyEventTransforms, withCancel, hash01 } from "@audiorective/core";
+An event has two forms. Inside a transform pipeline it is positioned in beats (`BeatEvent`, `TimedBeatEvent`). What a scheduler triggers is the seconds form (`ScheduledEvent`, `TimedEvent`), and `SecondsOf<E>` turns one into the other. `BeatTiming` converts between beats and audio-context time.
 
-interface CancellableEvent {
-  cancel(time?: number): void; // absolute audio-context cancellation boundary; omitted means now
-  onEnded(listener: () => void): void;
-}
-type BeatTiming = Readonly<{ beatToTime(beat: number): number; timeToBeat(time: number): number }>;
-
-// Seconds form: what a scheduler triggers.
-type ScheduledEvent = Readonly<{ when: number }>; // audio-context seconds
-type TimedEvent = ScheduledEvent & Readonly<{ duration: number; velocity: number }>;
-// Beat form: what a transform reads and returns by default.
-type BeatEvent = Readonly<{ beat: number }>;
-type TimedBeatEvent = BeatEvent & Readonly<{ durationBeats: number; velocity: number }>;
-type SecondsOf<E extends BeatEvent> = /* E with `beat` -> `when` and `durationBeats` -> `duration`; other fields unchanged */;
-
-type EventTransformContext = Readonly<{ now: number; timing: BeatTiming; random: () => number; randomFor(event: object, key?: number | string): number }>;
-// What a scheduler passes to applyEventTransforms: the context without randomFor, plus the inputs randomFor is built from.
-type EventTransformInput = Omit<EventTransformContext, "randomFor"> & Readonly<{ seed?: number; keyOf?: (event: never) => number | string }>;
-hash01(...parts: readonly (number | string)[]): number; // pure 32-bit hash to [0, 1)
-type EventTransform<E extends BeatEvent = BeatEvent> = Readonly<{ id: string; params?: Readonly<Record<string, unknown>> }> &
-  (
-    | Readonly<{ unit?: "beat"; apply(events: readonly E[], context: EventTransformContext): readonly E[] }>
-    | Readonly<{ unit: "second"; apply(events: readonly SecondsOf<E>[], context: EventTransformContext): readonly SecondsOf<E>[] }>
-  );
-applyEventTransforms<E extends BeatEvent>(events: readonly E[], transforms: readonly EventTransform<E>[], context: EventTransformInput): SecondsOf<E>[];
-withCancel(event: CancellableEvent | null, undo: () => void): CancellableEvent;
-// Resolves what a per-event `transform` returned (a moved `beat` or `when`, a resized `durationBeats` or `duration`) against the event it was given; StepSequencer and MidiClip share it.
-resolveHitEdit(hit: HitTiming, result: HitTiming, timing: BeatTiming): HitTiming; // HitTiming = { when, duration, beat, durationBeats }
-```
-
-A structural contract that exposes reactive state, such as a sequencer's `pattern` or a plugin context's cells, types it as `Readable<T>` (see [Readable](./core-params.md#readablet)). Read it with `.value` or with the raw accessor `$()`; both are tracked inside an effect and give the same value.
-
-- `CancellableEvent` is a consumer-owned audio event that a scheduler may revoke after a transport or edit change. `Clock`'s `window.own(event, when)` accepts one (`@audiorective/clock` re-exports the type). A core `Voice` is not one; wrap it as in the Clock docs.
-- `BeatTiming` converts between beats and absolute audio-context time. `Timeline` satisfies it, `applyEventTransforms` uses it for the unit conversions, and `StepSequencer.schedule(window, timing)` and `ClipLauncher.schedule(window, timing)` take it.
-- An event has two forms. Inside a transform pipeline it is positioned in beats: `BeatEvent` is `{ beat }`, and `TimedBeatEvent` adds `durationBeats` and `velocity` (0..1) for note-like events such as a step hit. What a scheduler triggers is the seconds form: `ScheduledEvent` is `{ when }`, absolute audio-context seconds, and `TimedEvent` adds `duration` (seconds) and `velocity`. `SecondsOf<E>` is the seconds form of a beat event type `E` (`beat` becomes `when`, `durationBeats` becomes `duration`, every other field is kept). Because the two are distinct types, a trigger's event type says "final, clamped, seconds". A scheduler whose events have no duration or velocity (a clip launch) uses `BeatEvent` and the same transform contract.
-- `EventTransform<E>` is a pluggable step a scheduler runs between computing its events and triggering them. It is data-shaped (`id`, serialisable `params`, a pure `apply`) so it can be saved later. By default it reads and returns beat events, so swing, offset and nudges are beat arithmetic that holds at any tempo. Set `unit: "second"` to read and return the seconds form instead, for adjustments that are really about time, such as millisecond jitter. `context.now` is the earliest position an event may sound, in the transform's own unit (beats for a beat transform, seconds for a seconds transform), `context.timing` maps between beats and seconds, `context.randomFor(event, key?)` is the randomness a transform should use: a number in [0, 1) that is a pure function of the scheduler's `seed`, the event's identity and `key`, so an event gets the same number however often or in whichever window it is scheduled (different `key`s give independent numbers for one event). The scheduler gives `applyEventTransforms` a `keyOf(event)` that builds the identity from fields that survive a transform's `{ ...event }` copy (a step hit uses lane, loop, step counter and repeat index); without `keyOf` the identity is the event's `beat` (or `when`), which is stable only while no earlier transform moves it. `context.random` is the scheduler's sequential source: it advances on every call, so a re-queue draws new numbers and results that use it are not stable. `hash01(...parts)` is the pure hash behind `randomFor`, for a scheduler that draws its own position-keyed numbers. A transform keeps no state across windows and never triggers or cancels audio.
+An `EventTransform` is a pluggable step that a scheduler runs between computing its events and triggering them. By default it reads and returns beat events, so swing, offset and nudges are beat arithmetic that holds at any tempo:
 
 ```ts
 // Beat transform (default): push every event a sixteenth of a beat late, at any tempo.
 const late: EventTransform<TimedBeatEvent> = { id: "late", apply: (events) => events.map((e) => ({ ...e, beat: e.beat + 0.0625 })) };
+```
 
+Set `unit: "second"` to read and return the seconds form instead, for adjustments that are really about time, such as millisecond jitter. Use `randomFor` for randomness, so an event gets the same number however often it is scheduled:
+
+```ts
 // Seconds transform: jitter each event by up to 5 ms either way.
 const jitter: EventTransform<TimedBeatEvent> = {
   id: "jitter",
@@ -301,13 +159,413 @@ const jitter: EventTransform<TimedBeatEvent> = {
 };
 ```
 
-- `withCancel(event, undo)` returns a `CancellableEvent` whose `cancel(time?)` forwards the optional absolute audio-context cancellation boundary to `event`, then runs `undo` once (later calls do nothing); `onEnded` passes through to `event`. Use it when a trigger does more than start a sound, such as scheduling a filter change: a scheduler that cancels and re-triggers pending events (a Clock `refresh()`, a stop, a `StepSequencer.reset()`) then retracts the extra scheduling too. `undo` does not run for an event that already ended. With a `null` event it still runs on cancel, and the returned event ends at that cancel.
-- `applyEventTransforms(events, transforms, context)` (`context` is an `EventTransformInput`) is the enforcement every scheduler shares. `events` are beat events and `context.now` is in seconds. It runs the transforms in array order and converts the events through `context.timing` only where the unit changes: a seconds transform gets the events as `when` and `duration`, and its output is mapped back to `beat` and `durationBeats` before the next beat transform, so consecutive transforms of one unit never round-trip. It throws `Event transform "<id>" ...` naming the transform for an output with a non-finite `beat` (`when` for a seconds transform), a `durationBeats` (`duration`) that is not a finite number above 0, or a `velocity` outside 0..1 (checked only on events that have them), or for a `unit` other than `"beat"` or `"second"`, and it drops events with `velocity` 0. After the last transform it converts to seconds, moves any event earlier than `context.now` to `now`, and returns the seconds events. The scheduler then triggers and owns every returned event. `StepSequencer` uses it ([Step Sequencer: advanced](./sequencer-advanced.md#custom-transform)).
+`applyEventTransforms` is the one function every scheduler uses to run a list of transforms. `StepSequencer` uses it; see [Step Sequencer: advanced](./sequencer-advanced.md#custom-transform).
 
-## registerWorklet
+A structural contract that exposes reactive state, such as a sequencer's `pattern` or a plugin context's cells, types it as `Readable<T>` (see [Readable](./core-params.md#readablet)). Read it with `.value` or with the raw accessor `$()`. Both are tracked inside an effect and give the same value.
 
-```typescript fragment: signature listing, not runnable code
-registerWorklet(ctx: BaseAudioContext, name: string, source: string): Promise<void>
+## Reference
+
+Everything below is generated from the declarations and their JSDoc.
+
+### AudioEngine
+
+<!-- api: core AudioEngine Keyed EngineResources AudioEngineOptions -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/core. Edit the JSDoc in packages/core/src, not this block. -->
+
+Owns one `AudioContext`, its registered processors and the engine-level graphs; `createEngine` builds one. Dispose it to close an owned context and dispose every registered processor. The context is created eagerly, and the browser keeps it suspended until a user gesture allows audio (see `autoStart` and `resume`). An engine that creates its own context closes it on `dispose()`. A context passed in is borrowed: the engine never closes it, so the caller does, though `state` still reads `"closed"` after `dispose()`. The engine listens with `addEventListener("statechange")` rather than assigning `onstatechange`, so a borrowed context keeps its own handler, and `dispose()` removes the listener. After `dispose()`, `suspend()` and `resume()` reject with `new DOMException("AudioEngine is disposed.", "InvalidStateError")`, and processors or graphs added later are disposed at once.
+
+```typescript fragment: generated from the declarations
+class AudioEngine {
+  readonly state: ReadonlyCell<AudioContextState>;
+  readonly latency: ReadonlyCell<number>;
+  constructor(existingContext?: AudioContext, options?: AudioEngineOptions);
+  get context(): AudioContext;
+  get time(): TimeMap;
+  defineGraph(fn: () => EdgeList, opts?: Omit<GraphOptions, "context">): GraphHandle;
+  meter(target: MeterTarget, options?: MeterOptions): Meter;
+  resources(): EngineResources;
+  keyed<
+    D,
+    V extends {
+      dispose(): void;
+    },
+  >(
+    list: () => readonly D[],
+    options: {
+      key(item: D): string;
+      create(item: D): V;
+    },
+  ): Keyed<V>;
+  getPathLatency(proc: AudioProcessor): number;
+  untilReady(): Promise<void>;
+  suspend(): Promise<void>;
+  resume(): Promise<void>;
+  register<T extends AudioProcessor>(processor: T): T;
+  unregister<T extends AudioProcessor>(processor: T): T;
+  autoStart(
+    target: EventTarget,
+    options?: {
+      events?: readonly string[];
+    },
+  ): () => void;
+  dispose(): void;
+  [Symbol.dispose](): void;
+}
 ```
 
-Loads a worklet module into `ctx` once per `(context, name)`: concurrent and repeated calls share the first load, and a failed load can be retried. The source is served from a Blob URL, so no bundler setup is needed. It rejects with `WorkletUnavailableError` when the context has no `audioWorklet`. Both are exported from `@audiorective/core`; `@audiorective/effects` re-exports them. Packages and apps that ship their own worklet use this instead of calling `addModule` themselves.
+| Member             | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `state`            | Mirrors `AudioContext.state` as `"suspended" \| "running" \| "closed"`: "suspended" until the browser allows audio or `resume()` runs, then "running"; "closed" after `dispose()`. It follows every `statechange` the context reports, not only the ones the engine causes: a raw `context.resume()` or `context.suspend()`, and Safari's `interrupted` state (a phone call, Siri, another app taking the audio session), which reads as "suspended". A context the browser lets run without a gesture starts "running" after its first `statechange`. Read `state.value`, track it in an effect, or `subscribe` to it. Only the engine writes it.                                           |
+| `latency`          | Longest path into the destination across engine-owned graphs, in samples. Only the engine writes it; track it like any cell.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `context`          | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `time`             | Page time <-> audio-context time on this engine's context: what the listener hears now (`time.heard`), what they heard at an event's `timeStamp` (`time.heardAt`), when a scheduled sound is heard on the page clock (`time.performanceAt`, `time.atHeard`), and whether the platform's output timestamp is steady (`time.watch()`). It samples that timestamp on its own while the context runs, so `heardAt` is smooth without a frame loop. The graph latency (`latency`) is included in its "heard" values. See `TimeMap`.                                                                                                                                                               |
+| `defineGraph()`    | Same as core's `defineGraph` with this engine's context; the engine disposes the graph with itself. The engine's graphs feed `latency`; a graph built after `dispose()` is disposed at once.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `meter()`          | Listens to a signal (a `Jack`, a module or processor output, or an `AudioNode`) and reports its peak, RMS and decaying peak per channel as a cell, at `options.rate` (default 30 Hz), through one shared worklet per context instead of an `AnalyserNode` per signal. A `voices` jack reports every voice. Dispose the meter when it is no longer drawn; the engine disposes what is left with itself. See `createMeter`.                                                                                                                                                                                                                                                                    |
+| `resources()`      | Live counts for leak tests of add and remove cycles: registered processors and graph edges. Native node counts are not available from Web Audio, so they are not here.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `keyed()`          | Keeps one value per item of `list()`, by `key`: an item with a new key calls `create` (untracked, once), a key that disappeared has its value disposed, an item whose key stays keeps its value. Re-runs whenever a cell or param `list` read changes. A created `AudioProcessor` is registered with the engine. When an engine graph fades the edges touching a vanished value (`fade`), the value is disposed once they have faded out. Two items with one key throw. The engine disposes what is left with itself.                                                                                                                                                                        |
+| `getPathLatency()` | Samples from `proc`'s output to `ctx.destination`, following its graph ownership chain. Throws `LatencyUnknownError` when no `defineGraph` or `connect` edge has placed `proc` in a graph.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `untilReady()`     | Resolves once the context is `running` (at once if it is). Rejects with an error when `dispose()` or an external close of the context ("closed") comes first. Pair with `resume()` or `autoStart` from a user gesture. It reads the state untracked, so calling it inside an effect does not subscribe the effect.                                                                                                                                                                                                                                                                                                                                                                           |
+| `suspend()`        | Suspends the context and holds it: an explicit `suspend()` (a Stop button) means "stay quiet", so `autoStart` gestures leave the context suspended until `resume()` runs and clears the hold. A context that is suspended for another reason, such as the browser not allowing audio yet or an interruption, still resumes on the first gesture. Rejects with `InvalidStateError` after `dispose()`; a call still awaiting the context when it closes leaves the state "closed". It reads the state untracked, so calling it inside an effect does not subscribe the effect.                                                                                                                 |
+| `resume()`         | Resumes the context, and lifts the hold a `suspend()` placed on `autoStart`; call it from a user gesture. Resolves at once when already running, so it is safe to call on every command. It checks the real `context.state`, not the mirror, so it reliably means "make sure the context is running now". A suspended context's `currentTime` is frozen: when the gesture that starts audio also issues a command, `await resume()` first, then run the command. Rejects with `InvalidStateError` after `dispose()`; a call still awaiting the context when it closes leaves the state "closed". It reads the state untracked, so calling it inside an effect does not subscribe the effect. |
+| `register()`       | Disposes `processor` with the engine; returns it. A processor registered after disposal is disposed at once. A processor that is disposed on its own (a module removed from a patch) leaves the engine by itself, so repeated add and remove cycles do not accumulate processors.                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `unregister()`     | Releases `processor` without disposing it; the engine stops disposing it with itself. Use it for a processor that moves to another owner or outlives the engine. A processor that was never registered is ignored; returns it.                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `autoStart()`      | Calls `resume()` on the first of `options.events` (default `click`, `keydown`, `touchstart`) fired on `target` while the context is not running. It re-arms when the state later drops from `running` (a phone in the background, for example), but not after the app's own `suspend()`: that hold lasts until `resume()`, so a Stop button is not undone by the next click. It disarms for good when the engine is disposed. Returns a function that stops it and removes any armed listeners. This is the engine-side primitive behind `@audiorective/react`'s `EngineProvider` and `@audiorective/threejs`'s `attach()`; use it directly in frameworks without a wrapper.                 |
+| `dispose()`        | Disposes registered processors, graphs, keyed sets and meters, and closes a context the engine created. Safe to call twice. It rejects any pending `untilReady()`. Processors registered and graphs built after it are disposed at once, including setup results returned after an abort. Only top-level `AudioProcessor` values returned by a `createEngine` setup are registered; the engine does not dispose a plain object that owns processors.                                                                                                                                                                                                                                         |
+| `[Symbol.dispose]` | Calls `dispose()`, so an engine works with `using`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+
+A set of disposable values kept equal to a list of data, by key: the node counterpart of `defineGraph`'s edge diff. Made by `AudioEngine.keyed`.
+
+```typescript fragment: generated from the declarations
+interface Keyed<V> {
+  get(key: string): V | undefined;
+  values(): readonly V[];
+  dispose(): void;
+}
+```
+
+| Member      | What it does                                                                                                           |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `get()`     | The value for `key`, or undefined. Tracked: an effect that calls it runs again when the set of keys changes.           |
+| `values()`  | Every value, in the order of the list. Tracked like `get`.                                                             |
+| `dispose()` | Disposes every value now and stops following the list. Safe to call twice; the engine calls it on its own `dispose()`. |
+
+What `AudioEngine.resources()` counts.
+
+```typescript fragment: generated from the declarations
+interface EngineResources {
+  processors: number;
+  edges: number;
+}
+```
+
+| Member       | What it does                                                                                                                  |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| `processors` | Processors registered with the engine and not yet disposed or unregistered.                                                   |
+| `edges`      | Edges held by the engine's graphs (`defineGraph`) and by `AudioProcessor.connect` on its context; a refused edge is not held. |
+
+```typescript fragment: generated from the declarations
+interface AudioEngineOptions {
+  signal?: AbortSignal;
+}
+```
+
+| Member   | What it does                           |
+| -------- | -------------------------------------- |
+| `signal` | Aborting the signal calls `dispose()`. |
+
+<!-- /api -->
+
+### createEngine
+
+<!-- api: core createEngine -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/core. Edit the JSDoc in packages/core/src, not this block. -->
+
+Builds an `AudioEngine`, runs `setup(context, helpers)` once, registers every `AudioProcessor` in the returned object and returns it with the engine as `core`. Your own properties stay top-level and typed, and the engine lifecycle is under `.core`. `core` is the one reserved key: returning it is a compile-time type error and a runtime throw. `setup` is synchronous: load decoded buffers first and call `createEngine` afterwards. The one-argument form `createEngine((ctx) => ...)` works, since `helpers` is a second argument. Only values that are `AudioProcessor` instances at the top level of the returned object are registered, and `engine.core.dispose()` disposes exactly those. A processor nested in another object (a plain composite such as a drum machine) is not registered, and neither is the composite: return it beside its processors, and tear down its own non-audio state (cells, timers, a `Clock`) yourself. A processor you build later joins with `engine.core.register(processor)`. Throws `EngineEnvironmentError` when the environment has no `AudioContext` constructor. Passing your own `options.context` skips that check, which is how you run against a mock or a host-provided context. The throw happens before `setup` runs, so a failed call leaves no partly built graph. `options.signal` aborting disposes the engine.
+
+```typescript fragment: generated from the declarations
+function createEngine<T extends Record<string, unknown>>(
+  setup: (context: AudioContext, helpers: EngineSetupHelpers) => ValidSetupReturn<T>,
+  options?: {
+    context?: AudioContext;
+    signal?: AbortSignal;
+  },
+): T & {
+  core: AudioEngine;
+};
+```
+
+<!-- /api -->
+
+### EngineEnvironmentError
+
+<!-- api: core EngineEnvironmentError -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/core. Edit the JSDoc in packages/core/src, not this block. -->
+
+Thrown by the `AudioEngine` constructor, and so by `createEngine`, when no `AudioContext` constructor exists and no context was supplied, in place of a bare `ReferenceError: AudioContext is not defined`; the message names the fix. With no `window` (a server or build-time render), render the audio subtree client-only so its modules never run on the server. With a `window` but no Web Audio (jsdom, for instance), pass a context explicitly or run in a browser.
+
+```typescript fragment: generated from the declarations
+class EngineEnvironmentError extends Error {
+  constructor(message: string);
+}
+```
+
+<!-- /api -->
+
+### Event types
+
+<!-- api: core CancellableEvent BeatTiming ScheduledEvent TimedEvent BeatEvent TimedBeatEvent SecondsOf -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/core. Edit the JSDoc in packages/core/src, not this block. -->
+
+A consumer-owned audio event that a scheduler may revoke after a transport or edit change. `Clock`'s `window.own(event, when)` accepts one (`@audiorective/clock` re-exports the type). A core `Voice` is not one; wrap it as the Clock docs show.
+
+```typescript fragment: generated from the declarations
+interface CancellableEvent {
+  cancel(time?: number): void;
+  onEnded(listener: () => void): void;
+}
+```
+
+| Member      | What it does                                                                                                                                                                                                            |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cancel()`  | `time` is the audio-context time, in seconds, the retraction takes effect (a scheduler's `cancelFrom(time)`, or now for a transport change or refresh); an event that is already sounding may stop at it. Omitted: now. |
+| `onEnded()` | Registers a notification when the owned event finishes or is cancelled.                                                                                                                                                 |
+
+Converts between beats and absolute audio-context time. `Timeline` satisfies it, `applyEventTransforms` uses it for the unit conversions, and `StepSequencer.schedule(window, timing)` and `ClipLauncher.schedule(window, timing)` take it.
+
+```typescript fragment: generated from the declarations
+type BeatTiming = Readonly<{
+  beatToTime(beat: number): number;
+  timeToBeat(time: number): number;
+}>;
+```
+
+| Member       | What it does                                                        |
+| ------------ | ------------------------------------------------------------------- |
+| `beatToTime` | Maps a quarter-note beat position to absolute AudioContext seconds. |
+| `timeToBeat` | Beat at absolute audio-context `time` (seconds).                    |
+
+The one field every scheduler's outgoing event has: the absolute audio-context time it sounds. This is the seconds form of an event, what a scheduler triggers. Because it is a distinct type from the beat form, a trigger's event type says "final, clamped, seconds".
+
+```typescript fragment: generated from the declarations
+type ScheduledEvent = Readonly<{
+  when: number;
+}>;
+```
+
+| Member | What it does                                             |
+| ------ | -------------------------------------------------------- |
+| `when` | Absolute AudioContext seconds at which the event sounds. |
+
+A scheduled event that also has a length (`duration`, seconds) and a level (`velocity`, 0..1), such as a note or a hit.
+
+```typescript fragment: generated from the declarations
+type TimedEvent = ScheduledEvent &
+  Readonly<{
+    duration: number;
+    velocity: number;
+  }>;
+```
+
+| Member     | What it does                                                      |
+| ---------- | ----------------------------------------------------------------- |
+| `when`     | Absolute AudioContext seconds at which the event sounds.          |
+| `duration` | Positive event length in seconds.                                 |
+| `velocity` | Normalized strike strength, 0..1; transforms discard events at 0. |
+
+The one field every event has inside a transform pipeline: the beat it sounds at, before it is mapped to audio time. A scheduler whose events have no duration or velocity (a clip launch) uses `BeatEvent` and the same transform contract.
+
+```typescript fragment: generated from the declarations
+type BeatEvent = Readonly<{
+  beat: number;
+}>;
+```
+
+| Member | What it does                                           |
+| ------ | ------------------------------------------------------ |
+| `beat` | Quarter-note beat position; 0 is the transport origin. |
+
+A beat event that also has a length in beats and a level, such as a step hit. Its seconds form is a `TimedEvent`.
+
+```typescript fragment: generated from the declarations
+type TimedBeatEvent = BeatEvent &
+  Readonly<{
+    durationBeats: number;
+    velocity: number;
+  }>;
+```
+
+| Member          | What it does                                                      |
+| --------------- | ----------------------------------------------------------------- |
+| `beat`          | Quarter-note beat position; 0 is the transport origin.            |
+| `durationBeats` | Positive event length in quarter-note beats.                      |
+| `velocity`      | Normalized strike strength, 0..1; transforms discard events at 0. |
+
+The seconds form of a beat event, which is what a scheduler triggers and what a `unit: "second"` transform sees: `beat` becomes `when` and `durationBeats`, when present, becomes `duration`. Every other field is unchanged.
+
+```typescript fragment: generated from the declarations
+type SecondsOf<E extends BeatEvent> = Readonly<
+  Omit<E, "beat" | "durationBeats"> &
+    ScheduledEvent &
+    (E extends {
+      durationBeats: number;
+    }
+      ? {
+          duration: number;
+        }
+      : unknown)
+>;
+```
+
+| Member | What it does                                             |
+| ------ | -------------------------------------------------------- |
+| `when` | Absolute AudioContext seconds at which the event sounds. |
+
+<!-- /api -->
+
+### Event transforms
+
+<!-- api: core EventTransform EventTransformUnit EventTransformContext EventTransformInput applyEventTransforms Random HitTiming resolveHitEdit hash01 -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/core. Edit the JSDoc in packages/core/src, not this block. -->
+
+A pluggable, data-shaped step between a scheduler's computed events and the audio it triggers. By default (`unit` absent or `"beat"`) it reads and returns beat events, so moves such as swing are tempo-independent beat arithmetic. With `unit: "second"` it reads and returns the same events in seconds (`when`, `duration`), for adjustments that are really about time, such as millisecond jitter; the result is mapped back to beats for the next transform. `apply` is pure: it keeps no state across windows and never triggers or cancels audio. It is data-shaped (`id`, serializable `params`, a pure `apply`) so it can be saved later.
+
+```typescript fragment: generated from the declarations
+type EventTransform<E extends BeatEvent = BeatEvent> = Readonly<{
+  id: string;
+  params?: Readonly<Record<string, unknown>>;
+}> &
+  (
+    | Readonly<{
+        unit?: "beat";
+        apply(events: readonly E[], context: EventTransformContext): readonly E[];
+      }>
+    | Readonly<{
+        unit: "second";
+        apply(events: readonly SecondsOf<E>[], context: EventTransformContext): readonly SecondsOf<E>[];
+      }>
+  );
+```
+
+The unit of the events a transform reads and returns: `"beat"` (the default) or `"second"`.
+
+```typescript fragment: generated from the declarations
+type EventTransformUnit = "beat" | "second";
+```
+
+What a transform receives alongside its events: `now`, `timing` and the two random sources.
+
+```typescript fragment: generated from the declarations
+type EventTransformContext = Readonly<{
+  now: number;
+  timing: BeatTiming;
+  random: () => number;
+  randomFor(event: object, key?: number | string): number;
+}>;
+```
+
+| Member      | What it does                                                                                                                                                                                                                                                |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `now`       | Earliest position an event may sound, in the transform's own unit: beats for a beat transform, audio-context seconds for a seconds transform. `applyEventTransforms` takes it in seconds.                                                                   |
+| `timing`    | Beat to seconds mapping for the scheduler's transport.                                                                                                                                                                                                      |
+| `random`    | The scheduler's sequential random source. Each call advances a stream, so a re-queued window draws different numbers: use it only where the result may change when events are rescheduled. Prefer `randomFor`.                                              |
+| `randomFor` | A number in [0, 1) that is a pure function of the event's identity (the scheduler's `keyOf`) and `key`, so the same event gets the same number in every window, re-queue and seek. Pass different `key`s to draw several independent numbers for one event. |
+
+What a scheduler passes to `applyEventTransforms`: the context minus `randomFor`, which is built from `seed` and `keyOf`. `keyOf` returns the event's stable identity (for example lane, loop and step counter) from fields that survive a transform's `{ ...event }` copy; without it the event's `beat` (or `when`) is the identity, which is stable only while no earlier transform moves it. `seed` defaults to 0.
+
+```typescript fragment: generated from the declarations
+type EventTransformInput = Omit<EventTransformContext, "randomFor"> &
+  Readonly<{
+    seed?: number;
+    keyOf?: (event: never) => number | string;
+  }>;
+```
+
+| Member   | What it does                                                                                                                                                                                                   |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `now`    | Earliest position an event may sound, in the transform's own unit: beats for a beat transform, audio-context seconds for a seconds transform. `applyEventTransforms` takes it in seconds.                      |
+| `timing` | Beat to seconds mapping for the scheduler's transport.                                                                                                                                                         |
+| `random` | The scheduler's sequential random source. Each call advances a stream, so a re-queued window draws different numbers: use it only where the result may change when events are rescheduled. Prefer `randomFor`. |
+| `seed`   | Deterministic random seed; defaults to 0.                                                                                                                                                                      |
+| `keyOf`  | Stable event identity for repeatable randomness; defaults to its beat or audio time.                                                                                                                           |
+
+Run `transforms` in order over beat `events` and enforce the socket rules, returning seconds events. Each transform reads events in its `unit` (beats by default); events are converted through `context.timing` only where the unit changes. Each output is validated and attributed to its transform `id`, and events with `velocity` 0 are dropped. After the last transform the events are converted to seconds and one earlier than `context.now` (seconds) is moved to `now`. `durationBeats`/`duration` and `velocity` are checked only on events that have them. `events` are beat events and `context.now` is in seconds. A seconds transform gets the events as `when` and `duration`, and its output is mapped back to `beat` and `durationBeats` before the next beat transform, so consecutive transforms of one unit never round-trip. Throws `Event transform "<id>" ...` naming the transform for an output with a non-finite `beat` (`when` for a seconds transform), a `durationBeats` (`duration`) that is not a finite number above 0, a `velocity` outside 0..1, or a `unit` other than `"beat"` or `"second"`. The scheduler then triggers and owns every returned event. `StepSequencer` uses it.
+
+```typescript fragment: generated from the declarations
+function applyEventTransforms<E extends BeatEvent>(
+  events: readonly E[],
+  transforms: readonly EventTransform<E>[],
+  context: EventTransformInput,
+): SecondsOf<E>[];
+```
+
+A number in [0, 1) fixed by the seed, the event and `key`: the same event gets the same number in every window, re-queue, seek and loop pass.
+
+```typescript fragment: generated from the declarations
+type Random = (key?: number | string) => number;
+```
+
+The timing fields of an event a per-event `transform` may move: absolute audio seconds and the beat position, and the length in seconds and in beats.
+
+```typescript fragment: generated from the declarations
+type HitTiming = Readonly<{
+  when: number;
+  duration: number;
+  beat: number;
+  durationBeats: number;
+}>;
+```
+
+| Member          | What it does                                                                  |
+| --------------- | ----------------------------------------------------------------------------- |
+| `when`          | Absolute AudioContext seconds at which the hit sounds.                        |
+| `duration`      | Positive sounding length in seconds.                                          |
+| `beat`          | Quarter-note beat position; beat edits take precedence over audio-time edits. |
+| `durationBeats` | Positive sounding length in quarter-note beats.                               |
+
+Resolves what a per-event `transform` returned against the event it was given. Beats win: a changed `beat` or `durationBeats` is mapped through `timing`, then any `when` / `duration` delta is added; a changed `when` or `duration` alone moves the event in seconds and updates its beats. Throws `Event transform "transform" returned an event without a finite "beat"` (likewise `when`, `durationBeats`) for a bad value. `StepSequencer` and `MidiClip` share it.
+
+```typescript fragment: generated from the declarations
+function resolveHitEdit(hit: HitTiming, result: HitTiming, timing: BeatTiming): HitTiming;
+```
+
+A pure, fast hash of `parts` to a number in [0, 1): the same parts always give the same number and nearby parts give unrelated ones. Numbers (integers or floats, including `NaN` and infinities) and strings are accepted; order matters, and `1` and `"1"` differ. It is a 32-bit MurmurHash3-style mix with a final avalanche, so it has 32 bits of resolution and is not cryptographic. Use it to make randomness a function of an event's position instead of a stateful stream.
+
+```typescript fragment: generated from the declarations
+function hash01(...parts: readonly (number | string)[]): number;
+```
+
+<!-- /api -->
+
+### withCancel
+
+<!-- api: core withCancel -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/core. Edit the JSDoc in packages/core/src, not this block. -->
+
+Pair a scheduled event with the extra scheduling it needed, so a cancel retracts both. The returned event's `cancel(time?)` forwards the optional audio-time boundary to `event`, then runs `undo` once; later calls do nothing. `onEnded` passes through to `event`. Cancelling does not run `undo` for an event that already ended on its own. With `event` null (an instrument that made no sound) there is nothing to cancel: it ends when cancelled, and `undo` still runs. Use it when a trigger does more than start a sound, such as scheduling a filter change: a scheduler that cancels and re-triggers pending events (a Clock `refresh()`, a stop, a `StepSequencer.reset()`) then retracts the extra scheduling too.
+
+```typescript fragment: generated from the declarations
+function withCancel(event: CancellableEvent | null, undo: () => void): CancellableEvent;
+```
+
+<!-- /api -->
+
+### registerWorklet
+
+<!-- api: core registerWorklet WorkletUnavailableError -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/core. Edit the JSDoc in packages/core/src, not this block. -->
+
+Loads a worklet module into `ctx` once per (context, name). Concurrent and repeated calls share the first load. The source is served from a Blob URL, so no bundler configuration is needed. A failed load can be retried. Rejects with `WorkletUnavailableError` when the context has no `audioWorklet`. Packages and apps that ship their own worklet use this instead of calling `addModule` themselves; `@audiorective/effects` re-exports it. A registration belongs to one context, so a rebuilt context needs every worklet registered again.
+
+```typescript fragment: generated from the declarations
+function registerWorklet(ctx: BaseAudioContext, name: string, source: string): Promise<void>;
+```
+
+Thrown by `registerWorklet` when the context has no `audioWorklet` (insecure origin or an old browser). `@audiorective/effects` re-exports it.
+
+```typescript fragment: generated from the declarations
+class WorkletUnavailableError extends Error {
+  constructor(name: string);
+}
+```
+
+<!-- /api -->

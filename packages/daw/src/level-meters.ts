@@ -4,14 +4,16 @@ import type { Channel } from "@audiorective/effects";
 
 /** Post-fader peak in dBFS of the master output and of each track strip; -Infinity when silent. */
 export type WorkspaceLevels = Readonly<{
-  /** Post-fader master peak in dBFS; -Infinity when silent or the audio context is not running. */
+  /** Post-fader master peak in dBFS, measured after the master volume; -Infinity when silent or the audio context is not running. */
   master: number;
-  /** Post-fader peaks in dBFS keyed by opaque track ID; each silent track reads -Infinity. */
+  /** Post-fader peaks in dBFS keyed by opaque track ID, one entry per live track (a track added or removed by `sync()` appears or leaves); each silent track reads -Infinity. They fall to -Infinity when playback stops or the context is suspended. */
   tracks: Readonly<Record<string, number>>;
   /**
    * Loudness of the master output, from a worklet meter that updates about 10 times a second: momentary (400 ms) and short-term (3 s) loudness in LUFS, gated integrated
    * loudness in LUFS since the last `play()` from a stop or `resetLoudness()`, and the true peak in dBTP over the same span. `null` while undefined; momentary and short-term
-   * are `null` while the context is not running.
+   * are `null` while the context is not running. The meter is built with the first read, and an offline render workspace never builds it (read the loudness of a render from `renderMixRange` and `renderStems`).
+   * Integrated (gated) and the true peak run since the last `play()` that started from a stop or the last `workspace.resetLoudness()`: a `pause()` followed by `play()` keeps integrating, and `stop()` keeps the last integrated value on show until the next fresh `play()` clears it.
+   * Loudness is measured on the master only, because a K-weighted worklet meter costs about 0.7% of one CPU core; a track's own loudness comes from `renderStems`, and its live peak stays in `tracks`. A context without AudioWorklet keeps the peaks and reads `null` loudness.
    */
   loudness: LiveLoudnessLevels;
 }>;

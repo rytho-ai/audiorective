@@ -132,7 +132,11 @@ export interface StepGridCellContext extends WidgetPluginContext {
 
 /** Resources registered by a step grid plugin are released when its attachment is disposed. */
 export interface StepGridPluginContext extends WidgetPluginContext {
-  /** Attach once per live step; returned cleanup and registered resources end on cell removal or detach. */
+  /**
+   * Attach once per live step; returned cleanup and registered resources end on cell removal or detach. `listen` and `onCleanup` are scoped to the cell.
+   * Initial setup propagates the original exception after rolling back that registration. A later throw during a refresh detaches that registration and is held in the handle's `error`; other registrations and the grid stay live.
+   * A throwing cleanup is logged and the remaining cleanups continue. `onCleanup` called after removal runs immediately, and a late `listen` is removed at once.
+   */
   onCell(attach: (cell: StepGridCellContext) => void | Unsubscribe): Unsubscribe;
   /** The positioned element holding the lanes. Overlays are mounted inside it. */
   readonly surface: HTMLElement;

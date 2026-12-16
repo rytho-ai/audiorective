@@ -9,7 +9,10 @@ export interface AutomationClipOptions {
   target: AutomationTarget;
   /** Repeat every `length` beats. Default false. */
   loop?: boolean;
-  /** Positive beats; default the curve's last point time, following edits. A finite curve may have length 0. */
+  /**
+   * Positive beats; default the curve's last point time, following edits. A shorter length truncates the curve; a longer one holds its last value before wrapping.
+   * A looping clip needs a positive length. A finite single-point curve holds its constant value.
+   */
   length?: number;
   /** Aborting disposes the clip and detaches it from its clock. */
   signal?: AbortSignal;
@@ -78,7 +81,10 @@ function shapeAt(points: readonly AutomationPoint[], time: number): AutomationPo
  * Follows live tempo and curve edits, including inside the look-ahead. Pause, stop, seek, detach and dispose
  * cancel queued automation while holding the target's actual current value. Resume/seek continue at the clock's
  * beat. Nonlinear beat/time mappings use linear segments no longer than 1 ms, with exact knots and loop seams.
- * One clip follows one clock at a time and borrows its exclusive target; dispose before the target.
+ * One clip follows one clock at a time and borrows its exclusive target; dispose before the target, and leave a shared clock alive when closing one panel.
+ * Curve time is in beats and its beat 0 is the transport's beat 0; attaching during playback uses the current position. A future start leaves the target unchanged until it.
+ * Linear curves become short linear segments in audio time (up to 1 ms each under a changing tempo); knots, hold jumps and loop seams keep their mapped times.
+ * `cells.attached` is read-only state. The function returned by `clock.attach` detaches the clip; attach again to enable it at the current position.
  */
 export class AutomationClip {
   readonly cells: Readonly<{ attached: ReadonlyCell<boolean> }>;
@@ -153,7 +159,7 @@ export class AutomationClip {
     }
   }
 
-  /** Clock scheduler contract; a single active transport owns the target timeline. */
+  /** Clock scheduler contract; a single active transport owns the target timeline. A second attachment throws and keeps the first. */
   attached(handle: AutomationClipTransport): () => void {
     return untracked(() => {
       if (this.disposed) throw new Error("AutomationClip is disposed.");
@@ -283,7 +289,7 @@ export class AutomationClip {
     });
   }
 
-  /** Detach, cancel owned automation and stop watching curve edits; safe to call twice. */
+  /** Detach, cancel owned automation and stop watching curve edits; safe to call twice. `[Symbol.dispose]()` does the same, and an aborted constructor `signal` calls it. */
   dispose(): void {
     untracked(() => {
       if (this.disposed) return;

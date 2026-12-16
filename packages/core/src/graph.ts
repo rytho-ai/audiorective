@@ -14,7 +14,7 @@ export type NotWorklet<T> = T extends { port: MessagePort; parameters: AudioPara
 
 /** What an edge can start at: a native node, a processor (its `output`) or an output `Jack` of a module. A bare `AudioWorkletNode` is excluded by the types and refused at run time. */
 export type GraphSource = AudioNode | AudioProcessor | Jack; // AudioWorkletNode excluded via NotWorklet<T>
-/** What an edge can end at: a native node or `AudioParam`, a processor (its `input`), a `SchedulableParam` or an input `Jack` of a module. */
+/** What an edge can end at: a native node or `AudioParam`, a processor (its `input`), a `SchedulableParam` (its backing `AudioParam`) or an input `Jack` of a module. An `AudioParam` end carries no latency and takes no part in compensation or loop detection. */
 export type GraphSink = AudioNode | AudioProcessor | AudioParam | SchedulableParam | Jack;
 
 export interface EdgeOptions {
@@ -22,7 +22,7 @@ export interface EdgeOptions {
   output?: number;
   /** Zero-based destination input port; defaults to 0. */
   input?: number;
-  /** Optional diagnostic text for this connection; does not affect routing. */
+  /** Optional diagnostic text for this connection, used in error messages; does not affect routing. */
   label?: string;
   /**
    * Seconds this edge takes to fade in when it is added and to fade out when it is removed, so connecting and disconnecting does not click.
@@ -38,7 +38,9 @@ export interface EdgeOptions {
   compensate?: boolean;
 }
 
+/** One edge: `[from, to]`, or `[from, to, options]` for ports, a label, a fade or a per-edge `compensate: false`. */
 export type GraphEdge = readonly [GraphSource, GraphSink] | readonly [GraphSource, GraphSink, EdgeOptions];
+/** What the function given to `defineGraph` returns: edges, where a falsy entry (`false`, `null`, `undefined`) is skipped, so a branch can be written inline as `condition && [from, to]`. */
 export type EdgeList = ReadonlyArray<GraphEdge | false | null | undefined>;
 
 // A sink-position AudioProcessor must narrow `input` to a concrete AudioNode — the base
@@ -56,11 +58,14 @@ export type ValidateEdges<E extends EdgeList> = { [K in keyof E]: E[K] extends G
 export interface GraphOptions {
   /** Audio context shared by every node in this graph. */
   context: BaseAudioContext;
-  /** Enable automatic join-point latency compensation; defaults to true. */
+  /**
+   * Enable automatic join-point latency compensation; defaults to true. At a join with two or more incoming edges, the branches that arrive early get a helper-owned `DelayNode` so every branch lands in step with the latest one; `false` keeps the diffing but adds no compensating delay.
+   * On a running context a compensation change warms the new delay path before a 30 ms crossfade, so temporary phase blending is expected during the handover; initial wiring is exact. Solved arrival and snapshot values describe the target while the handover settles.
+   */
   compensate?: boolean;
   /** Default `fade` in seconds for every edge that gives none; defaults to 0. */
   fade?: number;
-  /** Optional processor whose latency includes this graph's internal paths. */
+  /** Optional processor whose latency includes this graph's internal paths; `AudioProcessor.dispose()` disposes every graph it owns. */
   owner?: AudioProcessor;
   /**
    * Called with the handle after each solve completes. `AudioEngine` uses this to keep
@@ -143,11 +148,11 @@ export interface GraphHandle {
   readonly refused: ReadonlyCell<readonly RefusedEdge[]>;
   /** Target arrival in samples at `node`'s output in the last solve; live compensation may still be crossfading. */
   arrivalOf(node: GraphSource): number;
-  /** A point-in-time logical solve — nodes, edges and target compensation, excluding private handover routes. */
+  /** A point-in-time logical solve of the last solve (nodes, edges and target compensation), excluding private handover routes. Filter edges by `kind` to draw only what you need. */
   snapshot(): GraphSnapshot;
   /**
    * The id `snapshot()` uses for `endpoint`, stable across solves as long as the
-   * underlying object doesn't change. For an `AudioProcessor` this is the id of its
+   * underlying object doesn't change, so a consumer can follow a node from one snapshot to the next. For an `AudioProcessor` this is the id of its
    * OUTPUT node — the node it appears as when it's a `from` in `snapshot()`'s edges; the
    * input side, when it differs, is reachable from there via a `"virtual"` edge.
    */
@@ -155,7 +160,7 @@ export interface GraphHandle {
   /**
    * Whether `from`'s output forward-connects to `to` in the last solve (following real
    * non-back-edge wires and virtual processor-internal wires). `false` when either side
-   * didn't participate in the last solve.
+   * didn't participate in the last solve; `AudioEngine.getPathLatency` uses it to reject a processor in a disconnected component of the same graph.
    */
   reaches(from: GraphSource, to: GraphSource): boolean;
 }
@@ -204,13 +209,13 @@ export interface GraphSnapshot {
   nodes: {
     /** Numeric node identifier referenced by snapshot edges. */
     id: number;
-    /** Node category: native Web Audio node or AudioProcessor. */
+    /** Node category: `"native"` Web Audio node or `"processor"`. */
     kind: "native" | "processor";
     /** Human-readable diagnostic text; does not affect routing. */
     label: string;
-    /** Declared processing delay in sample frames. */
+    /** Declared or derived processing delay in sample frames. */
     latency: number;
-    /** Accumulated arrival delay in sample frames. */
+    /** Accumulated arrival delay in sample frames, as solved. */
     arrival: number;
   }[];
   /** Snapshot of connections, including virtual and feedback edges. */
@@ -221,9 +226,9 @@ export interface GraphSnapshot {
     to: number;
     /** Optional diagnostic text inherited from the connection. */
     label?: string;
-    /** Connection category; back edges are excluded from forward delay solving. */
+    /** Connection category: `"audio"`, `"param"` for an `AudioParam` sink, `"virtual"` for a processor's own internal input-to-output path, or `"back"` for an excluded feedback edge (excluded from forward delay solving). */
     kind: "audio" | "param" | "virtual" | "back";
-    /** Additional alignment delay in sample frames; 0 when none is needed. */
+    /** Additional alignment delay in sample frames; 0 when none is needed, for any edge that is not `"audio"`, and for every edge when `compensate` is `false`. */
     compensationSamples: number;
   }[];
 }
@@ -595,10 +600,12 @@ function outNodeOf(v: GraphSource | AudioParam): AudioNode | AudioParam | undefi
 }
 
 /**
- * Reactively wires `fn`'s declared edges into the graph, diffing against the
- * previous render so only added/removed connections touch the audio graph.
- *
- * An edge that would close a loop with no delay in it is left out and listed in `handle.refused`; `handle.check(edge)` asks first.
+ * Wires an audio graph declaratively from a reactive edge list, instead of hand-written `.connect()`/`.disconnect()` calls. Edges name nodes, processors and jacks directly, with no string keys, so a node that does not exist cannot be named.
+ * `fn` runs inside an `effect()`; every re-run diffs the new list against the current one (keyed by endpoint identity) so only added or removed connections touch the audio graph, then re-solves compensation. Use `options.fade` to set a default fade in seconds for every edge.
+ * An edge is `[from, to]` or `[from, to, { output?, input?, label?, fade?, compensate? }]`, and a falsy entry is skipped. `from` is an `AudioNode`, a processor (its `output`) or an output `Jack`; `to` also accepts an `AudioParam`, a `SchedulableParam` and an input `Jack`.
+ * An edge that would close a loop with no delay in it (every hop a wire between native nodes other than a `DelayNode`, or a module path not declared `delays: true`) is left out and listed in `handle.refused`; a loop through a `DelayNode`, a delaying module path or a plain `AudioProcessor` is allowed. `handle.check(edge)` asks first.
+ * A bare `AudioWorkletNode` is rejected, at the type level (any value with `port` and `parameters` narrows to `never` at that edge position) and at run time (`instanceof AudioWorkletNode` throws), because its latency cannot be known from outside; wrap it in an `AudioProcessor` that declares `latency`.
+ * Inside a processor, call the protected `this.defineGraph` after `super()`; this standalone form is for a graph owned by no processor, as the engine's root graph is. Returns a `GraphHandle`; `dispose()` it when the graph is no longer needed.
  */
 export function defineGraph<const E extends EdgeList>(fn: () => readonly [...ValidateEdges<E>], options: GraphOptions): GraphHandle;
 export function defineGraph(fn: () => EdgeList, options: GraphOptions): GraphHandle {

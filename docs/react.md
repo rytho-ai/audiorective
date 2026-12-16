@@ -2,7 +2,7 @@
 title: React
 ---
 
-React bindings for audiorective signals. Direct mutation model — no dispatch, no actions. The processor is the source of truth.
+React bindings for audiorective signals. A component reads a param or cell with `useValue` and writes to it directly, with no dispatch and no actions. The processor is the source of truth.
 
 ## Dependencies
 
@@ -17,27 +17,13 @@ React bindings for audiorective signals. Direct mutation model — no dispatch, 
 }
 ```
 
-## Package Structure
-
-```
-react/src/
-├── hooks.ts
-├── context.tsx
-└── index.ts
-```
-
 ---
 
 ## Hooks
 
 ### `useValue(source)`
 
-Subscribe to a reactive source. Accepts either:
-
-- A `Readable<T>` — `Param`, `SchedulableParam`, or `Cell`
-- A `ComputedAccessor<T>` — a callable `() => T` produced by `alien-signals` `computed` or `this.computed(...)` inside an `AudioProcessor`
-
-Re-renders when the value changes. It is built on the source's `subscribe` through `useSyncExternalStore`, so any object with `subscribe(listener)` and `value` also works with `useSyncExternalStore(source.subscribe, () => source.value)` directly. Always returns a read-only snapshot — to mutate, write to the source directly (`param.value = x`, `cell.update(...)`). Computeds have no setter on the source, so they are read-only by construction.
+`useValue` makes a component re-render when a param, cell or computed changes. It takes a `Param`, `SchedulableParam`, `Cell`, computed, or a function that reads signals, and returns a read-only snapshot. See the [Reference](#reference).
 
 ```typescript fragment: application sketch; app-specific classes or callbacks omitted
 import { useCallback } from "react";
@@ -55,7 +41,9 @@ const velocity = useValue(useCallback(() => seq.lanes.kick.steps[i].velocity, [s
 const label = useValue(synth.displayLabel); // ComputedAccessor<string>
 ```
 
-#### Writing back — direct mutation
+#### Writing back by direct mutation
+
+To change a value, write to the source. The component re-renders on its own.
 
 ```tsx
 function VolumeSlider({ synth }: { synth: AudioProcessor<{ volume: SchedulableParam }> }) {
@@ -91,7 +79,7 @@ function StepGrid() {
 
 #### Step sequencer lanes
 
-A `StepSequencer` lane's `steps[i].velocity` and `playhead` are tracked getters, not cells, so read them through a function source and keep the function's identity stable (`useCallback`, or one per child component); an inline arrow resubscribes on every render, and one that returns a new array or object each call re-renders in a loop. Read one primitive per call.
+A `StepSequencer` lane's `steps[i].velocity` and `playhead` are tracked getters, not cells. Read them through a function source with a stable identity, and read one primitive per call.
 
 ```tsx
 import { useCallback } from "react";
@@ -113,11 +101,7 @@ function Playhead({ seq }: { seq: StepSequencer }) {
 
 ### `createEngineContext(engine)`
 
-Creates a typed `EngineProvider` and `useEngine` hook for an engine created by `createEngine`. Accepts `T extends { core: AudioEngine }`. Works with React 18 and 19.
-
-`EngineProvider` always renders children immediately. Safe because `createEngine` wires up all processors eagerly at construction time. Components use `useValue(engine.core.state)` to know whether audio is running and show UI accordingly.
-
-The `autoStart` prop (default `true`) delegates to [`engine.core.autoStart(document)`](./core.md) — a one-shot gesture listener (`click`/`keydown`/`touchstart`) that calls `engine.core.resume()` on the first user interaction. Re-arms automatically if the engine state drops from running (e.g. mobile background suspend).
+`createEngineContext` gives a component tree typed access to an engine: it returns an `EngineProvider` and a `useEngine` hook. The provider's `autoStart` prop delegates to [`engine.core.autoStart(document)`](./core.md). See the [Reference](#reference).
 
 ```tsx fragment: application sketch; app-specific classes or callbacks omitted
 // audio/engine.ts
@@ -156,23 +140,21 @@ function SynthUI() {
 
 ## Who owns the AudioContext
 
-**`createEngine` does — never a component.** This is the single most important lifecycle rule in the package, and it is easy to drift off because building an `AudioContext` in an `onClick` feels like the obvious way to satisfy the browser's user-gesture requirement.
+`createEngine` owns the `AudioContext`, never a component. Call `createEngine` at module scope. `EngineProvider`'s `autoStart` resumes the context on the first interaction, so a component constructs, resumes and closes nothing.
 
-It isn't necessary. `AudioEngine` creates the context at module scope and holds it for the page's lifetime; `EngineProvider`'s `autoStart` resumes it on the first interaction. So there is nothing to construct in an effect, nothing to `resume()` by hand, and nothing to close on unmount — which is why the entire class of teardown bugs below cannot occur. Both apps in this repo follow it: `apps/web/src/demos/livehouse/audio/engine.ts` and `apps/web/src/demos/sequencer/audio/engine.ts`.
+The engine module must never be evaluated on a server. Module-scope `createEngine` is still correct inside a client-only island. See [Server-rendered frameworks](/docs/client-boundary/).
 
-audiorective is client-only, so this rule has a corollary in server-rendered frameworks: the engine module must never be evaluated on the server. Module-scope `createEngine` stays the canonical pattern there — it is correct _inside_ a client-only island, because the island guarantees the module only ever loads in a browser. Reaching for a lazy accessor or a nullable engine to survive SSR is the wrong fix. See [Server-rendered frameworks](/docs/client-boundary/).
-
-If a host application hands you a context, pass it in rather than reaching for `new AudioContext()`:
+If a host application hands you a context, pass it in rather than calling `new AudioContext()`:
 
 ```typescript fragment: application sketch; app-specific classes or callbacks omitted
 export const engine = createEngine((ctx) => ({ machine: new DrumMachine({ audioContext: ctx }) }), { context: hostContext });
 ```
 
-Note that `createEngine`'s setup callback still receives `ctx` and you still pass it explicitly to every node and processor — that part is the normal pattern, not a smell. What `createEngine` owns is the context's _lifecycle_, not its plumbing.
+The setup callback still receives `ctx`, and you still pass it to every node and processor.
 
 ### Starting the transport on the same click
 
-`autoStart` and an explicit `core.resume()` are both idempotent, so a transport button can safely do both:
+A transport button can call `core.resume()` itself, because `resume()` and `autoStart` are both safe to run together:
 
 ```tsx fragment: application sketch; app-specific classes or callbacks omitted
 async function togglePlay() {
@@ -181,11 +163,11 @@ async function togglePlay() {
 }
 ```
 
-Doing it explicitly removes an ordering question. React attaches its handlers to the root container while `autoStart` listens on `document`, so the button's `onClick` runs _first_ — and a transport started against a still-suspended context anchors itself to a frozen `currentTime`. Awaiting `core.resume()` makes the ordering irrelevant.
+The button's `onClick` runs before `autoStart`'s listener on `document`, and a transport started on a suspended context anchors itself to a frozen `currentTime`. Awaiting `core.resume()` first avoids that.
 
 ### If you genuinely must own one in a component
 
-Rare — multiple independent contexts on one page, or a context whose lifetime is shorter than the app's. The trap is the teardown, and it is worth knowing because the symptom is silent.
+Own a context in a component only when a page needs several independent contexts, or a context that lives shorter than the app. The pitfall is teardown.
 
 **Wrong — the cleanup closes the context it just created:**
 
@@ -209,9 +191,7 @@ function powerOn() {
 }
 ```
 
-When `machine` goes `null → instance`, React runs the _previous_ render's cleanup before the next effect. `machine?.dispose()` is null-safe and no-ops, but `ctxRef.current` is already the live context — so it gets closed immediately.
-
-The symptom is nasty because nothing throws: the clock's ticks keep firing, `state` still reads `"playing"`, and the only tell is that `ctx.currentTime` never advances, so every derived position freezes at its start value.
+When `machine` goes from `null` to an instance, React runs the previous render's cleanup first. `ctxRef.current` is already the live context, so the cleanup closes it at once. Nothing throws; the only sign is that `ctx.currentTime` stops advancing.
 
 **Right — context and engine are one state value, torn down together:**
 
@@ -235,9 +215,38 @@ function powerOn() {
 }
 ```
 
-The early `return` means the pre-power-on render registers no cleanup at all, so the only teardown that ever runs is the real one. Keeping the context in state beside the thing that uses it — rather than in a ref the effect can reach across renders — is what makes that possible.
+Keep the context in state beside the thing that uses it, so one cleanup closes both and only after power-on. Use this only when `createEngine`'s `context` option cannot express what you need.
 
-There is no worked example of this in the repo, deliberately: `apps/web/src/demos/sequencer` was written this way first, hit exactly this bug, and was rewritten onto `createEngine`. Reach for the pattern above only when `createEngine`'s `context` option genuinely cannot express what you need.
+## Reference
+
+### Hooks and context
+
+<!-- api: react useValue createEngineContext -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/react. Edit the JSDoc in packages/react/src, not this block. -->
+
+Subscribes a component to a reactive source and returns its current value, re-rendering when it changes. The source is a `Readable<T>` (a `Param`, `SchedulableParam` or `Cell`), a `ComputedAccessor<T>` (a `computed` or a processor's `this.computed(...)`), or any function that reads signals, such as a tracked getter on a headless class like a `StepSequencer` step. The result is a read-only snapshot. To write, set the source directly (`param.value = x`, `cell.update(...)`); a computed has no setter. A `Readable` is subscribed through its own `subscribe` with `useSyncExternalStore`, so a function source must keep a stable identity (`useCallback`, or one per child component). An inline arrow resubscribes on every render, and one that returns a new array or object on each call re-renders in a loop. Read one primitive per call. Same as the `Readable<T>` overload, for a `ComputedAccessor<T>` or a function that reads signals.
+
+```typescript fragment: generated from the declarations
+function useValue<T>(source: Readable<T>): T;
+function useValue<T>(source: ComputedAccessor<T>): T;
+```
+
+Creates a typed `EngineProvider` and `useEngine` hook for an engine built by `createEngine`; `T` is any `{ core: AudioEngine }`. Works with React 18 and 19. `EngineProvider` renders its children at once, which is safe because `createEngine` builds every processor at construction. Read `engine.core.state` with `useValue` to show whether audio is running. Its `autoStart` prop (default `true`) calls `engine.core.autoStart(document)`, so the first click, key press or touch resumes the context, and it re-arms when the context suspends again. `useEngine` throws `useEngine must be used within an EngineProvider` outside the provider.
+
+```typescript fragment: generated from the declarations
+function createEngineContext<
+  T extends {
+    core: AudioEngine;
+  },
+>(
+  engine: T,
+): {
+  EngineProvider: ({ autoStart, children }: { autoStart?: boolean; children: ReactNode }) => react_jsx_runtime0.JSX.Element;
+  useEngine: () => T;
+};
+```
+
+<!-- /api -->
 
 ## Exports
 

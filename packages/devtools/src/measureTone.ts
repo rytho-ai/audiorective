@@ -10,7 +10,13 @@ export interface ToneLevel {
   controls: MeasurementControls;
 }
 
-/** Hann-windowed projection at exactly hz, strictly between zero and half the sample rate in Hz. Use a steady segment spanning several cycles. */
+/**
+ * Hann-windowed projection at exactly hz, strictly between zero and half the sample rate in Hz, with window gain compensation.
+ * Use a steady segment spanning several cycles and well-separated tones, because a nearby component leaks into the reading.
+ * The controls measure a unit sine at the same frequency and length (within 0.01 dB) and silence.
+ * For harmonics, repeat at multiples of the fundamental below half the sample rate.
+ * Check `controls.passed` before trusting the reading.
+ */
 export function measureTone(
   samples: Float32Array,
   options: {

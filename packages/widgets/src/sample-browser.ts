@@ -53,7 +53,10 @@ export type SampleBrowserOptions = {
   }>;
 };
 
-/** Browse a caller-owned Sample Library. Import controls and placement belong to the caller. */
+/**
+ * Browse a caller-owned Sample Library. Import controls and placement belong to the caller. A `SampleLibrary` fits `library` directly.
+ * In `choose(id)`, acquire the buffer, retain or copy it to the destination, then release the lease. Disposing the browser leaves the library and its preview alive.
+ */
 export function mountSampleBrowser(root: HTMLElement, options: SampleBrowserOptions) {
   const labels = { preview: "Preview", stop: "Stop", use: "Use", remove: "Remove", loading: "Loading…", ...options.labels };
   const doc = root.ownerDocument;

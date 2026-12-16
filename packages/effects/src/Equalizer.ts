@@ -9,7 +9,7 @@ export interface EqualizerOptions extends EffectOptions {
   bands: readonly EqualizerBand[];
 }
 
-/** A serial peaking-filter bank with independent band Params and one global wet/dry mix. Band frequency, gain and Q writes smooth over 10 ms automatically; scheduled ramps stay exact. Each band's Params are also registered in `params` as `band<i>Frequency`, `band<i>Gain` and `band<i>Q`. */
+/** A serial peaking-filter bank with independent band Params and one global wet/dry mix around the whole chain. It owns its filters (`dispose()` disposes them) and borrows the context. Band frequency, gain and Q writes smooth over 10 ms automatically; scheduled ramps stay exact. Each band's Params are also registered in `params` as `band<i>Frequency`, `band<i>Gain` and `band<i>Q`. */
 export class Equalizer extends Effect<Record<string, SchedulableParam>> {
   static override readonly type: string = "Equalizer";
   private readonly filters: readonly Filter[];

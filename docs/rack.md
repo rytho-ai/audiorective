@@ -2,7 +2,7 @@
 title: Rack
 ---
 
-A patch as plain JSON, and a rack that keeps a live graph of [modules](./modules.md) equal to it, from `@audiorective/rack`. The patch lists modules (`id`, `type`, `params`) and cables (`from`, `to`, `depth`); the rack builds a module for each entry, wires a cable for each cable and keeps every param at the value the patch states. Use it for a modular synth, a user-routed graph, or anything where the saved state is a list of modules and the wires between them. The package depends on `@audiorective/core` only; the ready-made modules are in [`@audiorective/synth`](./synth.md), and the agent tools in `@audiorective/rack/mcp`.
+A patch as plain JSON, and a rack that keeps a live graph of [modules](./modules.md) equal to it, from `@audiorective/rack`. Use it for a modular synth, a user-routed graph, or anything where the saved state is a list of modules and the wires between them. The ready-made modules are in [`@audiorective/synth`](./synth.md), and the agent tools in `@audiorective/rack/mcp`.
 
 ## A patch
 
@@ -19,15 +19,11 @@ const patch: Patch = {
 };
 ```
 
-An optional `layout` maps a module id to `{ x, y }`, where the module sits on an editor's canvas in pixels; it never changes the sound. A patch made in code or by an agent has none: `layoutPatch(patch, catalog)` returns a place for every module (the stated ones kept, the others in columns by signal flow), the same way every time, without writing the patch. `validatePatch` checks `layout` and drops the places of modules the patch lacks.
-
-A jack is written `"moduleId.jackName"`, a param `"moduleId.paramName"`; a module id has no dot and no whitespace. A cable's optional `depth` is a gain on the cable (0.5 halves it, a negative number inverts); a cable into a control input moves its param by the jack's own depth times it. A param left out of a module has the type's default.
-
-`validatePatch(raw)` checks the shape of a value read from a file or an agent and returns a clean copy, or every problem with the place it is. `checkPatch(patch, catalog)` checks it against the catalog without an engine: unknown types and params, values outside their range, and each cable that cannot exist (a missing jack, the wrong direction, a duplicate, a `voices` output into a single-signal input, a loop with no delay), judged in order so the cable that closes a loop is the one reported. An empty list means everything can be built. Both return `PatchProblem`s with a `message` that says what to do.
+Read a patch from a file or an agent with `validatePatch` (the shape), then `checkPatch(patch, catalog)` (types, params and cables, without an engine). `layoutPatch(patch, catalog)` returns a place on the canvas for every module without writing the patch.
 
 ## App data
 
-A patch carries what an app keeps with it and the engine never reads: cable colours, a title, a nickname per module, the settings of an editor. `Patch.app`, `PatchModule.app` and `Cable.app` are each a plain JSON object (an app names its keys, one per concern, so two apps that share a patch do not collide):
+A patch carries what an app keeps with it and the engine never reads: cable colors, a title, a nickname per module. Put it in `Patch.app`, `PatchModule.app` or `Cable.app`, one key per concern:
 
 ```typescript
 import type { Patch } from "@audiorective/rack";
@@ -40,7 +36,7 @@ const patch: Patch = {
 };
 ```
 
-`validatePatch` checks it is JSON (objects, arrays, strings, finite numbers, booleans, null; no `undefined`, function, date or loop) and returns a copy, with a problem that names the place when it is not. Everything that holds a patch keeps it: `checkPatch` ignores it, `createRack` leaves it in the patch cell through every verb and every knob moved on a module (also under a host, where the host's patch is what it is), `rackEdits` copies it into the patch each edit returns (`add` takes `options.app`, `connect` keeps the cable's `app`), a DAW's rack insert and patch instrument save it with the song and undo it with the edit that changed it, and `rackTools`' `read_patch` passes it through at the patch, each module and each cable, uninterpreted. `rack.setApp(target, app)` (and `rackEdits(...).setApp`) replaces the app data of `{ module: id }`, `{ cable: { from, to } }` or `{ patch: true }`, and `undefined` removes it; the sound does not change, and a hosted rack hands the edit (`op: "setApp"`) to its host like any other. Removing a module or a cable removes its `app` with it.
+Change it with `rack.setApp(target, app)`; the sound does not change.
 
 ## createRack
 
@@ -63,13 +59,11 @@ rack.setParam("amp.level", 0.5);
 const amp = rack.module("amp", Vca); // typed as a Vca, not a bare Module
 ```
 
-`createRack({ catalog, patch, engine })` builds on the engine's context, and builds each module with `catalog.create`, so a type given as [`catalogEntry(Type, options)`](./modules.md#construction-options-in-a-catalog) starts from its options (`MidiToCv`'s `scale`) with the patch's `id`, `params` and the rack's `voices` over them. `output` names the module types whose first output feeds the destination (`engine.context.destination`, or `destination`); without it nothing is routed and you wire outputs yourself. `input` names the module types whose first input the host's `input` feeds ([under a host](#audio-in-and-out-of-a-hosted-rack)), and `sidechain` those the host's `sidechain` feeds. `voices` is the channel count of every `voices` jack (which of them are live, `activeModule.activeVoices`, is yours to set). `newId(type, patch)` names a module added without an id (default: the type and the first free number, `vco1`). `fade` is the seconds a cable fades in or out and a removed module waits before it is disposed (default 0.008). `owner` is the processor whose latency should include the rack's internal paths.
+`createRack` builds each module with `catalog.create`, so a type given as [`catalogEntry(Type, options)`](./modules.md#construction-options-in-a-catalog) starts from its options. Name the module types that reach the speakers with `output`, or wire outputs yourself.
 
-- **Modules** follow `patch.modules` by id and type: a change of params keeps the module and its audio state, a new id builds one, a removed one is disposed after its cables have faded. `rack.rebuild()` builds all of them again. `rack.modules` is a tracked map by id; `rack.module(id)` and `rack.module(id, Type)` read one (the second keeps the subclass type and returns `undefined` for another type).
-- **Cables** are the patch's cable list handed to `defineGraph` (so the graph solves latency, refuses a loop that cannot sound and fades cables); a cable with a `depth` runs through a gain.
-- **The patch is the complete saved state.** A knob moved on a module (`rack.module("amp", Vca)!.params.level.value = 0.3`) is written back into `patch`, and a change of `patch` is applied to the modules. Automating a param writes its readings into the patch the same way. The patch keeps what was written: a loaded file's `params: {}` stays empty and `1234.5678` stays `1234.5678` (the 32-bit twin an `AudioParam` reads back is never written), and only `rack.add` fills a new module's defaults.
-- **Edits** are `add` (`options.x` and `options.y` place the module, `options.app` gives it app data), `remove`, `check`, `connect` (the cable's `depth` and `app` come with it), `disconnect`, `setParam`, `move` (a module's place on the canvas) and `setApp` (see [App data](#app-data)). Each returns a verdict: `{ ok: true }` or `{ ok: false, reason, message }`; a loop carries `modules`, the ids on it in order. `add` answers `{ ok: true, id }`. `check(cable)` is a dry run (`without` leaves out the cable being moved). Nothing is clamped: a value outside a param's range is refused with the range.
-- **`problems`** is a tracked list of what in the patch could not be built or wired, each with its `reason` and `message`: a patch loaded from a file can hold a loop or a type the catalog lacks, and the rest of it still plays.
+- **The patch is the complete saved state.** A knob moved on a module is written back into `patch`, and a change of `patch` is applied to the modules.
+- **Edits** are the rack's verbs (`add`, `remove`, `connect`, `disconnect`, `setParam`, `move`, `setApp`, and `check` for a dry run). Each returns a verdict, `{ ok: true }` or `{ ok: false, reason, message }`. Nothing is clamped: a value outside a param's range is refused.
+- **`rack.problems`** lists what in the patch could not be built or wired. A patch loaded from a file can hold a loop or an unknown type, and the rest of it still plays.
 
 ## Under a host
 
@@ -97,11 +91,11 @@ const rack = createRack({
 });
 ```
 
-The rack only follows the host's patch: a knob moved on a module is not written back, and an edit (`rack.connect`, an agent's tool call) is handed to `apply` with a description (`edit.op` is `add`, `remove`, `connect`, `disconnect` or `setParam`) and the patch it would make; a returned string is the refusal, which the verb answers as `refused`. `rack.hosted` is true; `rack.dispose()` leaves the host's context and destination alone.
+The rack only follows the host's patch. A knob moved on a module is not written back. An edit such as `rack.connect` or an agent's tool call goes to `apply`, and a returned string refuses it.
 
 ### Audio in and out of a hosted rack
 
-A rack that processes a host's audio (a DAW track's insert) gets it through `AudioIn` and sends it on through `AudioOut`, two stereo pass-through modules with a `level` param, exported by the package (`audio-in` and `audio-out`; put them in the catalog). `host.input` is the node whose signal feeds the `in` jack of every module of the `input` types, and `output` names the types whose `out` feeds `host.destination`:
+A rack that processes a host's audio (a DAW track's insert) takes it in through `AudioIn` and sends it on through `AudioOut`. Put both in the catalog, name them in `input` and `output`, and pass the node that feeds the rack as `host.input`:
 
 ```typescript
 import { cell, createCatalog } from "@audiorective/core";
@@ -129,13 +123,13 @@ const rack = createRack({
 });
 ```
 
-`AudioOut` has a second input, `voices`, that takes a polyphonic cable and sums its voices, so a synth patch (`MidiToCv`, `Vco`, `Env`, `Vca`) ends in the same module. The rack's own graph does not delay one cable against another, so a host that needs the patch's delay (a DAW insert) adds up the `latency` of the modules on the path from an input to an output itself.
+`AudioOut` also takes a polyphonic cable on its `voices` jack, so a synth patch (`MidiToCv`, `Vco`, `Env`, `Vca`) ends in the same module. The rack's own graph does not delay one cable against another, so a host that needs the patch's delay (a DAW insert) adds up the `latency` of the modules on the path from an input to an output itself.
 
-A host that wants the edits themselves, without a rack, takes them as pure functions over patch data: `rackEdits(catalog, { newId? })` has `check`, `add`, `remove`, `connect`, `disconnect`, `setParam`, `move` and `setApp`, each taking a patch and returning `{ ok: true, patch, edit }` or the refusal. `createRack` runs the same ones, so a hosted rack and a standalone one refuse alike. `checkCable(patch, catalog, cable)` is the dry run on its own.
+A host that wants the edits without a rack uses `rackEdits(catalog)`, pure functions over patch data. `createRack` runs the same ones.
 
 ## Agent tools
 
-`rackTools(rack, options?)` from `@audiorective/rack/mcp` returns tools generated from the catalog and the rack, ready for `connectMcpBridge`: `list_module_types` (every type from `describe()`: params with range, unit and scale, jacks with direction, signal, voices and depth, and which paths delay), `read_patch` (modules with current params, cables, `problems`, `hints` such as a module with no path to an output, and the patch's `app` data as written), and, unless `readOnly`, `add_module`, `remove_module`, `connect` (with `depth`), `disconnect` and `set_param`. A refusal is an error result with the reason and the way out; edits are the rack's own verbs, so a hosted rack hands them to its host.
+`rackTools(rack, options?)` from `@audiorective/rack/mcp` returns the tools an agent needs to read and edit a rack, ready for `connectMcpBridge`. Pass `notes` to state the signal convention of your modules:
 
 ```typescript
 import { connectMcpBridge } from "@audiorective/mcp/page";
@@ -150,9 +144,718 @@ const tools = [
 connectMcpBridge(tools, "ws://127.0.0.1:7793");
 ```
 
-`prefix` namespaces the names, `notes` goes first in `list_module_types` (state the signal convention there), `ignore` lists module types `read_patch` does not warn about, and `decorate(view)` adds an app's own fields and `hints` to `read_patch`. The tools live in `rack`, not `mcp`, so `mcp` keeps importing no other package (as `daw/mcp` does); their `McpTool` type is structurally the same as the page's, and a test keeps the two assignable.
+A hosted rack can take a second signal, a key, through `SidechainIn` and `host.sidechain`. A DAW rack insert uses it for the key another track sends ([sidechains between tracks](./daw-mixing.md#sidechains-between-tracks)).
 
-A hosted rack can take a second signal, a key, the same way. `SidechainIn` (`sidechain-in`) is a stereo pass-through with a `level` param like `AudioIn`; `host.sidechain` is the node whose signal feeds the `in` jack of every module of the `sidechain` types. A DAW rack insert uses it for the key another track sends it ([sidechains between tracks](./daw.md#sidechains-between-tracks)); patch its `out` on to an envelope follower or a control input. The key reaches the output only if you cable it there.
+## Reference
+
+### Patch data
+
+<!-- api: rack Patch PatchModule Cable AppData JsonValue JackRef ParamRef ParamValue Position PatchProblem RackVerdict RefusalReason emptyPatch PATCH_VERSION validatePatch checkPatch checkCable layoutPatch panelHeight PANEL_WIDTH isModuleId splitRef -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/rack. Edit the JSDoc in packages/rack/src, not this block. -->
+
+A patch: the modules, their params and the cables between their jacks, as plain JSON. It is the complete saved state of a rack.
+
+```typescript fragment: generated from the declarations
+interface Patch {
+  version: 1;
+  modules: PatchModule[];
+  cables: Cable[];
+  layout?: Record<string, Position>;
+  app?: AppData;
+}
+```
+
+| Member    | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version` | The version of this shape.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `modules` | The modules, in the order they were added.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `cables`  | The cables. Order does not matter for sound; it decides which of two cables that cannot both exist is the one reported.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `layout`  | Where each module sits on an editor's canvas, by module id. Optional and never part of the sound: a patch made in code or by an agent has none, and `layoutPatch` fills the missing positions. Positions of modules the patch does not have are dropped by `validatePatch`.                                                                                                                                                                                                                                                                                                                               |
+| `app`     | The app's own data, which the patch carries and the engine never reads: cable colours, a title, the settings of an editor. It is a JSON object (`validatePatch` refuses anything that is not plain JSON, and copies it), kept by `validatePatch`, `createRack` (also under a host), `rackEdits`, a DAW's rack insert and patch instrument (saved, undone and redone with the song) and passed through by `rackTools`' `read_patch`. A module and a cable have an `app` of their own; `rack.setApp` changes one. Keep it small and put one key per concern, so two apps that share a patch do not collide. |
+
+One module of a patch.
+
+```typescript fragment: generated from the declarations
+interface PatchModule {
+  id: string;
+  type: string;
+  params?: Record<string, ParamValue>;
+  app?: AppData;
+}
+```
+
+| Member   | What it does                                                                                                                          |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`     | Names the module in cables, in verdicts and in saved data; unique in the patch.                                                       |
+| `type`   | The `type` of a module type in the catalog.                                                                                           |
+| `params` | The params the patch states, by name. A param left out has the module type's default.                                                 |
+| `app`    | The app's own data on this module (a nickname, a panel colour): JSON, kept by every edit and never read by the rack. See `Patch.app`. |
+
+One cable: from an output jack to an input jack.
+
+```typescript fragment: generated from the declarations
+interface Cable {
+  from: JackRef;
+  to: JackRef;
+  depth?: number;
+  app?: AppData;
+}
+```
+
+| Member  | What it does                                                                                                                                                          |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `from`  | The output jack the cable leaves.                                                                                                                                     |
+| `to`    | The input jack it ends on.                                                                                                                                            |
+| `depth` | A gain on the cable, default 1: 0.5 halves the signal, a negative number inverts it. A cable into a control input moves its param by the jack's own depth times this. |
+| `app`   | The app's own data on this cable (its colour, a label): JSON, kept with the cable by every edit and never read by the rack. See `Patch.app`.                          |
+
+An app's own data on a patch, a module or a cable: a JSON object (an app names its keys, such as `{ color: "#e8a33d" }`). The engine never reads it.
+
+```typescript fragment: generated from the declarations
+type AppData = {
+  [key: string]: JsonValue;
+};
+```
+
+JSON data: what an app may keep in a patch's `app` fields.
+
+```typescript fragment: generated from the declarations
+type JsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | JsonValue[]
+  | {
+      [key: string]: JsonValue;
+    };
+```
+
+`"moduleId.jackName"`, such as `"vco1.saw"`. A module id has no dot and no whitespace.
+
+```typescript fragment: generated from the declarations
+type JackRef = `${string}.${string}`;
+```
+
+`"moduleId.paramName"`, such as `"vcf1.cutoff"`. A jack and a param can share a name (`cutoff` is both); the place a reference is used says which it is.
+
+```typescript fragment: generated from the declarations
+type ParamRef = `${string}.${string}`;
+```
+
+The value of a param in a patch: a number, a choice or a toggle.
+
+```typescript fragment: generated from the declarations
+type ParamValue = number | string | boolean;
+```
+
+Where a module sits on a canvas, in pixels from the canvas origin: the top-left corner of its panel.
+
+```typescript fragment: generated from the declarations
+interface Position {
+  x: number;
+  y: number;
+}
+```
+
+| Member | What it does                       |
+| ------ | ---------------------------------- |
+| `x`    | Pixels to the right of the origin. |
+| `y`    | Pixels below the origin.           |
+
+What a patch is wrong about, from `validatePatch` and `checkPatch`.
+
+```typescript fragment: generated from the declarations
+interface PatchProblem {
+  module?: string;
+  param?: string;
+  cable?: Cable;
+  reason: RefusalReason | "delay-free-loop" | "shape";
+  message: string;
+}
+```
+
+| Member    | What it does                                           |
+| --------- | ------------------------------------------------------ |
+| `module`  | The module the problem is about, when it is about one. |
+| `param`   | The param, when it is about one.                       |
+| `cable`   | The cable, when it is about one.                       |
+| `reason`  | —                                                      |
+| `message` | What is wrong and how to fix it.                       |
+
+Why a rack or an edit refused something, and what to do about it. The `loop` verdict names the modules by id.
+
+```typescript fragment: generated from the declarations
+type RackVerdict =
+  | {
+      ok: true;
+    }
+  | {
+      ok: false;
+      reason: "delay-free-loop";
+      message: string;
+      modules: string[];
+    }
+  | {
+      ok: false;
+      reason: RefusalReason;
+      message: string;
+    };
+```
+
+The reasons other than a loop.
+
+```typescript fragment: generated from the declarations
+type RefusalReason =
+  | "unknown-module"
+  | "unknown-type"
+  | "unknown-jack"
+  | "unknown-param"
+  | "unknown-cable"
+  | "direction"
+  | "voices"
+  | "duplicate"
+  | "range"
+  | "id"
+  | "refused";
+```
+
+An empty patch.
+
+```typescript fragment: generated from the declarations
+emptyPatch: () => Patch;
+```
+
+The version of the patch shape that `validatePatch` reads.
+
+```typescript fragment: generated from the declarations
+PATCH_VERSION = 1;
+```
+
+Checks that a value read from outside (a file, a message, an agent) has the shape of a patch, and returns a clean copy or every thing that is wrong, each naming where. It knows nothing of the catalog: types, params, jacks and loops are `checkPatch`'s.
+
+```typescript fragment: generated from the declarations
+function validatePatch(raw: unknown):
+  | {
+      ok: true;
+      patch: Patch;
+    }
+  | {
+      ok: false;
+      problems: PatchProblem[];
+    };
+```
+
+Everything wrong with a patch, at the level of data and without an engine: unknown types, unknown or out-of-range params, and each cable that cannot exist, in order (a cable is judged against the cables before it, so the one that closes a loop is the one reported). An empty list means every module and cable can be built. This is the check for a saved patch that no engine holds yet.
+
+```typescript fragment: generated from the declarations
+function checkPatch(patch: Patch, catalog: Catalog): PatchProblem[];
+```
+
+Dry run of one cable against the modules of `patch`, at the level of data: the modules and jacks exist, the cable leaves an output and ends on an input, a `voices` output does not feed a single-signal input, the cable is not already there, and it closes no loop in which every module path is declared delay-free. The rule is the one `defineGraph` runs on live nodes; this needs no engine. `without` leaves a cable out of the question (one being moved).
+
+```typescript fragment: generated from the declarations
+function checkCable(patch: Patch, catalog: Catalog, cable: Cable, without?: Cable): RackVerdict;
+```
+
+Where every module of `patch` sits: the positions the patch states, and for each module without one a place in a column by signal flow (a module nothing is patched into is in the first column, any other one column right of the deepest module that feeds it), stacked down the column. A pure function of the patch and the catalog, so the same patch is laid out the same way every time; it never writes the patch.
+
+```typescript fragment: generated from the declarations
+function layoutPatch(patch: Patch, catalog: Catalog): Record<string, Position>;
+```
+
+The height `layoutPatch` assumes for a panel: the title, a row per jack pair, a row of up to four knobs per four and a select for a choice param.
+
+```typescript fragment: generated from the declarations
+function panelHeight(description: ModuleDescription | undefined): number;
+```
+
+The width of a module panel, in pixels, that `layoutPatch` spaces columns by.
+
+```typescript fragment: generated from the declarations
+PANEL_WIDTH = 212;
+```
+
+True for a string that can be a module id (not empty, no dot, no whitespace).
+
+```typescript fragment: generated from the declarations
+isModuleId: (id: unknown) => id is string
+```
+
+Splits `"module.thing"` at its dot, or returns undefined when it is not one.
+
+```typescript fragment: generated from the declarations
+function splitRef(ref: unknown):
+  | {
+      module: string;
+      name: string;
+    }
+  | undefined;
+```
+
+<!-- /api -->
+
+### Rack
+
+<!-- api: rack createRack Rack RackOptions RackBaseOptions StandaloneRackOptions HostedRackOptions AddResult -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/rack. Edit the JSDoc in packages/rack/src, not this block. -->
+
+Keeps a graph of live modules equal to a patch: a module for each entry of `patch.modules` (kept while its id and type stay), a cable for each entry of `patch.cables` that can exist (faded in and out, with its `depth` as a gain), and each param at the value the patch states. The patch is the complete saved state: standalone, every edit and every knob moved on a module is written into it; under a host (`host` and `apply` instead of `engine`) the host owns it, and the rack only follows. `problems` lists what could not be wired. The patch keeps what was written: a loaded file's `params: {}` stays empty and `1234.5678` stays `1234.5678` (the 32-bit twin an `AudioParam` reads back is never written), and only `rack.add` fills a new module's defaults. Under a host, `rack.dispose()` leaves the host's context and destination alone.
+
+```typescript fragment: generated from the declarations
+function createRack(options: RackOptions): Rack;
+```
+
+A running rack: a graph of live modules kept equal to a patch.
+
+```typescript fragment: generated from the declarations
+interface Rack {
+  readonly catalog: Catalog;
+  readonly patch: ReadonlyCell<Patch> | Cell<Patch>;
+  readonly hosted: boolean;
+  readonly output: readonly string[];
+  readonly input: readonly string[];
+  readonly sidechain: readonly string[];
+  readonly modules: ReadonlyCell<ReadonlyMap<string, Module>>;
+  readonly problems: ReadonlyCell<readonly PatchProblem[]>;
+  module(id: string): Module | undefined;
+  module<T extends AnyModuleClass>(id: string, type: T): InstanceType<T> | undefined;
+  add(
+    type: string,
+    options?: {
+      id?: string;
+      params?: Record<string, ParamValue>;
+      x?: number;
+      y?: number;
+      app?: AppData;
+    },
+  ): AddResult;
+  remove(id: string): RackVerdict;
+  check(
+    cable: Cable,
+    options?: {
+      without?: Cable;
+    },
+  ): RackVerdict;
+  connect(cable: Cable): RackVerdict;
+  disconnect(cable: Pick<Cable, "from" | "to">): RackVerdict;
+  move(id: string, x: number, y: number): RackVerdict;
+  setApp(target: AppTarget, app: AppData | undefined): RackVerdict;
+  setParam(ref: ParamRef, value: ParamValue): RackVerdict;
+  rebuild(): void;
+  dispose(): void;
+}
+```
+
+| Member         | What it does                                                                                                                                                                          |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `catalog`      | The catalog the rack builds from.                                                                                                                                                     |
+| `patch`        | The patch the rack follows. A standalone rack's edits write it; a hosted rack's host does.                                                                                            |
+| `hosted`       | True under a host: the host owns the patch and edits go through its `apply`.                                                                                                          |
+| `output`       | The module types whose output feeds the destination (the `output` option), as a list.                                                                                                 |
+| `input`        | The module types whose input the host's signal feeds (the `input` option), as a list.                                                                                                 |
+| `sidechain`    | The module types whose input the host's key signal feeds (the `sidechain` option), as a list.                                                                                         |
+| `modules`      | The live modules by patch id. Tracked: it changes when a module is added or removed.                                                                                                  |
+| `problems`     | What in the patch could not be built or wired (an unknown type, a value out of range, a cable that cannot exist), with the reason. Tracked.                                           |
+| `module()`     | The live module with this id, or undefined. The live module with this id when it is an instance of `Type`, typed as the subclass; undefined when there is none or it is another type. |
+| `add()`        | Adds a module and answers its id. Standalone, the module exists when this returns; hosted, once the host has applied the edit.                                                        |
+| `remove()`     | Removes a module and its cables in one edit; the cables fade out before the module is disposed.                                                                                       |
+| `check()`      | Dry run of a cable: changes nothing. `without` leaves one cable out of the question (the cable being moved).                                                                          |
+| `connect()`    | Adds a cable after the checks of `check`.                                                                                                                                             |
+| `disconnect()` | Removes the cable with this `from` and `to`.                                                                                                                                          |
+| `move()`       | Puts a module at `x`, `y` on an editor's canvas (the patch's `layout`); the sound does not change.                                                                                    |
+| `setApp()`     | Replaces the app data (`Patch.app`) of a module, a cable (by its `from` and `to`) or the patch (`{ patch: true }`); `undefined` removes it. The sound does not change.                |
+| `setParam()`   | Sets a param by `"moduleId.paramName"`; refuses a value outside the param's range (nothing is clamped).                                                                               |
+| `rebuild()`    | Builds every module again from the patch, so none keeps its audio state (phases, delay lines, envelopes). Modules otherwise live as long as their id and type are in the patch.       |
+| `dispose()`    | Disposes the modules, the cables and what the rack made. A hosted rack leaves the host's context and destination alone.                                                               |
+
+What `createRack` takes.
+
+```typescript fragment: generated from the declarations
+type RackOptions = StandaloneRackOptions | HostedRackOptions;
+```
+
+Options every rack takes.
+
+```typescript fragment: generated from the declarations
+interface RackBaseOptions {
+  catalog: Catalog;
+  voices?: number;
+  fade?: number;
+  owner?: AudioProcessor;
+  newId?: (type: string, patch: Patch) => string;
+  output?: string | readonly string[];
+  input?: string | readonly string[];
+  sidechain?: string | readonly string[];
+}
+```
+
+| Member      | What it does                                                                                                                                                                                                                                                                                                                                            |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `catalog`   | The module types a patch can name. `catalog.load(context)` must have resolved before `createRack`, so every module is built synchronously. The rack builds each module with `catalog.create`, so a type given as `catalogEntry(Type, options)` starts from its options (`MidiToCv`'s `scale`); the rack's own `id`, `params` and `voices` go over them. |
+| `voices`    | The channels of every `voices` jack: the `voices` each module is built with (default 1). Which of them are live (`activeVoices`) is the caller's.                                                                                                                                                                                                       |
+| `fade`      | Seconds a cable fades in when it is patched and out when it is pulled, and a removed module waits for before it is disposed (default 0.008; 0 patches at once).                                                                                                                                                                                         |
+| `owner`     | The processor whose latency should include the rack's internal paths, when the rack sits inside another processor.                                                                                                                                                                                                                                      |
+| `newId`     | Names a module added without an id (default: the type and the first free number, such as `vco1`).                                                                                                                                                                                                                                                       |
+| `output`    | The module types whose first output feeds the destination (the speakers, or the host's track): a type name or a list. Default: none, and the caller wires outputs itself.                                                                                                                                                                               |
+| `input`     | The module types whose first input is fed by the host's `input` (a rack under a host that has an `input` to give): a type name or a list. Default: none.                                                                                                                                                                                                |
+| `sidechain` | The module types whose first input is fed by the host's `sidechain` (a rack under a host that has a key signal to give, such as a DAW insert keyed by another track): a type name or a list. Default: none.                                                                                                                                             |
+
+A rack that owns its patch: edits write the patch cell, and a knob moved on a module is written back into it.
+
+```typescript fragment: generated from the declarations
+interface StandaloneRackOptions extends RackBaseOptions {
+  engine: AudioEngine;
+  patch: Cell<Patch>;
+  destination?: AudioNode;
+  host?: undefined;
+  apply?: undefined;
+}
+```
+
+| Member        | What it does                                                                                                                   |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `engine`      | The engine that owns the modules; the rack builds on its context and the engine disposes what is left of the rack with itself. |
+| `patch`       | The patch: the complete saved state. The rack keeps the audio equal to it and writes every edit and every moved knob into it.  |
+| `destination` | Where the `output` modules feed (default: the engine's `context.destination`).                                                 |
+| `host`        | —                                                                                                                              |
+| `apply`       | —                                                                                                                              |
+
+A rack under a host (a DAW track, an app's own store) that owns the patch: there is no write-back, and edits are handed to the host.
+
+```typescript fragment: generated from the declarations
+interface HostedRackOptions extends RackBaseOptions {
+  host: {
+    context: BaseAudioContext;
+    destination: AudioNode;
+    input?: AudioNode;
+    sidechain?: AudioNode;
+  };
+  patch: ReadonlyCell<Patch> | Cell<Patch>;
+  apply: (edit: RackEdit, next: Patch) => string | void;
+  engine?: undefined;
+  destination?: undefined;
+}
+```
+
+| Member        | What it does                                                                                                                                                                                                                                                                                                                                                    |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `host`        | Where the rack runs: any context (an `OfflineAudioContext` renders it), the node its `output` modules feed, and optionally the node whose signal feeds the first input of each `input` module (the audio of a DAW track an insert patch processes), and likewise the node whose signal feeds the first input of each `sidechain` module (the key of an insert). |
+| `patch`       | The host's patch, read only: the rack follows it. The host updates it.                                                                                                                                                                                                                                                                                          |
+| `apply`       | Called for every edit a verb of the rack makes (`add`, `connect`, `setParam`...) with a description of it and the patch it would produce. The host applies it to its own patch (through its own commands and undo) and may return a string to refuse, which the verb answers as `refused`. A knob moved on a module is not an edit: the host's patch decides.   |
+| `engine`      | —                                                                                                                                                                                                                                                                                                                                                               |
+| `destination` | —                                                                                                                                                                                                                                                                                                                                                               |
+
+What `Rack.add` answers.
+
+```typescript fragment: generated from the declarations
+type AddResult =
+  | {
+      ok: true;
+      id: string;
+    }
+  | Exclude<
+      RackVerdict,
+      {
+        ok: true;
+      }
+    >;
+```
+
+<!-- /api -->
+
+### Edits
+
+<!-- api: rack rackEdits RackEdits RackEditsOptions RackEdit EditResult AppTarget -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/rack. Edit the JSDoc in packages/rack/src, not this block. -->
+
+The edits of a rack as pure functions over patch data, for a host that owns the patch (a DAW track, an app's own store): apply the returned `patch` and the rack that follows it does the rest. `createRack` uses these same functions, so a hosted rack and a standalone one refuse alike.
+
+```typescript fragment: generated from the declarations
+function rackEdits(catalog: Catalog, settings?: RackEditsOptions): RackEdits;
+```
+
+The edits of a catalog, as functions of patch data: each takes a patch and returns the next one (or the refusal) and changes nothing.
+
+```typescript fragment: generated from the declarations
+interface RackEdits {
+  check(patch: Patch, cable: Cable): RackVerdict;
+  add(
+    patch: Patch,
+    type: string,
+    options?: {
+      id?: string;
+      params?: Record<string, ParamValue>;
+      x?: number;
+      y?: number;
+      app?: AppData;
+    },
+  ): EditResult<{
+    id: string;
+  }>;
+  remove(patch: Patch, id: string): EditResult;
+  connect(patch: Patch, cable: Cable): EditResult;
+  disconnect(patch: Patch, cable: Pick<Cable, "from" | "to">): EditResult;
+  setParam(patch: Patch, ref: ParamRef, value: ParamValue): EditResult;
+  move(patch: Patch, id: string, x: number, y: number): EditResult;
+  setApp(patch: Patch, target: AppTarget, app: AppData | undefined): EditResult;
+}
+```
+
+| Member         | What it does                                                                                                                                                                                                     |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `check()`      | Dry run of a cable, as `Rack.check` answers it.                                                                                                                                                                  |
+| `add()`        | Adds a module of `type`. Its id is `options.id` or the first free `type` + number; `params` are checked against the type. The new module's params are stated in full (the type's defaults under the ones given). |
+| `remove()`     | Removes a module and every cable that touches it (and its place on the canvas).                                                                                                                                  |
+| `connect()`    | Adds a cable after the same checks as `check`; the cable's `depth` and `app` come with it.                                                                                                                       |
+| `disconnect()` | Removes the cable with this `from` and `to`.                                                                                                                                                                     |
+| `setParam()`   | Sets one param; refuses a value outside the param's range (nothing is clamped).                                                                                                                                  |
+| `move()`       | Puts a module at `x`, `y` on the canvas (finite pixels); the sound does not change.                                                                                                                              |
+| `setApp()`     | Replaces the app data of a module, a cable or the patch with `app` (a JSON object; undefined removes it); the sound does not change.                                                                             |
+
+Options of `rackEdits`.
+
+```typescript fragment: generated from the declarations
+interface RackEditsOptions {
+  newId?: (type: string, patch: Patch) => string;
+}
+```
+
+| Member  | What it does                                                                                                                        |
+| ------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `newId` | Names a module added without an id (default: the type and the first free number, such as `vco1`). The name it returns must be free. |
+
+One edit of a patch, described: what a host receives when a rack's verb is called.
+
+```typescript fragment: generated from the declarations
+type RackEdit =
+  | {
+      op: "add";
+      id: string;
+      type: string;
+      params: Record<string, ParamValue>;
+      app?: AppData;
+    }
+  | {
+      op: "remove";
+      id: string;
+      cables: Cable[];
+    }
+  | {
+      op: "connect";
+      cable: Cable;
+    }
+  | {
+      op: "disconnect";
+      cable: Cable;
+    }
+  | {
+      op: "setParam";
+      module: string;
+      param: string;
+      value: ParamValue;
+    }
+  | {
+      op: "setApp";
+      target: AppTarget;
+      app: AppData | undefined;
+    }
+  | {
+      op: "move";
+      id: string;
+      x: number;
+      y: number;
+    };
+```
+
+The result of a pure edit: the patch after it and what happened, or the reason for the refusal.
+
+```typescript fragment: generated from the declarations
+type EditResult<T = unknown> =
+  | ({
+      ok: true;
+      patch: Patch;
+      edit: RackEdit;
+    } & T)
+  | Exclude<
+      RackVerdict,
+      {
+        ok: true;
+      }
+    >;
+```
+
+What `setApp` changes the app data of: a module by id, a cable by its ends, or the patch itself.
+
+```typescript fragment: generated from the declarations
+type AppTarget =
+  | {
+      module: string;
+    }
+  | {
+      cable: Pick<Cable, "from" | "to">;
+    }
+  | {
+      patch: true;
+    };
+```
+
+<!-- /api -->
+
+### Host input and output modules
+
+<!-- api: rack AudioIn AudioOut SidechainIn -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/rack. Edit the JSDoc in packages/rack/src, not this block. -->
+
+The way a host's signal enters a patch: a stereo pass-through with a `level` param. A rack under a host (`createRack` with `host.input` and `input: AudioIn.type`) feeds the host's signal (a DAW track's audio) into the `in` jack of each of these; patch the `out` jack on. Leave `in` unpatched: the host wires it.
+
+```typescript fragment: generated from the declarations
+AudioIn: _audiorective_core0.ModuleType<
+  {
+    readonly level: _audiorective_core0.NumberParamSpec;
+  },
+  {
+    readonly in: _audiorective_core0.JackSpec<"in">;
+    readonly out: _audiorective_core0.JackSpec<"out">;
+  }
+>;
+```
+
+The way a patch leaves for its host: a stereo pass-through with a `level` param whose `out` feeds the host's destination (a rack made with `output: AudioOut.type`). `in` takes a stereo signal (an insert's audio); `voices` takes a polyphonic one (an instrument's voices) and sums them, so one module serves both. A patch with no sound to send leaves it out.
+
+```typescript fragment: generated from the declarations
+AudioOut: _audiorective_core0.ModuleType<
+  {
+    readonly level: _audiorective_core0.NumberParamSpec;
+  },
+  {
+    readonly in: _audiorective_core0.JackSpec<"in">;
+    readonly voices: _audiorective_core0.JackSpec<"in">;
+    readonly out: _audiorective_core0.JackSpec<"out">;
+  }
+>;
+```
+
+The way a second signal enters a patch from its host: the key an insert is steered by, such as another track's kick under a ducking patch. A stereo pass-through with a `level` param. A rack under a host (`createRack` with `host.sidechain` and `sidechain: SidechainIn.type`) feeds the host's key signal into the `in` jack of each of these; patch the `out` jack on, usually to an envelope follower or a module's control input. The key is only for steering: it reaches the output only when you cable it there. Leave `in` unpatched: the host wires it.
+
+```typescript fragment: generated from the declarations
+SidechainIn: _audiorective_core0.ModuleType<
+  {
+    readonly level: _audiorective_core0.NumberParamSpec;
+  },
+  {
+    readonly in: _audiorective_core0.JackSpec<"in">;
+    readonly out: _audiorective_core0.JackSpec<"out">;
+  }
+>;
+```
+
+<!-- /api -->
+
+### Agent tools
+
+<!-- api: rack/mcp rackTools RackToolsOptions PatchView McpTool McpToolResult -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/rack. Edit the JSDoc in packages/rack/src, not this block. -->
+
+Agent tools generated from a rack and its catalog: `list_module_types` (every type from `describe()`: params with ranges and units, jacks with direction, signal, voices and depth, and which module paths delay), `read_patch`, and, unless `readOnly`, `add_module`, `remove_module`, `connect` (with an optional `depth`), `disconnect` and `set_param`. Every edit is the rack's own verb, so a hosted rack hands it to its host; a refusal comes back as an error result carrying the reason and the way out. Pass the tools to `connectMcpBridge` next to your own. `read_patch` returns the modules with their current params, the cables, `problems`, `hints` (such as a module with no path to an output) and the patch's `app` data as written. The tools live in `rack`, not in `mcp`, so `@audiorective/mcp` imports no other package.
+
+```typescript fragment: generated from the declarations
+function rackTools(rack: Rack, options?: RackToolsOptions): McpTool[];
+```
+
+Options of `rackTools`.
+
+```typescript fragment: generated from the declarations
+interface RackToolsOptions {
+  readOnly?: boolean;
+  prefix?: string;
+  notes?: string;
+  ignore?: readonly string[];
+  decorate?: (view: PatchView) => Record<string, unknown> | void;
+}
+```
+
+| Member     | What it does                                                                                                                                            |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `readOnly` | Leave out the tools that edit the patch (default false).                                                                                                |
+| `prefix`   | A prefix for every tool name, such as `"rack_"` (default none).                                                                                         |
+| `notes`    | Sentences about the signal convention of the catalog, put first in `list_module_types` (for example "pitch is 1 per octave, 0 = C4; gates are 0 or 1"). |
+| `ignore`   | Module types `read_patch` does not warn about when nothing connects them to an output (a scope or a meter, say).                                        |
+| `decorate` | Adds what the app knows to the result of `read_patch` (its own fields, its own hints in `hints`).                                                       |
+
+What `read_patch` returns.
+
+```typescript fragment: generated from the declarations
+interface PatchView {
+  app?: AppData;
+  modules: Array<{
+    id: string;
+    type: string;
+    title: string;
+    params: Record<string, ParamValue>;
+    app?: AppData;
+  }>;
+  cables: Array<{
+    from: string;
+    to: string;
+    depth?: number;
+    app?: AppData;
+  }>;
+  problems: Array<{
+    module?: string;
+    param?: string;
+    from?: string;
+    to?: string;
+    reason: string;
+    message: string;
+  }>;
+  hints: string[];
+}
+```
+
+| Member     | What it does                                                                                             |
+| ---------- | -------------------------------------------------------------------------------------------------------- |
+| `app`      | The patch's own app data (`Patch.app`), passed through as written; the tools do not read it.             |
+| `modules`  | Every module with its current params (defaults filled in) and voices, and its app data when it has some. |
+| `cables`   | Every cable, with its app data when it has some.                                                         |
+| `problems` | What could not be built or wired, with the reason.                                                       |
+| `hints`    | Plain warnings: nothing reaches an output, a module that is not heard.                                   |
+
+One thing an agent can do. Structurally the same as `McpTool` of `@audiorective/mcp/page`, so `rackTools(...)` passes straight to `connectMcpBridge`.
+
+```typescript fragment: generated from the declarations
+type McpTool = Readonly<{
+  name: string;
+  description: string;
+  inputSchema: Readonly<Record<string, unknown>>;
+  call(args: unknown): Promise<McpToolResult>;
+}>;
+```
+
+| Member        | What it does                                                   |
+| ------------- | -------------------------------------------------------------- |
+| `name`        | Unique tool name.                                              |
+| `description` | Plain-language purpose and argument guidance.                  |
+| `inputSchema` | JSON Schema of the arguments.                                  |
+| `call`        | Reports bad input and refusals as `{ isError: true }` results. |
+
+What a tool hands back. Structurally the same as `McpToolResult` of `@audiorective/mcp/page`: this package takes no dependency on it, and a test keeps the two assignable.
+
+```typescript fragment: generated from the declarations
+type McpToolResult = Readonly<{
+  content: string;
+  isError?: boolean;
+  data?: unknown;
+}>;
+```
+
+| Member    | What it does                                                            |
+| --------- | ----------------------------------------------------------------------- |
+| `content` | The text the agent reads.                                               |
+| `isError` | `true` when the call did nothing useful; `content` says why.            |
+| `data`    | The same facts as a plain value, for code that calls the tool directly. |
+
+<!-- /api -->
 
 ## Exports
 

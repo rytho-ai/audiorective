@@ -10,7 +10,10 @@ export interface MicrophoneOptions {
 
 /**
  * A microphone as an audio source: `await MicrophoneInput.open(context)` asks for permission and resolves with a live input whose `output`
- * connects like any node (`mic.connect(recorder)`). `dispose()` stops every track and releases the device.
+ * connects like any node (`mic.connect(recorder)`). `dispose()` (or `[Symbol.dispose]()`) stops every track and releases the device.
+ * Release a microphone you opened if later setup (`connect` or `recorder.ready`) fails, as well as after the take. Leave a borrowed microphone alone: its creator disposes it.
+ * `cells.monitoring` is writable: `true` routes the input to `context.destination` (default off) without touching the recorder's input, so the monitor is never in the take. Use headphones to avoid feedback.
+ * `cells.state` is `"live"` until every track ends (for example the device is unplugged) or the input is disposed, then `"ended"`.
  */
 export class MicrophoneInput extends AudioProcessor<{}, { state: ReadonlyCell<MicrophoneState>; monitoring: Cell<boolean> }> {
   /** The `MediaStream` from `getUserMedia`, for track settings or constraints. */

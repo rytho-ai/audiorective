@@ -1,4 +1,7 @@
-/** Planar PCM samples, with one equally sized Float32Array per channel. */
+/**
+ * Planar PCM samples, with one equally sized Float32Array per channel. Functions that take it need at least one channel, equal channel lengths,
+ * finite samples and a finite positive sample rate; channels that are all empty are valid.
+ */
 export interface PCMData {
   /** Planar linear PCM, one equal-length Float32Array per channel; samples are not clamped. */
   readonly channels: readonly Float32Array[];

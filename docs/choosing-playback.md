@@ -2,25 +2,25 @@
 title: Choosing Playback
 ---
 
-`@audiorective/core` ships three ways to play audio: **`Sampler`**, **`BufferPlayer`**, and **`FilePlayer`**. They are not interchangeable — picking the wrong one shows up as subtle bugs (loops that drift off the beat, a rate you can't automate, a 60-minute file decoded into memory). This guide picks the right one.
+`@audiorective/core` has three ways to play audio: **`Sampler`**, **`BufferPlayer`** and **`FilePlayer`**. The wrong choice causes loops that drift, a rate you cannot automate, or a long file decoded into memory. This page picks the right one.
 
-All three are output-only `AudioProcessor`s: they expose `output` and `params.volume`, and you compose EQ / `Spatial` / routing downstream (`player.output → … → ctx.destination`). The full API for each is in `core.md`.
+All three are output-only `AudioProcessor`s with `output` and `params.volume`. Connect EQ, `Spatial` and routing downstream. The full API is in [`core.md`](./core.md).
 
 ## The two axes
 
-Every choice comes down to two independent questions:
+Two questions decide the choice:
 
-1. **Source** — is the audio an in-memory `AudioBuffer` (you decoded it up front) or a streamed file (an `HTMLAudioElement` pulls it progressively, no full decode)?
-2. **Voice model** — do you fire **many overlapping** copies (polyphonic), or drive **one moving playhead** (single)?
+1. **Source**: an in-memory `AudioBuffer` that you decoded up front, or a streamed file that an `HTMLAudioElement` loads progressively?
+2. **Voice model**: **many overlapping** copies (polyphonic), or **one moving playhead** (single)?
 
-That yields the lineup. Three of the four combinations are real primitives; the only empty cell is **polyphonic over a streamed source** — overlapping a live download is nonsensical.
+There is no polyphonic primitive over a streamed source.
 
 |                     | In-memory `AudioBuffer` | Streamed file (`HTMLAudioElement`) |
 | ------------------- | ----------------------- | ---------------------------------- |
 | **Polyphonic**      | `Sampler`               | —                                  |
 | **Single playhead** | `BufferPlayer`          | `FilePlayer`                       |
 
-> Live realtime input (microphone, WebRTC, a remote `MediaStream`) is **not** covered by any of these — it's a different category (a non-seekable live faucet, no transport). A dedicated primitive is future work; for now route a `MediaStreamAudioSourceNode` into your graph by hand.
+> Live input (microphone, WebRTC, a remote `MediaStream`) is not covered. Route a `MediaStreamAudioSourceNode` into your graph by hand.
 
 ## Decision flow
 
@@ -44,50 +44,50 @@ digraph choose_playback {
 
 In words:
 
-1. **Streamed long-form?** (music track, podcast, anything you'd rather not fully decode into RAM) → **`FilePlayer`**.
-2. Otherwise, **need overlap / retriggering?** (a hi-hat hit while the last one rings, layered one-shots) → **`Sampler`**.
-3. Otherwise — one in-memory source you `start`/`stop`/loop, especially **beat-locked or with pitch/tempo automation** → **`BufferPlayer`**.
+1. A long file you would rather stream than decode (music, podcast): **`FilePlayer`**.
+2. Overlapping or retriggered hits (a hi-hat while the last one rings, layered one-shots): **`Sampler`**.
+3. One in-memory source you `start`, `stop` or loop, especially beat-locked or with pitch or tempo automation: **`BufferPlayer`**.
 
 ## Per-primitive
 
 ### `Sampler` — the drum pad
 
-**Use when** you trigger a sound that may overlap: SFX, percussion, one-shots, stingers, a keyboard of one sample or one synth voice. The sound is a note name, a decoded `AudioBuffer` (`offset`/`duration` play a region) or a `SoundFactory`. `trigger()` and `noteOn()` spawn a `Voice` each call; `polyphony` (default 32) + `steal` cap the overlap.
+**Use when** a sound may overlap: SFX, percussion, one-shots, stingers, a keyboard of one sample or one synth voice. The sound is a note name, a decoded `AudioBuffer` (`offset` and `duration` play a region) or a `SoundFactory`. `trigger()` and `noteOn()` each spawn a `Voice`. `polyphony` (default 32) and `steal` cap the overlap.
 
-**Avoid when** you need a _stable_ transport you schedule against. A `Voice` has `stop` and nothing else: no seek, loop region or playback-rate param to ramp. For a schedulable rate, that's `BufferPlayer`.
+**Avoid when** you need a stable transport to schedule against. A `Voice` has `stop` and nothing else: no seek, loop region or playback-rate param. Use `BufferPlayer` for a schedulable rate.
 
-**Single-voice pad (last trigger wins).** `polyphony: 1` + `steal: "oldest"` + a short `release`. This is the `Tone.Player` shape for sample pads, metronome clicks, and clip players:
+**Single-voice pad (last trigger wins):** set `polyphony: 1`, `steal: "oldest"` and a short `release`. This replaces `Tone.Player` for sample pads, metronome clicks and clip players:
 
-| `Tone.Player`                  | `Sampler`                                                                                                               |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
-| `start(when)`                  | `trigger({ when, velocity, pitch })`                                                                                    |
-| `fadeOut`                      | `release` (constructor option or live `params.release`, seconds)                                                        |
-| `reverse`                      | a reversed copy of the buffer as the `sound` ([recipe](./core-playback.md#recipe-reverse-a-buffer))                     |
-| `mute`                         | `params.volume.value = 0`                                                                                               |
-| `volume` (dB, schedulable)     | `params.volume` (linear, schedulable; `10 ** (dB / 20)` for dB, [recipe](./effects.md#recipe-decibels-and-linear-gain)) |
-| `onstop`                       | `cells.activeVoices` → `0`, or `voice.playing` on the returned handle                                                   |
-| `load(url)` / `loaded`         | `AudioBufferCache.load(url)` then `sampler.sound = …`                                                                   |
-| `new Tone.Player({ context })` | `new Sampler(ctx, { sound })` — live or `OfflineAudioContext`                                                           |
+| `Tone.Player`                  | `Sampler`                                                                                                                      |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| `start(when)`                  | `trigger({ when, velocity, pitch })`                                                                                           |
+| `fadeOut`                      | `release` (constructor option or live `params.release`, seconds)                                                               |
+| `reverse`                      | a reversed copy of the buffer as the `sound` ([recipe](./core-playback.md#recipe-reverse-a-buffer))                            |
+| `mute`                         | `params.volume.value = 0`                                                                                                      |
+| `volume` (dB, schedulable)     | `params.volume` (linear, schedulable; `10 ** (dB / 20)` for dB, [recipe](./effects-mixing.md#recipe-decibels-and-linear-gain)) |
+| `onstop`                       | `cells.activeVoices` → `0`, or `voice.playing` on the returned handle                                                          |
+| `load(url)` / `loaded`         | `AudioBufferCache.load(url)` then `sampler.sound = …`                                                                          |
+| `new Tone.Player({ context })` | `new Sampler(ctx, { sound })` — live or `OfflineAudioContext`                                                                  |
 
-For several pads that cut each other off (closed hat chokes open hat) and hits that a sequencer may still cancel, use `PadBank` from [`@audiorective/pads`](./pads.md#pad-bank): one `Sampler` plays one sound polyphonically; one `PadBank` plays many pads with choke groups and returns a `Voice` per trigger.
+For several pads that cut each other off (a closed hat chokes an open hat), or hits a sequencer may cancel, use `PadBank` from [`@audiorective/pads`](./pads.md#pad-bank). It plays many pads with choke groups and returns a `Voice` per trigger.
 
 ### `BufferPlayer` — the deck
 
-**Use when** you have one in-memory source on a single playhead and you need **sample-accurate `start(t0)`** and/or a **schedulable `rate`**: beat-locked loops and stems, vinyl spin-down, tempo-matched transitions, anything that must stay phase-locked to other ctx-clocked sources.
+**Use when** one in-memory source on a single playhead needs a **sample-accurate `start(t0)`** or a **schedulable `rate`**: beat-locked loops and stems, vinyl spin-down, tempo-matched transitions, or anything phase-locked to other context-clocked sources.
 
-**Avoid when** the source is long enough that decoding it all into an `AudioBuffer` is wasteful (→ `FilePlayer`), or when you want overlapping retriggers (→ `Sampler`).
+**Avoid when** the source is long enough that decoding it is wasteful (use `FilePlayer`), or you want overlapping retriggers (use `Sampler`).
 
-Read `player.cells.isPlaying` (true from `start()` until `stop()` or the natural end) in an effect to react to the end; there is no ended event to wrap.
+Read `player.cells.isPlaying` in an effect to react to the end. There is no ended event.
 
-**Layered "instruments"** (a beat made of several stems) are **N `BufferPlayer`s** sharing one `start(t0)` and ramped together — the primitive stays one buffer; layering is composition.
+For a beat made of several stems, use one `BufferPlayer` per stem with a shared `start(t0)`, and ramp them together.
 
 ### `FilePlayer` — the track
 
-**Use when** the source is long-form and streamed: music, podcasts, backing tracks. Single playhead with `play`/`pause`/`seek`/`stop` and reactive `cells.currentTime` / `cells.duration` — built for a scrubber/progress UI.
+**Use when** the source is long and streamed: music, podcasts, backing tracks. It has one playhead with `play`, `pause`, `seek` and `stop`, and reactive `cells.currentTime` and `cells.duration` for a scrubber.
 
-For a plain playback bar, mount [`@audiorective/widgets/player`](./widgets.md#plain-player-controls) with `fromFilePlayer(player)`; the view borrows this player and handles unknown duration and seek dragging.
+For a plain playback bar, mount [`@audiorective/widgets/player`](./widgets.md#plain-player-controls) with `fromFilePlayer(player)`.
 
-**Avoid when** you need beat-locking or sample-accurate scheduling. `FilePlayer` runs on the **media clock**, not the AudioContext sample clock, so it can't phase-lock to ctx-clocked sources and its rate/position aren't sample-accurate.
+**Avoid when** you need beat-locking or sample-accurate scheduling. `FilePlayer` runs on the **media clock**, not the `AudioContext` sample clock, so it cannot phase-lock to context-clocked sources.
 
 ## Quick reference
 
@@ -105,14 +105,14 @@ For a plain playback bar, mount [`@audiorective/widgets/player`](./widgets.md#pl
 
 ## Capability modules built on these
 
-Higher-level modules reuse these primitives and import only core, so they stay standalone. `@audiorective/player`'s `WavePlayer` wraps `BufferPlayer` with a selection and offline stretch; `@audiorective/samples`'s `SampleLibrary` auditions through a `BufferPlayer` voice; `@audiorective/pads` plays pad voices with choke groups for sequencers. See [Player](./player.md), [Samples](./samples.md) and [Pads](./pads.md).
+Higher-level modules reuse these primitives. `@audiorective/player`'s `WavePlayer` wraps `BufferPlayer` with a selection and offline stretch; `@audiorective/samples`'s `SampleLibrary` auditions through a `BufferPlayer` voice; `@audiorective/pads` plays pad voices with choke groups for sequencers. See [Player](./player.md), [Samples](./samples.md) and [Pads](./pads.md).
 
 ## Common mistakes
 
-- **Using `FilePlayer` for a beat-locked loop.** It can't phase-lock (media clock) and the rate isn't schedulable — loops drift. Use `BufferPlayer`.
-- **Using `Sampler` (polyphony 1) for a loop you want to pitch-ramp.** A `Voice` has no `playbackRate` AudioParam to schedule. Use `BufferPlayer`, whose `params.rate` is a `SchedulableParam`.
-- **Decoding a long track into an `AudioBuffer` for `Sampler`/`BufferPlayer`.** Wasteful in memory and slow to load. Stream it with `FilePlayer`.
-- **Reaching for a "track" primitive for a microphone / WebRTC stream.** That's live input, not a transport — no seek/loop/duration. Route the `MediaStreamAudioSourceNode` directly for now.
+- **`FilePlayer` for a beat-locked loop.** It cannot phase-lock and its rate is not schedulable, so the loop drifts. Use `BufferPlayer`.
+- **`Sampler` for a loop you want to pitch-ramp.** A `Voice` has no `playbackRate` to schedule. Use `BufferPlayer`, whose `params.rate` is a `SchedulableParam`.
+- **A long track decoded into an `AudioBuffer`.** It wastes memory and loads slowly. Stream it with `FilePlayer`.
+- **A "track" primitive for a microphone or WebRTC stream.** That is live input with no seek, loop or duration. Route the `MediaStreamAudioSourceNode` directly.
 
 ## See also
 

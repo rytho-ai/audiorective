@@ -106,7 +106,9 @@ function parseVelocities(pattern: string | readonly number[]): number[] {
 /**
  * Edit a MIDI clip's notes with the step grid: `mountStepGrid(root, { sequencer: stepGridModel(clip.midi, { lanes: { kick: 36 } }) })`.
  * A step is the note of the lane's pitch nearest that grid slot: velocity 0 means no note, setting a velocity adds or updates it, and offset and length edit its start and duration.
- * Repeat, pitch and chance have no MIDI counterpart: they read as 1, 0 and 1 and ignore writes. Each write is one `edit` commit, so an app wrapper gets one Undo step per grid edit.
+ * Repeat, pitch and chance have no MIDI counterpart: they read as 1, 0 and 1 and ignore writes, as do a lane's rate, swing, direction and length box (the lane length is `stepsPerBar * bars`). Each write is one `edit` commit, so an app wrapper gets one Undo step per grid edit.
+ * Writing a velocity above 0 adds a note of one step's length at the slot; offset edits the note's start (up to half a step either way) and length its duration (1/16 to 4 steps). Assigning `lane.pattern` (a string such as `"X...x..."` or velocities) is one commit.
+ * Notes beyond the lane length or between slots are left untouched and not shown, and only a note whose pitch is a lane pitch appears. Reads come from `source.notes`, so notes changed by anything else redraw the grid.
  * A drag is one gesture: the mounted grid calls `beginGesture()` when the drag starts, the writes during it show at once in the lanes without reaching `edit`, and `commit()` on release sends them as a single `edit`, one Undo step however many pointer moves it took. `cancel()` drops them.
  */
 export function stepGridModel(source: StepGridNoteSource, options: StepGridModelOptions): StepGridModel {

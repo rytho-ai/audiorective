@@ -35,6 +35,7 @@ export type DeviceParameterRecord = Readonly<{
  * is `effectDeviceId(trackId, slotId)`). `value` is what is heard now; `id` is what `project.setDeviceParameter` and the `setDeviceParameter` edit take. `unit` names the
  * unit of `min`, `max`, `default` and `value` where one is known (`"hertz"`, `"seconds"`, `"decibel"`, `"normalized"`), absent for a plug-in's own scales, which `text` shows instead.
  * `text` is the display string of `value` (`"+15 ct"`, `"lowpass"`), present while the plug-in is running or for an effect.
+ * `id` is the CLAP parameter ID as a string (a plug-in) or `enabled`, `wet`, `mode`, `frequency`, `q` (filter), `delayTime`, `feedback` (delay), `band<i>.frequency|gain|q` (equalizer). `min`, `max`, `default` and `value` are in the row's own units: a plug-in's native scale, or an effect's `unit`. `step: 1` means whole numbers only.
  */
 export type DeviceParameter = DeviceParameterRecord &
   Readonly<{

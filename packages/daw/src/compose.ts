@@ -76,6 +76,7 @@ async function start(context: AudioContext, opened: OpenDawProjectResult, option
 /**
  * Open a `.dawproject` file, as bytes or as a picked Blob or File, into a Workspace that is ready to play. Use it to load a song from a file; the Workspace owns the Project it read and disposes it.
  * Warnings from the file lead `workspace.cells.warnings`.
+ * Compressed audio from another application (Ogg Vorbis, Opus, MP3, FLAC, AAC, AIFF: whatever the browser decodes) is decoded with the context's `decodeAudioData` before the song starts, so a large file costs its decode time at open. A file the browser cannot decode is named in the warnings and its clips stay silent.
  */
 export async function openWorkspace(context: AudioContext, source: WorkspaceSource, options: WorkspaceOptions = {}): Promise<Workspace> {
   return start(context, await readSong(context, source), options);
@@ -92,7 +93,7 @@ function holdsFileBackedEntries(project: Project): boolean {
 
 /**
  * Save the song a Workspace is playing as `.dawproject` file bytes, including the plug-in settings as they are now. Use it for a song you will download or store; for a very large song, or to write
- * straight into a picked file, use `saveWorkspaceTo`. File-backed audio is read into the returned bytes, never dropped.
+ * straight into a picked file, use `saveWorkspaceTo`. File-backed audio is read into the returned bytes, never dropped. The whole ZIP is built in memory.
  */
 export async function saveWorkspace(workspace: Workspace, options: SaveWorkspaceOptions = {}): Promise<Uint8Array<ArrayBuffer>> {
   const project = await workspace.checkpoint();
@@ -121,7 +122,8 @@ export async function saveWorkspace(workspace: Workspace, options: SaveWorkspace
   return saveDawProject(project) as Uint8Array<ArrayBuffer>;
 }
 
-/** Save the song a Workspace is playing as a `.dawproject` file into a stream (a file you picked, a download) without holding the whole file in memory. Use it for large songs. */
+/** Save the song a Workspace is playing as a `.dawproject` file into a stream (a file you picked, a download) without holding the whole file in memory. Use it for large songs.
+ * It checkpoints first, then checks `expectedVersion`, then streams, and aborts the destination when either of the first two fails, so an app need not abort the picked file's stream itself. */
 export async function saveWorkspaceTo(
   workspace: Workspace,
   destination: WritableStream<Uint8Array>,

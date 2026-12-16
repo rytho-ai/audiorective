@@ -13,7 +13,7 @@ import * as modelSource from "../src/model.ts?raw";
 import * as sessionSource from "../src/session.ts?raw";
 import { publicMembers } from "../../../scripts/tracking-coverage.mjs";
 
-const docs = readFileSync(new URL("../../../docs/mcp.md", import.meta.url), "utf8");
+const docs = readFileSync(new URL("../../../docs/mcp-daw.md", import.meta.url), "utf8");
 
 const methods = (ctor: { name: string }, source: string) =>
   (publicMembers(ctor, source) as { name: string; kind: string }[]).filter(({ kind }) => kind === "method").map(({ name }) => `${ctor.name}.${name}`);
@@ -42,7 +42,7 @@ describe("apply_edits covers every editing method", () => {
     for (const type of viaMethod) expect(PROJECT_EDIT_TYPES).toContain(type);
   });
 
-  it("lists every method and every operation in the docs/mcp.md coverage table", () => {
+  it("lists every method and every operation in the docs/mcp-daw.md coverage table", () => {
     const missing = [
       ...all.filter((method) => !docs.includes(`| \`${method}\``)),
       ...PROJECT_EDIT_TYPES.filter((type) => !docs.includes(`| \`${type}\``)),

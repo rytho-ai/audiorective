@@ -135,7 +135,12 @@ export function loopWrapMessages(
 
 let createLoop: (apply: () => void, validate: (region: BeatRange) => void) => WorkspaceLoop;
 
-/** Sample-accurate loop of arrangement playback. Playback state only: not saved, not in undo, not in exports or `renderMixRange`. */
+/**
+ * Sample-accurate loop of arrangement playback. The wrap does not depend on the main thread. Audio clips and file-backed media are cut at the region's edges, tempo changes inside it repeat,
+ * volume automation restarts with it, and a MIDI note still held at the end gets its note-off, with changed controllers restored. A note that began before the region's start is not retriggered at a wrap.
+ * A controller with no value before the region keeps its last value across the wrap, except sustain and pitch bend, which reset.
+ * Playback state only: not saved, not in undo, not in exports or `renderMixRange`.
+ */
 export class WorkspaceLoop {
   readonly cells: Readonly<{
     /** Half-open project beats; kept while the loop is off. */
@@ -156,7 +161,7 @@ export class WorkspaceLoop {
     this.cells = Object.freeze({ region: readonlyCell(this.regionStore), enabled: readonlyCell(this.enabledStore) });
   }
 
-  /** Set or clear the region; a running transport follows it at once. Clearing the region turns the loop off. */
+  /** Set or clear the region; a running transport follows it at once, without restarting what is sounding. Clearing the region turns the loop off. */
   setRegion(region: BeatRange | null): void {
     if (region) {
       if (!Number.isFinite(region.startBeat) || !Number.isFinite(region.endBeat) || region.startBeat < 0 || region.startBeat >= region.endBeat)
@@ -170,7 +175,7 @@ export class WorkspaceLoop {
     this.apply();
   }
 
-  /** Turn looping on or off without stopping playback. Turning it on needs a region. */
+  /** Turn looping on or off without stopping playback or restarting what is sounding. Turning it on needs a region. */
   setEnabled(enabled: boolean): void {
     if (enabled && !this.regionStore.value) throw new Error("Workspace loop needs a region before it is enabled.");
     if (this.enabledStore.value === enabled) return;

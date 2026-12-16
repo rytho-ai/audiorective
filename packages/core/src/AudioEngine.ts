@@ -98,12 +98,24 @@ function resolvePathLatency(proc: AudioProcessor): number {
   return best;
 }
 
-/** Owns one `AudioContext`, its registered processors and the engine-level graphs; `createEngine` builds one. Dispose it to close an owned context and dispose every registered processor. */
+/**
+ * Owns one `AudioContext`, its registered processors and the engine-level graphs; `createEngine` builds one. Dispose it to close an owned context and dispose every registered processor.
+ *
+ * The context is created eagerly, and the browser keeps it suspended until a user gesture allows audio (see `autoStart` and `resume`).
+ * An engine that creates its own context closes it on `dispose()`. A context passed in is borrowed: the engine never closes it, so the caller does, though `state` still reads `"closed"` after `dispose()`.
+ * The engine listens with `addEventListener("statechange")` rather than assigning `onstatechange`, so a borrowed context keeps its own handler, and `dispose()` removes the listener.
+ * After `dispose()`, `suspend()` and `resume()` reject with `new DOMException("AudioEngine is disposed.", "InvalidStateError")`, and processors or graphs added later are disposed at once.
+ */
 export class AudioEngine {
   private readonly _context: AudioContext;
   private _processors: AudioProcessor[] = [];
   private readonly _stateCell = cell<AudioContextState>("suspended");
-  /** Mirrors AudioContext.state: "suspended" until resume() runs, then "running"; "closed" after dispose(). */
+  /**
+   * Mirrors `AudioContext.state` as `"suspended" | "running" | "closed"`: "suspended" until the browser allows audio or `resume()` runs, then "running"; "closed" after `dispose()`.
+   * It follows every `statechange` the context reports, not only the ones the engine causes: a raw `context.resume()` or `context.suspend()`, and Safari's `interrupted` state
+   * (a phone call, Siri, another app taking the audio session), which reads as "suspended". A context the browser lets run without a gesture starts "running" after its first `statechange`.
+   * Read `state.value`, track it in an effect, or `subscribe` to it. Only the engine writes it.
+   */
   readonly state: ReadonlyCell<AudioContextState> = readonlyCell(this._stateCell);
   // Pending untilReady() callers; settled when the state reaches "running" or the engine is disposed.
   private _waiters: Array<{ resolve: () => void; reject: (error: unknown) => void }> = [];
@@ -130,10 +142,14 @@ export class AudioEngine {
   // of clobbering it with `undefined`. `latency` is always the max across this map.
   private _graphLatency = new Map<object, number>();
   private readonly _latencyCell = cell(0);
-  /** Longest path into the destination across engine-owned graphs, in samples. Written only by the engine. */
+  /** Longest path into the destination across engine-owned graphs, in samples. Only the engine writes it; track it like any cell. */
   readonly latency: ReadonlyCell<number> = readonlyCell(this._latencyCell);
 
-  /** Without a context it creates one and closes it on dispose(). Aborting `options.signal` calls dispose(). */
+  /**
+   * Without `existingContext` it creates one and closes it on `dispose()`; a context you pass in is borrowed and never closed by the engine.
+   * Aborting `options.signal` calls `dispose()`, and an already aborted signal disposes the engine at construction.
+   * Throws `EngineEnvironmentError` when no `existingContext` is given and the environment has no `AudioContext` constructor.
+   */
   constructor(existingContext?: AudioContext, options?: AudioEngineOptions) {
     if (existingContext === undefined) assertAudioContextAvailable();
     this._ownsContext = existingContext === undefined;
@@ -210,7 +226,7 @@ export class AudioEngine {
     return (this._time ??= timeMapOf(this._context, { graphLatency: () => this._latencyCell.value / this._context.sampleRate }));
   }
 
-  /** Same as core's `defineGraph` with this engine's context; the engine disposes the graph with itself. */
+  /** Same as core's `defineGraph` with this engine's context; the engine disposes the graph with itself. The engine's graphs feed `latency`; a graph built after `dispose()` is disposed at once. */
   defineGraph(fn: () => EdgeList, opts?: Omit<GraphOptions, "context">): GraphHandle {
     const token = {};
     const inner = defineGraphFn(fn, {
@@ -270,7 +286,7 @@ export class AudioEngine {
     return meter;
   }
 
-  /** Live counts for leak tests: registered processors and graph edges. Native node counts are not available from Web Audio, so they are not here. */
+  /** Live counts for leak tests of add and remove cycles: registered processors and graph edges. Native node counts are not available from Web Audio, so they are not here. */
   resources(): EngineResources {
     let edges = connectionCount(this._context);
     for (const graph of this._graphs) edges += _graphInternals.get(graph)?.wireCount() ?? 0;
@@ -281,7 +297,7 @@ export class AudioEngine {
    * Keeps one value per item of `list()`, by `key`: an item with a new key calls `create` (untracked, once), a key that disappeared has
    * its value disposed, an item whose key stays keeps its value. Re-runs whenever a cell or param `list` read changes. A created
    * `AudioProcessor` is registered with the engine. When an engine graph fades the edges touching a vanished value (`fade`), the value is
-   * disposed once they have faded out. Two items with one key throw.
+   * disposed once they have faded out. Two items with one key throw. The engine disposes what is left with itself.
    */
   keyed<D, V extends { dispose(): void }>(list: () => readonly D[], options: { key(item: D): string; create(item: D): V }): Keyed<V> {
     this._assertLive();
@@ -371,12 +387,15 @@ export class AudioEngine {
     return handle;
   }
 
-  /** Samples from `proc`'s output to `ctx.destination`, following its graph ownership chain. */
+  /** Samples from `proc`'s output to `ctx.destination`, following its graph ownership chain. Throws `LatencyUnknownError` when no `defineGraph` or `connect` edge has placed `proc` in a graph. */
   getPathLatency(proc: AudioProcessor): number {
     return resolvePathLatency(proc);
   }
 
-  /** Resolves once the context is `running` (at once if it is); rejects if the engine is disposed first. Pair with `resume()` or `autoStart` from a user gesture. */
+  /**
+   * Resolves once the context is `running` (at once if it is). Rejects with an error when `dispose()` or an external close of the context ("closed") comes first.
+   * Pair with `resume()` or `autoStart` from a user gesture. It reads the state untracked, so calling it inside an effect does not subscribe the effect.
+   */
   untilReady(): Promise<void> {
     const state = this._peek();
     if (state === "running") return Promise.resolve();
@@ -391,7 +410,11 @@ export class AudioEngine {
     if (this._disposed) throw new DOMException("AudioEngine is disposed.", "InvalidStateError");
   }
 
-  /** Suspends the context and holds it: `autoStart` gestures leave it suspended until `resume()` runs. Rejects with InvalidStateError after dispose(). */
+  /**
+   * Suspends the context and holds it: an explicit `suspend()` (a Stop button) means "stay quiet", so `autoStart` gestures leave the context suspended until `resume()` runs and clears the hold.
+   * A context that is suspended for another reason, such as the browser not allowing audio yet or an interruption, still resumes on the first gesture.
+   * Rejects with `InvalidStateError` after `dispose()`; a call still awaiting the context when it closes leaves the state "closed". It reads the state untracked, so calling it inside an effect does not subscribe the effect.
+   */
   async suspend(): Promise<void> {
     this._assertLive();
     this._heldSuspended = true;
@@ -400,7 +423,12 @@ export class AudioEngine {
     this._setState("suspended");
   }
 
-  /** Resumes the context, and lifts the hold a `suspend()` placed on `autoStart`; call it from a user gesture. Resolves at once when already running; rejects with InvalidStateError after dispose(). */
+  /**
+   * Resumes the context, and lifts the hold a `suspend()` placed on `autoStart`; call it from a user gesture. Resolves at once when already running, so it is safe to call on every command.
+   * It checks the real `context.state`, not the mirror, so it reliably means "make sure the context is running now".
+   * A suspended context's `currentTime` is frozen: when the gesture that starts audio also issues a command, `await resume()` first, then run the command.
+   * Rejects with `InvalidStateError` after `dispose()`; a call still awaiting the context when it closes leaves the state "closed". It reads the state untracked, so calling it inside an effect does not subscribe the effect.
+   */
   async resume(): Promise<void> {
     this._assertLive();
     this._heldSuspended = false;
@@ -409,7 +437,10 @@ export class AudioEngine {
     this._setState("running");
   }
 
-  /** Disposes `processor` with the engine; returns it. A processor registered after disposal is disposed at once. */
+  /**
+   * Disposes `processor` with the engine; returns it. A processor registered after disposal is disposed at once.
+   * A processor that is disposed on its own (a module removed from a patch) leaves the engine by itself, so repeated add and remove cycles do not accumulate processors.
+   */
   register<T extends AudioProcessor>(processor: T): T {
     if (this._disposed) processor.dispose();
     else if (!this._processors.includes(processor)) {
@@ -419,7 +450,7 @@ export class AudioEngine {
     return processor;
   }
 
-  /** Releases `processor` without disposing it; the engine stops disposing it with itself. A processor that was never registered is ignored; returns it. */
+  /** Releases `processor` without disposing it; the engine stops disposing it with itself. Use it for a processor that moves to another owner or outlives the engine. A processor that was never registered is ignored; returns it. */
   unregister<T extends AudioProcessor>(processor: T): T {
     const at = this._processors.indexOf(processor);
     if (at !== -1) this._processors.splice(at, 1);
@@ -427,7 +458,12 @@ export class AudioEngine {
     return processor;
   }
 
-  /** Calls `resume()` on the first of `options.events` (default `click`, `keydown`, `touchstart`) fired on `target` while the context is not running, and re-arms if it suspends again. A `suspend()` call holds it: gestures are ignored until `resume()`. Returns a function that removes it. */
+  /**
+   * Calls `resume()` on the first of `options.events` (default `click`, `keydown`, `touchstart`) fired on `target` while the context is not running.
+   * It re-arms when the state later drops from `running` (a phone in the background, for example), but not after the app's own `suspend()`: that hold lasts until `resume()`, so a Stop button is not undone by the next click.
+   * It disarms for good when the engine is disposed. Returns a function that stops it and removes any armed listeners.
+   * This is the engine-side primitive behind `@audiorective/react`'s `EngineProvider` and `@audiorective/threejs`'s `attach()`; use it directly in frameworks without a wrapper.
+   */
   autoStart(target: EventTarget, options?: { events?: readonly string[] }): () => void {
     const events = options?.events ?? DEFAULT_AUTO_START_EVENTS;
     let gestureCleanup: (() => void) | null = null;
@@ -466,7 +502,11 @@ export class AudioEngine {
     };
   }
 
-  /** Disposes registered processors and graphs, and closes a context the engine created. Safe to call twice. */
+  /**
+   * Disposes registered processors, graphs, keyed sets and meters, and closes a context the engine created. Safe to call twice.
+   * It rejects any pending `untilReady()`. Processors registered and graphs built after it are disposed at once, including setup results returned after an abort.
+   * Only top-level `AudioProcessor` values returned by a `createEngine` setup are registered; the engine does not dispose a plain object that owns processors.
+   */
   dispose(): void {
     if (this._disposed) return;
     this._disposed = true;
@@ -493,6 +533,7 @@ export class AudioEngine {
     this._setState("closed");
   }
 
+  /** Calls `dispose()`, so an engine works with `using`. */
   [Symbol.dispose](): void {
     this.dispose();
   }
@@ -504,11 +545,22 @@ type ValidSetupReturn<T> = {
   [K in keyof T]: K extends "core" ? never : T[K];
 };
 
+/** The second argument of a `createEngine` setup callback. */
 export interface EngineSetupHelpers {
+  /** The engine's `defineGraph`: a root graph whose sink is `ctx.destination`, referenced directly with no reserved name. */
   defineGraph: AudioEngine["defineGraph"];
 }
 
-/** Builds an `AudioEngine`, runs `setup(context, helpers)` once, registers every `AudioProcessor` in the returned object and returns it with the engine as `core`. Throws when setup returns a `core` key. `options.signal` aborting disposes the engine. */
+/**
+ * Builds an `AudioEngine`, runs `setup(context, helpers)` once, registers every `AudioProcessor` in the returned object and returns it with the engine as `core`.
+ * Your own properties stay top-level and typed, and the engine lifecycle is under `.core`. `core` is the one reserved key: returning it is a compile-time type error and a runtime throw.
+ * `setup` is synchronous: load decoded buffers first and call `createEngine` afterwards. The one-argument form `createEngine((ctx) => ...)` works, since `helpers` is a second argument.
+ * Only values that are `AudioProcessor` instances at the top level of the returned object are registered, and `engine.core.dispose()` disposes exactly those. A processor nested in another object
+ * (a plain composite such as a drum machine) is not registered, and neither is the composite: return it beside its processors, and tear down its own non-audio state (cells, timers, a `Clock`) yourself.
+ * A processor you build later joins with `engine.core.register(processor)`.
+ * Throws `EngineEnvironmentError` when the environment has no `AudioContext` constructor. Passing your own `options.context` skips that check, which is how you run against a mock or a host-provided context. The throw happens before `setup` runs, so a failed call leaves no partly built graph.
+ * `options.signal` aborting disposes the engine.
+ */
 export function createEngine<T extends Record<string, unknown>>(
   setup: (context: AudioContext, helpers: EngineSetupHelpers) => ValidSetupReturn<T>,
   options?: { context?: AudioContext; signal?: AbortSignal },

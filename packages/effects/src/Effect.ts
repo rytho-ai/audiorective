@@ -23,9 +23,9 @@ type CellRegistry = Record<string, import("@audiorective/core").Cell<any> | impo
 export type EffectStatus = "loading" | "ready" | "error";
 
 export interface WetArm {
-  /** Entry point of the wet signal path; must share the effect's audio context. */
+  /** Entry point of the wet signal path; must share the effect's audio context. An `AudioWorkletNode` may be the entry directly: the effect puts a gain in front of it, because a bare worklet cannot be a graph endpoint. */
   input: AudioNode | AudioProcessor;
-  /** Exit point of the wet signal path; mixed with the dry share. */
+  /** Exit point of the wet signal path; mixed with the dry share. An `AudioWorkletNode` may be the exit directly: the effect puts a gain behind it. One node can be both `input` and `output`. */
   output: AudioNode | AudioProcessor;
   /** Start in `"loading"` with the wet arm muted until `track()` resolves. Default false. */
   loading?: boolean;
@@ -43,7 +43,13 @@ export interface Disposer {
   dispose(): void;
 }
 
-/** What a build callback that creates its own nodes returns: the usual `params`, `cells` and `latency` plus the wet arm (`input`, `output`, `loading`). */
+/**
+ * What a build callback that creates its own nodes returns: the usual `params`, `cells` and `latency` plus the wet arm (`input`, `output`, `loading`).
+ * A declared `latency` (a number of samples or a `Param<number>`) also delays the dry path by what the wet arm's own processor does not already account for
+ * (the declared value minus that processor's `latency`; nothing for a declared `0`), so bypass and a partial `wet` stay aligned with the wet arm even when it is plain Web Audio nodes.
+ * Without a declared `latency`, the effect's latency derives from an `AudioProcessor` wet arm.
+ * An arm that loads asynchronously returns `loading: true` and calls `this.track(promise)` once after `super()`.
+ */
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
 export type EffectBuildResult<P extends ParamRegistry = {}, C extends CellRegistry = {}> = BuildResult<P, C> & WetArm;
 
@@ -60,10 +66,15 @@ export interface EffectBuildHelpers extends BuildHelpers {
 type EffectParams<P> = P & {
   /** Linear wet/dry mix 0..1, default 1; writes smooth over 10 ms automatically, scheduled ramps stay exact. */
   wet: SchedulableParam;
-  /** Fades to the full dry signal without changing settings. Default false. */
+  /** Fades the effect out of the sound in about 15 ms and keeps its settings; the effect stays connected, so there is no connect/disconnect toggling. Passes the full dry signal, also while loading or after a failed load. Default false. */
   bypass: Param<boolean>;
 };
-type EffectCells<C> = C & { status: ReadonlyCell<EffectStatus>; error: ReadonlyCell<Error | null> };
+type EffectCells<C> = C & {
+  /** `"loading"`, `"ready"` or `"error"`; `"ready"` at once for an effect that loads nothing. */
+  status: ReadonlyCell<EffectStatus>;
+  /** The cause when `status` is `"error"`, else `null`. A rejection that is not an `Error` is wrapped in one (`"Effect failed to load."`) with the original as `cause`. */
+  error: ReadonlyCell<Error | null>;
+};
 
 /** Time constant of the bypass/ready gate, seconds: about 15 ms to settle. */
 const GATE = 0.003;
@@ -113,6 +124,8 @@ export function initializeEffectSnapshot(effect: object): void {
  * Wet writes smooth over 10 ms automatically (`smoothing = 0.01`); scheduled ramps stay exact.
  * The graph is compensated, so a latent wet arm delays the dry arm to match and
  * the effect's own latency (when not declared) derives to the wet arm's.
+ * Continuous controls are `SchedulableParam`s; controls that must rebuild a node (a WaveShaper curve, a filter type) are plain `Param`s.
+ * A live effect takes a `BaseAudioContext`, so the same code runs live or through `renderOffline`.
  */
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
 export abstract class Effect<P extends ParamRegistry = {}, C extends CellRegistry = {}> extends AudioProcessor<EffectParams<P>, EffectCells<C>> {

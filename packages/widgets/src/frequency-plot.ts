@@ -110,7 +110,10 @@ export type SpectrumOptions = FrequencyRange & {
   read(bins: Float32Array<ArrayBuffer>): void;
 };
 
-/** Display borrowed FFT magnitudes in dB on a log frequency axis. */
+/**
+ * Display borrowed FFT magnitudes in dB on a log frequency axis. `read` receives `fftSize / 2` entries; a Web Audio analyser fills them with `getFloatFrequencyData`.
+ * The caller owns the analyser and its connection. Destroying the view releases its animation frame.
+ */
 export function mountSpectrum(root: HTMLElement, options: SpectrumOptions) {
   const { sampleRate, fftSize, read } = options;
   const maxHz = options.maxHz ?? Math.min(20_000, sampleRate / 2);
@@ -202,7 +205,11 @@ export type EqEditorOptions = FrequencyRange & {
   readResponse(frequencies: Float32Array<ArrayBuffer>, magnitudes: Float32Array<ArrayBuffer>): boolean | void;
 };
 
-/** Edits borrowed band parameters and plots the effect's measured or calculated response. */
+/**
+ * Edits borrowed band parameters and plots the effect's measured or calculated response. `readResponse` fills linear magnitudes (not dB) at the supplied frequencies.
+ * Drag a band or use Left and Right to change its frequency. Bands with a gain also use vertical drag and Up or Down. Page Up, Page Down and the wheel adjust Q when a band supplies it.
+ * It works on standalone Params with generated analysis data, or on feedback borrowed from the DAW runtime.
+ */
 export function mountEqEditor(root: HTMLElement, options: EqEditorOptions) {
   const { bands, readResponse, minQ = 0.1, maxQ = 20 } = options;
   if (new Set(bands.map(({ id }) => id)).size !== bands.length || !Number.isFinite(minQ) || !Number.isFinite(maxQ) || minQ <= 0 || maxQ <= minQ) {

@@ -24,6 +24,7 @@ export class Send extends AudioProcessor<
   {
     /** Linear send level; writes smooth over 10 ms automatically, scheduled ramps stay exact. */
     gain: SchedulableParam;
+    /** Gate for this send alone: `false` silences it without touching `gain`, fading over about 6 ms (time constant 0.006 s), so a toggle while playing does not click. Default `true`. */
     enabled: Param<boolean>;
   },
   {}
@@ -118,11 +119,13 @@ class ChannelTap extends AudioProcessor<{}, {}> {
  * Channel strip: gain → pan → mute → output gate, with post-mute sends into a SendBus.
  * Sends tap the post-mute node (`tap`), so `outputEnabled` gates only the main `output`.
  * `params.gain` and `params.pan` writes smooth over 10 ms automatically; scheduled ramps stay exact.
- * `cells.level` is the post-fader peak in dBFS (-Infinity when silent), refreshed every animation frame.
+ * `cells.level` is the post-fader peak in dBFS (-Infinity when silent) over the last 2048 frames (about 45 ms at 44.1 kHz), refreshed every animation frame while the channel lives; bind a meter to it, no analyser needed.
+ * Not an `Effect`: it has no `wet`, no bypass and no declared latency. Sends and receive points join the context's latency graph, so a limiter's lookahead on one strip is compensated on the sends and the dry paths alike.
+ * The input is `channelCount` channels in `"explicit"` mode, so a mono source is upmixed before the panner.
  */
 export class Channel extends AudioProcessor<
   {
-    /** Linear gain, default 1; writes smooth over 10 ms automatically. */
+    /** Linear gain (not dB), default 1; writes smooth over 10 ms automatically. Convert from dB with `10 ** (db / 20)`. */
     gain: SchedulableParam;
     /** Stereo pan -1..1, default 0; writes smooth over 10 ms automatically. */
     pan: SchedulableParam;
@@ -199,7 +202,7 @@ export class Channel extends AudioProcessor<
     return this._tap;
   }
 
-  /** Sends the post-mute signal into the bus at `gain` (linear). Use processor `connect()` for the upstream and return routes too: the send joins that context-wide latency graph, not a separate `defineGraph` solve. */
+  /** Sends the post-mute signal into the bus at `gain` (linear) and returns the `Send`; keep it, because it is the only handle to change that send later. Use processor `connect()` for the upstream and return routes too: the send joins that context-wide latency graph, not a separate `defineGraph` solve. */
   send(bus: SendBus, name: string, gain = 1): Send {
     const send = new Send(this.context, gain, (gone) => this.sends.delete(gone));
     this.tapProcessor.connect(send);

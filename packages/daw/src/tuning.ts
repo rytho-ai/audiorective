@@ -3,6 +3,11 @@
 /**
  * What each MIDI key sounds like. Plain JSON, saved with the song. Keys map consecutively onto `degrees` from `reference.key`, repeating every `period` cents.
  * A track's own table (`ProjectTrack.tuning`) wins over the song's (`Project.tuning`); with neither, keys are 12-TET with A4 (key 69) at 440 Hz.
+ * Step `n` of a table is key `reference.key + n`, so a note at a step is a note whose `pitch` is that key; step `degrees.length` is degree 0 one period up.
+ * There is no separate "12-TET" value: a 12-degree table at the standard pitch (`reference: { key: 69, hz: 440 }`) plays plain 12-TET on a track while the song has a table.
+ * A key sounds at the nearest 12-TET semitone plus the leftover cents, and that semitone is what note-on and note-off name. So a large offset changes the sounding semitone and bends only by the remainder; it does not depend on a device's pitch-bend range.
+ * The leftover cents are added to the note's own `detune`, so the built-in sampler plays them and a MIDI device gets them as MPE-style messages. With no table, playback sends the plain key. Tables apply to Arrangement and Session clips, generated notes and every offline render.
+ * Changing a table while the song plays ends the sounding notes of the tracks it affects. A note-off names a semitone, so two overlapping notes that land on the same semitone on the built-in sampler end together at the first note-off; give such notes to different tracks.
  */
 export interface Tuning {
   /** `key` (integer 0-127) sounds at `hz` and is degree 0. */

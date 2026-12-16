@@ -90,7 +90,7 @@ export type NoteHit = Readonly<{
   /** The loop pass the note plays in (0 when the clip does not loop). */
   loop: number;
 }>;
-/** Returns the note to play, or `null` to drop it. `random(key?)` is in [0, 1) and fixed by `seed`, the note's id and `key`, so every pass and every re-queue draws the same numbers. */
+/** Returns the note to play, or `null` to drop it. `random(key?)` is in [0, 1) and fixed by `seed`, the note's id and `key`, so every pass and every re-queue draws the same numbers; mix `note.loop` into the key to vary by pass. */
 export type NoteTransform = (note: NoteHit, random: Random) => NoteHit | null;
 
 /** A message other than a note, at a beat from the start of a pass: a controller (sustain, mod wheel), pitch bend, program change or pressure. */
@@ -107,7 +107,7 @@ export interface MidiClipOptions {
    * See `setMessages`.
    */
   messages?: readonly ClipMessage[];
-  /** Adjust or drop each note just before it is scheduled: move `beat` (tempo-locked) or `when` (ms), change `velocity` or `durationBeats`, or return `null`. The same shape as `StepSequencer`'s `transform`. */
+  /** Adjust or drop each note just before it is scheduled: move `beat` (tempo-locked) or `when` (ms), change `velocity` or `durationBeats`, or return `null`. The same shape as `StepSequencer`'s `transform`. A moved note never outlives its loop pass. */
   transform?: NoteTransform;
   /** Seeds `transform`'s `random`. Default 0. */
   seed?: number;
@@ -176,13 +176,17 @@ const cancelOf = (result: unknown): (() => void) | undefined => {
  * MIDI notes in beats that play into an instrument in time with a clock: `clock.attach(clip)` (the clip's beat 0 is the transport's beat 0),
  * or `{ scheduler: clip }` as a ClipLauncher clip (beat 0 is the launch). The clip pairs every note-on with its note-off and cuts notes at a loop's wrap.
  * When the transport stops, pauses, seeks or the clip detaches, and when a ClipLauncher stops or replaces the clip, every note-on already sent gets a note-off at `max(that time, the note's start time)` and its pending natural note-off is cancelled, so no note hangs or rings on, and a note cut by a pause stays cut: the resume plays the notes that start at or after the resume point, as a seek there does. A refresh never cuts a sounding note. A tempo change re-times the notes not yet played.
+ * A note that has not started never sounds: its note-on is cancelled when the instrument returns a cancellable event (as `WebClapHost` does) and then no note-off is sent; an instrument without one gets the note-off at the note's start time.
+ * The clip sends each note-off in the scheduling window that contains it, not together with its note-on, so a cut before that window sends only the cut and an instrument never receives a stray late note-off.
+ * A sounding note is cut at a ClipLauncher's quantized boundary. In a ClipLauncher the launcher clip's `loop` and `length` are the only source of repeats (`{ scheduler: clip, loop: true, length: "2m" }`); the clip's own `loop` and `length` apply only to `clock.attach(clip)`.
+ * Notes are `ReadonlyCell` values, so a view re-renders on a change without a second store; change notes only through `setNotes` and `edit`.
  */
 export class MidiClip {
   /** Where the notes play. Writable; a change applies to notes scheduled afterwards. */
   instrument: Instrument | null;
   /** Rejects the pitches that stay silent: a note whose `pitch` it returns false for is not scheduled (no note-on, no note-off), as with `transform` returning `null`. Writable; a change applies to notes scheduled afterwards, so a clock `refresh()` makes it apply to the look-ahead. Null plays every note. */
   pitchFilter: ((pitch: number) => boolean) | null;
-  /** Every note, sorted by `start`. Tracked; replaced in one write per commit. */
+  /** Every note, sorted by `start` then `pitch`, frozen. Tracked; replaced in one write per commit. Read it in an `effect`, a `computed` or `useValue`. */
   readonly notes: ReadonlyCell<readonly MidiNote[]>;
   /** Controller, pitch-bend, program-change and pressure messages sent with the notes. Tracked; replaced by `setMessages`. */
   readonly messages: ReadonlyCell<readonly ClipMessage[]>;
@@ -276,6 +280,11 @@ export class MidiClip {
    * At one time the clip sends note-offs, then program changes, then controllers, bend and pressure, then note-ons, so a note sounds with the program and controllers of its beat.
    * When the clip stops, is replaced, or the transport stops, pauses or seeks, each controller it moved off rest is put back at that time (sustain 0, bend centre, mod wheel 0, volume 100, pan 64, expression 127, pressure 0), unless a later clip has taken that controller over.
    * `transform` does not touch messages.
+   *
+   * A window that begins a run mid-content (the first window of a clip, and the first after a seek) chases the position: it sends the latest message of each controller, bend, pressure and program before it (a looping clip counts the previous pass too; a bank select comes before its program change; see `chaseMessages`),
+   * then puts back the performance controllers the clip moved that nothing at the position sets. A controller the instrument already holds at that value is not sent again. A message still ahead at a stop or seek is withdrawn.
+   * Only the controllers of `controllerRestValue` rest; every other controller keeps the value it was last given.
+   * An instrument whose `scheduleMidi` throws loses that one message: the clip keeps scheduling and reports the first error once with `console.error("MidiClip message failed:", error)`.
    */
   setMessages(messages: readonly ClipMessage[]): void {
     if (this.disposed) throw new Error("MidiClip is disposed.");
@@ -753,7 +762,7 @@ export class MidiClip {
     return () => void this.handles.delete(handle);
   }
 
-  /** Releases the notes already sent (see the class note) and detaches from every transport. Safe to call twice. */
+  /** Releases the notes already sent (see the class note) and detaches from every transport. Safe to call twice; also `[Symbol.dispose]`. Writes after dispose throw `MidiClip is disposed.` */
   dispose(): void {
     if (this.disposed) return;
     for (const handle of [...this.handles]) handle.detach();

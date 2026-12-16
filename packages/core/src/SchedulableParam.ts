@@ -5,18 +5,28 @@ import { ParamSync } from "./ParamSync";
 /** Seconds a smoothed write waits before it starts: `currentTime` lags the audio thread by a render buffer, and an event in the past would start part-way along its curve. */
 const SMOOTHING_LEAD = 0.01;
 
+/** Options of `new SchedulableParam(...)`. The `param` and `schedulableParam` build helpers fill `audioParam`, `audioContext` and `map` for you. */
 export interface SchedulableParamOptions extends ParamOptions<number> {
+  /** Milliseconds between `ParamSync` read-backs of the native value into `.value`; default 100 (about 10 Hz). */
   syncInterval?: number;
+  /** The native parameter this param drives and reads back. */
   audioParam: AudioParam;
+  /** The context that owns `audioParam`; its clock times the scheduling methods. */
   audioContext: BaseAudioContext;
   /** Seconds a `.value` write takes to settle, like `setTargetAtTime`; 0 (default) jumps like a native AudioParam. */
   smoothing?: number;
   /** Conversion between this param's unit and the `AudioParam`'s: `to` for every value sent, `from` for every value read back. Omitted when both share a unit. */
-  map?: { to: (value: number) => number; from: (native: number) => number };
+  map?: {
+    /** Param value to the native `AudioParam` unit, for every value sent. */
+    to: (value: number) => number;
+    /** Native `AudioParam` value back to the param's unit, for every value read back. */
+    from: (native: number) => number;
+  };
 }
 
 /**
- * Numeric Param that mirrors the Web Audio AudioParam scheduling API.
+ * Numeric Param that mirrors the Web Audio AudioParam scheduling API. `$(x)` and `.value = x` are the same write: both update
+ * the signal and the backing `AudioParam`. Every scheduling method returns `this`, so calls chain.
  */
 
 export class SchedulableParam extends Param<number> {
@@ -34,10 +44,17 @@ export class SchedulableParam extends Param<number> {
   private readonly _to: (value: number) => number;
   private readonly _from: (native: number) => number;
 
-  /** Fires on every change, including while a scheduled ramp moves the value. */
+  /**
+   * Fires on every change, including while a scheduled ramp moves the value (the `ParamSync` read-back, every 100 ms by
+   * default), so a UI follows an automation without polling. A ramp on a node that nothing pulls does not move the value.
+   */
   declare readonly subscribe: Param<number>["subscribe"];
 
-  /** Seconds a `.value` write takes to settle; 0 jumps. Scheduled ramps, the initial value and writes before the context clock first runs are never smoothed. */
+  /**
+   * Seconds a `.value` write takes to settle; 0 (default) jumps like a native AudioParam. A smoothed write is
+   * `setTargetAtTime(x, currentTime + 0.01, smoothing / 5)`, so a dragged control does not click. Scheduled ramps, `rebind()`,
+   * the initial value and writes before the context clock first runs are never smoothed.
+   */
   smoothing = 0;
 
   /** Backing AudioParam, for graph param sinks. It keeps its native unit: with a `map`, values written to it directly are not converted. */
@@ -96,14 +113,17 @@ export class SchedulableParam extends Param<number> {
   }
 
   /**
-   * read realtime value from AudioParam directly
+   * The live `AudioParam.value`, in this param's unit. More current than `.value` while a ramp runs (`ParamSync` updates `.value`
+   * at about 10 Hz), but reading it is not tracked, so effects and subscribers do not follow it.
    */
   read(): number {
     return this._from(this._audioParam.value);
   }
 
   /**
-   * sync current value to the audioParam value underhood
+   * Copies the `AudioParam`'s current value into the signal without writing back. It leaves the signal alone while the
+   * `AudioParam` holds the 32-bit twin of the stored number, so a value you wrote survives the read-back, and subscribers
+   * hear only real moves (a ramp, an automation). `ParamSync` calls it on a timer.
    */
   syncFromAudio(): void {
     if (this._audioContext.currentTime < this._settleAt) return;
@@ -156,6 +176,7 @@ export class SchedulableParam extends Param<number> {
     return this;
   }
 
+  /** Stops the bind effect and stops `ParamSync` reading this param back. Safe to call twice. */
   override dispose(): void {
     super.dispose();
     ParamSync.for(this._audioContext).unregister(this);

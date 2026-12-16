@@ -4,7 +4,7 @@ title: Clock
 
 `@audiorective/clock` owns one musical transport and its look-ahead scheduling. Attach patterns, recorders, players and automation to it; UI handlers edit those owners and read their state. The clock reads absolute `AudioContext` seconds, while its musical axis uses quarter-note beats.
 
-For a Play button or a launcher command that should preserve the current transport, call `clock.play()`: it starts when stopped, resumes when paused, and does nothing when already playing. The caller resumes its AudioContext from the user gesture:
+For a Play button or a launcher command that should preserve the current transport, call `clock.play()`. The caller resumes its AudioContext from the user gesture:
 
 ```typescript
 await context.resume();
@@ -44,15 +44,16 @@ function dispose() {
 }
 ```
 
-An existing shared clock is enough: `clock.attach(seq)` returns an idempotent detach function. Close one panel by detaching and disposing its owner; shared context and clock stay with their host. See [Sequencer](./sequencer.md) for lane sounds, step edits and hooks; [Automation](./automation.md) for a repeating curve attached to the same clock.
+With an existing shared clock, `clock.attach(seq)` is enough. To close one panel, detach and dispose its owner; the shared context and clock stay with their host. See [Sequencer](./sequencer.md) for lane sounds, step edits and hooks, and [Automation](./automation.md) for a repeating curve attached to the same clock.
 
 ## Transport and tempo
+
+The transport starts, pauses, stops and seeks on the quarter-note axis, and the tempo is a curve you can ramp.
 
 | Action                                       | Call / reading                                                         |
 | -------------------------------------------- | ---------------------------------------------------------------------- |
 | Start / resume while preserving playback     | `clock.play()`                                                         |
-| Start at an audio instant and musical offset | `clock.start(when?, offsetBeats?)`; defaults now, beat 0               |
-| Half-second future start                     | `clock.start(context.currentTime + 0.5)`                               |
+| Start at an audio instant and musical offset | `clock.start(when?, offsetBeats?)`                                     |
 | Count in from beat −3                        | `clock.start(context.currentTime, -3)`                                 |
 | Pause / continue                             | `clock.pause()` / `clock.resume()`                                     |
 | Stop and reset to beat 0                     | `clock.stop()`                                                         |
@@ -62,18 +63,11 @@ An existing shared clock is enough: `clock.attach(seq)` returns an idempotent de
 | Linear BPM ramp                              | `clock.bpm.linearRampToValueAtTime(targetBpm, endAudioTime)`           |
 | Slider takes over a ramp                     | `clock.bpm.cancelAndHoldAtTime(context.currentTime)` then set `.value` |
 
-`clock.state.value` is `"stopped" | "playing" | "paused"`; it is a transport state, not the AudioContext's `"running"` state. Calling `start()` again resets the transport, so a Play or launch handler that preserves playback uses:
-
-```typescript
-await context.resume(); // from a user gesture
-clock.play(); // Already playing: leave its position and queued work alone.
-```
-
-The context belongs to its creator. `new Clock({ context, bpm })` creates its own timeline; pass `{ timeline }` to share an existing one. Both expose `clock.timeline` for beat/time conversion. A future start holds the start position until `when`; pauses hold musical position and seconds position. `resume()` queues the look-ahead again from the paused beat, which sounds one `tickInterval` later (25 ms by default): nothing queued before the pause is lost, and no `refresh()` is needed. Tempo changes preserve the current beat. For live tempo curves, custom tick input, count-in and start boundaries, see [advanced](./clock-advanced.md#transport).
+Calling `start()` again resets the transport, so a handler that must keep playing calls `play()`. `new Clock({ context, bpm })` creates its own timeline; pass `{ timeline }` to share an existing one. Both expose `clock.timeline` for beat and time conversion. For live tempo curves, custom tick input, count-in and start boundaries, see [advanced](./clock-advanced.md#transport).
 
 ## Pattern edits and completion
 
-A sequencer attached with `clock.attach` automatically rebuilds queued events after committed edits. A custom scheduler edits its own cell and calls `clock.refresh()`. It synchronously retracts owned hits at or after the first captured audio boundary, preserves earlier hits and position, then refills in a coalesced microtask. Editing inside a scheduling callback never re-enters scheduling synchronously. Multiple refresh calls in a task share the refill. Before a start or seek has dispatched its first window, refresh retains that requested beat even if audio time has advanced; after dispatch it refills from the captured current boundary.
+A sequencer attached with `clock.attach` rebuilds its queued events after each committed edit. A custom scheduler edits its own cell and calls `clock.refresh()`. Several edits in one task share one refill, so `batch` is only for observers that should see one coherent change.
 
 ```typescript
 pattern.value = nextPattern; // the existing custom scheduler's cell
@@ -81,30 +75,29 @@ await clock.refresh();
 const audio = await offlineContext.startRendering();
 ```
 
-The returned Promise completes after the refill, including further refreshes requested synchronously by its callbacks. Start, pause, stop, seek or dispose cancels pending refill and completes its waiters. Stopped, paused or disposed clocks return an already-completed Promise. An attached scheduler's handle also exposes `refresh()`; after detach it completes without touching the host. Realtime edit handlers may ignore completion when nothing depends on it.
+Await `refresh()` when later work needs the rebuilt look-ahead, as before an offline render. A realtime edit handler can ignore the Promise.
 
-A scheduler whose `schedule`, `reset` or `transport` hook throws does not stop the clock: only that call is skipped, the other schedulers and the transport keep running, the console logs it and `clock.error` (a `ReadonlyCell<Error | null>`, null until a hook throws) holds the latest one, so the app can show that a window was not scheduled (`clock.error.subscribe(showWarning)`).
+A scheduler hook that throws does not stop the clock. Subscribe to `clock.error` to show that a window was not scheduled:
 
-Use `batch` when observers should see one coherent multi-field edit. It is unnecessary solely to coalesce refills. For custom events, pair sound/cue cleanup with `withCancel` and register them with the window's `own`; [advanced ownership](./clock-advanced.md#own-cancellable-events-when-transport-edits-must-cut-queued-sound) explains future cancellation and per-registration `cancelFrom`.
+```typescript
+declare function showWarning(error: Error | null): void;
+clock.error.subscribe(showWarning);
+```
+
+For custom events, pair sound or cue cleanup with `withCancel` and register them with the window's `own`; [advanced ownership](./clock-advanced.md#own-cancellable-events-when-transport-edits-must-cut-queued-sound) shows how.
 
 ## Positions and rulers
 
-A `Timeline` projects one transport into musical bars, cycles and seconds position. Rulers hold no second position store. Read `timeline.rulers.name.current.value` for tracked UI. A ruler’s `at` projects a chosen beat; time rulers also take the timeline.
+A `Timeline` projects one transport into bars, cycles and a seconds position. Rulers hold no position of their own. Read `timeline.rulers.name.current.value` for UI that tracks the transport, and call a ruler's `at` to project a chosen beat.
 
-| Reading             | Units / base                                                                                                   |
-| ------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `clock.beat`        | Quarter-note beats, negative during count-in                                                                   |
-| `timeline.position` | Seconds position: start/seek seeds from the chosen beat and current BPM, then advances by real playing seconds |
-| `LinearBarRuler`    | `bar` starts at 0; `beatInBar` is quarter-note axis beats                                                      |
-| `CycleBarRuler`     | Zero-based cycle/bar offsets and phase `[0,1)`                                                                 |
-| `LinearTimeRuler`   | Pause-aware seconds position                                                                                   |
-| `CycleTimeRuler`    | Phase through a chosen played-seconds period                                                                   |
-| Linear grid point   | `{ beat, when, index }`; `index` starts at 0                                                                   |
-| Cycle grid point    | `{ beat, when, step, cycle }`; `step` starts at 0 within each cycle                                            |
+- `clock.beat` is in quarter-note beats and is negative during a count-in.
+- `LinearBarRuler` and `CycleBarRuler` count bars from 0 and give a beat position within the bar. Add 1 to a bar reading for display.
+- `LinearTimeRuler` and `CycleTimeRuler` read the pause-aware seconds position.
+- A grid point's `when` is an absolute audio timestamp: pass it directly to `trigger({ when })` or `start(when)`.
 
-`when` is an absolute audio timestamp: pass it directly to `trigger({ when })` or `start(when)`. A grid's range is half-open: includes the start, excludes the end. A linear grid's division is steps per bar; a cycle grid's is steps per entire cycle. In 6/8 one bar is three quarter-note beats, so twelve eighth steps span two bars, and musician-facing bar 5 is axis beat 12. Add 1 to zero-based bar readings for display.
+A grid's range is half-open: it includes the start and excludes the end. A linear grid's `division` is steps per bar, and a cycle grid's is steps per whole cycle. In 6/8 one bar is three quarter-note beats, so twelve eighth steps span two bars, and musician-facing bar 5 is axis beat 12.
 
-Read [advanced rulers](./clock-advanced.md#rulers--reading-the-beat-axis) for constructing several projections on the same timeline and typing custom scheduling windows. Use a cycle ruler for repeating coordinates while the transport's beat axis keeps advancing.
+See [advanced rulers](./clock-advanced.md#rulers--reading-the-beat-axis) for several projections on one timeline and for typing a custom scheduling window.
 
 ## Offline rendering and custom scheduling
 
@@ -116,7 +109,7 @@ Read [advanced rulers](./clock-advanced.md#rulers--reading-the-beat-axis) for co
 
 ## The song position as signals
 
-`createSongClock(clock, options?)` makes a module type (see [Modules](./modules.md)) that follows a `Clock` and writes the song position into its output jacks on the audio clock, so modulators and other modules can lock to the beat. Build one per clock, load nothing (it is a native module), and `new Type(context)` on the context the clock runs on.
+`createSongClock(clock, options?)` makes a module type (see [Modules](./modules.md)) whose output jacks carry the song position as beat pulses, bar pulses, a phase ramp, a run gate and square clocks, so modulators and other modules can lock to the beat. Build one per clock and `new Type(context)` on the context the clock runs on.
 
 ```ts fragment: a module type bound to one clock
 const SongClock = createSongClock(clock);
@@ -124,15 +117,122 @@ const song = new SongClock(context, { id: "song" });
 song.jack("x1")!.node.connect(lfo.jack("clock")!.node); // an Lfo set to Sync follows the beat
 ```
 
-| Jack                         | Carries                                                                        |
-| ---------------------------- | ------------------------------------------------------------------------------ |
-| `beat`                       | a pulse on every beat, `gate` beats wide (param, default 0.25)                 |
-| `bar`                        | a pulse on every bar line of `clock.meter`                                     |
-| `phase`                      | a ramp from 0 to 1 over `division` (param: 1/4 beat to 4 bars, default 1 beat) |
-| `run`                        | high while the transport plays                                                 |
-| `x4`, `x2`, `x1`, `d2`, `d4` | 50 % square clocks with one rising edge every 1/4, 1/2, 1, 2 and 4 beats       |
+Pass `options.fold` to map the transport's beats onto song beats for a looped arrangement; the DAW passes its loop. The DAW's Workspace adds one to its module catalog as `song-clock`, so a patch or a track's modulators can use it.
 
-Every edge is scheduled against the clock's timeline as `AudioParam` events, so it lands on its exact sample at any tempo; a seek, a stop, a pause and a tempo change (also a ramp) re-time what is queued; and every output is 0 while the transport is stopped or paused. `options.fold` maps the transport's beats onto song beats for a looped arrangement (the DAW passes its loop): the transport runs on while the song position wraps, and the edges follow the song. `options.high` sets the level of a high gate (default 1). A synth `Lfo` set to Sync with this module on its `clock` jack stays on the beat across a tempo change. The DAW's Workspace adds one to its module catalog as `song-clock` (titled `SongClock`), so a patch or a track's modulators can use it.
+## Reference
+
+Everything below is generated from the declarations and their JSDoc.
+
+### Clock
+
+<!-- api: clock Clock -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/clock. Edit the JSDoc in packages/clock/src, not this block. -->
+
+Owns the worker tick loop and the transport. Ticks run continuously from construction (refreshing bpm/ruler `current` readings every tick) whether or not the transport is playing; scheduling windows are only emitted while playing.
+
+```typescript fragment: generated from the declarations
+class Clock<TRulers extends Record<string, Ruler<unknown, unknown>> = Record<never, never>> {
+  readonly state: ReadonlyCell<TransportState>;
+  readonly meter: Cell<TimeSignature>;
+  readonly error: ReadonlyCell<Error | null>;
+  readonly lookAhead: ReadonlyCell<number>;
+  readonly misses: ReadonlyCell<number>;
+  constructor(options: ClockOptions<TRulers>);
+  get bpm(): TempoParam;
+  get beat(): number;
+  get timeline(): Timeline<TRulers>;
+  attach(scheduler: Scheduler): () => void;
+  play(): void;
+  start(when?: number, offsetBeats?: number): void;
+  pause(): void;
+  resume(): void;
+  stop(): void;
+  seek(beat: number): void;
+  refresh(): Promise<void>;
+  dispose(): void;
+}
+```
+
+| Member      | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `state`     | Transport state: `"stopped"`, `"playing"` or `"paused"` (not the AudioContext's `"running"`). Read-only: only `start/pause/resume/stop` change it. Shared with `timeline.state`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `meter`     | The time signature that bars (`"1m"`) are measured in. Default `[4, 4]`; writable. Attached schedulers read it through their handle.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `error`     | The latest error thrown by an attached scheduler's `schedule`, `reset` or `transport` hook; null until one throws. Only that call is skipped: the other schedulers and the transport keep running, and the console still logs it. A thrown non-`Error` is wrapped with the value as `cause`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `lookAhead` | How far ahead of the audio clock the transport schedules now, in seconds. Starts at the `lookAhead` option and grows after a late tick, up to `maxLookAhead`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `misses`    | How many late ticks (missed windows) this clock has seen: the main thread was busy for longer than the look-ahead covered. Each one is also reported to `onMiss`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `bpm`       | The tempo: this clock's `timeline.bpm`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `beat`      | The transport's current beat, read live from the audio clock (a plain getter, not tracked: read it per frame). It advances while playing, holds the paused beat, is reset to 0 by stop(), and is negative during a count-in started with `start(when, -4)`; a `start(when)` still ahead reads its start beat.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `timeline`  | The beat/time mapping this clock plays.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `attach()`  | Follow this clock with a scheduler: it receives every window after `onTick`, with this clock's timeline as its timing. Several schedulers share one transport and stay beat-aligned. Returns an idempotent detach function: it cancels this scheduler's owned events at now, calls `scheduler.reset("detach")`, and stops its windows while other registrations keep playing. A scheduler with an `attached(handle)` hook is called synchronously with its transport's `timeline`, `state` and `meter` (and `refresh()` after its own edits) and may return a cleanup that runs on detach. A scheduler with a `transport(change)` hook hears every start, stop, pause, resume, seek and tempo change. Attaching while playing refreshes the look-ahead so the scheduler's first hits are not missed. An error thrown by a scheduler is logged and does not stop the others.                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `play()`    | Starts from stopped, resumes a pause, and preserves position and queued events when already playing. Call context.resume() from the user gesture.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `start()`   | Begins playback with the Web Audio shape: beat `offsetBeats` sounds at audio-context time `when`, exactly, following the tempo curve from there. Always a position jump (bumps `generation`). - `when` defaults to now. A `when` in the past is clamped to now (like `AudioScheduledSourceNode.start`). - A `when` in the future puts the transport in `"playing"` immediately; no window reaches past `offsetBeats`, so nothing is scheduled to sound before `when`, and `position` stays at its start value until `when`. - `offsetBeats` defaults to 0 and may be negative (a count-in before beat 0). The V1 tempo-automation caveat applies when the start lands on/after a scheduled tempo event; see the clock design spec's ST-6.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `pause()`   | Stops without resetting position. Unowned look-ahead audio keeps sounding; events registered with a tick window are cancelled. A no-op unless the transport is playing. Pausing a _stopped_ clock would otherwise mint a resumable paused state that no `start()` ever anchored: `stop()` resets `_previousWindowEndBeat` to 0 without bumping `generation`, so the following `resume()` produces a segment the miss check treats as continuous, and the first tick reports a spurious gap and skips past beat 0 — dropping the events there.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `resume()`  | Continues from the frozen position — not a position jump, `generation` unchanged. A no-op unless the transport is paused, so a stray resume can't rewind a running clock or start a stopped one (see `Timeline._resume`). `pause()` cancelled the owned events of the look-ahead window, so the first window after a resume starts at the paused beat (not where the pre-pause window ended) and is queued at once, in one microtask like `refresh()`. The paused beat sounds one `tickInterval` from now, like a `start(when)` still ahead: every beat from the resume point on is queued before it is due, and `change.when` of the "resume" report is that time. A note that pause, stop or seek cut stays cut: a window plays the notes that start inside it, so resume does not retrigger the rest of a note that began before the resume point.                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `stop()`    | Stops and resets position to beat 0.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `seek()`    | Jumps to `beat`. Bumps `generation`; the next window starts exactly at `beat` (beats may re-appear).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `refresh()` | Revoke owned events starting at or after now, then refill from that same audio-clock boundary. The retraction and the boundary capture are synchronous. The refill is not: it runs as one microtask after the current synchronous work, so `onTick` is never re-entered from inside the caller (a callback, an effect or a launcher method that edits and refreshes). Further calls before that microtask are no-ops: nothing has been refilled yet, so there is nothing new to retract, and the first boundary stays the refill's start so no beat is skipped. Any transport call (`start`, `pause`, `stop`, `seek`, `dispose`) cancels the pending refill; a tick that runs first performs it. Resolves after the coalesced refill, including any further refresh requested synchronously by its callbacks, or when a transport call cancels it. Stopped, paused or disposed: already resolved, no refill. Await it before starting an offline render; no manual tick or microtask fence is needed. Acts only while playing. A hit exactly at now belongs to the refill and is emitted once; an already-started hit (`when` before now) stays active. It does not touch manual pad hits or other unregistered sound. Any number of edits in one task rebuild the look-ahead once, so `batch()` is not needed for the re-queue. |
+| `dispose()` | Stops the tick loop for good (terminates the underlying worker/timer).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+
+<!-- /api -->
+
+### createSongClock
+
+<!-- api: clock createSongClock SongClockOptions SongFold SongFoldSegment -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/clock. Edit the JSDoc in packages/clock/src, not this block. -->
+
+Makes the song-clock module type that follows `clock`: the song position as signals, scheduled on the audio clock against the clock's timeline, so edges land on exact samples and stay right across a seek, a loop (with `options.fold`), a pause and a tempo change. Every output is 0 while the transport is stopped or paused. Params: `division` is the length of the `phase` ramp (a quarter, half, one, two or four beats, or one, two or four bars of `clock.meter`); `gate` is the width of the `beat` and `bar` pulses in beats. Outputs: `beat` and `bar` pulse on every beat and bar line; `phase` ramps 0 to 1 over `division`; `run` is high while playing; `x4`, `x2`, `x1`, `d2` and `d4` are 50 % square waves with one rising edge every quarter, half, one, two and four beats (a synth `Lfo` set to Sync follows any of them on its `clock` input). A module built on a context other than the clock's has no meaning: build it on the context the clock runs on (an offline render builds its own clock and its own type).
+
+```typescript fragment: generated from the declarations
+function createSongClock(clock: Pick<Clock, "attach">, options?: SongClockOptions): ModuleType;
+```
+
+What `createSongClock` takes.
+
+```typescript fragment: generated from the declarations
+interface SongClockOptions {
+  fold?: () => SongFold | undefined;
+  title?: string;
+  high?: number;
+}
+```
+
+| Member  | What it does                                                                                                                                                                                                                        |
+| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `fold`  | Maps the clock's transport beats onto song beats (see {@link SongFold}). Read on every window, so a loop edited while playing is followed after the clock's next `refresh()`. Without it the song position is the transport's beat. |
+| `title` | Display name of the module type (default `"SongClock"`).                                                                                                                                                                            |
+| `high`  | The sample value of a high gate and of the end of a phase ramp (default 1). A rack whose cables use another convention (skiff-rack: 2) sets it.                                                                                     |
+
+Maps the clock's continuous transport beats onto song beats, as a looped arrangement does: the transport runs on past the loop end while the song position wraps back.
+
+```typescript fragment: generated from the declarations
+type SongFold = Readonly<{
+  segments(from: number, to: number): readonly SongFoldSegment[];
+}>;
+```
+
+| Member     | What it does                                                                                                               |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `segments` | Splits the half-open transport window `[from, to)` at each wrap into segments that each play a straight run of song beats. |
+
+One stretch of the transport and the song beats it plays: the shape `LoopFold.segments` of `@audiorective/daw` returns.
+
+```typescript fragment: generated from the declarations
+type SongFoldSegment = Readonly<{
+  transportStart: number;
+  transportEnd: number;
+  beatStart: number;
+  beatEnd: number;
+}>;
+```
+
+| Member           | What it does                                                                                                 |
+| ---------------- | ------------------------------------------------------------------------------------------------------------ |
+| `transportStart` | Inclusive start, in the clock's continuous transport beats.                                                  |
+| `transportEnd`   | Exclusive end, in transport beats.                                                                           |
+| `beatStart`      | The song beat the segment starts on.                                                                         |
+| `beatEnd`        | The song beat the segment ends on (exclusive); `beatEnd - beatStart` equals `transportEnd - transportStart`. |
+
+<!-- /api -->
 
 ## Exports
 

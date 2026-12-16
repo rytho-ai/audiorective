@@ -2,79 +2,23 @@
 title: Processors and Graphs
 ---
 
-A processor is a class that owns Web Audio nodes and exposes params. This page covers `AudioProcessor`, wiring processors together with `defineGraph`, latency compensation, spatial audio and level meters.
+A processor is a class that owns Web Audio nodes and exposes params. This page shows how processors connect, how delay compensation keeps them in time, and how to add spatial audio and level meters. The [Reference](#reference) at the end lists every type and member.
 
-## AudioProcessor (abstract)
+## Wiring processors
 
-Declare both registries explicitly, for example `AudioProcessor<{}, {}>` for a processor with no reactive fields. Empty registries may be omitted from the build result: `super(context, () => ({ latency: 0 }))`. Registries with declared keys remain required and fully typed; `processor.params` and `processor.cells` are frozen objects even when empty.
+There are two ways to wire processors and nodes together:
 
-Base class for audio processing units. Generic over the param and cell registries it exposes. Subclasses pass a build callback to `super()` that returns those registries.
+| You want                                                           | Use                                                 |
+| ------------------------------------------------------------------ | --------------------------------------------------- |
+| Fixed wiring, like `osc.connect(filter).connect(ctx.destination)`  | `processor.connect(...)`                            |
+| Edges that change with a param or a cell, or fades and loop checks | `defineGraph`, as `this.defineGraph` inside a class |
+| A graph that no processor owns, such as the engine's root graph    | the standalone `defineGraph(fn, { context })`       |
 
-```typescript fragment: signature listing, not runnable code
-abstract class AudioProcessor<
-  P extends Record<string, Param<any>> = Record<string, Param<any>>,
-  C extends Record<string, Cell<any> | ReadonlyCell<any>> = Record<string, Cell<any> | ReadonlyCell<any>>,
-> {
-  readonly context: BaseAudioContext; // processors also build against an OfflineAudioContext
-  readonly params: Readonly<P>; // frozen, fully typed
-  readonly cells: Readonly<C>; // frozen, fully typed
-  readonly latency: Param<number>; // samples — see Latency (PDC)
-
-  protected constructor(context: BaseAudioContext, build: (helpers: BuildHelpers) => { params?: P; cells?: C; latency?: number | Param<number> });
-
-  abstract get output(): AudioNode | undefined;
-  get input(): AudioNode | undefined; // default: undefined
-
-  /** Connects this processor's output to `destination` like AudioNode.connect and returns `destination`; a processor destination receives its `input`. The edge joins the latency graph, so delay compensation sees it. */
-  connect<T extends AudioNode | AudioProcessor | AudioParam | SchedulableParam>(destination: T, output?: number, input?: number): T;
-  /** Removes the connection made by connect(destination, output, input), or all of this processor's connections when omitted. With ports given only the edge on those ports goes; an omitted port matches any. */
-  disconnect(destination?: AudioNode | AudioProcessor | AudioParam | SchedulableParam, output?: number, input?: number): void;
-
-  protected computed<T>(fn: () => T): ComputedAccessor<T>;
-  protected effect(fn: () => void): () => void;
-  protected defineGraph(fn: () => EdgeList, opts?: { compensate?: boolean }): GraphHandle;
-
-  /** Stops, disconnects and releases everything this processor owns. Safe to call twice. */
-  dispose(): void;
-  [Symbol.dispose](): void; // calls dispose(), so `using processor = new Sampler(ctx, { sound: "C4" })` works
-}
-
-interface BuildHelpers {
-  // overloads — `bind: AudioParam` upgrades to SchedulableParam
-  param<T extends number>(opts: Omit<ParamOptions<T>, "bind"> & { bind: AudioParam }): SchedulableParam;
-  param<T extends number>(opts: Omit<ParamOptions<T>, "bind"> & { bind: MappedAudioParam; smoothing?: number }): SchedulableParam; // param: AudioParam, map: value -> native, unmap: native -> value
-  param<T>(opts: ParamOptions<T> & { bind: ParamBind<T> }): Param<T>;
-  param<T>(opts: ParamOptions<T>): Param<T>;
-  schedulableParam(opts: Omit<ParamOptions<number>, "bind"> & { bind?: AudioParam }): SchedulableParam;
-  cell<T>(initial: T): Cell<T>;
-  /** An AudioWorkletNode the processor owns; dispose() posts { dispose: true } to its processor, clears its port.onmessage, closes the port and disconnects it. */
-  worklet(name: string, options?: AudioWorkletNodeOptions): AudioWorkletNode;
-}
-```
-
-**`connect(destination, output?, input?)`** mirrors `AudioNode.connect`: it wires the processor's `output` to an `AudioNode`, an `AudioParam`, a `SchedulableParam` (its backing `AudioParam`) or another `AudioProcessor` (its `input`), and returns `destination`, so calls chain: `osc.connect(filter).connect(ctx.destination)`. `output` and `input` pick channel indices. Connecting the same edge twice is one connection. `disconnect(destination)` removes that destination's edges and `disconnect()` removes every connection the processor made through `connect`. `disconnect(destination, output, input)` mirrors `connect` and removes only the edge on those ports, so one of two edges that reach the same destination from different output ports can go while the other keeps carrying signal; an omitted port matches any edge. It covers the latency-graph edges and the wires to a bare `AudioWorkletNode` alike. Edges that nodes make among themselves (`node.connect(processor.input)`) are plain Web Audio and untouched. See [Latency (PDC)](#latency-pdc) for how a `connect` edge takes part in compensation.
-
-`disconnect(processor)` and `disconnect(processor.input)` remove the same destination route, regardless of which form was passed to `connect`. A schedulable parameter and its underlying AudioParam likewise identify the same destination.
-
-**`dispose()`** disconnects everything the processor connected with `connect()` and every edge that fed it, stops all effects, calls `dispose()` on every param in the registry (cleaning up bind effects and `ParamSync` registrations), and stops and disconnects any internally-created `ConstantSourceNode`s and the internal silencer gain that keeps them alive. Cells are not disposed automatically — they're plain reactive containers with no audio-graph resources. It also leaves every engine the processor was registered with (see "Add and remove processors at run time" below), so a disposed processor is not held by the engine and is not disposed a second time with it, and it clears, closes and disconnects every node made with the `worklet` build helper. A second call does nothing, and `[Symbol.dispose]()` calls `dispose()` (including a subclass override), so a `using` declaration disposes at scope exit.
-
-**`worklet(name, options?)`** in the build callback returns `new AudioWorkletNode(context, name, options)` and makes the processor its owner: pass `processorOptions` through `options`, and `dispose()` posts `{ dispose: true }` to the processor, sets `port.onmessage` to `null`, closes the port and disconnects the node, so a worklet that holds a port listener is not kept alive. The processor must handle that message by returning `false` from `process()`: the browser runs a processor that returns `true` for as long as the page lives, and keeps its node. Read the node's `port` and `parameters` after `super()` (assign the returned node to a local, as for any node). The worklet module must be registered on the context before the processor is constructed, because the constructor is synchronous: `await registerWorklet(ctx, name, source)` first, then build the processor, or for an engine, register on the context and pass it in with `createEngine(setup, { context })`. An unregistered name makes the browser throw its own `InvalidStateError` ("Failed to construct 'AudioWorkletNode'"). A worklet node never joins the latency graph; declare its latency on the processor. See [Worklet-backed processors](authoring-processors.md#6-worklet-backed-processors).
-
-```typescript fragment: application sketch; app-specific classes or callbacks omitted
-const ctx = new AudioContext();
-await registerWorklet(ctx, "bitcrusher", bitcrusherSource); // resolves before any processor is built
-const engine = createEngine((context) => ({ crusher: new Bitcrusher(context) }), { context: ctx });
-```
-
-**`Symbol.dispose` in TypeScript.** The `[Symbol.dispose]` member needs the `esnext.disposable` lib (included in `"lib": ["esnext"]`) or `@types/node` 20+ in the consuming project; add `"esnext.disposable"` to `compilerOptions.lib` when the editor reports `Property 'dispose' does not exist on type 'SymbolConstructor'`. At runtime it needs a JavaScript engine that defines `Symbol.dispose` (Node 20+, current Chromium and Firefox); `dispose()` itself works everywhere.
-
-**Effects vs instruments — the `.input` convention.** A processor that **transforms** incoming audio (EQ, compressor, reverb, distortion) declares both `input` and `output`. A processor that **produces** audio from scratch (synth, sampler, oscillator) declares only `output`; `input` returns `undefined` from the base class. There are no `EffectProcessor`/`InstrumentProcessor` subclasses — the convention is purely about which getters a processor exposes. Downstream code that needs to insert a processor as an effect (e.g. an `EffectChain` slot) checks `processor.input !== undefined`. Spatial's `input` getter is the prototype: it returns the entry `GainNode` that connects into the underlying `PannerNode`.
-
-Every processor also exposes `readonly latency: Param<number>` — see [Latency (PDC)](#latency-pdc) below.
+Both feed the same delay compensation, which is described under [Latency (PDC)](#latency-pdc). Do not wire the same pair through both: they share one physical connection, so removing it from one removes it for both.
 
 ## Graph helpers (`defineGraph`)
 
-`defineGraph` wires an audio graph declaratively from a reactive edge list, instead of hand-rolled `.connect()`/`.disconnect()` calls. Edges reference nodes and processors directly — no string keys, no registry — so a nonexistent node cannot be named and rename/autocomplete work natively.
+`defineGraph` takes a function that returns the edges of a graph. Edges name nodes and processors directly. Falsy entries are skipped, so a branch can be written as `condition && [from, to]`. When a param the function reads changes, only the connections that differ are touched.
 
 ```typescript
 import { AudioProcessor, type Param } from "@audiorective/core";
@@ -111,21 +55,25 @@ class Layered extends AudioProcessor<{ useShifter: Param<boolean> }> {
 }
 ```
 
-- **Edge forms:** `[from, to]`, `[from, to, { output?, input?, label?, fade?, compensate? }]` for multi-channel connections, a debug `label` used in error messages, a `fade` in seconds and a per-edge `compensate: false` (see [Modules](./modules.md#fade-and-compensation-per-edge)), or a falsy value (`false`/`null`/`undefined`) to skip the edge — so branches can be written inline with `condition && [from, to]`.
-- **Endpoints:** `from` is an `AudioNode`, an `AudioProcessor` (connects from its `output`) or an output [`Jack`](./modules.md#jacks) of a module; `to` additionally accepts an `AudioParam` or `SchedulableParam` (resolves to its backing `AudioParam`), like `[lfo, filter.frequency]`, and an input `Jack`. `AudioParam` sinks carry no latency and don't participate in compensation or loop detection.
-- **Loops.** An edge that would close a loop with no delay in it (every hop a wire between native nodes other than a `DelayNode`, or a module path not declared `delays: true`) is left out of the graph and listed in `handle.refused`, a tracked `ReadonlyCell`; a loop through a `DelayNode`, a delaying module path or a plain `AudioProcessor` is allowed. `handle.check(edge)` is a dry run that returns `{ ok: true }` or `{ ok: false, reason, message }` and changes nothing; see [Modules: loops](./modules.md#loops).
-- **Worklet rejection.** A bare `AudioWorkletNode` is rejected both at the type level (structurally: any value with `port`/`parameters` narrows to `never` at that edge position, in both `this.defineGraph` and the standalone `defineGraph`) and at runtime (`instanceof AudioWorkletNode` throws) — its latency can't be known from outside. Wrap it in an `AudioProcessor` that declares `latency` instead.
-- **`this.defineGraph(fn, opts?)`** is the protected instance method, used after `super()` (like `effect()`/`computed()`) so the edge callback can read `this.params`. **`defineGraph(fn, { context, compensate? })`** is the standalone export for a graph owned by no processor — the engine's root graph uses this form (see [`AudioEngine`](./core-engine.md#audioengine) below).
-- The edge function runs inside an `effect()`; every re-run diffs the new edge list against the current one (keyed by endpoint identity) and applies only the minimal `connect`/`disconnect` calls, then re-solves compensation.
-- `defineGraph(fn, { compensate: false })` keeps the diffing but turns off compensating delays for that graph; `{ fade }` sets the default edge fade in seconds.
-- Returns a `GraphHandle` with `dispose()`. `AudioProcessor.dispose()` disposes every graph the processor created.
-- `GraphOptions.onSolve?: (handle: GraphHandle) => void` runs after every solve — the engine uses it to keep `AudioEngine.latency` current, and any caller can use it the same way to react to a fresh solve. `handle.snapshot()` returns a `GraphSnapshot` (`{ solveId, nodes, edges }`) reflecting the graph's last solve: each node carries its `kind` (`"native"` or `"processor"`), `label`, declared/derived `latency`, and solved `arrival`; each edge carries its `kind` (`"audio"`, `"param"` for an `AudioParam` sink, `"virtual"` for a processor's own internal input→output path, or `"back"` for an excluded feedback edge) and `compensationSamples` (always `0` for anything but an `"audio"` edge, and `0` everywhere when `compensate: false`). `handle.idOf(endpoint)` returns the same id `snapshot()` assigned that endpoint (for an `AudioProcessor`, its output node's id — the input side, when different, is reachable via a `"virtual"` edge), so ids stay stable across solves and a consumer can filter by `kind` to render only what it cares about. `handle.reaches(from, to)` reports whether `from` forward-connects to `to` in the last solve, `false` for either endpoint outside that solve — `AudioEngine.getPathLatency` uses it to reject a processor sitting in a disconnected component of the same graph.
+Edges can end at an `AudioParam`, as `[lfo, filter.frequency]` does, and at a module [jack](./modules.md#jacks). A loop with no delay in it is refused, and `handle.check(edge)` asks first; see [loops](./modules.md#loops). Fades and per-edge compensation are in [Modules](./modules.md#fade-and-compensation-per-edge). Every edge form and option is in the [Reference](#definegraph).
+
+## Worklet-backed processors
+
+The `worklet` build helper creates an `AudioWorkletNode` that the processor owns and cleans up. The constructor is synchronous, so register the worklet module first, then build the processor. A worklet node never joins the latency graph, so declare its latency on the processor and wrap the node in the processor before you wire it. See [Worklet-backed processors](authoring-processors.md#6-worklet-backed-processors).
+
+```typescript fragment: application sketch; app-specific classes or callbacks omitted
+const ctx = new AudioContext();
+await registerWorklet(ctx, "bitcrusher", bitcrusherSource); // resolves before any processor is built
+const engine = createEngine((context) => ({ crusher: new Bitcrusher(context) }), { context: ctx });
+```
 
 ## Latency (PDC)
 
-Every processor exposes `readonly latency: Param<number>` — its processing latency in samples: the fixed delay before the earliest output for an impulse at the input. Intentional musical delay (a delay line, a reverb tail, chorus modulation) is not latency; those effects declare `0`. Web Audio renders every node synchronously per quantum, so a native node — `ConvolverNode` and `DelayNode` included — adds no signal-path latency on its own, with one exception: a `WaveShaperNode` with `oversample` `"2x"` or `"4x"` runs its own resampling filters and delays the signal by an amount the browser chooses and no API reports (Chromium: 128 samples at `"2x"`, 192 at `"4x"`, about 2.9 ms and 4.4 ms at 44.1 kHz; three `"4x"` shapers in series measured 560 samples, 11.7 ms at 48 kHz). That latency cannot be declared, so leave `oversample` at `"none"` on a shaper you wire yourself, or use `Distortion` with `oversample: "2x" | "4x"`, which oversamples in its own worklet (11 and 19 samples) and declares them. Real latency otherwise only comes from a processor that buffers beyond the quantum (worklet lookahead, an FFT hop).
+Every processor has a `latency` param: the samples between an impulse at its input and the earliest output. Delay compensation (PDC) reads these numbers so that parallel branches arrive in step. Intentional musical delay (a delay line, a reverb tail, chorus modulation) is not latency, so those effects declare `0`.
 
-`latency` defaults to `0`. Declare it in the build callback three ways:
+Native nodes add no signal-path latency on their own, with one exception: a `WaveShaperNode` with `oversample` set to `"2x"` or `"4x"` delays the signal by an amount no API reports, so you cannot declare it. Keep `oversample` at `"none"` on a shaper you wire yourself. To oversample, use `Distortion` with `oversample: "2x" | "4x"`, which declares its latency. Real latency otherwise comes only from a processor that buffers beyond one render quantum, such as worklet lookahead or an FFT hop.
+
+Declare latency in the build callback. It can be a fixed number, a `Param` that changes at run time, or a time that you convert with the sample rate:
 
 ```typescript fragment: partial class body
 super(ctx, ({ param }) => ({
@@ -149,69 +97,21 @@ super(ctx, ({ param }) => ({
 }));
 ```
 
-A `latency` created with the `param()` helper but not also placed in the returned `params` registry has nothing to dispose it — `AudioProcessor.dispose()` only disposes params it owns via `params`. Track a param-backed `latency` in `params` yourself, or declare a plain number when it never changes at runtime.
+At a join where two or more edges meet, the branches that arrive early get a helper `DelayNode`, so every branch lands in step with the latest one. A raw `node.connect(...)` between native nodes is invisible to this.
 
-When a processor calls `this.defineGraph(...)` and declares no `latency`, it's **derived**: the longest path in samples from `input` to `output` through its own graph. A processor that declares a value and also has a `defineGraph` uses the declared value (a worklet-backed processor may still use `defineGraph` for its surrounding wiring).
+Every `processor.connect(...)` edge on one `AudioContext` joins a single shared graph, which is solved like any `defineGraph` graph. The engine on that context reads it together with its own `defineGraph` graphs, so `engine.latency` is the longest path across all of them. Each graph is solved on its own. A join between a `connect` edge and a `defineGraph` edge is therefore not compensated across the two, so put both branches of a join in the same mechanism. A bare `AudioWorkletNode` is connected directly and stays outside the solve; wrap it in a processor that declares `latency` to include it.
 
-Compensation runs on every re-solve of a `defineGraph`: at any join with two or more incoming edges, the branches that arrive early get a helper-owned `DelayNode` so every branch lands in step with the latest one. Edges declared through `defineGraph` and edges made with `processor.connect(...)` are tracked and compensated; a raw `node.connect(...)` between native nodes is invisible to it. On a running context, a compensation change warms a new delay path before a 30 ms crossfade; temporary phase blending is expected during that handover. Initial wiring is exact. Solved arrival and snapshot values describe the target while the handover settles. Graph disposal disconnects every helper route and cancels its cleanup timers.
+Three engine members answer latency questions; see [`AudioEngine`](./core-engine.md#audioengine):
 
-**How `connect` edges are solved.** Every `processor.connect(...)` edge on one `AudioContext` joins a single shared graph, solved like any `defineGraph` graph (compensating delays at unequal joins, `getPathLatency` and `AudioEngine.latency` answering for it). The engine on that context reads its destination arrival together with its own `defineGraph` graphs, so `engine.latency` is the longest path across all of them. Each graph is solved on its own: a join between a `connect` edge and a `defineGraph` edge is not compensated across the two, so put both branches of a join in the same mechanism. Do not wire the same pair through both `connect` and `defineGraph`: the two share one physical connection, and removing it from one removes it for both. A bare `AudioWorkletNode` destination is connected directly and stays outside the solve, because its latency is unknowable; wrap it in a processor that declares `latency` to include it. `defineGraph` remains the form for edge lists that change reactively; `connect` is for fixed wiring.
+- `engine.latency` is a cell with the longest path into `ctx.destination`, in samples.
+- `engine.getPathLatency(proc)` gives the samples from `proc`'s output to the destination. It throws `LatencyUnknownError` for a processor that is in no graph.
+- `engine.time.heard` is the schedule time the listener is hearing now. Compare it, not `ctx.currentTime`, when you draw a playhead or quantize a recording. See [Time](./core-time.md).
 
-**Engine queries** (on `AudioEngine`, so `engine.core.latency` for a `createEngine` consumer):
-
-```typescript fragment: signature listing, not runnable code
-engine.latency: ReadonlyCell<number>;       // samples — longest path into ctx.destination across every engine-owned graph
-engine.time: TimeMap;                        // page time <-> audio time: see "Page time and audio time"
-engine.getPathLatency(proc: AudioProcessor): number; // samples from proc's output to ctx.destination
-```
-
-`engine.time.heard` (below) is the schedule time the listener is hearing right now — sound scheduled at `t` is still travelling the graph and the output stage, so the ear lags `ctx.currentTime` by both. It is the platform's output timestamp pair, smoothed, minus the graph latency, so it does not step with the render clock and is safe to draw from at every animation frame. It is what a visualizer or a record-quantize step should compare against instead of `ctx.currentTime`. `getPathLatency(proc)` throws [`LatencyUnknownError`](#latencyunknownerror) when `proc` isn't part of the current solve — built but never wired into a `defineGraph`, dropped from the edge list, its graph disposed, or wired only to an `AudioParam` — a processor with no path to measure.
-
-See the [Step Sequencer demo](../apps/web/src/demos/sequencer)'s latency lab for compensation, bypass, a runtime-adjustable worklet latency, and a playhead that reads the clock's ruler at `time.heard` rather than at `ctx.currentTime`.
-
-## `LatencyUnknownError`
-
-```typescript
-class LatencyUnknownError extends Error {}
-```
-
-Thrown by `engine.getPathLatency(proc)` when `proc` isn't part of the current solve of any `defineGraph` (its own or the engine's) or of the `connect` graph — never wired in, dropped from the edge list, its graph disposed, or wired only to an `AudioParam` — naming the processor. This is a loud failure rather than a silent `0`.
+The [Step Sequencer demo](../apps/web/src/demos/sequencer) has a latency lab with compensation, bypass, a worklet latency you can adjust and a playhead that reads the clock's ruler at `time.heard`.
 
 ## Spatial
 
-Built-in `AudioProcessor` that owns a `PannerNode` (HRTF) and exposes its seven properties as reactive `Param<T>`s. Lives in core — audio works end-to-end without any 3D renderer. `@audiorective/threejs` provides `PannerAnchor` to bind a scene `Object3D`'s world transform to the panner (and `ListenerAnchor` for the listener).
-
-```typescript fragment: signature listing, not runnable code
-import { Spatial, type SpatialOptions } from "@audiorective/core";
-
-class Spatial extends AudioProcessor<{
-  refDistance: Param<number>;
-  maxDistance: Param<number>;
-  rolloffFactor: Param<number>;
-  distanceModel: Param<DistanceModelType>;
-  coneInnerAngle: Param<number>;
-  coneOuterAngle: Param<number>;
-  coneOuterGain: Param<number>;
-}> {
-  readonly panner: PannerNode;
-  override get input(): GainNode; // entry gain feeding the panner
-  get output(): AudioNode; // returns panner
-
-  constructor(context: AudioContext, options?: SpatialOptions);
-}
-
-interface SpatialOptions {
-  distanceModel?: DistanceModelType; // default "inverse"
-  refDistance?: number; // default 1
-  maxDistance?: number; // default 10000
-  rolloffFactor?: number; // default 1
-  coneInnerAngle?: number; // default 360
-  coneOuterAngle?: number; // default 0
-  coneOuterGain?: number; // default 0
-}
-```
-
-Feed audio into `spatial.input` (a `GainNode`) and connect `spatial.output` to `ctx.destination` (or further). Writing to any of the seven `Param<T>`s propagates to the underlying `PannerNode` via a bind effect.
+`Spatial` is a processor that wraps an HRTF `PannerNode`. `@audiorective/threejs` provides `PannerAnchor` to bind a scene `Object3D` to the panner, and `ListenerAnchor` for the listener.
 
 ```typescript
 const synth = new Sampler(ctx, { sound: "C4" });
@@ -223,11 +123,9 @@ spatial.params.maxDistance.value = 500;
 spatial.params.rolloffFactor.value = 0.5;
 ```
 
-Position/orientation are plain `AudioParam`s on `spatial.panner`. Hand `spatial.panner` to `PannerAnchor` in `@audiorective/threejs` for automatic, smoothed world-transform sync. If you drive them yourself from a render loop, glide each change (`setTargetAtTime`) rather than writing `.value`: a step per frame clicks on a moving source.
-
 ## Meters (`engine.meter`)
 
-`engine.meter(target, options?)` reports the levels of a signal as a cell, for panel LEDs, cable glow and level bars, without an `AnalyserNode` and a polling loop per signal. The `target` is a `Jack` (input or output), a module or processor (its `output`) or any `AudioNode`. Every meter of a context shares worklet nodes (32 taps per node), so a hundred meters are a few nodes and a few messages a second.
+`engine.meter(target, options?)` reports the levels of a signal as a cell. Use it for panel LEDs, cable glow and level bars. The `target` is a `Jack` (input or output), a module or processor (its `output`), or any `AudioNode`.
 
 ```typescript
 import { createEngine, defineModule, effect, jack, param } from "@audiorective/core";
@@ -259,15 +157,484 @@ effect(() => {
 meter.dispose();
 ```
 
-The value is `readonly ChannelLevel[]`, one entry per channel (per voice for a `voices` jack): `peak` is the highest sample magnitude in the last interval, `rms` the root-mean-square of it, and `hold` a decaying peak that jumps to `peak` and falls by 20 dB per `decay` seconds, which is what a bar or an LED glow draws. The numbers are sample magnitudes (a full-scale signal reads 1; take `20 * Math.log10(x)` for dB). `meter.peak` and `meter.rms` are the loudest channel's `hold` and `rms`, tracked.
+The value has one `{ peak, rms, hold }` entry per channel, or per voice for a `voices` jack. `hold` is the number to draw: it jumps to `peak` and then falls, so a bar or an LED glow moves smoothly.
 
-- **Rate and silence.** `options.rate` is reports per second (default 30). The worklet posts only the taps whose numbers changed: a steady signal posts nothing, and a silent one posts once more when its `hold` has run out and then nothing at all, so a rack of quiet jacks costs no main-thread work.
-- **Voices.** A meter of a `voices` jack reports the module's `activeVoices` and follows it when it changes; `options.voices` pins a count. Web Audio copies every channel of a tap into the worklet, so a tap that reports one voice sits on a narrower node and costs about a mono tap.
-- **Lazy.** A meter taps its signal when it is first read (`value`, `peak`, `rms`, `subscribe` or `ready`), not when it is made, so a meter nobody reads, such as every meter of an offline render, costs the audio thread nothing.
-- **Start.** The worklet loads once per context. `Catalog.load(context)` loads it with the module types, after which a meter starts at once; before that it starts when the load ends (`meter.ready` resolves then and rejects when the context has no worklet).
-- **Release.** `meter.dispose()` frees the tap; the engine disposes what is left with itself. A meter does not follow its module's disposal, so dispose it with the thing it draws.
-- **Cost against an `AnalyserNode` per jack.** The meter reads every sample of every channel in a worklet and an analyser copies one channel into a ring buffer, so the meter costs more audio-thread time at full voice counts and gives you what the analyser cannot: every voice, RMS, a decaying peak and no `getFloatTimeDomainData` loop on the page. Measured (headless Chromium 145, 80 taps on 10 sources, offline render of 10 s at 48 kHz, median of 5; extra render time over the same graph without taps): mono taps, analyser +48 ms and meter +71 ms; 8-voice jacks with all 8 voices live, analyser +56 ms (channel 0 only) and meter +590 ms; 8-voice jacks with 1 voice live, analyser +51 ms and meter +100 ms. A scope or a spectrum needs the raw samples and stays an `AnalyserNode` (`LiveAnalyzer`); `createMeter(context, target, options)` is the same without an engine.
+A meter reads every sample of every channel and voice in a worklet, so use it for levels. It costs more audio-thread time than an `AnalyserNode` at full voice counts. A scope or a spectrum needs the raw samples, so it stays an `AnalyserNode` (see `LiveAnalyzer` below). `createMeter(context, target, options)` is the same meter without an engine.
 
 ## Live analyser
 
-The realtime spectrum and waveform tap is `LiveAnalyzer` in `@audiorective/analysis/live`, not in core; see [Live analysis](./analysis.md#live-analysis). It is an `AudioProcessor` subclass, so it joins a `createEngine` graph like any processor.
+The realtime spectrum and waveform tap is `LiveAnalyzer` in `@audiorective/analysis/live`, not in core; see [Live analysis](./analysis-signal.md#live-analysis). It is an `AudioProcessor` subclass, so it joins a `createEngine` graph like any processor.
+
+## Reference
+
+Everything below is generated from the declarations and their JSDoc.
+
+### AudioProcessor
+
+<!-- api: core AudioProcessor -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/core. Edit the JSDoc in packages/core/src, not this block. -->
+
+Base class for anything that owns Web Audio nodes: reactive `params` and `cells`, a declared `latency`, `connect`/`disconnect`, and `dispose`. Subclasses pass a build callback to `super()` that returns the registries. Declare both registry generics explicitly, for example `AudioProcessor<{}, {}>` for a processor with no reactive fields. A registry with no keys may be left out of the build result (`super(context, () => ({ latency: 0 }))`); a registry with declared keys stays required and fully typed. An effect that transforms incoming audio (EQ, compressor, reverb) declares both `input` and `output`; a source (synth, sampler, oscillator) declares only `output`, and `input` stays `undefined`. There are no effect or instrument subclasses, so code that needs an effect checks `processor.input !== undefined`. Inside a subclass, `this.defineGraph(fn, opts?)` wires nodes declaratively; call it after `super()` so the edge function can read `this.params`. The graph is disposed with the processor.
+
+```typescript fragment: generated from the declarations
+abstract class AudioProcessor<P extends ParamRegistry = ParamRegistry, C extends CellRegistry = CellRegistry> {
+  readonly context: BaseAudioContext;
+  readonly params: Readonly<P>;
+  readonly cells: Readonly<C>;
+  readonly latency: Param<number>;
+  readonly declaredLatency: boolean;
+  readonly workletError: ReadonlyCell<Error | null>;
+  abstract get output(): AudioNode | undefined;
+  get input(): AudioNode | undefined;
+  watchWorklet<N extends AudioWorkletNode>(node: N, watch?: WorkletWatch): N;
+  settled(timeoutMs?: number): Promise<void>;
+  connect<T extends GraphSink>(destination: T, output?: number, input?: number): T;
+  disconnect(destination?: GraphSink, output?: number, input?: number): void;
+  dispose(): void;
+  [Symbol.dispose](): void;
+}
+```
+
+| Member             | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `context`          | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `params`           | Frozen registry of the processor's `Param`s, keyed as declared in the build callback and fully typed; frozen even when empty.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `cells`            | Frozen registry of the processor's cells, keyed as declared in the build callback and fully typed; frozen even when empty.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `latency`          | Processing delay in samples: the fixed delay before the earliest output for an impulse at the input. Delay compensation (PDC) adds it up along a graph path; 0 unless the build callback declares it (see `BuildResult`), and writable at run time. Intentional musical delay (a delay line, a reverb tail, chorus modulation) is not latency and declares 0. A native node adds none on its own, except a `WaveShaperNode` with `oversample` `"2x"` or `"4x"`, whose resampling delay the browser chooses and no API reports.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `declaredLatency`  | Whether the build callback supplied `latency` itself, rather than defaulting to 0.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `workletError`     | The last error a watched `AudioWorkletNode` reported through `processorerror` (a throw in the processor's `process()`, after which it stays silent), or `null`. Tracked. Covers every node made by the `worklet` build helper and every node passed to `watchWorklet`; the error is also logged with `console.error`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `output`           | Node the processor's sound leaves from, or undefined for a sink with no audio out. `connect` wires from it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `input`            | Node that receives sound for `connect(processor)`; undefined (default) for a source.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `watchWorklet()`   | Reports a throw in the node's `process()` (its `processorerror` event) as `workletError` and with `console.error`, and, with `{ settles: true }`, makes `settled()` wait for the node. The `worklet` build helper does this for the nodes it makes; call it for an `AudioWorkletNode` the processor builds itself. The node stays the caller's: `dispose()` only stops watching it. It takes over the node's `onprocessorerror` handler (and calls the one already set), so assign your own before this call, not after. Returns the node.                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `settled()`        | Resolves when every settling worklet (`{ settles: true }`) has taken all messages posted to it before this call. A port message reaches a processor at no fixed time, and an offline render does not wait for it, so a render that starts first can pass the frames the message was meant for; `renderOffline` calls this after `setup`, and a hand-made `OfflineAudioContext` awaits it before `startRendering()`. The worklet answers `{ settle: n }` with `{ settled: n }`. Resolves at once with no settling worklet. Rejects after `timeoutMs` (default 2000) naming the node that did not answer.                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `connect()`        | Connects this processor's `output` to `destination` like `AudioNode.connect` and returns `destination`, so calls chain (`osc.connect(filter).connect(ctx.destination)`). The destination can be an `AudioNode`, an `AudioParam`, a `SchedulableParam` (its backing `AudioParam`), a module `Jack` or another processor (its `input`); `output` and `input` pick channel indices. Connecting the same edge twice is one connection. The edge joins the latency graph of the context, so delay compensation sees it; a bare `AudioWorkletNode` destination is connected directly and stays outside that graph, because its latency is unknown. Edges that nodes make among themselves (`node.connect(processor.input)`) are plain Web Audio and untouched. Do not wire the same pair through both `connect` and `defineGraph`: they share one physical connection, and removing it from one removes it for both. Throws when the processor is disposed, has no `output`, or the destination processor has no `input`. |
+| `disconnect()`     | Removes the connection made by `connect(destination, output, input)`, or every connection this processor made through `connect` when `destination` is omitted. With `output` and/or `input` given only the edge on those ports goes, so one of two edges that reach the same destination from different output ports can be removed while the other keeps carrying signal; an omitted port matches any. It covers latency-graph edges and wires to a bare `AudioWorkletNode` alike. `disconnect(processor)` and `disconnect(processor.input)` remove the same route, and a `SchedulableParam` and its underlying `AudioParam` identify the same destination.                                                                                                                                                                                                                                                                                                                                                        |
+| `dispose()`        | Stops, disconnects and releases everything this processor owns. Safe to call twice. It disconnects everything connected with `connect()` and every edge that fed it, disposes every graph made with `defineGraph`, stops all effects, and calls `dispose()` on every param in `params` (cleaning up bind effects and `ParamSync` registrations). It also stops and disconnects any internally created `ConstantSourceNode`s and the silent gain that keeps them alive, leaves every engine the processor was registered with (so the engine does not dispose it a second time), and clears, closes and disconnects every node made with the `worklet` helper. Cells are not disposed: they are plain reactive containers with no audio-graph resources.                                                                                                                                                                                                                                                             |
+| `[Symbol.dispose]` | Calls `dispose()` (including a subclass override), so a `using` declaration disposes at scope exit. TypeScript needs the `esnext.disposable` lib (part of `"lib": ["esnext"]`) or `@types/node` 20+; add `"esnext.disposable"` to `compilerOptions.lib` when the editor reports that `dispose` does not exist on `SymbolConstructor`. At run time it needs a JavaScript engine that defines `Symbol.dispose` (Node 20+, current Chromium and Firefox); `dispose()` itself works everywhere.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+
+<!-- /api -->
+
+### Build helpers
+
+<!-- api: core BuildHelpers BuildResult WorkletWatch -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/core. Edit the JSDoc in packages/core/src, not this block. -->
+
+```typescript fragment: generated from the declarations
+interface BuildHelpers {
+  param<T extends number>(
+    options: Omit<ParamOptions<T>, "bind"> & {
+      bind: AudioParam;
+      smoothing?: number;
+    },
+  ): SchedulableParam;
+  param<T extends number>(
+    options: Omit<ParamOptions<T>, "bind"> & {
+      bind: MappedAudioParam;
+      smoothing?: number;
+    },
+  ): SchedulableParam;
+  param<T>(
+    options: ParamOptions<T> & {
+      bind: ParamBind<T>;
+    },
+  ): Param<T>;
+  param<T>(options: ParamOptions<T>): Param<T>;
+  schedulableParam(
+    options: Omit<ParamOptions<number>, "bind"> & {
+      bind?: AudioParam;
+      smoothing?: number;
+    },
+  ): SchedulableParam;
+  cell<T>(initial: T, options?: CellOptions<T>): Cell<T>;
+  worklet(name: string, options?: AudioWorkletNodeOptions, watch?: WorkletWatch): AudioWorkletNode;
+}
+```
+
+| Member               | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `param()`            | Creates a reactive parameter; an AudioParam binding enables sample-accurate scheduling. Creates a sample-accurate parameter whose value is in another unit than the native `AudioParam`'s (`bind: { param: gain.gain, map: (dB) => 10 ** (dB / 20), unmap: (g) => 20 * Math.log10(g) }`); `.value`, `min`/`max`, `smoothing` and the scheduling methods use the param's own unit and are converted to the native one.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `schedulableParam()` | Creates a sample-accurate parameter; without a binding it owns a silent ConstantSourceNode.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `cell()`             | Creates tracked state initialized to the supplied value; no audio scheduling. `options.validate` refuses values before they are stored.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `worklet()`          | Creates an `AudioWorkletNode` the processor owns (`new AudioWorkletNode(context, name, options)`; pass `processorOptions` through `options`). `dispose()` posts `{ dispose: true }` to the worklet processor, which must then return `false` from `process()` because the browser keeps running a processor that returns `true` for as long as the page lives; it also sets `port.onmessage` to `null`, closes the port and disconnects the node. The constructor is synchronous, so register the module on the context first (`await registerWorklet(ctx, name, source)`, or with an engine, register on the context and pass it to `createEngine(setup, { context })`); an unregistered name makes the browser throw its own `InvalidStateError` ("Failed to construct 'AudioWorkletNode'"). Read the node's `port` and `parameters` after `super()`, from a local you assigned the node to. A worklet node never joins the latency graph, so declare its latency on the processor. |
+
+```typescript fragment: generated from the declarations
+type BuildResult<P extends ParamRegistry, C extends CellRegistry> = (string extends keyof P
+  ? {
+      params?: Undeclared<"Error: params not declared — add a P type parameter to AudioProcessor">;
+    }
+  : [keyof P] extends [never]
+    ? {
+        params?: P;
+      }
+    : {
+        params: P;
+      }) &
+  (string extends keyof C
+    ? {
+        cells?: Undeclared<"Error: cells not declared — add a C type parameter to AudioProcessor">;
+      }
+    : [keyof C] extends [never]
+      ? {
+          cells?: C;
+        }
+      : {
+          cells: C;
+        }) & {
+    latency?: number | Param<number>;
+  };
+```
+
+| Member    | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `params`  | Unavailable until the processor declares its parameter-registry generic; cannot be supplied in this branch. Empty parameter registry; may be omitted when the declared registry has no keys. Required parameter registry matching the processor's declared nonempty registry.                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `cells`   | Unavailable until the processor declares its cell-registry generic; cannot be supplied in this branch. Empty observable-state registry; may be omitted when the declared registry has no keys. Required observable-state registry matching the processor's declared nonempty registry.                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `latency` | Processing delay in sample frames; defaults to 0. Give a fixed number, a number derived from the context (`Math.round(0.01 * ctx.sampleRate)` survives a sample-rate change), or a `Param<number>` for a delay that changes at run time, such as a limiter's lookahead. A param made with the `param()` helper but not also placed in `params` has nothing to dispose it, so track it in `params` yourself or declare a plain number. With no `latency` and a `defineGraph` in the processor, the latency is derived as the longest path in samples from `input` to `output` through that graph; a declared value always wins, so a worklet-backed processor may still use `defineGraph` for its surrounding wiring. |
+
+How a processor watches a worklet node it owns or is handed (`worklet(...)` third argument, `watchWorklet`).
+
+```typescript fragment: generated from the declarations
+interface WorkletWatch {
+  settles?: boolean;
+  label?: string;
+}
+```
+
+| Member    | What it does                                                                                                                                                                                                                                                                  |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `settles` | The worklet answers `{ settle: n }` with `{ settled: n }` on its port, so `processor.settled()` (and `renderOffline`) can wait until every message posted before the call has been taken by the processor. Default `false`: a worklet that never answers would only time out. |
+| `label`   | Name used in error messages; default `"worklet"`.                                                                                                                                                                                                                             |
+
+<!-- /api -->
+
+### defineGraph
+
+<!-- api: core defineGraph GraphEdge EdgeList EdgeOptions GraphSource GraphSink -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/core. Edit the JSDoc in packages/core/src, not this block. -->
+
+Wires an audio graph declaratively from a reactive edge list, instead of hand-written `.connect()`/`.disconnect()` calls. Edges name nodes, processors and jacks directly, with no string keys, so a node that does not exist cannot be named. `fn` runs inside an `effect()`; every re-run diffs the new list against the current one (keyed by endpoint identity) so only added or removed connections touch the audio graph, then re-solves compensation. Use `options.fade` to set a default fade in seconds for every edge. An edge is `[from, to]` or `[from, to, { output?, input?, label?, fade?, compensate? }]`, and a falsy entry is skipped. `from` is an `AudioNode`, a processor (its `output`) or an output `Jack`; `to` also accepts an `AudioParam`, a `SchedulableParam` and an input `Jack`. An edge that would close a loop with no delay in it (every hop a wire between native nodes other than a `DelayNode`, or a module path not declared `delays: true`) is left out and listed in `handle.refused`; a loop through a `DelayNode`, a delaying module path or a plain `AudioProcessor` is allowed. `handle.check(edge)` asks first. A bare `AudioWorkletNode` is rejected, at the type level (any value with `port` and `parameters` narrows to `never` at that edge position) and at run time (`instanceof AudioWorkletNode` throws), because its latency cannot be known from outside; wrap it in an `AudioProcessor` that declares `latency`. Inside a processor, call the protected `this.defineGraph` after `super()`; this standalone form is for a graph owned by no processor, as the engine's root graph is. Returns a `GraphHandle`; `dispose()` it when the graph is no longer needed.
+
+```typescript fragment: generated from the declarations
+function defineGraph<const E extends EdgeList>(fn: () => readonly [...ValidateEdges<E>], options: GraphOptions): GraphHandle;
+```
+
+One edge: `[from, to]`, or `[from, to, options]` for ports, a label, a fade or a per-edge `compensate: false`.
+
+```typescript fragment: generated from the declarations
+type GraphEdge = readonly [GraphSource, GraphSink] | readonly [GraphSource, GraphSink, EdgeOptions];
+```
+
+What the function given to `defineGraph` returns: edges, where a falsy entry (`false`, `null`, `undefined`) is skipped, so a branch can be written inline as `condition && [from, to]`.
+
+```typescript fragment: generated from the declarations
+type EdgeList = ReadonlyArray<GraphEdge | false | null | undefined>;
+```
+
+```typescript fragment: generated from the declarations
+interface EdgeOptions {
+  output?: number;
+  input?: number;
+  label?: string;
+  fade?: number;
+  compensate?: boolean;
+}
+```
+
+| Member       | What it does                                                                                                                                                                                                                                                                                                                                                                             |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `output`     | Zero-based source output port; defaults to 0.                                                                                                                                                                                                                                                                                                                                            |
+| `input`      | Zero-based destination input port; defaults to 0.                                                                                                                                                                                                                                                                                                                                        |
+| `label`      | Optional diagnostic text for this connection, used in error messages; does not affect routing.                                                                                                                                                                                                                                                                                           |
+| `fade`       | Seconds this edge takes to fade in when it is added and to fade out when it is removed, so connecting and disconnecting does not click. Defaults to the graph's `fade` (0: connect and disconnect at once). A fading edge runs through a gate `GainNode`, also when it is not compensated or ends at an `AudioParam`; a removed edge's gate and wire are released once the fade has run. |
+| `compensate` | `false` keeps latency compensation off for this edge: it adds no compensating delay and takes no part in the join-point arrival math (it still counts for loops and `reaches`). Use it for control cables, where a delay would shift the control signal against the audio it moves. Default: follow the graph's `compensate`.                                                            |
+
+What an edge can start at: a native node, a processor (its `output`) or an output `Jack` of a module. A bare `AudioWorkletNode` is excluded by the types and refused at run time.
+
+```typescript fragment: generated from the declarations
+type GraphSource = AudioNode | AudioProcessor | Jack;
+```
+
+What an edge can end at: a native node or `AudioParam`, a processor (its `input`), a `SchedulableParam` (its backing `AudioParam`) or an input `Jack` of a module. An `AudioParam` end carries no latency and takes no part in compensation or loop detection.
+
+```typescript fragment: generated from the declarations
+type GraphSink = AudioNode | AudioProcessor | AudioParam | SchedulableParam | Jack;
+```
+
+<!-- /api -->
+
+### GraphOptions and GraphHandle
+
+<!-- api: core GraphOptions GraphHandle -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/core. Edit the JSDoc in packages/core/src, not this block. -->
+
+```typescript fragment: generated from the declarations
+interface GraphOptions {
+  context: BaseAudioContext;
+  compensate?: boolean;
+  fade?: number;
+  owner?: AudioProcessor;
+  onSolve?: (handle: GraphHandle) => void;
+}
+```
+
+| Member       | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `context`    | Audio context shared by every node in this graph.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `compensate` | Enable automatic join-point latency compensation; defaults to true. At a join with two or more incoming edges, the branches that arrive early get a helper-owned `DelayNode` so every branch lands in step with the latest one; `false` keeps the diffing but adds no compensating delay. On a running context a compensation change warms the new delay path before a 30 ms crossfade, so temporary phase blending is expected during the handover; initial wiring is exact. Solved arrival and snapshot values describe the target while the handover settles. |
+| `fade`       | Default `fade` in seconds for every edge that gives none; defaults to 0.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `owner`      | Optional processor whose latency includes this graph's internal paths; `AudioProcessor.dispose()` disposes every graph it owns.                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `onSolve`    | Called with the handle after each solve completes. `AudioEngine` uses this to keep `AudioEngine.latency` current; any caller can use it the same way to react to a fresh solve — e.g. re-read `snapshot()`.                                                                                                                                                                                                                                                                                                                                                      |
+
+```typescript fragment: generated from the declarations
+interface GraphHandle {
+  dispose(): void;
+  check(edge: GraphEdge, options?: GraphCheckOptions): EdgeVerdict;
+  readonly refused: ReadonlyCell<readonly RefusedEdge[]>;
+  arrivalOf(node: GraphSource): number;
+  snapshot(): GraphSnapshot;
+  idOf(endpoint: GraphSource | AudioParam): number;
+  reaches(from: GraphSource, to: GraphSource): boolean;
+}
+```
+
+| Member        | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dispose()`   | Disconnects owned graph routes and compensation nodes; safe to call twice.                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `check()`     | Dry run: what would happen if `edge` were added to the graph as it is now. Changes nothing and makes no sound. A loop is delay-free only when every hop of it is known to pass signal at once: wires between native nodes other than a `DelayNode`, and module paths not declared with `delays: true`. A loop through a `DelayNode`, a delaying module path or a plain `AudioProcessor` (whose inside is unknown) is allowed. `without` lists edges to treat as removed for this question, such as the cable being moved. |
+| `refused`     | The edges the graph left out of its last solve (an edge that would close a delay-free loop, or that ends or starts at the wrong jack), with the reason. Tracked.                                                                                                                                                                                                                                                                                                                                                          |
+| `arrivalOf()` | Target arrival in samples at `node`'s output in the last solve; live compensation may still be crossfading.                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `snapshot()`  | A point-in-time logical solve of the last solve (nodes, edges and target compensation), excluding private handover routes. Filter edges by `kind` to draw only what you need.                                                                                                                                                                                                                                                                                                                                             |
+| `idOf()`      | The id `snapshot()` uses for `endpoint`, stable across solves as long as the underlying object doesn't change, so a consumer can follow a node from one snapshot to the next. For an `AudioProcessor` this is the id of its OUTPUT node — the node it appears as when it's a `from` in `snapshot()`'s edges; the input side, when it differs, is reachable from there via a `"virtual"` edge.                                                                                                                             |
+| `reaches()`   | Whether `from`'s output forward-connects to `to` in the last solve (following real non-back-edge wires and virtual processor-internal wires). `false` when either side didn't participate in the last solve; `AudioEngine.getPathLatency` uses it to reject a processor in a disconnected component of the same graph.                                                                                                                                                                                                    |
+
+<!-- /api -->
+
+### Graph results
+
+<!-- api: core GraphSnapshot RefusedEdge EdgeVerdict -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/core. Edit the JSDoc in packages/core/src, not this block. -->
+
+```typescript fragment: generated from the declarations
+interface GraphSnapshot {
+  solveId: number;
+  nodes: {
+    id: number;
+    kind: "native" | "processor";
+    label: string;
+    latency: number;
+    arrival: number;
+  }[];
+  edges: {
+    from: number;
+    to: number;
+    label?: string;
+    kind: "audio" | "param" | "virtual" | "back";
+    compensationSamples: number;
+  }[];
+}
+```
+
+| Member    | What it does                                                                    |
+| --------- | ------------------------------------------------------------------------------- |
+| `solveId` | Monotonically increasing diagnostic solve counter.                              |
+| `nodes`   | Snapshot of participating nodes; identifiers are local to the diagnostic graph. |
+| `edges`   | Snapshot of connections, including virtual and feedback edges.                  |
+
+An edge `defineGraph` left out of the graph, with why.
+
+```typescript fragment: generated from the declarations
+interface RefusedEdge {
+  edge: GraphEdge;
+  reason: "delay-free-loop" | "direction" | "voices";
+  message: string;
+  loop?: readonly Module[];
+}
+```
+
+| Member    | What it does                                                                                                                                                                     |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `edge`    | The edge as the edge list gave it.                                                                                                                                               |
+| `reason`  | Why it was left out: it closes a delay-free loop, it starts at an input jack or ends at an output jack, or it feeds a `voices` output into an input that is not a `voices` jack. |
+| `message` | What is wrong and how to fix it, in words an agent or a user can act on.                                                                                                         |
+| `loop`    | For a loop: the modules it runs through, in order.                                                                                                                               |
+
+What `GraphHandle.check` says about an edge that is not in the graph yet.
+
+```typescript fragment: generated from the declarations
+type EdgeVerdict =
+  | {
+      ok: true;
+    }
+  | {
+      ok: false;
+      reason: "delay-free-loop";
+      message: string;
+      loop: readonly Module[];
+    }
+  | {
+      ok: false;
+      reason: "direction";
+      message: string;
+    }
+  | {
+      ok: false;
+      reason: "voices";
+      message: string;
+    }
+  | {
+      ok: false;
+      reason: "duplicate";
+      message: string;
+    };
+```
+
+<!-- /api -->
+
+### Spatial and SpatialOptions
+
+<!-- api: core Spatial SpatialOptions -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/core. Edit the JSDoc in packages/core/src, not this block. -->
+
+Positional audio: an HRTF `PannerNode` whose seven distance and cone properties are reactive `params`; `input` (a `GainNode`) feeds the panner and `output` is the panner. It lives in core, so audio works end to end without any 3D renderer. Feed audio into `spatial.input` and connect `spatial.output` to `ctx.destination` or further. Writing to any of the seven params propagates to the `PannerNode` through a bind effect. Position and orientation are plain `AudioParam`s on `panner`.
+
+```typescript fragment: generated from the declarations
+class Spatial extends AudioProcessor<SpatialParams> {
+  readonly panner: PannerNode;
+  constructor(context: AudioContext, options?: SpatialOptions);
+  get input(): GainNode;
+  get output(): AudioNode;
+  dispose(): void;
+}
+```
+
+| Member                  | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `panner`                | The underlying HRTF `PannerNode`, for native properties the params do not cover, such as position and orientation. Hand it to `PannerAnchor` in `@audiorective/threejs` for automatic, smoothed world-transform sync. If you drive position yourself from a render loop, glide each change (`setTargetAtTime`) rather than writing `.value`: a step per frame clicks on a moving source.                                                                                                                                                                                                                                                                                                                                                                |
+| `input`                 | The entry `GainNode` that feeds the panner.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `output`                | The panner.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `dispose()`             | Stops, disconnects and releases everything this processor owns. Safe to call twice. It disconnects everything connected with `connect()` and every edge that fed it, disposes every graph made with `defineGraph`, stops all effects, and calls `dispose()` on every param in `params` (cleaning up bind effects and `ParamSync` registrations). It also stops and disconnects any internally created `ConstantSourceNode`s and the silent gain that keeps them alive, leaves every engine the processor was registered with (so the engine does not dispose it a second time), and clears, closes and disconnects every node made with the `worklet` helper. Cells are not disposed: they are plain reactive containers with no audio-graph resources. |
+| `params.refDistance`    | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `params.maxDistance`    | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `params.rolloffFactor`  | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `params.distanceModel`  | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `params.coneInnerAngle` | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `params.coneOuterAngle` | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `params.coneOuterGain`  | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+
+```typescript fragment: generated from the declarations
+interface SpatialOptions {
+  distanceModel?: DistanceModelType;
+  refDistance?: number;
+  maxDistance?: number;
+  rolloffFactor?: number;
+  coneInnerAngle?: number;
+  coneOuterAngle?: number;
+  coneOuterGain?: number;
+}
+```
+
+| Member           | What it does                                                                 |
+| ---------------- | ---------------------------------------------------------------------------- |
+| `distanceModel`  | Distance attenuation law; defaults to "inverse".                             |
+| `refDistance`    | Reference distance in scene units, nonnegative; defaults to 1.               |
+| `maxDistance`    | Maximum attenuation distance in scene units, nonnegative; defaults to 10000. |
+| `rolloffFactor`  | Dimensionless distance attenuation strength, nonnegative; defaults to 1.     |
+| `coneInnerAngle` | Full-volume cone angle in degrees, 0..360; defaults to 360.                  |
+| `coneOuterAngle` | Outer cone angle in degrees, 0..360; defaults to 0.                          |
+| `coneOuterGain`  | Linear level outside the outer cone, 0..1; defaults to 0.                    |
+
+<!-- /api -->
+
+### Meter and createMeter
+
+<!-- api: core Meter ChannelLevel MeterOptions MeterTarget createMeter loadMeters -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/core. Edit the JSDoc in packages/core/src, not this block. -->
+
+The levels of a signal, as a reactive cell of `readonly ChannelLevel[]`: one entry per channel, or per voice for a `voices` jack. Made by `createMeter` or `AudioEngine.meter`. Dispose it with the thing it draws: it does not follow its module's disposal, and the engine only disposes the meters that are left when it is disposed itself.
+
+```typescript fragment: generated from the declarations
+class Meter extends ReadonlyCell<readonly ChannelLevel[]> {
+  constructor(levels: Cell<readonly ChannelLevel[]>, tap: () => Promise<void>, stop: () => void);
+  get ready(): Promise<void>;
+  get value(): readonly ChannelLevel[];
+  get peak(): number;
+  get rms(): number;
+  dispose(): void;
+  [Symbol.dispose](): void;
+}
+```
+
+| Member             | What it does                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ready`            | Resolves when the meter listens (at once when the context already has the meter worklet, which `Catalog.load(context)` loads with the module types; otherwise when the load ends); rejects when the context has no worklet. A meter taps its signal when it is first read (`value`, `peak`, `rms`, `subscribe` or this), so one that nobody reads, such as every meter of an offline render, costs the audio thread nothing. |
+| `value`            | The levels, one entry per channel (per voice for a `voices` jack); the first read starts the meter. Tracked.                                                                                                                                                                                                                                                                                                                 |
+| `peak`             | The loudest channel's `hold`, tracked.                                                                                                                                                                                                                                                                                                                                                                                       |
+| `rms`              | The loudest channel's `rms`, tracked.                                                                                                                                                                                                                                                                                                                                                                                        |
+| `dispose()`        | Stops listening and frees the tap. Safe to call twice. `[Symbol.dispose]` does the same.                                                                                                                                                                                                                                                                                                                                     |
+| `[Symbol.dispose]` | —                                                                                                                                                                                                                                                                                                                                                                                                                            |
+
+What a meter reads at one moment on one channel (one voice of a `voices` jack). All values are sample magnitudes, 0 for silence.
+
+```typescript fragment: generated from the declarations
+interface ChannelLevel {
+  peak: number;
+  rms: number;
+  hold: number;
+}
+```
+
+| Member | What it does                                                                                                         |
+| ------ | -------------------------------------------------------------------------------------------------------------------- |
+| `peak` | The highest sample magnitude in the last interval. A full-scale signal reads 1; take `20 * Math.log10(x)` for dB.    |
+| `rms`  | The root-mean-square of the last interval, as a sample magnitude.                                                    |
+| `hold` | A decaying peak: jumps to `peak` and then falls by 20 dB per `decay` seconds; what a level bar or an LED glow draws. |
+
+Options of `createMeter` and `AudioEngine.meter`.
+
+```typescript fragment: generated from the declarations
+interface MeterOptions {
+  voices?: number;
+  rate?: number;
+  decay?: number;
+}
+```
+
+| Member   | What it does                                                                                                                                                                                                                                                                                                                                                                   |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `voices` | How many channels to report, counted from the first: for a `voices` jack, how many voices. Default: all the channels of the signal, and for a `voices` jack the module's `activeVoices`, followed live; a number pins the count. Web Audio copies every channel of a tap into the worklet, so a tap that reports one voice sits on a narrower node and costs about a mono tap. |
+| `rate`   | Reports per second, 1 to 120 (default 30). The worklet posts only the taps whose numbers changed: a steady signal posts nothing, and a silent one posts once more when its `hold` has run out and then nothing at all, so a rack of quiet jacks costs no main-thread work.                                                                                                     |
+| `decay`  | Seconds a decaying peak (`hold`) takes to fall by 20 dB (default 0.3).                                                                                                                                                                                                                                                                                                         |
+
+What a meter can listen to: an output or input `Jack`, a module or processor (its `output`), or any `AudioNode`.
+
+```typescript fragment: generated from the declarations
+type MeterTarget = Jack | AudioProcessor | AudioNode;
+```
+
+Listens to a signal and reports its levels at a low rate, without an `AnalyserNode` and a polling loop per signal; use it for panel LEDs, cable glow and level bars. Every meter of a context shares worklet nodes (32 taps per node), so a hundred meters are a few nodes and a few messages a second. The worklet keeps peak, RMS and a decaying peak for each channel, posts only the taps whose numbers changed, and a silent tap posts nothing once its decay has run out. A `voices` jack reports one `ChannelLevel` per voice, which an `AnalyserNode` (it reads channel 0 only) cannot. The meter only reads: it adds no latency and changes no sound. It taps the signal only once the meter is first read (`value`, `peak`, `rms`, `subscribe` or `ready`), so a meter nobody reads, such as every meter of an offline render, costs the audio thread nothing. The worklet loads once per context (`loadMeters`, or `Catalog.load`); a meter made before that starts when the load ends. Throws when `options` are out of range or the target has no output.
+
+```typescript fragment: generated from the declarations
+function createMeter(context: BaseAudioContext, target: MeterTarget, options?: MeterOptions): Meter;
+```
+
+Loads the meter worklet into `context`. After it resolves `createMeter` starts at once; before it, a meter starts when the load ends. `Catalog.load` calls it.
+
+```typescript fragment: generated from the declarations
+function loadMeters(context: BaseAudioContext): Promise<void>;
+```
+
+<!-- /api -->
+
+### LatencyUnknownError
+
+<!-- api: core LatencyUnknownError -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/core. Edit the JSDoc in packages/core/src, not this block. -->
+
+Thrown by `AudioEngine.getPathLatency(proc)` when `proc` is not part of the current solve of any `defineGraph` (its own or the engine's) or of the `connect` graph: it was built but never wired in, dropped from the edge list, had its graph disposed, or is wired only to an `AudioParam`. It names the processor. It is a loud failure in place of a silent `0`; wire the processor with `defineGraph` or `processor.connect(...)`, not a raw node `.connect()`.
+
+```typescript fragment: generated from the declarations
+class LatencyUnknownError extends Error {
+  constructor(processorName: string);
+}
+```
+
+<!-- /api -->

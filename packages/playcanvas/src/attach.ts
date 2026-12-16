@@ -8,6 +8,18 @@ interface SoundManagerInternals {
   context: AudioContext | null;
 }
 
+/**
+ * One-call setup: shares the engine's `AudioContext` with PlayCanvas's `SoundManager` and arms `engine.core.autoStart(app.graphicsDevice.canvas)`
+ * so the first gesture on the canvas starts the engine. `engine` is a bare `AudioEngine` or the `{ core: AudioEngine }` wrapper that `createEngine` returns.
+ * Returns a detach function that only unhooks the auto-start listener; it never tears down the engine or closes the context.
+ *
+ * Call it before any sound plays and the engine's context is installed into the `SoundManager`. Or construct the engine with
+ * `{ context: app.soundManager.context }` first, and `attach` verifies the two match. It throws when `app.soundManager` is missing
+ * or the contexts differ.
+ *
+ * It does not sync the listener. Add an `audiolistener` component to the camera, and PlayCanvas drives `AudioContext.listener`
+ * from the camera every frame. Those writes are PlayCanvas's and are not smoothed by this package.
+ */
 export function attach(engine: EngineOrWrapper, app: AppBase): () => void {
   const core = "core" in engine ? engine.core : engine;
   const manager = app.soundManager as unknown as SoundManagerInternals | undefined;

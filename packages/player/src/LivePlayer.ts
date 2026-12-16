@@ -11,21 +11,22 @@ export interface LoopRegion {
 
 /** Parameters of a {@link LivePlayer}. */
 export type LivePlayerParams = {
-  /** Playback rate, 1 = original speed. Schedulable: ramps and `setValueAtTime` are followed within ~20 ms. */
+  /** Playback rate, 0.1 to 4, 1 = original speed. Schedulable: `.value`, `setValueAtTime` and the ramp methods work, and the player samples the param every 20 ms and re-times the engine, so a ramp is followed in steps well under a cent of pitch. Negative rates are not accepted; use `scrub`. */
   rate: SchedulableParam;
-  /** `true` keeps the pitch when `rate` changes (Signalsmith Stretch); `false` lets pitch follow rate like a record. Switchable while playing. */
+  /** `true` keeps the pitch when `rate` changes (Signalsmith Stretch); `false` lets pitch follow rate like a record (an `AudioBufferSourceNode`). Switchable while playing, through a 4 ms fade out, the other engine started at the same source position and a 4 ms fade in. Until `cells.stretchReady`, `true` quietly keeps the buffer engine. */
   keylock: Param<boolean>;
   /**
-   * Key shift in semitones, -12 to +12 (fractions allowed: 0.01 is a cent), default 0. Moves the pitch without changing the speed, on top of
-   * whatever `keylock` does; with keylock off the pitch still follows `rate` like a record, plus this. Not schedulable. Switchable while
-   * playing. Needs the keylock engine (`cells.stretchReady`): without it a non-zero value is kept but has no effect.
+   * Key shift in semitones, -12 to +12 (fractions allowed: 0.01 is a cent), default 0; values outside the range are clamped. Moves the pitch without changing the speed, on top of
+   * whatever `keylock` does: keylock on gives the original pitch plus `pitch`, and keylock off gives the record-like pitch of `rate` plus `pitch`.
+   * Not schedulable. Switchable while playing. Needs the keylock engine (`cells.stretchReady`): until then, and for good with `stretch: false` or a failed load,
+   * a non-zero value is kept but has no effect. Changing it re-tunes the running stretcher without a jump; a change between the buffer engine and the stretcher uses the 4 ms swap.
    */
   pitch: Param<number>;
 };
 
 /** Observable state of a {@link LivePlayer}. */
 export type LivePlayerCells = {
-  /** Source-time playhead in seconds, refreshed every ~20 ms while the player moves; wraps inside a loop. Use `positionAt()` for an exact read. */
+  /** Source-time playhead in seconds, refreshed every ~20 ms while the player moves; wraps inside a loop. Use it to draw the playhead. It lags by up to 20 ms, so use `positionAt()` for anything that decides audio, such as sync or a loop point. */
   position: ReadonlyCell<number>;
   /** `true` between `play()` and `pause()` or the end of the buffer. Stays `true` while a playing player is scrubbed. */
   playing: ReadonlyCell<boolean>;
@@ -92,6 +93,9 @@ interface BufferVoice {
  * - `scrub(rate)` plays at any rate, zero or negative, including while paused. Signalsmith Stretch accepts them, so scrub always
  *   uses that engine.
  *
+ * With keylock off, a scrub's pitch follows the rate like a record (`12 * log2(|rate|)` semitones, clamped to -24..+12); with keylock on it stays. `pitch` is added on top of either.
+ * Scrub rates under 0.03 in magnitude are muted, because a frozen frame would otherwise hum while a held platter is still.
+ * `unload()` and `load()` release the Signalsmith copy of the samples.
  * The Signalsmith node keeps its own copy of the samples (about 21 MB for a 2-minute stereo track at 48 kHz) on top of the `AudioBuffer`.
  * It needs the optional peer dependency `signalsmith-stretch`; without it `ready` rejects and everything but keylock, pitch and scrub works (a non-zero `pitch` is kept and has no effect).
  */
@@ -121,7 +125,7 @@ export class LivePlayer extends AudioProcessor<LivePlayerParams, LivePlayerCells
   stretchLatency = 0;
   /** Called when playback reaches the end of the buffer outside a loop. */
   onEnded: (() => void) | null = null;
-  /** Settles when the keylock engine is ready; rejects when `signalsmith-stretch` cannot be loaded. Playback without keylock works either way. */
+  /** Settles when the keylock engine is ready; rejects with an install hint when `signalsmith-stretch` cannot be loaded. Playback without keylock, pitch and scrub works either way. */
   readonly ready: Promise<void>;
 
   constructor(ctx: BaseAudioContext, options: LivePlayerOptions = {}) {
@@ -223,7 +227,7 @@ export class LivePlayer extends AudioProcessor<LivePlayerParams, LivePlayerCells
     await ss.addBuffers(Array.from({ length: buffer.numberOfChannels }, (_, i) => buffer.getChannelData(i).slice()));
   }
 
-  /** Source-time playhead at context time `at` (default now), wrapped inside a loop. */
+  /** Source-time playhead at context time `at` (default now), wrapped inside a loop. Exact at the time you ask for, and it extrapolates from the player's model for any time after the latest change. */
   positionAt(at: number = this.now): number {
     if (!this.moving) return this.anchorPos;
     let p = this.anchorPos + Math.max(0, at - this.anchorTime) * this.rate;
@@ -279,7 +283,7 @@ export class LivePlayer extends AudioProcessor<LivePlayerParams, LivePlayerCells
     this.stopTimer();
   }
 
-  /** Moves the playhead. A playing player jumps without a click; a paused one just remembers the position. */
+  /** Moves the playhead, clamped into the buffer. A playing player jumps without a click (the new position is heard 10 ms later behind a 4 ms fade each way); a paused one just remembers the position. */
   seek(seconds: number): void {
     const p = Math.max(0, Math.min(seconds, Math.max(0, this.duration - 0.01)));
     if (this._scrubbing.value) {
@@ -294,7 +298,7 @@ export class LivePlayer extends AudioProcessor<LivePlayerParams, LivePlayerCells
     this._position.value = p;
   }
 
-  /** Loops `{ start, end }` (source seconds, containing the playhead), or `null` to release without a jump. */
+  /** Loops `{ start, end }` (source seconds, with `0 <= start < end`), set while the playhead is inside it, or `null` to release without a jump. */
   setLoop(loop: LoopRegion | null): void {
     if (loop && !(loop.end > loop.start && loop.start >= 0)) throw new RangeError("LivePlayer loop needs 0 <= start < end.");
     this.reanchor(this.now);
@@ -311,7 +315,9 @@ export class LivePlayer extends AudioProcessor<LivePlayerParams, LivePlayerCells
 
   /**
    * Scratch: plays at `rate` (any sign, zero allowed) from the playhead, playing or paused, until `scrub(null)`.
-   * Call it on every pointer move with the rate your gesture implies. Rates near zero are silent. With keylock off the pitch follows
+   * Call it once per animation frame while the hand is on the platter, with the rate the hand moved since the last frame (source seconds per second), and `scrub(null)` on release.
+   * Pointer events alone are not enough: a hand that stops sends no more moves, so the last rate would keep playing, while a frame loop sees no movement and sends rate 0.
+   * Scrubbing a playing player pauses nothing: `cells.playing` stays `true`. Rates near zero are silent. With keylock off the pitch follows
    * the rate like a record; with keylock on it stays. `scrub(null)` resumes `params.rate` if the player was playing, else stays paused.
    * Needs `cells.stretchReady`; otherwise it does nothing.
    */

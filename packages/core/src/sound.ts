@@ -24,7 +24,7 @@ export type SoundHit = Readonly<{
   when: number;
   /** 0..1. The player already scales the voice's level by it after the factory's output; use it only to shape timbre. */
   velocity: number;
-  /** Semitones from the sound's natural pitch (note minus `rootNote`, plus any `pitch` option or step pitch). A factory applies it itself; a buffer follows it automatically. */
+  /** Semitones from the sound's natural pitch (note minus `rootNote`, plus any `pitch` option or step pitch). A factory applies it itself; a buffer follows it as `playbackRate = 2 ** (pitch / 12)`. */
   pitch: number;
   /** Seconds the hit is held: a step's or clip's length, or Infinity for `trigger` and `noteOn` (held until `noteOff` or `stop`). */
   duration: number;
@@ -50,34 +50,47 @@ export type SoundVoice = Readonly<{
  */
 export type SoundFactory = (context: BaseAudioContext, hit: SoundHit) => AudioScheduledSourceNode | SoundVoice;
 
-/** What a player plays per hit: a note name (the built-in triangle tone), a decoded sample or a sound factory. `Sampler`, `PadBank` pads, sequencer lanes and launcher clips all take it. */
+/**
+ * What a player plays per hit: a note name (the built-in triangle tone), a decoded sample or a sound factory. `Sampler`, `PadBank` pads, sequencer lanes and launcher clips all take it,
+ * so one object serves a button and a lane. A note name plays a triangle oscillator at that note's frequency times `2 ** (hit.pitch / 12)`, with a 4 ms attack and,
+ * for a finite `hit.duration` (at least 50 ms), an exponential decay over it; with `Infinity` it sustains at a peak of 0.5 (headroom for several voices) until stopped.
+ */
 export type Sound = NoteName | AudioBuffer | SoundFactory;
 
-/** Per-hit options shared by `Sampler.trigger`, `Sampler.noteOn` and `PadBank.trigger`. */
+/** Per-hit options shared by `Sampler.trigger`, `Sampler.noteOn`, `PadBank.trigger` and `playSound` callers. */
 export type PlayOptions = Readonly<{
   /** 0..1, scales this voice's level. Default 1. */
   velocity?: number;
-  /** Audio-context seconds to start. Default now; a time in the past plays now. */
+  /** Audio-context seconds to start, the same unit as the `time` that `@audiorective/clock` hands out on each grid point. Default now; a time in the past plays now. */
   when?: number;
   /** Semitones added to the hit's transposition. Default 0. */
   pitch?: number;
   /** Seconds into a buffer where playback starts, like `AudioBufferSourceNode.start`'s offset. Default 0; ignored by factories and tones. */
   offset?: number;
-  /** Seconds to play: a buffer's portion length (default to its end), or `hit.duration` for a factory or tone (default held until stop). With `loop` it is how long the loop is held before its release. */
+  /**
+   * Seconds to play: a buffer's portion length (default to its end, its length divided by the playback rate), or `hit.duration` for a factory or tone (default held until stop).
+   * A buffer plays from `offset` for `duration` seconds of buffer, like `AudioBufferSourceNode.start(when, offset, duration)`; a sequencer step's or clip's length does not cut it.
+   * With `loop` it is how long the loop is held before its release.
+   */
   duration?: number;
-  /** Buffers only: repeat the buffer (or the region `loopStart`..`loopEnd`) until the voice is stopped or `duration` is over. Default false; ignored by factories and tones. */
+  /**
+   * Buffers only: repeat the buffer (or the region `loopStart`..`loopEnd`) until the voice is stopped or `duration` is over. Default false; ignored by factories and tones.
+   * The loop plays at the hit's pitch and `offset` is where the first pass starts. A looping voice has no end of its own, so `duration` is the hold time, not a portion of the buffer.
+   * For a finite `duration` (a sequencer step, `trigger({ duration })`) the loop ends after that long and fades over `release` like any held voice; a choke or `stopAll` fades it the same way.
+   * `PadBank` pads take it per pad and per hit.
+   */
   loop?: boolean;
-  /** Seconds into the buffer where each repeat begins, with `loop`. Default 0. */
+  /** Seconds into the buffer where each repeat begins, with `loop`. Default 0. The part before it plays once, as an intro. */
   loopStart?: number;
   /** Seconds into the buffer where each repeat ends and jumps back to `loopStart`, with `loop`. Default the end of the buffer. A region where `loopEnd` is not after `loopStart` loops the whole buffer, like `AudioBufferSourceNode`. */
   loopEnd?: number;
   /** Cents added to the hit's pitch, -1200..1200 for a note's `detune` (any finite value here). Default 0. */
   detune?: number;
-  /** Pitch (cents) and gain (linear) curves in seconds from `when`; see `HitExpression`. A built-in tone or buffer applies them sample-accurately. */
+  /** Pitch (cents) and gain (linear) curves in seconds from `when`; see `HitExpression`. A built-in tone or buffer applies them sample-accurately. `MidiClip` hands a note's `detune` and `expression` to a `Sampler` this way. */
   expression?: HitExpression;
 }>;
 
-/** One sounding hit, returned by `trigger` and `noteOn`. Freed by the player when it ends. */
+/** One sounding hit, returned by `trigger` and `noteOn`. Freed by the player when it ends; you never construct one. */
 export interface Voice {
   /** MIDI note it plays, or null when made by `trigger`. */
   readonly note: number | null;
@@ -85,9 +98,13 @@ export interface Voice {
   readonly when: number;
   /** True until it has ended (stopped, stolen, choked, or ran out), including while it is still scheduled ahead. */
   readonly playing: ReadonlyCell<boolean>;
-  /** False while the voice is scheduled ahead, true once the context clock has reached `when`; a voice stopped before it starts stays false. */
+  /** False while the voice is scheduled ahead, true once the context clock has reached `when` (a timer aligned to audio time flips it); a voice stopped before it starts stays false. */
   readonly started: ReadonlyCell<boolean>;
-  /** Fades out over the player's `release` from `when` (default now), then ends. Stopping a voice that has not started yet drops it silently. Idempotent. */
+  /**
+   * Fades out over the player's `release` from `when` (default now), then ends. With no time or a past time the voice ends for its callers at once (`playing` is false and the player's voice count drops)
+   * while the nodes ring out over `release` and then disconnect. A later `stop(when)` replaces an earlier pending one, like `AudioScheduledSourceNode.stop`.
+   * Stopping a voice that has not started yet drops it silently (`playing` goes false, `started` stays false). Calling it again after the release does nothing.
+   */
   stop(when?: number): void;
 }
 
@@ -383,7 +400,8 @@ class PlayedVoice implements Voice {
 /**
  * Plays one hit of `sound` into `destination`: connects the factory's output behind one velocity gain, starts every source at `hit.when`,
  * holds an open-ended voice for `hit.duration`, fades it over `options.release` when stopped, and frees every node when it ends.
- * This is the voice machinery under `Sampler`, `PadBank`, sequencer lanes and launcher clips.
+ * This is the voice machinery under `Sampler`, `PadBank`, sequencer lanes and launcher clips, exported for blocks that own their own routing.
+ * Use `Sampler` unless you need your own gating, as `PadBank` does for choke.
  */
 export function playSound(context: BaseAudioContext, sound: Sound, destination: AudioNode, hit: SoundHit, options: PlaySoundOptions = {}): Voice {
   assertSound(sound);

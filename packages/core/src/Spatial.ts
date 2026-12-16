@@ -28,9 +28,15 @@ type SpatialParams = {
   coneOuterGain: Param<number>;
 };
 
-/** Positional audio: an HRTF `PannerNode` whose position, orientation and cone are `params`; `input` feeds the panner and `output` is the panner. */
+/**
+ * Positional audio: an HRTF `PannerNode` whose seven distance and cone properties are reactive `params`; `input` (a `GainNode`) feeds the panner and `output` is the panner. It lives in core, so audio works end to end without any 3D renderer.
+ * Feed audio into `spatial.input` and connect `spatial.output` to `ctx.destination` or further. Writing to any of the seven params propagates to the `PannerNode` through a bind effect. Position and orientation are plain `AudioParam`s on `panner`.
+ */
 export class Spatial extends AudioProcessor<SpatialParams> {
-  /** The underlying HRTF `PannerNode`, for native properties the params do not cover. */
+  /**
+   * The underlying HRTF `PannerNode`, for native properties the params do not cover, such as position and orientation. Hand it to `PannerAnchor` in `@audiorective/threejs` for automatic, smoothed world-transform sync.
+   * If you drive position yourself from a render loop, glide each change (`setTargetAtTime`) rather than writing `.value`: a step per frame clicks on a moving source.
+   */
   readonly panner: PannerNode;
   private readonly _input: GainNode;
 
@@ -84,10 +90,12 @@ export class Spatial extends AudioProcessor<SpatialParams> {
     this._input = input;
   }
 
+  /** The entry `GainNode` that feeds the panner. */
   override get input(): GainNode {
     return this._input;
   }
 
+  /** The panner. */
   get output(): AudioNode {
     return this.panner;
   }

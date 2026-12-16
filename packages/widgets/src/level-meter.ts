@@ -33,7 +33,11 @@ export interface LevelMeterHandle {
   dispose(): void;
 }
 
-/** Display borrowed peak data. Disposal releases only this view's animation-frame sampling loop. */
+/**
+ * Display borrowed peak data. Disposal releases only this view's animation-frame sampling loop.
+ * A callback source is sampled once per animation frame, need not read tracked state, and creates no analyser or synthetic samples. `getLevel()` returns linear amplitude.
+ * A PCM source measures mono sample peak and RMS, including values above full scale. The caller owns the analyser and its route.
+ */
 export function mountLevelMeter(root: HTMLElement, options: LevelMeterOptions): LevelMeterHandle {
   const source = options.source;
   const count = typeof source === "function" ? 0 : (source.sampleCount ?? 2048);

@@ -63,6 +63,8 @@ const text = (description: string) => ({ type: "string", description });
  * Agent tools generated from a rack and its catalog: `list_module_types` (every type from `describe()`: params with ranges and units, jacks with direction, signal, voices and depth, and
  * which module paths delay), `read_patch`, and, unless `readOnly`, `add_module`, `remove_module`, `connect` (with an optional `depth`), `disconnect` and `set_param`. Every edit is the rack's own
  * verb, so a hosted rack hands it to its host; a refusal comes back as an error result carrying the reason and the way out. Pass the tools to `connectMcpBridge` next to your own.
+ * `read_patch` returns the modules with their current params, the cables, `problems`, `hints` (such as a module with no path to an output) and the patch's `app` data as written.
+ * The tools live in `rack`, not in `mcp`, so `@audiorective/mcp` imports no other package.
  */
 export function rackTools(rack: Rack, options: RackToolsOptions = {}): McpTool[] {
   const descriptions = descriptionsOf(rack.catalog);

@@ -3,7 +3,7 @@ import type { AudioEngine } from "@audiorective/core";
 export type EngineOrWrapper = AudioEngine | { core: AudioEngine };
 
 export interface AnchorOptions {
-  /** Time constant in seconds for gliding to each new pose, so movement does not click (settled within three of it). Defaults to 0.02 for a `PannerAnchor` and 0.01 for a `ListenerAnchor`. 0 writes poses instantly, which steps once per frame; use `snap()` for a single intended jump instead. */
+  /** Time constant in seconds for gliding to each new pose, so movement does not click (settled within three of it). Defaults to 0.02 for a `PannerAnchor` and 0.01 for a `ListenerAnchor`. 0 writes poses instantly, which steps once per frame; use `snap()` for a single intended jump instead. A negative or non-finite value throws a `RangeError`. With the default `"HRTF"` panning model of `Spatial`, a moving source or a turning head stays slightly grainy whatever you write; with `"equalpower"` (no front/back cue) movement is clean. At a low frame rate, keep at least 0.02. */
   smoothing?: number;
 }
 

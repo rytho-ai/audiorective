@@ -83,6 +83,7 @@ function writeSamples(view: DataView, at: number, channels: readonly Float32Arra
 /**
  * The WAV bytes of `pcm`: a 44-byte header and interleaved little-endian samples. Same checks and layout as `encodeWav`, for callers that want bytes
  * (Node, workers, zip entries) instead of a `Blob`.
+ * Throws the same error as `encodeWav` when the audio is over the 4 GiB limit.
  */
 export function encodeWavBytes(pcm: PCMData, options: EncodeWavOptions = {}): Uint8Array<ArrayBuffer> {
   const bitDepth = options.bitDepth ?? 16;
@@ -99,7 +100,10 @@ export function encodeWavBytes(pcm: PCMData, options: EncodeWavOptions = {}): Ui
 }
 
 /**
- * Encode PCM as a WAV file. Pure: no `AudioContext` or DOM, so it runs in browsers, Node.js and workers.
+ * Encode PCM as a WAV file (`Blob`, `audio/wav`). Pure: no `AudioContext` or DOM, so it runs in browsers, Node.js and workers.
+ * Integer depths clamp to [-1, 1] and add no dither; 32-bit float keeps every sample as is.
+ * A WAV file holds under 4 GiB of samples: longer audio throws and must be split, or written in pieces with `encodeWavHeader` and `encodeWavData`.
+ * `encodeWav` needs the whole take as float PCM in memory (an hour of stereo at 48 kHz is about 1.4 GB).
  * Samples are interleaved little-endian after a classic 44-byte header, for any channel count (more than two channels carry no speaker mask).
  */
 export function encodeWav(pcm: PCMData, options: EncodeWavOptions = {}): Blob {
@@ -110,6 +114,8 @@ export function encodeWav(pcm: PCMData, options: EncodeWavOptions = {}): Blob {
  * The 44-byte header of a WAV file holding `frames` frames in `format`, for a file whose samples are written separately with `encodeWavData`
  * (a long recording streamed in chunks). The header counts the pad byte RIFF requires after an odd-sized data chunk; append one zero byte
  * after the samples when `frames * channelCount * bitDepth / 8` is odd (only 24-bit audio with an odd sample count).
+ * `bitDepth` defaults to 16. A frame count past the 4 GiB limit throws the same error as `encodeWav`.
+ * To write straight to a file, write `encodeWavHeader(format, 0)` first as a placeholder, append each chunk, then write the real header at position 0 before closing.
  */
 export function encodeWavHeader(format: WavFormat, frames: number): Uint8Array<ArrayBuffer> {
   const bitDepth = format.bitDepth ?? 16;
@@ -126,6 +132,7 @@ export function encodeWavHeader(format: WavFormat, frames: number): Uint8Array<A
 /**
  * The interleaved little-endian samples of `pcm` with no header: one chunk of a WAV written in pieces. Converted exactly as `encodeWavBytes`
  * converts them, so `encodeWavHeader(format, totalFrames)` followed by every chunk in order (and the pad byte, if any) is the same file.
+ * Pure, like `encodeWav`.
  */
 export function encodeWavData(pcm: PCMData, options: EncodeWavOptions = {}): Uint8Array<ArrayBuffer> {
   const bitDepth = options.bitDepth ?? 16;

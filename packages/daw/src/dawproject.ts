@@ -1121,7 +1121,7 @@ function freshKeys(project: Project) {
 const extensionPath = (id: string) => `extensions/${id}/data.json`;
 const EXTENSION_PATH = /^extensions\/([^/]+)\/data\.json$/;
 
-/** Turn a Project into `.dawproject` file bytes you can download or store. Use it for a song held in memory, in Node or the browser; a song with file-backed audio throws, use `saveDawProjectTo`. */
+/** Turn a Project into `.dawproject` file bytes you can download or store. Use it for a song held in memory, in Node or the browser; a song with file-backed audio or archive entries (such as a file opened from a Blob) throws `Project file-backed audio needs saveDawProjectTo().`, so no entry is ever dropped; use `saveDawProjectTo`. Each float WAV is limited by RIFF's 4 GiB length field. */
 export function saveDawProject(project: Project): Uint8Array<ArrayBuffer> {
   const { entries, mediaEntries, preserved } = prepareDawProject(project);
   if (mediaEntries.size || preserved.some(([, bytes]) => !(bytes instanceof Uint8Array)))
@@ -1130,7 +1130,8 @@ export function saveDawProject(project: Project): Uint8Array<ArrayBuffer> {
   return zipSync(entries, { level: 6 }) as Uint8Array<ArrayBuffer>;
 }
 
-/** Write a Project as a `.dawproject` file into a stream (a file you picked, a download) without holding the whole file in memory. Use it for large songs and any song with file-backed audio. */
+/** Write a Project as a `.dawproject` file into a stream (a file you picked, a download) without holding the whole file in memory. Use it for large songs and any song with file-backed audio.
+ * It writes stored ZIP entries with the CRC and size in every local header, reads media twice, and stops before classic ZIP's 4 GiB archive boundary. Each float WAV is limited by RIFF's 4 GiB length field. */
 export async function saveDawProjectTo(project: Project, destination: WritableStream<Uint8Array>): Promise<void> {
   const { entries, mediaEntries, preserved } = prepareDawProject(project);
   for (const [path, bytes] of preserved) if (bytes instanceof Uint8Array) entries[path] = bytes;
@@ -1707,7 +1708,7 @@ function readMidi(
   };
 }
 
-/** Read `.dawproject` file bytes into a Project, without a Workspace, so it also runs in Node. Use it to inspect or edit a song; use `openWorkspace` to play it. Returns the Project and the warnings for what it kept but cannot play. */
+/** Read `.dawproject` file bytes into a Project, without a Workspace, so it also runs in Node. Use it to inspect or edit a song; use `openWorkspace` to play it. Returns the Project and the warnings for what it kept but cannot play. It verifies the ZIP directory, entry sizes and CRCs before opening a project. */
 export function openDawProject(bytes: Uint8Array): OpenDawProjectResult {
   return readDawProjectBytes(bytes);
 }
@@ -1745,7 +1746,7 @@ function verifyZipEntry(name: string, entry: { size: number; crc: number }, size
   if (size !== entry.size || (crc ^ 0xffffffff) >>> 0 !== entry.crc) throw new Error(`Project archive entry is corrupt: ${name}.`);
 }
 
-/** Read a `.dawproject` Blob or File into a Project, without a Workspace. Use it for a file you picked: large WAV audio stays on disk instead of being copied into memory. */
+/** Read a `.dawproject` Blob or File into a Project, without a Workspace. Use it for a file you picked: large WAV audio stays on disk instead of being copied into memory (WAV media is kept as Blobs). It verifies the ZIP directory, entry sizes and CRCs before opening a project. It collects Blob parts under the browser's Blob storage policy, so actual disk versus memory use depends on the browser. */
 export async function openDawProjectBlob(blob: Blob): Promise<OpenDawProjectResult> {
   return readDawProjectBlob(blob);
 }
@@ -3305,7 +3306,7 @@ function keepsCompressedAudio(project: Project, clips: readonly ProjectClip[]): 
 
 /**
  * Describe what another DAW receives when `project` is saved with this codec.
- * `warnings` (for example `workspace.cells.warnings.value`) are appended to the limitations. An audio fallback is a separate export.
+ * `warnings` (for example `workspace.cells.warnings.value`) are appended to the limitations. An audio fallback is a separate export. It lists content represented in standard DAWproject fields, required CLAP IDs and limitations; it does not claim that a particular DAW has passed import testing. It is a pure function of `Project`, so it also runs in Node. Call it before sharing.
  */
 export function portabilityReport(project: Project, warnings: readonly string[] = []): PortabilityReport {
   const tracks = project.tracks;

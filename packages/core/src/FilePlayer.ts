@@ -24,13 +24,16 @@ export interface FilePlayerOptions {
  * Backed by an HTMLAudioElement (streams; no full decode) — for music and
  * long-form audio. For polyphonic SFX use Sampler; for an in-memory single playhead, BufferPlayer. Spatial/EQ compose
  * externally via `player.output -> ...`.
+ * The cells are written only by the player, from the element's events and its own methods.
  */
 export class FilePlayer extends AudioProcessor<
   { volume: SchedulableParam; loop: Param<boolean>; playbackRate: Param<number> },
   {
+    /** True while playing; the state to render, also when `play()` rejects. */
     isPlaying: ReadonlyCell<boolean>;
     /** The playhead in seconds, updated on the element's `timeupdate` (about 4 Hz) and on seeks: right for a time label, too coarse to animate a playhead; read `position` per frame for that. */
     currentTime: ReadonlyCell<number>;
+    /** Track length in seconds; NaN until `loadedmetadata` fires. */
     duration: ReadonlyCell<number>;
     /** The element's `MediaError` after a load or decode failure, `null` otherwise and again once `src` is set. */
     error: ReadonlyCell<MediaError | null>;
@@ -146,7 +149,7 @@ export class FilePlayer extends AudioProcessor<
     return this._output;
   }
 
-  /** The media URL; assigning a new one stops playback, resets `cells.currentTime` to 0 and `cells.duration` to NaN until metadata loads. Null clears it. */
+  /** The media URL, tracked by effects; assigning a new one stops playback, resets `cells.currentTime` to 0 and `cells.duration` to NaN until metadata loads. Null clears it. */
   get src(): string | null {
     return this._srcCell.value;
   }
@@ -186,7 +189,7 @@ export class FilePlayer extends AudioProcessor<
   /**
    * Starts playback like `HTMLMediaElement.play()` and rejects with the element's own `DOMException`: `NotAllowedError` when the browser blocks
    * autoplay (play again from a user gesture), `AbortError` when a `src` change or `pause()` interrupts it, `NotSupportedError` with no `src` or an
-   * undecodable one. Nothing is swallowed.
+   * undecodable one. Nothing is swallowed, so catch it where the user can act (for example show a press-play notice on `NotAllowedError`) and ignore `AbortError`.
    */
   async play(): Promise<void> {
     if (!this.audio.src) throw new DOMException("FilePlayer has no src to play.", "NotSupportedError");

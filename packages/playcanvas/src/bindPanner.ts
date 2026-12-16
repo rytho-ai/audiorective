@@ -31,7 +31,8 @@ export interface PannerBinding {
  * `smoothing` 0, writes while the context is not running, and the first write
  * after 0.25 s of context time without an update jump instead. The call itself
  * writes once, as a jump, so the panner isn't silent-at-origin until the first
- * frame.
+ * frame. On a running context, `panner.positionX.value` right after a move reads the gliding value, not the target; pass
+ * `{ smoothing: 0 }` where code reads it back at once. There is no listener binding: add an `audiolistener` component to the camera.
  *
  * It does **not** own the panner's lifetime — it never disconnects or disposes
  * it. The `Spatial` (or whoever created the panner) owns teardown; this only

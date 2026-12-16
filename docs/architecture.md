@@ -2,26 +2,24 @@
 title: Architecture
 ---
 
-The audio layer must be fully operable without any UI framework. React (or any future binding) is a thin observation and mutation layer on top.
+This page is the contributor rulebook for where code lives. The audio layer must work without any UI framework. React or any other binding is a thin layer that reads and writes it.
 
 ## The Rule
 
-**All audio operations live as methods on `AudioProcessor` subclasses.** UI components call these methods — they never orchestrate audio logic themselves.
+**All audio operations live as methods on `AudioProcessor` subclasses.** UI components call these methods. They never orchestrate audio logic themselves.
 
 For how to write the class itself — skeleton, state, graph wiring, latency, lifecycle, tests — see [`authoring-processors.md`](./authoring-processors.md).
 
 ## The two axes
 
-The system has two independent spans, and a class can sit on one, the other, or both:
+A class can sit on the space axis, the time axis, or both:
 
 | Axis      | Owned by                        | Answers                                 |
 | --------- | ------------------------------- | --------------------------------------- |
 | **Space** | `AudioProcessor` → `AudioNode`s | what sounds, how it's wired, what it is |
 | **Time**  | `@audiorective/clock`           | when events happen, transport, tempo    |
 
-They compose rather than compete. A processor that needs timing **holds a `Clock`**; it does not become something-other-than-a-processor by doing so. Membership on the space axis is decided by one question only: does this class own `AudioNode`s and produce output?
-
-`apps/web/src/demos/sequencer`'s `DrumMachine` is the worked example — an `AudioProcessor` (master gain + four `Sampler`s, exposing `output`) that consumes a `Clock` for its scheduling.
+A processor that needs timing **holds a `Clock`** and stays a processor. Whether a class is a processor depends on one question: does it own `AudioNode`s and produce output? `DrumMachine` in `apps/web/src/demos/sequencer` is the example. It is an `AudioProcessor` (master gain and four `Sampler`s, exposing `output`) that takes its timing from a `Clock`.
 
 ## What belongs where
 
@@ -32,11 +30,7 @@ They compose rather than compete. A processor that needs timing **holds a `Clock
 - Parameter automation sequences (ramps, sweeps, scheduled transitions)
 - Any operation that touches `AudioContext.currentTime` or schedules values on `AudioParam`
 
-Look-ahead scheduling loops (sequencers, drum machines, loopers, transport
-start/stop/seek) belong to **`@audiorective/clock`** — see `docs/clock.md`. An
-`AudioProcessor` must not _reimplement_ them: no timer polling `currentTime`,
-no hand-rolled bar math, no bespoke start/pause/seek state. It delegates to a
-`Clock` and schedules from the `onTick` window it receives.
+Look-ahead scheduling loops (sequencers, drum machines, loopers, transport start, stop and seek) belong to **`@audiorective/clock`**; see [`clock.md`](./clock.md). An `AudioProcessor` must not reimplement them: no timer polling `currentTime`, no hand-rolled bar math, no custom start, pause or seek state. It delegates to a `Clock` and schedules from the `onTick` window it receives.
 
 **Holding a `Clock` is expected; reproducing one is the error.**
 
@@ -46,7 +40,7 @@ no hand-rolled bar math, no bespoke start/pause/seek state. It delegates to a
 - Presets, configuration objects
 - Any complex/nested state that doesn't own AudioNodes or do scheduling
 
-Classes that only hold structured state should **not** extend `AudioProcessor`. Use `Cell` instead.
+A class that only holds structured state must **not** extend `AudioProcessor`. Use a plain class with `Cell`.
 
 ### UI layer (React components, etc.)
 
@@ -58,7 +52,7 @@ Classes that only hold structured state should **not** extend `AudioProcessor`. 
 
 ## Layers and dependency direction
 
-Packages sit in four layers. An import points down, never up or sideways inside a layer.
+Packages sit in four layers. An import points down, never up, and never sideways inside a layer.
 
 ```
 Layer 4  Apps          apps/daw-studio, apps/skiff-rack, apps/slab-sampler, apps/earshot-gallery, apps/guitar-rig, apps/rhythm-game, apps/auto-pitch, apps/draw-synth, apps/dj-booth, a drum machine, a project-file tool, your app
@@ -71,7 +65,7 @@ Layer 1  Foundation    core
 Side     (core only)   react, threejs, playcanvas, devtools
 ```
 
-`widgets` and `daw` are parallel and never import each other. The app is the one place that knows both, and the wiring is app code. Each box in the diagram is a responsibility; the capability boxes `player`, `recorder`, `samples`, `pads`, `analysis`, `sequencer` and `launcher` are separate packages.
+`widgets` and `daw` never import each other. Only the app knows both, and the wiring is app code.
 
 | Module              | May import                                                                                      | Must not import                                              |
 | ------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
@@ -87,7 +81,7 @@ Side     (core only)   react, threejs, playcanvas, devtools
 
 ### Three kinds of capability module
 
-"Independent" means two things: the module imports no sibling, and it works when taken out alone. They are separate questions.
+A capability module is classified by whether it imports a sibling and whether it runs when taken out alone.
 
 | Kind           | Test                                                                     | Modules                                                                                          |
 | -------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
@@ -95,11 +89,11 @@ Side     (core only)   react, threejs, playcanvas, devtools
 | **Borrowing**  | Imports only core, but cannot run until the caller supplies an interface | `sequencer` (attaches to a clock or transport), `launcher` (attaches to a clock)                 |
 | **Composed**   | Imports a sibling capability module                                      | none; an exception needs a written reason and an edge that disappears when the feature is unused |
 
-A borrowing module names what it needs as a structural type in [core](./core-engine.md#shared-contracts), so `Timeline`, `Clock`, `PadBank` or the DAW runtime can each satisfy it without the module importing any of them. `SampleLibrary` previews through core `BufferPlayer` for the same reason: it stays standalone.
+A borrowing module names what it needs as a structural type in [core](./core-engine.md#shared-contracts), so `Timeline`, `Clock`, `PadBank` or the DAW runtime can satisfy it without being imported. `SampleLibrary` previews through core `BufferPlayer` to stay standalone.
 
 ### Features are not modules: the Mixer
 
-A feature the user sees usually spans three layers. To place a decision, ask whether it survives closing the view and whether it survives saving the file.
+A feature the user sees usually spans three layers. To place code, ask whether it survives closing the view and whether it survives saving the file.
 
 | Part of the Mixer                                | Owner         | Code                                                                                                                          |
 | ------------------------------------------------ | ------------- | ----------------------------------------------------------------------------------------------------------------------------- |
@@ -110,11 +104,11 @@ A feature the user sees usually spans three layers. To place a decision, ask whe
 
 The piano roll, arrangement, automation lanes, clip grid and step grid split the same way: gestures and drawing in `widgets`, saved content in `daw/project`, sound in a capability module or the runtime. A widget that takes a local structural contract (`step-grid`, `sample-browser`, `clip-grid`, `warp-markers`, `clip-envelope-editor`, `mountMixer`) works over a DAW project or over your own model.
 
-`effects` `Channel` and `SendBus` are the strip and send bus for any app, and the Workspace builds its strips from them. The strip is `Channel` with `channelCountMode: "max"`, so a mono track reaches the panner as mono and keeps the equal-power pan law. `soloRouting`'s per-edge decisions land on `channel.params.outputEnabled` (main output) and `send.enabled` (one send), and its strip decision folds into `channel.params.muted`. `Project` stays the only owner of gain, pan, mute and solo: `applyMixer` projects `ProjectTrack` values into the `Channel` params, the same way it once wrote plain nodes, and nothing reads them back. `trackMixerOutput` borrows `channel.tap`, the post-mute node ahead of the output gate.
+`effects` `Channel` and `SendBus` are the strip and send bus for any app, and the Workspace builds its strips from them. `soloRouting` decisions land on `channel.params.outputEnabled` (main output), `send.enabled` (one send) and `channel.params.muted`. `Project` is the only owner of gain, pan, mute and solo: `applyMixer` writes `ProjectTrack` values into the `Channel` params, and nothing reads them back. `trackMixerOutput` borrows `channel.tap`, the post-mute node ahead of the output gate.
 
 ### Inside the runtime
 
-`daw/runtime` splits by responsibility, not by layer: `Workspace` keeps the public API, transport and Project-edit reconciliation, and delegates to internal collaborators that depend on `daw/project` and the capability modules but not on `Workspace`.
+`Workspace` keeps the public API, transport and Project-edit reconciliation. It delegates to internal collaborators that depend on `daw/project` and the capability modules but never on `Workspace`.
 
 | Module                                  | Owns                                                                                                                                                                             | Reads                                                     |
 | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
@@ -134,7 +128,7 @@ The piano roll, arrangement, automation lanes, clip grid and step grid split the
 | A drum machine with its own buffers | `core`, `clock`, `sequencer`, `pads`    | `widgets` (step grid), `samples` (load or browse sound) | `daw`, `player`, `host`, `effects`, `midi`, `recorder`, `launcher`       |
 | A `.dawproject` tool in Node        | `core`, `daw/project`, `daw/dawproject` | `effects/equalizer-bands`, `midi`                       | `daw/runtime`, `clock`, `host`, `widgets`, the other capability packages |
 
-Keep the dependency direction downward. Bind widgets to the module that already owns the value. Store project data once, and keep temporary runtime state where it is used.
+Keep dependencies pointing down. Bind widgets to the module that already owns the value. Store project data once, and keep temporary runtime state where it is used.
 
 ## Examples
 
@@ -195,7 +189,7 @@ const handleFilterSweep = useCallback(() => {
 <input onChange={(e) => (synth.params.volume.value = Number(e.target.value))} />
 ```
 
-Setting `.value` is a direct property assignment on the Param abstraction. It's the intended interface between UI and audio. No need to wrap these in setter methods.
+Setting `.value` is the intended interface between UI and audio, so do not wrap it in a setter method.
 
 ### Wrong — sequencer as AudioProcessor when it has no audio nodes
 
@@ -227,19 +221,7 @@ class DrumSequencer {
 }
 ```
 
-`AudioProcessor` is for things that actually process audio (own AudioNodes, use scheduling). If a class just holds data, it's a plain class with `Cell`.
-
-Note what does _not_ decide this: whether the class holds a `Clock`. A pattern
-store that owns no nodes stays a plain class even if it schedules; a drum
-machine that owns samplers is an `AudioProcessor` even though a `Clock` drives
-it. The question is always node ownership — the space axis.
-
-## Why this matters
-
-1. **Testability** — Audio behaviors can be tested without mounting components or simulating DOM events.
-2. **Portability** — Same audio code works with React, Vue, Three.js, or no UI at all (headless, CLI, Node.js with web audio polyfill).
-3. **Clarity** — Components become declarative bindings. Audio classes own all temporal and scheduling complexity.
-4. **Composability** — Audio operations can call each other. A `Sequencer` can call `synth.filterSweep()` as part of a pattern, not just UI event handlers.
+Holding a `Clock` does not decide this. A pattern store that owns no nodes stays a plain class even if it schedules. A drum machine that owns samplers is an `AudioProcessor` even though a `Clock` drives it. The question is node ownership.
 
 ## Litmus test
 
@@ -251,14 +233,12 @@ If not, the logic is in the wrong layer.
 
 # UI/UI Separation — Decoupling React from Imperative Views
 
-The same principle extends to UI/UI: when React shares the screen with an imperative renderer (Three.js scene, Canvas2D, WebGPU, etc.), put **any state both views read or write** — selection, hover, mode, drag target, anything — on the engine as a `Cell` or `Param`. Both views then observe the engine independently.
-
-Do not let React own the shared state and thread it into the imperative side via refs or callbacks. That creates back-channels and lifecycle bugs.
+When React shares the screen with an imperative renderer (a Three.js scene, Canvas2D, WebGPU), put **any state both views read or write** on the engine as a `Cell` or `Param`. Selection, hover, mode and drag target are examples. Both views then observe the engine independently. Do not let React own that state and pass it to the imperative side through refs or callbacks.
 
 - React reads with `useValue(engine.foo)`, writes with `engine.foo.value = x`.
 - The imperative view reads with alien-signals `effect(() => engine.foo.$())`, writes with the same `.value =` setter.
 
-The React component for the imperative view collapses to a DOM host that constructs the scene class, mounts it, and disposes on unmount. No props, no `useRef` mirrors of React state, no callbacks crossing the boundary.
+The React component for the imperative view is a DOM host that constructs the scene class, mounts it, and disposes it on unmount. It takes no props and keeps no `useRef` mirrors of React state.
 
 ### Wrong — React owns state, scene needs back-channels
 
@@ -321,4 +301,4 @@ function TrackMatrix() {
 }
 ```
 
-The scene class becomes plain TypeScript — testable and mountable without React. The engine is the meeting point for _every_ observer. See `apps/sequencer-poc/src/scene/SpatialScene.ts` for a worked example.
+The scene class is plain TypeScript, so you can test and mount it without React. See `apps/sequencer-poc/src/scene/SpatialScene.ts`.

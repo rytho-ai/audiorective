@@ -91,7 +91,7 @@ export interface MidiToCvNote extends CancellableEvent {
  * A module that plays notes into control signals and is an `Instrument`: `MidiKeyboard`, a `MidiClip` or a DAW track can play into it.
  *
  * Outputs (jacks): `pitch`, `gate`, `velocity` and `trig` carry one channel per voice (`voices` of the instance); `bend`, `mod`, `ccA` and `ccB` are mono.
- * `pitch` is 1 per octave with 0 at C4 (MIDI note 60); `gate` is 0 or 1; `velocity` is 0 to 1; `trig` is 1 for 5 ms at every new note; `bend` is the wheel position
+ * `pitch` is 1 per octave with 0 at C4 (MIDI note 60) and `velocity` stays where it was after the gate falls; `ccA` and `ccB` follow the controllers numbered by the `ccA` and `ccB` params (default 74 and 71); `gate` is 0 or 1; `velocity` is 0 to 1; `trig` is 1 for 5 ms at every new note; `bend` is the wheel position
  * times the `bend` param (semitones), in octaves; `mod`, `ccA` and `ccB` are 0 to 1. `options.scale` multiplies each, for a rack with another convention.
  *
  * The `voices` param (1 to 16, default 16) is how many of the instance's voices (`options.voices`) are live, changeable while it plays: it sets `activeVoices`, so a rack's patch

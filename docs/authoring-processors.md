@@ -2,20 +2,13 @@
 title: Authoring AudioProcessor Subclasses
 ---
 
-How to write an `AudioProcessor` subclass — a synth, effect, sampler, analyser, or any class
-that owns Web Audio nodes. For the full API reference (types, options, every built-in
-processor) see [`core.md`](./core.md); this doc teaches the workflow, in the same
-wrong/right style as [`architecture.md`](./architecture.md).
+This page shows how to write an `AudioProcessor` subclass: a synth, effect, sampler, analyser, or any class that owns Web Audio nodes. The full API is in [`core.md`](./core.md). Each step below pairs a wrong example with a right one, as in [`architecture.md`](./architecture.md).
 
 ## 1. Skeleton
 
-Audio nodes are constructed as **locals before `super()`**, so the build callback can close
-over them. The callback returns `{ params, cells?, latency? }`. `output` is required on every
-processor; add `input` only when the processor transforms incoming audio (an effect), not
-when it produces audio from scratch (an instrument). Anything the rest of the class also
-needs on `this` gets assigned **after** `super()` returns — `this` isn't usable until then.
+The skeleton is the constructor shape every processor follows. Build audio nodes as **locals before `super()`** so the build callback can use them. The callback returns `{ params, cells?, latency? }`. Every processor needs `output`. Add `input` only for an effect, not for an instrument. Assign anything the class needs on `this` **after** `super()` returns.
 
-Declare both registries explicitly, for example `AudioProcessor<{}, {}>` for a processor with no reactive fields. Empty registries may be omitted from the build result: `super(context, () => ({ latency: 0 }))`. Registries with declared keys remain required and fully typed; `processor.params` and `processor.cells` are frozen objects even when empty.
+Declare both registries, for example `AudioProcessor<{}, {}>` for a processor with no reactive fields. You may then omit the empty ones from the build result: `super(context, () => ({ latency: 0 }))`. Registries with declared keys stay required and fully typed.
 
 ### Wrong — nodes on `this` before `super()`, no `output`
 
@@ -53,18 +46,12 @@ class Wobble extends AudioProcessor<{ depth: Param<number> }> {
 
 ## 2. State
 
-Three primitives cover a processor's reactive surface:
+A processor's reactive surface is made of params and cells. Pick the primitive by the kind of value:
 
 - **`param`** — plain `Param<T>`, or `SchedulableParam` when `bind` is an `AudioParam`.
-- **`schedulableParam`** — `SchedulableParam` without a real `AudioParam` to bind to (backed by
-  a phantom `ConstantSourceNode`).
-- **`cell`** — structured/complex data (step patterns, presets) via Immer `.update()`. Lives in
-  `processor.cells`, not `processor.params`.
-- **`readonlyCell(source)`** (imported from core, not a build helper) — a `cells` entry that outside
-  code can read and track but not write. Use it when a value may only change through a method
-  that validates it or has to start, stop or cancel something. Create the writable `cell` as a
-  local before `super()`, register `readonlyCell(local)`, and keep the local on a private field.
-  See `core.md` → ReadonlyCell.
+- **`schedulableParam`** — a `SchedulableParam` with no real `AudioParam` to bind to.
+- **`cell`** — structured data (step patterns, presets), changed with Immer `.update()`. It lives in `processor.cells`, not `processor.params`.
+- **`readonlyCell(source)`** (imported from core, not a build helper) — a `cells` entry that outside code can read and track but not write. Use it when a value may only change through a method that validates it or starts, stops or cancels something. Create the writable `cell` as a local before `super()`, register `readonlyCell(local)`, and keep the local on a private field.
 
 | Shape                   | When to use                                           | Result                                                                                 |
 | ----------------------- | ----------------------------------------------------- | -------------------------------------------------------------------------------------- |
@@ -73,8 +60,7 @@ Three primitives cover a processor's reactive surface:
 | `{ get, set }`          | Sync to non-AudioParam property                       | `Param<T>` with reactive effect                                                        |
 | `{ param, map, unmap }` | An AudioParam in another unit (dB over a linear gain) | `SchedulableParam`, values in the param's unit (see core.md, "Params in another unit") |
 
-A class that only holds structured state and owns no `AudioNode`s should not extend
-`AudioProcessor` at all — use a plain `Cell` class instead, per `architecture.md`.
+A class that only holds structured state and owns no `AudioNode`s should not extend `AudioProcessor`. Use a plain class with a `cell` instead, as `architecture.md` says.
 
 ### Wrong — a data-only class extends AudioProcessor
 
@@ -108,10 +94,7 @@ class DrumPattern {
 
 ## 3. Graph
 
-Wire the processor's internal audio graph with `this.defineGraph`, not direct
-`.connect()`/`.disconnect()` calls — it diffs edges on every reactive re-run, resolves latency
-compensation, and rejects a bare `AudioWorkletNode` at both the type and runtime level (wrap
-it in an `AudioProcessor` that declares `latency` instead).
+Wire the processor's internal audio graph with `this.defineGraph`, not with `.connect()` and `.disconnect()`. It updates the edges when reactive values change, applies latency compensation, and rejects a bare `AudioWorkletNode`. Wrap a worklet in an `AudioProcessor` that declares `latency`.
 
 ### Wrong — hand-rolled connect/disconnect for a conditional bypass
 
@@ -162,27 +145,15 @@ class Distortion extends AudioProcessor<{ bypass: Param<boolean> }> {
 }
 ```
 
-A falsy entry (`condition && [from, to]`) is simply skipped, so branches read as inline
-conditions rather than imperative rewiring. Endpoints can be an `AudioProcessor` (connects
-from its `output`) or an `AudioNode`; a sink can additionally be an `AudioParam` or
-`SchedulableParam` — `[lfo, filter.frequency]` — for modulation targets. Nested processors
-work the same way: `[oscillatorProcessor, filterEffectProcessor]` connects the first's
-`output` to the second's `input`.
+A falsy entry (`condition && [from, to]`) is skipped. An endpoint can be an `AudioProcessor` (connected from its `output`) or an `AudioNode`. A sink can also be an `AudioParam` or `SchedulableParam`, as in `[lfo, filter.frequency]`. `[oscillatorProcessor, filterEffectProcessor]` connects the first processor's `output` to the second's `input`.
 
-Raw `.connect()` is fine for a leaf connection inside the processor that never joins another
-path — a node that always feeds exactly one fixed destination and never participates in
-bypass, mixing, or compensation. The oscillator-to-shaper edge above could stay a raw
-`.connect()` if `Distortion` never bypassed it; once a second path joins at the same sink,
-move it into `defineGraph` so compensation and diffing see it.
+Raw `.connect()` is fine for a leaf node that always feeds one fixed destination and never takes part in bypass, mixing or compensation. Once a second path joins at the same sink, move the edge into `defineGraph`.
 
 ## 4. Latency
 
-`latency` is **processing delay** — the fixed delay before the earliest output for an impulse
-at `input` — not musical delay. A delay line, a reverb tail, chorus modulation: these are
-intentional and declare `latency: 0`. Only a processor that buffers beyond the current
-render quantum (worklet lookahead, an FFT hop) has real latency to declare.
+`latency` tells the engine how late a processor's output is, so it can line up parallel paths. It is **processing delay**, the delay before the earliest output for an impulse at `input`, not musical delay. A delay line, a reverb tail or chorus modulation declares `latency: 0`. Declare real latency only when the processor buffers beyond the current render quantum, such as worklet lookahead or an FFT hop.
 
-Declare it three ways in the build callback, or omit it to let `defineGraph` derive it:
+Declare it in one of three ways in the build callback, or omit it to let `defineGraph` derive it:
 
 ```typescript prelude=param
 latency: 512; // fixed sample count
@@ -190,18 +161,11 @@ latency: param({ default: 512 }); // changes at runtime (e.g. a limiter's lookah
 latency: Math.round(0.01 * ctx.sampleRate); // time-based — survives a sample-rate change
 ```
 
-Prefer the time-based form (`ctx.sampleRate`-derived) whenever the real-world delay is fixed
-in seconds/ms rather than samples — a sample-count literal silently changes duration if the
-context runs at a different rate.
+Use the time-based form when the delay is fixed in seconds. A sample-count literal changes the duration if the context runs at another sample rate.
 
-When a processor calls `this.defineGraph(...)` and declares no `latency`, it's derived: the
-longest path in samples from `input` to `output` through its own graph. Reserve an explicit
-declaration for processors whose true latency isn't visible in the graph — most commonly one
-wrapping an `AudioWorkletNode`, whose lookahead `defineGraph` can't see.
+When a processor calls `this.defineGraph(...)` and declares no `latency`, the longest path from `input` to `output` through its own graph is used. Declare it explicitly when the graph cannot show the delay, most often for a processor that wraps an `AudioWorkletNode`.
 
-For the runtime-ownership subtlety with a `param()`-created `latency` (dispose-tracking, the
-`AudioParam`-sink footgun), see [Latency (PDC) in `core.md`](./core-processors.md#latency-pdc) — this doc
-only covers the authoring decision, not the mechanism.
+For a latency made with `param()`, see [Latency (PDC)](./core-processors.md#latency-pdc).
 
 ### Wrong — sample-count literal for a time-based delay
 
@@ -227,25 +191,11 @@ super(ctx, ({ param }) => ({
 
 ## 5. Lifecycle
 
-`AudioProcessor.dispose()` already disposes every graph created via `defineGraph`, stops every
-effect registered via `effect()`, calls `dispose()` on every param in `params` (unregistering
-bind effects and `ParamSync`), disposes a `latency` param it created itself, and disconnects
-every internally-created `ConstantSourceNode` (the ones behind `schedulableParam` without a
-real `AudioParam`). Cells are **not** disposed — they're plain reactive containers with no
-audio-graph resources.
+`dispose()` releases what a processor owns. The base `AudioProcessor.dispose()` disposes every `defineGraph` graph, stops every `effect()`, disposes every param, disposes a `latency` param it created, and disconnects the hidden `ConstantSourceNode`s behind `schedulableParam`. It does **not** dispose cells, which hold no audio resources. It also removes the processor from every `AudioEngine` it was registered with (`engine.register(processor)`). `engine.unregister(processor)` releases one without disposing it.
 
-A subclass overriding `dispose()` must call `super.dispose()` and add cleanup for anything the
-base class doesn't know about: stopping a source node it started (`OscillatorNode.stop()`,
-`ConstantSourceNode.stop()`). A worklet node made with the `worklet` build helper (section 6) is
-already cleaned up: `dispose()` posts `{ dispose: true }` to its processor, clears `port.onmessage`, closes the port and disconnects it (the processor must answer the message by returning `false` from `process()`).
-`dispose()` also removes the processor from every `AudioEngine` it was registered with
-(`engine.register(processor)`), so adding and removing processors at run time does not leak;
-`engine.unregister(processor)` releases one without disposing it.
+A subclass that overrides `dispose()` must call `super.dispose()` and clean up what the base class does not know about, such as stopping a source node it started (`OscillatorNode.stop()`). A worklet node made with the `worklet` build helper (section 6) is already cleaned up.
 
-Connections: `connect(destination, output, input)` is undone by `disconnect(destination)` (every
-edge to that destination) or `disconnect(destination, output, input)` (only the edge on those
-ports; an omitted port matches any), so one of two edges from different output ports into the same
-destination can be removed alone.
+`disconnect(destination)` removes every edge to that destination. `disconnect(destination, output, input)` removes only the edge on those ports, and an omitted port matches any.
 
 ### Wrong — override dispose() without cleaning up owned sources
 
@@ -298,26 +248,11 @@ class Drone extends AudioProcessor<{ freq: SchedulableParam }> {
 
 ## 6. Worklet-backed processors
 
-A worklet-backed processor loads its module through `registerWorklet(ctx, name, source)` from
-`@audiorective/core` (also re-exported by `@audiorective/effects`) — it turns `source` into a Blob URL and calls `ctx.audioWorklet.addModule`,
-deduped per context so a second call for the same name and context is a no-op, and it works offline
-against an `OfflineAudioContext`. The processor itself constructs synchronously and exposes a `ready`
-promise that resolves once the module has loaded and the `AudioWorkletNode` is built and wired in; a
-`disposed` flag set in `dispose()` and checked in the `ready` continuation guards a dispose that
-happens before that promise resolves. The worklet's own `process()` must return `false` after it has
-been told to dispose, so the node can be garbage collected instead of running forever. `DynamicsCore`
-(`packages/effects/src/dynamics/DynamicsCore.ts`) is the reference implementation.
+A worklet-backed processor runs its DSP in an `AudioWorkletNode`. Load the module with `registerWorklet(ctx, name, source)` from `@audiorective/core` (also re-exported by `@audiorective/effects`). It calls `ctx.audioWorklet.addModule` once per name and context, and it works with an `OfflineAudioContext`. Register first and build second. With `createEngine`, create the context, await `registerWorklet(ctx, name, source)`, then call `createEngine(setup, { context: ctx })`.
 
-For a processor that builds its node synchronously, use the `worklet(name, options)` helper from the
-build callback instead of `new AudioWorkletNode`. The processor then owns the node: `dispose()`
-posts `{ dispose: true }` to it, clears `port.onmessage`, closes the port and disconnects it, so a
-listener on the port does not keep the node alive. Write the worklet so that
-`this.port.onmessage = (e) => { if (e.data && e.data.dispose) this.alive = false; }` and `process()`
-returns `this.alive`; a processor that always returns `true` stays in the page (and runs every
-render quantum) after the processor that made it is gone. Pass constructor data as `processorOptions`. The module must already be registered
-when the processor is constructed, so register first and build second; with `createEngine` that
-means creating the context, awaiting `registerWorklet(ctx, name, source)`, then
-`createEngine(setup, { context: ctx })`.
+Build the node with the `worklet(name, options)` helper in the build callback, not `new AudioWorkletNode`. The processor then owns the node. On `dispose()` it posts `{ dispose: true }` to the node, clears `port.onmessage`, closes the port and disconnects it. Write the worklet so it stops when told: `this.port.onmessage = (e) => { if (e.data && e.data.dispose) this.alive = false; }`, and `process()` returns `this.alive`. A `process()` that always returns `true` keeps running after its processor is gone. Pass constructor data as `processorOptions`.
+
+If the processor builds its node later, expose a `ready` promise that resolves once the module has loaded and the node is wired in. Set a `disposed` flag in `dispose()` and check it in the `ready` continuation, so a dispose before that point is honored. `DynamicsCore` (`packages/effects/src/dynamics/DynamicsCore.ts`) is the reference.
 
 ```typescript fragment: application sketch; app-specific classes or callbacks omitted
 class Crusher extends AudioProcessor<{}, {}> {
@@ -341,42 +276,34 @@ class Crusher extends AudioProcessor<{}, {}> {
 
 ### Messages and offline render: `settled()`
 
-A message posted with `port.postMessage` reaches the worklet's processor at no fixed time, and an offline render does not wait for it: `OfflineAudioContext.startRendering()` can run through its first frames, or the whole of a short render, before the processor has taken a message posted just before, so the render comes back silent (measured in Chromium: five 10 ms renders of a worklet told `{ level: 0.5 }` just before `startRendering()` gave peaks `[0.5, 0, 0, 0, 0]`). A long render hides it, because the message lands early in it. Built-in effects avoid it by taking their state through `AudioParam`s and `processorOptions`, which are in place at the first frame. A worklet that takes state or events by message needs the handshake:
+An offline render does not wait for `port.postMessage`. A short render can finish before the worklet has taken a message posted just before `startRendering()`, and then it comes back silent. Pass state through `AudioParam`s and `processorOptions`, which are in place at the first frame. A worklet that takes state or events by message needs this handshake:
 
 1. Opt the node in: `worklet(name, options, { settles: true })` in the build callback (or `this.watchWorklet(node, { settles: true })` for a node the processor builds itself).
 2. Have the processor answer: `this.port.onmessage = (e) => { if (e.data.settle !== undefined) this.port.postMessage({ settled: e.data.settle }); /* your own messages */ }`. Messages on a port arrive in order, so the answer proves every earlier message was handled.
 3. `renderOffline` awaits `settled()` of every such processor after `setup` returns, so nothing more is needed there. With your own `OfflineAudioContext`, `await processor.settled()` before `startRendering()`.
 
-`settled()` resolves at once for a processor with no opted-in worklet and rejects after 2 s (a `timeoutMs` argument changes it) naming the worklet that never answered, so a processor that forgot step 2 fails loudly instead of rendering silence. Messages posted after the render has started are not covered: schedule those up front, or use `renderTimeline`. A `defineModule` worklet has its own `module.settled()` for the jack-link protocol.
+`settled()` resolves at once for a processor with no opted-in worklet. It rejects after 2 s (a `timeoutMs` argument changes it) and names the worklet that never answered, so a missing step 2 fails loudly. Messages posted after the render has started are not covered: schedule them up front, or use `renderTimeline`. A `defineModule` worklet has its own `module.settled()`.
 
 ### Errors in `process()`
 
-A throw inside `process()` silences that processor for good and tells the page nothing unless something listens for `processorerror`. A node made by the `worklet` helper, or handed to `this.watchWorklet(node, { label })`, is listened to: the error lands in `processor.workletError` (a tracked `ReadonlyCell<Error | null>`, `null` until a throw; the message names the processor class and the worklet) and in `console.error`.
+A throw inside `process()` silences that processor for good. A node made by the `worklet` helper, or passed to `this.watchWorklet(node, { label })`, reports the error to `processor.workletError` (a tracked `ReadonlyCell<Error | null>`, `null` until a throw) and to `console.error`.
 
 ```typescript fragment: application sketch; app-specific classes or callbacks omitted
 const crusher = new Crusher(ctx);
 crusher.workletError.subscribe((error) => error && showToast(error.message));
 ```
 
-`watchWorklet` takes over the node's `onprocessorerror` handler and calls the one that was set before it, so assign your own first. Chromium delivers `processorerror` only to that handler attribute, not to `addEventListener`. A bare `AudioWorkletNode` an app creates outside any processor has no processor to carry the cell: set `node.onprocessorerror` yourself.
+`watchWorklet` takes over the node's `onprocessorerror` handler and calls the one set before it, so assign your own first. Set `node.onprocessorerror` itself on a bare `AudioWorkletNode` made outside any processor.
 
 ### A processor with several inputs and outputs: `defineModule`
 
-When the unit has several named inputs and outputs, or its description must drive more than one class (a catalog, a saved patch, an agent's tools), declare it with `defineModule` instead of a subclass. A module is an `AudioProcessor` whose params, jacks and paths are data: every jack is a `GainNode` the module owns, a worklet module has its jacks wired to the worklet's ports and its params bound to the worklet's `AudioParam`s by the library (with the port closed on dispose), and `Type.describe()` returns plain JSON. `paths` says which input reaches which output and whether the route delays, so the graph can refuse a loop that cannot sound. Load the worklet with `await Type.load(context)`, then construct synchronously. The full guide is [Modules](./modules.md).
+Use `defineModule` instead of a subclass when the unit has several named inputs and outputs, or when one description must drive more than one class (a catalog, a saved patch, an agent's tools). A module is an `AudioProcessor` whose params, jacks and paths are data. Every jack is a `GainNode`. `paths` says which input reaches which output and whether the route delays. Load a worklet module with `await Type.load(context)`, then construct synchronously. See [Modules](./modules.md).
 
 ## 7. Testing
 
-Both latency functions in `@audiorective/devtools` render a real `OfflineAudioContext`, so tests need
-a browser test environment, not jsdom — vitest browser mode with headless Chromium. A
-subtlety to plan around: an `AudioParam` ramp (or any automation) won't advance unless the
-node subgraph it lives on reaches `ctx.destination` — a disconnected or dangling node gets
-optimized out and its automation freezes, same as the ConstantSourceNode silencer trick
-described in `core.md`.
+The latency functions in `@audiorective/devtools` render a real `OfflineAudioContext`, so run tests in a browser environment (vitest browser mode with headless Chromium), not jsdom. An `AudioParam` ramp only advances if its node subgraph reaches `ctx.destination`.
 
-For every processor that declares `input` (an effect), write an `assertLatency` pin test —
-it's the default test for that shape of processor, not optional coverage. It sends a
-single-sample impulse into `input`, renders offline at each configured sample rate, and checks
-where the impulse arrives at `output` against the declared `latency`:
+Write an `assertLatency` test for every processor that declares `input`. It sends a single-sample impulse into `input`, renders offline at each configured sample rate, and checks where the impulse arrives at `output` against the declared `latency`:
 
 ```ts fragment: requires application-local modules
 import { assertLatency } from "@audiorective/devtools";
@@ -387,10 +314,7 @@ it("declares its latency correctly", async () => {
 });
 ```
 
-Write it once against the processor's current declaration and run it. A wrong declaration
-throws with a message that names the fix — the exact `latency: ...` line to paste into the
-build callback — so treat a failure as the test doing its job, not as something to work
-around.
+A wrong declaration throws a message that names the exact `latency: ...` line to use.
 
 ## 8. Checklist
 

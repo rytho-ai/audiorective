@@ -37,9 +37,11 @@ export interface AutomationOverlayOptions {
 }
 
 /**
- * Borrowed curve editor: arrow keys move, Enter toggles shape, Delete removes. Drags preview locally until release. A `"linear"` segment between points that differ shows a diamond at its middle:
+ * Borrowed curve editor over a waveform or other time view: double-click adds, drag or arrow keys move, Enter toggles shape, Delete removes. Drags preview locally until release.
+ * Supply `fromView` and `toView` for the view's time unit and pass the original curve, not preconverted points. `snap` receives view time, and Alt bypasses it. Finished gestures commit once; cancellation and external replacement leave authored data intact and keep the mounted identity.
+ * A `"linear"` segment between points that differ shows a diamond at its middle:
  * drag it up or down to bend the segment (the leaving point's `curve`, -1 to 1), double-click it or press Enter, Delete or Backspace on it to straighten it again, Arrow Up and Down on it (or
- * Shift + Arrow Up and Down on the point the segment leaves) to bend it by 5% of the axis. One bend, like one move, is one `onCommit`.
+ * Shift + Arrow Up and Down on the point the segment leaves) to bend it by 5% of the axis. One bend, like one move, is one `onCommit`. The diamond is focusable (`role="slider"`, -1 to 1).
  */
 export function createAutomationOverlay(options: AutomationOverlayOptions): TimeViewPlugin {
   const { maxValue, defaultValue, fromView, toView } = options;

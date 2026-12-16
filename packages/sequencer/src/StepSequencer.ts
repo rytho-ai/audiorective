@@ -45,8 +45,12 @@ export type StepSequencerOptions = Readonly<{
   /**
    * Called ahead of time for each hit that will sound, before its `hit` event listeners. May return a cleanup that runs if the hit is
    * retracted before its step ends (an edit re-queues it, the transport stops, pauses or seeks, or `dispose()` runs), like a React effect
-   * cleanup. After the step end nothing runs it, so a voice that outlives its step is the caller's to stop. After a retraction `onHit` can
-   * run again for the same hit.
+   * cleanup. After the step end nothing runs it, so a voice that outlives its step (a long sample, an open hat) keeps playing through `clock.stop()` or `pause()` unless the app stops it,
+   * for example with `bank.stopAll()`. After a retraction `onHit` can run again for the same hit, so keep it free of state a retraction cannot undo (do not count hits in it). After a refresh every
+   * hit still ahead of now is queued exactly once, a swung, offset or ratcheted hit whose step slot is already behind the new window included.
+   * The cleanup is told nothing about why it runs. A refresh retracts only hits that have not started; a stop, pause or seek also cuts the ones that sound. To take back only a hit that has not
+   * started (a duck, a choke, a counter), check `if (context.currentTime < hit.when) undo()`. `cancelScheduledValues(hit.when)` drops that value and every later one on the param, which is right
+   * only when this sequencer is the only writer of it.
    */
   onHit?: (hit: Hit) => void | (() => void);
   /**
@@ -55,6 +59,14 @@ export type StepSequencerOptions = Readonly<{
    * recomputed from the beats through the transport's timing; if both `beat` and `when` changed, `when` is `beatToTime(beat)` plus the `when`
    * delta (likewise `duration`). `random(key?)` is stable for the same `seed`, lane, loop, index and
    * `key`, so a retracted and re-queued hit gets the same number. Return the hit (changed or not), or `null` to drop it.
+   *
+   * It sees each hit that will sound, after `offset`, `swing`, `repeat`, `chance`, `muted` and `solo`. A seconds-only change is not tempo-locked: a fixed `when` push drifts off the grid as the tempo changes.
+   * One hit in, one hit out: it cannot add a hit (use a step's `repeat`). Only `beat`, `durationBeats`, `when`, `duration`, `velocity`, `pitch` and `values` of the result are read; `lane`, `index` and `loop` stay
+   * those of the input. Every result is checked: a `when` or `beat` that is not finite, a `duration` or `durationBeats` not above 0, a `velocity` outside 0..1 or a non-object throws an `Event transform ...` error.
+   * A `velocity` of 0 drops the hit, `values` and `pitch` are not range-checked, and a `when` earlier than the window's current time plays at that time. A dropped hit never reaches `onHit`, the `hit` event or the lane's sound.
+   * A transform never starts or cancels audio. Keep it pure, because a hit passes through it again after every re-queue: draw randomness from `random(key?)` with a different `key` per independent draw.
+   * The sequencer re-queues for its own edits only. When state the transform reads changes (a humanize amount, a mode flag), call `clock.refresh()` so pending hits pass through it again; sounding hits are unchanged.
+   * For a fixed push, swing or ratchet prefer the per-step and per-lane fields (`offset`, `swing`, `repeat`), which follow tempo and need no code.
    */
   transform?: HitTransform;
   /** Aborting the signal calls `dispose()`. */
@@ -64,7 +76,7 @@ export type StepSequencerOptions = Readonly<{
 /** Describes a per-step number the way `<input type="range">` does. */
 export type ParamRange = Readonly<{ min: number; max: number; step?: number; default: number }>;
 
-/** One lane. A string or number array is the shorthand for `{ pattern }`. */
+/** One lane. A string or number array is the shorthand for `{ pattern }`. Each lane loops on its own length and rate (true polymeter), starting at beat 0 of the transport; `lane.length` is the pattern's length. */
 export type LaneOptions = Readonly<{
   pattern: Pattern;
   /**
@@ -76,7 +88,11 @@ export type LaneOptions = Readonly<{
   swing?: number | `${number}%`;
   /** Order the lane walks its steps in. Default "forward". */
   direction?: StepDirection;
-  /** Plays one voice per hit into `lane.output` with the hit's `velocity`, `when` and `pitch`, held for the step's length, like `Sampler.trigger`; a retracted hit's voice is dropped. Needs `options.context`. Without it the lane only reports hits. */
+  /**
+   * Plays one voice per hit into `lane.output` with the hit's `velocity`, `when` and `pitch`, held for the step's length, like `Sampler.trigger`; a retracted hit's voice is dropped. Needs `options.context`. Without it the lane only reports hits.
+   * A note name (`"C4"`, the built-in triangle tone) or an `AudioBuffer` follows a step's `pitch`; a factory `(context, hit)` reads `hit.pitch` itself. A factory builds an unconnected, unstarted voice (`AudioScheduledSourceNode`
+   * or `{ output, sources, duration? }`): the lane connects it, starts every source at `hit.when`, scales it by the step's velocity once (`hit.velocity` is for timbre only), holds it for `hit.duration`, fades it out and frees it.
+   */
   sound?: Sound;
   /** Per-step numbers by name; each step holds one, and `hit.values` carries them. */
   params?: Readonly<Record<string, ParamRange>>;
@@ -128,15 +144,15 @@ export class HitEvent extends Event {
 export type Step = {
   /** 0..1; 0 is a rest. */
   velocity: number;
-  /** -0.5..0.5 of one lane step: moves the hit earlier or later. */
+  /** -0.5..0.5 of one lane step: moves the hit earlier or later, in beats before swing is added, so it follows tempo. A hit moved before the current time plays at once. */
   offset: number;
-  /** 1/16..4 lane steps: how long the hit lasts. */
+  /** 1/16..4 lane steps: how long the hit lasts, divided among the repeats of the step. It is the `hit.duration` a lane's factory voice is held for before it fades out; a one-shot buffer plays to its end. */
   length: number;
-  /** Integer 1..8: hits evenly spaced inside the step. */
+  /** Integer 1..8: hits evenly spaced inside the step, each lasting `length / repeat` steps. All repeats of one step share one `chance` draw: all play or none. */
   repeat: number;
-  /** Integer semitones -24..24. */
+  /** Integer semitones -24..24, carried as `hit.pitch`. A note name or `AudioBuffer` lane `sound` transposes itself (frequency, playback rate); a sound factory or `PadBank.trigger(id, { pitch })` receives it and applies it. */
   pitch: number;
-  /** 0..1 probability that the step plays. */
+  /** 0..1 probability that the step plays. The draw is a pure function of `seed`, lane, loop and the step's position in the loop, so the same step gives the same answer in every window, after any edit, re-queue or seek. */
   chance: number;
   /** Per-step values by name (the lane's declared `params`). */
   readonly values: Record<string, number>;
@@ -361,7 +377,12 @@ const stepKey = (hit: StepEvent): string => `${hit.laneId}:${hit.loop}:${hit.cou
  *
  * Every lane loops forever on its own length at its own rate (polymeter). `clock.attach(sequencer)`
  * is all the wiring a live edit needs: each committed change re-queues the transport's look-ahead. Hits reach `onHit`, `hit` events, a
- * per-lane `sound` and the optional `transform`.
+ * per-lane `sound` and the optional `transform`. A pattern string is `X` (velocity 1), `x` (0.8), `1`..`9` (tenths) and `.` (rest), spaces ignored; or an array of velocities.
+ *
+ * Hits are scheduled ahead and can be retracted: an edit that re-queues them, a stop, pause or seek, or `dispose()` retracts the pending ones. Without a `sound` a lane only reports hits.
+ * One sequencer attached to two clocks queues on both, and each clock re-queues after an edit. Detaching retracts that sequencer's pending hits and sets playheads and progress to `null`;
+ * the transport and other schedulers continue. Stopping a clock that others share stops them too, so dispose the sequencer, not the clock. A disposed sequencer cannot be attached again.
+ * Several step writes in one task re-queue once; wrap many in core's `batch` so observers see one change.
  */
 export class StepSequencer extends EventTarget {
   private readonly data;
@@ -902,7 +923,7 @@ export class Lane {
     this.host.setPattern(this.name, parsePattern(pattern));
   }
 
-  /** Step length: a `Time` or a `StepRate`. */
+  /** Step length: a `Time` or a `StepRate`. Each lane's counter runs from beat 0 forever, so changing `rate` or `length` on a playing lane re-derives the position from beat 0 and the lane may jump. */
   get rate(): Time | StepRate {
     return this.data().rate;
   }
@@ -920,7 +941,7 @@ export class Lane {
     this.host.patch(this.name, { swing: parseSwing(swing) });
   }
 
-  /** The order steps are walked in: "forward", "backward", or "bounce" (up and back without repeating the ends). */
+  /** The order steps are walked in: "forward", "backward", or "bounce" (up and back without repeating the ends: `0 1 2 1 0 1 ...` for 3 steps; a 1-step lane stays on step 0). `hit.index` is the step played; `hit.loop` counts every `length` counter steps from beat 0 whatever the direction. */
   get direction(): StepDirection {
     return this.data().direction;
   }

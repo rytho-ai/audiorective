@@ -391,7 +391,22 @@ type Drag = {
 /**
  * A pluggable, lane-aware step editor over a borrowed sequencer.
  * `sequencer` is a structural contract (`lanes`: per lane `length`, `rate`, `swing`, `direction`, `muted`, `solo`, `params`, `playhead` and `steps`),
- * so a `StepSequencer` or your own model fits. Disposeing the grid leaves the borrowed sequencer alone.
+ * so a `StepSequencer` or your own model fits. Disposing the grid leaves the borrowed sequencer alone.
+ * The grid follows tracked lane membership and length changes; the column count is the longest lane length. Define every custom parameter before mounting: the custom tab set is fixed at mount.
+ * Every step index passed to `formatStep(label, step)` and to plugin helpers is zero-based. `formatStep` names each cell for assistive technology (default `Kick step 3`), `laneLabel(name)` names a lane, and `labels` overrides the built-in strings.
+ *
+ * Header: a column header row (`Steps`, `Rate`, `Dir`, `Swing`) sits above the lanes. Each lane row has a name block, Mute and Solo toggles and those four columns, and every control writes the lane's setter.
+ * `Steps` and `Swing` are number boxes (`role="spinbutton"`): drag vertically, press Up/Right or Down/Left (Shift moves by 10), PageUp and PageDown, Home and End, scroll the wheel while focused, or double-click (or press Enter) to type a value; Enter commits, Escape cancels, and the value is clamped. `Steps` is limited to 1..128. `Swing` is the lane's 0..1 shown as a percentage: it delays every odd step by that share of half a step, a fixed beat offset that follows tempo. `Rate` is a select over the twelve straight and triplet rates, and `Dir` cycles forward, backward and bounce.
+ *
+ * Parameter tabs: a strip under the grid selects the per-step value to show and edit: Velocity, Offset, Length, Repeat, Pitch and Chance, then one tab per lane custom param (the union by id across lanes; a lane without it shows inert cells on that tab). Ranges come from the lane's `params` and the built-in step ranges.
+ *
+ * Cells: click toggles. A vertical drag edits the active parameter and does not also toggle; repeat takes 12 px per hit and pitch 3 px per semitone, both snap to integers, and every value stays inside its range. A value label (`65%`, `+3 st`, `x4`) shows while editing, on hover and on focus. A value drag calls the optional `sequencer.beginGesture()` when it starts and `commit()` on release or `cancel()` on a cancelled pointer, so a model that records history makes the drag one entry. A sequencer without it receives each write of the drag.
+ *
+ * Polymeter: cells beyond a lane's `steps` are dimmed and inert. Each lane's `playhead` is highlighted, a bar across the top follows the first lane with a non-null `progress`, and the ruler marks every 4th step. The Fold toggle hides lanes with no active step.
+ *
+ * Keyboard: the grid is one tab stop. Left and Right (or Home and End) move along a lane, Alt+Up and Alt+Down move between lanes, Enter and Space toggle, Up and Down adjust the active parameter by a fine step, and PageUp and PageDown by a coarse one (velocity 5% and 25%; pitch 1 and 12 semitones).
+ *
+ * The widget keeps every element across pattern changes and rebuilds cells only when the column count or the lane list changes.
  */
 export function mountStepGrid(root: HTMLElement, options: StepGridOptions): StepGridHandle {
   const { sequencer } = options;

@@ -65,7 +65,12 @@ export class Param<T> {
   private _stopEffect?: () => void;
   private readonly _validate?: (value: T) => void;
 
-  /** Calls `listener(value)` after each change (not on subscribe unless `immediate`); returns an unsubscribe function. Valid for useSyncExternalStore. */
+  /**
+   * Calls `listener(value)` after each change and returns a function that unsubscribes; `immediate: true` also calls it once now.
+   * Several writes in one `batch` call it once, and a write that leaves the value unchanged does not call it. It is bound, so it
+   * can be passed on directly (`useSyncExternalStore(x.subscribe, () => x.value)`). The listener runs untracked, and a
+   * subscription made inside an `effect` is not torn down when that effect re-runs.
+   */
   readonly subscribe = (listener: (value: T) => void, options?: { immediate?: boolean }): (() => void) =>
     subscribeTo(() => this.$(), listener, options);
 
@@ -201,6 +206,7 @@ export class Param<T> {
     this._stopEffect = undefined;
   }
 
+  /** Same as `dispose()`, so a param works with `using`. */
   [Symbol.dispose](): void {
     this.dispose();
   }

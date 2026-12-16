@@ -6,8 +6,33 @@ Modular toolkit for web audio development. Independent, composable packages that
 
 - `AGENTS.md` (this file) — contributor conventions for working in this repo
 - `docs/` — full API reference per package, also rendered on the site. Each package guide ends its API with an "Exports" section listing every name of every entry; `pnpm check:exports` fails when it drifts from the built declarations, and `node scripts/check-exports.mjs --write` regenerates it
+- Generated API blocks in `docs/` — `<!-- api: <pkg>[/<entry>] <names> -->` … `<!-- /api -->` holds a name's doc, signature and member table, filled from the built declarations and their JSDoc by `node scripts/gen-api.mjs --write`; `pnpm check:api-docs` fails when one is stale. Anything that explains one API (a member's behaviour, a default, a pitfall of one method) goes in its JSDoc, never in a hand-written doc paragraph, and a generated block is never edited by hand. A doc page keeps only what ties several APIs together, each idea with one example, and ends with a generated Reference section
 - `skills/` — consumer-facing skills (install via `npx skills add audiorective/audiorective`): `audiorective` for building apps, `audio-processor-authoring` for writing processors. See "Skills" below.
 - `evals/` — trigger and functional test sets for the skills, and API-affordance suites (`evals/affordance/`)
+
+### Writing a docs page
+
+A page in `docs/` is for a developer who wants to get a job done. Most readers need the finished conclusion, not how it was reached: state what to use and what to do, and leave out design history, alternatives that were considered, how a number was measured, and why the code is built the way it is. A pitfall stays, stated as what to do or avoid. It keeps:
+
+- which API to use, and in what order;
+- the pitfall that bites in normal use;
+- one example per idea.
+
+Everything else lives somewhere it is maintained with the code:
+
+- **One API's behavior** (a member, a default, an option, a limit, an error) goes in that API's JSDoc. It reaches the page through a generated block.
+- **Format edge cases, other applications' quirks and verification records** go on a compatibility page such as `dawproject-support.md`.
+- **Text that already exists elsewhere** is deleted, after a grep confirms it. Link to it instead.
+
+Writing style:
+
+- Plain words, one idea per sentence, no em-dash asides, American spelling.
+- Every statement is backed by the code, its JSDoc or a test; drop one you cannot back. Every example type-checks.
+- Start each section with one sentence on what the thing is for, so a newcomer can follow it.
+- Keep as little hand-written text as possible: link to a page or a generated block instead of restating it.
+- A heading's text is its anchor. Rename a heading only together with every link to it, including the skills' section names.
+- An example without `fragment:` in its fence is type-checked. Fix the example; do not turn it into a fragment.
+- A page over about 2,000 words of hand-written prose is a sign it mixes jobs. Split it into a hub and topic pages, as `core` and `daw` are.
 
 ## Monorepo Structure
 
@@ -148,7 +173,7 @@ The `schedulableParam` helper (without `bind`) creates a `SchedulableParam` back
 8. **No state duplication** — AudioProcessor owns all state. UI frameworks observe/mutate directly. No separate store.
 9. **Unified SchedulableParam** — one type regardless of backing. `bind` with AudioParam is an internal optimization, not a type distinction.
 10. **Observable state lives in `cells` or `params`** — for the capability packages as for core processors. A cell is the only store: no private field mirrored by `subscribe`. State whose change involves validation, playback or cancellation is registered as `readonlyCell(...)` over a private `Cell` and written only through the owner's methods; multi-field operations commit in one `batch`. Public readers are tracked, the owner's internal reads are `untracked`. Clock-derived values such as `position` stay plain getters. `getState()`/`subscribe()`, where a capability class has them, are thin wrappers over the cells. The tracking tests (`packages/{player,recorder,pads,sequencer,launcher,midi,daw}/tests/tracking*.test.ts`) enforce this: each tracked class is wrapped in `watch(...)`, and a completeness check fails when a public method or getter is neither exercised by a row nor excluded with a reason, so a new command or reader needs a row.
-11. **Light edits propagate; interrupting rebuilds are explicit** — a running `Workspace` (`daw/runtime`) applies light `Project` edits automatically (coalesced, serialized, errors in `cells.error`). A structural rebuild that stops audio and reloads hosts never runs by itself: topology changes set `cells.needsSync` and the caller runs `sync()`. See [Project edits](docs/daw.md#apply-project-edits-to-the-live-graph) for the waiting and error contract.
+11. **Light edits propagate; interrupting rebuilds are explicit** — a running `Workspace` (`daw/runtime`) applies light `Project` edits automatically (coalesced, serialized, errors in `cells.error`). A structural rebuild that stops audio and reloads hosts never runs by itself: topology changes set `cells.needsSync` and the caller runs `sync()`. See [Project edits](docs/daw-workspace.md#apply-project-edits-to-the-live-graph) for the waiting and error contract.
 
 ## Tests and CI
 

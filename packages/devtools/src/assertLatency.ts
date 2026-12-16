@@ -64,6 +64,8 @@ function formatMismatch(name: string, declared: number, runs: LatencyRun[], tole
  * Measures `build`'s processor and throws if its measured latency doesn't match
  * its declared latency (within `tolerance`) at every sample rate tested, and the
  * measured runs themselves agree on either a samples or a time model.
+ * It compares the declaration with `firstArrival`, within `tolerance` (default 1 sample). A linear-phase kernel is therefore declared at its first arrival, or given a `tolerance` that covers the pre-ring.
+ * A mismatch message names the measured values and suggests a samples or a time declaration. See `measureLatency` for the options and the impulse test.
  */
 export async function assertLatency(build: BuildProcessor, opts: MeasureOptions & { tolerance?: number } = {}): Promise<void> {
   const { tolerance = 1, ...measureOpts } = opts;

@@ -83,6 +83,8 @@ interface Arm {
  * `params.preDelay` is a delay before the convolver, so it is sample-accurate schedulable and writes smooth over 10 ms. `params.decay` is a plain `Param`, not audio-rate:
  * a write (clamped to 0.1..10) builds a new impulse response in a second convolver and crossfades the input to it over 20 ms while the old convolver rings its tail out, so a drag does not click.
  * Writes within 100 ms of the last swap coalesce into one swap with the latest value, and at most two older tails ring at once (an older one fades out over 50 ms).
+ * Before the context has run (`currentTime` 0) a write simply replaces the impulse response. The convolver normalizes the impulse response, so `wet` sets the reverb's level against the dry signal.
+ * It uses a `ConvolverNode` directly, not the `Convolver` effect, because it never loads anything.
  */
 export class Reverb extends Effect<{ decay: Param<number>; preDelay: SchedulableParam }> {
   static override readonly type: string = "Reverb";

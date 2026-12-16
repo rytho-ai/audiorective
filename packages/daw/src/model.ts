@@ -118,6 +118,7 @@ export type ProjectMidiEvent = Readonly<{
   /** Opaque associated note ID when provided; omitted for unassociated events and later loop passes. */
   noteId?: string;
 }>;
+/** In-memory audio: PCM channels at a sample rate. `addAudioClip` copies the Float32 channels, and `saveDawProject` writes them as interleaved 32-bit float WAV, keeping the sample values. */
 export type ProjectAudio = Pick<PCMData, "sampleRate" | "channels">;
 export type ProjectMarker = Readonly<{
   /** Position in project seconds. */
@@ -125,6 +126,10 @@ export type ProjectMarker = Readonly<{
   name: string;
 }>;
 
+/**
+ * An in-memory source. Treat a clip's `channels` as borrowed, read-only PCM: changing its typed arrays in place bypasses Project revisions and the buffer cache.
+ * A Workspace reuses one cached `AudioBuffer` for the same channel window, and moving a clip or changing its envelope keeps that buffer.
+ */
 export type PcmAudioSource = ProjectAudio &
   Readonly<{
     /** Excluded in this union branch; omit this field. */
@@ -143,7 +148,11 @@ export type MediaAudioSource = Readonly<{
   channels?: never;
 }>;
 export type AudioClipSource = PcmAudioSource | MediaAudioSource;
-/** Where an audio window sits inside its whole recording. */
+/**
+ * Where an audio window sits inside its whole recording: every audio clip is a window over a longer recording, so `resizeClip` may reveal audio from `clip.time - sourceOffset` to `clip.time - sourceOffset + sourceLength`.
+ * Splitting, resizing and moving keep the recording, and a PCM clip's samples after an extension equal the original take. A file-backed clip's recording is its `AudioMedia`, and its offset comes from `startFrame`.
+ * `duplicateClip` and `addAudioClip` start a new recording from the clip's current window. For a time-stretched clip `clip.stretch.source` carries the same two fields: the stretch source is a window of the original recording.
+ */
 export type AudioSourceSpan = Readonly<{
   /** Seconds into its recording where this audio begins. */
   sourceOffset: number;
@@ -476,7 +485,7 @@ const noteTimeBases = new WeakMap<MidiNotes, MidiTimeBase>();
 export class MidiClip {
   /** Always `"midi"`; tells a MIDI clip from an audio clip (`"audio"`). */
   readonly kind = "midi" as const;
-  /** The note model: `clip.midi.notes.value`, `clip.midi.edit(draft => ...)`, `clip.midi.setNotes(notes)`. */
+  /** The note model: `clip.midi.notes.value`, `clip.midi.edit(draft => ...)`, `clip.midi.setNotes(notes)`. Note selection belongs to the app, not the project. */
   readonly midi: MidiNotes;
   /** The unit of `time`, `duration`, `sourceOffset` and the note and event times: `"beats"` follow the tempo, `"seconds"` stay where they are when it changes (and have no loop). */
   readonly timeBase: MidiTimeBase;
@@ -631,7 +640,8 @@ export type WebClapDevice = Readonly<{
   state: Uint8Array;
   /**
    * The device's parameter table: id, name, range, default and the value the song sets, for every parameter the plug-in reported. It is empty until a Workspace has loaded the plug-in
-   * once (or a file carried it). The table is the authority for these values: the Workspace applies it after loading `state`, and keeps it equal to what the plug-in reports. Set a
+   * once (or a file carried it). The table is the authority for these values: after the Workspace loads the plug-in's `state` bytes it writes the table's values into the plug-in, so a value inside the bytes never disagrees with it, and it keeps the table equal to what the plug-in reports.
+   * The table is filled from the plug-in's own report the first time a Workspace loads it (no Undo step, no new version) and again when the plug-in reports other parameters; `project.setDeviceState` empties it, and `captureDeviceState` and the plug-in's own state refresh leave it alone. Set a
    * value with `project.setDeviceParameter`.
    */
   parameters: readonly DeviceParameterRecord[];
@@ -1434,13 +1444,15 @@ export class Project {
    * `MidiClip.midi`, which owns its notes.
    */
   readonly cells: Readonly<{
+    /** Counts structural commits. A note edit belongs to `MidiClip.midi` and does not advance it; read `content` to notice every saved change. */
     revision: ReadonlyCell<number>;
-    /** One version across structure and individual note edits. Pass it to `applyEdits` as `expectedVersion`. */
+    /** One version across structure and individual note edits, and every mixer change made inside an edit. Pass it to `applyEdits` as `expectedVersion`. A mixer value written directly (a fader, pan, mute, solo, macro, device parameter or master level moved outside `edit` and `applyEdits`) and a live plug-in state capture during a save do not advance it, so a continuous fader sweep does not make another writer's `expectedVersion` stale. */
     version: ReadonlyCell<ProjectVersion>;
     /** The labels of the next undo and redo, when there is one. */
     history: ReadonlyCell<Readonly<{ undo?: string; redo?: string }>>;
-    /** Every undo step (newest first) and then every redo step (newest first), with the author each one names. */
+    /** Every undo step (newest first) and then every redo step (newest first), with the author each one names. JSON-safe `{ id, label, author?, side }` rows, `side` being `"undo"` or `"redo"`. Authors are history only: they are not saved in the file, and not in `cells.version`. */
     historyEntries: ReadonlyCell<readonly HistoryEntrySummary[]>;
+    /** Re-runs for structural commits and note edits, so it suits a dirty flag; `content.value.midi.get(clipId)` holds that clip's current `notes` and `duration`. Commands such as `duplicateClip`, `resizeClip` and `splitClip` read content untracked, so calling one inside an `effect` does not subscribe it. */
     content: ReadonlyCell<ProjectContent>;
   }>;
   private readonly historyLabels = new Cell<Readonly<{ undo?: string; redo?: string }>>(Object.freeze({}));
@@ -1761,7 +1773,10 @@ export class Project {
     };
   }
 
-  /** Read a compact, JSON-serializable view and the version it describes. */
+  /**
+   * Read a compact, JSON-serializable view and the version it describes: the tracks with their timeline clips, and `session`, the scenes in order, each with the clips of its filled slots
+   * (`id`, `name?`, `kind`, `trackId`, `trackName`, `duration` and its `unit`, seconds for audio and beats for MIDI; a MIDI clip also lists `sourceOffset` and its `loop`).
+   */
   overview(): ProjectOverview {
     return projectOverview(this, this.cells.version.value);
   }
@@ -1773,14 +1788,24 @@ export class Project {
     return this.markers.filter((marker) => marker.name === query.name)[occurrence - 1];
   }
 
-  /** Match clips by exact track and half-open beat range; the default relation is `"overlaps"`. */
+  /** Match clips by exact track and half-open beat range (a `name` also filters); the default relation is `"overlaps"`. */
   findClips(query: ProjectClipQuery = {}): readonly ProjectClipSummary[] {
     return findProjectClips(this, query);
   }
 
   /**
    * Apply JSON-serializable operations in order as one undoable edit. A stale `expectedVersion` returns `conflict`;
-   * a step that cannot run returns `rejected` with its `opIndex`. Either way the Project is left as it was.
+   * a step that cannot run returns `rejected` with a `code` and its `opIndex`. Either way the Project is left as it was. The request is plain JSON, and the operations publish together.
+   * An operation with a field its type does not take (`{ type: "moveClip", clip, position, by: 2 }`) is rejected with `invalid-operation` naming the allowed fields, instead of being ignored.
+   * A position may give `atBeat`, `atSeconds` or both when they name the same moment at the tempo map as it is at that step (within 1e-6 s); both that disagree are rejected, so put tempo changes first in `ops`.
+   * `copyRange` with `placement: "insert"` opens room at `atBeat` on every track: later clips, tempo changes, markers and volume automation move later and keep their musical position, and a clip crossing `atBeat` is split.
+   * `copyRange` also copies the tempo changes inside the range: copying beats 32-48 to 48 where the range holds a change to 90 BPM at beat 40 leaves a second change to 90 BPM at beat 56, so the copy plays at its own tempo.
+   * A request whose final arrangement puts a clip it moved, resized or created (`moveClip`, `duplicateClip`, `addMidiClip`, `copyToArrangement`, the pieces of `copyRange`) on top of another clip is rejected with `code: "overlap"`, so adjacent clips can move together in any order;
+   * audio positions that round to the same frame are not an overlap, and `rippleDelete` overlaps the pieces it joins for its crossfade on purpose.
+   * An operation that makes clips, tracks or scenes takes `as: "name"`; a later step selects the clips as `{ fromCopy: "name" }` in `clip`, and a track or scene as `{ fromCopy: "name" }` in `trackId` or `sceneId`, so one request can add a track, put a MIDI clip on it and add notes.
+   * A request that changes nothing returns `status: "applied"` with no `id`, empty change lists and the same `version`, and records no history entry: a volume set to its current value or a clip moved to its own position leaves `cells.version` and history as they were,
+   * so another writer holding that version is not in conflict (`apply_edits` reports it as `noop`). A whole-list operation (`setTempoChanges`, `setTimeSignatureChanges`, `setMarkers`, `setVolumeAutomation`, `setTrackEffects`, `setTrackRouting`) that gets the list the Project already has changes nothing.
+   * `author` names who made the edit (see `edit`); anything but a non-empty string is `invalid-request`.
    */
   applyEdits(request: ProjectEditRequest): ProjectEditReceipt {
     assertProjectActive(this);
@@ -1832,7 +1857,11 @@ export class Project {
   /**
    * Group synchronous calls to this Project's clip, note, tempo, marker and volume-automation methods into one undoable edit.
    * If `action` throws, every step is rolled back and the error is rethrown.
-   * `options.author` names who made the edit (non-empty after trimming); the history entry records it and `undo({ author })` can pick it out.
+   * `options.author` names who made the edit (non-empty after trimming, else a `RangeError`); the history entry records it and `undo({ author })` can pick it out. An edit without an author is the person's.
+   * It is the entry for gestures that need PCM or other non-JSON data. Methods called outside `edit` or `applyEdits` apply immediately but are not recorded in undo. Everything the song holds joins the step: clips, notes, tempo, meter, markers, scenes, devices, volume automation,
+   * adding and removing tracks (with their clips, devices, volume automation and the routes that pointed at a removed bus), and the mixer (title, master volume, tuning tables, track name, volume, mute, solo, pan, routing, inserts and macros).
+   * The mixer value setters (`setTrackVolume`, `setTrackPan`, `setTrackMuted`, `setTrackSolo`, `setTrackMacroValue`, `setDeviceParameter` and `setMasterVolume`) called directly make no Undo step and no new `cells.version` (a running Workspace still applies them and `cells.revision` still advances);
+   * inside `edit` or `applyEdits` they are part of that edit and the version advances, so an edit that sets the same value overwrites a direct move without a conflict.
    */
   edit<T>(label: string, action: () => T, options: Readonly<{ author?: string }> = {}): T {
     assertProjectActive(this);
@@ -1852,7 +1881,9 @@ export class Project {
    * Undo the latest edit as one step. Returns `conflict` and changes nothing if something it touched has changed since.
    * With `expectedVersion`, any later change to the Project is a conflict.
    * With `author`, undo that author's newest edit instead, even when others edited after it; an edit that touches anything a later edit also touched is a `conflict`,
-   * as is one that added or removed a track a later edit used, or moved kept file content. With no edit by that author, `rejected` with `nothing-to-undo`.
+   * as is one that added or removed a track a later edit used, or moved kept file content (a `rippleDelete` or inserting `copyRange` on a song opened from a `.dawproject` that keeps content the model does not carry): undo those from the top. With no edit by that author, `rejected` with `nothing-to-undo`.
+   * The history is shared by every caller and holds up to 50 edits. An unrelated change, such as a fader move, does not block an undo, and a mixer edit is judged per value: an edit that set a track's level conflicts with a later change to that level only, not with a later mute, macro or insert change on the same track, which Undo leaves in place (the same for the title and the master level).
+   * An entry undone out of order goes to the top of the redo stack. A new edit clears the redo stack.
    */
   undo(options: Readonly<{ author?: string; expectedVersion?: ProjectVersion }> = {}): ProjectEditReceipt {
     return this.stepHistory("undo", options.expectedVersion, options.author);
@@ -2537,7 +2568,7 @@ export class Project {
     return this.store.value.masterVolume;
   }
 
-  /** Set the master level as linear gain: a finite number, 0 or more (1 is unity). Inside `project.edit` it joins that Undo step and the version; outside it makes neither. */
+  /** Set the master level as linear gain: a finite number, 0 or more (1 is unity). A running Workspace applies it in the same task turn. Inside `project.edit` it joins that Undo step and the version; outside it makes neither. */
   setMasterVolume(volume: number): void {
     assertProjectActive(this);
     if (!Number.isFinite(volume) || volume < 0) throw new RangeError("Project master volume needs a finite non-negative value.");
@@ -2556,7 +2587,7 @@ export class Project {
   /**
    * Set the song's tuning table, or clear it (`null`, 12-TET). Notes keep their keys; only what the keys sound like changes. Validated like `Tuning` says
    * (integer `reference.key` 0-127, `reference.hz` > 0, `period` > 0, `degrees` from 0, strictly ascending, each below `period`); an invalid table throws a RangeError and changes nothing.
-   * Writing the table the song already has changes nothing. One Undo step and a new version, like any song edit; operation `setTuning`.
+   * Writing the table the song already has changes nothing, so it makes no version and no history entry. One Undo step and a new version, like any song edit (recorded for Undo inside `project.edit` or as an `applyEdits` operation, which takes an `author`); Undo conflicts when a later change touched the same table. Through `applyEdits` an invalid table is rejected with `edit-failed`. Operation `setTuning`.
    */
   setTuning(tuning: Tuning | null): void {
     assertProjectActive(this);
@@ -2595,7 +2626,7 @@ export class Project {
     return this.store.value.meterMap;
   }
 
-  /** Replace the time signature changes. Each is `{ beat, numerator, denominator }`: beat 0 or more (unique), an integer numerator and a power-of-two denominator. A change at beat 0 sets the starting signature; without one the starting signature stays. A change starts a new bar where it sits. */
+  /** Replace the time signature changes. Each is `{ beat, numerator, denominator }`: beat 0 or more (unique), an integer numerator and a power-of-two denominator. A change at beat 0 sets the starting signature; without one the starting signature stays. A change starts a new bar where it sits. Changes are saved as `Arrangement/TimeSignatureAutomation` and are part of `project.edit` history. */
   setTimeSignatureChanges(changes: readonly TimeSignatureChange[]): void {
     assertProjectActive(this);
     const starts = changes.filter(({ beat }) => beat === 0);
@@ -2611,7 +2642,7 @@ export class Project {
     this.commit({ meterMap });
   }
 
-  /** Replace the tempo changes. Each is `{ beat, bpm }`: beat 0 or more (unique), `bpm` at least 1. A change at beat 0 sets the starting tempo; without one the starting tempo stays. */
+  /** Replace the tempo changes. Each is `{ beat, bpm }`: beat 0 or more (unique), `bpm` at least 1. A change at beat 0 sets the starting tempo; without one the starting tempo stays. A running Workspace rebases Clock's absolute AudioContext tempo events itself; await `workspace.flush()` when a following operation depends on the change. The map is saved as `Arrangement/TempoAutomation` with `hold` points. */
   setTempoChanges(changes: readonly TempoChange[]): void {
     assertProjectActive(this);
     const starts = changes.filter(({ beat }) => beat === 0);
@@ -2843,7 +2874,7 @@ export class Project {
     this.commit({ tracks: Object.freeze(tracks) });
   }
 
-  /** Set a track's colour: `#rrggbb` in either case (stored lowercase) or `null` for none. Anything else throws a `RangeError` and changes nothing. Names and colours need not be unique. */
+  /** Set a track's colour: `#rrggbb` in either case (stored lowercase) or `null` for none. Anything else throws a `RangeError` and changes nothing. Names and colours need not be unique. It is tracked, joins the surrounding `project.edit` as one Undo step, and carries the author like `setTrackName`. `read_project` lists each track's `color` (empty for none). */
   setTrackColor(trackId: string, color: string | null): void {
     assertProjectActive(this);
     const track = this.s.tracks.find((item) => item.id === trackId);
@@ -2856,7 +2887,8 @@ export class Project {
   /**
    * Move a track so it sits at position `index` of `project.tracks` once the move is done (0 is first; the other tracks shift). Audio, MIDI and bus tracks all move; the master is not in the list.
    * The same position is no change. Throws a `RangeError` for an unknown track or an `index` that is not an integer from 0 to `tracks.length - 1`, and changes nothing.
-   * Only the order changes: routing, sends and sidechains follow track IDs, not positions.
+   * Only the order changes: routing, sends and sidechains follow track IDs, not positions. It is tracked, joins the surrounding `project.edit` as one Undo step, and carries the author like `setTrackName`.
+   * Undo of a move puts the track back after its own neighbour and is refused (`conflict`) when someone else has reordered the tracks since.
    */
   moveTrack(trackId: string, index: number): void {
     assertProjectActive(this);
@@ -2870,7 +2902,7 @@ export class Project {
     this.commit({ tracks: Object.freeze(tracks) });
   }
 
-  /** Mute or unmute a track. Mute wins over solo. Default unmuted. Outside `project.edit` it makes no Undo step and no new `cells.version`. */
+  /** Mute or unmute a track. Mute wins over solo. Default unmuted. Outside `project.edit` it makes no Undo step and no new `cells.version`. A running Workspace applies it in the task turn that made the edit, so no `flush()` is needed for the sound to change; a burst of fader moves is applied in order without a click. */
   setTrackMuted(trackId: string, muted: boolean): void {
     assertProjectActive(this);
     const track = this.s.tracks.find((item) => item.id === trackId);
@@ -2878,7 +2910,7 @@ export class Project {
     this.replace(track, { muted }, {}, this.valueWriteIsEdit);
   }
 
-  /** Solo or unsolo a track; while any track is soloed the others are silent. Default off. Outside `project.edit` it makes no Undo step and no new `cells.version`. */
+  /** Solo or unsolo a track; while any track is soloed the others are silent. Solo follows the graph to and from a bus. Default off. Outside `project.edit` it makes no Undo step and no new `cells.version`. */
   setTrackSolo(trackId: string, solo: boolean): void {
     assertProjectActive(this);
     const track = this.s.tracks.find((item) => item.id === trackId);
@@ -2886,7 +2918,11 @@ export class Project {
     this.replace(track, { solo }, {}, this.valueWriteIsEdit);
   }
 
-  /** Set a track's stereo position from -1 (left) to 1 (right); 0 is centre, the default. Outside `project.edit` it makes no Undo step and no new `cells.version`. */
+  /**
+   * Set a track's stereo position from -1 (left) to 1 (right); 0 is centre, the default. Outside `project.edit` it makes no Undo step and no new `cells.version`.
+   * A channel pans a mono input with the equal-power law (about -3 dB per side at center). It pans a stereo input with the stereo law, which plays the same signal 1.41 times louder at center and 2 times louder at the sides.
+   * A track with a plug-in, an effect or a stereo clip uses the stereo law; a track of mono clips alone uses the mono law. When a device change switches a track between mono and stereo, the level glides over the 25 ms crossfade.
+   */
   setTrackPan(trackId: string, pan: number): void {
     assertProjectActive(this);
     const track = this.s.tracks.find((item) => item.id === trackId);
@@ -2895,7 +2931,11 @@ export class Project {
     this.replace(track, { pan }, {}, this.valueWriteIsEdit);
   }
 
-  /** Atomically replace the dry output and post-fader sends for one track. */
+  /**
+   * Atomically replace the dry output and post-fader sends for one track. The model rejects unknown targets and feedback cycles before changing the graph. It works with or without a live Workspace;
+   * a running Workspace rewires in the task turn that made the edit, without replacing devices or stopping the transport (a track added or removed in the same change waits for `sync()`), and `flush()` gives a deterministic routing readback.
+   * Removing a destination restores incoming main outputs to master and drops sends to the removed bus. Soloing a return keeps its inputs and suppresses their parallel dry outputs.
+   */
   setTrackRouting(trackId: string, routing: TrackRouting): void {
     assertProjectActive(this);
     const tracks = new Map(this.s.tracks.map((track) => [track.id, track]));
@@ -2939,7 +2979,10 @@ export class Project {
     this.replace(track, { routing: Object.freeze({ outputBusId: track.routing.outputBusId, sends }) }, {}, this.valueWriteIsEdit);
   }
 
-  /** Replace the ordered inserts (built-in filter, delay, EQ, compressor, limiter, reverb, or app-defined custom effects) after the track's WebCLAP devices. */
+  /**
+   * Replace the ordered inserts (built-in filter, delay, EQ, compressor, limiter, reverb, or app-defined custom effects) after the track's WebCLAP devices. Use it for headless project edits and await `workspace.flush()` when you need to wait for the effects to reflect the edit.
+   * A running Workspace applies the edit to the effects in the task turn that made it, preserving transport and loaded WebCLAP hosts. Apply editor mutations with it so the controls, audio and saved settings share one owner.
+   */
   setTrackEffects(trackId: string, effects: readonly EffectSlot[]): void {
     this.writeTrackEffects(trackId, effects, true);
   }
@@ -2985,7 +3028,10 @@ export class Project {
    * fader, pan and mute; the default) or `"post-fader"`. The key steers the insert without passing through it, and is saved on the slot by input name: `"sidechain"` on a `Ducker`, a `Compressor` (it detects from the
    * key only while its `external` is on) and a rack insert with a Sidechain In module. The source is the track's ID, so a rename changes nothing, and deleting the track leaves the entry in place (the input goes
    * silent and the Workspace reports it; Undo of the delete restores the sound). One Undo step and a new version, like any song edit; writing what the slot already has changes nothing. Throws for an unknown track,
-   * insert or source track, an invalid tap, and a source that would close a delay-free loop (the message names the tracks): see `sidechainSources` for the tracks that can be chosen.
+   * insert or source track, an invalid tap, and a source that would close a delay-free loop (the message names the tracks in order, such as `"Pad" sends to "Bus", "Bus" keys "Pad"`; a later send cannot close a loop through an existing sidechain): see `sidechainSources` for the tracks that can be chosen.
+   * A built-in compressor slot detects from its key while the slot names a `sidechain` source, and from its own audio otherwise; with a source that is gone the key is silence, so it does not compress. `Limiter` takes no key.
+   * The key lines up with the audio it steers and is never late. A key from a faster source than the audio at the insert is delayed to match. A key from a slower source (a kick track that reports latency) would arrive late, so the keyed track's audio is held back just enough before its inserts (a delay made only when needed), and the mix lags by that much like any latency; `cells.latency` includes it. Key delays and leads count against the 1 second limit of latency compensation.
+   * Connecting or clearing a key fades it over 15 ms; the key never reaches an output, so no click comes from the edit itself. A change that makes a track newly need compensation (a source that gains latency) steps its delay like any compensation edit. Offline renders wire the keys the same way, and a render does not refuse a song whose sidechain has no source: it renders the silent key.
    */
   setEffectSidechain(trackId: string, slotId: string, jack: string, source: Readonly<{ trackId: string; tap?: SidechainTap }> | null): void {
     assertProjectActive(this);
@@ -3024,7 +3070,7 @@ export class Project {
     return sidechainSources(tracks, trackId, slotId, jack);
   }
 
-  /** Apply both the ordered inserts and their macro settings as one Project edit. */
+  /** Apply both the ordered inserts and their macro settings as one Project edit. Macro settings are in `track.effectMacros`. Await `workspace.flush()` after structural effects edits. The rendered audio fallback carries the audible settings to other DAWs. */
   setTrackEffectPreset(trackId: string, preset: EffectPreset): void {
     assertProjectActive(this);
     const track = this.s.tracks.find((item) => item.id === trackId);
@@ -3047,7 +3093,7 @@ export class Project {
     });
   }
 
-  /** Set one effect macro of a track to a value from 0 to 1; its mapped effect parameters follow. Outside `project.edit` it makes no Undo step and no new `cells.version`. */
+  /** Set one effect macro of a track to a value from 0 to 1; its mapped effect parameters follow. Outside `project.edit` it makes no Undo step and no new `cells.version`. A running Workspace moves the native macro timeline and every mapped parameter on the audio thread in the task turn that made the edit, without stopping transport; bind a UI knob to `workspace.trackMacroValue` for reads. Project archives preserve mappings and positions in Audiorective metadata. */
   setTrackMacroValue(trackId: string, macroId: string, value: number): void {
     assertProjectActive(this);
     const track = this.s.tracks.find((item) => item.id === trackId);
@@ -3098,7 +3144,12 @@ export class Project {
    * (see `SamplerZoneInput`); a drum kit is one zone per key (`lowNote` equal to `highNote`). The audio is copied. Without a WebCLAP device and without a `WorkspaceOptions.instruments` entry for the
    * track, a note sounds every zone whose `lowNote`..`highNote` holds it, layered; each zone plays like a core `Sampler` with those options. The samples are saved in the `.dawproject` as WAV entries.
    * A zone whose `id` the track already has may leave `audio` out and keeps its sample, so a range or level changes without sending the audio again. An unknown or non-MIDI track, or an invalid
-   * zone, throws and changes nothing. Writing what the track already has changes nothing. One Undo step and a new version, like any song edit; operation `setTrackSampler`.
+   * zone (the message names the zone and the field), throws and changes nothing. Writing what the track already has changes nothing, so it makes no version and no history entry. It replaces the whole sampler: a zone you leave out is removed, and a zone you give takes defaults for the fields you omit.
+   * A pitched instrument is one zone over a key range; a drum kit is one zone per key (`rootNote` is then that key and the sample plays unshifted). Overlapping zones all sound: a key in two zones is two voices (a layered sound), and a key in no zone is silent. There are no velocity layers and no round robin; to switch between sounds, give them separate ranges.
+   * A new version like any song edit, recorded for Undo only inside `project.edit(label, …)` or as an `applyEdits` operation (one Undo step there, taking an `author`); called alone it cannot be undone. It conflicts on Undo when a later change touched the track's sampler.
+   * The `applyEdits` operation takes the same shape with `audio.channels` as plain arrays of numbers (suited to short sounds; set long ones through `project.setTrackSampler`). A running Workspace applies it as a light edit: notes already sounding on the old sampler end, and the next note plays the new one; Undo and Redo do the same.
+   * The saved sampler plays in the Arrangement, in Session clips, for generated notes and in every offline render, through the track's volume, pan, sends and inserts; it plays like the built-in sampler, so a tuning table moves each key's pitch, a note's `detune` and `expression` bend and shape it, and every zone gets the same note, so a layered key bends together.
+   * `project.overview()` and `read_project` list each track's zones (`id`, `name`, `lowNote`, `highNote`, `rootNote`, `release`, `volume`, `sampleRate`, `channels`, `frames`, `seconds`) and never the samples. Operation `setTrackSampler`.
    */
   setTrackSampler(trackId: string, sampler: TrackSamplerInput | null): void {
     assertProjectActive(this);
@@ -3115,6 +3166,8 @@ export class Project {
    * `parameters` the params it exposes as device parameters (`patchDeviceId(trackId)`; omitted for none) and `voices` how many voices its modules carry (1 to 16, default 8). Without a WebCLAP device and without a
    * `WorkspaceOptions.instruments` entry for the track, the track plays this patch. A lane on an exposed parameter that is no longer exposed goes in the same edit. An unknown or non-MIDI track or an invalid patch
    * throws and changes nothing; writing what the track already has changes nothing. Like any song edit it is part of the surrounding `project.edit`; to change the patch of a track that has one, use `editPatch`.
+   * A `midi-to-cv` module takes the track's notes (clips, a generator, `workspace.playNote` and Session clips all play into it: note on and off, pitch bend, the mod wheel, two controllers, the sustain pedal and all-notes-off) and an `audio-out` module sends the sound into the track's inserts (its `voices` jack sums the voices).
+   * The track plays its first WebCLAP device, else its `WorkspaceOptions.instruments` entry, else its patch, else its saved sampler. Detune and expression curves of a note are not applied (the sampler's `appliesExpression`), and the patch's own latency is not added to the track's.
    */
   setTrackPatch(trackId: string, patch: TrackPatchInput | null): void {
     assertProjectActive(this);
@@ -3241,6 +3294,8 @@ export class Project {
    * `"fx1.vcf1.cutoff"`), `depth` (-4 to 4, default 1) is how far a signal of +1 moves the parameter as a share of half its range. The parameter keeps its base (the song's value, an automation lane, a macro) and the route
    * adds to what is heard: see `workspace.effectModulation`. A pair can be routed once; `setTrackModulationDepth` changes a route. Part of the surrounding `project.edit` (one Undo step). Throws for an unknown track, modulator,
    * effect or parameter (a switch such as `enabled` and a reverb's `decay` cannot be moved), a depth outside the range and a route that exists.
+   * A negative depth inverts the signal. Adding or removing a modulator, a cable or a route while playing fades like a rack's cable (8 ms), and an offline render builds the same modulators on its own transport, so a render and the live sound agree.
+   * Routes follow their effects: removing an insert, or a rack insert's exposed parameter, removes its routes in the same edit. The song file keeps them under `modulation` in `audiorective/state.json` (state version 7); another DAW does not play them.
    */
   addTrackModulationRoute(trackId: string, route: Readonly<{ from: string; to: string; depth?: number }>): void {
     const track = this.modulationOf(trackId, "Project modulation route");
@@ -3305,6 +3360,7 @@ export class Project {
   /**
    * Replaces a track's whole modulation (the modulators' patch and the routes), checked against its effects like `addTrackModulationRoute`. This is what a saved song restores. Part of the surrounding
    * `project.edit`. Throws for an unknown track and an invalid modulation.
+   * A parameter's modulation range is what its routes can sweep. The heard value is the base plus the routes' sum, kept inside the parameter's range.
    */
   setTrackModulation(trackId: string, modulation: TrackModulation): void {
     const track = this.modulationOf(trackId, "Project modulation");
@@ -3449,6 +3505,9 @@ export class Project {
    * song content: it is saved, joins the Undo step and version of the surrounding `project.edit` or `applyEdits` (called directly it makes no step and no new `cells.version`) and a running Workspace applies it without a rebuild. Setting the value it
    * already has changes nothing. On a choice row of a built-in effect (`enabled`, a filter's `mode`; the row has `choices`) `value` may be one of the labels in `choices` instead of its index, and any other string throws a `RangeError` that lists them. A stepped parameter (`step: 1`) snaps the value to the nearest whole step from `min` (a tie goes up), so `53.9` applies as `54`; the method returns the value applied. Throws for an unknown device or parameter, a value outside the range, a WebCLAP device whose
    * parameter table is still empty (no Workspace has loaded it yet) and a parameter that a macro drives (set the macro with `setTrackMacroValue`).
+   * The running Workspace writes the value into the plug-in without a rebuild; while audio runs, the host moves a smooth parameter to the new value over 20 ms as value events 32 frames apart (Undo and Redo do the same), so a plug-in without parameter smoothing does not step its sound;
+   * an enum or a stepped parameter with fewer than 128 values (a switch, a mode) jumps at once, and a stopped or offline context takes every value at once. An effect smooths through its own Params. Its Undo step records the parameter, not the whole effect list: Undo puts back only the parameters the step set (a value the plug-in moved by itself meanwhile stays),
+   * and is a `conflict` only if that parameter changed since, not another parameter of the same track; a whole-chain `setTrackEffects` records the whole effect list.
    */
   setDeviceParameter(deviceId: string, parameterId: string, value: number | string): number {
     assertProjectActive(this);
@@ -3560,7 +3619,7 @@ export class Project {
     this.replace(track, { devices: Object.freeze(devices) });
   }
 
-  /** Replace a track's volume automation. Each point has a `time` in project seconds (0 or more, unique), a linear-gain `value` (0 or more), a `shape` of "linear" (ramp to the next point) or "hold" (keep the value until the next point) and, on a "linear" point, an optional `curve` from -1 to 1 that bends the ramp (see `AutomationPoint`; 0 is straight and is not stored, a `curve` on a "hold" point is dropped); the last point's shape is stored as "hold". An empty list clears it. */
+  /** Replace a track's volume automation. Each point has a `time` in project seconds (0 or more, unique), a linear-gain `value` (0 or more), a `shape` of "linear" (ramp to the next point) or "hold" (keep the value until the next point) and, on a "linear" point, an optional `curve` from -1 to 1 that bends the ramp (see `AutomationPoint`; 0 is straight and is not stored, a `curve` on a "hold" point is dropped); the last point's shape is stored as "hold". An empty list clears it. A running Workspace applies the curve on a separate gain stage, so mute, solo and the static track volume stay independent of it. */
   setVolumeAutomation(trackId: string, points: readonly AutomationPoint[]): void {
     assertProjectActive(this);
     const track = this.s.tracks.find((item) => item.id === trackId);
@@ -3600,7 +3659,15 @@ export class Project {
    * An empty list removes the lane, and a lane that does not exist yet is added after the others. While a lane exists a running Workspace plays it instead of the stored value. It is one Undo step
    * and a new version. Throws for an unknown device or parameter, a parameter a lane cannot drive and an invalid point.
    * A lane follows its target: removing a slot, a WebCLAP device or a send (`setTrackRouting`) removes its lanes in the same edit, `setTrackEffects` drops the lanes of a slot it gives another effect, and it refuses
-   * a table whose new range excludes a lane's point.
+   * a table whose new range excludes a lane's point; `setTrackEffectPreset` also drops the lanes of a parameter the new slot no longer has (an equalizer with fewer bands) and refuses a macro that would drive a parameter that has a lane.
+   * The same lane again changes nothing, `setDeviceParameter` keeps the lane, and a lane on `volume` is refused with a pointer to `setVolumeAutomation`. A lane is recorded per parameter, so Undo of one lane conflicts only with a later change to that lane. `rippleDelete` and an inserting `copyRange` move lane points exactly like the volume curve.
+   * The `applyEdits` and MCP operation `setParameterAutomation { deviceId, parameterId, points }` takes the volume points' shape (`atBeat` and/or `atSeconds`, `value`, `shape?`).
+   * A point's `curve` outside -1 to 1 throws `RangeError`. The MCP `apply_edits` tool accepts `curve`, and `read_automation` returns it only for a bent segment. Ripple delete and `copyRange` carry a cut bend on, within 1% of the range; playback follows a bend through seek, loop and live edits. `curve` is saved in the project JSON, like `shape`.
+   * A running Workspace starts, stops, seeks and loops an `AutomationCurve` for each lane with the transport; offline renders and `renderStems` build the same lanes. While a lane exists it wins over the stored value (the table value, `track.pan`, the send's `gain`), which is written again when the lane is removed.
+   * A pan, a send level and an effect parameter are audio-rate: the lane is scheduled on the parameter's `AudioParam`, sample-accurate. A WebCLAP parameter is a value event, so the lane gives the plug-in timed values: one at each point, and along a linear segment one every 10 ms (`WEBCLAP_LANE_STEP_SECONDS`; a stepped parameter is rounded to its grid and repeats nothing).
+   * Each value reaches the plug-in as a CLAP parameter event timed at the sample of its moment inside the render quantum, so a live page and an offline render program the same events. While a plug-in lane plays, the plug-in's reported value is not copied into `host.params` or the table; they keep the stored value, which the plug-in takes again when the lane goes.
+   * A custom effect's lane needs the parameter to be a `SchedulableParam` (`param({ bind: audioParam })` or `schedulableParam`); on a plain `Param`, or a parameter the effect does not expose, the lane stays in the song, is not played, and `workspace.cells.warnings` gets one line such as `Track "Lead" insert "fuzz": effect "myapp.fuzz" has no schedulable parameter "drive" (it is not bound to an AudioParam); its automation lane is not played.`
+   * A lane on a slot that passes dry (no definition) or on a plug-in that is not loaded is kept and ignored. A `wet` lane plays whatever the slot's `enabled` says: it overrides the bypass until the lane is removed. `read_project` lists a lane under `parameterAutomation`, and `read_automation({ deviceId, parameterId, range? })` returns its rows in the shape `setParameterAutomation` takes.
    */
   setParameterAutomation(deviceId: string, parameterId: string, points: readonly AutomationPoint[]): void {
     assertProjectActive(this);
@@ -3638,7 +3705,13 @@ export class Project {
   /**
    * Replace one MIDI controller lane of a MIDI track: the lane `{ expression, channel, controller }` takes `points` (project beats, 0 or more; integer values in the
    * controller's range, 0 to 127 or 0 to 16383 for `pitchBend`; shape `"linear"` or `"hold"`). An empty `points` removes the lane; a lane that does not exist yet is
-   * added after the others. See `ControllerLane` for the units and the step rule.
+   * added after the others. See `ControllerLane` for the units and the step rule. It is an undoable edit like `setVolumeAutomation` and part of the Project version, and `applyEdits` has the same operation (`setControllerLane`, positions as `atBeat` or `atSeconds`).
+   * Undo of a lane edit is recorded per lane: a later change to another lane of the track does not block it, a later change to the same lane does (`conflict`). `rippleDelete` and an inserting `copyRange` move lanes with the song and keep each ramp's values outside the range.
+   * When a run begins (a start, a seek, a loop wrap, the arrangement switched back on, a loop edit), the Workspace chases the position: it sends each device only the controller, program and bank-select values that differ from what it last sent, and sends a bank select before its program change.
+   * At one time, a track's messages play in this order: note-offs, program changes, controllers and pitch bend, then note-ons. A program change has no rest value and stays. An edit to a lane while playing refills the look-ahead from the new lane; a value already sent stays until the next message.
+   * A lane replaces the clips' own events for the same `(expression, channel, controller)` in Arrangement playback, offline renders and `exportMidiFile`. Lanes play in Arrangement only: while a Session clip holds the track, the track's lanes and the Arrangement events do not reach the device. A linear segment sends a message about every 1/32 beat when the rounded value changes, and a hold segment sends nothing between its points. Stop and pause put every moved performance controller back at rest.
+   * `exportMidiFile` writes the sampled messages into the track, merged with the clip events by beat, and the lane's messages come first at one beat. `importMidiFile` keeps controllers as clip events. A `.dawproject` file saves a lane as a `Points` beside the track's `Clips`, the form Bitwig Studio writes.
+   * `read_project` lists each lane and `read_automation` returns one in the rows this operation takes; `controller` is shown only for `channelController` (the controller number) and `polyPressure` (the key) and left out for the other expressions, so the rows read can be sent back unchanged.
    */
   setControllerLane(trackId: string, lane: ControllerLane): void {
     assertProjectActive(this);
@@ -3660,7 +3733,7 @@ export class Project {
     this.replace(track, { controllerLanes: Object.freeze(lanes) });
   }
 
-  /** Add an in-memory audio clip to an audio track at `time` in project seconds (0 or more). `audio.channels` are PCM at `audio.sampleRate`; `options` sets name, envelope, stretch and gain automation. */
+  /** Add an in-memory audio clip to an audio track at `time` in project seconds (0 or more). The clip copies the PCM. `audio.channels` are PCM at `audio.sampleRate`; `options` sets name, envelope, stretch and gain automation. */
   addAudioClip(trackId: string, audio: ProjectAudio, time: number, options: AudioClipOptions = {}): AudioClip {
     assertProjectActive(this);
     const track = this.track(trackId, "audio");
@@ -3748,7 +3821,7 @@ export class Project {
     return { clip, name };
   }
 
-  /** `linkedTo` is a MIDI clip (on the timeline or in a Session slot) whose notes the new clip shares (as `duplicateClip(..., { linked: true })` does); `data.notes` is then ignored. */
+  /** `linkedTo` is a MIDI clip (on the timeline or in a Session slot) whose notes the new clip shares (as `duplicateClip(..., { linked: true })` does); `data.notes` and `data.events` are then ignored (the group shares both), and only `duration` and `sourceOffset` are the new clip's own. With `timeBase: "seconds"`, `exportMidiFile` converts a seconds clip's position through the tempo map. */
   addMidiClip(trackId: string, data: ProjectMidiData, time: number, options: { id?: string; name?: string; linkedTo?: string } = {}): MidiClip {
     assertProjectActive(this);
     const track = this.track(trackId, "midi");
@@ -3793,7 +3866,7 @@ export class Project {
     );
   }
 
-  /** Move a timeline clip to a track of the same kind at `time`, in the clip's own unit (seconds for audio, beats for MIDI; 0 or more). */
+  /** Move a timeline clip to a track of the same kind at `time`, in the clip's own unit (seconds for audio, beats for MIDI; 0 or more). A MIDI clip keeps the same `midi` for an open editor. */
   moveClip(clipId: string, trackId: string, time: number): void {
     assertProjectActive(this);
     if (!validTime(time)) throw new RangeError("Project clip time must be finite and non-negative.");
@@ -3819,8 +3892,11 @@ export class Project {
 
   /**
    * A copy of a timeline clip at `time` (the clip's own unit: seconds for audio, beats for MIDI; 0 or more), on the same track or on `options.trackId`.
-   * The copy is independent; with `linked: true` it shares the source's MIDI notes instead, so `clip.midi.edit` or `setNotes` on any linked clip
+   * The copy gets a new ID and is independent; with `linked: true` it shares the source's MIDI notes instead, so `clip.midi.edit` or `setNotes` on any linked clip
    * changes all of them (one Undo step inside `project.edit`). Only MIDI clips link; `linkedClips` lists a clip's group and `makeClipUnique` leaves it.
+   * A linked copy has its own ID, position, length, window (`sourceOffset`), name and loop. Playback and offline renders hear an edit on every placement without `needsSync`.
+   * The group shares the whole timeline content, the notes and the clip's non-note MIDI events (as a DAWproject `reference` does). Undo or redo that would rewrite notes shared with a clip outside the step returns `conflict` and changes nothing when that clip was edited since.
+   * Window edits (`resizeClip`, `setClipSourceRange`, `setClipLoop`, `moveClip`, `removeClip`) keep clips linked. `splitClip`, `rippleDelete`, `copyRange` and `duplicateScene` make independent copies of the notes.
    */
   duplicateClip(clipId: string, time: number, options: Readonly<{ trackId?: string; linked?: boolean }> = {}): ProjectClip {
     assertProjectActive(this);
@@ -3863,7 +3939,7 @@ export class Project {
 
   /**
    * The other clips that share this clip's MIDI notes, timeline clips first in track and time order, then Session slot clips in scene and track order;
-   * empty when it is not linked. Works for a timeline or slot clip ID. Tracked.
+   * empty when it is not linked. Works for a timeline or slot clip ID. Tracked. `overview()` shows the same as `linkedTo: string[]` on a clip in `tracks` and in `session`, and `findClips()` on timeline clips; it is omitted when the clip is not linked.
    */
   linkedClips(clipId: string): readonly ProjectClip[] {
     const clips = [...this.tracks.flatMap((track) => track.clips), ...this.slotClipsInOrder()];
@@ -3959,7 +4035,14 @@ export class Project {
    * Repeat part of a clip's content until the clip ends, or stop repeating with `null`. A MIDI clip takes beats in its own note time from its
    * content start (`{ startBeat, endBeat }`, any positive end); an audio clip takes seconds of its recording (`{ startSeconds, endSeconds }`,
    * ending inside the recording), the frame `sourceOffset` is in. The clip plays from its start to the loop end, then repeats the loop; a
-   * `resizeClip` right edge may then reach past the content. It replaces the clip, so Undo restores it.
+   * `resizeClip` right edge may then reach past the content (audio may pass the end of the recording). It replaces the clip, so inside `project.edit` Undo and Redo restore it, and `duplicateClip` keeps it. `clip.loop` is `undefined` without one. `0 <= start < end` holds for both kinds; `endSeconds` may not pass `sourceLength`.
+   * A looped clip plays its content from its start (`sourceOffset`) up to the loop end, then repeats `[start, end)` until the clip ends; a clip whose `sourceOffset` is at or past the loop end enters the loop at its start. The left edge keeps its rules: a clip trimmed on the left starts where its playback was
+   * (its `sourceOffset` moves to the content beat or recording second being played), and extending it to the left moves `sourceOffset` earlier. The loop is in content units, so no edge move changes it. `splitClip` keeps the loop on both pieces.
+   * Audio repeats play as one `AudioBufferSourceNode` with `loop`, `loopStart` and `loopEnd`. A file-backed clip reads the frames from its entry point to the loop end once, and loops that buffer. Gain automation times are seconds of the recording: on each pass the curve is read at the position being played, and the value steps from the curve's last frame to its first. Offline renders use the same scheduler.
+   * A MIDI loop repeats the notes that start inside it on every pass and cuts each note at the loop end. The clip's own notes are the only copy, so a note changed through `clip.midi` changes in every repetition. Notes after the loop end never play, and a note that began before the loop start is not retriggered on the repeats.
+   * Edge fades set at the recording's start and end smooth every audio seam. A file-backed clip whose first pass starts far before its loop decodes everything from the entry point to the loop end into memory, so enter at or inside the loop when you can.
+   * In the Session, fades are not applied (gain and gain automation are), file-backed audio has no Session clip, and a MIDI clip plays only its loop on each pass. The lead-in before a loop and an entry inside it are Arrangement-only. `renderSession` renders the same stretch as the Session plays.
+   * A time-stretched clip cannot loop, and stretching a looped clip drops its loop. `setClipLoop(id, null)` on an audio clip plays the recording straight on from `sourceOffset`, so it cuts the clip to the audio the recording holds from there (`end <= sourceLength`) and drops a fade-out whose edge moved.
    */
   setClipLoop(clipId: string, loop: BeatRange | SecondsRange | null): void {
     assertProjectActive(this);
@@ -4042,7 +4125,7 @@ export class Project {
     return this.store.value.clipNames.get(clipId);
   }
 
-  /** Set a clip's display name. It lives beside the clip, so playback and open editors are untouched. */
+  /** Set a clip's display name. Names are saved as the standard DAWproject clip name, and `findClips({ name })` and a `fromCopy` selector filter by them. It lives beside the clip, so renaming never touches playback or open editors. */
   setClipName(clipId: string, name: string): void {
     assertProjectActive(this);
     const normalized = normalizeClipName(name);
@@ -4065,7 +4148,12 @@ export class Project {
     return { clipNames: next };
   }
 
-  /** Replace the clip's playback gain and fades while borrowing the same source PCM. */
+  /**
+   * Replace the clip's playback gain and fades while borrowing the same source PCM; a running Workspace applies the edit. Use linear gain and clip-local seconds.
+   * Read the result back from `clip.envelope`: `undefined` while the clip has unity gain and no fades (`clip.envelope ?? unityClipEnvelope` is always a full envelope). A MIDI clip has no envelope. `addAudioClip` takes the same envelope as `options.envelope`.
+   * Trimming and splitting preserve fades on retained edges and start new edges with zero fade. PCM trims share their original backing allocation, and file-backed clips continue to read only scheduled windows.
+   * Playback applies the envelope to in-memory clips and file-backed windows, including after a seek into a fade; Session PCM loops apply it on each pass.
+   */
   setAudioClipEnvelope(clipId: string, settings: ClipEnvelope): AudioClip {
     assertProjectActive(this);
     const where = this.locate(clipId);
@@ -4080,7 +4168,12 @@ export class Project {
     return next;
   }
 
-  /** Set gain automation in original source seconds. An empty curve clears it. */
+  /**
+   * Set gain automation in original source seconds, before stretch. An empty curve clears it. The curve multiplies the clip's constant gain and fades, and track automation runs separately.
+   * A gain-only edit updates playing Arrangement voices at their current source position; use `await workspace.flush()` when a following operation needs the applied change.
+   * A point may carry `curve` (-1 to 1) to bend its linear segment, as for `AutomationPoint`. Moving, stretching or warping a clip preserves its points. Trimming or splitting updates `clip.gainAutomation.sourceStart` to the first retained source frame in seconds;
+   * points outside the visible window still guide interpolation. PCM, file-backed playback, clip and range audition, and newly launched Session PCM apply the curve; an already launched Session clip uses the curve from its launch.
+   */
   setAudioClipGainAutomation(clipId: string, points: readonly AutomationPoint[]): AudioClip {
     assertProjectActive(this);
     const where = this.locate(clipId);
@@ -4305,8 +4398,12 @@ export class Project {
   }
 
   /**
-   * Move a clip's edges, keeping its ID and name. Edges are absolute timeline positions in the clip's unit (seconds for audio, beats for MIDI);
-   * an omitted edge stays. Audio stays aligned in time and can reveal any part of its recording; MIDI can extend into empty space.
+   * Move a clip's edges, keeping its ID and name; it is one `project.edit` step. Edges are absolute timeline positions in the clip's unit (seconds for audio, beats for MIDI), like `moveClip`;
+   * an omitted edge stays. Audio stays aligned in time: moving the left edge earlier reveals earlier audio from the recording, and moving it later trims. Both audio edges must stay inside the recording
+   * (`start >= clip.time - clip.sourceOffset`, `end <= clip.time - clip.sourceOffset + clip.sourceLength`), otherwise it throws and changes nothing.
+   * A MIDI clip stays aligned the same way and nothing is deleted: a start edge moves `time` and `sourceOffset` together, the end edge moves `duration`, and moving an edge back out shows the same notes again.
+   * A MIDI edge may reach into empty content, and its `time` stays at or after 0. A moved edge has no fade; an unmoved edge keeps its fade.
+   * A MIDI clip keeps its `midi` object, so an open editor stays valid but must re-read the clip's `time`, `duration` and `sourceOffset`. Stored note positions are not rewritten when the tempo changes.
    */
   resizeClip(clipId: string, edges: { start?: number; end?: number }): ProjectClip {
     assertProjectActive(this);
@@ -4327,7 +4424,7 @@ export class Project {
    * content) and keeps its notes: the window is `sourceOffset = start`, `duration = end - start`.
    * On a looped clip the range is the new loop and the point the clip starts from (a slip): `loop = { start, end }`, `sourceOffset = start`, and `time`, `duration`, fades and
    * the clip's place stay, so it keeps filling the same stretch of the timeline and now repeats that part (a MIDI `start` must be `>= 0`, as for `setClipLoop`).
-   * On a time-stretched audio clip the range is in seconds of the clip's stored (stretched) audio, as `clipRecording` shows it, so it can only narrow the clip; the stretch ratio and warp anchors are kept.
+   * On a time-stretched audio clip the range is in seconds of the clip's stored (stretched) audio, as `clipRecording` shows it, so it can only narrow the clip; the stretch ratio and warp anchors are kept. Fades and gain automation stay with the clip (the automation's `sourceStart` moves with the new start). A time-stretched clip may shrink, but extending it throws: set its ratio to 1 first. A MIDI clip keeps its `midi` object, so an open editor stays valid but must re-read `time`, `duration` and `sourceOffset`.
    * Wrap it in `project.edit` for one Undo step, like the other clip operations.
    */
   setClipSourceRange(clipId: string, range: { start: number; end: number }): ProjectClip {
@@ -4443,7 +4540,7 @@ export class Project {
     });
   }
 
-  /** Split a timeline clip at `offset`, measured from the clip's start in its own unit (seconds for audio, beats for MIDI): `0 < offset < duration`. The left piece keeps the original ID; the right piece gets a new one and the clip's name. */
+  /** Split a timeline clip at `offset`, measured from the clip's start in its own unit (seconds for audio, beats for MIDI): `0 < offset < duration`. The left piece keeps the original ID; the right piece gets a new one and the clip's name. Audio boundaries round to samples. A MIDI clip becomes two independent clips that each keep all the content: the left keeps `sourceOffset` and gets `duration = offset`, the right starts `offset` later with `sourceOffset += offset`. A looped clip keeps its loop on both pieces and the right piece continues where the loop was. Stored note positions are not rewritten when the tempo changes. */
   splitClip(clipId: string, offset: number): readonly [ProjectClip, ProjectClip] {
     assertProjectActive(this);
     const { track, clip } = this.clipAndTrack(clipId);
@@ -4479,7 +4576,13 @@ export class Project {
    * Remove a half-open range from the whole song. Clips after it move earlier by its length (audio by seconds, MIDI by beats), clips across it
    * are trimmed or split, and markers, tempo changes and track volume automation follow. `crossfade` (`true` for 5 ms, `false` or omitted for none, or seconds) overlaps the audio pieces that
    * meet at the range's start, centred on the join. It is atomic: inside `project.edit` it joins that Undo step, on its own it is one Undo step
-   * labelled "Ripple delete" that a failure rolls back entirely.
+   * labelled "Ripple delete" that a failure rolls back entirely; inside an open `project.edit` a failure rolls the whole edit back if the error leaves the callback. Through `applyEdits` it is one labelled step.
+   * `range` is a half-open `{ startBeat, endBeat }` or `{ startSeconds, endSeconds }`; a range in one unit converts to the other through the tempo map as it was before the edit. An invalid range or crossfade throws and changes nothing (`applyEdits` rejects with `invalid-operation`).
+   * A piece is a window too, so it keeps the content its source had behind the window. A clip across the start keeps the part before it, a clip across the end keeps the part after it, a clip across both becomes two clips, and a clip inside it is removed, all through `splitClip`, `resizeClip` and `removeClip`, so IDs, names, untouched fades and the whole recording behind each audio clip stay.
+   * Markers inside the range are removed and later ones move earlier. Tempo changes inside it are dropped, later ones move earlier by the beats, and the tempo in effect at the range's end applies from its start, so the music after the cut keeps its tempo and lands at exactly `oldSeconds - length`.
+   * Track volume automation drops the points inside the range, moves later ones earlier and adds a point at the range's start with the curve's value at its old end. Clip gain automation is source-relative and stays.
+   * A crossfade sets `fadeOut` and `fadeIn` to the overlap: the left piece's end extends by half and the right piece's start moves earlier by half into the real recording; a side with less hidden audio shrinks the overlap to twice what the smaller side can give. MIDI is not crossfaded.
+   * Each piece made by a split has independent notes, even for a linked clip.
    */
   rippleDelete(range: TimeRange, options?: { crossfade?: boolean | number }): void {
     assertProjectActive(this);

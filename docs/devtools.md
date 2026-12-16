@@ -10,11 +10,11 @@ npm install -D @audiorective/devtools
 
 ## Measure rendered samples
 
-These synchronous functions take mono `Float32Array` samples in Node or the browser. Run them offline, outside the audio callback. Check `controls.passed` before trusting a reading. It combines `positive` (a known signal was detected) and `negative` (an untouched signal was clean). These probes test the meter. They cannot prove that a particular recording exposes every defect.
+These synchronous functions take mono `Float32Array` samples in Node or the browser. Run them offline, outside the audio callback. Check `controls.passed` before trusting a reading: it means a known signal was detected and an untouched signal was clean. The controls test the meter. They cannot prove that a recording exposes every defect.
 
 ### Exact frequency
 
-`measureTone` applies a Hann window and projects directly at the requested frequency with window gain compensation. Use a steady segment with several cycles and well-separated tones. A nearby component can leak into the reading. The positive control measures a unit sine at the same frequency and length within 0.01 dB. The negative measures silence. For harmonics, repeat at multiples of the fundamental below half the sample rate.
+`measureTone` reads the level of one frequency in a steady segment.
 
 ```ts
 import { measureTone } from "@audiorective/devtools";
@@ -29,7 +29,7 @@ console.log(level.amplitude, level.peakDbFS); // about 0.5 and -6.02
 
 ### Known linear crossfade
 
-`analyzeCrossfade` compares the actual change with the expected blend of sample-aligned old-only and new-only renders. It flags a relative departure (`dRel`) above 0.05 or a blend fraction jump (`mStep`) above 0.2. The fraction is evaluated only where the two signals differ by more than a quarter of their maximum separation. Check `change` too. Nearly identical renders give little evidence. The diagnostic `briefRatio` compares maximum adjacent jumps and can miss a hard switch onto a steep wave.
+`analyzeCrossfade` checks that a setting change faded like a linear blend of an old-only render and a new-only render. Pass three sample-aligned renders.
 
 ```ts
 import { analyzeCrossfade } from "@audiorective/devtools";
@@ -42,11 +42,9 @@ if (!swap.controls.passed) throw new Error("Check the crossfade meter");
 console.log(swap.click, swap.dRel); // true, 1
 ```
 
-The internal checks score a known hard step and an unchanged copy. For a real engine, also render a deliberate hard switch and a no-change trial at several phases.
-
 ### Voice or pitch shifter
 
-`scanClicks` looks for sharp edges without a matching edge one pitch period away (70–1100 Hz). It scans complete 128-sample frames that overlap the requested interval. A trailing partial frame cannot set the reference ceiling. Each frame chooses the period with the least unmatched second difference. A frame counts when its peak exceeds the background by more than `threshold` (default 0.2 full scale). Controls use a clean sine and a 0.4 step at the chosen threshold. Noise and consonants can cause false alarms. Small clicks can hide in noisy frames, especially when `blindShare` is high.
+`scanClicks` looks for clicks in pitched audio, such as the output of a voice or pitch shifter.
 
 ```ts
 import { scanClicks } from "@audiorective/devtools";
@@ -59,11 +57,11 @@ if (!scan.controls.passed) throw new Error("Check click sensitivity");
 console.log(scan.peak, scan.timeSeconds, scan.framesAboveThreshold);
 ```
 
-Omit references for a zero background. For a setting change, pass `references: [oldOnly, newOnly]` to subtract the largest aligned background across those renders and the two neighbouring frames. For a delayed live capture, use `dry: { samples: input, latencySamples: 1920, spreadSamples: 1920 }` instead. The search shifts back by the processor delay and covers the spread on each side plus one frame.
+For a setting change, pass `references: [oldOnly, newOnly]`. For a delayed live capture, pass `dry`. See `ScanOptions` in the [Reference](#reference).
 
 ## Measure latency
 
-`measureLatency(build, options)` creates an offline context, sends an impulse through the processor, and measures its first arrival and peak. The factory receives a `BaseAudioContext` and returns an `AudioProcessor` with both input and output.
+`measureLatency(build, options)` sends an impulse through a processor offline and reports where it arrives. The factory receives a `BaseAudioContext` and returns an `AudioProcessor` with both input and output.
 
 ```ts
 import { measureLatency } from "@audiorective/devtools";
@@ -73,11 +71,9 @@ const report = await measureLatency((context) => new Filter(context, { frequency
 console.log(report.declared, report.runs);
 ```
 
-The default sample rates are 44.1 kHz and 48 kHz. Options include `sampleRates`, `channels`, `windowSeconds`, and the detection `threshold`. For a processor that initializes asynchronously, pass `ready: (processor) => processor.ready` with the appropriate processor type.
-
 ### A processor that owns a worklet
 
-The factory may return a promise (`(ctx) => AudioProcessor | Promise<AudioProcessor>`; `measureLatency` and `assertLatency` await it). A processor that makes a node with the `worklet()` build helper needs its module registered on the context before the constructor runs, and the measurement creates that context, so register inside the factory:
+The factory may return a promise, so a processor that owns a worklet can register its module on the context first:
 
 ```ts fragment: InputStage is the reader's own worklet-owning processor
 import { assertLatency } from "@audiorective/devtools";
@@ -89,17 +85,250 @@ await assertLatency(async (context) => {
 });
 ```
 
-A synchronous factory works as before. Each sample rate builds its own context, so the factory runs once per rate and registers again on each.
-
 ### What "first arrival" means
 
-The input is one sample of value 1, and `firstArrival` is the index of the first output sample, in any channel, whose absolute value is above `threshold`: an absolute amplitude, default `1e-4` (-80 dB below the impulse), not a level relative to the output's peak. `peak` is the index of the largest absolute sample. The two differ when the response rings before its peak: a linear-phase kernel (a polyphase or oversampling filter, a FIR) starts rising earlier than its centre, so its first arrival is earlier than its group delay. In the guitar rig exam three 4x `WaveShaperNode`s measured a first arrival of 560 samples with the peak at 587, and the same amp with `oversample: "none"` peaked at 11, so the kernels' group delay was 576. `assertLatency` compares the declaration with first arrival, within `tolerance` (default 1 sample), so a linear-phase kernel is declared at its first arrival (560 above) or the check is given a `tolerance` that covers the pre-ring. A `threshold` above the start of a quiet attack measures later, and one below the noise floor measures the noise.
+`firstArrival` is the first output sample above an absolute `threshold`, and `peak` is the largest sample. A linear-phase kernel, such as an oversampling filter, rises before its peak. Declare its latency at `firstArrival`, or give `assertLatency` a `tolerance` that covers the pre-ring.
 
 ## Assert a declaration
 
-`assertLatency(build, options)` checks measured arrival against the declared latency and throws on a mismatch. Use a processor configuration that produces an audible response to an impulse; a fully dry effect does not measure its wet processing path.
+`assertLatency(build, options)` checks measured arrival against the declared latency and throws on a mismatch. Use a processor configuration that produces an audible response to an impulse.
 
-See the [latency guide in Core](/docs/core) for declarations and automatic graph compensation. Latency measurements require Web Audio support, such as Vitest browser mode; a Node-only test environment has no `OfflineAudioContext`.
+See the [latency guide in Core](/docs/core) for declarations and automatic graph compensation. Latency measurements need an `OfflineAudioContext`, such as Vitest browser mode.
+
+## Reference
+
+### Tone, crossfade and click meters
+
+<!-- api: devtools measureTone ToneLevel analyzeCrossfade CrossfadeOptions CrossfadeResult scanClicks ScanOptions ClickScan MeasurementControls -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/devtools. Edit the JSDoc in packages/devtools/src, not this block. -->
+
+Hann-windowed projection at exactly hz, strictly between zero and half the sample rate in Hz, with window gain compensation. Use a steady segment spanning several cycles and well-separated tones, because a nearby component leaks into the reading. The controls measure a unit sine at the same frequency and length (within 0.01 dB) and silence. For harmonics, repeat at multiples of the fundamental below half the sample rate. Check `controls.passed` before trusting the reading.
+
+```typescript fragment: generated from the declarations
+function measureTone(
+  samples: Float32Array,
+  options: {
+    sampleRate: number;
+    hz: number;
+  },
+): ToneLevel;
+```
+
+Single-frequency peak level of a mono buffer.
+
+```typescript fragment: generated from the declarations
+interface ToneLevel {
+  amplitude: number;
+  peakDbFS: number;
+  controls: MeasurementControls;
+}
+```
+
+| Member      | What it does                                                      |
+| ----------- | ----------------------------------------------------------------- |
+| `amplitude` | Linear peak amplitude (1 is full scale).                          |
+| `peakDbFS`  | Peak decibels relative to full scale, -Infinity for silence.      |
+| `controls`  | Unit sine at the requested frequency within 0.01 dB, and silence. |
+
+Compare a linear crossfade with the two aligned, unchanged renders. The result flags a click when the relative departure `dRel` is above 0.05 or the blend fraction jump `mStep` is above 0.2. The fraction is evaluated only where the two renders differ by more than a quarter of their maximum separation, so check `change`: nearly identical renders give little evidence. Check `controls.passed` first. The controls score a known hard step and an unchanged copy; for a real engine, also render a deliberate hard switch and a no-change trial at several phases.
+
+```typescript fragment: generated from the declarations
+function analyzeCrossfade(options: CrossfadeOptions): CrossfadeResult;
+```
+
+Three sample-aligned mono renders of the same performance.
+
+```typescript fragment: generated from the declarations
+interface CrossfadeOptions {
+  actual: Float32Array;
+  oldOnly: Float32Array;
+  newOnly: Float32Array;
+  sampleRate: number;
+  startSample: number;
+  durationSamples: number;
+  windowSamples?: number;
+}
+```
+
+| Member            | What it does                                                                                             |
+| ----------------- | -------------------------------------------------------------------------------------------------------- |
+| `actual`          | Render containing the change.                                                                            |
+| `oldOnly`         | Render with the original setting throughout.                                                             |
+| `newOnly`         | Render with the target setting throughout.                                                               |
+| `sampleRate`      | Samples per second.                                                                                      |
+| `startSample`     | Zero-based sample where the linear fade starts.                                                          |
+| `durationSamples` | Positive number of samples until the target has full weight.                                             |
+| `windowSamples`   | Samples to examine from the start, at least the fade length. Default 150 ms, clipped to available audio. |
+
+Diagnostics for a linear blend.
+
+```typescript fragment: generated from the declarations
+interface CrossfadeResult {
+  briefRatio: number;
+  dRel: number;
+  mStep: number;
+  change: number;
+  click: boolean;
+  controls: MeasurementControls;
+}
+```
+
+| Member       | What it does                                                                                                                                     |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `briefRatio` | Largest jump around the change over the largest jump in the untouched audio before and after it (blind on steep waves; used on smooth carriers). |
+| `dRel`       | \|A - ((1-m) O + m N)\| / max\|N - O\|: departure from the ideal crossfade of the old and the new render (A is the render with the change).      |
+| `mStep`      | Largest step of the crossfade fraction m = (A - O) / (N - O) between neighbouring well-conditioned samples (0 = none seen).                      |
+| `change`     | max\|N - O\|: how different the two sounds are. A score of 0 on a change of ~0 means nothing.                                                    |
+| `click`      | Departure above 5% or a blend jump above 0.2.                                                                                                    |
+| `controls`   | Hard step and unchanged copy on a known transition.                                                                                              |
+
+Find sharp edges without periodic twins (70–1100 Hz), for checking a voice or pitch shifter. Scans complete 128-sample frames overlapping the requested interval; a trailing partial frame cannot set the reference ceiling. Each frame chooses the period with the least unmatched second difference, and counts when its peak exceeds the background by more than `threshold`. Noise and consonants can cause false alarms. Small clicks can hide in noisy frames, especially when `blindShare` is high. Omit `references` and `dry` for a zero background. For a setting change, pass `references: [oldOnly, newOnly]` to subtract the largest aligned background across those renders and the two neighbouring frames. For a delayed live capture, pass `dry: { samples, latencySamples, spreadSamples }` instead: the search shifts back by the processor delay and covers the spread on each side plus one frame. Check `controls.passed` first.
+
+```typescript fragment: generated from the declarations
+function scanClicks(samples: Float32Array, options: ScanOptions): ClickScan;
+```
+
+Scan mono pitched audio, optionally discounting background edges from one source of reference audio.
+
+```typescript fragment: generated from the declarations
+interface ScanOptions {
+  sampleRate: number;
+  threshold?: number;
+  startSeconds?: number;
+  endSeconds?: number;
+  references?: readonly Float32Array[];
+  dry?: {
+    samples: Float32Array;
+    latencySamples: number;
+    spreadSamples: number;
+  };
+}
+```
+
+| Member         | What it does                                                                                                       |
+| -------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `sampleRate`   | Samples per second, 8000–384000.                                                                                   |
+| `threshold`    | Strict excess threshold in full-scale units, at least 0.01. Default 0.2.                                           |
+| `startSeconds` | Seconds from the start, inclusive. Default 0.                                                                      |
+| `endSeconds`   | End in seconds, exclusive. Default buffer duration.                                                                |
+| `references`   | One or more equal-length, aligned steady renders. Omit for a reference-free scan. Not allowed together with `dry`. |
+| `dry`          | Original input instead of aligned renders, for a delayed processor.                                                |
+
+Isolated edges above a local background, in 128-sample frames.
+
+```typescript fragment: generated from the declarations
+interface ClickScan {
+  peak: number;
+  timeSeconds: number;
+  framesAboveThreshold: number;
+  frames: number;
+  blindShare: number;
+  perFrame: Float32Array;
+  controls: MeasurementControls;
+}
+```
+
+| Member                 | What it does                                                                    |
+| ---------------------- | ------------------------------------------------------------------------------- |
+| `peak`                 | Largest excess in full-scale units, floored at zero.                            |
+| `timeSeconds`          | Start of the first peak frame in seconds, or startSeconds for zero excess.      |
+| `framesAboveThreshold` | Number of frames strictly above threshold.                                      |
+| `frames`               | Number of frames examined.                                                      |
+| `blindShare`           | Fraction of examined frames whose background meets or exceeds threshold (0..1). |
+| `perFrame`             | Signed excess per frame on the original timeline, zero outside the scan.        |
+| `controls`             | A 0.4 full-scale step and an untouched signal at the selected threshold.        |
+
+Self-checks on known signals, independent of the verdict on the supplied audio.
+
+```typescript fragment: generated from the declarations
+interface MeasurementControls {
+  positive: boolean;
+  negative: boolean;
+  passed: boolean;
+}
+```
+
+| Member     | What it does                                           |
+| ---------- | ------------------------------------------------------ |
+| `positive` | The known tone or injected step was detected.          |
+| `negative` | Silence or an untouched signal was correctly rejected. |
+| `passed`   | Both checks succeeded.                                 |
+
+<!-- /api -->
+
+### Latency
+
+<!-- api: devtools measureLatency assertLatency BuildProcessor MeasureOptions LatencyRun LatencyReport -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/devtools. Edit the JSDoc in packages/devtools/src, not this block. -->
+
+Feeds a single-sample impulse into `proc.input` and measures where it arrives at `proc.output`, at each sample rate in `opts.sampleRates`. `firstArrival` is the first output sample whose absolute value exceeds `opts.threshold` (default 1e-4, absolute, for an impulse of 1) in any channel; `peak` is the sample of the largest absolute value. `build` may return a promise. The input is one sample of value 1 and the processor must expose both `input` and `output`. `threshold` is an absolute amplitude, not a level relative to the output's peak. `firstArrival` and `peak` differ when the response rings before its peak: a linear-phase kernel (a polyphase or oversampling filter, a FIR) starts rising earlier than its group delay. A `threshold` above the start of a quiet attack measures later, and one below the noise floor measures the noise. Use a processor configuration that produces an audible response to an impulse; a fully dry effect does not measure its wet path. It needs an `OfflineAudioContext`, such as Vitest browser mode; a Node-only test environment has none.
+
+```typescript fragment: generated from the declarations
+function measureLatency(build: BuildProcessor, opts?: MeasureOptions): Promise<LatencyReport>;
+```
+
+Measures `build`'s processor and throws if its measured latency doesn't match its declared latency (within `tolerance`) at every sample rate tested, and the measured runs themselves agree on either a samples or a time model. It compares the declaration with `firstArrival`, within `tolerance` (default 1 sample). A linear-phase kernel is therefore declared at its first arrival, or given a `tolerance` that covers the pre-ring. A mismatch message names the measured values and suggests a samples or a time declaration. See `measureLatency` for the options and the impulse test.
+
+```typescript fragment: generated from the declarations
+function assertLatency(
+  build: BuildProcessor,
+  opts?: MeasureOptions & {
+    tolerance?: number;
+  },
+): Promise<void>;
+```
+
+Builds the processor under test; may be async, so it can `await registerWorklet(ctx, …)` first when the processor owns a `worklet()`. A processor that makes a node with the `worklet()` build helper needs its module registered on the context before the constructor runs, and the measurement creates that context, so register inside the factory. The factory runs once per sample rate and registers again on each.
+
+```typescript fragment: generated from the declarations
+type BuildProcessor = (ctx: BaseAudioContext) => AudioProcessor | Promise<AudioProcessor>;
+```
+
+```typescript fragment: generated from the declarations
+interface MeasureOptions {
+  sampleRates?: number[];
+  channels?: number;
+  windowSeconds?: number;
+  threshold?: number;
+  ready?: (proc: AudioProcessor) => Promise<void>;
+}
+```
+
+| Member          | What it does                                                                                                                                     |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `sampleRates`   | Sample rates to measure, each in its own offline context (the factory runs once per rate). Default `[44100, 48000]`.                             |
+| `channels`      | Channels of the offline context. Default 2.                                                                                                      |
+| `windowSeconds` | Length of the rendered window, in seconds. Default 1.                                                                                            |
+| `threshold`     | Absolute amplitude an output sample must exceed to count as the impulse arriving, for an input impulse of 1. Default 1e-4 (-80 dB).              |
+| `ready`         | Awaited after `build` and before rendering, for a processor that is silent until its worklet is ready, such as `(processor) => processor.ready`. |
+
+```typescript fragment: generated from the declarations
+interface LatencyRun {
+  sampleRate: number;
+  firstArrival: number;
+  peak: number;
+}
+```
+
+| Member         | What it does                                                         |
+| -------------- | -------------------------------------------------------------------- |
+| `sampleRate`   | —                                                                    |
+| `firstArrival` | Index of the first output sample, in any channel, above `threshold`. |
+| `peak`         | Index of the largest absolute output sample.                         |
+
+```typescript fragment: generated from the declarations
+interface LatencyReport {
+  declared: number;
+  runs: LatencyRun[];
+}
+```
+
+| Member     | What it does                                                                    |
+| ---------- | ------------------------------------------------------------------------------- |
+| `declared` | The processor's declared latency, in samples, at the last sample rate measured. |
+| `runs`     | —                                                                               |
+
+<!-- /api -->
 
 ## Exports
 

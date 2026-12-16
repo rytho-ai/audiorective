@@ -48,8 +48,6 @@ synth.params.volume.linearRampToValueAtTime(0, ctx.currentTime + 2);
 
 The `params` field is frozen and fully typed: `synth.params.volume` is a `SchedulableParam`, and `synth.params.bpm` is a `Param<number>`.
 
-**Why a callback?** Params must exist before `super()` returns, so `this.params` is ready when field initializers and the subclass body run. The base constructor calls the callback partway through its own setup. It passes helpers (`param`, `schedulableParam`, `cell`) that already know the `AudioContext`. The callback can use local variables declared before `super()`, such as audio nodes, so binding a param to `node.frequency` needs no `this`.
-
 [Authoring Processors](./authoring-processors.md) walks through writing a processor step by step.
 
 ## Find your way
@@ -96,9 +94,10 @@ types: AudioEngineOptions, BeatEvent, BeatTiming, BufferPlayerOptions, BuildHelp
   NoteName, NumberParamSpec, OctaveDepth, PCMData, ParamBind, ParamCheck, ParamDescription, ParamKind, ParamOptions,
   ParamRange, ParamScale, ParamSpec, ParamValueDescription, ParamsOf, PcmFromAudioBufferOptions, PlayOptions,
   PlaySoundOptions, Random, Readable, RefusedEdge, RenderOfflineOptions, ReportValue, ResamplePCMOptions,
-  ResampleQuality, SamplerOptions, ScheduledEvent, SecondsOf, SignalAccessor, Sound, SoundFactory, SoundHit, SoundVoice,
-  SpatialOptions, TableSetOptions, TableSetResult, TimeMapOptions, TimeWatch, TimeWatchOptions, TimeWatchStats,
-  TimedBeatEvent, TimedEvent, ToggleParamSpec, ValueRange, ValuesOf, Voice, WavFormat, WorkletWatch
+  ResampleQuality, SamplerOptions, SchedulableParamOptions, ScheduledEvent, SecondsOf, SignalAccessor, Sound,
+  SoundFactory, SoundHit, SoundVoice, SpatialOptions, TableSetOptions, TableSetResult, TimeMapOptions, TimeWatch,
+  TimeWatchOptions, TimeWatchStats, TimedBeatEvent, TimedEvent, ToggleParamSpec, ValueRange, ValuesOf, Voice, WavFormat,
+  WorkletWatch
 ```
 
 ### `@audiorective/core/peaks`

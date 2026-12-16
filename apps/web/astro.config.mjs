@@ -49,6 +49,7 @@ export default defineConfig({
     starlight({
       title: "Audiorective",
       customCss: ["./src/styles/docs.css"],
+      components: { ThemeSelect: "./src/components/docs/ThemeSelect.astro" },
       social: [{ icon: "github", label: "GitHub", href: "https://github.com/audiorective/audiorective" }],
       sidebar: [
         {
@@ -102,6 +103,11 @@ export default defineConfig({
               label: "Sound",
               items: [
                 { label: "Effects", slug: "docs/effects" },
+                { label: "Effects: Built-in", slug: "docs/effects-builtin" },
+                { label: "Effects: Writing Your Own", slug: "docs/effects-writing" },
+                { label: "Effects: Pitch and Time", slug: "docs/effects-pitch" },
+                { label: "Effects: Mixing and DJ", slug: "docs/effects-mixing" },
+                { label: "Effects: Reference", slug: "docs/effects-reference" },
                 { label: "Synth modules", slug: "docs/synth" },
                 { label: "Pads", slug: "docs/pads" },
                 { label: "Rack", slug: "docs/rack" },
@@ -117,6 +123,10 @@ export default defineConfig({
               ],
             },
             { label: "Analysis", slug: "docs/analysis" },
+            { label: "Analysis: The Socket and Your Own", slug: "docs/analysis-socket" },
+            { label: "Analysis: Beats, Key, Chords, Tags", slug: "docs/analysis-music" },
+            { label: "Analysis: Loudness, Pitch, Live", slug: "docs/analysis-signal" },
+            { label: "Analysis: Reference", slug: "docs/analysis-reference" },
           ],
         },
         {
@@ -125,8 +135,18 @@ export default defineConfig({
             { label: "Widgets", slug: "docs/widgets" },
             { label: "Widgets: advanced", slug: "docs/widgets-advanced" },
             { label: "DAW and DAWproject", slug: "docs/daw" },
+            { label: "DAW: Files and Exchange", slug: "docs/daw-files" },
+            { label: "DAW: Arranging Clips", slug: "docs/daw-arrange" },
+            { label: "DAW: Edits, History and Agents", slug: "docs/daw-editing" },
+            { label: "DAW: The Live Workspace", slug: "docs/daw-workspace" },
+            { label: "DAW: Mixing, Effects and Automation", slug: "docs/daw-mixing" },
+            { label: "DAW: Session and Clip Launcher", slug: "docs/daw-session" },
+            { label: "DAW: Reference", slug: "docs/daw-reference" },
             { label: "DAWproject support", slug: "docs/dawproject-support" },
+            { label: "DAWproject: What Audiorective Writes", slug: "docs/dawproject-format" },
+            { label: "DAWproject: Files from Other Apps", slug: "docs/dawproject-other-apps" },
             { label: "MCP", slug: "docs/mcp" },
+            { label: "MCP: DAW Tools", slug: "docs/mcp-daw" },
           ],
         },
         {

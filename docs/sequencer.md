@@ -2,11 +2,13 @@
 title: Step Sequencer
 ---
 
-Step patterns and lanes from `@audiorective/sequencer`. Signatures, option lists, field ranges and units are in the package's type declarations (`sequencer.d.ts`, JSDoc on every member); this page holds what the types do not say. Deep topics (custom `transform`, per-step field semantics, shared transports, step grid wiring) are on [Step Sequencer: advanced](./sequencer-advanced.md).
+Step patterns and lanes from `@audiorective/sequencer`. Deep topics (custom `transform`, per-step field semantics, shared transports, step grid wiring) are on [Step Sequencer: advanced](./sequencer-advanced.md). Every option, member and unit is in the Reference below.
 
-`StepSequencer` owns looping lanes of steps and borrows its time from a clock or transport. It is its own note store, for live patterns an app plays. To edit the notes of a project MIDI clip with the same grid (a pattern saved in the file, shared by linked clips and undoable), use [`stepGridModel(clip.midi, …)`](./widgets-advanced.md#step-grid-over-a-midi-clip) with `mountStepGrid` instead of building a `StepSequencer`. There is one way to build it: a record of named lanes. It imports only `@audiorective/core`.
+`StepSequencer` owns looping lanes of steps and borrows its time from a clock or transport. It is its own note store, for live patterns an app plays. To edit the notes of a project MIDI clip with the same grid (a pattern saved in the file, shared by linked clips and undoable), use [`stepGridModel(clip.midi, …)`](./widgets-advanced.md#step-grid-over-a-midi-clip) with `mountStepGrid` instead. It imports only `@audiorective/core`.
 
 ## Layer 1: a pattern as strings
+
+A record of named lanes, each a pattern string, is the smallest sequencer.
 
 ```ts
 import { Clock } from "@audiorective/clock";
@@ -18,9 +20,11 @@ const detach = clock.attach(seq); // or workspace.transport.attach(seq)
 clock.start(context.currentTime + 0.5); // clock.bpm.value = 140 changes tempo
 ```
 
-A pattern is `X` (velocity 1), `x` (0.8), `1`..`9` (tenths), `.` (rest), spaces ignored; or an array of velocities. `lane.length` is the pattern's length. Without a `sound` a lane only reports hits (`onHit`, `hit` events). `clock.attach(seq)` is all the wiring: each committed edit re-queues the look-ahead, and stop, pause and seek retract pending hits.
+`clock.attach(seq)` is all the wiring: each committed edit re-queues the look-ahead, and stop, pause and seek retract pending hits.
 
 ## Layer 2: per-lane options
+
+A lane takes options for its sound, step rate, swing, direction and per-step params.
 
 ```ts
 const seq = new StepSequencer(
@@ -35,14 +39,13 @@ seq.lanes.hat.muted = true; // live setters: pattern, rate, swing, direction, mu
 ```
 
 - **Each lane loops on its own length and rate** (true polymeter), starting at beat 0 of the transport.
-- **`rate`** is a `Time` (`"16n"` a quarter of a beat, `"16n."` dotted, `"8t"` triplet, `"1m"` four beats) or a `StepRate` (`"1/16"`). Seconds (`"250ms"`, `"2s"`, a number) convert to beats at the tempo at beat 0, so a later tempo change does not rescale them; use note values to follow tempo.
-- **`swing`** (0..1 or `"30%"`) delays every odd step (counting from 0 at each loop start: steps 1, 3, 5 ...) by `swing` of half a step, a fixed beat offset that follows tempo; 0 is straight and 1 is half a step late. `swing: 1` delays the odd steps by half a step (an eighth of a beat on a `"16n"` lane); `steps[i].offset = 0.5` does the same for one step.
-- **`sound`** is a core `Sound`: a note name (`"C4"`, the built-in triangle tone), an `AudioBuffer` or a factory `(context, hit) => AudioScheduledSourceNode | { output, sources, duration? }`, and needs `options.context`. The factory builds an unconnected, unstarted voice; the lane connects it, starts every source at `hit.when`, scales it by the step's velocity (once; `hit.velocity` is for timbre only), holds it for the step's length (`hit.duration`) then fades it out, and frees it. Each hit gets its own voice into `lane.output` (a `GainNode` joined to the destination until `lane.connect(node)`). A note name or buffer follows a step's `pitch` automatically; a factory reads `hit.pitch` itself. A retracted hit's voice is dropped. See [Core](./core.md) for `Sound`.
-- **`solo`**: while any lane is soloed, only soloed lanes play.
-- **Playhead:** `lane.playhead` is the 0-based step index the transport is on, and `lane.progress` is 0..1 through the lane's own loop; both are `null` while stopped and update once per scheduling window. They are tracked reads, so an effect or a framework hook re-runs on them.
-- **`length` is settable**; growing it brings back the steps a shorter length hid.
+- **`rate`** takes note values (`"16n"`, `"16n."`, `"8t"`, `"1m"`) or a `StepRate`. Use note values to follow tempo, because seconds convert to beats at the tempo at beat 0.
+- **`sound`** is a core `Sound`: a note name, an `AudioBuffer` or a factory, and it needs `options.context`. See [Core](./core.md) for `Sound`.
+- **`playhead`** and **`progress`** are tracked reads, so an effect or a framework hook re-runs on them.
 
 ## Layer 3: per-step fields
+
+Each step holds `velocity`, `offset`, `length`, `repeat`, `pitch`, `chance` and the lane's declared per-step numbers. Writes validate and commit through the sequencer, and a running transport hears them on the next pass.
 
 ```ts
 seq.lanes.kick.steps[4].velocity = 0.8; // 0-based: steps[0] is the first step, as hit.index is
@@ -51,9 +54,11 @@ seq.lanes.hat.steps[0].values.cutoff = 400; // a declared per-step number
 seq.lanes.kick.pattern = "X..x"; // also sets the length
 ```
 
-Each step holds `velocity` (0 is a rest), `offset`, `length`, `repeat`, `pitch`, `chance` and one number per declared lane `params` entry (`values`). Units and ranges are in the `Step` JSDoc, semantics in [advanced](./sequencer-advanced.md#per-step-fields). Writes validate and commit through the sequencer; a running transport hears them on the next pass. Several writes in one task re-queue once; wrap many in core's `batch` so observers see one change.
+Units and ranges are in the `Step` reference; semantics are in [advanced](./sequencer-advanced.md#per-step-fields).
 
 ## Layer 4: hooks
+
+Hooks react to each hit ahead of time: `onHit` for side effects, `transform` to move or drop hits.
 
 ```ts
 const seq = new StepSequencer(lanes, {
@@ -67,13 +72,13 @@ const seq = new StepSequencer(lanes, {
 });
 ```
 
-- **Hits are scheduled ahead and can be retracted.** `onHit(hit)`, the `hit` event (`seq.addEventListener("hit", e => e.hit)`, `seq.onhit = fn`) and a lane's own `onHit` run before the hit sounds, with `hit.when` in audio-context seconds. A pending hit is retracted when an edit re-queues it, when the transport stops, pauses or seeks, or on `dispose()`. After a retraction `onHit` can run again for the same hit, so keep it free of state a retraction cannot undo (do not count hits in it). After a refresh (an edit, or `clock.refresh()`) every hit still ahead of now is queued exactly once, also a swung, offset or ratcheted hit whose step slot is already behind the new window: its retracted hit is reported again, never dropped.
-- **Cleanup.** `onHit` may return a cleanup. It runs when that pending hit is retracted, before any re-run, like a React effect cleanup. A hit stays pending until its step ends (`hit.when + hit.duration`), so a stop, pause, seek or edit before then runs the cleanup even while the hit sounds. The cleanup is told nothing about why it runs; to take back only a hit that has not started (a duck, a choke, a counter), compare the clock with the hit in it: `if (context.currentTime < hit.when) undo()`. A refresh only retracts hits that have not started, a stop, pause or seek also cuts the ones that sound. After the step end the sequencer lets go: a voice that rings longer than its step (a long sample, an open hat) keeps playing through `clock.stop()` or `pause()` unless the app stops it, for example with `bank.stopAll()` when the transport stops. A lane `sound` never outlives its step, since the lane fades it out there. `cancelScheduledValues(hit.when)` drops that value and every later one on the param. That is right when this sequencer is the only writer of the param; if another sequencer, an LFO or your own automation writes it too, give each writer its own node or param.
-- **`transform(hit, random)`** runs just before scheduling and may move, reshape or drop each hit. Move `hit.beat` for musical shifts (tempo-locked: `beat: hit.beat + 0.125` is always a 32nd late), `hit.when` for millisecond nudges (a fixed `when` push drifts when the tempo changes); for a fixed per-step push the simplest is `swing` or `steps[i].offset`, which need no code. `random(key?)` is stable for the same `seed`, lane, loop, index and `key`, so a re-queued hit gets the same number. If the transform reads state that can change (a humanize amount, a mode flag), call `clock.refresh()` (`workspace.transport.refresh()` for a Workspace) after changing it: a running sequencer re-queues pending hits only for its own edits. Details and validation in [advanced](./sequencer-advanced.md#custom-transform).
-- **Seeding.** `seed` (default 0) fixes `chance` draws and `random`. The `random` option replaces the `chance` draw with a sequential source that changes on re-queue; use it only to script exact draws in tests.
-- **Failures.** A lane `sound` that fails to play or an `onHit` that throws does not stop the sequencer: the hit is still announced, the other hits play, the console logs it and `seq.error` (a `ReadonlyCell<Error | null>`, null until a hit fails) holds the latest one.
-- **Teardown.** `seq.dispose()` (also `using seq = ...`, or the `signal` option) detaches from every transport, retracts pending hits and runs their cleanups, releases lane outputs and removes listeners. The transport keeps running, so dispose the sequencer, not a clock others share. A disposed sequencer cannot be attached again.
-- **Shared transports.** One sequencer attached to two clocks queues on both. See [advanced](./sequencer-advanced.md#sharing-a-transport) and [Clock](./clock-advanced.md#attach-several-schedulers).
+- **Hits are scheduled ahead and can be retracted.** `onHit(hit)`, the `hit` event (`seq.addEventListener("hit", e => e.hit)`, `seq.onhit = fn`) and a lane's own `onHit` run before the hit sounds. After a retraction `onHit` can run again for the same hit, so do not count hits in it.
+- **Return a cleanup from `onHit`** to undo what it did if the hit is retracted. A voice that outlives its step keeps playing through `stop()` unless the app stops it, for example with `bank.stopAll()`.
+- **`transform(hit, random)`** moves, reshapes or drops each hit. Move `hit.beat` for tempo-locked shifts and `hit.when` for millisecond nudges. See [advanced](./sequencer-advanced.md#custom-transform).
+- **Seeding.** `seed` fixes `chance` draws and `random`. Use the `random` option only to script exact draws in tests.
+- **Failures.** A failing `sound` or a throwing `onHit` does not stop the sequencer. Read `seq.error` to show it.
+- **Teardown.** Call `seq.dispose()` (also `using seq = ...`, or the `signal` option), not a clock others share.
+- **Shared transports.** See [advanced](./sequencer-advanced.md#sharing-a-transport) and [Clock](./clock-advanced.md#attach-several-schedulers).
 
 ## Standalone drum machine
 
@@ -132,9 +137,359 @@ The same wiring runs in `packages/sequencer/tests/drum-machine-doc.browser.test.
 
 ## When not to use it
 
-`StepSequencer` fits lanes of steps with per-step velocity, offset, length, repeat, pitch and chance. For per-lane state machines, polyrhythm rules of your own or note logic that is not a step edit, schedule directly: iterate `window.rulers.<name>.grid(division)` in a `Clock` `onTick`, trigger the sound at each point's `when`, and register the handle with `window.own(hit, when)` so transport edits cut it. See [Clock](./clock-advanced.md#own-cancellable-events-when-transport-edits-must-cut-queued-sound).
+`StepSequencer` fits lanes of steps with per-step velocity, offset, length, repeat, pitch and chance. For per-lane state machines, polyrhythm rules of your own or note logic that is not a step edit, schedule directly: iterate `window.rulers.<name>.grid(division)` in a `Clock` `onTick`, trigger the sound at each point's `when`, and register the handle with `window.own(hit, when)`. See [Clock](./clock-advanced.md#own-cancellable-events-when-transport-edits-must-cut-queued-sound).
 
-For several patterns switched on a bar line, or chained one after another, do not write the switching yourself: give each pattern to a `ClipLauncher` as a `scheduler` clip (`{ scheduler: new StepSequencer(...), loop: true, length: "1m" }`). A launch lands on the next boundary of its `quantize` (`"4n"`, `"8n"`, `"1m"`, `"2m"`) with no doubled or missing hit, and `launcher.playChain([...])` runs scenes in order. See [Pattern clips](./launcher-advanced.md#pattern-clips) and [Song chains](./launcher.md#song-chains). What it does not cover: a clip's beat 0 is its launch instant, so `quantize: "none"` (switch now) starts the new pattern at its first step at that moment, not at the bar's current phase; and each clip holds its own `StepSequencer`, whose lanes are fixed when it is built. A switch that must keep the bar phase mid-bar needs your own scheduler.
+For several patterns switched on a bar line, or chained one after another, give each pattern to a `ClipLauncher` as a `scheduler` clip (`{ scheduler: new StepSequencer(...), loop: true, length: "1m" }`). A launch lands on the next boundary of its `quantize` with no doubled or missing hit, and `launcher.playChain([...])` runs scenes in order. See [Pattern clips](./launcher-advanced.md#pattern-clips) and [Song chains](./launcher.md#song-chains). Two limits apply: a clip's beat 0 is its launch instant, so `quantize: "none"` starts the new pattern at its first step at that moment, not at the bar's current phase; and each clip holds its own `StepSequencer`, whose lanes are fixed when it is built. A switch that must keep the bar phase mid-bar needs your own scheduler.
+
+## Reference
+
+Everything below is generated from the declarations and their JSDoc.
+
+### StepSequencer
+
+<!-- api: sequencer StepSequencer StepSequencerOptions HitEvent TransportHandle StepWindow -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/sequencer. Edit the JSDoc in packages/sequencer/src, not this block. -->
+
+Looping lanes of steps over a borrowed beat transport: `new StepSequencer({ kick: "X...X...", hat: { pattern: "xx", rate: "8n" } }, options)`. Every lane loops forever on its own length at its own rate (polymeter). `clock.attach(sequencer)` is all the wiring a live edit needs: each committed change re-queues the transport's look-ahead. Hits reach `onHit`, `hit` events, a per-lane `sound` and the optional `transform`. A pattern string is `X` (velocity 1), `x` (0.8), `1`..`9` (tenths) and `.` (rest), spaces ignored; or an array of velocities. Hits are scheduled ahead and can be retracted: an edit that re-queues them, a stop, pause or seek, or `dispose()` retracts the pending ones. Without a `sound` a lane only reports hits. One sequencer attached to two clocks queues on both, and each clock re-queues after an edit. Detaching retracts that sequencer's pending hits and sets playheads and progress to `null`; the transport and other schedulers continue. Stopping a clock that others share stops them too, so dispose the sequencer, not the clock. A disposed sequencer cannot be attached again. Several step writes in one task re-queue once; wrap many in core's `batch` so observers see one change.
+
+```typescript fragment: generated from the declarations
+class StepSequencer extends EventTarget {
+  readonly context: BaseAudioContext | undefined;
+  readonly lanes: Readonly<Record<string, Lane>>;
+  readonly error: ReadonlyCell<Error | null>;
+  constructor(lanes: Readonly<Record<string, Pattern | LaneOptions>>, options?: StepSequencerOptions);
+  lane(name: string): Lane;
+  schedule(window: StepWindow, timing: BeatTiming): void;
+  reset(): void;
+  attached(handle: TransportHandle): () => void;
+  get onhit(): ((this: StepSequencer, event: HitEvent) => unknown) | null;
+  set onhit(handler: ((this: StepSequencer, event: HitEvent) => unknown) | null);
+  addEventListener(type: "hit", listener: (this: StepSequencer, event: HitEvent) => unknown, options?: boolean | AddEventListenerOptions): void;
+  addEventListener(type: string, listener: EventListenerOrEventListenerObject | null, options?: boolean | AddEventListenerOptions): void;
+  dispose(): void;
+  [Symbol.dispose](): void;
+}
+```
+
+| Member               | What it does                                                                                                                                                                                                                                                                                                                                                  |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `context`            | The context lanes with a `sound` play into, when one was given.                                                                                                                                                                                                                                                                                               |
+| `lanes`              | One live view per lane, by name: `sequencer.lanes.kick.steps[4].velocity = 0.8`.                                                                                                                                                                                                                                                                              |
+| `error`              | The latest error thrown while firing a hit: a lane `sound` that failed to play, or an `onHit` callback (option or lane) that threw; null until one does. The other hits keep playing, the hit is still announced, and the console still logs it. A thrown non-`Error` is wrapped with the value as `cause`.                                                   |
+| `lane()`             | Lane view by name; throws for an unknown lane.                                                                                                                                                                                                                                                                                                                |
+| `schedule()`         | Register this window's hits with `window.own`. Called by the transport a sequencer is attached to (`clock.attach`) with the window and the Timeline it came from; applications do not call it.                                                                                                                                                                |
+| `reset()`            | Cancel only this sequencer's events (running each hit's `onHit` cleanup) and clear the playheads. Called by the transport on stop, seek and detach; applications do not call it.                                                                                                                                                                              |
+| `attached()`         | Called by `clock.attach(sequencer)` with a handle to that transport. Every committed edit (a step, a lane's pattern, `rate`, `swing`, `direction`, `muted`, `solo`, `sound`) then calls `handle.refresh()`, which retracts the pending hits and queues them again; several edits in one task re-queue once. Returns the cleanup the transport runs on detach. |
+| `onhit`              | `onhit = fn` is `addEventListener("hit", fn)`; assigning again replaces it, `null` removes it.                                                                                                                                                                                                                                                                |
+| `addEventListener()` | The **`addEventListener()`** method of the EventTarget interface sets up a function that will be called whenever the specified event is delivered to the target. [MDN Reference](https://developer.mozilla.org/docs/Web/API/EventTarget/addEventListener)                                                                                                     |
+| `dispose()`          | Detach from every transport (the transport keeps running), retract pending hits and run their `onHit` cleanups, release lane outputs and remove event listeners. Idempotent; the sequencer ignores windows afterwards.                                                                                                                                        |
+| `[Symbol.dispose]`   | —                                                                                                                                                                                                                                                                                                                                                             |
+
+```typescript fragment: generated from the declarations
+type StepSequencerOptions = Readonly<{
+  seed?: number;
+  random?: () => number;
+  context?: BaseAudioContext;
+  onHit?: (hit: Hit) => void | (() => void);
+  transform?: HitTransform;
+  signal?: AbortSignal;
+}>;
+```
+
+| Member      | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `seed`      | Seeds the stable randomness: each step's `chance` draw and `random` in `transform` are pure functions of `seed` and the step's position (lane, loop, index), so an edit, re-queue, seek or different tick size never changes them. Default 0; pass a different number per instance or run for a different pattern.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `random`    | A sequential source in [0, 1), used for `chance` instead of the stable draw. Each call advances it, so a re-queue draws new numbers and pending chance steps can flip; keep it for tests that script exact draws. Default: `chance` is stable from `seed`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `context`   | The context that lanes with a `sound` play into (and whose destination their `output` joins). Required when any lane has a sound or `lane.sound` is set later.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `onHit`     | Called ahead of time for each hit that will sound, before its `hit` event listeners. May return a cleanup that runs if the hit is retracted before its step ends (an edit re-queues it, the transport stops, pauses or seeks, or `dispose()` runs), like a React effect cleanup. After the step end nothing runs it, so a voice that outlives its step (a long sample, an open hat) keeps playing through `clock.stop()` or `pause()` unless the app stops it, for example with `bank.stopAll()`. After a retraction `onHit` can run again for the same hit, so keep it free of state a retraction cannot undo (do not count hits in it). After a refresh every hit still ahead of now is queued exactly once, a swung, offset or ratcheted hit whose step slot is already behind the new window included. The cleanup is told nothing about why it runs. A refresh retracts only hits that have not started; a stop, pause or seek also cuts the ones that sound. To take back only a hit that has not started (a duck, a choke, a counter), check `if (context.currentTime < hit.when) undo()`. `cancelScheduledValues(hit.when)` drops that value and every later one on the param, which is right only when this sequencer is the only writer of it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `transform` | Adjust or drop each hit just before it is scheduled. Move `beat` (or change `durationBeats`) for musical shifts that stay on the grid under tempo changes; move `when` (or change `duration`) for millisecond nudges. If `beat` or `durationBeats` changed, `when` and `duration` are recomputed from the beats through the transport's timing; if both `beat` and `when` changed, `when` is `beatToTime(beat)` plus the `when` delta (likewise `duration`). `random(key?)` is stable for the same `seed`, lane, loop, index and `key`, so a retracted and re-queued hit gets the same number. Return the hit (changed or not), or `null` to drop it. It sees each hit that will sound, after `offset`, `swing`, `repeat`, `chance`, `muted` and `solo`. A seconds-only change is not tempo-locked: a fixed `when` push drifts off the grid as the tempo changes. One hit in, one hit out: it cannot add a hit (use a step's `repeat`). Only `beat`, `durationBeats`, `when`, `duration`, `velocity`, `pitch` and `values` of the result are read; `lane`, `index` and `loop` stay those of the input. Every result is checked: a `when` or `beat` that is not finite, a `duration` or `durationBeats` not above 0, a `velocity` outside 0..1 or a non-object throws an `Event transform ...` error. A `velocity` of 0 drops the hit, `values` and `pitch` are not range-checked, and a `when` earlier than the window's current time plays at that time. A dropped hit never reaches `onHit`, the `hit` event or the lane's sound. A transform never starts or cancels audio. Keep it pure, because a hit passes through it again after every re-queue: draw randomness from `random(key?)` with a different `key` per independent draw. The sequencer re-queues for its own edits only. When state the transform reads changes (a humanize amount, a mode flag), call `clock.refresh()` so pending hits pass through it again; sounding hits are unchanged. For a fixed push, swing or ratchet prefer the per-step and per-lane fields (`offset`, `swing`, `repeat`), which follow tempo and need no code. |
+| `signal`    | Aborting the signal calls `dispose()`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+
+Dispatched on the sequencer ahead of time for each hit that will sound.
+
+```typescript fragment: generated from the declarations
+class HitEvent extends Event {
+  readonly hit: Hit;
+  constructor(hit: Hit);
+}
+```
+
+| Member | What it does |
+| ------ | ------------ |
+| `hit`  | —            |
+
+What a transport tells a scheduler on attach (a clock's `SchedulerHandle`).
+
+```typescript fragment: generated from the declarations
+type TransportHandle = Readonly<{
+  refresh(): void;
+  detach(): void;
+}>;
+```
+
+| Member    | What it does |
+| --------- | ------------ |
+| `refresh` | —            |
+| `detach`  | —            |
+
+The part of a transport window `schedule` reads. Internal to transports: `clock.attach(sequencer)` passes it; applications never build one.
+
+```typescript fragment: generated from the declarations
+type StepWindow = Readonly<{
+  beat: {
+    start: number;
+    end: number;
+  };
+  time: {
+    current: number;
+  };
+  own(event: CancellableEvent, when: number): void;
+}>;
+```
+
+| Member | What it does |
+| ------ | ------------ |
+| `beat` | —            |
+| `time` | —            |
+| `own`  | —            |
+
+<!-- /api -->
+
+### Lane
+
+<!-- api: sequencer Lane LaneOptions Step ParamRange StepRate StepDirection -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/sequencer. Edit the JSDoc in packages/sequencer/src, not this block. -->
+
+Live view of one lane. Setters validate and commit, so an attached transport hears them on the next pass.
+
+```typescript fragment: generated from the declarations
+class Lane {
+  readonly name: string;
+  get length(): number;
+  set length(length: number);
+  get pattern(): Pattern;
+  set pattern(pattern: Pattern);
+  get rate(): Time | StepRate;
+  set rate(rate: Time | StepRate);
+  get swing(): number;
+  set swing(swing: number | `${number}%`);
+  get direction(): StepDirection;
+  set direction(direction: StepDirection);
+  get muted(): boolean;
+  set muted(muted: boolean);
+  get solo(): boolean;
+  set solo(solo: boolean);
+  get sound(): Sound | undefined;
+  set sound(sound: Sound | undefined);
+  get params(): Readonly<Record<string, ParamRange>>;
+  get playhead(): number | null;
+  get progress(): number | null;
+  get output(): GainNode;
+  connect(node: AudioNode): AudioNode;
+  disconnect(): void;
+  get steps(): readonly Step[];
+}
+```
+
+| Member         | What it does                                                                                                                                                                                                                                                                                 |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`         | —                                                                                                                                                                                                                                                                                            |
+| `length`       | Number of steps this lane loops over (integer 1..128). Growing it brings back the steps a shorter length hid.                                                                                                                                                                                |
+| `pattern`      | The lane's pattern as text when notation can express every velocity, else as a number array. Assigning sets its length too.                                                                                                                                                                  |
+| `rate`         | Step length: a `Time` or a `StepRate`. Each lane's counter runs from beat 0 forever, so changing `rate` or `length` on a playing lane re-derives the position from beat 0 and the lane may jump.                                                                                             |
+| `swing`        | 0..1. Assign a number or a string like "30%".                                                                                                                                                                                                                                                |
+| `direction`    | The order steps are walked in: "forward", "backward", or "bounce" (up and back without repeating the ends: `0 1 2 1 0 1 ...` for 3 steps; a 1-step lane stays on step 0). `hit.index` is the step played; `hit.loop` counts every `length` counter steps from beat 0 whatever the direction. |
+| `muted`        | —                                                                                                                                                                                                                                                                                            |
+| `solo`         | While any lane is soloed, only soloed lanes play.                                                                                                                                                                                                                                            |
+| `sound`        | The voice played for each hit, or `undefined`. Setting one needs `options.context`.                                                                                                                                                                                                          |
+| `params`       | The declared per-step params by name.                                                                                                                                                                                                                                                        |
+| `playhead`     | Step index (0-based) the transport is on right now, or `null` while stopped. Updates once per scheduling window.                                                                                                                                                                             |
+| `progress`     | 0..1 through the lane's own loop (`length` steps at `rate`), or `null` while stopped. Updates once per scheduling window.                                                                                                                                                                    |
+| `output`       | Where the lane's voices arrive; joined to the context destination until `connect` reroutes it. Needs `options.context`.                                                                                                                                                                      |
+| `connect()`    | Route the output to `node` instead of the destination. Returns `node`.                                                                                                                                                                                                                       |
+| `disconnect()` | Disconnect the output from everything.                                                                                                                                                                                                                                                       |
+| `steps`        | 0-based array; steps[0] is the first step, steps[6] the seventh. Edits take effect on the next pass.                                                                                                                                                                                         |
+
+One lane. A string or number array is the shorthand for `{ pattern }`. Each lane loops on its own length and rate (true polymeter), starting at beat 0 of the transport; `lane.length` is the pattern's length.
+
+```typescript fragment: generated from the declarations
+type LaneOptions = Readonly<{
+  pattern: Pattern;
+  rate?: Time | StepRate;
+  swing?: number | `${number}%`;
+  direction?: StepDirection;
+  sound?: Sound;
+  params?: Readonly<Record<string, ParamRange>>;
+  muted?: boolean;
+  solo?: boolean;
+  onHit?: (hit: Hit) => void | (() => void);
+}>;
+```
+
+| Member      | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pattern`   | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `rate`      | Step length: a `Time` ("16n" is a quarter of a beat, "16n." dotted, "8t" triplet, "1m" four beats; "250ms", "2s" or a number are seconds, converted to beats at the tempo at beat 0) or a `StepRate` ("1/16"). Default "16n".                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `swing`     | 0..1 or "30%": delays every odd step (1, 3, 5 ... from each loop start) by that fraction of half a step, a fixed beat offset that follows tempo. Default 0.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `direction` | Order the lane walks its steps in. Default "forward".                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `sound`     | Plays one voice per hit into `lane.output` with the hit's `velocity`, `when` and `pitch`, held for the step's length, like `Sampler.trigger`; a retracted hit's voice is dropped. Needs `options.context`. Without it the lane only reports hits. A note name (`"C4"`, the built-in triangle tone) or an `AudioBuffer` follows a step's `pitch`; a factory `(context, hit)` reads `hit.pitch` itself. A factory builds an unconnected, unstarted voice (`AudioScheduledSourceNode` or `{ output, sources, duration? }`): the lane connects it, starts every source at `hit.when`, scales it by the step's velocity once (`hit.velocity` is for timbre only), holds it for `hit.duration`, fades it out and frees it. |
+| `params`    | Per-step numbers by name; each step holds one, and `hit.values` carries them.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `muted`     | Silence this lane without changing its pattern. Default false.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `solo`      | While any lane is soloed, only soloed lanes play. Default false.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `onHit`     | Called for each hit of this lane after the sequencer-level `onHit`; may return a cleanup.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+
+One step of a lane. Writes validate and commit through the sequencer, so a running transport hears them on the next pass.
+
+```typescript fragment: generated from the declarations
+type Step = {
+  velocity: number;
+  offset: number;
+  length: number;
+  repeat: number;
+  pitch: number;
+  chance: number;
+  readonly values: Record<string, number>;
+};
+```
+
+| Member     | What it does                                                                                                                                                                                                               |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `velocity` | 0..1; 0 is a rest.                                                                                                                                                                                                         |
+| `offset`   | -0.5..0.5 of one lane step: moves the hit earlier or later, in beats before swing is added, so it follows tempo. A hit moved before the current time plays at once.                                                        |
+| `length`   | 1/16..4 lane steps: how long the hit lasts, divided among the repeats of the step. It is the `hit.duration` a lane's factory voice is held for before it fades out; a one-shot buffer plays to its end.                    |
+| `repeat`   | Integer 1..8: hits evenly spaced inside the step, each lasting `length / repeat` steps. All repeats of one step share one `chance` draw: all play or none.                                                                 |
+| `pitch`    | Integer semitones -24..24, carried as `hit.pitch`. A note name or `AudioBuffer` lane `sound` transposes itself (frequency, playback rate); a sound factory or `PadBank.trigger(id, { pitch })` receives it and applies it. |
+| `chance`   | 0..1 probability that the step plays. The draw is a pure function of `seed`, lane, loop and the step's position in the loop, so the same step gives the same answer in every window, after any edit, re-queue or seek.     |
+| `values`   | Per-step values by name (the lane's declared `params`).                                                                                                                                                                    |
+
+Describes a per-step number the way `<input type="range">` does.
+
+```typescript fragment: generated from the declarations
+type ParamRange = Readonly<{
+  min: number;
+  max: number;
+  step?: number;
+  default: number;
+}>;
+```
+
+| Member    | What it does |
+| --------- | ------------ |
+| `min`     | —            |
+| `max`     | —            |
+| `step`    | —            |
+| `default` | —            |
+
+```typescript fragment: generated from the declarations
+type StepRate = "1/2" | "1/4" | "1/8" | "1/16" | "1/32" | "1/64" | "1/2T" | "1/4T" | "1/8T" | "1/16T" | "1/32T" | "1/64T";
+```
+
+```typescript fragment: generated from the declarations
+type StepDirection = "forward" | "backward" | "bounce";
+```
+
+<!-- /api -->
+
+### Hits and notation
+
+<!-- api: sequencer Hit HitTransform Random Pattern Time NoteName Sound SoundFactory SoundHit -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/sequencer. Edit the JSDoc in packages/sequencer/src, not this block. -->
+
+One hit as `onHit`, `hit` events and `transform` see it.
+
+```typescript fragment: generated from the declarations
+type Hit = Readonly<{
+  lane: string;
+  index: number;
+  when: number;
+  duration: number;
+  beat: number;
+  durationBeats: number;
+  velocity: number;
+  pitch: number;
+  values: Readonly<Record<string, number>>;
+  loop: number;
+}>;
+```
+
+| Member          | What it does                                                                                                         |
+| --------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `lane`          | —                                                                                                                    |
+| `index`         | Zero-based position (0 = first step).                                                                                |
+| `when`          | Audio-context seconds; move it for millisecond nudges.                                                               |
+| `duration`      | Seconds.                                                                                                             |
+| `beat`          | Beat position, after offset, swing and repeat; move it to shift the hit and stay on the grid when the tempo changes. |
+| `durationBeats` | Length in beats; change it to resize the hit tempo-locked.                                                           |
+| `velocity`      | 0..1.                                                                                                                |
+| `pitch`         | Semitones.                                                                                                           |
+| `values`        | The step's per-step values by name.                                                                                  |
+| `loop`          | How many times this lane has looped since beat 0.                                                                    |
+
+Returns the hit to schedule, or `null` to drop it.
+
+```typescript fragment: generated from the declarations
+type HitTransform = (hit: Hit, random: Random) => Hit | null;
+```
+
+A number in [0, 1) fixed by the seed, the event and `key`: the same event gets the same number in every window, re-queue, seek and loop pass.
+
+```typescript fragment: generated from the declarations
+type Random = (key?: number | string) => number;
+```
+
+Steps as text (X = 1, x = 0.8, 1-9 = tenths, . = rest; spaces ignored) or one velocity per step.
+
+```typescript fragment: generated from the declarations
+type Pattern = string | readonly number[];
+```
+
+A step length or duration: "16n" note, "16n." dotted, "8t" triplet, "1m" bar (all in beats), or "250ms", "2s", a number (seconds).
+
+```typescript fragment: generated from the declarations
+type Time = number | `${number}n` | `${number}n.` | `${number}t` | `${number}m` | `${number}ms` | `${number}s`;
+```
+
+A note name such as "C4" or "F#3" (C4 is MIDI 60).
+
+```typescript fragment: generated from the declarations
+type NoteName = `${"A" | "B" | "C" | "D" | "E" | "F" | "G"}${"#" | "b" | ""}${number}`;
+```
+
+What a player plays per hit: a note name (the built-in triangle tone), a decoded sample or a sound factory. `Sampler`, `PadBank` pads, sequencer lanes and launcher clips all take it, so one object serves a button and a lane. A note name plays a triangle oscillator at that note's frequency times `2 ** (hit.pitch / 12)`, with a 4 ms attack and, for a finite `hit.duration` (at least 50 ms), an exponential decay over it; with `Infinity` it sustains at a peak of 0.5 (headroom for several voices) until stopped.
+
+```typescript fragment: generated from the declarations
+type Sound = NoteName | AudioBuffer | SoundFactory;
+```
+
+Builds one voice per hit without connecting or starting it: return a single source node (it is also the output), or `{ output, sources, duration? }` for a chain. Schedule envelopes from `hit.when`; the player does the connecting, starting, holding for `hit.duration`, stopping, release fade and cleanup.
+
+```typescript fragment: generated from the declarations
+type SoundFactory = (context: BaseAudioContext, hit: SoundHit) => AudioScheduledSourceNode | SoundVoice;
+```
+
+One hit as a sound factory sees it.
+
+```typescript fragment: generated from the declarations
+type SoundHit = Readonly<{
+  when: number;
+  velocity: number;
+  pitch: number;
+  duration: number;
+  detune?: number;
+  expression?: HitExpression;
+}>;
+```
+
+| Member       | What it does                                                                                                                                                                                                                                 |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `when`       | Audio-context seconds the voice starts; never in the past.                                                                                                                                                                                   |
+| `velocity`   | 0..1. The player already scales the voice's level by it after the factory's output; use it only to shape timbre.                                                                                                                             |
+| `pitch`      | Semitones from the sound's natural pitch (note minus `rootNote`, plus any `pitch` option or step pitch). A factory applies it itself; a buffer follows it as `playbackRate = 2 ** (pitch / 12)`.                                             |
+| `duration`   | Seconds the hit is held: a step's or clip's length, or Infinity for `trigger` and `noteOn` (held until `noteOff` or `stop`).                                                                                                                 |
+| `detune`     | Cents added to `pitch` for the whole hit (a note's `detune`); absent or 0 for none. A buffer follows it automatically; a factory applies it itself.                                                                                          |
+| `expression` | Curves over the hit's length (seconds from `when`): `pitch` in cents on top of `pitch` and `detune`, `gain` a multiplier of the level. A buffer and a built-in tone follow both automatically; a factory reads them itself. Absent for none. |
+
+<!-- /api -->
 
 ## Exports
 

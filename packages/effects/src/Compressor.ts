@@ -35,7 +35,11 @@ type P = {
 
 /**
  * Feedforward compressor. With `params.external` on, the detector follows the signal connected to `keyInputs.sidechain` (an external key: a kick that pumps a pad) instead of the audio;
- * the key never reaches the output, and with `external` off (the default) the key input is ignored and the sound is the plain compressor's. The worklet loads asynchronously; only the `1 − wet` dry share passes until ready (`wet: 1` is silent). `cells.reduction` is the live gain reduction in dB (<= 0). */
+ * the key never reaches the output, and with `external` off (the default) the key input is ignored and the sound is the plain compressor's. The worklet loads asynchronously; only the `1 − wet` dry share passes until ready (`wet: 1` is silent). `cells.reduction` is the live gain reduction in dB (<= 0).
+ * It shares its gain computer and detector with `Limiter`: a feedforward gain-reduction curve with a windowed peak detector that looks `lookAhead` seconds ahead. They run in an AudioWorklet, not the browser's `DynamicsCompressorNode`, so the knee shape, lookahead and detector are the same in offline renders.
+ * `lookAhead` is fixed at construction (it sets the worklet's buffer size) and is declared as latency. The detector runs sample by sample, so the output gain on a steady sine settles close to what a static gain-computer formula predicts, with a slight ripple.
+ * Params are bound to placeholders until `ready` resolves: await `ready` before `setValueAtTime` or ramps (automation scheduled earlier is not carried over; plain `.value` writes are). If the context has no `audioWorklet`, `ready` rejects and `cells.status` becomes `"error"`; the rejection is handled internally, so only callers that await `ready` see it.
+ */
 export class Compressor extends Effect<P, { reduction: ReadonlyCell<number> }> {
   static override readonly type: string = "Compressor";
   private readonly core: DynamicsCore;

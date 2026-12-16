@@ -1,4 +1,9 @@
-/** Thrown when an API needs a browser `AudioContext` and none exists (Node, SSR, server render); construct engines on the client only. */
+/**
+ * Thrown by the `AudioEngine` constructor, and so by `createEngine`, when no `AudioContext` constructor exists and no context was
+ * supplied, in place of a bare `ReferenceError: AudioContext is not defined`; the message names the fix. With no `window` (a server
+ * or build-time render), render the audio subtree client-only so its modules never run on the server. With a `window` but no Web
+ * Audio (jsdom, for instance), pass a context explicitly or run in a browser.
+ */
 export class EngineEnvironmentError extends Error {
   constructor(message: string) {
     super(message);
@@ -6,7 +11,10 @@ export class EngineEnvironmentError extends Error {
   }
 }
 
-/** Thrown when delay compensation needs the latency of a processor that no `defineGraph` or `connect` edge has placed in a graph. */
+/**
+ * Thrown by `AudioEngine.getPathLatency(proc)` when `proc` is not part of the current solve of any `defineGraph` (its own or the engine's) or of the `connect` graph: it was built but never wired in, dropped from the edge list, had its graph disposed, or is wired only to an `AudioParam`. It names the processor.
+ * It is a loud failure in place of a silent `0`; wire the processor with `defineGraph` or `processor.connect(...)`, not a raw node `.connect()`.
+ */
 export class LatencyUnknownError extends Error {
   constructor(processorName: string) {
     super(

@@ -17,8 +17,14 @@ export interface PingPongDelayOptions extends EffectOptions {
  * and back through feedback. The delay line runs in an AudioWorklet, so every echo is exactly `delayTime` after the one before, to the sample;
  * a native `DelayNode` loop would add 128 samples on every pass. `ready` resolves when the worklet has loaded; until then the wet arm is muted.
  * A `delayTime` change glides the line (the repeats bend in pitch, they do not click). `latency` is 0.
+ * Unlike `FeedbackDelay`, the channels are not kept apart and there is no `tone`. A `maxDelay` of 0 or less, above 60, or NaN throws.
  */
-export class PingPongDelay extends Effect<{ delayTime: SchedulableParam; feedback: SchedulableParam }> {
+export class PingPongDelay extends Effect<{
+  /** Seconds between repeats, 0..`maxDelay`; glides to a new value with a 15 ms time constant. */
+  delayTime: SchedulableParam;
+  /** Linear level of each repeat against the one before, 0..0.99; capped at 0.999 inside the loop, so a larger value still decays. */
+  feedback: SchedulableParam;
+}> {
   static override readonly type: string = "PingPongDelay";
   constructor(ctx: BaseAudioContext, opts: PingPongDelayOptions = {}) {
     let loaded!: Promise<void>;

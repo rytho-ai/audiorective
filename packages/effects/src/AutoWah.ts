@@ -30,11 +30,17 @@ export interface AutoWahOptions extends EffectOptions {
  * `ready` resolves when the worklet has loaded; until then the wet arm is muted. `latency` is 0.
  */
 export class AutoWah extends Effect<{
+  /** How far the input level opens the filter, 0..1. */
   sensitivity: SchedulableParam;
+  /** Bottom of the sweep, Hz, 20..10000. */
   baseFrequency: SchedulableParam;
+  /** Sweep range above `baseFrequency`, in octaves, 0..8. */
   octaves: SchedulableParam;
+  /** Envelope attack time constant, seconds, 0.001..1: the follower covers 63% of an upward step in that time. */
   attack: SchedulableParam;
+  /** Envelope release time constant, seconds, 0.001..2: the follower covers 63% of a downward step in that time. */
   release: SchedulableParam;
+  /** Filter resonance, linear, 0.1..30, for both filter types (the effect converts for a low-pass `BiquadFilterNode`, which takes decibels). */
   Q: SchedulableParam;
 }> {
   static override readonly type: string = "AutoWah";

@@ -76,7 +76,7 @@ function chunk(events: Out[], endTick: number, name: string | undefined, running
 /**
  * Encodes a Standard MIDI File, format 1: a conductor track (title, tempo steps, time signatures) followed by one chunk per entry of `tracks`.
  * Beats become ticks by rounding at `ppq`. At one tick note-offs come first, then other messages, then note-ons, so a note that ends where the next starts stays two notes.
- * Throws `writeMidi ...` RangeErrors on values a file cannot hold.
+ * Throws `writeMidi ...` RangeErrors on values a file cannot hold. Only the semitone `pitch` is written: `detune` and `expression` are not. Pure bytes: saving them is the caller's job.
  */
 export function writeMidi(input: WriteMidiInput): Uint8Array<ArrayBuffer> {
   const ppq = input.ppq ?? 960;

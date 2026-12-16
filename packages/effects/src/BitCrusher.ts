@@ -16,7 +16,12 @@ export interface BitCrusherOptions extends EffectOptions {
  * `bits` glides over about 10 ms, so a knob turn moves the grid without a click, and the hold position is derived from the frame number,
  * so two renders of the same signal are identical. `ready` resolves when the worklet has loaded; until then the wet arm is muted. `latency` is 0.
  */
-export class BitCrusher extends Effect<{ bits: SchedulableParam; downsample: SchedulableParam }> {
+export class BitCrusher extends Effect<{
+  /** Resolution in bits, 1..16; glides over about 10 ms, passing through fractional bit depths on the way. */
+  bits: SchedulableParam;
+  /** Frames each sample is held, 1..256; 1 is no reduction. */
+  downsample: SchedulableParam;
+}> {
   static override readonly type: string = "BitCrusher";
   constructor(ctx: BaseAudioContext, opts: BitCrusherOptions = {}) {
     let loaded!: Promise<void>;

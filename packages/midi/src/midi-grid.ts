@@ -3,7 +3,7 @@ import type { ParsedMidi } from "./midi-data";
 
 const freeze = <T extends object>(v: T): Readonly<T> => Object.freeze(v);
 const EPS = 1e-9;
-/** Denominator-beat (`beats`) and bar (`downbeats`) positions, in beats from the file's start up to its end. */
+/** Denominator-beat (`beats`) and bar (`downbeats`) positions, in beats from the file's start up to its end. Beats follow each time signature's denominator, and a signature change starts a new bar. Throws `RangeError` for more than 100,000 points. */
 export function midiGrid(data: ParsedMidi): Readonly<{ beats: readonly number[]; downbeats: readonly number[] }> {
   if (
     !Number.isFinite(data.duration) ||

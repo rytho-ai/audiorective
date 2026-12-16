@@ -2,26 +2,15 @@
 title: MIDI and Piano Roll
 ---
 
-Use `@audiorective/midi` for MIDI notes that play in time with a clock, and `@audiorective/widgets/piano-roll` to show and edit them. The root entry (`MidiClip`, `parseMidi`, `writeMidi`, `midiGrid`, `visibleMidiNotes`, `compileMidiPlaybackEvents`) needs no DOM or Web Audio globals. `MidiRecorder`, `MidiKeyboard` and `MidiInputs` come from `@audiorective/midi/web` and need Web MIDI and a running `AudioContext`. Mounting a piano roll needs the DOM, but never creates a synth, AudioContext or device connection.
+Use `@audiorective/midi` for MIDI notes that play in time with a clock, and `@audiorective/widgets/piano-roll` to show and edit them. The root entry needs no DOM or Web Audio globals. The `@audiorective/midi/web` entry holds the parts that need a browser: `MidiRecorder`, `MidiKeyboard`, `MidiInputs` and `MidiToCv`.
 
 ## Notes, instruments and clips
 
-A note is `{ id, pitch, velocity, start, duration, channel }` plus the optional `detune` and `expression` (see [Notes beyond twelve tones](#notes-beyond-twelve-tones)): `pitch` is a **12-TET integer** MIDI number 0-127, `velocity` is **0..1**, `start` and `duration` are in **beats** (quarter notes, so they follow the transport's tempo) and `channel` is 0-15 (default 0). A beat is counted from the clip's start, so `start: 1` is beat 2 of bar 1.
+A note (`MidiNote`) has a 12-TET integer `pitch`, a `velocity` of 0..1, and a `start` and `duration` in beats (quarter notes, so they follow the tempo). Beats count from the clip's start, so `start: 1` is beat 2 of bar 1. Optional `detune` and `expression` are covered in [Notes beyond twelve tones](#notes-beyond-twelve-tones).
 
-Notes play into an **instrument**, anything with two methods. A core `Sampler` and a `WebClapHost` already are one; for your own synth write a two-method adapter:
+Notes play into an `Instrument`. A core `Sampler` and a `WebClapHost` already are one. For your own synth, write an object with `noteOn` and `noteOff`.
 
-```typescript
-interface Instrument {
-  noteOn(note: number, options?: { velocity?: number; when?: number; channel?: number }): unknown;
-  noteOff(note: number, when?: number, since?: number): unknown;
-}
-```
-
-`when` is absolute `AudioContext` seconds; `velocity` is 0..1. `since` is when the note-on a release answers started: an instrument that tracks its voices releases only voices that began at or before it, so a same-pitch note another clip started later keeps sounding; an adapter may ignore it. When a method returns an object with `cancel()` (a `Sampler` voice event, a `WebClapEvent`, a `MidiToCvNote`), the clip uses it to revoke a note that has not started.
-
-`MidiClip` is the note model and the clock scheduler in one object. `clock.attach(clip)` plays it, with the clip's beat 0 at the transport's beat 0; there is no separate sequence, player or note scheduler to write.
-
-The stop rule: when the transport stops, pauses or seeks, the clip detaches, or a `ClipLauncher` stops or replaces the clip, every note-on the clip already sent gets a note-off at `max(that time, the note's start time)` and its pending natural note-off is cancelled. A sounding note is cut at the launcher's quantized boundary, and a note that has not started never sounds (its note-on is cancelled when the instrument returns a cancellable event, as `WebClapHost` does, and then no note-off is sent; an instrument without one, such as `Sampler`, gets the note-off at the note's start time). A `clock.refresh()` never cuts a sounding note and never doubles it.
+`MidiClip` holds the notes and schedules them on a clock. `clock.attach(clip)` plays it with the clip's beat 0 at the transport's beat 0, so there is no separate sequence or player to write. When playback stops, the clip releases every note it started, so no note hangs.
 
 ```typescript
 import { Clock } from "@audiorective/clock";
@@ -45,13 +34,9 @@ clip.edit((notes) => {
 // On teardown: clip.dispose();
 ```
 
-Options: `transform` and `seed` (below), `instrument` (assignable later as `clip.instrument`; a change applies to notes scheduled afterwards), `pitchFilter` (`(pitch) => boolean`; a note whose pitch it rejects is not scheduled, no note-on and no note-off; assignable later as `clip.pitchFilter`, `null` plays every note, and a change applies to notes scheduled afterwards, so a clock `refresh()` applies it to the look-ahead), `loop` (repeat every `length` while attached to a clock directly; default false), `length` (where a loop wraps: beats, or a note value of the clock's meter such as `"2m"` for two bars or `"4n"` for one beat; default the end of the last note rounded up to a whole bar) and `signal` (aborting calls `dispose()`). Put the clip in a `ClipLauncher` with `{ scheduler: clip }`; there the launcher clip's `loop` and `length` decide repeats, and the clip's beat 0 is the launch.
+In a `ClipLauncher`, pass `{ scheduler: clip }`. There the launcher clip's `loop` and `length` decide repeats.
 
-The clip pairs every note-on with its note-off and trims a note at the loop seam. On `stop`, `pause`, `seek`, `detach` and `dispose` it sends a note-off for every note-on it already sent, at `max(now, that note's start time)`, so no note hangs. A tempo change re-times the notes not yet played. Notes are `ReadonlyCell` values, so a view re-renders on a change without a second store.
-
-In a `ClipLauncher` the launcher clip's `loop` and `length` are the only source of repeats (`{ scheduler: clip, loop: true, length: "2m" }`); the clip's own `loop` and `length` apply only to `clock.attach(clip)`. The clip sends each note-off in the scheduling window that contains it, not together with its note-on, so a cut before that window sends only the cut and an instrument never receives a stray late note-off. A `Sampler` moves a pending release earlier when a `noteOff` names an earlier time, so a cut reaches it. A note the clock revokes before it starts gets its note-off at its own start time, which silences it.
-
-`transform(note, random)` adjusts or drops each note just before it is scheduled, with the same shape as `StepSequencer`'s `transform`: move `beat` (tempo-locked) or `when` (milliseconds), change `velocity` or `durationBeats`, or return `null`. `note.loop` is the pass. `random(key?)` is in [0, 1) and fixed by `seed` (default 0), the note's id and `key`, so every loop pass and every re-queue draws the same numbers (mix `note.loop` into the key to vary by pass). A moved note never outlives its loop pass; `pitch` and `channel` are read-only.
+`transform` adjusts or drops each note just before it is scheduled, with the same shape as `StepSequencer`'s `transform`.
 
 ```typescript
 const clip = new MidiClip(notes, {
@@ -61,20 +46,7 @@ const clip = new MidiClip(notes, {
 });
 ```
 
-| Member                       | Contract                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `new MidiClip(notes?, opts)` | Validates, copies and sorts `NoteInit[]` (`id` and `channel` optional; ids are generated).                                                                                                                                                                                                                                                                                                                                                                 |
-| `clip.notes`                 | Tracked `ReadonlyCell<readonly MidiNote[]>`, sorted by start then pitch, frozen. Read it in an `effect`, a `computed` or `useValue`.                                                                                                                                                                                                                                                                                                                       |
-| `clip.revision`              | Tracked `ReadonlyCell<number>`; increments once per commit.                                                                                                                                                                                                                                                                                                                                                                                                |
-| `clip.setNotes(notes)`       | Replaces every note in one commit.                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `clip.edit(draft => ...)`    | Mutates a draft array (change fields, `push`, `splice`) and commits once; a pushed or unshifted note needs only `pitch`, `velocity`, `start` and `duration` (`id` is generated, `channel` is 0), and existing notes keep their ids: one `revision`, one notification. A looping clip plays the edit from the next loop pass (the pass playing keeps its notes); a clip that does not loop is heard from the next window. A sounding note plays out.        |
-| `clip.messages`              | Tracked `ReadonlyCell<readonly ClipMessage[]>`: the controller, pitch-bend, program-change and pressure messages sent with the notes, sorted by beat. Also the `messages` option.                                                                                                                                                                                                                                                                          |
-| `clip.setMessages(messages)` | Replaces them in one write. Each is `{ beat, data }`: `beat` counts from the start of a pass (the launch, or a loop's wrap; a message at the loop length plays at the wrap) and `data` is a channel message with status 0xA0, 0xB0, 0xC0, 0xD0 or 0xE0. They go to `instrument.scheduleMidi(data, when)`; an instrument without it ignores them and the notes play as before. A looping clip repeats them every pass, and `transform` does not touch them. |
-| `clip.setWriteGuard(guard)`  | An owner's veto on note writes: `guard` runs before every `edit` (before its recipe) and `setNotes`, and a throw leaves the notes unchanged. Returns the guard it replaced; `null` removes it. A host that wraps clips (the DAW `Project` during a read-only operation) installs one; plain use needs none.                                                                                                                                                |
-| `clip.instrument`            | Writable. `null` plays nothing.                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `clip.dispose()`             | Releases sent notes, detaches from every transport; safe to call twice; also `[Symbol.dispose]`. Writes after dispose throw.                                                                                                                                                                                                                                                                                                                               |
-
-At one time a clip sends note-offs, then program changes, then controllers, bend and pressure, then note-ons, so a note sounds with the program and controllers of its beat. The clip owns the controllers it moved: when it stops, is replaced, or its transport stops or pauses, each performance controller it moved goes back to rest at that time, unless it already rests or a later clip on the same instrument has taken that controller over. **Only a curated list rests**: modulation (CC1), breath (CC2) and foot (CC4) at 0, volume (CC7) at 100, balance (CC8) and pan (CC10) at 64, expression (CC11) at 127, the pedals CC64 to CC69 at 0, the sound controllers CC71 to CC74 at 64, pitch bend at 8192 (centre), and channel and poly pressure at 0 (`controllerRestValue` returns the value, `controllerRestOf` the message that puts a controller back). Everything else is never reset: bank select (CC0, CC32), data entry (CC6, CC38), data increment and decrement (CC96, CC97), NRPN and RPN selectors (CC98 to CC101), program changes and every other controller keep the value they were last given, so a stop does not turn a file's pitch-bend range of 12 semitones into 0. **A window that begins a run mid-content chases the position**: the first window of a clip, and the first after a seek, sends the latest message of each controller, bend, pressure and program before it (a looping clip counts the previous pass too; a bank select comes before its program change), then puts back the performance controllers the clip moved that nothing at the position sets. A controller the instrument already holds at that value is not sent again, so a pedal held on both sides of a seek is not lifted; the selector and data controllers are chased by their own last value only (an RPN data entry chases the last RPN selector the file sent, not the earlier ones). A message still ahead at the stop or seek is withdrawn. An instrument whose `scheduleMidi` throws loses that one message: the clip keeps scheduling the notes and messages after it and reports the first error once with `console.error("MidiClip message failed:", error)`. A custom instrument adds `scheduleMidi(data: Uint8Array, when: number)`, returning `{ cancel(time?) }` when it can withdraw the message.
+A clip can also play controllers, pitch bend, program changes and pressure with its notes. Pass `messages` or call `setMessages`. They go to `instrument.scheduleMidi`, and an instrument without it ignores them.
 
 ```ts
 import { MidiClip, type Instrument } from "@audiorective/midi";
@@ -90,15 +62,9 @@ const clip = new MidiClip([{ pitch: 60, velocity: 0.8, start: 0, duration: 0.5 }
 });
 ```
 
-Assigning `.value` on `clip.notes` is a type error; change notes only through `setNotes` and `edit`. A custom scheduler imports its `BeatTiming` and `CancellableEvent` types from `@audiorective/clock`.
-
 ## Notes beyond twelve tones
 
-The note model is twelve-tone equal temperament: `pitch` is always an integer MIDI number, so a note sits on one of the 128 semitones. Anything between them is `pitch` plus cents:
-
-- `detune` (cents, finite, -1200 to 1200, default 0) is added to `pitch` for the whole note.
-- `expression` is `{ pitch?: Point[]; gain?: Point[] }` with `Point = { time, value }`. `time` counts from the note's start in the clip's unit (beats; seconds in a seconds clip), from 0 up to the note's `duration`; points are sorted with unique times, and the curve is linear between them, holding its first value before the first point and its last after the last. `pitch` values are cents (-4800 to 4800) on top of `detune`; `gain` values are a linear multiplier of the note's level (0 or more, 1 leaves it alone).
-- Both are optional and absent on a plain note; a `detune` of 0 or an empty curve is dropped, so a plain note reads exactly as before. Notes are frozen and JSON-safe. They are kept through `clip.edit`, `setNotes`, copies, undo and redo, the project's edit operations and MCP note rows, and a `.dawproject` file. A note shortened with `edit` must fit its points: `sliceExpression(expression, offset, length)` returns the curves of the part of a note that starts `offset` into it and lasts `length`, dropping points outside and inserting the curve value at the new start (a piano-roll resize and `editNotes` with a new `duration` do this for you; a clip window that cuts a note at playback does too).
+A note sits on one of the 128 semitones. Anything between them is `pitch` plus cents: `detune` shifts the whole note, and `expression` holds curves for pitch (cents) and gain over the note's length.
 
 ```typescript
 clip.edit((notes) => {
@@ -124,9 +90,11 @@ clip.edit((notes) => {
 });
 ```
 
+After shortening a note with `edit`, cut its curves with `sliceExpression`. `validateNote` reports a curve that no longer fits. Standard MIDI files carry neither `detune` nor `expression`.
+
 ### Tune notes outside twelve-tone equal temperament
 
-A scale is app code: turn a scale step into its cents above MIDI 0, then split that into the nearest semitone (`pitch`) and the rest (`detune`, -50 to 50). This is all a 19-EDO or a just-intonation scale needs:
+A scale is app code: turn a scale step into cents above MIDI 0, then split that into the nearest semitone (`pitch`) and the rest (`detune`). This is all a 19-EDO or a just-intonation scale needs.
 
 ```typescript
 /** The nearest semitone and the remaining cents of a pitch given in cents above MIDI 0. */
@@ -159,18 +127,11 @@ clip.edit((notes) => {
 });
 ```
 
-**How an instrument hears it.** `MidiClip` passes `detune` and `expression` to `instrument.noteOn(note, { detune, expression })`, with the curves converted to **seconds from `when`** (the clip's tempo at the note). An instrument that applies them itself says so with `appliesExpression: true`: the core `Sampler` does (a buffer or note-name sound follows `detune` and the pitch curve through the source's `detune` and the `gain` curve through a gain stage, sample-accurately; a sound factory reads `hit.detune` and `hit.expression`, see [core](./core-playback.md#sound)). An instrument without it that has `scheduleMidi` (a `WebClapHost`, a MIDI device) gets **MPE-style messages** instead:
-
-- Each sounding note with `detune` or `expression` takes its own channel from the pool 2-16 (the free channel released longest ago; when all fifteen sound, the one whose note began first). Notes with neither stay on their own channel (channel 1 by default) and send exactly what they always did, so a song without them produces the same messages.
-- Before a channel's first use the clip sets its pitch-bend range by RPN 0 to **48 semitones** either side of centre (CC101 0, CC100 0, CC6 48, CC38 0, then the RPN is deselected), and before each note-on it sends the bend for `detune` plus the curve's first value, so 1 cent is 1.7 steps of the 14-bit bend. A bend range other than 48 on the device is not supported; the device must honour RPN 0.
-- A `pitch` curve is sent as a bend every 10 ms along it, to its last point; `detune` alone is one bend. Bend values clamp to the range (4800 cents).
-- The `gain` curve is not sent to a MIDI device (no channel pressure or CC74 is used); only a sampler or sound factory plays it. A note-off goes to the note's own channel. `MidiClip` and the Arrangement send this themselves. An instrument of your own that wants the curves takes `appliesExpression: true` and reads them from `noteOn`.
+A `MidiClip` passes `detune` and `expression` to an instrument that sets `appliesExpression`, as the core `Sampler` does (see [core](./core-playback.md#sound)). For any other instrument that has `scheduleMidi`, such as a `WebClapHost` or a MIDI device, it sends MPE-style messages on channels 2 to 16.
 
 ### Send expressive notes to an external device, and check a note first
 
-Two root functions cover what an app does outside a clip. `mpeEvents(events, timing)` turns one track's messages on a beat axis into the MPE form above, with the same channel pool and the same RPN setup, so a note with `detune` or `expression` can go to a MIDI output or a plug-in without a `MidiClip`. `events` are `{ beat, data, noteId?, expressive? }` (a note-on carries `expressive: { detune, expression }`, curves in seconds from the note; a note-off carries the same `noteId`), and `timing` maps beats to seconds and back (`{ beatToSeconds, secondsToBeat }`, as a tempo map has). The result is sorted by beat; the messages that set a channel's bend range carry `mpeSetup: true`, so a player that starts mid-song can send them again for a channel already in use. When no event is expressive the same array comes back.
-
-`validateNote(note)` returns why a note cannot be added (the message `MidiClip` would throw, without a prefix) or `undefined`, and never throws.
+`mpeEvents` does the same MPE conversion for one track's messages on a beat axis, so a note with `detune` or `expression` can go to a MIDI output or a plug-in without a `MidiClip`. `validateNote` returns why a note cannot be added, or `undefined`.
 
 ```typescript
 import { mpeEvents, validateNote } from "@audiorective/midi";
@@ -193,11 +154,9 @@ if (validateNote(note) === undefined) {
 }
 ```
 
-Standard MIDI files carry neither: `writeMidi` and the project's MIDI export write the semitone `pitch` only.
-
 ## Record a take
 
-`MidiRecorder` mirrors `AudioRecorder`: it borrows one Web MIDI input and the app's `AudioContext`, is a clock scheduler (`clock.attach(recorder)`) and resolves one take per `record()`. The app obtains permission, chooses the device and resumes the context; the recorder adds its own `midimessage` listener and does not make sound.
+`MidiRecorder` records one Web MIDI input (or a `MidiKeyboard`) into a take. The app obtains permission, chooses the device and resumes the context. Attach the recorder to a clock to start on a bar line or to record a length in bars.
 
 ```typescript
 import { MidiRecorder } from "@audiorective/midi/web";
@@ -215,32 +174,9 @@ clock.attach(clip);
 // Stop early from a button: recorder.stop() resolves the pending record() with what was captured. recorder.cancel() discards it.
 ```
 
-`record({ when?, quantize?, length?, signal? })` resolves with a `MidiTake` after the take ends, at `length` or at `stop()`:
-
-- `when`: absolute AudioContext seconds to start at (a past time starts now); default now. Not together with `quantize`.
-- `quantize`: `"none"` (default, start at once) or the next boundary of the attached, playing clock: `"1m"` the next bar line of its meter, `"2m"` two bars, `"4n"` a beat, `"8n"` half a beat. A call exactly on a boundary starts there, not on the next one; otherwise the first boundary at least 50 ms ahead. It rejects with `InvalidStateError` when the recorder is not attached to a Clock or the clock is not playing.
-- `length`: seconds, or a note value measured at the clock's tempo from the start (`"4m"` four bars). A note value needs the attached, playing clock. Default: until `stop()`.
-- `signal`: aborting discards the take and rejects with `AbortError`, like `cancel()`.
-
-**Closing a take after the clock stopped.** Stopping, pausing or seeking the transport does not end a running take; `stop()` does, in any order. A take that is running or armed when the transport moves keeps the beat mapping the clock had until then (and the tempo it ended on after that), so a `stop()` that arrives after `clock.stop()` or `workspace.stop()` still returns the notes at the beats they were played, `duration` of the real length and `startBeat` of the start. A stopped clock maps every time to one beat, so a recorder that read the clock afterwards would put every note at the same place. The same holds for an `AudioRecorder` take (its length is frames, and `workspace.takeAnchor()` keeps the start). Place the take with the anchor captured before `record()`.
-
-`stop({ when? })` ends the active take at `when` (default now) and resolves it, the same take `record()` resolves. `cancel()` discards it and rejects `record()` with `AbortError`. `cells.state` is `"idle" | "armed" | "recording" | "disposed"`; `cells.startsAt` is the AudioContext time an armed take starts at (else null); `cells.startedAt` is when the recording began (else null). A recorder makes repeated takes; `dispose()` cancels an active take and removes its listener.
-
-A `MidiTake` holds:
-
-| Field                  | Contract                                                                                                                                                                                                                                   |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `notes`                | `MidiNote[]` in beats from the take's start (at the clock's tempo; 120 BPM when no clock is attached), velocity 0..1, ready for `new MidiClip(take.notes)`. A note held at the end is closed there; events outside the window are ignored. |
-| `duration`             | Take length in beats.                                                                                                                                                                                                                      |
-| `startBeat`            | The clock beat at `startTime` when the recorder was attached to a playing clock, else `null`.                                                                                                                                              |
-| `startTime`, `endTime` | AudioContext seconds of the take's start and end.                                                                                                                                                                                          |
-| `events`               | `{ beat, data }[]`: every other accepted message (controllers, pitch bend, program change) with the MIDI bytes, in delivery order.                                                                                                         |
-
-Same-channel, same-pitch overlapping note-ons pair with note-offs first in, first out; a note-on with velocity 0 is an off; an unmatched note-off yields no note. Sustain pedal messages stay in `events` and do not lengthen notes. Web MIDI `Event.timeStamp` uses the performance clock; the recorder maps it to the AudioContext's output timeline with `getOutputTimestamp()` (falling back to a sampled `performance.now()`/`currentTime` pair). The mapping is an estimate, not sample-accurate input timing or a device-latency correction; calibrate any monitor offset when placing the take.
-
 ### Keep controllers when playing an edited take
 
-`clip.notes` carries notes only. To replay recorded controllers (sustain, pitch bend) together with edited notes, compile the current notes with the take's `events`:
+`clip.notes` carries notes only. To replay recorded controllers (sustain, pitch bend) with edited notes, compile the current notes with the take's `events`:
 
 ```typescript prelude=take:MidiTake
 import { compileMidiPlaybackEvents } from "@audiorective/midi";
@@ -252,11 +188,9 @@ const events = compileMidiPlaybackEvents(
 // events: { beat, data, noteId? }[] sorted by beat; send each data to a MIDI output, or schedule it with a clock window.
 ```
 
-The result regenerates note-on/off bytes from the current notes (velocity 0..1 becomes a 1-127 byte; zero-length and velocity-zero notes emit none) and keeps the source's non-note messages. At equal beats, surviving source events keep their delivery order and new note endpoints follow them. `take.events` holds only the non-note messages, so the order of a note release and a control message recorded at the same instant is not retained: the control message comes first. A source event that is a note-on must carry a `noteId`, or it is rejected because its original order cannot be reconstructed. Recompile after an edit and do not replay the raw events beside the result. The function is pure: the app maps beats to its transport and sends the messages. Playing notes through `MidiClip` needs no compile step; use this only when controllers must follow edited notes.
-
 ## Play a keyboard live
 
-`MidiKeyboard` plays every Web MIDI input into an instrument at the current audio time (no look-ahead, lowest latency). Open it from a click: browsers prompt for MIDI permission.
+`MidiKeyboard` plays every Web MIDI input into an instrument at the current audio time, with no look-ahead. Open it from a click, because browsers prompt for MIDI permission.
 
 ```typescript
 import { MidiKeyboard } from "@audiorective/midi/web";
@@ -268,11 +202,9 @@ button.onclick = async () => {
 };
 ```
 
-`MidiKeyboard.open(context, { instrument, sustain?, access?, signal? })` resolves listening to every input (`access` is a `MIDIAccess` you already hold, or `null` for on-screen keys only with no permission prompt). It decodes note-on (velocity / 127 becomes 0..1), note-off and note-on with velocity 0 on any channel, ignoring other messages except the sustain pedal (CC 64). With `sustain` true (default) a key released while the pedal is down keeps sounding until the pedal comes up; pass `false` to send every note-off at once. Inputs plugged in later join; unplugging an input releases the notes it held; `dispose()` (also `[Symbol.dispose]`, or abort the `signal`) releases every note and removes the listeners. `keyboard.inputs` lists the connected `MIDIInput`s, `keyboard.held` the sounding notes and `keyboard.sustain` whether a pedal is down; all are tracked cells. `open` rejects with the `DOMException` from `navigator.requestMIDIAccess` (`NotAllowedError` when the user denies access). On-screen keys use the same path as hardware: `keyboard.press(note, { velocity?, when?, channel? })`, `keyboard.release(note, when?)` and `keyboard.setSustain(down, when?)` reach the instrument at `when` (default now) and update `held`, `sustain` and the sustain deferral. Striking a key the pedal alone is holding sends that note's note-off at the new `when` just before the new note-on, so the keyboard keeps one voice per pitch and pedal-up releases only the new note (a `Sampler` used directly still layers voices). A `MidiKeyboard` is a `MidiSource`, so `new MidiRecorder(context, keyboard)` records every input and the on-screen keys together; a `MIDIInput` is also a `MidiSource`.
-
 ## Turn notes into control signals
 
-`MidiToCv` (from `@audiorective/midi/web`) is a [module](./modules.md) that plays notes as signals and is an `Instrument`: a `MidiKeyboard`, a `MidiClip` or a DAW track plays into it like into a `Sampler`, and its jacks feed a patch of other modules. It sits beside `MidiKeyboard`, which decodes devices, and `MidiInputs`, which reads raw bytes.
+`MidiToCv` is a [module](./modules.md) that plays notes as signals and is an `Instrument`. A `MidiKeyboard`, a `MidiClip` or a DAW track plays into it like into a `Sampler`, and its jacks feed a patch of other modules. Schedule notes ahead with `noteOn(note, { when })`, and take a late edit back with the returned note's `cancel()`.
 
 ```typescript
 import { createEngine } from "@audiorective/core";
@@ -291,35 +223,11 @@ button.onclick = async () => {
 };
 ```
 
-| Jack         | Carries               | Signal                                                                                   |
-| ------------ | --------------------- | ---------------------------------------------------------------------------------------- |
-| `pitch`      | one channel per voice | 1 per octave, 0 at C4 (MIDI note 60)                                                     |
-| `gate`       | one channel per voice | 1 while the voice's note is held, else 0                                                 |
-| `velocity`   | one channel per voice | the velocity of the voice's latest note, 0 to 1; stays where it was after the gate falls |
-| `trig`       | one channel per voice | 1 for 5 ms at every new note, also a legato one                                          |
-| `bend`       | mono                  | the wheel position times the `bend` param (semitones, default 2), in octaves             |
-| `mod`        | mono                  | the mod wheel (controller 1), 0 to 1                                                     |
-| `ccA`, `ccB` | mono                  | the controllers numbered by the `ccA` and `ccB` params (default 74 and 71), 0 to 1       |
-
-The gate is 0 or 1, the plainest signal a trigger reader can threshold; a rack with another convention passes `scale: { pitch, gate, velocity, trig, bend, mod, cc }`, the sample value of one unit on each output (a ±5 V rack at 0.2 per volt passes `pitch: 0.2` and `gate: 2` for a 10 V gate).
-
-**In a rack.** `MidiToCv` goes into a [rack](./rack.md) catalog as it is: `createCatalog([Vco, catalogEntry(MidiToCv, { scale: { pitch: 0.2, gate: 10 } })])` gives every `midi-to-cv` module of every patch that scale ([construction options](./modules.md#construction-options-in-a-catalog)), and the rack's `voices` option is the instance's voice count. The **`voices` param** (1 to 16, default 16) is how many of the instance's voices are live: a patch states it (`params: { voices: 1 }`), `rack.setParam("keys.voices", 4)` or a knob changes it while notes sound, and a value above the instance's voices means all of them. It sets `activeVoices`, which lowering releases the voices above it.
-
-**Allocation follows `when`, not the order of the calls.** `noteOn(note, { when })` and `noteOff(note, when, since)` may be called any time ahead (a note and its note-off together, a whole chord, a bar), and a note is placed against the voices as they are at its `when`, given the notes and note-offs scheduled so far:
-
-1. a voice that is **playing the same note** at `when` takes it again (struck again: its gate drops for about 4 ms, so an envelope sees a new edge);
-2. otherwise the **lowest voice whose gate is low at `when`** takes it, **even in its release tail**: a voice whose note-off is at or before `when` is free, one whose note-off is later is held. A voice that already has a note scheduled after `when` is used only when no other voice is free;
-3. when every voice is held at `when`, the voice of the **oldest note-on** (call order) is stolen, with the same 4 ms gate drop.
-
-So three notes scheduled for one instant land on three voices, and overlapping notes never cut each other while a voice is free. A note-off is applied to the note it answers: `noteOff(note, when, since)` ends a voice whose note-on began at or before `since` and at or before `when`, as an `Instrument` must, and a note-off for a note that is no longer sounding there (it was stolen) does nothing. `module.activeVoices` limits allocation to the first voices (a Voices knob). With one active voice the notes stack, last note priority, by event time: releasing the top note returns to the note below it with the gate held, and the `glide` param (seconds) slides the pitch. `voiceNotes` and the sustain pedal (controller 64) follow the order of the calls, not `when`.
-
-**Retract a scheduled note.** `noteOn` returns a `MidiToCvNote`: a `CancellableEvent` (`cancel(time?)`, `onEnded(listener)`) with the `voice` the note went to (0-based; the number the call used to return). `note.cancel()` before the note starts removes it with its pending note-off, as if it was never scheduled: its gate, trig, pitch and velocity events are taken back, the voice it would have used is free for the notes around it, and a note it would have stolen keeps sounding. `cancel(time)` retracts only a note that starts at or after `time`; a note that has already started (its `when` is now or past) is not touched, so cancelling late does nothing harmful, and `noteOff` ends it. `onEnded` listeners are called when the note is retracted. A look-ahead scheduler schedules a bar, then applies a late edit by cancelling the notes it has already sent and scheduling the new ones.
-
-`scheduleMidi(data, when)` takes raw messages: note on and off, pitch bend, controllers 1, the two chosen ones, sustain (64: released notes wait for the pedal), all sound off (120) and all notes off (123). `MidiKeyboard` holds sustained notes itself and never sends controller 64 on. `voiceNotes` is a tracked cell of the note each voice plays (-1 when free), for voice lights.
+To use it in a rack, see [construction options in a catalog](./modules.md#construction-options-in-a-catalog).
 
 ## Read a controller (CC and pads)
 
-`MidiInputs` is the input half of `MidiKeyboard` with no instrument: it follows every Web MIDI input and re-emits each message, whatever its kind (CC, pad notes, pitch bend, clock), as a `midimessage` event that also says which input sent it. Nothing sounds and nothing is decoded; you read the bytes. Open it from a click, as with `MidiKeyboard`.
+`MidiInputs` follows every Web MIDI input and re-emits each message as a `midimessage` event, with no instrument. Use it for knobs, faders and pads. Open it from a click, as with `MidiKeyboard`.
 
 ```typescript
 import { effect } from "@audiorective/core";
@@ -345,15 +253,13 @@ midi.addEventListener("midimessage", (event: MidiInputMessageEvent) => {
 // On teardown: midi.dispose();
 ```
 
-`MidiInputs.open({ access?, signal? })` takes a `MIDIAccess` you already hold (`null` listens to nothing and asks nothing) or requests one, and rejects with the `DOMException` of `navigator.requestMIDIAccess`. `midi.inputs` is a tracked cell of the connected `MIDIInput`s; an input plugged in later joins, and an unplugged one is dropped. `event.data` is the raw message exactly as the device sent it, so it can be one byte long (realtime messages such as clock), and `event.timeStamp` is the Web MIDI timestamp (`performance.now()` based). `dispose()` (also `[Symbol.dispose]`, or abort the `signal`) removes every listener. A `MidiInputs` is a `MidiSource`, so `new MidiRecorder(context, midi)` records every controller at once. A `MidiKeyboard` re-emits the same events and carries the same `input` (`null` for its on-screen keys).
-
-Pairing the two halves of a 14-bit CC, relative jog wheels, soft takeover, MIDI learn and LED output are not part of it; they are app code on top of these events. The recipes below are that code, taken from a working two-deck DJ app. Each is a plain function over the bytes, so a mapping table (control id to channel and number) can drive any of them.
+Pairing 14-bit CCs, relative jog wheels, soft takeover, MIDI learn and LED output are app code on top of these events. Each recipe below is a plain function over the bytes, so a mapping table (control id to channel and number) can drive any of them.
 
 ### DJ controller recipes
 
 #### 14-bit faders (MSB and LSB pairs)
 
-A 14-bit control sends two CCs on one channel: the coarse half (MSB) on CC `n` below 32 and the fine half (LSB) on CC `n + 32`. Keep the last value of each half per channel and number, and combine on every message. The LSB usually follows the MSB, so combining on the MSB too keeps a fast sweep smooth; a controller that sends only the MSB still works, at 7-bit resolution.
+A 14-bit control sends the coarse half (MSB) on CC `n` below 32 and the fine half (LSB) on CC `n + 32`. Keep the last value of each half per channel and number, and combine on every message. A controller that sends only the MSB still works, at 7-bit resolution.
 
 ```typescript
 const halves = new Map<string, { msb: number; lsb: number }>();
@@ -374,11 +280,11 @@ cc14(0, 0x00, 64); // 0.5039 (MSB only)
 cc14(0, 0x20, 127); // 0.5116 (the LSB of the same control)
 ```
 
-Decide per control which CC numbers are pairs (a mapping table), since CC 1 to 31 can also be plain 7-bit knobs and CC 32 to 63 plain knobs on a device that does not pair.
+Decide per control which CC numbers are pairs (a mapping table), since a CC below 64 can also be a plain 7-bit knob.
 
 #### Relative jog and encoder values
 
-A jog wheel or endless encoder sends a small step per notch instead of a position. Three encodings exist, and they differ in what a backward step looks like; read the controller's raw bytes in a monitor (turn the wheel back by one notch) before choosing:
+A jog wheel or endless encoder sends a small step per notch instead of a position. Three encodings exist and differ in how a backward step looks. Read the controller's raw bytes in a monitor (turn the wheel back by one notch) before choosing.
 
 | Encoding                   | Forward step n | Backward step n | One notch back | Idle |
 | -------------------------- | -------------- | --------------- | -------------- | ---- |
@@ -406,11 +312,11 @@ jogSteps(63, "centred"); // -1
 jogSteps(65, "signMagnitude"); // -1
 ```
 
-Scale the notch count to whatever the jog moves (a seek of a few milliseconds per notch when paused, a momentary rate bend while playing), and let the user pick the encoding when a controller is not in your preset list: one wrong choice makes the wheel run away backward.
+Let the user pick the encoding when a controller is not in your preset list, because one wrong choice makes the wheel run away backward.
 
 #### Soft takeover
 
-A fader that sits at a different place than the on-screen value would make the value jump on the first touch. Soft takeover ignores the hardware until it reaches the on-screen value (within a small window, or crossing it between two messages), then follows it. Re-arm it when something else moves the value (a key, a tool, a preset), so the next touch waits again.
+A fader that sits away from the on-screen value would make the value jump on the first touch. Soft takeover ignores the hardware until it reaches the on-screen value, then follows it. Re-arm it when something else moves the value. Use it for absolute controls only.
 
 ```typescript
 /** Hardware and screen values are 0..1. `accept` returns true once the control may drive the value. */
@@ -443,11 +349,9 @@ volume.accept(0.1, screenVolume); // false: the fader is far below the screen va
 volume.accept(0.79, screenVolume); // true: within the window, the fader now drives it
 ```
 
-Show the waiting state in the UI (the value the hardware has to reach) so a user does not read it as a dead fader. Use it for absolute controls only; a relative jog has no position to match.
-
 #### MIDI learn, and what its type check cannot know
 
-Learn mode maps a control by moving it. Collect the messages that arrive in a short window after the first one (300 ms is enough for a fast sweep), then classify them. A note message is a button, and a CC pair `n` and `n + 32` is a 14-bit fader. A lone CC stream is the hard case: **one CC message cannot say whether it is an absolute knob or a relative jog**, because the bytes look the same. The type check reads the pattern instead: values that are all small steps (1..15 or 113..127) that repeat or include a backward step are a jog, anything else is an absolute 7-bit control. When a jog is the target, a single small step is accepted.
+Learn mode maps a control by moving it. Collect the messages that arrive in a short window after the first one, then classify them. A note message is a button, and a CC pair `n` and `n + 32` is a 14-bit fader. One CC message cannot say whether it is an absolute knob or a relative jog, so the type check reads the pattern: small repeated or backward steps are a jog, anything else is an absolute 7-bit control.
 
 ```typescript
 import { MidiInputs, type MidiInputMessageEvent } from "@audiorective/midi/web";
@@ -492,11 +396,11 @@ async function learn(midi: MidiInputs, targetIsJog: boolean, windowMs = 300): Pr
 }
 ```
 
-Check the result against what the control accepts (a fader takes `abs` or `abs14`, a button takes `button`, a jog takes `rel`) and keep waiting on a mismatch with a message that names what was received. The limit: a slow, single-direction turn of an absolute knob that starts near 1 to 15 can pass for a jog, and a jog turned once is indistinguishable from a knob nudged up; the target control's kind is the tiebreaker, which is why `classify` takes it. Always offer a way to pick the encoding by hand.
+Check the result against what the control accepts, and keep waiting on a mismatch. A slow, single-direction turn of an absolute knob can pass for a jog, so the target control's kind is the tiebreaker. Always offer a way to pick the encoding by hand.
 
 #### LED feedback
 
-Lighting a button means sending the controller a message on its **output** port, usually a note on (velocity 127 lit, 0 dark) on the button's own channel and note. `MidiInputs` follows inputs only, but it keeps the `MIDIAccess` it opened as `midi.access`, so the outputs are one lookup away. Web MIDI offers no link between a controller's input and output ports, so pair them by **name**:
+Lighting a button means sending a message on the controller's output port, usually a note on (velocity 127 lit, 0 dark). `MidiInputs` keeps the `MIDIAccess` it opened as `midi.access`. Web MIDI has no link between a controller's input and output ports, so pair them by name.
 
 ```typescript
 import type { MidiInputs } from "@audiorective/midi/web";
@@ -527,11 +431,11 @@ function light(midi: MidiInputs, channel: number, note: number, on: boolean): vo
 }
 ```
 
-Clear the `lit` map when `midi.inputs` changes, so a device that was plugged in later gets every light again. Limits: a controller that needs a vendor handshake, a different message type per colour or a SysEx init gets nothing from a plain note on, and SysEx needs `navigator.requestMIDIAccess({ sysex: true })` (pass that `MIDIAccess` as the `access` option of `MidiInputs.open`); a name shared by two identical controllers pairs the first output with both.
+Clear the `lit` map when `midi.inputs` changes, so a device plugged in later gets every light again. A name shared by two identical controllers pairs the first output with both. SysEx needs `navigator.requestMIDIAccess({ sysex: true })`, passed as the `access` option of `MidiInputs.open`.
 
 #### Test a controller without hardware
 
-`MidiInputs` reads only a few fields of what it is given, so a test passes its own `MIDIAccess` through the `access` option and needs no browser permission. The minimum: the access is an `EventTarget` (it receives `statechange`) with an `inputs` map, and each input is an `EventTarget` with an `id` and a `state` that dispatches `midimessage` events carrying `data` and `timeStamp`. Add an `outputs` map of `{ name, state, send }` only when you test lights.
+A test passes its own `MIDIAccess` through the `access` option and needs no browser permission. The access is an `EventTarget` with an `inputs` map, and each input is an `EventTarget` with an `id` and a `state` that dispatches `midimessage` events carrying `data` and `timeStamp`. Add an `outputs` map only when you test lights.
 
 ```typescript
 import { MidiInputs, type MidiInputMessageEvent } from "@audiorective/midi/web";
@@ -573,34 +477,13 @@ deck.send(0xb0, 0x21, 127); // a jog notch back, two's complement
 midi.dispose();
 ```
 
-Keep the mapping and decoding functions free of Web MIDI types (bytes in, a command out) so most tests need no stub at all; use the stub for the wiring: hot-plug, an ignored input, the order of the two halves of a 14-bit pair.
+Keep the mapping and decoding functions free of Web MIDI types (bytes in, a command out), so most tests need no stub at all.
 
 ## MIDI files
 
-`parseMidi(ArrayBuffer | Uint8Array): ParsedMidi` reads Standard MIDI Files in format 0 or 1 with PPQ division. Notes are in **beats** (ticks / ppq) with velocity 0..1; **the file's own tempo is not applied**, so notes follow the transport. Format 2 and SMPTE division are rejected. The result:
+`parseMidi` reads a Standard MIDI File into notes in beats. Load a file into a clip with `new MidiClip(parseMidi(bytes).notes, { instrument })`. Its `tracks` are what [`importMidiFile`](./daw-files.md#exchange-with-other-daws) turns into project tracks.
 
-```typescript
-type ParsedMidi = Readonly<{
-  notes: readonly MidiNote[]; // every note of every track, frozen, sorted by start then pitch
-  duration: number; // beats to the last note or end-of-track
-  ppq: number;
-  tempos: readonly { beat: number; bpm: number }[]; // the file's tempo map, for display
-  signatures: readonly { beat: number; numerator: number; denominator: number }[];
-  tracks: readonly ParsedMidiTrack[]; // every track chunk in file order
-}>;
-
-type ParsedMidiTrack = Readonly<{
-  index: number; // position of the chunk in the file; 0 is often a tempo-only conductor track
-  name?: string; // the track-name meta event
-  notes: readonly MidiNote[]; // this track's notes, channels kept (same objects as in `ParsedMidi.notes`)
-  events: readonly { beat: number; data: Uint8Array }[]; // controllers, pedal, pitch bend, program change, pressure as raw bytes, in file order
-  end: number; // beats to this track's end-of-track
-}>;
-```
-
-Load a file into a clip with `new MidiClip(parseMidi(bytes).notes, { instrument })`. To follow the file's tempo, set the transport tempo from `tempos[0].bpm` yourself. A velocity-zero note-on is a note-off; overlapping notes of the same track, channel and pitch pair first in, first out; an unmatched off is ignored and an unclosed on ends at the file end. `ParsedMidi.notes` is the note projection of the whole file; `tracks` keeps each track's name, notes and non-note channel messages (sysex, text and key signatures are still dropped), which is what [`importMidiFile`](./daw.md#exchange-with-other-daws) turns into project tracks. Running status and a Latin-1 or UTF-8 track name are read. URL fetches and File reads belong to the caller.
-
-`writeMidi(input): Uint8Array` is the encoder: a format 1 Standard MIDI File from beats, the counterpart of `parseMidi`.
+`writeMidi` is the encoder, from beats to a format 1 file:
 
 ```typescript
 import { writeMidi } from "@audiorective/midi";
@@ -628,15 +511,11 @@ const bytes = writeMidi({
 });
 ```
 
-Beats round to ticks at `ppq`; a note that would round to zero length is written one tick long, and a note with velocity 0 is skipped. At one tick note-offs are written before other messages and note-ons, so a note that ends where the next one starts stays two notes. `events` may carry note messages too (the form a clip's `playbackEvents()` produces). The first chunk holds the title, tempo steps and time signatures; each entry of `tracks` is one more chunk. Pure bytes: saving them is the caller's job.
-
-`midiGrid(parsed)` returns frozen `beats` and `downbeats` arrays in beats. Beats follow the time-signature denominator; a signature change starts a new bar. Grid generation rejects more than 100,000 points.
-
-`visibleMidiNotes(notes, range, pitches?)` returns notes intersecting an inclusive beat interval, including sustained notes that start before it. Inputs must be sorted by start and immutable. Optional `pitches` is `{ low, high }`, inclusive.
+`midiGrid(parsed)` returns the beat and bar positions of a parsed file, and `visibleMidiNotes` returns the notes that intersect a beat interval.
 
 ## Piano-roll view
 
-Select and edit a clip with the piano roll. `pianoRollModel(clip)` (from `@audiorective/widgets/piano-roll`) adapts a `MidiClip` to the view's model: its notes follow the clip, and the selection is the model's own `selection` cell (a beat range, or null). `pianoRollModel(clip, { window: { start, end } })` marks the part of the notes a clip plays (beats, or a getter): notes entirely outside it are drawn dimmed and the unplayed stretches shaded, and editing is unchanged. A clip of `@audiorective/daw` plays `[clip.sourceOffset, clip.sourceOffset + clip.duration)` of its notes; see [MIDI clip windows](./daw.md#midi-clip-windows).
+`pianoRollModel(clip)` (from `@audiorective/widgets/piano-roll`) adapts a `MidiClip` to the view's model, and `mountPianoRoll` draws it. Every time the view shows is in beats. Notes edited by anything (the view, a form, a recording) appear in every view of the clip. To mark the part of the notes a clip plays, see [Piano roll](./widgets-advanced.md#piano-roll) and [MIDI clip windows](./daw-arrange.md#midi-clip-windows).
 
 ```typescript
 import { MidiClip, midiGrid, parseMidi } from "@audiorective/midi";
@@ -659,36 +538,15 @@ model.dispose();
 clip.dispose();
 ```
 
-The view reads the model directly rather than copying notes into a UI store, and `MidiClip` notes edited by anything (the view, a form, a recording) appear in every view. All times the view shows (notes, duration, grid, playhead, scroll, plugin coordinates) are in beats.
-
-`mountPianoRoll(root, options): PianoRollHandle` borrows a structural `model` implementing `getState`, `getSelection`, `setSelection`, and `subscribe`. `pianoRollModel(clip)` provides one over a `MidiClip`; other application-owned models can too. `onNoteEdit` calls your application's edit command (for a clip, `clip.edit`); models do not need an `updateNote` method.
-
-Options include `label`, inclusive integer `pitches: {low, high}`, `grid: {beats, downbeats}`, `snap: "off" | "beat" | "downbeat"`, `renderer`, `layout`, `onNoteEdit(edit)`, `onNoteClick(note)` and `onCommit(event)`. Each view retains independent zoom/pitch presentation. Notes, duration, grid, playhead, scroll and plugin coordinates are all in beats, and the default note labels show beats. `getViewport().pixelsPerUnit` states the display scale in pixels per beat; `pixelsPerSecond` is an alias with the same number on the viewport shape shared with the waveform.
-
-Drag on the background to select a time range. Selection handles support arrow keys (0.01 beat) and Shift (0.1 beat); Alt bypasses pointer snap. Clicking or keyboard-activating a note calls `onNoteClick` for a caller-owned inspector. Omitting `onNoteEdit` keeps notes read-only for inspection. Providing it enables widget-owned note move and edge-resize gestures; apply the committed edit to your model. At compressed pitch scales, key labels show octave Cs to avoid overlapping text.
-
-| Handle                            | Contract                                                                                            |
-| --------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `setPlayhead(beat \| null)`       | Shows an externally supplied clock position; no clock is created.                                   |
-| `setZoom(factor)`                 | Finite factor 1..64; 1 fits the source, changes retain the viewport center.                         |
-| `scrollTo(beat)`                  | Moves the horizontal viewport to a finite beat.                                                     |
-| `setPitchRange({low, high})`      | Integer `0 <= low <= high <= 127`, inclusive.                                                       |
-| `attach(plugin)`                  | Attaches a `TimeViewPlugin`; returns an independently disposable `PluginAttachment`.                |
-| `getViewport()`                   | `{duration, pixelsPerUnit, pixelsPerSecond, scrollLeft, width, height}` in content/viewport pixels. |
-| `setSnap(mode)` / `setGrid(grid)` | Changes this view's snapping/grid; selection remains in the borrowed model.                         |
-| `dispose()`                       | Detaches observers, listeners, selection and renderer; preserves model, other views and audio.      |
+`onNoteEdit` enables pointer editing and calls your edit command once on release, so apply the edit to the clip there. Without it the notes are read-only. The handle (`setPlayhead`, `setZoom`, `scrollTo`, `setPitchRange`, `attach`, `getViewport`, `dispose`) is in the reference below.
 
 ## Replace note drawing
 
-A `PianoRollRenderer` is `(root) => { render(frame), dispose?() }`. Allocate SVG/Canvas/DOM once, then update it from frames. The supplied root spans the full scrolling content.
-
-A frame contains viewport/pitch-filtered `notes` (including spanning notes), content `width`/`height`, `duration`, `pitches`, `viewport`, `timeToX(beat)`, `pitchToY(pitch)`, `editable`, `onNotePointerDown(note, event, kind?)` and `onNoteClick(note)`. `pitchToY` returns the row's top; row height is `height / (high - low + 1)`. Use these coordinates rather than a separate time-to-pixel mapping. Drawings live under the selection handles and external playhead. Forward note pointer presses to `frame.onNotePointerDown(note, event)` to keep inspection and editing separate from background range dragging. The widget infers move/start-edge/end-edge from beat-time geometry; a renderer can explicitly pass `"move"`, `"resize-start"` or `"resize-end"`. Keep click/keyboard inspection connected to `frame.onNoteClick`.
-
-Theme with the shared `--waveform-*` appearance variables, `--piano-roll-height` and `--piano-roll-note-text`. The [showroom](/showroom/piano-roll) demonstrates default note buttons and a custom SVG renderer sharing one clip. Use `renderer` for note drawing and `attach(plugin)` for time-based overlays and interactions.
+A `PianoRollRenderer` is `(root) => { render(frame), dispose?() }`. Allocate SVG, Canvas or DOM once, then update it from frames. Use the frame's `timeToX` and `pitchToY` rather than your own mapping. Forward note presses to `frame.onNotePointerDown(note, event)` and activation to `frame.onNoteClick(note)`, so the widget keeps editing and inspection. Pass it as the `renderer` option.
 
 ## Replace keyboard, toolbar and layout
 
-`layout` has the same mount/render/dispose lifecycle as `renderer`. The factory receives `(root, viewport, controls)`. Mount the **supplied viewport** inside root; the widget retains its content, scrolling, selection, plugins and note gestures. The layout owns the surrounding DOM, keyboard drawing and controls. Use your own classes and elements instead of internal widget selectors.
+`layout` has the same mount, render and dispose lifecycle as `renderer`. The factory receives `(root, viewport, controls)`. Mount the supplied viewport once inside root; the widget keeps the content, scrolling, selection, plugins and note gestures. A layout that does not mount it throws `Piano roll layout must mount its viewport inside the supplied root.`
 
 ```typescript
 import { mountPianoRoll, type PianoRollLayout } from "@audiorective/widgets/piano-roll";
@@ -714,11 +572,9 @@ const compact: PianoRollLayout = (root, viewport, controls) => {
 const view = mountPianoRoll(root, { model, layout: compact });
 ```
 
-`controls` exposes `setZoom`, `scrollTo`, `setPitchRange`, `setSnap` and `setGrid`. Layout frames contain `duration`, `height`, inclusive `pitches`, `viewport`, `pitchToY`, `zoom` and `snap`. Initialize custom snap controls from `frame.snap` (`"off"`, `"beat"` or `"downbeat"`) and read it again in each render; `setSnap` synchronously refreshes the layout, including calls through the returned handle or layout controls. The widget owns this state, so an external snap change also updates your control without a second store. Use `pitchToY` and `height / (high-low+1)` to draw your keyboard aligned with the content. Viewport frames follow scroll/zoom/resize/pitch/data changes; render updates presentation without calling control mutations recursively. `root` excludes the widget's base style element, so a layout may replace its own children. Keep the supplied viewport identity and mount it once; cloning/removing it breaks the interaction owner. A missing viewport throws `Piano roll layout must mount its viewport inside the supplied root.`
-
-Layouts can set public viewport styles and inherited CSS variables. Preserve finite dimensions, horizontal overflow scrolling and an accessible keyboard-focusable viewport. Interactive controls need labels, focus styles and responsive wrapping. Dispose removes layout resources even if another cleanup fails. The showroom's second view draws its numeric keyboard on the right and its wrapping toolbar below, without implementing any drag logic.
-
 ## Widget-owned note moves and resizes
+
+Pass `onNoteEdit` to enable moving and resizing. The widget previews the gesture and commits once on pointer release.
 
 ```typescript
 const editable = mountPianoRoll(root, {
@@ -733,15 +589,7 @@ const editable = mountPianoRoll(root, {
 });
 ```
 
-`onNoteEdit` enables pointer editing and receives frozen `{kind, previous, note}` (`PianoRollNoteEdit`). `kind` is `"move"`, `"resize-start"` or `"resize-end"`. Moving changes time/pitch while preserving duration and metadata; resizing changes one time endpoint. The widget previews locally after a 3px movement threshold and commits **once on pointer release** through the synchronous callback. Peers observe the authoritative model after that callback updates it. Returning without writing leaves the model and final drawing unchanged; a thrown callback is logged as `Piano roll note edit failed:` and the preview is discarded. This callback is a model command, not another persistent store or an audio transport.
-
-The default renderer uses the first/last up-to-6px (at most one quarter of note width) for edge resizing. Other presses move the note. Time edits use the same nearest-beat/downbeat rule as selection; Alt bypasses snapping, and setters update both. A vertical-only move retains its original onset rather than quantizing time. Moves stay within the current source duration and visible pitch range. Resizes stay ordered within source bounds and retain at least the smaller of 0.01 beat and the original duration. These gestures do not extend the source timeline.
-
-Escape, pointer cancellation, lost capture, window blur/scroll, viewport/pitch geometry changes, source/note replacement and destruction cancel previews without committing. Capture belongs to the stable content surface, so SVG/Canvas/DOM redraws do not lose the gesture. Renderers forward pointerdown and may provide explicit resize modes; they do not implement delta conversion, snapping, cancellation or model mutation. For Canvas, hit-test the note and forward it to the same handler.
-
-A click without a drag and keyboard activation still inspect the note. Background range dragging and its keyboard handles remain separate.
-
-Pass `onNoteAdd` to add notes by double-clicking empty space: it receives `{ pitch, start, duration, velocity }` for the clicked pitch row and grid cell, and your callback adds it to the model. Pass `onNoteDelete` to delete by double-clicking a note, or by pressing Delete or Backspace on the focused or last-clicked note. Set `velocityLane: true` for a lane under the notes (height `--piano-roll-velocity-height`): each note gets a stem with a round handle at its start, kept fully inside the lane for a note at beat 0. Dragging a handle previews the velocity (a 1-127 label follows it) and commits once on release through `onNoteEdit` with `kind: "velocity"`. In a chord the bars share one x: the active note (the last one clicked, or the one set with `setActiveNote`) is drawn on top and highlighted, and is the one dragged. With a note active, ArrowUp and ArrowDown change its velocity by 1 (Shift: 10) and commit the same way. The note bodies fade with velocity. Each callback is a model command, so wrap it in your undo, for example `project.edit`. After remounting the view, call `handle.setActiveNote(noteId)` with the app's selected note so Delete and a chord's velocity drag act on it.
+Pass `onNoteAdd` to add notes by double-clicking empty space, `onNoteDelete` to delete by double-clicking a note or pressing Delete or Backspace, and `velocityLane: true` for a lane where dragging a bar sets velocity (reported to `onNoteEdit` with `kind: "velocity"`). Each callback is a model command, so wrap it in your undo, for example `project.edit`. After remounting the view, call `handle.setActiveNote(noteId)` with the app's selected note.
 
 ```typescript
 mountPianoRoll(root, {
@@ -753,11 +601,9 @@ mountPianoRoll(root, {
 });
 ```
 
-The piano roll does not provide multi-note editing, auto-scroll, keyboard note movement or touch navigation gestures.
-
 ## Add a time-based overlay or interaction
 
-`view.attach(plugin)` uses the shared [`TimeViewPlugin` contract](./widgets-advanced.md#write-a-visual-plugin) for piano roll, waveform, and waveform selector. The widgets root exports `TimeViewPlugin`, `TimeViewPluginContext`, and `PluginAttachment`. `ctx.timeUnit` is `"beats"` here.
+`view.attach(plugin)` uses the shared [`TimeViewPlugin` contract](./widgets-advanced.md#write-a-visual-plugin) for piano roll, waveform and waveform selector. Here `ctx.timeUnit` is `"beats"`.
 
 ```typescript
 import { mountPianoRoll } from "@audiorective/widgets/piano-roll";
@@ -788,13 +634,1029 @@ const marker = view.attach(markerAt(1));
 // view.dispose() removes every attachment, preserving the borrowed clip/audio.
 ```
 
-The context provides `surface`, live `duration`, `getViewport()`, `getViewportRect()`, `timeToX(time)`, `clientXToTime(clientX)`, `scrollBy(pixels)`, `mountOverlay(element)`, `onViewportChange`, `onDataChange`, `listen` and `onCleanup`. Times are beats; `timeToX` returns pixels in the full scrolling note surface. `clientXToTime` accounts for the actual content origin and current scroll. `getViewportRect` is the visible viewport's browser rectangle, including its border; `surface.getBoundingClientRect()` gives the scrolling content origin. Keyboard width is internal: callers do not calculate or inspect it.
+## Reference
 
-Overlay layers fill the note surface and default to `pointer-events: none`. Interactive children can set `pointer-events: auto`; stop their `pointerdown` propagation when they should not start native background range selection. Use `ctx.listen` for events and `ctx.onCleanup` for caller resources such as observers or animation frames. Data notifications occur on note-array or duration replacement, before layout; viewport notifications follow layout, horizontal scroll, zoom and pitch-range changes. Selection-only changes are observed through the model's `selection` cell or subscription.
+### Notes and instruments
 
-Each attachment owns its overlays, listeners and subscriptions. `attachment.dispose()` is idempotent and leaves peer plugins, the view, model and audio alive. A failed attach rolls back registered resources. Registrations made after detachment are cleaned up immediately; `mountOverlay` then throws. A plugin can return a disposer or `{dispose()}`. Throwing cleanup is logged while other resources continue to clean up. The same plugin object cannot be attached twice to one view simultaneously; create an instance per view if the plugin holds mutable state. The built-in selection plugin remains the single selection owner; added plugins extend visualization/interaction rather than attaching a second selection owner.
+<!-- api: midi MidiNote NoteInit NoteExpression ExpressionPoint Instrument HitExpression -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/midi. Edit the JSDoc in packages/midi/src, not this block. -->
 
-This context covers the time axis. Custom note drawing uses the renderer frame's `pitchToY`; plugins do not expose a pitch-editing contract.
+One MIDI note. Times are in beats (quarter notes), so notes follow the transport's tempo (in a seconds clip, project seconds). `pitch` is a 12-TET integer; a note between the semitones or off the grid has `detune` and `expression.pitch` (cents) on top of it.
+
+```typescript fragment: generated from the declarations
+type MidiNote = Readonly<{
+  id: string;
+  pitch: number;
+  velocity: number;
+  start: number;
+  duration: number;
+  channel: number;
+  detune?: number;
+  expression?: NoteExpression;
+}>;
+```
+
+| Member       | What it does                                                                                    |
+| ------------ | ----------------------------------------------------------------------------------------------- |
+| `id`         | Stable identity; generated when a note is added without one.                                    |
+| `pitch`      | MIDI note number 0-127 (60 is middle C).                                                        |
+| `velocity`   | 0..1 (MIDI velocity / 127).                                                                     |
+| `start`      | Beats from the clip's start; 0 is its first beat (beat 2 of bar 1 is 1).                        |
+| `duration`   | Length in beats (0.25 is a 16th note in 4/4).                                                   |
+| `channel`    | MIDI channel 0-15. Default 0.                                                                   |
+| `detune`     | Cents added to `pitch` for the whole note, -1200..1200. Default 0 (absent).                     |
+| `expression` | Curves for pitch (cents) and level (linear gain) over the note's length. Default none (absent). |
+
+A note to add: `id` and `channel` may be omitted; `detune` and `expression` are optional.
+
+```typescript fragment: generated from the declarations
+type NoteInit = Omit<MidiNote, "id" | "channel"> & Partial<Pick<MidiNote, "id" | "channel">>;
+```
+
+| Member       | What it does                                                                                    |
+| ------------ | ----------------------------------------------------------------------------------------------- |
+| `pitch`      | MIDI note number 0-127 (60 is middle C).                                                        |
+| `velocity`   | 0..1 (MIDI velocity / 127).                                                                     |
+| `start`      | Beats from the clip's start; 0 is its first beat (beat 2 of bar 1 is 1).                        |
+| `duration`   | Length in beats (0.25 is a 16th note in 4/4).                                                   |
+| `detune`     | Cents added to `pitch` for the whole note, -1200..1200. Default 0 (absent).                     |
+| `expression` | Curves for pitch (cents) and level (linear gain) over the note's length. Default none (absent). |
+| `id`         | Stable identity; generated when a note is added without one.                                    |
+| `channel`    | MIDI channel 0-15. Default 0.                                                                   |
+
+Per-note curves that move while the note sounds. Points are sorted with unique times; the curve is linear between points, holds the first value before the first point and the last value after the last.
+
+```typescript fragment: generated from the declarations
+type NoteExpression = Readonly<{
+  pitch?: readonly ExpressionPoint[];
+  gain?: readonly ExpressionPoint[];
+}>;
+```
+
+| Member  | What it does                                                              |
+| ------- | ------------------------------------------------------------------------- |
+| `pitch` | Cents added to the note's pitch (and its `detune`) over its length.       |
+| `gain`  | Linear multiplier of the note's level over its length; 1 leaves it alone. |
+
+One point of a note's expression curve: `time` counts from the note's start in the clip's unit (beats, or seconds in a seconds clip), 0 up to the note's duration.
+
+```typescript fragment: generated from the declarations
+type ExpressionPoint = Readonly<{
+  time: number;
+  value: number;
+}>;
+```
+
+| Member  | What it does                                                                                                     |
+| ------- | ---------------------------------------------------------------------------------------------------------------- |
+| `time`  | From the note's start, 0..`duration`, in the unit of the note's times.                                           |
+| `value` | Cents for a `pitch` curve (-4800..4800), a linear multiplier of the note's level (0 or more) for a `gain` curve. |
+
+What notes play into: a `Sampler` or `WebClapHost` is one; for your own synth, pass an object with these two methods.
+
+```typescript fragment: generated from the declarations
+interface Instrument {
+  noteOn(
+    note: number,
+    options?: Readonly<{
+      velocity?: number;
+      when?: number;
+      channel?: number;
+      detune?: number;
+      expression?: HitExpression;
+    }>,
+  ): unknown;
+  noteOff(note: number, when?: number, since?: number): unknown;
+  scheduleMidi?(data: Uint8Array, when: number): unknown;
+  readonly appliesExpression?: boolean;
+}
+```
+
+| Member              | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `noteOn()`          | Start `note` (0-127) at audio-context time `options.when` (default now) with `options.velocity` 0..1 (default 1) on `options.channel` 0-15 (default 0). `when` is absolute AudioContext seconds. When the call returns an object with `cancel()` (a `Sampler` voice event, a `WebClapEvent`, a `MidiToCvNote`), a `MidiClip` uses it to revoke a note that has not started.                                                                                                                                                                        |
+| `noteOff()`         | Release `note` at audio-context time `when` (default now). `since` is when the note-on this release answers started: an instrument that tracks its voices releases only the voices that began at or before it, so a note of the same pitch another clip started later keeps sounding.                                                                                                                                                                                                                                                              |
+| `scheduleMidi()`    | Optional: one raw MIDI message (a controller, pitch bend, program change or pressure) at audio-context time `when`. A `MidiClip` with `messages` sends them here; an instrument without it never hears them. Return a `{ cancel(time?) }` event when the message can be withdrawn.                                                                                                                                                                                                                                                                 |
+| `appliesExpression` | True when `noteOn` applies `detune` and `expression` itself (the built-in sampler does). A `MidiClip` then passes them to `noteOn`; for an instrument without it that has `scheduleMidi`, a note with `detune` or `expression` is sent as MPE-style MIDI messages (see `mpeNoteMessages`) on a channel from 2 to 16. The device must honor RPN 0, because the bend range is set to 48 semitones either side of centre; `gain` curves are not sent. An instrument of your own that wants the curves sets this to true and reads them from `noteOn`. |
+
+A note's curves as an instrument hears them: points with `time` in seconds from the note's start.
+
+```typescript fragment: generated from the declarations
+type HitExpression = Readonly<{
+  pitch?: readonly ExpressionPoint[];
+  gain?: readonly ExpressionPoint[];
+}>;
+```
+
+| Member  | What it does                                                |
+| ------- | ----------------------------------------------------------- |
+| `pitch` | Cents added to the note's pitch and detune over its length. |
+| `gain`  | Linear multiplier of the note's level over its length.      |
+
+<!-- /api -->
+
+### Clips
+
+<!-- api: midi MidiClip MidiClipOptions ClipMessage NoteTransform NoteHit ClipLength -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/midi. Edit the JSDoc in packages/midi/src, not this block. -->
+
+MIDI notes in beats that play into an instrument in time with a clock: `clock.attach(clip)` (the clip's beat 0 is the transport's beat 0), or `{ scheduler: clip }` as a ClipLauncher clip (beat 0 is the launch). The clip pairs every note-on with its note-off and cuts notes at a loop's wrap. When the transport stops, pauses, seeks or the clip detaches, and when a ClipLauncher stops or replaces the clip, every note-on already sent gets a note-off at `max(that time, the note's start time)` and its pending natural note-off is cancelled, so no note hangs or rings on, and a note cut by a pause stays cut: the resume plays the notes that start at or after the resume point, as a seek there does. A refresh never cuts a sounding note. A tempo change re-times the notes not yet played. A note that has not started never sounds: its note-on is cancelled when the instrument returns a cancellable event (as `WebClapHost` does) and then no note-off is sent; an instrument without one gets the note-off at the note's start time. The clip sends each note-off in the scheduling window that contains it, not together with its note-on, so a cut before that window sends only the cut and an instrument never receives a stray late note-off. A sounding note is cut at a ClipLauncher's quantized boundary. In a ClipLauncher the launcher clip's `loop` and `length` are the only source of repeats (`{ scheduler: clip, loop: true, length: "2m" }`); the clip's own `loop` and `length` apply only to `clock.attach(clip)`. Notes are `ReadonlyCell` values, so a view re-renders on a change without a second store; change notes only through `setNotes` and `edit`.
+
+```typescript fragment: generated from the declarations
+class MidiClip {
+  instrument: Instrument | null;
+  pitchFilter: ((pitch: number) => boolean) | null;
+  readonly notes: ReadonlyCell<readonly MidiNote[]>;
+  readonly messages: ReadonlyCell<readonly ClipMessage[]>;
+  readonly revision: ReadonlyCell<number>;
+  constructor(notes?: readonly NoteInit[], options?: MidiClipOptions);
+  setNotes(notes: readonly NoteInit[]): void;
+  edit(recipe: (draft: NoteDraft) => void): void;
+  setMessages(messages: readonly ClipMessage[]): void;
+  setWriteGuard(guard: (() => void) | null): (() => void) | null;
+  schedule(window: ClipWindow, timing: BeatTiming): void;
+  reset(reason?: ClipResetReason): void;
+  transport(change: ClipTransportChange): void;
+  attached(handle: ClipTransport): () => void;
+  dispose(): void;
+  [Symbol.dispose](): void;
+}
+```
+
+| Member             | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `instrument`       | Where the notes play. Writable; a change applies to notes scheduled afterwards.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `pitchFilter`      | Rejects the pitches that stay silent: a note whose `pitch` it returns false for is not scheduled (no note-on, no note-off), as with `transform` returning `null`. Writable; a change applies to notes scheduled afterwards, so a clock `refresh()` makes it apply to the look-ahead. Null plays every note.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `notes`            | Every note, sorted by `start` then `pitch`, frozen. Tracked; replaced in one write per commit. Read it in an `effect`, a `computed` or `useValue`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `messages`         | Controller, pitch-bend, program-change and pressure messages sent with the notes. Tracked; replaced by `setMessages`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `revision`         | Increments once per commit (`edit`, `setNotes`); a view that re-renders on it renders once per edit.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `setNotes()`       | Replaces every note in one commit.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `edit()`           | Changes notes in one commit: `recipe` mutates a draft array (change fields, push, splice). A pushed note needs only `pitch`, `velocity`, `start` and `duration`: `id` is generated and `channel` defaults to 0. A looping clip keeps the notes of the pass playing and plays the edit from the next pass; a clip that does not loop, or is not playing, uses it from the next window (one already scheduled keeps its notes); a note already sounding plays to its end.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `setMessages()`    | Replaces the messages in one write. Each is `{ beat, data }`: `beat` counts from the start of a pass (the launch, or a loop's wrap) and `data` is one channel message with status 0xA0 (poly pressure), 0xB0 (controller), 0xC0 (program change), 0xD0 or 0xE0 (bend). A note message throws: notes are `notes`. A message at `beat` equal to the loop length plays at the wrap. Takes effect from the next window. An instrument without `scheduleMidi` ignores them; the notes play as before. At one time the clip sends note-offs, then program changes, then controllers, bend and pressure, then note-ons, so a note sounds with the program and controllers of its beat. When the clip stops, is replaced, or the transport stops, pauses or seeks, each controller it moved off rest is put back at that time (sustain 0, bend centre, mod wheel 0, volume 100, pan 64, expression 127, pressure 0), unless a later clip has taken that controller over. `transform` does not touch messages. A window that begins a run mid-content (the first window of a clip, and the first after a seek) chases the position: it sends the latest message of each controller, bend, pressure and program before it (a looping clip counts the previous pass too; a bank select comes before its program change; see `chaseMessages`), then puts back the performance controllers the clip moved that nothing at the position sets. A controller the instrument already holds at that value is not sent again. A message still ahead at a stop or seek is withdrawn. Only the controllers of `controllerRestValue` rest; every other controller keeps the value it was last given. An instrument whose `scheduleMidi` throws loses that one message: the clip keeps scheduling and reports the first error once with `console.error("MidiClip message failed:", error)`. |
+| `setWriteGuard()`  | Lets an owner veto note writes: `guard` runs before every `edit` and `setNotes` (before the recipe), and a throw there leaves the notes unchanged. Pass `null` to remove it. Returns the guard it replaced, so a caller that installs one for a while can put the previous one back.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `schedule()`       | Clock scheduler contract, called by `clock.attach(clip)` or a ClipLauncher; applications do not call it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `reset()`          | Clock scheduler contract: sends the note-off of every note-on already sent, at `max(now, its start)`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `transport()`      | Clock scheduler contract: a tempo change re-queues the look-ahead so notes not yet played are re-timed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `attached()`       | Clock scheduler contract, called by `clock.attach(clip)` or a ClipLauncher; applications do not call it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `dispose()`        | Releases the notes already sent (see the class note) and detaches from every transport. Safe to call twice; also `[Symbol.dispose]`. Writes after dispose throw `MidiClip is disposed.`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `[Symbol.dispose]` | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+
+```typescript fragment: generated from the declarations
+interface MidiClipOptions {
+  messages?: readonly ClipMessage[];
+  transform?: NoteTransform;
+  seed?: number;
+  instrument?: Instrument;
+  pitchFilter?: (pitch: number) => boolean;
+  loop?: boolean;
+  length?: ClipLength;
+  signal?: AbortSignal;
+}
+```
+
+| Member        | What it does                                                                                                                                                                                                                                         |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `messages`    | Controller, pitch-bend, program-change and pressure messages that play with the notes: each is sent to `instrument.scheduleMidi` at its beat, and a looping clip repeats them every pass. Default none. See `setMessages`.                           |
+| `transform`   | Adjust or drop each note just before it is scheduled: move `beat` (tempo-locked) or `when` (ms), change `velocity` or `durationBeats`, or return `null`. The same shape as `StepSequencer`'s `transform`. A moved note never outlives its loop pass. |
+| `seed`        | Seeds `transform`'s `random`. Default 0.                                                                                                                                                                                                             |
+| `instrument`  | Where the notes play. Assignable later through `clip.instrument`.                                                                                                                                                                                    |
+| `pitchFilter` | Silence the notes whose `pitch` it rejects: asked as each note is scheduled, so a change applies to notes scheduled afterwards. Assignable later through `clip.pitchFilter`. Default none.                                                           |
+| `loop`        | Repeat every `length` while attached to a clock directly (`clock.attach(clip)`). Default false. In a ClipLauncher only the launcher clip's `loop` and `length` apply and this is ignored.                                                            |
+| `length`      | Where a loop wraps when attached to a clock directly. Default: the end of the last note, rounded up to a whole bar. In a ClipLauncher the launcher clip's `length` applies and this is ignored.                                                      |
+| `signal`      | Aborting the signal calls `dispose()`.                                                                                                                                                                                                               |
+
+A message other than a note, at a beat from the start of a pass: a controller (sustain, mod wheel), pitch bend, program change or pressure.
+
+```typescript fragment: generated from the declarations
+type ClipMessage = Readonly<{
+  beat: number;
+  data: Uint8Array;
+}>;
+```
+
+| Member | What it does                                                                      |
+| ------ | --------------------------------------------------------------------------------- |
+| `beat` | Clip-relative event position in quarter-note beats.                               |
+| `data` | Raw MIDI wire bytes; velocity bytes are normalized when converted into note data. |
+
+Returns the note to play, or `null` to drop it. `random(key?)` is in [0, 1) and fixed by `seed`, the note's id and `key`, so every pass and every re-queue draws the same numbers; mix `note.loop` into the key to vary by pass.
+
+```typescript fragment: generated from the declarations
+type NoteTransform = (note: NoteHit, random: Random) => NoteHit | null;
+```
+
+One note as `transform` sees it, in beats and seconds. `when` and `duration` follow `beat` and `durationBeats` through the transport's timing.
+
+```typescript fragment: generated from the declarations
+type NoteHit = Readonly<{
+  id: string;
+  pitch: number;
+  channel: number;
+  velocity: number;
+  beat: number;
+  durationBeats: number;
+  when: number;
+  duration: number;
+  loop: number;
+}>;
+```
+
+| Member          | What it does                                                                                                                                                   |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`            | Stable note identifier, preserved across edits and transformed playback.                                                                                       |
+| `pitch`         | Read-only: a changed `pitch` or `channel` is ignored.                                                                                                          |
+| `channel`       | Zero-based MIDI channel, 0..15.                                                                                                                                |
+| `velocity`      | 0..1.                                                                                                                                                          |
+| `beat`          | Beat position in the transport's beats (the loop pass's start plus the note's `start`); move it to shift the note and stay on the grid when the tempo changes. |
+| `durationBeats` | Length in beats; change it to resize the note tempo-locked.                                                                                                    |
+| `when`          | Audio-context seconds; move it for millisecond nudges.                                                                                                         |
+| `duration`      | Seconds.                                                                                                                                                       |
+| `loop`          | The loop pass the note plays in (0 when the clip does not loop).                                                                                               |
+
+A clip length in beats, or a note value of the clock's meter: "2m" two bars, "4n" one beat.
+
+```typescript fragment: generated from the declarations
+type ClipLength = number | `${number}m` | `${number}n`;
+```
+
+<!-- /api -->
+
+### Controllers and MPE
+
+<!-- api: midi controllerRestValue controllerRestOf chaseMessages mpeEvents MpeEvent MpeTiming validateNote sliceExpression -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/midi. Edit the JSDoc in packages/midi/src, not this block. -->
+
+The value a performance controller rests at when nothing drives it: 8192 for pitch bend (centre), 0 for channel and poly pressure, and for a channel controller the entry of the curated list: 0 for modulation (1), breath (2), foot (4) and the pedals (64 to 69), 100 for volume (7), 64 for balance (8), pan (10) and the sound controllers 71 to 74, 127 for expression (11). Undefined for every other controller (bank select, data entry, RPN and NRPN selectors, ...), which is never reset, and for `programChange`, which has no rest.
+
+```typescript fragment: generated from the declarations
+function controllerRestValue(expression: RestExpression, controller: number): number | undefined;
+```
+
+What a channel message moves: a key for the controller it belongs to, the message that puts it back at rest, and whether it already is one. Undefined for notes, program changes, channel-mode messages and every controller without a rest value (see `controllerRestValue`).
+
+```typescript fragment: generated from the declarations
+function restOf(data: Uint8Array | readonly number[]):
+  | {
+      key: string;
+      rest: Uint8Array;
+      atRest: boolean;
+    }
+  | undefined;
+```
+
+The state a position needs: of `events` (`beat` and raw channel `data`, in play order), the latest message for each `controllerStateKey` that comes before beat `before` (exclusive), ordered as they were played, so a bank select still comes before the program change it belongs to. Notes and channel-mode messages are ignored. Of two messages at one beat the later one in the list wins. A message at `before` itself is not included: playback sends it on time. Sending the result puts a device where the song would have left it, from a start, a seek or a loop wrap, without replaying the messages in between.
+
+```typescript fragment: generated from the declarations
+function chaseMessages<
+  T extends {
+    beat: number;
+    data: Uint8Array | readonly number[];
+  },
+>(events: Iterable<T>, before: number): T[];
+```
+
+Turns `events`, one track's messages on a beat axis, into MPE output: each note-on that has `expressive` and a `noteId` is replaced by the messages that start it on its own channel from the pool 2-16 (the bend-range setup, a bend for `detune` plus the pitch curve's first value, the note-on, then a bend every 10 ms along the pitch curve), and the note-off of that `noteId` goes to the same channel. Channels are allocated across all of `events` in the order the notes start (ties keep input order), so overlapping notes get different channels; `expressive.expression.gain` is not sent. Bend times are computed in seconds (`timing.beatToSeconds` of the note's beats) and mapped back with `timing.secondsToBeat`. Returns the result sorted by beat, equal beats in input order. Setup messages carry `mpeSetup: true`. When no event is expressive, returns `events` itself, unchanged. A note whose note-off is missing ends at its start. Other messages pass through.
+
+```typescript fragment: generated from the declarations
+function mpeEvents(events: readonly MpeEvent[], timing: MpeTiming): readonly MpeEvent[];
+```
+
+One message of a track's arrangement, placed on a beat axis. `mpeEvents` takes and returns these.
+
+```typescript fragment: generated from the declarations
+type MpeEvent = Readonly<{
+  beat: number;
+  data: Uint8Array;
+  noteId?: string;
+  mpeSetup?: true;
+  expressive?: Readonly<{
+    detune: number;
+    expression?: HitExpression;
+  }>;
+}>;
+```
+
+| Member       | What it does                                                                                                                                             |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `beat`       | Beats on the caller's axis (for example quarter notes from the song's start).                                                                            |
+| `data`       | MIDI wire bytes.                                                                                                                                         |
+| `noteId`     | The note a note-on or note-off belongs to; a note-off is paired with its note-on by this id.                                                             |
+| `mpeSetup`   | True on the messages that set an MPE channel's bend range (RPN 0). A caller that starts playing mid-song sends these again for a channel already in use. |
+| `expressive` | On the note-on of a note with detune or expression: its cents and curves, times in seconds from the note's start.                                        |
+
+The two-way mapping between a caller's beats and seconds that `mpeEvents` needs (a tempo map).
+
+```typescript fragment: generated from the declarations
+type MpeTiming = Readonly<{
+  beatToSeconds(beat: number): number;
+  secondsToBeat(seconds: number): number;
+}>;
+```
+
+| Member          | What it does                                                   |
+| --------------- | -------------------------------------------------------------- |
+| `beatToSeconds` | Seconds at a beat.                                             |
+| `secondsToBeat` | The beat at a time in seconds; the inverse of `beatToSeconds`. |
+
+Why `note` cannot be a note, or `undefined` when it can: the first failed rule as a short message with no prefix (for example `"pitch must be an integer 0-127"`). Checks the same rules as `MidiClip` and `addNotes`, including `detune` and `expression` against the note's `duration`. Never throws.
+
+```typescript fragment: generated from the declarations
+function validateNote(note: NoteInit): string | undefined;
+```
+
+The expression of the part of a note from `offset` to `offset + length`: what a cut or trimmed note keeps, with the curve value inserted at the new start. `undefined` when the note has none.
+
+```typescript fragment: generated from the declarations
+function sliceExpression(expression: NoteExpression | undefined, offset: number, length: number): NoteExpression | undefined;
+```
+
+<!-- /api -->
+
+### Recording
+
+<!-- api: midi/web MidiRecorder MidiRecordOptions MidiSource -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/midi. Edit the JSDoc in packages/midi/src, not this block. -->
+
+Records one `MidiSource`: a Web MIDI input, or a `MidiKeyboard` (every input and the on-screen keys). Note-on with velocity 0 counts as note-off; each message's Web MIDI timestamp (performance.now() based) is mapped onto the AudioContext clock. It is also a clock scheduler: `clock.attach(recorder)` lets `record({ quantize, length })` start on a bar line and run for bars, like `AudioRecorder`. The app obtains permission, chooses the device and resumes the context; the recorder adds its own `midimessage` listener and makes no sound. It makes repeated takes, one per `record()`. Sustain pedal messages stay in the take's `events` and do not lengthen notes. The timestamp mapping is an estimate, not sample-accurate input timing or a device-latency correction; calibrate any monitor offset when placing the take.
+
+```typescript fragment: generated from the declarations
+class MidiRecorder {
+  readonly context: AudioContext;
+  readonly input: MidiSource;
+  readonly cells: Readonly<{
+    state: ReadonlyCell<MidiRecorderState>;
+    startsAt: ReadonlyCell<number | null>;
+    startedAt: ReadonlyCell<number | null>;
+  }>;
+  constructor(
+    context: AudioContext,
+    input: MidiSource,
+    options?: {
+      signal?: AbortSignal;
+    },
+  );
+  schedule(): void;
+  reset(reason: RecorderResetReason): void;
+  attached(handle: RecorderTransport): () => void;
+  record(options?: MidiRecordOptions): Promise<MidiTake>;
+  stop(options?: { when?: number }): Promise<MidiTake>;
+  cancel(): void;
+  dispose(): void;
+  [Symbol.dispose](): void;
+}
+```
+
+| Member             | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `context`          | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `input`            | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `cells`            | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `schedule()`       | Clock scheduler contract, called by `clock.attach(recorder)`; a recorder schedules nothing.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `reset()`          | Clock scheduler contract: leaving the transport (stop, pause, seek, detach) while a take is armed, quantized or scheduled with `when`, cancels it (`record()` rejects with `AbortError`); a take already recording continues. A take that is running or armed when the transport stops, pauses, seeks or restarts keeps the beat mapping the clock had until then, so closing it later (`stop()`) still reports the beats it was played at and its real length.                                                                                                                                                                        |
+| `attached()`       | Clock scheduler contract, called by `clock.attach(recorder)`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `record()`         | Records one take and resolves with it after it ends, at `length` or at `stop()`. A quantized start waits for the clock's next boundary, and the take reports it as `startBeat`. While the recorder is attached to a clock, a take that is armed but has not started (a `quantize` boundary or a future `when` ahead) is cancelled when the clock stops, pauses, seeks or the recorder detaches, rejecting with `AbortError`; a running take is not affected. With `quantize` (or a note-value `length`) it rejects with `InvalidStateError` when the recorder is not attached to a Clock or, for `quantize`, the clock is not playing. |
+| `stop()`           | Ends the current take at `when` (default now) and resolves it, the same take `record()` resolves; `cancel()` instead discards it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `cancel()`         | Discards the active take and rejects its `record()` with `AbortError` (use `stop()` to end it early and keep what was captured).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `dispose()`        | Cancels an active take and releases the input. Safe to call twice.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `[Symbol.dispose]` | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+
+```typescript fragment: generated from the declarations
+interface MidiRecordOptions {
+  when?: number;
+  quantize?: Quantize;
+  length?: number | NoteLength;
+  signal?: AbortSignal;
+}
+```
+
+| Member     | What it does                                                                                                                                                                                                                                                                                                                                                                |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `when`     | Absolute AudioContext seconds the take starts at (`clock.timeline.beatToTime(beat)` for a beat); a past time starts now, as audible (a notes played just after `record()` count). Default: now. Not with `quantize`.                                                                                                                                                        |
+| `quantize` | Start at the next boundary of the attached, playing clock (`"1m"` the next bar line); a call exactly on a boundary starts there, not on the next one, otherwise the first boundary at least 50 ms ahead. Default `"none"`. `record()` rejects with `InvalidStateError` when the recorder is not attached to a Clock (`clock.attach(recorder)`) or the clock is not playing. |
+| `length`   | Take length: seconds, or a note value from the start (`"4m"` four bars at the clock's tempo, which needs the playing clock). Default: until `stop()`.                                                                                                                                                                                                                       |
+| `signal`   | Aborting discards the take and rejects `record()` with `AbortError`, like `cancel()`.                                                                                                                                                                                                                                                                                       |
+
+Anything that emits `midimessage` events: a `MIDIInput`, a `MidiInputs`, or a `MidiKeyboard` (which re-emits hardware messages and its own `press`, `release` and `setSustain`). A `MidiRecorder` records from one.
+
+```typescript fragment: generated from the declarations
+interface MidiSource {
+  addEventListener(type: "midimessage", listener: EventListener): void;
+  removeEventListener(type: "midimessage", listener: EventListener): void;
+}
+```
+
+| Member                  | What it does                                                                       |
+| ----------------------- | ---------------------------------------------------------------------------------- |
+| `addEventListener()`    | Subscribes to raw midimessage events using the browser EventTarget contract.       |
+| `removeEventListener()` | Removes the same midimessage listener previously registered with addEventListener. |
+
+<!-- /api -->
+
+<!-- api: midi MidiTake MidiTakeEvent compileMidiPlaybackEvents MidiPlaybackSource MidiPlaybackSourceEvent MidiPlaybackEvent -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/midi. Edit the JSDoc in packages/midi/src, not this block. -->
+
+One recorded take.
+
+```typescript fragment: generated from the declarations
+type MidiTake = Readonly<{
+  notes: readonly MidiNote[];
+  duration: number;
+  startBeat: number | null;
+  startTime: number;
+  endTime: number;
+  events: readonly MidiTakeEvent[];
+}>;
+```
+
+| Member      | What it does                                                                                                                                                                                                                                                                                                                                                                                        |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `notes`     | Notes in beats from the take's start (at the clock's tempo; 120 BPM when no clock is attached), velocity 0..1. Overlapping note-ons of one channel and pitch pair with note-offs first in, first out; a note-off with no note-on yields no note. Notes still held at the end are closed there; anything played before the start or after the end is left out. Ready for `new MidiClip(take.notes)`. |
+| `duration`  | Take length in beats.                                                                                                                                                                                                                                                                                                                                                                               |
+| `startBeat` | The clock beat at `startTime` when the recorder was attached to a playing clock at the start, else null.                                                                                                                                                                                                                                                                                            |
+| `startTime` | AudioContext seconds of the take's start.                                                                                                                                                                                                                                                                                                                                                           |
+| `endTime`   | AudioContext seconds of the take's end.                                                                                                                                                                                                                                                                                                                                                             |
+| `events`    | Every other accepted message (controllers, pitch bend, program change) with its beat from the take's start.                                                                                                                                                                                                                                                                                         |
+
+A message other than a note, at a beat from the take's start.
+
+```typescript fragment: generated from the declarations
+type MidiTakeEvent = Readonly<{
+  beat: number;
+  data: Uint8Array;
+}>;
+```
+
+| Member | What it does                                                                            |
+| ------ | --------------------------------------------------------------------------------------- |
+| `beat` | Take event position in quarter-note beats.                                              |
+| `data` | Raw non-note MIDI message bytes, including controllers, pitch bend and program changes. |
+
+Use the current note snapshot for note bytes/beats and the recorded take for other messages (velocity 0..1 becomes a 1-127 data byte). Original same-time order follows the source event array; newly inserted note endpoints follow it. This does not schedule audio, apply pedal semantics, or place a clip on a transport. `source.events` holds only the non-note messages of a take, so a control message recorded at the same instant as a note release comes first. A source event that is a note-on must carry a `noteId`. Recompile after an edit and do not replay the raw events beside the result. Playing notes through `MidiClip` needs no compile step; use this only when controllers must follow edited notes.
+
+```typescript fragment: generated from the declarations
+function compileMidiPlaybackEvents(source: MidiPlaybackSource, sequence: MidiData): readonly MidiPlaybackEvent[];
+```
+
+```typescript fragment: generated from the declarations
+type MidiPlaybackSource = Readonly<{
+  events: readonly MidiPlaybackSourceEvent[];
+}>;
+```
+
+| Member   | What it does                                                              |
+| -------- | ------------------------------------------------------------------------- |
+| `events` | Source messages in quarter-note beats; an empty list schedules no events. |
+
+A message captured with a take: a beat from the take's start, MIDI bytes and, for a note message, the note it belongs to.
+
+```typescript fragment: generated from the declarations
+type MidiPlaybackSourceEvent = Readonly<{
+  beat: number;
+  data: Uint8Array;
+  noteId?: string;
+}>;
+```
+
+| Member   | What it does                                                                 |
+| -------- | ---------------------------------------------------------------------------- |
+| `beat`   | Source event position in quarter-note beats.                                 |
+| `data`   | Raw MIDI message bytes; wire velocity is converted at the playback boundary. |
+| `noteId` | Optional stable note identity for pairing note-on and note-off events.       |
+
+```typescript fragment: generated from the declarations
+type MidiPlaybackEvent = Readonly<{
+  beat: number;
+  data: Uint8Array;
+  noteId?: string;
+  expressive?: Readonly<{
+    detune: number;
+    expression?: NoteExpression;
+  }>;
+}>;
+```
+
+| Member       | What it does                                                                                                                                              |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `beat`       | Beats from the source start.                                                                                                                              |
+| `data`       | MIDI bytes. A caller sending to an external device may use these directly.                                                                                |
+| `noteId`     | Stable voice identity for matched notes; absent for retained control messages.                                                                            |
+| `expressive` | On a note-on of a note with `detune` or `expression`: the cents and curves, in the note's own beats. Absent for a plain note and for every other message. |
+
+<!-- /api -->
+
+### Live input
+
+<!-- api: midi/web MidiKeyboard MidiKeyboardOptions MidiInputs MidiInputsOptions MidiInputMessageEvent -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/midi. Edit the JSDoc in packages/midi/src, not this block. -->
+
+Plays every Web MIDI input live into an instrument: note-on (velocity / 127), note-off and note-on with velocity 0 on any channel; other messages are ignored except the sustain pedal. `press`, `release` and `setSustain` are the same path for on-screen keys. Inputs plugged in later join; unplugging an input releases the notes it held or sustained; `dispose()` releases every note. It is also a `MidiSource`: a recorder can record every input and the on-screen keys at once; each re-emitted `midimessage` event carries `input` (the `MIDIInput`, or `null` for an on-screen key). The inputs are managed by a `MidiInputs`; use that directly when no instrument should sound.
+
+```typescript fragment: generated from the declarations
+class MidiKeyboard extends EventTarget implements MidiSource {
+  readonly access: MIDIAccess | null;
+  readonly inputs: ReadonlyCell<readonly MIDIInput[]>;
+  readonly held: ReadonlyCell<readonly number[]>;
+  readonly sustain: ReadonlyCell<boolean>;
+  static open(context: BaseAudioContext, options: MidiKeyboardOptions): Promise<MidiKeyboard>;
+  press(
+    note: number,
+    options?: Readonly<{
+      velocity?: number;
+      when?: number;
+      channel?: number;
+    }>,
+  ): void;
+  release(note: number, when?: number): void;
+  setSustain(down: boolean, when?: number): void;
+  dispose(): void;
+  [Symbol.dispose](): void;
+}
+```
+
+| Member             | What it does                                                                                                                                                                                                                                                                                                                       |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `access`           | The `MIDIAccess` in use, or null for on-screen keys only.                                                                                                                                                                                                                                                                          |
+| `inputs`           | The connected inputs, updated on hot-plug. Empty with `access: null`.                                                                                                                                                                                                                                                              |
+| `held`             | Notes sounding now (held or sustained), lowest first.                                                                                                                                                                                                                                                                              |
+| `sustain`          | True while a sustain pedal is down.                                                                                                                                                                                                                                                                                                |
+| `open()`           | Resolves listening to every input of `access` (default: requests Web MIDI access, call it from a click; `null` is on-screen only). Rejects with the DOMException of `navigator.requestMIDIAccess` (`NotAllowedError`, `NotSupportedError`).                                                                                        |
+| `press()`          | Strikes `note` (0-127) like a key on a keyboard (a note the pedal alone is holding is released at `when` first, so a pitch has one voice): `velocity` 0..1 (default 1) on `channel` 0-15 (default 0), sounding at `when` (audio-context seconds, default now). The same path as hardware: `held`, sustain and the recorder see it. |
+| `release()`        | Lets go of an on-screen key at `when` (default now), on every channel it was pressed on.                                                                                                                                                                                                                                           |
+| `setSustain()`     | Presses (`true`) or lifts the sustain pedal for the on-screen keys, on every channel, at `when` (default now). Ignored with `sustain: false`.                                                                                                                                                                                      |
+| `dispose()`        | Releases every held and sustained note, removes the listeners and stops following the inputs. Safe to call twice.                                                                                                                                                                                                                  |
+| `[Symbol.dispose]` | —                                                                                                                                                                                                                                                                                                                                  |
+
+```typescript fragment: generated from the declarations
+interface MidiKeyboardOptions {
+  instrument: Instrument;
+  sustain?: boolean;
+  access?: MIDIAccess | null;
+  signal?: AbortSignal;
+}
+```
+
+| Member       | What it does                                                                                                                                                               |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `instrument` | Where played notes go, at the current audio time (no look-ahead, lowest latency).                                                                                          |
+| `sustain`    | Hold released keys while the sustain pedal (CC 64, value >= 64, or `setSustain(true)`) is down. Default true.                                                              |
+| `access`     | A `MIDIAccess` you already hold, or `null` for on-screen keys only (no permission prompt). Default: request one with `navigator.requestMIDIAccess()`, which needs a click. |
+| `signal`     | Aborting the signal calls `dispose()`.                                                                                                                                     |
+
+Listens to every connected Web MIDI input and re-emits each message as a `midimessage` event that says which input sent it. It decodes nothing and plays nothing: use it for a controller (knobs, faders, pads), and `MidiKeyboard` when the notes should sound. Inputs plugged in later join; unplugged ones are dropped. It is a `MidiSource`, so `new MidiRecorder(context, inputs)` records every input at once.
+
+```typescript fragment: generated from the declarations
+class MidiInputs extends EventTarget implements MidiSource {
+  readonly access: MIDIAccess | null;
+  readonly inputs: ReadonlyCell<readonly MIDIInput[]>;
+  static open(options?: MidiInputsOptions): Promise<MidiInputs>;
+  addEventListener(type: "midimessage", listener: (event: MidiInputMessageEvent) => void, options?: AddEventListenerOptions | boolean): void;
+  addEventListener(type: string, listener: EventListenerOrEventListenerObject | null, options?: AddEventListenerOptions | boolean): void;
+  removeEventListener(type: "midimessage", listener: (event: MidiInputMessageEvent) => void, options?: EventListenerOptions | boolean): void;
+  removeEventListener(type: string, listener: EventListenerOrEventListenerObject | null, options?: EventListenerOptions | boolean): void;
+  dispose(): void;
+  [Symbol.dispose](): void;
+}
+```
+
+| Member                  | What it does                                                                                                                                                                                                                                 |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `access`                | The `MIDIAccess` in use, or null for none.                                                                                                                                                                                                   |
+| `inputs`                | The connected inputs, updated on hot-plug. Empty with `access: null`.                                                                                                                                                                        |
+| `open()`                | Resolves listening to every input of `access` (default: requests Web MIDI access, call it from a click; `null` listens to nothing). Rejects with the DOMException of `navigator.requestMIDIAccess` (`NotAllowedError`, `NotSupportedError`). |
+| `addEventListener()`    | Subscribes to `midimessage` events, whose `input` says which `MIDIInput` sent the message.                                                                                                                                                   |
+| `removeEventListener()` | Removes a listener added with `addEventListener`.                                                                                                                                                                                            |
+| `dispose()`             | Removes the listeners and stops following the inputs; `inputs` becomes empty. Safe to call twice.                                                                                                                                            |
+| `[Symbol.dispose]`      | —                                                                                                                                                                                                                                            |
+
+```typescript fragment: generated from the declarations
+interface MidiInputsOptions {
+  access?: MIDIAccess | null;
+  signal?: AbortSignal;
+}
+```
+
+| Member   | What it does                                                                                                                                                     |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `access` | A `MIDIAccess` you already hold, or `null` for no inputs (no permission prompt). Default: request one with `navigator.requestMIDIAccess()`, which needs a click. |
+| `signal` | Aborting the signal calls `dispose()`.                                                                                                                           |
+
+The `midimessage` event of a `MidiInputs`: the raw bytes, the Web MIDI timestamp (`performance.now()` based) and the input that sent them.
+
+```typescript fragment: generated from the declarations
+interface MidiInputMessageEvent extends Event {
+  readonly data: Uint8Array;
+  readonly input: MIDIInput | null;
+}
+```
+
+| Member  | What it does                                                                             |
+| ------- | ---------------------------------------------------------------------------------------- |
+| `data`  | The raw message: status byte first, as sent by the device.                               |
+| `input` | The input the message came from; `null` when a `MidiKeyboard` re-emits an on-screen key. |
+
+<!-- /api -->
+
+### Control signals
+
+<!-- api: midi/web MidiToCv MidiToCvOptions MidiToCvScale MidiToCvNote -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/midi. Edit the JSDoc in packages/midi/src, not this block. -->
+
+A module that plays notes into control signals and is an `Instrument`: `MidiKeyboard`, a `MidiClip` or a DAW track can play into it. Outputs (jacks): `pitch`, `gate`, `velocity` and `trig` carry one channel per voice (`voices` of the instance); `bend`, `mod`, `ccA` and `ccB` are mono. `pitch` is 1 per octave with 0 at C4 (MIDI note 60) and `velocity` stays where it was after the gate falls; `ccA` and `ccB` follow the controllers numbered by the `ccA` and `ccB` params (default 74 and 71); `gate` is 0 or 1; `velocity` is 0 to 1; `trig` is 1 for 5 ms at every new note; `bend` is the wheel position times the `bend` param (semitones), in octaves; `mod`, `ccA` and `ccB` are 0 to 1. `options.scale` multiplies each, for a rack with another convention. The `voices` param (1 to 16, default 16) is how many of the instance's voices (`options.voices`) are live, changeable while it plays: it sets `activeVoices`, so a rack's patch can state it and a knob can move it; a value above the instance's voices means all of them. Allocation follows the event time (`when`), not the order of the calls: a note goes to the lowest voice whose gate is low at its `when` (a voice in its release tail counts as free), given the notes and note-offs scheduled so far. A note and its note-off may be scheduled together, and a chord scheduled ahead gets one voice per note. When every voice is held at `when` the voice of the oldest note-on is stolen, and its gate drops for about 4 ms so an envelope retriggers. A note already sounding at `when` is struck again on its own voice. A voice that already has a note scheduled after `when` is used only when no other voice is free. Only the first `activeVoices` voices are used. With one active voice the notes stack, last note priority: releasing the top note returns to the one below it, gate held. `noteOn` returns a `MidiToCvNote`: its `cancel()` retracts a note that has not started (see `MidiToCvNote`), so an app that schedules ahead can take back a late edit. The sustain pedal (controller 64, through `scheduleMidi`) holds released notes, in call order; `MidiKeyboard` holds them itself and never sends the controller on.
+
+```typescript fragment: generated from the declarations
+class MidiToCv extends Base implements Instrument {
+  readonly voiceNotes: ReadonlyCell<readonly number[]>;
+  constructor(context: BaseAudioContext, options?: MidiToCvOptions);
+  noteOn(
+    note: number,
+    options?: Readonly<{
+      velocity?: number;
+      when?: number;
+      channel?: number;
+    }>,
+  ): MidiToCvNote;
+  noteOff(note: number, when?: number, since?: number): void;
+  allNotesOff(when?: number): void;
+  scheduleMidi(data: Uint8Array, when: number): void;
+  get activeVoices(): number;
+  set activeVoices(n: number);
+  dispose(): void;
+}
+```
+
+| Member           | What it does                                                                                                                                                                                                                                                                                   |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `voiceNotes`     | The note each voice plays once every note-on and note-off scheduled so far has happened, -1 for a free voice. Tracked.                                                                                                                                                                         |
+| `noteOn()`       | Strikes `note` (0-127) at `options.when` (default now) with `options.velocity` 0..1 (default 1); returns a `MidiToCvNote`: the voice it went to (0-based) and a `cancel()` that retracts it before it starts. The voice is chosen for `when` (see the class), not for the moment of the call.  |
+| `noteOff()`      | Releases `note` at `when` (default now). `since` is when the note-on this release answers started: a voice that began later (the same pitch struck again by another source) keeps sounding. While the sustain pedal is down the release waits for the pedal.                                   |
+| `allNotesOff()`  | Releases every voice at `when` (default now) and forgets the pedal's held notes.                                                                                                                                                                                                               |
+| `scheduleMidi()` | One raw MIDI message at audio-context time `when`: note on and off, pitch bend (the `bend` output), the mod wheel (controller 1), the two controllers numbered by the `ccA` and `ccB` params, the sustain pedal (64), all sound off (120) and all notes off (123). Other messages are ignored. |
+| `activeVoices`   | How many voices are live (see `Module.activeVoices`); lowering it releases the voices above the new limit now.                                                                                                                                                                                 |
+| `dispose()`      | Stops the sources, releases the jacks and leaves the engine. Safe to call twice.                                                                                                                                                                                                               |
+| `params.voices`  | —                                                                                                                                                                                                                                                                                              |
+| `params.glide`   | —                                                                                                                                                                                                                                                                                              |
+| `params.bend`    | —                                                                                                                                                                                                                                                                                              |
+| `params.ccA`     | —                                                                                                                                                                                                                                                                                              |
+| `params.ccB`     | —                                                                                                                                                                                                                                                                                              |
+
+Options of `new MidiToCv(context, options)`: the module options plus the output scale.
+
+```typescript fragment: generated from the declarations
+interface MidiToCvOptions extends ModuleOptions<MidiToCvParams> {
+  scale?: MidiToCvScale;
+}
+```
+
+| Member  | What it does                                                                                                                    |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `scale` | The sample value of one unit on each output, for a rack whose cables use another convention than 1 per octave and 0 or 1 gates. |
+
+The sample value of one unit on each output of a `MidiToCv`; every entry defaults to 1.
+
+```typescript fragment: generated from the declarations
+interface MidiToCvScale {
+  pitch?: number;
+  gate?: number;
+  velocity?: number;
+  trig?: number;
+  bend?: number;
+  mod?: number;
+  cc?: number;
+}
+```
+
+| Member     | What it does                                        |
+| ---------- | --------------------------------------------------- |
+| `pitch`    | One octave on `pitch` (default 1).                  |
+| `gate`     | A high `gate` (default 1).                          |
+| `velocity` | A velocity of 1 on `velocity` (default 1).          |
+| `trig`     | A high `trig` (default 1).                          |
+| `bend`     | One octave on `bend` (default 1).                   |
+| `mod`      | A fully raised `mod` (default 1).                   |
+| `cc`       | A controller at 127 on `ccA` and `ccB` (default 1). |
+
+The note event `MidiToCv.noteOn` returns: a `CancellableEvent` that also names the voice the note went to. `cancel(time?)` retracts a note that has not started yet (its start is at or after `time`, default now, and after now), with its pending note-off, and hands back the voice and any note it cut short. A note that has started is not retracted: cancelling it does nothing, and `noteOff` ends it. `onEnded` listeners are called when the note is retracted.
+
+```typescript fragment: generated from the declarations
+interface MidiToCvNote extends CancellableEvent {
+  readonly voice: number;
+}
+```
+
+| Member  | What it does                          |
+| ------- | ------------------------------------- |
+| `voice` | The voice the note went to (0-based). |
+
+<!-- /api -->
+
+### MIDI files
+
+<!-- api: midi parseMidi ParsedMidi ParsedMidiTrack writeMidi WriteMidiInput MidiWriteTrack midiGrid visibleMidiNotes -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/midi. Edit the JSDoc in packages/midi/src, not this block. -->
+
+Parses a standard MIDI file (format 0 or 1, PPQ division). Notes are in beats and velocity 0..1; the file's own tempo is not applied, so the notes follow the transport. To follow the file's tempo, set the transport tempo from `tempos[0].bpm` yourself. Format 2 and SMPTE division are rejected. A note-on with velocity 0 is a note-off; overlapping notes of one track, channel and pitch pair first in, first out; an unmatched note-off is ignored and an unclosed note-on ends at the file's end. `tracks` keeps each track's name, notes and non-note channel messages; sysex, text and key signatures are dropped. Running status and Latin-1 or UTF-8 track names are read. Fetching a URL or reading a File is the caller's job. Throws `Invalid MIDI file.` on malformed bytes.
+
+```typescript fragment: generated from the declarations
+function parseMidi(input: ArrayBuffer | Uint8Array): ParsedMidi;
+```
+
+A standard MIDI file.
+
+```typescript fragment: generated from the declarations
+type ParsedMidi = Readonly<{
+  notes: readonly MidiNote[];
+  duration: number;
+  ppq: number;
+  tempos: readonly Readonly<{
+    beat: number;
+    bpm: number;
+  }>[];
+  signatures: readonly Readonly<{
+    beat: number;
+    numerator: number;
+    denominator: number;
+  }>[];
+  tracks: readonly ParsedMidiTrack[];
+}>;
+```
+
+| Member       | What it does                                                                                                                                     |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `notes`      | Every note of every track, in beats from the file's start (ticks / ppq): the file's own tempo is not applied, so the notes follow the transport. |
+| `duration`   | Beats to the end of the last note or end-of-track.                                                                                               |
+| `ppq`        | Ticks per quarter note.                                                                                                                          |
+| `tempos`     | The file's tempo map, for display: BPM from a beat on.                                                                                           |
+| `signatures` | The file's time signatures from a beat on.                                                                                                       |
+| `tracks`     | Every track chunk in file order, each with its name, notes and non-note channel messages.                                                        |
+
+One track chunk of a standard MIDI file.
+
+```typescript fragment: generated from the declarations
+type ParsedMidiTrack = Readonly<{
+  index: number;
+  name?: string;
+  notes: readonly MidiNote[];
+  events: readonly MidiFileEvent[];
+  end: number;
+}>;
+```
+
+| Member   | What it does                                                                                           |
+| -------- | ------------------------------------------------------------------------------------------------------ |
+| `index`  | Position of the chunk in the file (0 is the first, often a tempo-only conductor track).                |
+| `name`   | The track-name meta event; absent when the track has none.                                             |
+| `notes`  | This track's notes (the same objects as in `ParsedMidi.notes`), channels kept.                         |
+| `events` | This track's controller, pitch-bend, program-change and pressure messages as raw bytes, in file order. |
+| `end`    | Beats to this track's end-of-track.                                                                    |
+
+Encodes a Standard MIDI File, format 1: a conductor track (title, tempo steps, time signatures) followed by one chunk per entry of `tracks`. Beats become ticks by rounding at `ppq`. At one tick note-offs come first, then other messages, then note-ons, so a note that ends where the next starts stays two notes. Throws `writeMidi ...` RangeErrors on values a file cannot hold. Only the semitone `pitch` is written: `detune` and `expression` are not. Pure bytes: saving them is the caller's job.
+
+```typescript fragment: generated from the declarations
+function writeMidi(input: WriteMidiInput): Uint8Array<ArrayBuffer>;
+```
+
+```typescript fragment: generated from the declarations
+type WriteMidiInput = Readonly<{
+  ppq?: number;
+  tempos?: readonly Readonly<{
+    beat: number;
+    bpm: number;
+  }>[];
+  signatures?: readonly Readonly<{
+    beat: number;
+    numerator: number;
+    denominator: number;
+  }>[];
+  title?: string;
+  tracks: readonly MidiWriteTrack[];
+  runningStatus?: boolean;
+}>;
+```
+
+| Member          | What it does                                                                                                             |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `ppq`           | Ticks per quarter note, integer 1..32767. Default 960.                                                                   |
+| `tempos`        | Tempo steps from a beat on; one at beat 0 sets the starting tempo (default 120 BPM).                                     |
+| `signatures`    | Time signatures from a beat on; one at beat 0 sets the first (default 4/4). The denominator is a power of two up to 128. |
+| `title`         | Name of the conductor track (the first chunk, which carries tempo and meter).                                            |
+| `tracks`        | Tracks written in input order; each track retains its own messages and notes.                                            |
+| `runningStatus` | Omit repeated status bytes. Default false.                                                                               |
+
+One track chunk to write.
+
+```typescript fragment: generated from the declarations
+type MidiWriteTrack = Readonly<{
+  name?: string;
+  notes?: readonly NoteInit[];
+  events?: readonly MidiFileEvent[];
+  end?: number;
+}>;
+```
+
+| Member   | What it does                                                                                                                                            |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`   | Written as the track-name meta event.                                                                                                                   |
+| `notes`  | Notes in beats (velocity 0..1). A note shorter than one tick is written one tick long; a note with velocity 0 is skipped.                               |
+| `events` | Raw channel messages in beats: note on/off, controllers, pitch bend, program change, pressure. Status 0x80-0xEF with its data bytes, no running status. |
+| `end`    | Beats where the track ends (its end-of-track meta event); default the last event. A later value keeps trailing silence.                                 |
+
+Denominator-beat (`beats`) and bar (`downbeats`) positions, in beats from the file's start up to its end. Beats follow each time signature's denominator, and a signature change starts a new bar. Throws `RangeError` for more than 100,000 points.
+
+```typescript fragment: generated from the declarations
+function midiGrid(data: ParsedMidi): Readonly<{
+  beats: readonly number[];
+  downbeats: readonly number[];
+}>;
+```
+
+The notes that intersect the inclusive beat interval `range`, including a sustained note that starts before it, for display. `pitches` limits the result to `{ low, high }`, inclusive. Notes must be sorted by start and immutable.
+
+```typescript fragment: generated from the declarations
+function visibleMidiNotes(
+  notes: readonly MidiNote[],
+  range: MidiRange,
+  pitches?: Readonly<{
+    low: number;
+    high: number;
+  }>,
+): readonly MidiNote[];
+```
+
+<!-- /api -->
+
+### Piano roll
+
+<!-- api: widgets/piano-roll PianoRollOptions PianoRollHandle PianoRollNoteEdit PianoRollNewNote PianoRollRenderFrame PianoRollLayoutFrame PianoRollControls -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/widgets. Edit the JSDoc in packages/widgets/src, not this block. -->
+
+```typescript fragment: generated from the declarations
+type PianoRollOptions = {
+  model: PianoRollModel;
+  label?: string;
+  pitches?: PitchRange;
+  grid?: Readonly<{
+    beats: readonly number[];
+    downbeats: readonly number[];
+  }>;
+  snap?: SnapMode;
+  renderer?: PianoRollRenderer;
+  layout?: PianoRollLayout;
+  onNoteEdit?: (edit: PianoRollNoteEdit) => void;
+  onNoteAdd?: (note: PianoRollNewNote) => void;
+  onNoteDelete?: (note: MidiNote) => void;
+  velocityLane?: boolean;
+  onNoteClick?: (note: MidiNote) => void;
+  onCommit?: (commit: SelectionCommit) => void;
+};
+```
+
+| Member         | What it does                                                                                                                          |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `model`        | Borrowed note/selection model; widget edits are committed through caller callbacks.                                                   |
+| `label`        | Accessible editor caption; defaults to "Piano roll".                                                                                  |
+| `pitches`      | Inclusive MIDI-note bounds; defaults to the content span expanded to at least 46..74 and clamped to 0..127.                           |
+| `grid`         | Optional quarter-note beat and downbeat positions; omitted means no supplied grid lines.                                              |
+| `snap`         | Initial gesture-snapping rule; defaults to "off".                                                                                     |
+| `renderer`     | Optional drawing factory; omitted to use the built-in note renderer.                                                                  |
+| `layout`       | Optional surrounding-controls factory; omitted to use the built-in layout.                                                            |
+| `onNoteEdit`   | Enables move/resize gestures. Commit once on release; update the borrowed model here.                                                 |
+| `onNoteAdd`    | Enables adding: double-click empty space. Add the note to the borrowed model here.                                                    |
+| `onNoteDelete` | Enables deleting: double-click a note, or press Delete or Backspace on the note last clicked. Remove it from the borrowed model here. |
+| `velocityLane` | Show a lane under the notes where dragging a bar sets velocity, reported to `onNoteEdit` as kind `"velocity"`. Default false.         |
+| `onNoteClick`  | Optional callback after note activation; does not enable editing by itself.                                                           |
+| `onCommit`     | Optional callback after selection commit; ranges use quarter-note beats.                                                              |
+
+```typescript fragment: generated from the declarations
+interface PianoRollHandle extends PluginTarget<TimeViewPluginContext> {
+  readonly error: ReadonlyCell<Error | null>;
+  setPlayhead(time: number | null): void;
+  setActiveNote(noteId: string | null): void;
+  setZoom(factor: number): void;
+  scrollTo(time: number): void;
+  setPitchRange(pitches: PitchRange): void;
+  getViewport(): PianoRollViewport;
+  setSnap(mode: SnapMode): void;
+  setGrid(
+    grid: Readonly<{
+      beats: readonly number[];
+      downbeats: readonly number[];
+    }>,
+  ): void;
+  dispose(): void;
+}
+```
+
+| Member            | What it does                                                                                                                                                                                                       |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `error`           | The latest error thrown by `onNoteAdd`, `onNoteEdit` or `onNoteDelete`; null until one throws. The gesture ends normally and the console still logs it. A thrown non-`Error` is wrapped with the value as `cause`. |
+| `setPlayhead()`   | Moves the external playhead to `time` in beats, or hides it with null.                                                                                                                                             |
+| `setActiveNote()` | Tell the view which note the app has selected, so Delete and a chord's velocity drag act on it.                                                                                                                    |
+| `setZoom()`       | Sets a positive dimensionless horizontal zoom factor, with 1 as the base scale.                                                                                                                                    |
+| `scrollTo()`      | Scrolls so `time` (beats) is at the left edge of the view.                                                                                                                                                         |
+| `setPitchRange()` | Replaces the inclusive visible MIDI-note bounds, within 0..127.                                                                                                                                                    |
+| `getViewport()`   | Returns the current viewport; horizontal scale and extent use quarter-note beats.                                                                                                                                  |
+| `setSnap()`       | Replaces the gesture-snapping rule; "off" disables snapping.                                                                                                                                                       |
+| `setGrid()`       | Replaces quarter-note beat and downbeat grid positions without rebuilding the widget.                                                                                                                              |
+| `dispose()`       | Releases resources owned by this attachment or view; safe to call twice.                                                                                                                                           |
+
+One committed gesture. `"velocity"` comes from the velocity lane and changes only `note.velocity`.
+
+```typescript fragment: generated from the declarations
+type PianoRollNoteEdit = Readonly<{
+  kind: PianoRollEditKind | "velocity";
+  previous: MidiNote;
+  note: MidiNote;
+}>;
+```
+
+| Member     | What it does                                                                         |
+| ---------- | ------------------------------------------------------------------------------------ |
+| `kind`     | Committed edit operation; velocity changes only the normalized strike strength.      |
+| `previous` | Note before the gesture, retaining its identifier and quarter-note beat coordinates. |
+| `note`     | Note after the gesture, retaining its identifier and normalized 0..1 velocity.       |
+
+A note drawn by the user, in beats with velocity 0..1. It has no `id` until the model adds it.
+
+```typescript fragment: generated from the declarations
+type PianoRollNewNote = Readonly<{
+  pitch: number;
+  start: number;
+  duration: number;
+  velocity: number;
+}>;
+```
+
+| Member     | What it does                                |
+| ---------- | ------------------------------------------- |
+| `pitch`    | MIDI note number, 0..127; 60 is middle C.   |
+| `start`    | Inclusive onset in quarter-note beats.      |
+| `duration` | Positive note extent in quarter-note beats. |
+| `velocity` | Normalized strike strength, 0..1.           |
+
+```typescript fragment: generated from the declarations
+type PianoRollRenderFrame = Readonly<{
+  notes: readonly MidiNote[];
+  width: number;
+  height: number;
+  duration: number;
+  window?: MidiRange;
+  pitches: PitchRange;
+  viewport: PianoRollViewport;
+  timeToX(time: number): number;
+  pitchToY(pitch: number): number;
+  readonly editable: boolean;
+  onNotePointerDown(note: MidiNote, event: PointerEvent, kind?: PianoRollEditKind): void;
+  onNoteClick(note: MidiNote): void;
+}>;
+```
+
+| Member              | What it does                                                                       |
+| ------------------- | ---------------------------------------------------------------------------------- |
+| `notes`             | Notes to draw, using quarter-note beats and normalized 0..1 velocity.              |
+| `width`             | Drawing width in CSS pixels.                                                       |
+| `height`            | Drawing height in CSS pixels.                                                      |
+| `duration`          | Length of the content in beats.                                                    |
+| `window`            | The part of the content that plays, in beats, when the model has one.              |
+| `pitches`           | Inclusive visible MIDI-note bounds; notes outside them are not shown.              |
+| `viewport`          | Current scroll and scale snapshot; horizontal units are quarter-note beats.        |
+| `timeToX`           | Pixel x of `time` in beats.                                                        |
+| `pitchToY`          | Maps a MIDI note number to its vertical CSS-pixel coordinate.                      |
+| `editable`          | Whether note gestures are enabled by the caller's edit callbacks.                  |
+| `onNotePointerDown` | Forward a note press; widget owns capture, preview, snap, cancellation and commit. |
+| `onNoteClick`       | Forwards activation of a note; does not itself mutate the borrowed model.          |
+
+```typescript fragment: generated from the declarations
+type PianoRollLayoutFrame = Readonly<
+  Pick<PianoRollRenderFrame, "duration" | "height" | "pitches" | "viewport" | "pitchToY"> & {
+    zoom: number;
+    snap: SnapMode;
+  }
+>;
+```
+
+| Member     | What it does                                                                |
+| ---------- | --------------------------------------------------------------------------- |
+| `duration` | Length of the content in beats.                                             |
+| `height`   | Drawing height in CSS pixels.                                               |
+| `pitches`  | Inclusive visible MIDI-note bounds; notes outside them are not shown.       |
+| `viewport` | Current scroll and scale snapshot; horizontal units are quarter-note beats. |
+| `pitchToY` | Maps a MIDI note number to its vertical CSS-pixel coordinate.               |
+| `zoom`     | Positive dimensionless horizontal zoom factor; 1 is the base scale.         |
+| `snap`     | Current gesture-snapping rule; "off" leaves positions unsnapped.            |
+
+```typescript fragment: generated from the declarations
+type PianoRollControls = Pick<PianoRollHandle, "setZoom" | "scrollTo" | "setPitchRange" | "setSnap" | "setGrid">;
+```
+
+| Member          | What it does                                                                          |
+| --------------- | ------------------------------------------------------------------------------------- |
+| `setZoom`       | Sets a positive dimensionless horizontal zoom factor, with 1 as the base scale.       |
+| `scrollTo`      | Scrolls so `time` (beats) is at the left edge of the view.                            |
+| `setPitchRange` | Replaces the inclusive visible MIDI-note bounds, within 0..127.                       |
+| `setSnap`       | Replaces the gesture-snapping rule; "off" disables snapping.                          |
+| `setGrid`       | Replaces quarter-note beat and downbeat grid positions without rebuilding the widget. |
+
+<!-- /api -->
 
 ## Exports
 

@@ -13,7 +13,12 @@ function describe(reason: unknown): string {
   return message ? `Playback could not start: ${message}` : "Playback could not start.";
 }
 
-/** Mounts play/pause, optional volume and a timeline for a borrowed player into `root`; returns a handle whose `dispose` removes it. */
+/**
+ * Mounts play/pause, optional volume and a timeline for a borrowed player into `root`; returns a handle whose `dispose` removes it. Only the controls the player supports are shown.
+ * An unknown, zero, negative or non-finite duration shows `--:--` and disables seeking until a finite positive one arrives. During a scrub the shown position is frozen; the player seeks once on release, clamped to the latest duration, and a track change that makes seeking unavailable cancels the scrub.
+ * A failed play requested by this view appears as a notice that clears when playback starts; a play request made elsewhere reports to its own caller. `AbortError` is ignored.
+ * The default renderer shows `m:ss` and uses `ar-player-*` classes with the `--player-font`, `--player-foreground`, `--player-accent` and `--player-error` variables. Its markup is an implementation detail; pass a `renderer` when you need particular elements.
+ */
 export function mountPlayer(root: HTMLElement, options: PlayerOptions): PlayerHandle {
   const { player } = options;
   const timeline = player.timeline;

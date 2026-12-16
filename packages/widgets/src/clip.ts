@@ -60,7 +60,13 @@ export interface ClipGestureHandle {
   dispose(): void;
 }
 
-/** Move caller-owned clip DOM; live origins and cancellation do not rebuild the caller's view. */
+/**
+ * Move caller-owned clip DOM; live origins and cancellation do not rebuild the caller's view. It never calls the Project and needs no DAW package.
+ * `onSelect` runs at pointerdown, before the drag. Update the selected styling in place there, because replacing the clip element ends the gesture.
+ * `origin()` is tracked, so it is re-read when the Project changes; return undefined when the clip is unavailable. A changed origin time or track cancels a stale drag. Pointer drags freeze their origin, and every keyboard nudge reads the latest one.
+ * Left and Right move one beat, Shift four; Alt bypasses pointer snapping. `origin.time` and `onMove.time` use `timeUnit` (seconds, or beats); pointer geometry stays in seconds through `timeMap`.
+ * Escape, pointercancel, lost capture and dispose commit no move; document-level Escape listeners exist only during active drags. Keep the same element after committing a nudge so focus survives. Dispose the gesture before removing the element.
+ */
 export function attachClipGesture(element: HTMLElement, options: ClipGestureOptions): ClipGestureHandle {
   type Origin = NonNullable<ReturnType<ClipGestureOptions["origin"]>>;
   let drag: { pointerId: number; startX: number; moved: boolean; origin: Origin; seconds: number; left: string; previewLeft?: string } | undefined;
@@ -270,6 +276,7 @@ function windowColumns(data: ClipWaveformSource["data"], offset: number, duratio
 /**
  * Draw only the played window of a clip's audio into a timeline clip element: no toolbar, ruler or padding, filling the element and
  * redrawing when the tracked source or the element's size changes. Colors come from the `--waveform-accent` and `--waveform-border` CSS variables.
+ * `clip().data` is PCM (`{ channels, sampleRate }`) or min/max peaks, the shape `mountWaveform` takes. PCM is treated as immutable and its peak summary is cached per first channel array. A `static` element becomes `position: relative`, and `undefined` clears the drawing.
  */
 export function attachClipWaveform(element: HTMLElement, options: ClipWaveformOptions): ClipWaveformHandle {
   const container = element.ownerDocument.createElement("div");
@@ -379,6 +386,9 @@ const clipTrimStyles = `
  * Trim a timeline clip from its edges. Adds a pointer/keyboard handle to each edge of `element` (classes `ar-clip-trim`,
  * `ar-clip-trim-start`/`-end`), previews by adjusting the element's left and width, and reports one `onCommit` per finished edit. Works on the
  * same element as `attachClipGesture`: edge drags never start a move.
+ * The element must be absolutely positioned, and `pixelsPerSecond()` must be the scale that lays the clip out. `--ar-clip-trim-size` resizes the 6 px handle, which is at most a third of a narrow clip's width (minimum 2 px), so both edges stay reachable.
+ * `snap` and `bounds` work in `timeUnit`; Alt bypasses snap while dragging. `onCommit` receives absolute timeline positions, exactly what `project.resizeClip` takes, once per finished drag.
+ * Escape, pointercancel, capture loss, a changed `origin()` or dispose restore the element and commit nothing. The handles are focusable: Left and Right move the edge to the next snap position (4 px without `snap`), Shift four steps.
  */
 export function attachClipTrim(element: HTMLElement, options: ClipTrimOptions): ClipTrimHandle {
   const doc = element.ownerDocument;

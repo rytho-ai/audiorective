@@ -45,6 +45,8 @@ function isNoteMessage(data: Uint8Array): boolean {
  * Use the current note snapshot for note bytes/beats and the recorded take for other messages (velocity 0..1 becomes a 1-127 data byte).
  * Original same-time order follows the source event array; newly inserted note endpoints follow it.
  * This does not schedule audio, apply pedal semantics, or place a clip on a transport.
+ * `source.events` holds only the non-note messages of a take, so a control message recorded at the same instant as a note release comes first. A source event that is a note-on must carry a `noteId`.
+ * Recompile after an edit and do not replay the raw events beside the result. Playing notes through `MidiClip` needs no compile step; use this only when controllers must follow edited notes.
  */
 export function compileMidiPlaybackEvents(source: MidiPlaybackSource, sequence: MidiData): readonly MidiPlaybackEvent[] {
   if (!Number.isFinite(sequence.duration) || sequence.duration < 0)

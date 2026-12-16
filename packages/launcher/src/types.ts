@@ -99,7 +99,9 @@ export type ClipLength = number | Exclude<Quantize, "none">;
 /**
  * A scheduler a clip can play. The launcher routes its sound into the track's output: for a `StepSequencer` it connects every lane's output to the clip's gain on the track
  * (the caller does not call `lanes.x.connect`); for another scheduler that has `connect(node)` it calls `connect` once. A scheduler with neither makes no sound of its own (it drives something else).
- * It sees windows whose beat 0 is the clip's start; the clip's `pitch` is not applied to it.
+ * It sees windows whose beat 0 is the clip's start, so a loop is the scheduler's own loop or a `length` period; the clip's `pitch` is not applied to it, `gainDb` is. Do not also `clock.attach` it.
+ * Switching, stopping and replacing land on the boundary beat with no doubled or missing hit. Several pattern clips playing at once share the launcher's one scheduler on the clock; a switch inside the look-ahead retracts
+ * the launcher's events from the boundary and feeds every playing pattern clip again, and another scheduler attached to the same clock is untouched. Edits to a playing pattern re-queue the look-ahead through its own `attached` handle.
  */
 export type ClipScheduler = {
   /** Fills one clip-relative half-open beat window; beat 0 is the clip's start. */
@@ -143,7 +145,7 @@ export type FollowTarget = {
   weight?: number;
 };
 
-/** How a buffer clip follows the transport tempo: "repitch" plays at clock tempo / `bpm` times its natural speed (pitch moves with it); false always plays at natural speed. */
+/** How a buffer clip follows the transport tempo: "repitch" plays at clock tempo / `bpm` times its natural speed (pitch moves with it); false always plays at natural speed. A scene `tempo` and `clock.bpm` ramps move a repitched clip too. There is no real-time stretch; a pre-stretched buffer (`@audiorective/effects` `TimeStretch` is an offline PCM-to-PCM processor) is the app's job. */
 export type ClipWarp = "repitch" | false;
 
 /** A loop: `true` repeats the whole material, a region repeats [startBeat, endBeat) of it (material beats from the first beat). */
@@ -261,7 +263,7 @@ export interface SceneSpec {
   tempo?: number;
 }
 
-/** What caused a launch or stop. */
+/** What caused a launch or stop: a clip `launch`, a `scene` launch, a clip's `follow`, a gate or repeat `release`, a `repeat` retrigger, or a track `stop`. */
 export type LaunchSource = "launch" | "scene" | "follow" | "release" | "repeat" | "stop";
 
 /** A number in [0, 1) fixed by the seed, this request and `key`. */

@@ -20,7 +20,7 @@ export class SendReceive extends AudioProcessor<{}, {}> {
   }
 }
 
-/** Named receive points a Channel can send into. Instance-scoped; one per rack. Sends and receives connect through `connect`, so delay compensation covers them. */
+/** Named receive points a Channel can send into. Instance-scoped, not a global registry; one per rack. Sends and receives connect through `connect`, so delay compensation covers them. */
 export class SendBus {
   private readonly receives = new Map<string, SendReceive>();
   constructor(private readonly ctx: BaseAudioContext) {}
@@ -53,7 +53,7 @@ export class SendBus {
     this.receives.delete(name);
   }
 
-  /** Disconnect all receives; call after dependent sends are disposed since this cannot see their nodes. */
+  /** Disconnect all receives; call only after every dependent `Send` is disposed, since this cannot see the sends still feeding them. */
   dispose(): void {
     for (const node of this.receives.values()) node.dispose();
     this.receives.clear();

@@ -22,8 +22,16 @@ export interface FeedbackDelayOptions extends EffectOptions {
  * `tone` darkens what recirculates, so the first repeat stays bright and later ones roll off. `feedback` is capped below 1 inside the loop, so
  * a value of 1 or more still decays; near 1 the repeats last for minutes but never grow. `latency` is 0: the delay is the effect, and a
  * `delayTime` of 0 with no feedback is a plain wire. `wet` is the echo level against the dry signal.
+ * A 5 Hz DC blocker sits in the loop, so a DC offset in the input cannot pile up. A `maxDelay` of 0 or less, above 60, or NaN throws; the line's length is fixed at construction.
  */
-export class FeedbackDelay extends Effect<{ delayTime: SchedulableParam; feedback: SchedulableParam; tone: SchedulableParam }> {
+export class FeedbackDelay extends Effect<{
+  /** Seconds between repeats, 0..`maxDelay`. Reads at a fractional position when the time is not a whole number of samples (cubic interpolation) and glides to a new value with a 15 ms time constant. */
+  delayTime: SchedulableParam;
+  /** Linear level of each repeat against the one before, 0..0.99. Inside the loop it is capped at 0.999, so a written 1 or 1.5 still decays. */
+  feedback: SchedulableParam;
+  /** Low-pass cutoff in the loop, Hz, 20..20000 (20000 is off). The first repeat stays bright and later ones roll off; the loop reads the filter's low-frequency delay earlier, so the spacing holds with it in. */
+  tone: SchedulableParam;
+}> {
   static override readonly type: string = "FeedbackDelay";
   constructor(ctx: BaseAudioContext, opts: FeedbackDelayOptions = {}) {
     let loaded!: Promise<void>;

@@ -2,21 +2,21 @@
 title: Synth modules
 ---
 
-Ready-made sound-making and modulating [modules](./modules.md) from `@audiorective/synth`: `Vco`, `Lfo`, `Env`, `Vca` and `Noise`. Each is a `defineModule` type with named jacks, so it wires into `defineGraph` by jack, describes itself for a catalog or an agent, and works in a [rack](./rack.md) the same way. The package depends on `@audiorective/core` only.
+Ready-made sound-making and modulating [modules](./modules.md) from `@audiorective/synth`: `Vco`, `Lfo`, `Env`, `Vca` and `Noise`. Each is a `defineModule` type with named jacks, so it wires into `defineGraph` by jack and works in a [rack](./rack.md) the same way.
 
 ## Signal convention
 
-One convention for every module, the one [`MidiToCv`](./midi.md) writes:
+Every module reads and writes the same sample values, the ones [`MidiToCv`](./midi.md) writes:
 
-| Signal                        | Values                                                                                                                                     |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| Pitch                         | 1 per octave, 0 = C4 (MIDI note 60)                                                                                                        |
-| Gate, trigger                 | 0 (low) or 1 (high); a module reads high above 0.1 and low below 0.05 (a Schmitt trigger), so any cable that crosses those levels triggers |
-| Envelope, unipolar control    | 0 to 1                                                                                                                                     |
-| LFO and other bipolar control | -level to +level                                                                                                                           |
-| Audio                         | -1 to +1                                                                                                                                   |
+| Signal                        | Values                              |
+| ----------------------------- | ----------------------------------- |
+| Pitch                         | 1 per octave, 0 = C4 (MIDI note 60) |
+| Gate, trigger                 | 0 (low) or 1 (high)                 |
+| Envelope, unipolar control    | 0 to 1                              |
+| LFO and other bipolar control | -level to +level                    |
+| Audio                         | -1 to +1                            |
 
-A rack that uses other numbers (a hardware-style 0.2 per volt, say) makes its modules with `createVco({ scale: { octave: 0.2, high: 2 } })` and the other factories; `SignalScale` has two numbers, the sample value of one octave and of a high gate, and the DSP follows them. `MidiToCv` takes the same numbers as its own `scale` option.
+A rack that uses other numbers (a hardware-style 0.2 per volt, say) makes its modules with `createVco({ scale: { octave: 0.2, high: 2 } })` and the other factories. `MidiToCv` takes the same numbers as its own `scale` option.
 
 ## The modules
 
@@ -44,23 +44,11 @@ defineGraph(
 keys.noteOn(60);
 ```
 
-Every type is loaded once per context (`Type.load(context)`, or `synthCatalog.load(context)` for all five) before it is constructed. A jack marked _voices_ carries one channel per voice of the instance; the voices of a patch are the instance's `voices` option.
-
-| Module  | Params                                                                                         | Jacks                                                                                           |
-| ------- | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `Vco`   | `frequency` (Hz at pitch 0, default C4; log), `fine` (cent), `fm` (0 to 1), `pw` (pulse width) | in: `voct`, `fm`, `pwm` (voices). out: `sin`, `tri`, `saw`, `sqr` (voices)                      |
-| `Lfo`   | `rate` (Hz; log), `level`, `phase` (degrees), `sync` (0 free, 1 follow `clock`)                | in: `rate` (1 octave per unit), `reset`, `clock`. out: `sin`, `tri`, `saw`, `sqr` (mono)        |
-| `Env`   | `attack`, `decay`, `release` (seconds; log), `sustain` (0 to 1)                                | in: `gate`, `retrig` (voices). out: `env`, `inv` (voices)                                       |
-| `Vca`   | `level` (gain with no control), `cv` (how far a full control signal opens it)                  | in: `cv`, `in` (voices). out: `out` (voices)                                                    |
-| `Noise` | `level`, `colour` (0 pink, 1 brown on the `pink` jack)                                         | out: `white`, `pink` (mono), seeded by the module's `id` so a patch renders the same every time |
-
-`Vco` has the band-limited waves of an analog oscillator: saw, square and triangle by polyBLEP at 4 times the sample rate through a 191-tap filter (aliasing at C6 is at least 60 dB below the fundamental; the tests measure it offline), and a sine delayed by the filter's delay so all four line up. `vco.setWaves({ saw: false })` stops computing a wave nobody listens to; each costs a 191-tap filter per voice and sample. `Env` is linear in the attack (1 ms to 1 s) and exponential in the decay and release (99 % of the way after the param's time). `Vca` computes `in x (level + cv x control)` per voice.
-
-`Type.describe()` lists every param (range, unit, scale) and jack (direction, signal, voices, depth), so a catalog, a saved patch and an agent read the same description.
+Load each type once per context (`Type.load(context)`, or `synthCatalog.load(context)` for all five) before you construct it. A jack marked _voices_ carries one channel per voice, and the voices of a patch are the instance's `voices` option. `vco.setWaves({ saw: false })` stops computing a wave nobody listens to. `Type.describe()` lists every param and jack, so a catalog, a saved patch and an agent read the same description.
 
 ## Make your own type
 
-Each type is made by a factory, `createVco(options)`, `createLfo`, `createEnv`, `createVca` and `createNoise`; `Vco` is `createVco()`. The options are `scale` (above), `title`, and `params`, which restyles a param's `label`, `default`, `min`, `max`, `step` or `unit` without changing its behaviour:
+Each type is made by a factory (`createVco`, `createLfo`, `createEnv`, `createVca`, `createNoise`), and `Vco` is `createVco()`. The options restyle a type without changing its behavior: `scale`, `title`, and `params` for a param's label, range, default, step or unit:
 
 ```typescript
 import { createEnv, createVco } from "@audiorective/synth";
@@ -71,13 +59,299 @@ const Pluck = createEnv({ params: { attack: { label: "A" }, release: { label: "R
 await Promise.all([Bass.load(context), Pluck.load(context)]);
 ```
 
-The worklets are registered under a name that carries the scale and the prelude, so two types made differently in one context do not clash.
-
-A host that instruments its worklets passes `prelude` (JavaScript that runs first in every worklet of the module, after the scale's constants; it must not declare `SYNTH_OCT`, `SYNTH_HIGH`, `SYNTH_GATE_ON`, `SYNTH_GATE_OFF` or `SYNTH_NAME`) and `workletOptions` (extra `AudioWorkletNode` options, such as the `processorOptions` the prelude reads). `vco.setWaves({ saw: false })` and `vco.settled()` are on every `Vco` instance: `settled()` resolves when the processor has taken the latest `setWaves` and `activeVoices`, so an offline render that awaits it is the same every time.
+A host that instruments its worklets passes `prelude` and `workletOptions` (see `SynthOptions`). An offline render awaits `vco.settled()` before it starts, so two renders of one patch are the same.
 
 ## As a voice for `sequencer` or `pads`
 
-These modules are not yet a `SoundFactory`: a factory makes one voice per hit with its own lifetime, and a module is a long-lived graph node with voices. Wiring one behind `StepSequencer` or `PadBank` is a later step; for now play a `MidiToCv` (it is an `Instrument` a `MidiClip` or a `MidiKeyboard` plays into), or put the modules in a [rack](./rack.md).
+A module is a long-lived graph node, not a `SoundFactory`, so it cannot sit behind `StepSequencer` or `PadBank`. Play a `MidiToCv` instead (an `Instrument` that a `MidiClip` or a `MidiKeyboard` plays into), or put the modules in a [rack](./rack.md).
+
+## Reference
+
+### Modules
+
+<!-- api: synth Vco VcoModule VcoType VcoParams Lfo LfoParams Env EnvParams Vca VcaParams Noise NoiseParams synthCatalog -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/synth. Edit the JSDoc in packages/synth/src, not this block. -->
+
+The oscillator in the library's signal convention. See {@link createVco}.
+
+```typescript fragment: generated from the declarations
+Vco: VcoType;
+```
+
+An oscillator instance: a module with the oscillator's own methods.
+
+```typescript fragment: generated from the declarations
+interface VcoModule extends InstanceType<VcoBase> {
+  setWaves(waves: Partial<Record<"saw" | "sqr" | "tri", boolean>>): void;
+  settled(): Promise<void>;
+}
+```
+
+| Member       | What it does                                                                                                                                                                                                                                                                                                                                            |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `setWaves()` | Tells the oscillator which band-limited waves anyone listens to: the others are not computed and read 0 (each costs a 191-tap filter per voice and sample). All three are computed until this is called. The sine always runs.                                                                                                                          |
+| `settled()`  | Resolves when the oscillator's processor has taken the latest `setWaves` and `activeVoices`. A port message reaches a worklet at no fixed time, so a render that starts before it can run a quantum or more with the old state; an offline render awaits this first so two renders of one patch are the same. Resolves after two seconds at the latest. |
+
+What `createVco` returns: the module class, with a `VcoModule` for instances.
+
+```typescript fragment: generated from the declarations
+type VcoType = Omit<VcoBase, never> & {
+  new (...args: ConstructorParameters<VcoBase>): VcoModule;
+};
+```
+
+| Member     | What it does                                                                                                                                                                                                                                                                                     |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `type`     | The definition's `type`.                                                                                                                                                                                                                                                                         |
+| `title`    | The definition's `title`.                                                                                                                                                                                                                                                                        |
+| `describe` | Plain JSON. Needs no instance and no AudioContext.                                                                                                                                                                                                                                               |
+| `load`     | Loads what the type needs (its worklet) once per context; safe to call again. After it resolves, `new` is synchronous. A worklet module throws if constructed before it; a `build` module needs no `load` unless its definition gives one. `ModuleDefinition.load` adds preparation of your own. |
+
+The knobs of {@link Vco} that {@link SynthOptions.params} can restyle.
+
+```typescript fragment: generated from the declarations
+type VcoParams = "frequency" | "fine" | "fm" | "pw";
+```
+
+The LFO in the library's signal convention. See {@link createLfo}.
+
+```typescript fragment: generated from the declarations
+Lfo: ModuleType<
+  {
+    readonly rate: _audiorective_core0.NumberParamSpec;
+    readonly level: _audiorective_core0.NumberParamSpec;
+    readonly phase: _audiorective_core0.NumberParamSpec;
+    readonly sync: _audiorective_core0.NumberParamSpec;
+  },
+  {
+    readonly rate: _audiorective_core0.JackSpec<"in">;
+    readonly reset: _audiorective_core0.JackSpec<"in">;
+    readonly clock: _audiorective_core0.JackSpec<"in">;
+    readonly sin: _audiorective_core0.JackSpec<"out">;
+    readonly tri: _audiorective_core0.JackSpec<"out">;
+    readonly saw: _audiorective_core0.JackSpec<"out">;
+    readonly sqr: _audiorective_core0.JackSpec<"out">;
+  }
+>;
+```
+
+The knobs of {@link Lfo} that {@link SynthOptions.params} can restyle.
+
+```typescript fragment: generated from the declarations
+type LfoParams = "rate" | "level" | "phase" | "sync";
+```
+
+The envelope in the library's signal convention. See {@link createEnv}.
+
+```typescript fragment: generated from the declarations
+Env: ModuleType<
+  {
+    readonly attack: _audiorective_core0.NumberParamSpec;
+    readonly decay: _audiorective_core0.NumberParamSpec;
+    readonly sustain: _audiorective_core0.NumberParamSpec;
+    readonly release: _audiorective_core0.NumberParamSpec;
+  },
+  {
+    readonly gate: _audiorective_core0.JackSpec<"in">;
+    readonly retrig: _audiorective_core0.JackSpec<"in">;
+    readonly env: _audiorective_core0.JackSpec<"out">;
+    readonly inv: _audiorective_core0.JackSpec<"out">;
+  }
+>;
+```
+
+The knobs of {@link Env} that {@link SynthOptions.params} can restyle.
+
+```typescript fragment: generated from the declarations
+type EnvParams = "attack" | "decay" | "sustain" | "release";
+```
+
+The amplifier in the library's signal convention. See {@link createVca}.
+
+```typescript fragment: generated from the declarations
+Vca: ModuleType<
+  {
+    readonly level: _audiorective_core0.NumberParamSpec;
+    readonly cv: _audiorective_core0.NumberParamSpec;
+  },
+  {
+    readonly cv: _audiorective_core0.JackSpec<"in">;
+    readonly in: _audiorective_core0.JackSpec<"in">;
+    readonly out: _audiorective_core0.JackSpec<"out">;
+  }
+>;
+```
+
+The knobs of {@link Vca} that {@link SynthOptions.params} can restyle.
+
+```typescript fragment: generated from the declarations
+type VcaParams = "level" | "cv";
+```
+
+The noise source in the library's signal convention. See {@link createNoise}.
+
+```typescript fragment: generated from the declarations
+Noise: ModuleType<
+  {
+    readonly level: _audiorective_core0.NumberParamSpec;
+    readonly colour: _audiorective_core0.NumberParamSpec;
+  },
+  {
+    readonly white: _audiorective_core0.JackSpec<"out">;
+    readonly pink: _audiorective_core0.JackSpec<"out">;
+  }
+>;
+```
+
+The knobs of {@link Noise} that {@link SynthOptions.params} can restyle.
+
+```typescript fragment: generated from the declarations
+type NoiseParams = "level" | "colour";
+```
+
+A catalog of the five modules in the library's signal convention; `catalog.load(context)` loads their worklets.
+
+```typescript fragment: generated from the declarations
+synthCatalog: Catalog;
+```
+
+<!-- /api -->
+
+### Factories and options
+
+<!-- api: synth createVco createLfo createEnv createVca createNoise SynthOptions SignalScale ParamTuning -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/synth. Edit the JSDoc in packages/synth/src, not this block. -->
+
+Makes an oscillator type. `Vco` is `createVco()`; a rack with another signal convention (see {@link SignalScale}) makes its own. Params: `frequency` is the pitch in Hz when the `voct` input is 0, which is C4 (261.63 Hz) so a `MidiToCv` plays the right notes; `fine` tunes in cents; `fm` is the FM amount (an FM signal of 1 bends the pitch by 2 octaves at 1); `pw` is the pulse width of `sqr`. Jacks, one signal per voice on every one: `voct` is pitch, 1 per octave; `fm` is exponential FM, `pwm` adds up to 0.4 per unit to the pulse width; `sin`, `tri`, `saw` and `sqr` are audio from -1 to +1. The saw, square and triangle are band-limited (polyBLEP at 4 times the sample rate through a 191-tap filter); the sine is delayed by the filter's delay so the four line up.
+
+```typescript fragment: generated from the declarations
+function createVco(options?: SynthOptions<VcoParams>): VcoType;
+```
+
+Makes a low frequency oscillator type. `Lfo` is `createLfo()`. Params: `rate` in Hz (the clock ratio when synchronised); `level` scales every output; `phase` offsets the wave in degrees; `sync` (0 or 1) follows the clock jack instead of its own rate. Jacks: `rate` is 1 octave per unit on the rate; `reset` (a gate) restarts the cycle; `clock` (a gate) is the clock to follow. Outputs `sin`, `tri`, `saw` (rising) and `sqr` run from -`level` to +`level`: a control signal, too slow to hear as a tone. Mono: one LFO modulates every voice alike.
+
+```typescript fragment: generated from the declarations
+function createLfo(options?: SynthOptions<LfoParams>): ModuleType<
+  {
+    readonly rate: _audiorective_core0.NumberParamSpec;
+    readonly level: _audiorective_core0.NumberParamSpec;
+    readonly phase: _audiorective_core0.NumberParamSpec;
+    readonly sync: _audiorective_core0.NumberParamSpec;
+  },
+  {
+    readonly rate: _audiorective_core0.JackSpec<"in">;
+    readonly reset: _audiorective_core0.JackSpec<"in">;
+    readonly clock: _audiorective_core0.JackSpec<"in">;
+    readonly sin: _audiorective_core0.JackSpec<"out">;
+    readonly tri: _audiorective_core0.JackSpec<"out">;
+    readonly saw: _audiorective_core0.JackSpec<"out">;
+    readonly sqr: _audiorective_core0.JackSpec<"out">;
+  }
+>;
+```
+
+Makes an ADSR envelope type. `Env` is `createEnv()`. Params: `attack`, `decay` and `release` in seconds (decay and release are exponential and reach 1 % of their distance after that time; attack is linear); `sustain` 0 to 1. Jacks, one signal per voice on every one: `gate` starts the attack on a rising edge and the release on a falling one; `retrig` restarts the attack on a rising edge without a gate change; `env` runs 0 to 1 (times the scale's `high`), `inv` is the same, negated.
+
+```typescript fragment: generated from the declarations
+function createEnv(options?: SynthOptions<EnvParams>): ModuleType<
+  {
+    readonly attack: _audiorective_core0.NumberParamSpec;
+    readonly decay: _audiorective_core0.NumberParamSpec;
+    readonly sustain: _audiorective_core0.NumberParamSpec;
+    readonly release: _audiorective_core0.NumberParamSpec;
+  },
+  {
+    readonly gate: _audiorective_core0.JackSpec<"in">;
+    readonly retrig: _audiorective_core0.JackSpec<"in">;
+    readonly env: _audiorective_core0.JackSpec<"out">;
+    readonly inv: _audiorective_core0.JackSpec<"out">;
+  }
+>;
+```
+
+Makes an amplifier type. `Vca` is `createVca()`. `out = in x (level + cv x control)`, per voice, where `control` is the `cv` jack as a fraction of a full control signal: an envelope at its peak opens the VCA by `cv`. Params: `level` is the gain with nothing on `cv`; `cv` is how far a full control signal opens it. Jacks: `cv`, `in` and `out`, one signal per voice on each.
+
+```typescript fragment: generated from the declarations
+function createVca(options?: SynthOptions<VcaParams>): ModuleType<
+  {
+    readonly level: _audiorective_core0.NumberParamSpec;
+    readonly cv: _audiorective_core0.NumberParamSpec;
+  },
+  {
+    readonly cv: _audiorective_core0.JackSpec<"in">;
+    readonly in: _audiorective_core0.JackSpec<"in">;
+    readonly out: _audiorective_core0.JackSpec<"out">;
+  }
+>;
+```
+
+Makes a noise source type. `Noise` is `createNoise()`. Params: `level` scales both outputs; `colour` crossfades the `pink` jack from pink (0) to brown (1). The `white` jack is white noise. Both are audio from -1 to +1, mono, seeded by the module's `id` so a patch renders the same every time.
+
+```typescript fragment: generated from the declarations
+function createNoise(options?: SynthOptions<NoiseParams>): ModuleType<
+  {
+    readonly level: _audiorective_core0.NumberParamSpec;
+    readonly colour: _audiorective_core0.NumberParamSpec;
+  },
+  {
+    readonly white: _audiorective_core0.JackSpec<"out">;
+    readonly pink: _audiorective_core0.JackSpec<"out">;
+  }
+>;
+```
+
+What every `createX` factory takes.
+
+```typescript fragment: generated from the declarations
+interface SynthOptions<K extends string = string> {
+  scale?: SignalScale;
+  title?: string;
+  params?: {
+    [P in K]?: ParamTuning;
+  };
+  prelude?: string;
+  workletOptions?: AudioWorkletNodeOptions;
+}
+```
+
+| Member           | What it does                                                                                                                                                                                                                                                        |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `scale`          | The sample values of a rack that does not use the library's convention (see {@link SignalScale}).                                                                                                                                                                   |
+| `title`          | Display name of the module type (the defaults are `"VCO"`, `"LFO"`, `"ENV"`, `"VCA"` and `"NOISE"`).                                                                                                                                                                |
+| `params`         | Restyle a param: its label, range, default, step or unit. The param keys stay the same.                                                                                                                                                                             |
+| `prelude`        | JavaScript that runs first in every worklet of the module, after the constants of the scale: instrumentation, such as a wrapper that times `process()`. It must not declare the names `SYNTH_OCT`, `SYNTH_HIGH`, `SYNTH_GATE_ON`, `SYNTH_GATE_OFF` or `SYNTH_NAME`. |
+| `workletOptions` | Extra `AudioWorkletNode` options for the module's worklet, such as `processorOptions` the prelude reads.                                                                                                                                                            |
+
+The sample values a module reads and writes, for a rack whose cables use another convention than the library's. The library's convention (every default here) is the one `MidiToCv` writes: pitch is 1 per octave with 0 at C4, a gate or trigger is 0 or 1, an envelope or other unipolar control runs 0 to 1, audio and bipolar control (an LFO) run -1 to +1.
+
+```typescript fragment: generated from the declarations
+interface SignalScale {
+  octave?: number;
+  high?: number;
+}
+```
+
+| Member   | What it does                                                                                                                                                                                                                            |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `octave` | The sample value of one octave on a pitch input or a rate input (default 1).                                                                                                                                                            |
+| `high`   | The sample value of a high gate, a full envelope and a full control signal (default 1). A gate reads high above a tenth of it and low below a twentieth (a Schmitt trigger), so any source that crosses those levels triggers a module. |
+
+Fields of a number param a rack may restyle without touching the module's behaviour.
+
+```typescript fragment: generated from the declarations
+type ParamTuning = Partial<Pick<NumberParamSpec, "label" | "default" | "min" | "max" | "step" | "unit">>;
+```
+
+| Member    | What it does                                      |
+| --------- | ------------------------------------------------- |
+| `label`   | Display name; defaults to the param's key.        |
+| `default` | Starting value, and what `reset()` writes back.   |
+| `min`     | Lower bound for a control, in the param's unit.   |
+| `max`     | Upper bound for a control, in the param's unit.   |
+| `step`    | Increment for a control; absent means continuous. |
+| `unit`    | Free-text unit, such as `"Hz"` or `"s"`.          |
+
+<!-- /api -->
 
 ## Exports
 

@@ -46,7 +46,11 @@ export interface ParameterHandle {
 
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 
-/** Mount a slider, fader or knob over a borrowed, preferably reactive numeric parameter. */
+/**
+ * Mount a slider, fader or knob over a borrowed, preferably reactive numeric parameter. It follows tracked changes and takes missing options from the parameter's own metadata.
+ * Home and End set the endpoints, arrows adjust, and dragging a knob vertically adjusts it (Shift for finer movement).
+ * For an app-owned command, pass a structural `param` whose `value` getter reads the tracked owner and whose setter invokes the command.
+ */
 export function mountParameter(root: HTMLElement, options: ParameterOptions): ParameterHandle {
   const { param, orientation = "horizontal" } = options;
   const scale = options.scale ?? param.scale ?? "linear";

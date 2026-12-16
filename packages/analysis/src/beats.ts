@@ -29,7 +29,8 @@ export const beatsCatalog: readonly AnalyzerInfo[] = BUILTIN.beats;
 /**
  * How the beat and downbeat logits become times. `"peaks"` picks the local maxima of a logit above 0, the maximum within 60 ms, with downbeats snapped to the nearest beat (fast, no musical model);
  * `"dbn"` decodes them with madmom's dynamic Bayesian network, a model of bar position and tempo (steadier beats and downbeats,
- * especially when the tempo drifts; under half a second for a 5-minute track).
+ * especially when the tempo drifts; under half a second for a 5-minute track). The DBN reads bars of 3 or 4 beats at 55 to 215 BPM, so a piece slower or faster than that is read in another octave.
+ * The beats come back on the 20 ms frame grid in both modes, and `fitBeatGrid` still applies on top of either.
  */
 export type BeatThisPostprocessing = "peaks" | "dbn";
 

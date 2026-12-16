@@ -42,13 +42,16 @@ export type WebClapParameter = ValueRange &
     step?: number;
   }>;
 export type WebClapBundle = Readonly<{
-  /** URL of the WebCLAP bundle to load; resolved by the browser. */
+  /** URL of the WebCLAP bundle directory, resolved by the browser. The host fetches `<url>/module.wasm` and, for the editor, `ui/`. Serve it from the app's origin, with `.wasm` as `application/wasm`. A module that declares shared memory also needs a cross-origin isolated page (`Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`). */
   url: string;
-  /** Optional CLAP identifier to select from the bundle; takes precedence over pluginIndex. */
+  /** Optional CLAP identifier to select the exact descriptor from the bundle's `module.wasm`; takes precedence over pluginIndex. Workspace saves it and uses it when it opens a project. */
   pluginId?: string;
-  /** Zero-based plug-in slot within the bundle; defaults to 0. */
+  /** Zero-based plug-in slot in factory order within the bundle, used when `pluginId` is omitted; defaults to 0. */
   pluginIndex?: number;
-  /** Optional processor-worklet URL override; omitted to use the host's bundled worklet. */
+  /**
+   * Optional processor-worklet URL. When omitted, the host resolves `webclap-worklet.js` beside its published JS module.
+   * Under a bundler such as Vite that default location no longer exists, so copy `node_modules/@audiorective/host/dist/webclap-worklet.js` into the app's static files and pass its root-relative URL (prefix `import.meta.env.BASE_URL` under a Vite `base`). The worklet has no imports, so it is a plain static file. Keep the copy in step with the installed package version.
+   */
   workletUrl?: string;
 }>;
 export type WebClapEvent = CancellableEvent;
@@ -97,6 +100,13 @@ const modules = new WeakMap<AudioContext, Map<string, Promise<void>>>();
 /**
  * Browser host for one WebCLAP plug-in: an AudioProcessor (`host.connect(context.destination)`) that plays notes with the `Sampler` shape (`noteOn(note, { velocity, when })`, `noteOff(note, when)`), so a `MidiClip` or `MidiKeyboard` takes it as `instrument`.
  * Each CLAP parameter is a `Param<number>` in `params`, keyed by its CLAP id (`host.params["7"].value`); writes reach the plug-in and the plug-in's own changes update the Param.
+ * Each Param has `.value`, `$`, `label` (the CLAP name), `min`, `max` and `step`; its initial value is the plug-in's value at load. Changes the plug-in reports, such as edits in its editor or its own automation, update the Param and its observers without being echoed back.
+ * `step` is 1 when the plug-in marks the parameter stepped (a choice or switch) and absent when it is continuous. The registry holds the parameter ids reported at load; parameters the plug-in adds later do not appear in `params`.
+ * Pass `pluginId` or `pluginIndex` to `load` to choose one plug-in from a bundle. The host covers one AudioWorklet instance per plug-in, MIDI note and control input, stereo audio output, CLAP state and the webview bridge; other ports, effect input layouts, multi-bus routing and arbitrary CLAP extensions need compatibility testing.
+ *
+ * `noteOn`, `noteOff` and `scheduleMidi` take absolute `AudioContext` seconds and return a handle for Clock's `window.own(handle, when)`. `host.latency` is the plug-in's reported latency in samples; an application that uses raw `.connect()` owns any path delay compensation.
+ * `host.cells.error` holds the latest plug-in `"error"` message as an `Error` (null until one arrives), whether or not a call was waiting. A plug-in `"error"` message and `dispose()` reject the callers still waiting on `saveState()`, `loadState()` or `mountEditor()` instead of leaving them to time out.
+ * `dispose()` also calls `allNotesOff()`.
  */
 export class WebClapHost extends AudioProcessor<
   WebClapParams,
@@ -141,7 +151,7 @@ export class WebClapHost extends AudioProcessor<
     return this.cells.parameterInfo.value;
   }
 
-  /** The live Param of a CLAP parameter id (a number or its decimal string), or undefined when the plug-in has no such id. */
+  /** The live Param of a CLAP parameter id (a number or its decimal string), or undefined when the plug-in has no such id. A literal id such as `host.params["7"]` is typed `Param<number>`; an id held in a `number` or `string` variable is `Param<number> | undefined`, so use `param(id)` for the checked lookup. */
   param(id: number | string): Param<number> | undefined {
     return (this.params as Record<string, Param<number> | undefined>)[String(id)];
   }
@@ -290,7 +300,7 @@ export class WebClapHost extends AudioProcessor<
     };
   }
 
-  /** Sends raw MIDI bytes other than notes (controllers, program change) at `when`; `noteOn` and `noteOff` play notes. */
+  /** Sends raw MIDI bytes other than notes (controllers, program change, pitch bend) at `when`; `noteOn` and `noteOff` play notes. */
   scheduleMidi(data: Uint8Array | readonly number[], when: number): WebClapEvent {
     if (this.disposed) throw new DOMException("WebCLAP MIDI needs a finite non-negative audio time.", "InvalidStateError");
     if (!Number.isFinite(when) || when < 0) throw new RangeError("WebCLAP MIDI needs a finite non-negative audio time.");
@@ -312,7 +322,7 @@ export class WebClapHost extends AudioProcessor<
   /**
    * Gives CLAP parameter `id` (a number or its decimal string) `value` (the plug-in's own units, from its `min` to `max`) at `when` (audio seconds): the plug-in receives a parameter value event whose time is the sample of
    * `when` inside its render quantum, so the change lands to the sample on a live context and in an offline render alike. The `Param` for `id` is not changed, and the plug-in's own report of the value is not mirrored to it.
-   * A time already past is applied at the next quantum.
+   * A time already past is applied at the next quantum. Returns a cancellable event.
    */
   scheduleParam(id: number | string, value: number, when: number): WebClapEvent {
     return this.scheduleParams(id, [{ when, value }]);
@@ -320,6 +330,7 @@ export class WebClapHost extends AudioProcessor<
 
   /**
    * `scheduleParam` for many values of one parameter in one message, in time order: one handle withdraws them all (`cancel`) or those from a time on (`cancelFrom`), which is how an automation lane reprograms itself.
+   * A plug-in parameter is an event, not a signal, so a ramp is a staircase of these values; round a stepped parameter to its grid before scheduling.
    * Throws a RangeError for an unknown `id`, a value outside the parameter's range, a time that is not finite and non-negative, or times out of order.
    */
   scheduleParams(id: number | string, points: readonly Readonly<{ when: number; value: number }>[]): WebClapParamRun {
@@ -400,7 +411,7 @@ export class WebClapHost extends AudioProcessor<
     return result;
   }
 
-  /** Restores bytes made by `saveState`, resolves once the plug-in has applied them. Rejects on timeout or `dispose()`. */
+  /** Restores bytes made by `saveState`, resolves once the plug-in has applied them and matching readback is confirmed; the reported parameter values then update the existing Params so controls reflect the loaded patch. Rejects on timeout or `dispose()`. */
   async loadState(bytes: Uint8Array): Promise<void> {
     if (!(bytes instanceof Uint8Array)) throw new TypeError("WebCLAP state needs bytes.");
     const expected = new Uint8Array(bytes);
