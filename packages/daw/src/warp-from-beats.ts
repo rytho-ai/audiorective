@@ -73,8 +73,11 @@ export type WarpFromBeatsResult = Readonly<{
   anchor: number;
 }>;
 
-/** A grid `warpFromBeats` does not trust: the `GridWeakness` of the beats, or `"rate"` when the audio would have to play slower than half or faster than double its speed. */
-export type WarpFromBeatsRefusal = Readonly<{ refused: GridWeakness | "rate" }>;
+/** A grid `warpFromBeats` does not trust. */
+export type WarpFromBeatsRefusal = Readonly<{
+  /** The `GridWeakness` of the beats, or `"rate"` when the audio would have to play slower than half or faster than double its speed. */
+  refused: GridWeakness | "rate";
+}>;
 
 type Point = { source: number; beat: number };
 

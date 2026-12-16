@@ -310,6 +310,40 @@
           "all": ["\\.edit\\("]
         }
       ]
+    },
+    {
+      "id": "W7-auto-warp",
+      "prompt": "A browser DAW has an open 4/4 song as `project` (120 BPM) with an in-memory audio clip `loopId` on the track `drumsId`: a drum take a person played, 24 seconds long, with no fixed tempo. A beat detector gave `beatTimes` (seconds of the recording, ascending) and `downbeats`. Write `autoWarp(): string` so the take follows the song's tempo and its first downbeat sits on bar 3. It returns an empty string on success and, when the detected beats are too weak to trust, a short message saying why and leaves the clip as it is. Do not add a dependency on the analysis package.",
+      "hostDeclarations": "declare const project: import(\"@audiorective/daw\").Project;\ndeclare const loopId: string;\ndeclare const drumsId: string;\ndeclare const beatTimes: number[];\ndeclare const downbeats: number[];",
+      "expectations": [
+        "Turns the beat times into warp markers with the daw package's own helper, passing the song's tempo and the audio's length, instead of computing a tempo and one stretch ratio by hand.",
+        "Handles the helper's refusal: it returns the reason as a message and edits nothing.",
+        "Applies the markers with the song's warp edit, so the clip follows the tempo in beats, and puts the first downbeat (the result's markers start from it) on bar 3 by converting the bar to beats and moving the clip.",
+        "The warp and the move are one Undo step."
+      ],
+      "checks": [
+        {
+          "expectation": 0,
+          "label": "Helper with tempo and length",
+          "all": ["warpFromBeats", "projectTempo", "duration"]
+        },
+        {
+          "expectation": 1,
+          "label": "Refusal handled",
+          "all": ["refused"]
+        },
+        {
+          "expectation": 2,
+          "label": "Warp edit, clip moved by beats",
+          "all": ["setClipWarp", "moveClip"],
+          "any": ["warpSourceToBeat", "barToBeat", "meterMap"]
+        },
+        {
+          "expectation": 3,
+          "label": "One Undo step",
+          "all": ["\\.edit\\("]
+        }
+      ]
     }
   ]
 }

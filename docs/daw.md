@@ -63,14 +63,15 @@ types: SaveWorkspaceOptions
 
 ```text
 values: AudioMedia, AudioMediaWriter, ClipTimeMap, DEFAULT_PATCH_VOICES, GENERATOR_MAX_NOTE_BEATS,
-  GENERATOR_WINDOW_BEATS, MAX_PATCH_VOICES, MAX_ROUTE_DEPTH, MeterMap, MidiClip, Project, ProjectSession,
-  SIDECHAIN_TAPS, TempoMap, audioClipTimeMap, checkTrackLoops, clipGainAt, controllerExpressions, controllerMax,
-  controllerRestValue, controllerSampleBeats, defineEffect, defineExtension, defineGenerator, defineOperation,
-  effectDeviceId, effectMacroRange, exportMidiFile, generatorDeviceId, importMidiFile, mixerDeviceId, noModulation,
-  normalizeClipEnvelope, normalizeClipWarp, patchDeviceId, placeClipWarp, rackSlot, sessionFor, shiftClipWarp,
-  splitClipWarp, splitEffectDeviceId, splitGeneratorDeviceId, splitMixerDeviceId, splitPatchDeviceId, splitRouteTarget,
-  tuningFrequency, unityClipEnvelope, warpBeatToSource, warpChangePoints, warpContentBeat, warpSourcePerBeat,
-  warpSourceToBeat, warpedSourceAt
+  GENERATOR_WINDOW_BEATS, MAX_PATCH_VOICES, MAX_RATE, MAX_ROUTE_DEPTH, MIN_BEATS, MIN_RATE, MIN_REGULAR, MIN_SPAN,
+  MeterMap, MidiClip, Project, ProjectSession, REGULAR_TOL, SIDECHAIN_TAPS, TempoMap, audioClipTimeMap, beatGridTempo,
+  checkTrackLoops, clipGainAt, controllerExpressions, controllerMax, controllerRestValue, controllerSampleBeats,
+  defineEffect, defineExtension, defineGenerator, defineOperation, effectDeviceId, effectMacroRange, exportMidiFile,
+  generatorDeviceId, gridWeakness, importMidiFile, mixerDeviceId, noModulation, normalizeClipEnvelope,
+  normalizeClipWarp, patchDeviceId, placeClipWarp, rackSlot, sessionFor, shiftClipWarp, splitClipWarp,
+  splitEffectDeviceId, splitGeneratorDeviceId, splitMixerDeviceId, splitPatchDeviceId, splitRouteTarget,
+  tuningFrequency, unityClipEnvelope, warpBeatToSource, warpChangePoints, warpContentBeat, warpFromBeats,
+  warpSourcePerBeat, warpSourceToBeat, warpedSourceAt
 types: AddMidiClipEdit, AddNotesEdit, AddSceneEdit, AddTrackEdit, AudioClip, AudioClipBase, AudioClipGainAutomation,
   AudioClipOptions, AudioClipSource, AudioClipStretch, AudioClipStretchInit, AudioClipWarp, AudioMediaChunk,
   AudioMediaSpan, AudioMediaStorage, AudioSourceSpan, BeatRange, BusRole, ClearSlotEdit, ClipEnvelope,
@@ -80,8 +81,8 @@ types: AddMidiClipEdit, AddNotesEdit, AddSceneEdit, AddTrackEdit, AudioClip, Aud
   EditPosition, EditSceneRef, EditSlotRef, EditTrackRef, EffectDefinition, EffectInstance, EffectMacroMapping,
   EffectMacroParameter, EffectMacroSettings, EffectParameter, EffectPreset, EffectSlot, EffectSlotBase, EqSlot,
   ExtensionDefinition, ExtensionSummary, FilterSlot, GeneratedNote, GeneratorDefinition, GeneratorParameter,
-  GeneratorRequest, GeneratorSong, GeneratorSongNote, HistoryEntrySummary, JsonSchema, JsonValue, LimiterSlot,
-  MakeClipUniqueEdit, MarkerEdit, MediaAudioClip, MediaAudioSource, MidiFileExportOptions, MidiFileImport,
+  GeneratorRequest, GeneratorSong, GeneratorSongNote, GridWeakness, HistoryEntrySummary, JsonSchema, JsonValue,
+  LimiterSlot, MakeClipUniqueEdit, MarkerEdit, MediaAudioClip, MediaAudioSource, MidiFileExportOptions, MidiFileImport,
   MidiFileImportOptions, MidiTimeBase, ModulationRoute, MoveClipEdit, MoveDeviceEdit, MoveSceneEdit, MoveSlotClipEdit,
   MoveTrackEdit, Mutable, NewDevice, NewNoteEdit, OperationInfo, ParameterLane, ParameterPointEdit, PatchState,
   PcmAudioClip, PcmAudioSource, ProjectAudio, ProjectClip, ProjectClipQuery, ProjectClipSummary, ProjectContent,
@@ -99,7 +100,8 @@ types: AddMidiClipEdit, AddNotesEdit, AddSceneEdit, AddTrackEdit, AudioClip, Aud
   SetVolumeAutomationEdit, SidechainChoice, SidechainInputs, SidechainRefusal, SidechainSource, SidechainSources,
   SidechainTap, SplitClipEdit, TempoChange, TimeRange, TimeSignatureChange, TrackGenerator, TrackKind, TrackModulation,
   TrackPatch, TrackPatchInput, TrackRouting, TrackSampler, TrackSamplerInput, TrackSamplerSummary, TrackSidechain,
-  Tuning, VolumePointEdit, WarpChangePoint, WarpLoop, WarpMarker, WebClapDevice
+  Tuning, VolumePointEdit, WarpChangePoint, WarpFromBeatsOptions, WarpFromBeatsRefusal, WarpFromBeatsResult, WarpLoop,
+  WarpMarker, WebClapDevice
 ```
 
 ### `@audiorective/daw/selection`
@@ -209,6 +211,7 @@ types: McpTool, McpToolCategory, McpToolResult, McpToolsOptions, OpSpec
 | `Project clip warp needs an audio clip.` / `Project clip warp can only be turned off for in-memory audio.`                                                                                                                                        | `setClipWarp` named a MIDI clip, or turned off the warp of a file-backed clip whose speed differs from the tempo (the stand-in needs the samples).                                                                                                                                                                                                                                                                                                                                                                                                        | Name an audio clip; read the file-backed clip into memory first, or leave it warped.                                     |
 | `Project warped clip loop needs { startBeat, endBeat }: a warped clip repeats a range of beats.`                                                                                                                                                  | `setClipLoop` on a warped clip got `{ startSeconds, endSeconds }`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Pass a beat range on the markers' axis; for other audio the range is in seconds of the recording.                        |
 | `Warp change points need a finite range of beats from 0 on.`                                                                                                                                                                                      | `warpChangePoints` got a range that is not finite or starts before beat 0.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Pass finite `fromBeat` (0 or more) and `toBeat`.                                                                         |
+| `warpFromBeats needs a finite projectTempo above 0.` / `warpFromBeats needs a finite duration above 0.` / `warpFromBeats needs a finite tolerance of 0 or more.` / `warpFromBeats needs finite beat times.`                                       | `warpFromBeats` got an option or a beat that is not a finite number in range.                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Pass finite numbers; a grid it does not trust comes back as `{ refused }`, not as an error.                              |
 | `Project Session slots play audio at its own speed: a warped clip stays on the timeline.`                                                                                                                                                         | `copyToSlot` of a warped clip.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Turn the warp off with `setClipWarp(id, null)`, or keep the clip on the timeline.                                        |
 | `setClipWarp needs warp as null or { mode: "stretch" \| "repitch", markers? }.` / `setClipWarp markers need to be a list of { source, beat }.`                                                                                                    | The `setClipWarp` operation got a warp that is not an object, or `markers` that are not a list of `{ source, beat }`.                                                                                                                                                                                                                                                                                                                                                                                                                                     | Send `null` or `{ mode, markers? }` with markers as objects.                                                             |
 | `Audio clip gain automation needs a non-negative source start and non-negative finite gains.`                                                                                                                                                     | Use original source seconds and non-negative linear gain.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |

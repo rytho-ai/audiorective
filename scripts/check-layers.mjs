@@ -133,6 +133,7 @@ const DAW_PROJECT = [
   "media.ts",
   "clip-time-map.ts",
   "clip-warp.ts",
+  "warp-from-beats.ts",
   "varispeed.ts",
   "clip-loop.ts",
   "tempo-map.ts",
