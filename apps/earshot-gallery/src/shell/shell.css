@@ -349,7 +349,7 @@ button:focus-visible {
   box-sizing: border-box;
   width: max-content;
   max-width: 320px;
-  padding: 7px 12px 8px;
+  padding: 8px 13px 9px;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -357,10 +357,12 @@ button:focus-visible {
   -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(6px);
   color: var(--sg-text);
-  border: 1px solid rgba(236, 228, 211, 0.14);
-  border-top: 1px solid rgba(232, 176, 74, 0.65);
-  border-radius: 4px;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5);
+  border: 1px solid rgba(236, 228, 211, 0.12);
+  border-radius: 12px;
+  /* the warm top light follows the rounded corners as an inset line */
+  box-shadow:
+    inset 0 1px 0 rgba(232, 176, 74, 0.55),
+    0 12px 28px rgba(0, 0, 0, 0.5);
   font-family: Inter, "Noto Sans TC", sans-serif;
 }
 .sg-card-head {
@@ -452,8 +454,11 @@ button:focus-visible {
   max-width: none;
   padding: 11px 14px 12px;
   gap: 3px;
-  border-color: rgba(236, 228, 211, 0.22);
-  border-top-color: var(--sg-amber);
+  border-color: rgba(236, 228, 211, 0.2);
+  border-radius: 14px;
+  box-shadow:
+    inset 0 1.5px 0 rgba(232, 176, 74, 0.85),
+    0 14px 32px rgba(0, 0, 0, 0.55);
 }
 .sg-plac.is-selected .sg-card-name {
   font-size: 18px;
@@ -470,7 +475,8 @@ button:focus-visible {
   opacity: 0.8;
 }
 .sg-plac-table .sg-card {
-  padding: 6px 10px 7px;
+  padding: 6px 11px 7px;
+  border-radius: 10px;
 }
 .sg-plac-table .sg-card-name {
   font-size: 13px;
