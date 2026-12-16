@@ -94,7 +94,7 @@
     },
     {
       "id": "W3-transport-bar",
-      "prompt": "A browser DAW has an open 4/4 song as `project` (120 BPM, one tempo change to 90 BPM at bar 9) and its running engine as `workspace`. Write the transport bar. (1) A `bar|beat|tick` readout (960 ticks per beat) follows the playhead every animation frame and stays right across the tempo change. (2) A `Tempo` box changes the song's starting tempo, and a `3/4 from bar 17` button changes the meter from bar 17 on; playback follows without a restart and without any manual refresh or rebuild call. (3) `Loop bars 5-8`: sets the loop region and turns looping on; the `Loop` toggle button follows whether looping is on, including when something else turns it off. (4) A banner lists the engine's warnings and shows its error text, both updating by themselves. (5) A separate `practice lights` panel runs without the engine: four lights that blink on the beats of a one-bar count-in (the clock starts at beat -4), driven by a timer of its own every 50 ms rather than by the audio device; an `80 -> 120 BPM over 8 beats` button ramps that clock's tempo smoothly; and a ruler strip draws a vertical line at every sixteenth note between beats 0 and 8, placed in seconds on that clock's current tempo. (6) A `Slice repeat` button repeats seconds 2.0 to 3.5 of `sample` (an AudioBuffer) sample-accurately starting at audio time `startAt`, driven by the practice clock's scheduling windows; it must not move the clock's playhead. (7) An `Audition` button repeats beats 8 to 12 on the engine only while it is held (press starts, release stops) and shows `Playing` while the audition runs, even if something else stops it.",
+      "prompt": "A browser DAW has an open 4/4 song as `project` (120 BPM, one tempo change to 90 BPM at bar 9) and its running engine as `workspace`. Write the transport bar. (1) A `bar|beat|tick` readout (960 ticks per beat) follows the playhead every animation frame and stays right across the tempo change. (2) A `Tempo` box changes the song's starting tempo, and a `3/4 from bar 17` button changes the meter from bar 17 on; playback follows without a restart and without any manual refresh or rebuild call. (3) `Loop bars 5-8`: sets the loop region and turns looping on; the `Loop` toggle button follows whether looping is on, including when something else turns it off. (4) A banner lists the engine's warnings and shows its error text, both updating by themselves. (5) A separate `practice lights` panel runs without the engine: four lights that blink on the beats of a one-bar count-in (the clock starts at beat -4), driven by a timer of its own every 50 ms rather than by the audio device; an `80 -> 120 BPM over 8 beats` button ramps that clock's tempo smoothly; and a ruler strip draws a vertical line at every sixteenth note between beats 0 and 8, placed in seconds on that clock's current tempo. (6) A `Slice repeat` button repeats seconds 2.0 to 3.5 of `sample` (an AudioBuffer) sample-accurately starting at audio time `startAt`, driven by the practice clock's scheduling windows; it must not move the clock's playhead. (7) An `Audition` button repeats beats 8 to 12 on the engine only while it is held (press starts, release stops) and shows `Playing` while the audition runs, even if something else stops it; while it runs, a line over the beats 8 to 12 strip follows where the audition is, every animation frame.",
       "hostDeclarations": "declare const project: import(\"@audiorective/daw\").Project;\ndeclare const workspace: import(\"@audiorective/daw\").Workspace;\ndeclare const context: AudioContext;\ndeclare const sample: AudioBuffer;\ndeclare const startAt: number;\ndeclare const readout: HTMLElement;",
       "expectations": [
         "The readout converts the engine's beat position to bar, beat and tick through the song's meter and tempo (not a constant tempo), so it stays right after the tempo change.",
@@ -105,7 +105,8 @@
         "The tempo ramp uses the clock's own tempo scheduling (a ramp from 80 to 120 over 8 beats), not a timer that writes numbers.",
         "The sixteenth-note lines come from the toolkit's grid enumeration and are positioned using the clock's tempo, not a fixed seconds-per-beat.",
         "The repeating slice plays each pass of seconds 2.0 to 3.5 from the scheduling windows, sample-accurate, starting at `startAt`, without moving the playhead.",
-        "The range audition starts on press and stops on release through the engine, and the button state follows the engine's live audition state."
+        "The range audition starts on press and stops on release through the engine, and the button state follows the engine's live audition state.",
+        "The audition line reads the engine's audition position each frame (not the transport playhead and not a timer counted from the press), and hides when there is none."
       ],
       "checks": [
         {
@@ -155,6 +156,11 @@
           "expectation": 8,
           "label": "Range audition",
           "all": ["auditionRange", "stopRangeAudition", "cells\\.auditioningRange"]
+        },
+        {
+          "expectation": 9,
+          "label": "Audition position",
+          "all": ["auditionPosition\\("]
         }
       ]
     },
