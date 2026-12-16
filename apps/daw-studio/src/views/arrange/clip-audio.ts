@@ -4,6 +4,7 @@ import type { App } from "../../app";
 import { h } from "../../dom";
 import type { ArrangeView } from "./arrange-ctx";
 import { findClip } from "./edit";
+import { audioSeconds } from "../../clip-units";
 import { showDialog } from "./menu";
 import "./clip-audio.css";
 import { t } from "../../i18n";
@@ -37,7 +38,7 @@ export function setEnvelope(app: App, clipIds: string[], patch: Partial<ClipEnve
         if (!f || f.clip.kind !== "audio") continue;
         const cur = f.clip.envelope ?? unityClipEnvelope;
         const next = { ...cur, ...patch };
-        const room = f.clip.duration;
+        const room = audioSeconds(f.clip);
         if (patch.fadeIn !== undefined) next.fadeIn = Math.max(0, Math.min(next.fadeIn, room - next.fadeOut));
         if (patch.fadeOut !== undefined) next.fadeOut = Math.max(0, Math.min(next.fadeOut, room - next.fadeIn));
         project.setAudioClipEnvelope(id, next);
@@ -74,7 +75,7 @@ export function attachClipAudio(el: HTMLElement, clip: AudioClip, _track: Projec
   const project = app.project;
   const sel = selectionFor(project);
   let env: ClipEnvelope = clip.envelope ?? unityClipEnvelope;
-  const dur = () => Math.max(1e-6, clip.duration);
+  const dur = () => Math.max(1e-6, clip.warp ? project.clipSpanSeconds(clip).end - project.clipSpanSeconds(clip).start : clip.duration);
   const width = () => el.clientWidth || parseFloat(el.style.width) || 1;
   const height = () => el.clientHeight || 43;
   const pxPerSec = () => width() / dur();

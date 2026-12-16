@@ -2,13 +2,14 @@ import { selectionFor } from "@audiorective/daw/selection";
 import type { Project, ProjectClip } from "@audiorective/daw/project";
 import type { App } from "../../app";
 import { clipSpanBeats } from "../../layout";
+import { inBeats } from "../../clip-units";
 import { confirmDialog } from "../../io/toast";
 import { settings } from "../../settings";
 import { t } from "../../i18n";
 
-/** Project-time unit of a clip: audio clips use seconds, MIDI clips beats. */
+/** Project-time unit of a clip: audio clips use seconds, MIDI clips and warped audio beats. */
 export const beatToClipTime = (project: Project, clip: ProjectClip, beat: number): number =>
-  clip.kind === "midi" ? beat : project.tempoMap.beatToSeconds(beat);
+  inBeats(clip) ? beat : project.tempoMap.beatToSeconds(beat);
 
 export function findClip(project: Project, id: string): { clip: ProjectClip; trackId: string } | undefined {
   for (const t of project.tracks) {
@@ -49,7 +50,7 @@ export function splitAt(
         out.push(id);
         continue;
       }
-      const local = found.clip.kind === "midi" ? beat - found.clip.time : project.tempoMap.beatToSeconds(beat) - found.clip.time;
+      const local = beatToClipTime(project, found.clip, beat) - found.clip.time;
       const [l, r] = project.splitClip(id, local);
       out.push(l.id, r.id);
       onSplit?.(found.clip, [l, r]);

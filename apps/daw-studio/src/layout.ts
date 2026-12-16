@@ -1,5 +1,6 @@
 import type { ProjectClip, Project } from "@audiorective/daw/project";
 import { t } from "./i18n";
+import { inBeats } from "./clip-units";
 
 /** Fixed arrangement geometry shared by the arrange, session and editor views. */
 export const HEADER_W = 170;
@@ -41,9 +42,9 @@ export function snapBeat(beat: number, snap: number): number {
   return snap > 0 ? Math.round(beat / snap) * snap : beat;
 }
 
-/** A clip's span on the beat axis, whatever its native unit (audio = seconds, MIDI = beats). */
+/** A clip's span on the beat axis, whatever its native unit (audio = seconds, MIDI and warped audio = beats). */
 export function clipSpanBeats(project: Project, clip: ProjectClip): { start: number; end: number } {
-  if (clip.kind === "midi") return { start: clip.time, end: clip.time + clip.duration };
+  if (inBeats(clip)) return { start: clip.time, end: clip.time + clip.duration };
   const map = project.tempoMap;
   return { start: map.secondsToBeat(clip.time), end: map.secondsToBeat(clip.time + clip.duration) };
 }

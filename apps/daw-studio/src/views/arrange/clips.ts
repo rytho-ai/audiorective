@@ -52,6 +52,18 @@ export function renderClips(lane: HTMLElement, track: ProjectTrack, view: Arrang
 
     view.clipEls.set(clip.id, el);
     d.add(attachClipEditing(el, clip, track, view));
+    if (clip.kind === "audio" && clip.warp) {
+      // audio that follows the beat grid: a badge says so, and the mode is there for scripts and tests
+      el.classList.add("warped");
+      el.dataset.warp = clip.warp.mode;
+      el.append(
+        h(
+          "span",
+          { class: "warp-badge", title: t(clip.warp.mode === "stretch" ? "arrange.clip.warpBadge.stretch" : "arrange.clip.warpBadge.repitch") },
+          "≋",
+        ),
+      );
+    }
     if (project.linkedClips(clip.id).length > 0) {
       el.classList.add("linked");
       el.append(h("span", { class: "link-badge", title: t("arrange.clip.linkBadge") }, linkIcon()));

@@ -1,5 +1,5 @@
 import { summarizePeaks, type PeakSummary } from "@audiorective/core/peaks";
-import type { AudioClip } from "@audiorective/daw/project";
+import { warpedSourceAt, type AudioClip, type BeatRange } from "@audiorective/daw/project";
 import { HEADER_W } from "../../layout";
 import { token } from "../../theme";
 
@@ -151,10 +151,18 @@ export function attachZoomThumb(opts: {
     const width = boxRect.width;
     const fpp = frames / width;
     const media = clip.media;
-    const tiles = media && width / clip.duration > FINE_PX_PER_SECOND ? tilesFor(media) : undefined;
+    // frame of the window drawn at pixel `px` of the clip: straight, or through the markers of a warped clip (a looped one repeats its loop)
+    const warp = clip.warp;
+    const loop = warp && clip.loop && "startBeat" in clip.loop ? (clip.loop as BeatRange) : undefined;
+    const frameAt = warp
+      ? (px: number) => (warpedSourceAt(warp, loop, clip.time, clip.time + (clip.duration * px) / width) - clip.sourceOffset) * clip.sampleRate
+      : (px: number) => px * fpp;
+    // pixels per second of the recording: a warped clip's duration is in beats, so measure what its width spans in the recording
+    const pxPerSecond = warp ? width / Math.max(1e-6, Math.abs(frameAt(width) - frameAt(0)) / clip.sampleRate) : width / clip.duration;
+    const tiles = media && pxPerSecond > FINE_PX_PER_SECOND ? tilesFor(media) : undefined;
     if (tiles && media) {
-      const first = Math.floor((clip.startFrame + start * fpp) / tiles.tileFrames);
-      const last = Math.floor((clip.startFrame + Math.min(frames - 1, end * fpp)) / tiles.tileFrames);
+      const first = Math.floor((clip.startFrame + Math.max(0, Math.min(frames - 1, frameAt(start)))) / tiles.tileFrames);
+      const last = Math.floor((clip.startFrame + Math.max(0, Math.min(frames - 1, frameAt(end)))) / tiles.tileFrames);
       for (let t = first; t <= last; t++) requestTile(media, tiles, t);
     }
     canvas.hidden = false;
@@ -179,8 +187,11 @@ export function attachZoomThumb(opts: {
     let largest = 0;
     g.beginPath();
     for (let x = start; x < end; x++) {
-      const a = x * fpp;
-      const b = Math.min(frames, (x + 1) * fpp);
+      const a = frameAt(x);
+      // a column that falls outside the window (a warp's extrapolation) or on a loop wrap draws nothing
+      if (a < 0 || a >= frames) continue;
+      const next = frameAt(x + 1);
+      const b = Math.min(frames, next > a ? next : a + 1);
       let lo = 0;
       let hi = 0;
       const include = (d: Bins | undefined, from: number, to: number) => {
@@ -204,7 +215,7 @@ export function attachZoomThumb(opts: {
           include(tile, s0 - tileStart, Math.min(s1, boundary) - tileStart);
           if (after) include(after, 0, s1 - boundary);
         } else include(coarse, a, b);
-      } else if (pcm && coarse && fpp < coarse.framesPerPeak) {
+      } else if (pcm && coarse && b - a < coarse.framesPerPeak) {
         // zoomed past the cached summary: read the samples of this column directly
         largest = Math.max(largest, 1);
         const i0 = Math.floor(a);

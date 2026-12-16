@@ -8,6 +8,7 @@ import { showDialog, showMenu } from "./menu";
 import { openGainDialog } from "./clip-audio";
 import { bounceMidiTrack } from "./bounce";
 import { stretchEngine } from "../wave/stretch-engine";
+import { warpSourceToBeat } from "@audiorective/daw/project";
 import { startEdgeScroll } from "./edge-scroll";
 import { t } from "../../i18n";
 
@@ -53,7 +54,7 @@ export function attachClipEditing(el: HTMLElement, clip: ProjectClip, track: Pro
   const handleW = clipW > 0 ? Math.max(2, Math.min(7, Math.floor(clipW / 4))) : 6;
   const hl = h("div", { class: "handle l", "data-handle": "left", style: { width: `${handleW}px` } });
   const hr = h("div", { class: "handle r", "data-handle": "right", style: { width: `${handleW}px` } });
-  if (clip.kind === "audio") hr.title = t("arrange.clip.trimTip");
+  if (clip.kind === "audio") hr.title = t(clip.warp ? "arrange.clip.trimTipWarped" : "arrange.clip.trimTip");
   el.append(hl, hr);
 
   const onDown = (e: PointerEvent) => {
@@ -70,7 +71,7 @@ export function attachClipEditing(el: HTMLElement, clip: ProjectClip, track: Pro
     app.ui.selectedTrackId.value = track.id;
 
     if (mode === "move") startMove(e, wasSelected && !additive);
-    else if (mode === "right" && (e.altKey || altHeld) && clip.kind === "audio") startStretch(e);
+    else if (mode === "right" && (e.altKey || altHeld) && clip.kind === "audio" && !clip.warp) startStretch(e);
     else startTrim(e, mode);
   };
 
@@ -238,7 +239,11 @@ export function attachClipEditing(el: HTMLElement, clip: ProjectClip, track: Pro
     // limits in beats: audio edges must stay inside the recording
     let lo = 0;
     let hi = Infinity;
-    if (clip.kind === "audio") {
+    if (clip.kind === "audio" && clip.warp) {
+      // a warped clip's recording spans seconds 0 to sourceLength of its markers
+      lo = warpSourceToBeat(clip.warp, 0);
+      hi = warpSourceToBeat(clip.warp, clip.sourceLength);
+    } else if (clip.kind === "audio") {
       const recStart = clip.time - clip.sourceOffset;
       lo = project.tempoMap.secondsToBeat(recStart);
       hi = project.tempoMap.secondsToBeat(recStart + clip.sourceLength);
