@@ -176,13 +176,21 @@ To draw the curve over a waveform, use `audioClipTimeMap(clip)`: `sourceStart + 
 
 ## Audition an arranged audio clip
 
-`workspace.auditionAudioClip(clipId)` previews one clip window, and `auditionRange` (next section) repeats a range across audio tracks. A new audition of either kind replaces the previous one. See [Edit a clip in detail](#edit-a-clip-in-detail) for auditioning a part of the whole recording.
+`workspace.auditionAudioClip(clipId)` previews one clip window, and `auditionRange` (next section) repeats a range across audio and MIDI tracks. A new audition of either kind replaces the previous one. See [Edit a clip in detail](#edit-a-clip-in-detail) for auditioning a part of the whole recording.
 
 For a standalone player over one source, use [WavePlayer](./player.md#waveplayer) and its source-local selection.
 
-## Audition a range across audio tracks
+## Audition a range across audio and MIDI tracks
 
-`workspace.auditionRange({ start, end }, { trackIds })` repeats one project-second selection through master output. Observe `workspace.cells.auditioningRange` for the active or loading range, and call `stopRangeAudition()` to stop it.
+Call `await workspace.auditionRange({ start, end }, { trackIds })` to repeat one project-second selection over audio tracks, MIDI tracks or both. Omit `trackIds` to include every audio and MIDI track. The same clock schedules the entire preview. Short tracks stay silent until the next common repeat, and the selected audio uses existing PCM and file chunk caches. It never starts, stops or moves the Arrangement transport, so a DAW can audition a MIDI clip while the playhead stays where it is.
+
+**Signal path.** Audio clips play straight to master output, bypassing the track devices and mixer; clip gain and fades apply. MIDI clips are sent to the track's own instrument (the same one the Arrangement plays), so they sound through that track's device chain and mixer strip: inserts, volume, pan, mute, solo and sends apply, and so do the track's pitch mute and solo. A seconds MIDI clip and a beats MIDI clip are placed through the project tempo map, and a clip's window (`sourceOffset`, `duration`) and loop apply as in the Arrangement. The track's controller lanes play too; [generators](./daw-mixing.md#generated-tracks) do not. If the Arrangement is playing at the same time, both reach the instrument and sound together.
+
+**Looping.** At each repeat the audition first ends the notes still held at the range end, then sends the controller, program and bend state the range start needs. A note that began before the range start is not struck again, and a controller the audition moved that nothing at the start drives is put back to its rest value.
+
+**Stopping.** `stopRangeAudition()`, a new clip or range audition replacing it, and `workspace.dispose()` withdraw what is not yet due and send a note-off now for each note the audition started and has not ended, then put back the controllers it moved. They do not call the instrument's all-notes-off, so notes the Arrangement or a live keyboard hold on the same instrument keep sounding.
+
+Observe `workspace.cells.auditioningRange` for the active or loading range. **Any edit to the clips of an auditioned track stops the preview**: adding, moving, trimming or removing a clip, or editing the notes inside a MIDI clip (`clip.midi.edit` or `setNotes`). A track rebuild (`sync()`, a device change) also ends a preview that plays a MIDI track, releasing its notes first.
 
 ## Clip windows over a recording
 

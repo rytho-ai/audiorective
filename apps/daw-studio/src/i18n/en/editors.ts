@@ -52,6 +52,10 @@ export const editors: Messages<typeof zh> = {
   "editors.sg.range": { one: "{bars} bar · {steps} steps", other: "{bars} bars · {steps} steps" },
   "editors.sg.hint": "Click cells to toggle · drag vertically for velocity",
   "editors.sg.linked": "Linked ×{n} (edit one, all follow)",
+  "editors.audition.start": "Audition clip",
+  "editors.audition.stop": "Stop audition",
+  "editors.audition.title": "Repeat only this clip; the arrangement playhead stays put. Editing the clip or closing the editor stops it.",
+  "editors.audition.failed": "Audition failed: {error}",
   "editors.listen.start": "▶ Loop this clip",
   "editors.listen.stop": "■ Stop listening",
   "editors.listen.tip":

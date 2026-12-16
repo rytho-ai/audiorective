@@ -797,7 +797,7 @@ export function mountPatchEditor(host: HTMLElement, app: App, target: PatchTarge
     drag = {
       move: (ev) => {
         if (!ghost && Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) > 6) {
-          ghost = h("div", { class: "ghost", text: descriptions.get(type)?.title ?? type });
+          ghost = h("div", { class: "patch-drag-ghost", text: descriptions.get(type)?.title ?? type });
           document.body.append(ghost);
         }
         if (ghost) {
