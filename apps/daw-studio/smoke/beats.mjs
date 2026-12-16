@@ -344,7 +344,7 @@ await run("beats", async ({ newStudio }) => {
   const beatSeconds = (id) =>
     page.evaluate(async (id) => {
       const { beatGridsExtension } = await import("/src/views/wave/beat-grid.ts");
-      const { project, ws } = window.app;
+      const { project } = window.app;
       const clip = project.tracks.flatMap((t) => t.clips).find((c) => c.id === id);
       const g = project.extension(beatGridsExtension).value.clips[id];
       return g.beats.map((b) => project.tempoMap.beatToSeconds(window.dawApi.warpSourceToBeat(clip.warp, b)));
