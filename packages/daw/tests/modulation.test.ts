@@ -190,7 +190,8 @@ describe("track modulation: Undo and the file", () => {
     const opened = openDawProject(saved);
     expect(opened.warnings).toEqual([]);
     expect(opened.project.tracks[0].modulation).toEqual(modulation(project));
-    expect(saveDawProject(opened.project)).toEqual(saved);
+    // Compare entries, not archive bytes: zip headers carry the save time.
+    expect(unzipSync(saveDawProject(opened.project))).toEqual(unzipSync(saved));
     expect(portabilityReport(project).limitations.join(" ")).toMatch(/modulators and their routes/);
     opened.project.dispose();
     project.dispose();
