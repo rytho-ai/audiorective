@@ -1,0 +1,52 @@
+---
+/** The site-wide footer: the mark and wordmark, one line, and GitHub. BaseLayout renders it under every page that asks for it. */
+---
+
+<footer class="site-footer">
+  <div class="footer-row">
+    <a href="/" class="footer-brand">
+    <img src="/logo.svg" alt="" width="24" height="24" />
+    audiorective
+  </a>
+  <span>Built on the Web Audio API.</span>
+    <a class="footer-link" href="https://github.com/audiorective/audiorective">GitHub ↗</a>
+  </div>
+</footer>
+
+<style>
+  .site-footer {
+    padding: 0 max(24px, calc((100vw - 1120px) / 2));
+    font-size: 12px;
+    color: var(--fg-dim);
+  }
+  /* The rule spans the content column, as the landing's section rules do. */
+  .footer-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 16px;
+    padding: 32px 0 48px;
+    border-top: 1px solid var(--line);
+  }
+  .footer-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font: 600 22px var(--display);
+    color: var(--fg);
+    text-decoration: none;
+  }
+  .footer-brand img {
+    display: block;
+    width: 24px;
+    height: 24px;
+  }
+  .footer-link {
+    color: var(--fg-dim);
+    text-underline-offset: 4px;
+  }
+  .footer-link:hover {
+    color: var(--fg);
+  }
+</style>

@@ -492,27 +492,10 @@
   font-size: 12px;
   color: var(--accent-2);
 }
-.landing-footer {
-  padding: 32px 0 100px;
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-  font-size: 12px;
-  color: var(--fg-dim);
-}
-.footer-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font: 600 22px var(--display);
-  color: var(--fg) !important;
-  text-decoration: none;
-}
-.footer-brand img {
-  display: block;
-  width: 24px;
-  height: 24px;
+/* The landing's floating transport sits over the page bottom; the shared footer leaves room for it, under the last section's rule. */
+.landing ~ .site-footer .footer-row {
+  border-top: 0;
+  padding-bottom: 100px;
 }
 .floating-transport {
   position: fixed;
