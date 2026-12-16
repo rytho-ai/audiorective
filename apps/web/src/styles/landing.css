@@ -502,9 +502,17 @@
   color: var(--fg-dim);
 }
 .footer-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   font: 600 22px var(--display);
   color: var(--fg) !important;
   text-decoration: none;
+}
+.footer-brand img {
+  display: block;
+  width: 24px;
+  height: 24px;
 }
 .floating-transport {
   position: fixed;
