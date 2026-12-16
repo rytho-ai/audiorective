@@ -13,6 +13,8 @@ export {
   warpSourceToBeat,
 } from "./clip-warp";
 export type { AudioClipWarp, WarpChangePoint, WarpLoop, WarpMarker } from "./clip-warp";
+export { MAX_RATE, MIN_BEATS, MIN_RATE, MIN_REGULAR, MIN_SPAN, REGULAR_TOL, beatGridTempo, gridWeakness, warpFromBeats } from "./warp-from-beats";
+export type { GridWeakness, WarpFromBeatsOptions, WarpFromBeatsRefusal, WarpFromBeatsResult } from "./warp-from-beats";
 export { defineExtension, defineOperation } from "./extensions";
 export type {
   ExtensionDefinition,
