@@ -326,20 +326,38 @@ const { tonic, mode } = await key(pcm);`}</code></pre>
             to a full app.
           </h2>
         </div>
-        <p>Nine apps in the repository use only the public packages. Each one is a worked example of how the pieces fit, and its README says how to run it.</p>
+        <p>Nine apps in the repository use only the public packages. Each one is a worked example of how the pieces fit. Open any of them here, or read its source.</p>
       </div>
       <div class="package-grid">
         {apps.map(([name, title, description, uses]) => (
-          <a class="package-card" href={`https://github.com/audiorective/audiorective/tree/${sourceRef}/apps/${name}`}>
+          <article class="package-card app-card">
             <div class="package-id">
               <code>{name}</code>
               <span aria-hidden="true">↗</span>
             </div>
-            <h3>{title}</h3>
+            <h3>
+              <a class="app-open" href={`/showroom/apps/${name}/${name === "daw-studio" ? "?project=demo" : ""}`}>
+                {title}
+              </a>
+            </h3>
             <p>{description}</p>
             <p class="app-uses">{uses.join(" · ")}</p>
-          </a>
+            <div class="app-links">
+              <span class="app-open-label" aria-hidden="true">
+                Open app ↗
+              </span>
+              <a class="app-source" href={`https://github.com/audiorective/audiorective/tree/${sourceRef}/apps/${name}`}>
+                Source
+              </a>
+            </div>
+          </article>
         ))}
+      </div>
+      <div class="section-footer">
+        <span class="muted">Each app runs in your browser; the DAW opens on its demo song.</span>
+        <a href="/showroom#apps">
+          See them all in the Showroom <span aria-hidden="true">↗</span>
+        </a>
       </div>
     </section>
 

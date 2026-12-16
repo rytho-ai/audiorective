@@ -751,3 +751,60 @@
     grid-column: 1 / -1;
   }
 }
+
+/* An app card opens the app (its title link stretches over the card); the Source link sits above that. */
+.app-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+.app-card h3 a {
+  color: inherit;
+  text-decoration: none;
+}
+.app-card h3 a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.app-card h3 a:focus-visible {
+  outline: none;
+}
+.app-card:has(h3 a:focus-visible) {
+  outline: 2px solid var(--accent-2);
+  outline-offset: -2px;
+}
+.app-links {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-top: auto;
+  padding-top: 20px;
+  font-size: 13px;
+}
+.app-open-label {
+  color: var(--fg);
+  font-weight: 500;
+  transition: color 0.15s;
+}
+.app-card:hover .app-open-label {
+  color: var(--accent);
+}
+.landing a.app-source {
+  position: relative;
+  z-index: 1;
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+  color: var(--fg-dim);
+  text-decoration: none;
+}
+.landing a.app-source:hover {
+  color: var(--fg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-open-label {
+    transition: none;
+  }
+}
