@@ -206,6 +206,17 @@ export type ClipWaveformSource = Readonly<{
   sourceOffset: number;
   /** Seconds of `data` that the clip plays, starting at `sourceOffset`. */
   duration: number;
+  /**
+   * Draws the audio through warp markers instead of in a straight line, for a clip that follows a beat grid. Each marker says that second `source` of `data` is drawn at `at`,
+   * a position on the clip element's width in any unit that starts at 0 on the left edge and reaches `length` on the right edge (project beats from the clip's start, say).
+   * Between markers the audio is drawn at one steady speed, and outside them along the nearest segment. With `warp`, `sourceOffset` and `duration` are not used.
+   */
+  warp?: Readonly<{
+    /** At least two markers, increasing in both `at` and `source`. */
+    markers: readonly Readonly<{ at: number; source: number }>[];
+    /** The width of the clip element in the unit of `at`; greater than 0. */
+    length: number;
+  }>;
 }>;
 
 export type ClipWaveformOptions = Readonly<{
@@ -223,15 +234,30 @@ const clipWaveformStyles = `
 const summaries = new WeakMap<Float32Array, Peaks & { framesPerPeak: number }>();
 const SUMMARY_FRAMES = 128;
 
-/** Min/max per column over `[offset, offset + duration)` of the data; zero where the window leaves the data. Baseline 0 is always included, like `peakPath`. */
-function windowColumns(data: ClipWaveformSource["data"], offset: number, duration: number, columns: number): Peaks {
+/** Seconds of the data drawn at `fraction` (0 to 1) of the clip's width: straight from `offset` over `duration`, or through the warp markers. */
+function sourceAtFraction(source: ClipWaveformSource): (fraction: number) => number {
+  const { warp } = source;
+  if (!warp) return (fraction) => source.sourceOffset + source.duration * fraction;
+  const { markers, length } = warp;
+  return (fraction) => {
+    const at = fraction * length;
+    let index = 0;
+    while (index < markers.length - 2 && markers[index + 1].at <= at) index++;
+    const a = markers[index];
+    const b = markers[index + 1];
+    return a.source + ((at - a.at) / (b.at - a.at)) * (b.source - a.source);
+  };
+}
+
+/** Min/max per column over the part of the data the clip draws (`sourceAt` maps a fraction of the width to seconds of the data); zero where it leaves the data. Baseline 0 is always included, like `peakPath`. */
+function windowColumns(data: ClipWaveformSource["data"], sourceAt: (fraction: number) => number, duration: number, columns: number): Peaks {
   const min = new Float32Array(columns);
   const max = new Float32Array(columns);
   const fromBins = (bins: { min: Float32Array; max: Float32Array }, binSeconds: number) => {
     const count = bins.min.length;
     for (let c = 0; c < columns; c++) {
-      const first = Math.max(0, Math.floor((offset + (duration * c) / columns) / binSeconds));
-      const last = Math.min(count, Math.max(first + 1, Math.ceil((offset + (duration * (c + 1)) / columns) / binSeconds)));
+      const first = Math.max(0, Math.floor(sourceAt(c / columns) / binSeconds));
+      const last = Math.min(count, Math.max(first + 1, Math.ceil(sourceAt((c + 1) / columns) / binSeconds)));
       let lo = 0,
         hi = 0;
       for (let i = first; i < last; i++) {
@@ -245,7 +271,7 @@ function windowColumns(data: ClipWaveformSource["data"], offset: number, duratio
   if ("channels" in data) {
     const rate = data.sampleRate;
     const frames = data.channels[0]?.length ?? 0;
-    if ((duration * rate) / columns >= SUMMARY_FRAMES * 2) {
+    if ((Math.abs(sourceAt(1) - sourceAt(0)) * rate) / columns >= SUMMARY_FRAMES * 2) {
       let cached = summaries.get(data.channels[0]);
       if (!cached) {
         const summary = summarizePeaks(data, { framesPerPeak: SUMMARY_FRAMES });
@@ -254,8 +280,8 @@ function windowColumns(data: ClipWaveformSource["data"], offset: number, duratio
       fromBins(cached, SUMMARY_FRAMES / rate);
     } else {
       for (let c = 0; c < columns; c++) {
-        const first = Math.max(0, Math.floor((offset + (duration * c) / columns) * rate));
-        const last = Math.min(frames, Math.max(first + 1, Math.ceil((offset + (duration * (c + 1)) / columns) * rate)));
+        const first = Math.max(0, Math.floor(sourceAt(c / columns) * rate));
+        const last = Math.min(frames, Math.max(first + 1, Math.ceil(sourceAt((c + 1) / columns) * rate)));
         let lo = 0,
           hi = 0;
         for (const channel of data.channels) {
@@ -299,14 +325,26 @@ export function attachClipWaveform(element: HTMLElement, options: ClipWaveformOp
     const ratio = element.ownerDocument.defaultView?.devicePixelRatio || 1;
     const width = Math.round(container.clientWidth * ratio);
     const height = Math.round(container.clientHeight * ratio);
-    const valid =
-      source && width > 0 && height > 0 && Number.isFinite(source.sourceOffset) && Number.isFinite(source.duration) && source.duration > 0;
+    const warp = source?.warp;
+    const warped =
+      !!warp &&
+      Number.isFinite(warp.length) &&
+      warp.length > 0 &&
+      warp.markers.length >= 2 &&
+      warp.markers.every(
+        (marker, index) =>
+          Number.isFinite(marker.at) &&
+          Number.isFinite(marker.source) &&
+          (index === 0 || (marker.at > warp.markers[index - 1].at && marker.source > warp.markers[index - 1].source)),
+      );
+    const straight = !warp && !!source && Number.isFinite(source.sourceOffset) && Number.isFinite(source.duration) && source.duration > 0;
+    const valid = !!source && width > 0 && height > 0 && (warped || straight);
     renderer.render(
       Object.freeze({
-        peaks: valid ? windowColumns(source!.data, source!.sourceOffset, source!.duration, width) : null,
+        peaks: valid ? windowColumns(source!.data, sourceAtFraction(source!), source!.duration, width) : null,
         width: Math.max(1, width),
         height: Math.max(1, height),
-        pixelsPerSecond: valid ? width / source!.duration : 1,
+        pixelsPerSecond: valid ? width / (warped ? warp!.length : source!.duration) : 1,
         amplitudeZoom: 1,
       }),
     );
