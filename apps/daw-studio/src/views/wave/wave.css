@@ -15,6 +15,7 @@
 }
 .wv-header,
 .wv-row,
+.wv-warprow,
 .wv-beatrow,
 .wv-onsetrow,
 .wv-chordrow {
@@ -30,6 +31,7 @@
   height: 44px;
 }
 .wv-row,
+.wv-warprow,
 .wv-beatrow,
 .wv-onsetrow,
 .wv-chordrow {
@@ -344,4 +346,90 @@
   bottom: 0;
   width: 0;
   border-left: 1px dashed color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+/* Warp: the toggle row, and the warped timeline (the waveform drawn through the clip's markers on the song's beats, with draggable markers). */
+.wv-warprow small {
+  color: var(--muted);
+}
+.wv-warpstrip {
+  flex: none;
+  padding: 6px 14px 4px;
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--border);
+}
+.wv-warp-face {
+  --ar-warp-color: var(--agent);
+  position: relative;
+  height: 76px;
+  overflow: hidden;
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+.wv-warp-lines,
+.wv-warp-handles {
+  position: absolute;
+  inset: 0;
+}
+.wv-warp-lines {
+  pointer-events: none;
+}
+.wv-warp-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-left: 1px solid color-mix(in srgb, var(--text) 16%, transparent);
+}
+.wv-warp-line.bar {
+  border-left-color: color-mix(in srgb, var(--text) 45%, transparent);
+}
+.wv-warp-line b {
+  position: absolute;
+  top: 2px;
+  left: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.wv-warp-marker {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 14px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  transform: translateX(-50%);
+  border: 0;
+  border-radius: 0;
+  background: linear-gradient(90deg, transparent 44%, var(--ar-warp-color) 44%, var(--ar-warp-color) 56%, transparent 56%);
+  cursor: ew-resize;
+  touch-action: none;
+}
+.wv-warp-marker::after {
+  content: "";
+  position: absolute;
+  bottom: 4px;
+  left: 2px;
+  width: 10px;
+  height: 10px;
+  background: var(--ar-warp-color);
+  transform: rotate(45deg);
+}
+.wv-warp-marker:hover::after,
+.wv-warp-marker.dragging::after {
+  outline: 2px solid color-mix(in srgb, var(--ar-warp-color) 40%, transparent);
+}
+.wv-warp-marker:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+.wv-warp-caption {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 11px;
 }
