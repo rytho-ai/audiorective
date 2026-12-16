@@ -179,6 +179,7 @@ export function leave(el: HTMLElement, ms: number = DUR.pop): void {
   if (reduced()) return el.remove();
   el.classList.add("leaving");
   el.style.pointerEvents = "none";
+  el.inert = true; // out of focus order and the accessibility tree while it fades
   window.setTimeout(() => el.remove(), ms);
 }
 

@@ -1,4 +1,5 @@
-// Audition a range (試聽選區): hear the audio tracks in the loop range on a shared repeat; the playhead does not move.
+// Audition a range (試聽選區): hear the audio and MIDI tracks in the loop range on a shared repeat; the playhead does not move.
+// MIDI plays through each track's instrument and mixer strip; audio goes straight to master (the library's auditionRange).
 import { t } from "../../i18n";
 import { effect } from "@audiorective/core";
 import type { App } from "../../app";
@@ -19,7 +20,8 @@ export async function toggleRangeAudition(app: App): Promise<void> {
   if (isAuditioningRange(app)) return app.ws.stopRangeAudition();
   const range = auditionRangeOf(app);
   if (!range) return void toast(t("devices.audition.needRange"), "warn");
-  if (!app.project.tracks.some((t) => t.kind === "audio" && t.clips.length)) return void toast(t("devices.audition.noAudio"), "warn");
+  if (!app.project.tracks.some((t) => (t.kind === "audio" || t.kind === "midi") && t.clips.length))
+    return void toast(t("devices.audition.noClips"), "warn");
   try {
     void app.ctx.resume();
     if (app.ws.player.isPlaying.value) app.ws.pause(); // one thing sounds at a time; the playhead stays where it was

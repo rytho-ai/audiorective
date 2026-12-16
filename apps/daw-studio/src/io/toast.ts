@@ -62,6 +62,9 @@ export function confirmDialog(opts: ConfirmOptions): Promise<boolean> {
   return new Promise((resolve) => {
     const finish = (v: boolean) => {
       window.removeEventListener("keydown", onKey, true);
+      // a dialog opened right after this one must be the only one answering to these roles while this one fades out
+      ok.removeAttribute("data-role");
+      cancel.removeAttribute("data-role");
       leave(backdrop);
       resolve(v);
     };

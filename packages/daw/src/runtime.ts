@@ -436,6 +436,8 @@ export class Workspace {
       () => this.project,
       this.scheduler,
       () => this.disposed,
+      () => this.tracks,
+      () => untracked(() => this.project.tempoMap),
     );
     if (options.destination) this.output.connect(options.destination);
     this.timeline = new Timeline({ audioContext: context, bpm: project.bpm });
@@ -1042,6 +1044,8 @@ export class Workspace {
     if (this.disposed) throw new Error("Workspace is disposed.");
     this.recordCurrentProject();
     this.audition.stopStale();
+    // The MIDI tracks' instruments are about to be replaced: a range audition playing them ends while the old ones can still stop their notes.
+    this.audition.stopForRebuild();
     this.stop();
     this.activeTempoMap = this.project.tempoMap;
     this.clock.meter.value = [...this.project.signature];
@@ -2617,9 +2621,11 @@ export class Workspace {
   }
 
   /**
-   * Repeat one project-second range over a group of audio tracks, independently of Arrangement, through master output. Omit `trackIds` to include all audio tracks. The same clock schedules the whole preview, so short tracks stay silent until the next common repeat,
-   * and the selected audio uses the existing PCM and file chunk caches. A new clip or range audition replaces the previous one, and changes to the selected tracks' clips stop it. It includes clip gain and fades, bypasses the track mixer and preserves the Arrangement position.
-   * MIDI and track device playback remain in Arrangement.
+   * Repeat one project-second range over a group of audio and MIDI tracks, independently of Arrangement: the transport is not started, stopped or moved.
+   * Omit `trackIds` to include every audio and MIDI track. Audio clips play straight to master output with their gain and fades, bypassing the track
+   * devices and mixer; MIDI clips play into the track's own instrument, so they sound through its devices and mixer strip. One clock loops the range,
+   * so short tracks stay silent until the next common repeat. A new clip or range audition replaces the previous one, and any edit to the selected
+   * tracks' clips or notes stops it; stopping ends only the notes the audition started.
    */
   auditionRange(range: LoopRange, options: { trackIds?: readonly string[] } = {}): Promise<void> {
     return this.audition.auditionRange(range, options);

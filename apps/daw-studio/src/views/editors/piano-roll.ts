@@ -17,6 +17,7 @@ import { h, disposer } from "../../dom";
 import { trackColor } from "../../colors";
 import { isDrumTrack } from "../../music";
 import { auditionNote, holdNote } from "./audition";
+import { clipAuditionButton } from "./clip-audition";
 import { listenControls } from "./listen";
 import { NOTE_NAMES, PR_SNAPS, SCALES, inScale, nearestInScale, noteName, scaleLabel, scaleName, snapLabel, type ScaleChoice } from "./music-theory";
 import { openPopup } from "./popup";
@@ -192,6 +193,11 @@ function buildRoll(host: HTMLElement, app: App, { clip, track }: Open, prefs: Ro
     return f ? { clipId: clip.id, trackId: f.track.id, startBeat: f.clip.time, endBeat: f.clip.time + f.clip.duration } : null;
   });
   d.add(listen.dispose);
+  const audition = clipAuditionButton(app, () => {
+    const f = findClip(app, clip.id);
+    return f ? { clipId: clip.id, trackId: f.track.id } : null;
+  });
+  d.add(audition.dispose);
   const header = h(
     "div",
     { class: "pr-header" },
@@ -204,6 +210,7 @@ function buildRoll(host: HTMLElement, app: App, { clip, track }: Open, prefs: Ro
     fitBtn,
     quantBtn,
     h("span", { class: "spacer" }),
+    audition.el,
     listen.el,
     ghostBtn,
     zoomOutBtn,
