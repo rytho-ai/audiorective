@@ -2,7 +2,7 @@ import type { TempoMap } from "./tempo-map";
 
 /** One warp marker: a second of the recording pinned to a project beat. */
 export type WarpMarker = Readonly<{
-  /** Seconds into the clip's recording (the frame `sourceOffset` is in); finite, 0 or more. */
+  /** Seconds into the clip's recording (the frame `sourceOffset` is in); finite. A marker may lie outside the clip's window, and in a clip built from new audio the window's start is second 0. */
   source: number;
   /** Project beat where that second plays; finite. */
   beat: number;
@@ -25,7 +25,7 @@ const error = () =>
     'Project clip warp needs mode "stretch" or "repitch" and at least two markers with finite, strictly increasing source seconds and beats.',
   );
 
-/** A frozen copy of `warp` after validation; throws `RangeError` for a bad mode, fewer than two markers, a non-finite or negative source, or a marker that does not increase on both axes. */
+/** A frozen copy of `warp` after validation; throws `RangeError` for a bad mode, fewer than two markers, a non-finite source or beat, or a marker that does not increase on both axes. */
 export function normalizeClipWarp(warp: AudioClipWarp): AudioClipWarp {
   if (
     !warp ||
@@ -37,7 +37,7 @@ export function normalizeClipWarp(warp: AudioClipWarp): AudioClipWarp {
     throw error();
   const markers: WarpMarker[] = [];
   for (const marker of warp.markers) {
-    if (!marker || !Number.isFinite(marker.source) || !Number.isFinite(marker.beat) || marker.source < 0) throw error();
+    if (!marker || !Number.isFinite(marker.source) || !Number.isFinite(marker.beat)) throw error();
     const previous = markers.at(-1);
     if (previous && (marker.source <= previous.source || marker.beat <= previous.beat)) throw error();
     markers.push(Object.freeze({ source: marker.source, beat: marker.beat }));

@@ -292,7 +292,8 @@ export class Audition {
       for (const track of tracks)
         for (const clip of track.clips) {
           if (clip.kind === "audio") {
-            if (clip.time < end && clip.time + clip.duration > start) audio.push(clip);
+            // A warped clip has no playback path yet, so a range audition leaves it out.
+            if (!clip.warp && clip.time < end && clip.time + clip.duration > start) audio.push(clip);
           } else midi.push(clip);
         }
       return {

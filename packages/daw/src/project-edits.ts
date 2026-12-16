@@ -70,6 +70,8 @@ export type ProjectClipSummary = Readonly<{
   sourceOffset?: number;
   /** MIDI only: the part of the content that repeats, in content beats; omitted without a loop. */
   loop?: BeatRange;
+  /** Audio only: the warp mode of a clip on the beat grid (its position and length are beats and follow the tempo); omitted for a clip that is not warped. */
+  warp?: "stretch" | "repitch";
   /** The IDs of the other clips (timeline or Session slot) that share this clip's MIDI notes; omitted when the clip is not linked. */
   linkedTo?: readonly string[];
 }>;
@@ -335,7 +337,20 @@ export type RemoveClipEdit = Readonly<{
   /** Clip selector resolved against the project or copies made earlier in this request. */
   clip: EditClipSelector;
 }>;
-/** Repeat part of a clip's content for the clip's whole length, or stop repeating with `null`. MIDI: content beats `{ startBeat, endBeat }`; audio: recording seconds `{ startSeconds, endSeconds }` ending inside the recording. */
+/** Repeat part of a clip's content for the clip's whole length, or stop repeating with `null`. MIDI and warped audio: beats `{ startBeat, endBeat }` (a warped clip's are on its markers' axis); other audio: recording seconds `{ startSeconds, endSeconds }` ending inside the recording. */
+export type SetClipWarpEdit = Readonly<{
+  type: "setClipWarp";
+  /** Clip selector resolved against the project or copies made earlier in this request. */
+  clip: EditClipSelector;
+  /** Put the clip on the beat grid (or change its warp), or `null` to take it off; see `Project.setClipWarp`. */
+  warp: Readonly<{
+    /** `"stretch"` keeps the pitch while the speed changes; `"repitch"` lets the pitch follow the speed. */
+    mode: "stretch" | "repitch";
+    /** Marker shape: source seconds of the recording against project beats, at least two, increasing on both axes. Omitted to use the clip's start and end (or its stretch anchors). */
+    markers?: readonly Readonly<{ source: number; beat: number }>[];
+  }> | null;
+}>;
+/** Repeat part of a clip's content for the clip's whole length, or stop repeating with `null`; the range is in MIDI and warped audio beats, or in audio recording seconds. */
 export type SetClipLoopEdit = Readonly<{
   type: "setClipLoop";
   /** Clip selector resolved against the project or copies made earlier in this request. */
@@ -891,6 +906,7 @@ export type ProjectEditOperation =
   | DuplicateClipEdit
   | RemoveClipEdit
   | SetClipLoopEdit
+  | SetClipWarpEdit
   | AddMidiClipEdit
   | SetAudioClipEnvelopeEdit
   | SetAudioClipGainAutomationEdit
@@ -1127,10 +1143,10 @@ const fail = (code: ProjectEditRejection, message: string): never => {
 };
 const validBeat = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
 
-/** Whether a clip's position, duration and content are project beats: a MIDI clip in beats. Audio clips and seconds MIDI clips are in project seconds. */
-const inBeats = (clip: ProjectClip): boolean => clip.kind === "midi" && clip.timeBase === "beats";
+/** Whether a clip's position, duration and content are project beats: a MIDI clip in beats or a warped audio clip. Other audio clips and seconds MIDI clips are in project seconds. */
+const inBeats = (clip: ProjectClip): boolean => (clip.kind === "midi" ? clip.timeBase === "beats" : !!clip.warp);
 /** The smallest span a clip can hold: one frame of an audio clip, a rounding step otherwise. */
-const clipStep = (clip: ProjectClip): number => (clip.kind === "audio" ? 1 / clip.sampleRate : EPSILON);
+const clipStep = (clip: ProjectClip): number => (clip.kind === "audio" && !clip.warp ? 1 / clip.sampleRate : EPSILON);
 
 function clipBeats(tempo: TempoMap, clip: ProjectClip): readonly [number, number] {
   if (inBeats(clip)) return [clip.time, clip.time + clip.duration];
@@ -1154,6 +1170,7 @@ function summary(project: Project, tempo: TempoMap, track: ProjectTrack, clip: P
     startBeat,
     durationBeats: endBeat - startBeat,
     ...(clip.kind === "midi" ? { timeBase: clip.timeBase, sourceOffset: clip.sourceOffset, ...(clip.loop ? { loop: { ...clip.loop } } : {}) } : {}),
+    ...(clip.kind === "audio" && clip.warp ? { warp: clip.warp.mode } : {}),
     ...(linked.length ? { linkedTo: linked } : {}),
   };
 }
@@ -1324,7 +1341,7 @@ function copyRange(ctx: Ctx, op: CopyRangeEdit): void {
     const isMidi = inBeats(clip);
     const from = Math.max((isMidi ? start : startSeconds) - clip.time, 0);
     const to = Math.min((isMidi ? end : endSeconds) - clip.time, clip.duration);
-    if (to - from <= (clip.kind === "audio" ? 0.5 / clip.sampleRate : EPSILON)) continue;
+    if (to - from <= (clip.kind === "audio" && !clip.warp ? 0.5 / clip.sampleRate : EPSILON)) continue;
     const copy = project.duplicateClip(clip.id, clip.time);
     const whole = from <= EPSILON && to >= clip.duration - EPSILON;
     const placed = whole ? copy : project.resizeClip(copy.id, { start: copy.time + from, end: copy.time + to });
@@ -1620,6 +1637,7 @@ export const PROJECT_EDIT_FIELDS: Readonly<Record<ProjectEditOperation["type"], 
   duplicateClip: ["clip", "atBeat", "atSeconds", "trackId", "linked", "as"],
   removeClip: ["clip"],
   setClipLoop: ["clip", "loop"],
+  setClipWarp: ["clip", "warp"],
   addMidiClip: ["trackId", "atBeat", "atSeconds", "timeBase", "duration", "notes", "sourceOffset", "name", "linkedTo", "as"],
   setAudioClipEnvelope: ["clip", "gain", "fadeIn", "fadeOut"],
   setAudioClipGainAutomation: ["clip", "points"],
@@ -1683,6 +1701,7 @@ export const EDIT_OPERATION_FOR_METHOD: Readonly<Record<string, ProjectEditOpera
   "Project.duplicateClip": "duplicateClip",
   "Project.removeClip": "removeClip",
   "Project.setClipLoop": "setClipLoop",
+  "Project.setClipWarp": "setClipWarp",
   "Project.makeClipUnique": "makeClipUnique",
   "Project.addMidiClip": "addMidiClip",
   "Project.setAudioClipEnvelope": "setAudioClipEnvelope",
@@ -2072,9 +2091,27 @@ function setClipLoopOp(ctx: Ctx, op: SetClipLoopEdit): void {
       fail("invalid-operation", "setClipLoop needs loop as null or { startBeat, endBeat } (MIDI) or { startSeconds, endSeconds } (audio).");
     if (clip.kind === "midi" && clip.timeBase === "seconds")
       fail("invalid-operation", "setClipLoop cannot loop a seconds MIDI clip: a clip loop is in beats.");
-    onlyFields(op.loop, clip.kind === "midi" ? ["startBeat", "endBeat"] : ["startSeconds", "endSeconds"], `setClipLoop loop for a ${clip.kind} clip`);
+    const warped = clip.kind === "audio" && !!clip.warp;
+    onlyFields(
+      op.loop,
+      clip.kind === "midi" || warped ? ["startBeat", "endBeat"] : ["startSeconds", "endSeconds"],
+      `setClipLoop loop for a ${warped ? "warped " : ""}${clip.kind} clip`,
+    );
   }
   ctx.project.setClipLoop(clip.id, op.loop);
+}
+
+function setClipWarpOp(ctx: Ctx, op: SetClipWarpEdit): void {
+  const clip = resolveAnyClip(ctx.project, op.clip, ctx.copies);
+  if (op.warp !== null) {
+    if (!isRec(op.warp)) fail("invalid-operation", 'setClipWarp needs warp as null or { mode: "stretch" | "repitch", markers? }.');
+    onlyFields(op.warp, ["mode", "markers"], "setClipWarp warp");
+    const { markers } = op.warp;
+    if (markers !== undefined && (!Array.isArray(markers) || markers.some((marker) => !isRec(marker))))
+      fail("invalid-operation", "setClipWarp markers need to be a list of { source, beat }.");
+    for (const marker of markers ?? []) onlyFields(marker as unknown as Rec, ["source", "beat"], "setClipWarp marker");
+  }
+  ctx.project.setClipWarp(clip.id, op.warp);
 }
 
 function envelopeOp(ctx: Ctx, op: SetAudioClipEnvelopeEdit): void {
@@ -2351,6 +2388,7 @@ const RUNNERS: Runners = {
   duplicateClip: duplicateClipOp,
   removeClip: (ctx, op) => ctx.project.removeClip(resolveClip(ctx.project, op.clip, ctx.copies).clip.id),
   setClipLoop: setClipLoopOp,
+  setClipWarp: setClipWarpOp,
   addMidiClip: addMidiClipOp,
   setAudioClipEnvelope: envelopeOp,
   setAudioClipGainAutomation: gainAutomationOp,
@@ -2517,9 +2555,14 @@ export function runProjectEdits(project: Project, ops: readonly ProjectEditOpera
     if (!track || !clip) continue;
     const end = clip.time + clip.duration;
     const tolerance = ctx.created.has(clipId) && clip.kind === "audio" ? Math.max(EPSILON, 1 / clip.sampleRate) : EPSILON;
-    const blocker = track.clips.find(
-      (other) => other.id !== clipId && other.time < end - tolerance && other.time + other.duration > clip.time + tolerance,
-    );
+    // Clips in one unit compare as they are; a warped clip beside a seconds one compares in seconds.
+    const span = project.clipSpanSeconds(clip);
+    const blocker = track.clips.find((other) => {
+      if (other.id === clipId) return false;
+      if (inBeats(other) === inBeats(clip)) return other.time < end - tolerance && other.time + other.duration > clip.time + tolerance;
+      const there = project.clipSpanSeconds(other);
+      return there.start < span.end - tolerance && there.end > span.start + tolerance;
+    });
     if (blocker) throw new ProjectEditFailure("overlap", `Clip "${clipId}" would overlap clip "${blocker.id}".`, index);
     // Clips the opened file keeps as they are occupy their place on the track too.
     const seconds = (value: number) => (inBeats(clip) ? project.tempoMap.beatToSeconds(value) : value);

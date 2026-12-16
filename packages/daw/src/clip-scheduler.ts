@@ -119,17 +119,18 @@ export class ClipScheduler {
     const mediaSegments = fold.segments(window.beat.start, timeline.timeToBeat(window.time.lookAheadEnd + 0.35));
     this.abutting.clear();
     this.continued.clear();
+    // A warped clip is placed in beats and has no playback path yet: it is left out here, silent, until the warp engine lands.
     for (const runtime of tracks)
       for (const clip of runtime.clips)
-        if (clip.kind === "audio")
+        if (clip.kind === "audio" && !clip.warp)
           for (const next of runtime.clips)
-            if (next !== clip && next.kind === "audio" && Math.abs(next.time - (clip.time + clip.duration)) < 1e-3) {
+            if (next !== clip && next.kind === "audio" && !next.warp && Math.abs(next.time - (clip.time + clip.duration)) < 1e-3) {
               this.abutting.add(clip.id);
               this.continued.add(next.id);
             }
     for (const runtime of tracks) {
       for (const clip of runtime.clips) {
-        if (clip.kind === "audio") {
+        if (clip.kind === "audio" && !clip.warp) {
           const destination = runtime.session?.arrangementInput ?? runtime.input;
           for (const segment of clip.media ? mediaSegments : segments)
             this.scheduleAudioClipWindow(clip, destination, spanOf(segment), window, this.scheduled);
@@ -414,7 +415,14 @@ export class ClipScheduler {
     const reads: Promise<AudioBuffer | void>[] = [];
     for (const track of tracks) {
       for (const clip of track.clips) {
-        if (clip.kind !== "audio" || !clip.media || this.isSkipped(clip) || clip.time >= position + 0.5 || position >= clip.time + clip.duration)
+        if (
+          clip.kind !== "audio" ||
+          clip.warp ||
+          !clip.media ||
+          this.isSkipped(clip) ||
+          clip.time >= position + 0.5 ||
+          position >= clip.time + clip.duration
+        )
           continue;
         if (clip.loop) {
           const plan = audioLoopFrames(clip as AudioClip & { loop: SecondsRange });

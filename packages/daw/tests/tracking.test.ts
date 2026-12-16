@@ -151,6 +151,11 @@ const rows: Array<{ name: string; read: (ctx: Ctx) => unknown; mutate: (ctx: Ctx
     read: (c) => c.project.tracks[1].clips,
     mutate: (c) => c.project.setClipLoop(c.audioClipId, { startSeconds: 0, endSeconds: 0.05 }),
   },
+  {
+    name: "Project.tracks (setClipWarp)",
+    read: (c) => c.project.tracks[1].clips,
+    mutate: (c) => void c.project.setClipWarp(c.audioClipId, { mode: "stretch" }),
+  },
   { name: "Project.masterVolume", read: (c) => c.project.masterVolume, mutate: (c) => c.project.setMasterVolume(0.3) },
   {
     name: "Project.tuning",

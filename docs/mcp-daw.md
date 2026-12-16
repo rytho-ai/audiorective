@@ -49,6 +49,7 @@ Every edit the core supports is an `apply_edits` operation; what lives outside t
 | `duplicateClip`              | `clip`, `atBeat?`, `atSeconds?`, `trackId?`, `linked?`, `as?`                                                       |
 | `removeClip`                 | `clip`                                                                                                              |
 | `setClipLoop`                | `clip`, `loop`                                                                                                      |
+| `setClipWarp`                | `clip`, `warp`                                                                                                      |
 | `addMidiClip`                | `trackId`, `atBeat?`, `atSeconds?`, `timeBase?`, `duration`, `notes?`, `sourceOffset?`, `name?`, `linkedTo?`, `as?` |
 | `setAudioClipEnvelope`       | `clip`, `gain?`, `fadeIn?`, `fadeOut?`                                                                              |
 | `setAudioClipGainAutomation` | `clip`, `points`                                                                                                    |
@@ -126,6 +127,7 @@ Each public method of `Project` and `ProjectSession` either has an operation or 
 | `Project.duplicateClip`              | `duplicateClip`                                                                                                                                                                       |
 | `Project.removeClip`                 | `removeClip`                                                                                                                                                                          |
 | `Project.setClipLoop`                | `setClipLoop`                                                                                                                                                                         |
+| `Project.setClipWarp`                | `setClipWarp`                                                                                                                                                                         |
 | `Project.makeClipUnique`             | `makeClipUnique`                                                                                                                                                                      |
 | `Project.addMidiClip`                | `addMidiClip`                                                                                                                                                                         |
 | `Project.setAudioClipEnvelope`       | `setAudioClipEnvelope`                                                                                                                                                                |

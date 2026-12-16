@@ -133,34 +133,36 @@ export function rippleDelete(project: Project, range: TimeRange, options?: { cro
     const lefts: string[] = [];
     const rights: string[] = [];
     for (const clip of [...track.clips]) {
-      const midi = clip.kind === "midi";
+      // A warped audio clip is cut by beats like a MIDI clip in beats, but its pieces are cut at a sample of the recording, and it is not crossfaded: it has no seconds to overlap.
+      const noJoin = clip.kind === "midi" || !!clip.warp;
       // A seconds MIDI clip is cut by seconds like audio, but has no frames and no crossfade.
-      const [from, to, length] = midi && clip.timeBase === "beats" ? [startBeat, endBeat, lengthBeats] : [startSeconds, endSeconds, lengthSeconds];
-      const epsilon = clip.kind === "audio" ? 0.5 / clip.sampleRate : EPSILON;
+      const inBeats = clip.kind === "midi" ? clip.timeBase === "beats" : !!clip.warp;
+      const [from, to, length] = inBeats ? [startBeat, endBeat, lengthBeats] : [startSeconds, endSeconds, lengthSeconds];
+      const epsilon = clip.kind === "audio" && !clip.warp ? 0.5 / clip.sampleRate : EPSILON;
       const clipStart = clip.time;
       const clipEnd = clipStart + clip.duration;
       if (clipEnd <= from + epsilon) {
-        if (!midi && Math.abs(clipEnd - from) <= epsilon) lefts.push(clip.id);
+        if (!noJoin && Math.abs(clipEnd - from) <= epsilon) lefts.push(clip.id);
       } else if (clipStart >= to - epsilon) {
         project.moveClip(clip.id, track.id, Math.max(0, clipStart - length));
-        if (!midi) rights.push(clip.id);
+        if (!noJoin) rights.push(clip.id);
       } else if (clipStart >= from - epsilon && clipEnd <= to + epsilon) {
         project.removeClip(clip.id);
       } else if (clipStart < from - epsilon && clipEnd > to + epsilon) {
         const [leftPart, rightPart] = project.splitClip(clip.id, from - clipStart);
         const trimmed = project.resizeClip(rightPart.id, { start: to });
         project.moveClip(trimmed.id, track.id, Math.max(0, to - length));
-        if (!midi) {
+        if (!noJoin) {
           lefts.push(leftPart.id);
           rights.push(trimmed.id);
         }
       } else if (clipStart < from - epsilon) {
         project.resizeClip(clip.id, { end: from });
-        if (!midi) lefts.push(clip.id);
+        if (!noJoin) lefts.push(clip.id);
       } else {
         const trimmed = project.resizeClip(clip.id, { start: to });
         project.moveClip(trimmed.id, track.id, Math.max(0, to - length));
-        if (!midi) rights.push(clip.id);
+        if (!noJoin) rights.push(clip.id);
       }
     }
     if (crossfade > 0 && lefts.length && rights.length) {

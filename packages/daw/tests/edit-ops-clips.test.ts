@@ -208,3 +208,78 @@ describe("clip edit operations", () => {
     expect(fingerprint(w.project)).toBe(before);
   });
 });
+
+describe("warped audio clips through apply_edits", () => {
+  // `take` is 4 s of audio at 2 s on the drums track; at 120 bpm that is beats 4..12 once warped.
+  const warped = () => {
+    const w = world();
+    apply(w.project, [{ type: "setClipWarp", clip: { clipId: w.take.id }, warp: { mode: "stretch" } }]);
+    return w;
+  };
+
+  it("setClipWarp puts a clip on the beat grid and takes it off again, each one Undo step", () => {
+    const w = world();
+    applyAndUndo(w.project, [{ type: "setClipWarp", clip: { clipId: w.take.id }, warp: { mode: "repitch" } }]);
+    const [on] = timeline(w, w.drums.id);
+    // 2 s .. 6 s at 120 bpm is beats 4 .. 12.
+    expect([on.time, on.duration]).toEqual([4, 8]);
+    applyAndUndo(w.project, [{ type: "setClipWarp", clip: { clipId: w.take.id }, warp: null }]);
+    const [off] = timeline(w, w.drums.id);
+    expect([off.time, off.duration]).toEqual([2, 4]);
+  });
+
+  it("splitClip, resizeClip, moveClip and duplicateClip work in beats on a warped clip", () => {
+    const w = warped();
+    apply(w.project, [{ type: "splitClip", clip: { clipId: w.take.id }, atBeat: 8, as: "right" }]);
+    expect(timeline(w, w.drums.id).map((clip) => [clip.time, clip.duration])).toEqual([
+      [4, 4],
+      [8, 4],
+    ]);
+    const right = timeline(w, w.drums.id)[1].id;
+    applyAndUndo(w.project, [
+      { type: "resizeClip", clip: { clipId: right }, start: 9, end: 11 },
+      { type: "moveClip", clip: { clipId: right }, position: { byBeats: 4 } },
+      { type: "duplicateClip", clip: { clipId: right }, atBeat: 20 },
+    ]);
+    expect(timeline(w, w.drums.id).map((clip) => [clip.time, clip.duration])).toEqual([
+      [4, 4],
+      [13, 2],
+      [20, 2],
+    ]);
+  });
+
+  it("setClipLoop takes a beat range on a warped clip and refuses seconds", () => {
+    const w = warped();
+    apply(w.project, [{ type: "setClipLoop", clip: { clipId: w.take.id }, loop: { startBeat: 4, endBeat: 8 } }]);
+    expect(timeline(w, w.drums.id)[0].loop).toEqual({ startBeat: 4, endBeat: 8 });
+    expect(reject(w.project, { type: "setClipLoop", clip: { clipId: w.take.id }, loop: { startSeconds: 0, endSeconds: 1 } }).code).toBe(
+      "invalid-operation",
+    );
+  });
+
+  it("rejects a bad warp without changing anything", () => {
+    const w = world();
+    expect(
+      reject(w.project, { type: "setClipWarp", clip: { clipId: w.take.id }, warp: { mode: "stretch", markers: [{ source: 0, beat: 0 }] } }).code,
+    ).toBe("edit-failed");
+    expect(reject(w.project, { type: "setClipWarp", clip: { clipId: w.take.id }, warp: { mode: "stretch", extra: 1 } }).code).toBe(
+      "invalid-operation",
+    );
+    expect(reject(w.project, { type: "setClipWarp", clip: { clipId: w.pattern.id }, warp: { mode: "stretch" } }).code).toBe("edit-failed");
+  });
+
+  it("a warped clip cannot overlap a seconds clip, compared in seconds", () => {
+    const w = world();
+    const receipt = w.project.applyEdits({
+      expectedVersion: version(w.project),
+      label: "Overlap",
+      ops: [
+        { type: "duplicateClip", clip: { clipId: w.take.id }, atSeconds: 7, as: "later" },
+        { type: "setClipWarp", clip: { fromCopy: "later" }, warp: { mode: "stretch" } },
+        // Beat 8 is 4 s at 120 bpm: inside the first take (2 s - 6 s).
+        { type: "moveClip", clip: { fromCopy: "later" }, position: { atBeat: 8 } },
+      ],
+    });
+    expect(receipt).toMatchObject({ status: "rejected", code: "overlap" });
+  });
+});

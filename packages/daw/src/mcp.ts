@@ -340,6 +340,38 @@ export const EDIT_OP_SPECS: Readonly<Record<ProjectEditOperation["type"], OpSpec
     },
     required: ["clip", "loop"],
   },
+  setClipWarp: {
+    summary:
+      'Put an audio clip on the beat grid, change its warp, or take it off with null. A warped clip is placed and measured in project beats and follows tempo changes; the markers tie seconds of the recording to project beats. Without markers the clip\'s current start and end (or its stretch anchors) become the markers. mode "stretch" keeps the pitch, "repitch" lets it follow the speed. Null keeps the clip\'s position and length in seconds under the current tempo.',
+    properties: {
+      clip: CLIP,
+      warp: {
+        description: "null takes the warp off.",
+        oneOf: [
+          { type: "null" },
+          {
+            type: "object",
+            properties: {
+              mode: { type: "string", enum: ["stretch", "repitch"] },
+              markers: {
+                type: "array",
+                description: "At least two, increasing in both source and beat; the clip keeps its start beat and the markers give the shape.",
+                items: {
+                  type: "object",
+                  properties: { source: { type: "number", minimum: 0 }, beat: { type: "number" } },
+                  required: ["source", "beat"],
+                  additionalProperties: false,
+                },
+              },
+            },
+            required: ["mode"],
+            additionalProperties: false,
+          },
+        ],
+      },
+    },
+    required: ["clip", "warp"],
+  },
   addMidiClip: {
     summary:
       'Add a MIDI clip to a MIDI track at a project beat. notes and sourceOffset are content beats; linkedTo shares another MIDI clip\'s notes instead of notes. With timeBase "seconds" the clip is placed at atSeconds and duration, notes and sourceOffset are project seconds: it stays where it is when the tempo changes (no loop, not linkable, not for a Session slot).',
@@ -764,7 +796,8 @@ function windowFields(clip: ProjectClip | null | undefined) {
       stretchRatio: "",
     };
   return {
-    timeBase: "",
+    // A warped clip is placed and measured in beats, as a beats MIDI clip is; its loop beats are on the markers' axis.
+    timeBase: clip.warp ? "beats" : "",
     sourceOffset: round(clip.sourceOffset),
     sourceLength: round(clip.sourceLength),
     loopStart: clip.loop ? round("startSeconds" in clip.loop ? clip.loop.startSeconds : clip.loop.startBeat) : "",

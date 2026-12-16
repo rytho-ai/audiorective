@@ -71,7 +71,16 @@ import { MeterMap, type TimeSignatureChange } from "./meter-map";
 import { rippleDelete as rippleDeleteRange } from "./ripple-delete";
 import type { TempoChange } from "./tempo-map";
 import { ClipTimeMap, normalizeClipAnchors, type ClipStretchAnchor } from "./clip-time-map";
-import type { AudioClipWarp } from "./clip-warp";
+import {
+  normalizeClipWarp,
+  placeClipWarp,
+  shiftClipWarp,
+  warpBeatToSource,
+  warpContentBeat,
+  warpSourceToBeat,
+  type AudioClipWarp,
+  type WarpMarker,
+} from "./clip-warp";
 import { normalizeClipEnvelope, unityClipEnvelope, type ClipEnvelope } from "./clip-envelope";
 import {
   findProjectClips,
@@ -92,6 +101,7 @@ import {
   type SecondsRange,
   type TimeRange,
 } from "./project-edits";
+import { varispeedAudio } from "./internal/varispeed";
 import { audioLoopFrames, audioLoopSourceFrame, midiContentAt, midiPasses } from "./clip-loop";
 import { emptySession, registerSessionReader, slotKey, splitSlotKey, type SessionScene, type SessionState } from "./session-state";
 
@@ -806,6 +816,30 @@ function clipsByStart(clips: readonly ProjectClip[], tempoMap: TempoMap): readon
   return Object.freeze([...clips].sort((a, b) => start.get(a)! - start.get(b)!));
 }
 
+/** What `setClipWarp` takes: a mode, and markers when the clip's own start and end (or its stretch anchors) are not the shape wanted. */
+export type ClipWarpInit = Readonly<{
+  /** `"stretch"` keeps the pitch; `"repitch"` lets it follow the speed. */
+  mode: AudioClipWarp["mode"];
+  /** The shape of the warp (see `AudioClipWarp`); only the distances between markers count, the clip keeps its start beat. Omitted to use the clip's current start and end, or its stretch anchors. */
+  markers?: readonly WarpMarker[];
+}>;
+
+const normalizeWarpError = () => new RangeError('Project clip warp needs mode "stretch" or "repitch".');
+
+/** A fade limit for a clip whose length in seconds is not fixed by its window: a looped warped clip plays as long as its beats last. */
+const FADE_ANY = Number.MAX_SAFE_INTEGER;
+
+/** The gain automation of a window that starts `seconds` later in the recording; a start before 0 moves the points instead, as a trim does. */
+function shiftedGainAutomation(automation: AudioClipGainAutomation, seconds: number): AudioClipGainAutomation {
+  const sourceStart = automation.sourceStart + seconds;
+  return sourceStart >= 0
+    ? Object.freeze({ sourceStart, points: automation.points })
+    : Object.freeze({
+        sourceStart: 0,
+        points: Object.freeze(automation.points.map((point) => Object.freeze({ ...point, time: point.time - sourceStart }))),
+      });
+}
+
 /** `track` itself when its clips are in start order under `tempoMap`, else a copy with them in order. */
 function withStartOrder(track: ProjectTrack, tempoMap: TempoMap): ProjectTrack {
   const sorted = clipsByStart(track.clips, tempoMap);
@@ -850,7 +884,20 @@ function atZero(clip: ProjectClip): ProjectClip {
     midiClipTimes.get(clip)!.value = 0;
     return clip;
   }
-  return clip.time === 0 ? clip : Object.freeze({ ...clip, time: 0 });
+  return clip.time === 0 ? clip : movedAudio(clip, 0);
+}
+
+/** An audio clip at `time` in its own unit; a warped clip takes its markers and loop with it, so its window still starts where it plays. */
+function movedAudio(clip: AudioClip, time: number): AudioClip {
+  if (!clip.warp) return Object.freeze({ ...clip, time });
+  const delta = time - clip.time;
+  const loop = clip.loop as BeatRange | undefined;
+  return Object.freeze({
+    ...clip,
+    time,
+    warp: shiftClipWarp(clip.warp, delta),
+    ...(loop ? { loop: Object.freeze({ startBeat: loop.startBeat + delta, endBeat: loop.endBeat + delta }) } : {}),
+  });
 }
 
 const HISTORY_LIMIT = 50;
@@ -3775,12 +3822,31 @@ export class Project {
     return clip;
   }
 
+  /**
+   * The warp a new clip is built with: the markers of `options.warp` moved so second `offset` of the recording plays at beat `time`, and the clip's
+   * length in beats for a window of `seconds`. Undefined without a warp.
+   */
+  private placedWarp(
+    options: AudioClipOptions,
+    stretch: AudioClipStretch | undefined,
+    time: number,
+    offset: number,
+    seconds: number,
+  ): { warp: AudioClipWarp; duration: number } | undefined {
+    if (!options.warp) return undefined;
+    if (stretch) throw new Error("Project clip cannot have both a warp and a stretch: turn the stretch into a warp with setClipWarp.");
+    const warp = placeClipWarp(normalizeClipWarp(options.warp), offset, time);
+    return { warp, duration: warpSourceToBeat(warp, offset + seconds) - time };
+  }
+
   /** An audio clip that is not placed anywhere yet; its ID is reserved. */
   private buildAudioClip(audio: ProjectAudio, time: number, options: AudioClipOptions): { clip: AudioClip; name: string | undefined } {
     if (!validTime(time) || !validPcm(audio)) throw new RangeError("Project audio clips need a time, sample rate and equal-length PCM channels.");
     const stretch = normalizeClipStretch(options.stretch, audio.sampleRate, audio.channels.length, audio.channels[0].length);
-    const duration = audio.channels[0].length / audio.sampleRate;
-    const envelope = normalizeClipEnvelope(options.envelope ?? unityClipEnvelope, duration);
+    const seconds = audio.channels[0].length / audio.sampleRate;
+    const placed = this.placedWarp(options, stretch, time, 0, seconds);
+    const duration = placed?.duration ?? seconds;
+    const envelope = normalizeClipEnvelope(options.envelope ?? unityClipEnvelope, seconds);
     const gainAutomation = normalizeClipGainAutomation(options.gainAutomation);
     const name = normalizeClipName(options.name);
     const adopted = adoptedWindows.has(audio.channels[0]);
@@ -3793,6 +3859,7 @@ export class Project {
       time,
       ...recorded({ sampleRate: audio.sampleRate, channels }),
       duration,
+      ...(placed ? { warp: placed.warp } : {}),
       ...(stretch ? { stretch } : {}),
       ...(envelope === unityClipEnvelope ? {} : { envelope }),
       ...(gainAutomation ? { gainAutomation } : {}),
@@ -3831,9 +3898,11 @@ export class Project {
       startFrame + frameCount > media.frameCount
     )
       throw new RangeError("Project media clip needs a valid frame window and time.");
-    const duration = frameCount / media.sampleRate;
+    const seconds = frameCount / media.sampleRate;
     const stretch = normalizeClipStretch(options.stretch, media.sampleRate, media.channelCount, frameCount);
-    const envelope = normalizeClipEnvelope(options.envelope ?? unityClipEnvelope, duration);
+    const placed = this.placedWarp(options, stretch, time, startFrame / media.sampleRate, seconds);
+    const duration = placed?.duration ?? seconds;
+    const envelope = normalizeClipEnvelope(options.envelope ?? unityClipEnvelope, seconds);
     const gainAutomation = normalizeClipGainAutomation(options.gainAutomation);
     const name = normalizeClipName(options.name);
     const clip: MediaAudioClip = Object.freeze({
@@ -3847,6 +3916,7 @@ export class Project {
       sourceOffset: startFrame / media.sampleRate,
       sourceLength: media.frameCount / media.sampleRate,
       duration,
+      ...(placed ? { warp: placed.warp } : {}),
       ...(stretch ? { stretch } : {}),
       ...(envelope === unityClipEnvelope ? {} : { envelope }),
       ...(gainAutomation ? { gainAutomation } : {}),
@@ -3907,7 +3977,7 @@ export class Project {
     const target = this.s.tracks.find((item) => item.id === trackId);
     const clip = source?.clips.find((item) => item.id === clipId);
     if (!source || !target || !clip || target.kind !== clip.kind) throw new Error("Project clip needs a matching track.");
-    const moved = clip.kind === "midi" ? clip : Object.freeze({ ...clip, time });
+    const moved = clip.kind === "midi" ? clip : movedAudio(clip, time);
     batch(() => {
       if (clip.kind === "midi") midiClipTimes.get(clip)!.value = time;
       this.commit({
@@ -3945,12 +4015,21 @@ export class Project {
     const name = this.s.clipNames.get(clipId);
     if (clip.kind === "audio") {
       if (linked) throw new Error("Project can link only MIDI clips; an audio clip cannot share content.");
-      const options = { name, envelope: clip.envelope, stretch: sharedStretch(clip.stretch), gainAutomation: clip.gainAutomation };
+      // A copy of an in-memory clip is a new recording cut from the window, so its markers count seconds from the window's start.
+      const copied = clip.warp ? movedAudio(clip, time) : undefined;
+      const warp = copied?.warp && shiftClipWarp(copied.warp, 0, clip.media ? 0 : -clip.sourceOffset);
+      const options = {
+        name,
+        envelope: clip.envelope,
+        stretch: sharedStretch(clip.stretch),
+        gainAutomation: clip.gainAutomation,
+        ...(warp ? { warp } : {}),
+      };
       const copy = clip.media
         ? this.addAudioMediaClip(target, clip.media, time, { ...options, startFrame: clip.startFrame, frameCount: clip.frameCount })
         : this.addAudioClip(target, clip, time, options);
       copyVarispeed(clip, copy);
-      return clip.loop ? this.looped(copy, clip.loop, clip.duration) : copy;
+      return clip.loop ? this.looped(copy, copied?.loop ?? clip.loop, clip.duration) : copy;
     }
     const copy = this.addMidiClip(
       target,
@@ -4041,6 +4120,10 @@ export class Project {
     const where = this.locate(clip.id);
     const rate = clip.sampleRate;
     const recording = recordingOf(clip);
+    if (clip.warp) {
+      this.replaceClip(where, this.unloopedWarped(clip, recording.frames - recording.offset));
+      return;
+    }
     const frames = Math.min(Math.round(clip.duration * rate), recording.frames - recording.offset);
     const duration = frames / rate;
     const old = clip.envelope ?? unityClipEnvelope;
@@ -4064,6 +4147,27 @@ export class Project {
     this.replaceClip(where, next);
   }
 
+  /** A looped warped clip without its loop: it plays straight on from its window start, cut to the `frames` the recording holds from there. */
+  private unloopedWarped(clip: AudioClip, available: number): AudioClip {
+    const warp = clip.warp!;
+    const rate = clip.sampleRate;
+    const wanted = Math.max(1, Math.round((warpBeatToSource(warp, clip.time + clip.duration) - clip.sourceOffset) * rate));
+    const frames = Math.min(wanted, available);
+    const seconds = frames / rate;
+    const old = clip.envelope ?? unityClipEnvelope;
+    const envelope = normalizeClipEnvelope(
+      { gain: old.gain, fadeIn: Math.min(old.fadeIn, seconds), fadeOut: frames === wanted ? Math.min(old.fadeOut, seconds) : 0 },
+      seconds,
+    );
+    const { loop: _loop, envelope: _envelope, ...audio } = clip;
+    return Object.freeze({
+      ...audio,
+      ...sliceAudioSource(clip, 0, frames),
+      duration: frames === wanted ? clip.duration : warpSourceToBeat(warp, clip.sourceOffset + seconds) - clip.time,
+      ...(envelope === unityClipEnvelope ? {} : { envelope }),
+    }) as AudioClip;
+  }
+
   /**
    * Repeat part of a clip's content until the clip ends, or stop repeating with `null`. A MIDI clip takes beats in its own note time from its
    * content start (`{ startBeat, endBeat }`, any positive end); an audio clip takes seconds of its recording (`{ startSeconds, endSeconds }`,
@@ -4085,6 +4189,10 @@ export class Project {
       else if (clip.loop) this.looped(clip, undefined, clip.duration);
       return;
     }
+    if (clip.kind === "audio" && clip.warp) {
+      this.loopWarped(clip, loop);
+      return;
+    }
     const isMidi = clip.kind === "midi";
     if (clip.kind === "midi" && clip.timeBase === "seconds") throw new Error("Project seconds MIDI clips cannot loop: a clip loop is in beats.");
     const raw = (loop ?? {}) as Partial<BeatRange & SecondsRange>;
@@ -4098,6 +4206,174 @@ export class Project {
     if (current && (isMidi ? current.startBeat === start && current.endBeat === end : current.startSeconds === start && current.endSeconds === end))
       return;
     this.looped(clip, isMidi ? { startBeat: start, endBeat: end } : { startSeconds: start, endSeconds: end }, clip.duration);
+  }
+
+  /**
+   * Put an audio clip on the beat grid, change its warp, or take it off with `null`; one Undo step. The clip stays on the timeline where it is, and its place changes
+   * to beats: from now on `time` and `duration` (and the loop) are project beats and follow the tempo. Without `markers`, the clip's start and end become two
+   * markers at the beats they have now, and a clip that was offline-stretched (`AudioClipStretch`) gets one marker per stretch anchor through the current tempo
+   * map and plays its original recording instead of the render. With `markers` the clip keeps its start beat and the markers give the shape; the length in beats
+   * follows from the audio they cover.
+   * With `null` the clip keeps its position and length in seconds under the current tempo map, and moves out of the beat grid. Playback speed is kept by a
+   * varispeed stand-in (a stretch whose render is a resample, with its pitch moving), so it needs in-memory audio and an unlooped clip; a looped warped clip
+   * becomes a looped clip at the speed of the recording. Nothing is rendered: a Workspace renders the pitch-preserving stretch.
+   * Returns the new clip. A clip that already has this warp (or is already unwarped for `null`) is returned unchanged.
+   */
+  setClipWarp(clipId: string, warp: ClipWarpInit | null): AudioClip {
+    assertProjectActive(this);
+    const { clip } = this.clipAndTrack(clipId);
+    if (clip.kind !== "audio") throw new TypeError("Project clip warp needs an audio clip.");
+    const where = this.locate(clipId);
+    const next = untracked(() => (warp === null ? this.unwarped(clip) : this.warped(clip, warp)));
+    if (next === clip) return clip;
+    this.replaceClip(where, next);
+    return next;
+  }
+
+  private warped(clip: AudioClip, init: ClipWarpInit): AudioClip {
+    if (!init || (init.mode !== "stretch" && init.mode !== "repitch")) throw normalizeWarpError();
+    const tempo = this.s.tempoMap;
+    const rate = clip.sampleRate;
+    const stretch = clip.stretch;
+    // The audio the clip plays from: the original of a stretched clip, else its own window.
+    const source: AudioClipSource & AudioSourceSpan = stretch ? stretch.source : audioSource(clip);
+    const offset = source.sourceOffset;
+    const seconds = audioFrameCount(source) / rate;
+    const startBeat = clip.warp ? clip.time : tempo.secondsToBeat(clip.time);
+    const endBeat = clip.warp ? clip.time + clip.duration : tempo.secondsToBeat(clip.time + clip.duration);
+    let markers: readonly WarpMarker[];
+    if (init.markers) markers = init.markers;
+    else if (clip.warp) markers = clip.warp.markers;
+    else if (stretch) {
+      const frames = audioFrameCount(source);
+      markers = [
+        { source: offset, beat: startBeat },
+        ...(stretch.anchors ?? []).map((anchor) => ({
+          source: offset + anchor.sourceFrame / rate,
+          beat: tempo.secondsToBeat(clip.time + anchor.outputFrame / rate),
+        })),
+        { source: offset + frames / rate, beat: endBeat },
+      ];
+    } else
+      markers = [
+        { source: offset, beat: startBeat },
+        { source: offset + seconds, beat: endBeat },
+      ];
+    const placed = placeClipWarp(normalizeClipWarp({ mode: init.mode, markers }), offset, startBeat);
+    if (clip.warp && !init.markers && clip.warp.mode === init.mode) return clip;
+    // A loop moves with the audio it repeats, so it is the same recording seconds on the new markers.
+    let loop: BeatRange | undefined;
+    if (clip.loop) {
+      const range = clip.loop;
+      loop = Object.freeze(
+        clip.warp
+          ? {
+              startBeat: warpSourceToBeat(placed, warpBeatToSource(clip.warp, (range as BeatRange).startBeat)),
+              endBeat: warpSourceToBeat(placed, warpBeatToSource(clip.warp, (range as BeatRange).endBeat)),
+            }
+          : {
+              startBeat: warpSourceToBeat(placed, (range as SecondsRange).startSeconds),
+              endBeat: warpSourceToBeat(placed, (range as SecondsRange).endSeconds),
+            },
+      );
+    }
+    // A looped clip keeps the length it has; any other clip is as long as the audio its markers cover.
+    const duration = loop ? endBeat - startBeat : warpSourceToBeat(placed, offset + seconds) - startBeat;
+    // Fades are seconds of the recording: a stretched clip's are seconds of its render, so they scale back to the original.
+    const prior = clip.envelope ?? unityClipEnvelope;
+    const scale = stretch ? seconds / clip.duration : 1;
+    const envelope = normalizeClipEnvelope(
+      { gain: prior.gain, fadeIn: prior.fadeIn * scale, fadeOut: prior.fadeOut * scale },
+      loop ? FADE_ANY : seconds,
+    );
+    return Object.freeze({
+      kind: "audio" as const,
+      id: clip.id,
+      time: startBeat,
+      ...source,
+      duration,
+      warp: placed,
+      ...(loop ? { loop } : {}),
+      ...(envelope === unityClipEnvelope ? {} : { envelope }),
+      ...(clip.gainAutomation ? { gainAutomation: clip.gainAutomation } : {}),
+    }) as AudioClip;
+  }
+
+  private unwarped(clip: AudioClip): AudioClip {
+    const warp = clip.warp;
+    if (!warp) return clip;
+    const tempo = this.s.tempoMap;
+    const rate = clip.sampleRate;
+    const time = tempo.beatToSeconds(clip.time);
+    const length = tempo.beatToSeconds(clip.time + clip.duration) - time;
+    const { warp: _warp, loop: previous, envelope: _envelope, ...rest } = clip;
+    const old = clip.envelope ?? unityClipEnvelope;
+    if (previous) {
+      // A loop repeats at the recording's own speed: the loop in seconds of the recording, the length from the tempo map.
+      const range = previous as BeatRange;
+      const loop = Object.freeze({ startSeconds: warpBeatToSource(warp, range.startBeat), endSeconds: warpBeatToSource(warp, range.endBeat) });
+      const envelope = normalizeClipEnvelope(old, length);
+      return Object.freeze({ ...rest, time, duration: length, loop, ...(envelope === unityClipEnvelope ? {} : { envelope }) }) as AudioClip;
+    }
+    const window = audioSource(clip);
+    const frames = audioFrameCount(window);
+    const start = clip.sourceOffset;
+    const outputFrames = Math.max(1, Math.round(length * rate));
+    // Knots where the warp changes speed against project time: a marker or a tempo step inside the clip.
+    const beats = new Set<number>();
+    for (const marker of warp.markers) if (marker.beat > clip.time && marker.beat < clip.time + clip.duration) beats.add(marker.beat);
+    for (const change of tempo.changes) if (change.beat > clip.time && change.beat < clip.time + clip.duration) beats.add(change.beat);
+    const knots = [{ sourceFrame: 0, outputFrame: 0 }];
+    for (const beat of [...beats].sort((a, b) => a - b)) {
+      const sourceFrame = Math.round((warpBeatToSource(warp, beat) - start) * rate);
+      const outputFrame = Math.round((tempo.beatToSeconds(beat) - time) * rate);
+      const last = knots[knots.length - 1];
+      if (sourceFrame > last.sourceFrame && outputFrame > last.outputFrame && sourceFrame < frames && outputFrame < outputFrames)
+        knots.push({ sourceFrame, outputFrame });
+    }
+    knots.push({ sourceFrame: frames, outputFrame: outputFrames });
+    const uniform = knots.length === 2 && outputFrames === frames;
+    const scale = length / (frames / rate);
+    const envelope = normalizeClipEnvelope({ gain: old.gain, fadeIn: old.fadeIn * scale, fadeOut: old.fadeOut * scale }, length);
+    if (uniform)
+      return Object.freeze({ ...rest, time, duration: frames / rate, ...(envelope === unityClipEnvelope ? {} : { envelope }) }) as AudioClip;
+    if (!clip.channels) throw new Error("Project clip warp can only be turned off for in-memory audio.");
+    const render = varispeedAudio({ sampleRate: rate, channels: clip.channels }, knots);
+    const next = Object.freeze({
+      kind: "audio" as const,
+      id: clip.id,
+      time,
+      ...recorded(Object.freeze({ sampleRate: rate, channels: Object.freeze(render.channels) })),
+      duration: outputFrames / rate,
+      stretch: Object.freeze({
+        ratio: outputFrames / frames,
+        source: window,
+        ...(knots.length > 2 ? { anchors: Object.freeze(knots.slice(1, -1).map((knot) => Object.freeze({ ...knot }))) } : {}),
+      }),
+      ...(envelope === unityClipEnvelope ? {} : { envelope }),
+      ...(clip.gainAutomation ? { gainAutomation: clip.gainAutomation } : {}),
+    }) as AudioClip;
+    markVarispeed(next);
+    return next;
+  }
+
+  /** `setClipLoop` for a warped clip: the loop is a range of beats on the markers' axis, inside the audio the recording holds. */
+  private loopWarped(clip: AudioClip, loop: BeatRange | SecondsRange): void {
+    const { startBeat, endBeat } = (loop ?? {}) as Partial<BeatRange>;
+    if (typeof startBeat !== "number" || typeof endBeat !== "number")
+      throw new RangeError("Project warped clip loop needs { startBeat, endBeat }: a warped clip repeats a range of beats.");
+    const warp = clip.warp!;
+    if (
+      !Number.isFinite(startBeat) ||
+      !Number.isFinite(endBeat) ||
+      !(startBeat < endBeat) ||
+      warpBeatToSource(warp, startBeat) < -1e-9 ||
+      warpBeatToSource(warp, endBeat) > clip.sourceLength + 1e-9
+    )
+      throw new RangeError("Project clip loop needs start < end inside the clip's content.");
+    const current = clip.loop as BeatRange | undefined;
+    if (current && current.startBeat === startBeat && current.endBeat === endBeat) return;
+    this.looped(clip, { startBeat, endBeat }, clip.duration);
   }
 
   /** A clip on the timeline or in a Session slot, by ID; undefined when there is none. */
@@ -4192,7 +4468,7 @@ export class Project {
     const where = this.locate(clipId);
     const { clip } = where;
     if (clip.kind !== "audio") throw new Error("Project clip envelope needs an audio clip.");
-    const envelope = normalizeClipEnvelope(settings, clip.duration);
+    const envelope = normalizeClipEnvelope(settings, clip.warp ? (clip.loop ? FADE_ANY : audioFrameCount(clip) / clip.sampleRate) : clip.duration);
     const { envelope: previous, ...audio } = clip;
     const old = previous ?? unityClipEnvelope;
     if (envelope.gain === old.gain && envelope.fadeIn === old.fadeIn && envelope.fadeOut === old.fadeOut) return clip;
@@ -4230,6 +4506,7 @@ export class Project {
   /** Apply a prepared render only to the exact clip revision the processor borrowed. */
   applyAudioClipStretch(expected: AudioClip, ratio: number, rendered?: ProjectAudio, warp: readonly ClipStretchAnchor[] = []): AudioClip {
     assertProjectActive(this);
+    if (expected.warp) throw new Error("Project clip is warped: turn the warp off with setClipWarp before stretching it.");
     const { where, next } = this.stretchedClip(expected, ratio, rendered, warp);
     if (next === expected) return expected;
     this.replaceClip(where, next);
@@ -4363,12 +4640,99 @@ export class Project {
     });
   }
 
+  /**
+   * The part `[from, to)` of a warped audio clip, in project beats, as a clip of its own. The window is cut where the markers put the two beats,
+   * rounded to a sample, so the piece starts and ends on the beats its samples play at (within a sample). With `pieces`, the piece keeps the
+   * markers inside it and one at each edge (a split); otherwise it keeps them all (a resize, which can still reveal the audio around it).
+   */
+  private warpedSegment(clip: AudioClip, from: number, to: number, id: string, pieces: boolean): AudioClip {
+    const warp = clip.warp!;
+    const rate = clip.sampleRate;
+    const own = Math.round(clip.sourceOffset * rate);
+    const end = clip.time + clip.duration;
+    const near = (a: number, b: number) => Math.abs(a - b) < 1e-9;
+    if (clip.loop) return this.loopedWarpedSegment(clip, from, to, id);
+    const windowFrames = audioFrameCount(clip);
+    const first = near(from, clip.time) ? own : Math.round(warpBeatToSource(warp, from) * rate);
+    const last = near(to, end) ? own + windowFrames : Math.round(warpBeatToSource(warp, to) * rate);
+    if (first >= last) throw new RangeError("Project audio trim needs at least one sample.");
+    const time = first === own ? clip.time : warpSourceToBeat(warp, first / rate);
+    const stop = last === own + windowFrames ? end : warpSourceToBeat(warp, last / rate);
+    const playback = sliceAudioSource(clip, first - own, last - own);
+    const seconds = (last - first) / rate;
+    const old = clip.envelope ?? unityClipEnvelope;
+    const envelope = normalizeClipEnvelope(
+      {
+        gain: old.gain,
+        fadeIn: first === own ? Math.min(old.fadeIn, seconds) : 0,
+        fadeOut: last === own + windowFrames ? Math.min(old.fadeOut, seconds) : 0,
+      },
+      seconds,
+    );
+    const inside = warp.markers.filter((marker) => marker.beat > time + 1e-9 && marker.beat < stop - 1e-9);
+    const kept: AudioClipWarp = pieces
+      ? Object.freeze({
+          mode: warp.mode,
+          markers: Object.freeze([
+            Object.freeze({ source: first / rate, beat: time }),
+            ...inside,
+            Object.freeze({ source: last / rate, beat: stop }),
+          ] as WarpMarker[]),
+        })
+      : warp;
+    return Object.freeze({
+      kind: "audio" as const,
+      id,
+      time,
+      ...playback,
+      duration: stop - time,
+      warp: kept,
+      ...(envelope === unityClipEnvelope ? {} : { envelope }),
+      ...(clip.gainAutomation ? { gainAutomation: shiftedGainAutomation(clip.gainAutomation, (first - own) / rate) } : {}),
+    });
+  }
+
+  /**
+   * The part `[from, to)` project beats of a looped warped clip. It starts where the loop's playback is at `from`, so a trimmed clip plays what it
+   * played before; the markers and the loop move together so the new window start plays at the clip's new start, and the window runs to the end of
+   * the recording so the loop can play any part of it.
+   */
+  private loopedWarpedSegment(clip: AudioClip, from: number, to: number, id: string): AudioClip {
+    const warp = clip.warp!;
+    const loop = clip.loop as BeatRange;
+    const rate = clip.sampleRate;
+    const own = Math.round(clip.sourceOffset * rate);
+    if (!(from < to)) throw new RangeError("Project audio trim needs at least one sample.");
+    const unmoved = Math.abs(from - clip.time) < 1e-9;
+    const first = unmoved ? own : Math.round(warpBeatToSource(warp, warpContentBeat(from, loop, clip.time)) * rate);
+    const recording = recordingOf(clip);
+    if (recording.offset + (first - own) < 0) throw outsideRecording();
+    const playback = sliceAudioSource(clip, first - own, recording.frames - recording.offset);
+    // The window now starts at `first`, which plays at project beat `from`: relabel the content beats by the difference.
+    const delta = unmoved ? 0 : from - warpSourceToBeat(warp, first / rate);
+    const old = clip.envelope ?? unityClipEnvelope;
+    const keepsEnd = Math.abs(to - (clip.time + clip.duration)) < 1e-9;
+    const envelope = normalizeClipEnvelope({ gain: old.gain, fadeIn: unmoved ? old.fadeIn : 0, fadeOut: keepsEnd ? old.fadeOut : 0 }, FADE_ANY);
+    return Object.freeze({
+      kind: "audio" as const,
+      id,
+      time: from,
+      ...playback,
+      duration: to - from,
+      warp: shiftClipWarp(warp, delta),
+      loop: Object.freeze({ startBeat: loop.startBeat + delta, endBeat: loop.endBeat + delta }),
+      ...(envelope === unityClipEnvelope ? {} : { envelope }),
+      ...(clip.gainAutomation ? { gainAutomation: shiftedGainAutomation(clip.gainAutomation, (first - own) / rate) } : {}),
+    });
+  }
+
   /** Extract a local interval without changing the source clip. */
   private segment(clip: AudioClip, start: number, end: number, id: string): AudioClip {
     return untracked(() => this.segmentUntracked(clip, start, end, id));
   }
 
   private segmentUntracked(clip: AudioClip, start: number, end: number, id: string): AudioClip {
+    if (clip.warp) return this.warpedSegment(clip, clip.time + start, clip.time + end, id, true);
     if (clip.loop) return this.loopedAudioSegment(clip, clip.loop as SecondsRange, start, end, id);
     const first = Math.round(start * clip.sampleRate);
     const last = Math.round(end * clip.sampleRate);
@@ -4485,6 +4849,11 @@ export class Project {
     }
     if (!Number.isFinite(start) || !Number.isFinite(end)) throw outsideRecording();
     const rate = clip.sampleRate;
+    if (clip.warp) {
+      const slipped = untracked(() => this.slippedWarped(clip, start, end));
+      this.replaceClip(where, slipped);
+      return slipped;
+    }
     if (clip.loop) {
       const resized = untracked(() => this.slippedLoop(clip, start, end));
       this.replaceClip(where, resized);
@@ -4500,6 +4869,58 @@ export class Project {
     this.replaceClip(where, resized);
     this.retire(clip);
     return resized;
+  }
+
+  /**
+   * A warped clip that plays recording seconds `[start, end)` from the same beat it started at. The markers slide along the recording so `start`
+   * plays at `clip.time`; the clip's length in beats is what `end - start` seconds take under the markers. A looped clip loops that range instead
+   * and keeps its length.
+   */
+  private slippedWarped(clip: AudioClip, start: number, end: number): AudioClip {
+    const rate = clip.sampleRate;
+    const own = Math.round(clip.sourceOffset * rate);
+    const first = Math.round(start * rate);
+    const last = Math.round(end * rate);
+    if (first >= last) throw outsideRecording();
+    const recording = recordingOf(clip);
+    const warp = shiftClipWarp(clip.warp!, 0, (first - own) / rate);
+    const gainAutomation = clip.gainAutomation && shiftedGainAutomation(clip.gainAutomation, (first - own) / rate);
+    if (clip.loop) {
+      if (first < 0 || last > recording.frames) throw outsideRecording();
+      const playback = sliceAudioSource(clip, first - own, recording.frames - recording.offset);
+      return Object.freeze({
+        kind: "audio" as const,
+        id: clip.id,
+        time: clip.time,
+        ...playback,
+        duration: clip.duration,
+        warp,
+        loop: Object.freeze({ startBeat: clip.time, endBeat: warpSourceToBeat(warp, last / rate) }),
+        ...(clip.envelope ? { envelope: clip.envelope } : {}),
+        ...(gainAutomation ? { gainAutomation } : {}),
+      });
+    }
+    const playback = sliceAudioSource(clip, first - own, last - own);
+    const seconds = (last - first) / rate;
+    const old = clip.envelope ?? unityClipEnvelope;
+    const envelope = normalizeClipEnvelope(
+      {
+        gain: old.gain,
+        fadeIn: first === own ? Math.min(old.fadeIn, seconds) : 0,
+        fadeOut: last === own + audioFrameCount(clip) ? Math.min(old.fadeOut, seconds) : 0,
+      },
+      seconds,
+    );
+    return Object.freeze({
+      kind: "audio" as const,
+      id: clip.id,
+      time: clip.time,
+      ...playback,
+      duration: warpSourceToBeat(warp, last / rate) - clip.time,
+      warp,
+      ...(envelope === unityClipEnvelope ? {} : { envelope }),
+      ...(gainAutomation ? { gainAutomation } : {}),
+    });
   }
 
   /** A looped audio clip that loops recording seconds `[start, end)` and starts from `start`, in the same place with the same length. */
@@ -4539,6 +4960,11 @@ export class Project {
   private resizeUntracked(clip: ProjectClip, edges: { start?: number; end?: number }): ProjectClip {
     const { start, end } = edges;
     if ((start !== undefined && !Number.isFinite(start)) || (end !== undefined && !Number.isFinite(end))) throw outsideRecording();
+    if (clip.kind === "audio" && clip.warp) {
+      const moved = this.warpedSegment(clip, start ?? clip.time, end ?? clip.time + clip.duration, clip.id, false);
+      if (moved.time < -1e-9) throw new RangeError("Project clips cannot start before 0.");
+      return moved.time < 0 ? movedAudio(moved, 0) : moved;
+    }
     if (clip.kind === "audio") {
       const rate = clip.sampleRate;
       const frames = Math.round(clip.duration * rate);
