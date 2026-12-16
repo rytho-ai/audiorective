@@ -359,6 +359,42 @@ project.clipTimeSeconds(clip); // still 12
 
 Loops carry limits in the Session and in file-backed audio: read `setClipLoop` in the [Reference](./daw-reference.md#reference) before relying on them.
 
+## Warped audio
+
+`project.setClipWarp(clipId, { mode })` puts an audio clip on the beat grid: from then on its `time`, `duration` and `loop` are project beats, so the clip keeps its bars when the tempo changes. A clip without a warp is unchanged and stays in seconds. Use it for a loop that has to follow the song; use the [offline stretch](#pitch-preserving-clip-stretch) for a fixed render.
+
+A warp is a list of markers, each tying a second of the recording to a project beat; the audio plays at one steady speed between two markers. Without `markers` the clip's start and end become the two markers at the beats they have now.
+
+```ts
+import type { Project } from "@audiorective/daw";
+
+declare const project: Project;
+declare const clipId: string;
+declare const trackId: string;
+
+project.edit("Warp loop", () => {
+  // The loop's 4 beats are its first 2.667 seconds: play them over 4 song beats from beat 8.
+  project.setClipWarp(clipId, {
+    mode: "stretch",
+    markers: [
+      { source: 0, beat: 0 },
+      { source: 2.667, beat: 4 },
+    ],
+  });
+  project.moveClip(clipId, trackId, 8); // beats, like every edit of a warped clip
+});
+project.setTempoChanges([{ beat: 16, bpm: 90 }]); // the clip stays on beats 8 to 12
+project.setClipWarp(clipId, null); // off: the same seconds position and length it has now
+```
+
+- **Edits are in beats.** `moveClip`, `duplicateClip`, `resizeClip`, `splitClip`, `setClipLoop` (`{ startBeat, endBeat }`), `setClipSourceRange` (a slip: the markers slide along the recording) and `rippleDelete` take beats for a warped clip, in `applyEdits` as well. A split divides the markers and puts one at the cut.
+- **Fades and the source window stay in seconds of the recording** and are mapped through the markers.
+- **One conversion point.** `project.clipTimeSeconds(clip)` and `project.clipSpanSeconds(clip)` give a clip's place in project seconds whatever its unit; a track's clips are kept in that order.
+- **For a player or a ruler,** `warpBeatToSource(warp, beat)` gives the recording second at a project beat, and `warpChangePoints(warp, tempoMap, { fromBeat, toBeat })` lists the beats where the speed changes (a tempo step, a marker, a loop wrap), so a player schedules one segment per interval and not one per tick.
+- **From an offline stretch:** `setClipWarp(id, { mode })` on a stretched clip turns its anchors into markers and plays the original recording.
+- **Saving:** a warped clip is written as `Warps` in beats with one `Warp` per marker, and a beat-warped clip from another DAW opens as a warped clip. See [Audio files, warps, video](./dawproject-support.md#audio-files-warps-video).
+- **Playback:** a Workspace plays a warped clip at the recording's own speed from its start, without the warp, a loop or the stretch. A Session slot cannot hold one.
+
 ## Pitch-preserving clip stretch
 
 `Workspace.prepareAudioClipStretch(clipId, ratio, processor, { anchors?, signal? })` renders a stretched clip without touching the Project, and the app applies it inside its own undo transaction.
