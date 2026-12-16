@@ -9,12 +9,18 @@ import { clipTimedEvents, type TimedEvent } from "./clip-events";
 import { clipGainAt } from "./clip-envelope";
 import { scheduleClipEnvelope } from "./schedule-clip-envelope";
 import { audioClipTimeMap, audioFrameCount, audioRecording } from "./model";
-import type { AudioClip, AudioClipGainAutomation, PcmAudioClip } from "./model";
+import type { AudioClip, AudioClipGainAutomation, PcmAudioClip, ProjectClip } from "./model";
 import { audioLoopFrames, audioLoopSourceFrame, loopedGainPoints } from "./clip-loop";
 import type { SecondsRange } from "./project-edits";
 import type { AudioMedia } from "./media";
 import { TempoMap } from "./tempo-map";
 import { audioChunkSeconds, type AudioClipWindow, type AudioHandle, type TrackRuntime } from "./track-runtime";
+import { Engine } from "./warp-playback";
+import type { WarnFn } from "./workspace-warning";
+import type { StretchFactory } from "@audiorective/player";
+
+/** How many seconds ahead of the playhead a warped clip's audio is put into a stretch node. */
+const warpPrepareSeconds = 4;
 
 /** The latest message playback sent a device for one state key, when, and what puts it back at rest (undefined for a controller that is never reset). */
 type DeviceState = { data: Uint8Array; rest?: Uint8Array; atRest: boolean; when: number };
@@ -86,6 +92,8 @@ export class ClipScheduler {
   private readonly abutting = new Set<string>();
   /** Audio clips that start right where another clip of the same track ends (the right half of a split); refreshed every window. */
   private readonly continued = new Set<string>();
+  /** Real-time playback of warped clips (live contexts only). */
+  private readonly warps: Engine;
 
   constructor(
     private readonly context: AudioContext,
@@ -93,7 +101,26 @@ export class ClipScheduler {
     private readonly reportError: (error: Error | null) => void,
     /** Whether a note of track `trackId` sent at semitone `pitch` sounds (the track's pitch mute and solo). A note-on it refuses is not sent. */
     private readonly audible: (trackId: string, pitch: number) => boolean = () => true,
-  ) {}
+    /** Warped clips: the Signalsmith factory (`false` or none installed: warped stretch clips play by repitch) and where the engine reports a warning. */
+    warps: { factory?: StretchFactory | false; warn?: WarnFn } = {},
+  ) {
+    this.warps = new Engine(
+      {
+        context,
+        cut: () => {
+          const at = this.cutAt === undefined ? undefined : (this.cutAt = Math.max(this.cutAt, this.context.currentTime + minLead));
+          if (at !== undefined) this.cut = { at, until: at + (this.cutLoose ? 0.3 : 0.5), loose: this.cutLoose };
+          return at;
+        },
+        fadesIn: (when) => {
+          const cut = this.activeCut();
+          return cut !== null && (when <= cut.at + 1e-6 || (cut.loose && when <= this.context.currentTime + 0.1));
+        },
+        warn: warps.warn ?? (() => {}),
+      },
+      warps.factory,
+    );
+  }
 
   /** Schedule one tick window of every track's MIDI events and audio clips, through the loop fold. */
   scheduleArrangement(
@@ -135,11 +162,24 @@ export class ClipScheduler {
       for (const clip of runtime.clips) {
         if (clip.kind === "audio") {
           const destination = runtime.session?.arrangementInput ?? runtime.input;
+          if (clip.warp && this.warps.live) {
+            for (const segment of segments)
+              this.scheduleWarpedWindow(clip, destination, `track:${runtime.id}`, spanOf(segment), window, map, this.scheduled);
+            continue;
+          }
           const playing = this.unwarped(clip);
           for (const segment of clip.media ? mediaSegments : segments)
             this.scheduleAudioClipWindow(playing, destination, spanOf(segment), window, this.scheduled);
         }
       }
+      if (this.warps.live && segments.length)
+        this.prepareWarpsAhead(
+          runtime.clips,
+          runtime.session?.arrangementInput ?? runtime.input,
+          `track:${runtime.id}`,
+          spanOf(segments[0]).start,
+          map,
+        );
       const host = runtime.midi;
       if (!host) continue;
       // The track's clip events on the beat axis; a note with detune or expression reaches a device that is not the built-in sampler as MPE.
@@ -184,6 +224,78 @@ export class ClipScheduler {
       }
     }
     this.chasePending = false;
+    this.pumpWarps(window.time.current, window.time.lookAheadEnd);
+  }
+
+  /** Warped clips the playhead reaches in the next few seconds have their audio put into a node of the track's pool: the two next ones, as it has two nodes. */
+  private prepareWarpsAhead(clips: readonly ProjectClip[], destination: AudioNode, poolKey: string, from: number, map: TempoMap): void {
+    const upcoming = clips
+      .filter((clip): clip is AudioClip => clip.kind === "audio" && !!clip.warp)
+      .map((clip) => ({ clip, start: map.beatToSeconds(clip.time), end: map.beatToSeconds(clip.time + clip.duration) }))
+      .filter(({ start, end }) => end > from && start < from + warpPrepareSeconds)
+      .sort((a, b) => a.start - b.start)
+      .slice(0, 2);
+    for (const { clip } of upcoming) void this.warps.prepare(poolKey, destination, clip);
+  }
+
+  /**
+   * Schedule one window of a warped clip: its voice (on a node of the pool named by `poolKey`) plans the changes of playback speed and position that fall
+   * in `span` and sends the ones that are due. In an offline render the clip plays unwarped, as before.
+   */
+  scheduleWarpedWindow(
+    clip: AudioClip,
+    destination: AudioNode,
+    poolKey: string,
+    span: AudioClipWindow,
+    window: TickWindow<Record<never, never>>,
+    map: TempoMap,
+    scheduled: Map<string, AudioHandle>,
+  ): void {
+    if (!this.warps.live) return this.scheduleAudioClipWindow(this.unwarped(clip, map), destination, span, window, scheduled);
+    if (map.beatToSeconds(clip.time) >= span.end || map.beatToSeconds(clip.time + clip.duration) <= span.start || this.isSkipped(clip)) return;
+    let voice = scheduled.get(clip.id) as ReturnType<Engine["voice"]> | undefined;
+    const fresh = !voice;
+    if (!voice) {
+      voice = this.warps.voice(poolKey, destination, clip);
+      if (!voice) return;
+      const created = voice;
+      scheduled.set(clip.id, created);
+      created.onEnded(() => {
+        if (scheduled.get(clip.id) === created) scheduled.delete(clip.id);
+      });
+    }
+    voice.plan(clip, span, map, window.time.current);
+    if (fresh) window.own(voice, Math.max(0, span.audioTime(Math.max(span.start, map.beatToSeconds(clip.time)))));
+  }
+
+  /** Put the audio of a warped clip into its engine ahead of its start; resolves when it is in (an offline context has nothing to prepare). */
+  prepareWarped(poolKey: string, destination: AudioNode, clip: AudioClip): Promise<void> {
+    return this.warps.live ? this.warps.prepare(poolKey, destination, clip) : Promise.resolve();
+  }
+
+  /** Send the changes of every warped voice that fall in the look-ahead, and end the voices that are done. */
+  pumpWarps(now: number, horizon: number): void {
+    this.warps.pump(now, horizon);
+  }
+
+  /** Put the audio of the warped clips of `tracks` that play at `position` (or within half a second of it) into their nodes, so a start or seek can wait for it. */
+  prepareWarpedAt(tracks: Iterable<TrackRuntime>, position: number, map: TempoMap): Promise<void> | undefined {
+    if (!this.warps.live) return undefined;
+    const reads: Promise<void>[] = [];
+    for (const runtime of tracks)
+      for (const clip of runtime.clips)
+        if (clip.kind === "audio" && clip.warp) {
+          const start = map.beatToSeconds(clip.time);
+          if (start < position + 0.5 && map.beatToSeconds(clip.time + clip.duration) > position)
+            reads.push(this.warps.prepare(`track:${runtime.id}`, runtime.session?.arrangementInput ?? runtime.input, clip));
+        }
+    if (reads.length) return Promise.all(reads).then(() => undefined);
+    return undefined;
+  }
+
+  /** Release every warped voice and node (the workspace is disposed). */
+  disposeWarps(): void {
+    this.warps.dispose();
   }
 
   /** Whether a clip's own message of `runtime`'s track plays: a track lane replaces the clips' events for the same controller (the lane wins, as an automation lane does over clip content in a DAW). */
@@ -413,13 +525,15 @@ export class ClipScheduler {
   }
 
   /** Load media needed at the transport boundary before it starts. */
-  prefetchMediaAt(tracks: Iterable<TrackRuntime>, position: number): Promise<void> | undefined {
+  prefetchMediaAt(tracks: Iterable<TrackRuntime>, position: number, map: TempoMap = this.tempo): Promise<void> | undefined {
     tracks = [...tracks];
     this.prune(tracks);
     const reads: Promise<AudioBuffer | void>[] = [];
+    const warped = this.prepareWarpedAt(tracks, position, map);
+    if (warped) reads.push(warped);
     for (const track of tracks) {
       for (const stored of track.clips) {
-        const clip = stored.kind === "audio" ? this.unwarped(stored) : stored;
+        const clip = stored.kind === "audio" ? this.unwarped(stored, map) : stored;
         if (clip.kind !== "audio" || !clip.media || this.isSkipped(clip) || clip.time >= position + 0.5 || position >= clip.time + clip.duration)
           continue;
         if (clip.loop) {
@@ -447,24 +561,24 @@ export class ClipScheduler {
     if (reads.length) return Promise.all(reads).then(() => undefined);
   }
 
-  /** Warped clips as the last tempo map places them, played at the recording's own speed; the beat grid has no playback path yet. */
+  /** Warped clips as the last tempo map places them, played at the recording's own speed: what an offline render does until it follows the beat grid. */
   private readonly unwarpedViews = new WeakMap<AudioClip, { tempo: TempoMap; view: AudioClip }>();
 
   /**
    * A warped clip as a plain clip at its place in seconds, playing its window once at the recording's speed (a warp and a loop are not applied).
    * Any other clip is returned as it is. The same view is returned until the tempo map changes.
    */
-  private unwarped(clip: AudioClip): AudioClip {
+  private unwarped(clip: AudioClip, tempo: TempoMap = this.tempo): AudioClip {
     if (!clip.warp) return clip;
     const known = this.unwarpedViews.get(clip);
-    if (known?.tempo === this.tempo) return known.view;
+    if (known?.tempo === tempo) return known.view;
     const { warp: _warp, loop: _loop, ...rest } = clip;
     const view = Object.freeze({
       ...rest,
-      time: this.tempo.beatToSeconds(clip.time),
+      time: tempo.beatToSeconds(clip.time),
       duration: audioFrameCount(clip) / clip.sampleRate,
     }) as AudioClip;
-    this.unwarpedViews.set(clip, { tempo: this.tempo, view });
+    this.unwarpedViews.set(clip, { tempo, view });
     return view;
   }
 

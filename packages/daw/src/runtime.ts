@@ -29,7 +29,7 @@ import { AutomationBinding, AutomationCurve, audioParamTarget, type AutomationPo
 import { windowPoints } from "@audiorective/core/internal";
 import { WebClapHost } from "@audiorective/host/webclap";
 import { ClipLauncher, type Clip as SessionClip, type ClipSpec } from "@audiorective/launcher";
-import type { WaveStretchAnchor, WaveStretchProcessor } from "@audiorective/player";
+import type { StretchFactory, WaveStretchAnchor, WaveStretchProcessor } from "@audiorective/player";
 import { effectInsertWarning } from "./internal/effect-warning";
 import { makeWarning, type WarnFn, type WorkspaceWarning, type WorkspaceWarningCode } from "./workspace-warning";
 import { automatedKey, effectsNeedPrepare, TrackEffects, type CustomSlotHost, type ModulationHost } from "./track-effects";
@@ -134,6 +134,12 @@ export type WorkspaceOptions = {
    * changed pitch) and `warnings` says so once. A render that fails leaves that clip on varispeed with a warning. `prepareAudioClipStretch` takes its own processor.
    */
   stretch?: WaveStretchProcessor;
+  /**
+   * The Signalsmith Stretch factory that plays warped audio clips in real time (the default export of the optional `signalsmith-stretch` package). Default: the Workspace imports that package itself
+   * the first time a warped `"stretch"` clip plays. Pass `false` to skip it: warped `"stretch"` clips then play by repitch (the pitch moves with the speed) and `warnings` says so once per clip, as when the package is not installed.
+   * An offline render plays warped clips unwarped whatever this is, until offline playback follows the beat grid.
+   */
+  warpStretch?: StretchFactory | false;
   /**
    * App-defined effects, from `defineEffect`: a track's `custom` insert names one by `effect` ID and this Workspace builds it with the definition's `create`. Passed on to every offline render
    * (`deviceOptions`), and not saved in the file: pass it again when opening. A slot whose ID is not listed passes dry audio and adds a warning to `cells.warnings`. IDs must be unique.
@@ -417,6 +423,7 @@ export class Workspace {
         this.mediaError.value = error?.message ?? null;
       },
       (trackId, pitch) => this.pitchAudible(trackId, pitch),
+      { factory: options.warpStretch, warn: (message, code) => this.warn(message, code) },
     );
     this.output = context.createGain();
     this.mixer = new Mixer(context, this.output, this.tracks, () => this.project, {
@@ -2682,7 +2689,11 @@ export class Workspace {
   }
 
   private prefetchMediaAt(position: number): Promise<void> | undefined {
-    return this.scheduler.prefetchMediaAt(this.tracks.values(), position);
+    return this.scheduler.prefetchMediaAt(
+      this.tracks.values(),
+      position,
+      untracked(() => this.project.tempoMap),
+    );
   }
 
   private async captureStates(): Promise<void> {
@@ -2803,6 +2814,7 @@ export class Workspace {
     this.audition.stop();
     this.stretch.abortAll();
     this.clock.dispose();
+    this.scheduler.disposeWarps();
     this.levelMeters.dispose();
     this.disposeTracks();
     this.output.disconnect();

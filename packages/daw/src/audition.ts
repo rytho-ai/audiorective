@@ -285,20 +285,26 @@ export class Audition {
     for (const track of tracks)
       if (track.kind === "midi" && !this.tracks().get(track.id)?.midi)
         throw new Error(`Workspace range audition needs an instrument on MIDI track "${track.id}".`);
-    const { clips, midiClips } = untracked(() => {
+    const { clips, midiClips, trackOf } = untracked(() => {
       const project = this.project();
       const audio: AudioClip[] = [];
       const midi: MidiClip[] = [];
+      const owners = new Map<string, string>();
       for (const track of tracks)
         for (const clip of track.clips) {
           if (clip.kind === "audio") {
-            // A warped clip has no playback path yet, so a range audition leaves it out.
-            if (!clip.warp && clip.time < end && clip.time + clip.duration > start) audio.push(clip);
+            // A warped clip is in beats: its span comes from the tempo map.
+            const span = project.clipSpanSeconds(clip);
+            if (span.start < end && span.end > start) {
+              audio.push(clip);
+              owners.set(clip.id, track.id);
+            }
           } else midi.push(clip);
         }
       return {
         clips: audio,
         midiClips: midi.filter((clip) => project.clipTimeSeconds(clip, 0) < end && project.clipTimeSeconds(clip, clip.duration) > start),
+        trackOf: owners,
       };
     });
     if (!clips.length && !midiClips.length) throw new Error("Workspace range audition needs a clip in the selected range.");
@@ -313,6 +319,8 @@ export class Audition {
       if (this.current !== audition) return;
       await Promise.all(
         clips.map((clip) => {
+          // A warped clip's audio goes into its engine before the audition starts.
+          if (clip.warp) return this.scheduler.prepareWarped(`audition:${trackOf.get(clip.id)}`, this.output, clip);
           if (!clip.media || clip.time >= start + 0.15) return undefined;
           const index = Math.floor(Math.max(0, start - clip.time) / audioChunkSeconds);
           return this.scheduler.loadMediaBuffer(clip, index);
@@ -349,7 +357,10 @@ export class Audition {
               audioTime: (time) => slice.when + (time - slice.start),
               keyPrefix: `${slice.cycle}:`,
             };
-            for (const clip of clips) this.scheduler.scheduleAudioClipWindow(clip, this.output, span, window, scheduled);
+            for (const clip of clips) {
+              if (!clip.warp) this.scheduler.scheduleAudioClipWindow(clip, this.output, span, window, scheduled);
+              else if (map) this.scheduler.scheduleWarpedWindow(clip, this.output, `audition:${trackOf.get(clip.id)}`, span, window, map, scheduled);
+            }
             if (!map) continue;
             // A slice that starts a pass, or the first one scheduled, brings each instrument to what the range start needs.
             const begins = !began || slice.start <= start + 1e-9;
@@ -365,6 +376,7 @@ export class Audition {
             }
             began = true;
           }
+          this.scheduler.pumpWarps(window.time.current, window.time.lookAheadEnd);
         },
       });
       audition.clock = clock;
