@@ -407,6 +407,8 @@ export class Workspace {
       () => this.project,
       this.scheduler,
       () => this.disposed,
+      () => this.tracks,
+      () => untracked(() => this.project.tempoMap),
     );
     if (options.destination) this.output.connect(options.destination);
     this.timeline = new Timeline({ audioContext: context, bpm: project.bpm });
@@ -998,6 +1000,8 @@ export class Workspace {
     if (this.disposed) throw new Error("Workspace is disposed.");
     this.recordCurrentProject();
     this.audition.stopStale();
+    // The MIDI tracks' instruments are about to be replaced: a range audition playing them ends while the old ones can still stop their notes.
+    this.audition.stopForRebuild();
     this.stop();
     this.activeTempoMap = this.project.tempoMap;
     this.clock.meter.value = [...this.project.signature];
