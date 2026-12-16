@@ -330,8 +330,9 @@ button:focus-visible {
   font-size: 13px;
 }
 
-/* ── in-scene labels (CSS2D): cream paper museum labels ──
- * The root is a zero-size point on the exhibit; the card floats above it and a thin stem runs down to the point. */
+/* ── in-scene labels (CSS2D): smoked-glass gallery labels ──
+ * The root is a zero-size point on the exhibit; the card floats above it and a thin stem of warm light runs down to the point.
+ * Dark glass sits in the night room instead of glowing over it; the name is set in the serif, the distance and bearing on their own line. */
 .sg-plac {
   --stem: 34px;
   position: relative;
@@ -347,48 +348,56 @@ button:focus-visible {
   transform: translateX(-50%);
   box-sizing: border-box;
   width: max-content;
-  max-width: 230px;
-  padding: 8px 11px;
+  max-width: 320px;
+  padding: 7px 12px 8px;
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  background: #ece4d3;
-  color: #1f1a14;
-  border-radius: 2px;
-  box-shadow:
-    0 1px 0 rgba(0, 0, 0, 0.25),
-    0 10px 24px rgba(0, 0, 0, 0.45);
-  font-family: "Noto Sans TC", Inter, sans-serif;
+  gap: 2px;
+  background: rgba(16, 13, 10, 0.72);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  color: var(--sg-text);
+  border: 1px solid rgba(236, 228, 211, 0.14);
+  border-top: 1px solid rgba(232, 176, 74, 0.65);
+  border-radius: 4px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5);
+  font-family: Inter, "Noto Sans TC", sans-serif;
 }
 .sg-card-head {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  white-space: nowrap;
+  flex-direction: column;
+  gap: 2px;
 }
 .sg-card-name {
   margin: 0;
   font-family: var(--sg-serif);
   font-weight: 600;
   font-size: 14px;
-  letter-spacing: 0.04em;
+  line-height: 1.25;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
 }
 .sg-card-meta {
-  font-size: 12px;
-  color: #5b5246;
+  font-size: 10.5px;
+  line-height: 1.4;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--sg-amber);
 }
 .sg-card-line {
-  margin: 0;
-  font-size: 11.5px;
-  line-height: 1.55;
-  color: #5b5246;
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--sg-soft);
   white-space: nowrap;
 }
 .sg-card-act {
   display: flex;
-  gap: 14px;
-  margin-top: 3px;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-top: 6px;
+  padding-top: 7px;
+  border-top: 1px solid var(--sg-line);
   font-size: 12px;
 }
 .sg-card [hidden] {
@@ -400,17 +409,22 @@ button:focus-visible {
   border: 0;
   padding: 0;
   font:
-    500 12px "Noto Sans TC",
-    Inter,
+    500 12px Inter,
+    "Noto Sans TC",
     sans-serif;
-  color: #9a5b10;
+  color: var(--sg-amber);
   cursor: pointer;
 }
 .sg-card-link:hover {
   text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.sg-card-link:focus-visible {
+  outline: 2px solid var(--sg-amber);
+  outline-offset: 2px;
 }
 .sg-card-alt {
-  color: #8a7f6f;
+  color: var(--sg-muted);
 }
 .sg-stem {
   position: absolute;
@@ -418,35 +432,55 @@ button:focus-visible {
   bottom: 0;
   width: 1px;
   height: var(--stem);
-  background: linear-gradient(rgba(236, 228, 211, 0.67), rgba(236, 228, 211, 0));
+  background: linear-gradient(rgba(232, 176, 74, 0.7), rgba(232, 176, 74, 0));
+}
+.sg-stem::after {
+  content: "";
+  position: absolute;
+  left: -2px;
+  bottom: -2px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: rgba(232, 176, 74, 0.8);
 }
 .sg-plac.is-selected {
   --stem: 52px;
 }
 .sg-plac.is-selected .sg-card {
-  width: 248px;
+  width: 250px;
   max-width: none;
-  padding: 12px 14px;
-  gap: 6px;
+  padding: 11px 14px 12px;
+  gap: 3px;
+  border-color: rgba(236, 228, 211, 0.22);
+  border-top-color: var(--sg-amber);
 }
 .sg-plac.is-selected .sg-card-name {
-  font-size: 17px;
+  font-size: 18px;
+  white-space: normal;
 }
 .sg-plac.is-selected .sg-card-line {
   white-space: normal;
 }
 .sg-plac.is-dim {
-  opacity: 0.55;
+  opacity: 0.5;
 }
 .sg-plac-table {
   --stem: 24px;
-  opacity: 0.78;
+  opacity: 0.8;
 }
 .sg-plac-table .sg-card {
-  padding: 7px 10px;
+  padding: 6px 10px 7px;
 }
 .sg-plac-table .sg-card-name {
   font-size: 13px;
+}
+@media (prefers-reduced-transparency: reduce) {
+  .sg-card {
+    background: rgb(16, 13, 10);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }
 .sg-plac-you {
   width: auto;
