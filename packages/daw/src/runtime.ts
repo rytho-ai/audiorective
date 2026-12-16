@@ -37,7 +37,7 @@ import type { EffectDefinition } from "./effect-preset";
 import { GeneratorPlayback, type GeneratorHost } from "./generator-playback";
 import type { GeneratedNote, GeneratorDefinition } from "./generator";
 import { AudioTrackSession } from "./audio-track-session";
-import { Audition, type RangeAuditionState } from "./audition";
+import { Audition, type AuditionPosition, type RangeAuditionState } from "./audition";
 import { ClipStretch, renderOpenedStretches, type PreparedClipStretch } from "./clip-stretch";
 import { createWorkspaceLoop, LoopFold, type WorkspaceLoop } from "./arrangement-loop";
 import { ClipScheduler } from "./clip-scheduler";
@@ -74,7 +74,7 @@ import { songParser } from "./song-parser";
 export { scheduleClipEnvelope } from "./schedule-clip-envelope";
 export type { PreparedClipStretch } from "./clip-stretch";
 
-export type { RangeAuditionState } from "./audition";
+export type { AuditionPosition, RangeAuditionState } from "./audition";
 export type { WorkspaceLevels } from "./level-meters";
 import { collectGainAutomationEdits, deviceKeys, updateEffects } from "./track-reconcile";
 import { assertTakeAudioTime, placeTake, type TakeAnchor } from "./take-placement";
@@ -2629,6 +2629,16 @@ export class Workspace {
    */
   auditionRange(range: LoopRange, options: { trackIds?: readonly string[] } = {}): Promise<void> {
     return this.audition.auditionRange(range, options);
+  }
+
+  /**
+   * Where the running audition is now, or null. `{ kind: "range", seconds }` is a project second inside the range, wrapped at each repeat;
+   * `{ kind: "clip", seconds }` is seconds into the clip (or into the `range` of its recording) from its scheduled start, up to its duration.
+   * It is null while the audition loads (before its audio start is fixed), when none plays, and after another audition replaced it. A plain
+   * reader of the audio clock, not a cell: call it each animation frame. It does not subtract output latency.
+   */
+  auditionPosition(): AuditionPosition | null {
+    return this.audition.position();
   }
 
   /** Stop a running `auditionRange`; does nothing when none plays. */

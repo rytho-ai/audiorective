@@ -9,11 +9,19 @@ import type { TempoMap } from "./tempo-map";
 import { audioChunkSeconds, type AudioClipWindow, type AudioHandle, type TrackRuntime } from "./track-runtime";
 
 /** `clip` is the Project clip (its identity decides staleness); `play` is what sounds, the clip itself or a range of its recording. */
-type ClipAudition = { clip: AudioClip; play: AudioClip; cancel?: () => void };
+type ClipAudition = {
+  clip: AudioClip;
+  play: AudioClip;
+  cancel?: () => void;
+  /** AudioContext seconds at which `play` begins, fixed once the media is loaded; unset while loading. */
+  origin?: number;
+};
 type RangeAudition = {
   range: RangeAuditionState;
   tracks: readonly ProjectTrack[];
   clock?: Clock;
+  /** The loop that maps context time onto the range, created once the media is loaded; unset while loading. */
+  loop?: RangeLoop;
   /** The note-ons and note-offs this audition sent to each instrument, to release what still sounds when it ends. */
   notes: NoteLedger;
   /** Ends the subscriptions to the auditioned MIDI clips' notes. */
@@ -65,6 +73,14 @@ class NoteLedger {
   }
 }
 
+/** Where a running audition is: project seconds for a range, seconds into the played clip for a clip. */
+export type AuditionPosition = Readonly<{
+  /** `range` for `auditionRange`, `clip` for `auditionAudioClip`. */
+  kind: "range" | "clip";
+  /** Project seconds inside the range, or seconds into the clip (or into its `range` of the recording). */
+  seconds: number;
+}>;
+
 export type RangeAuditionState = Readonly<{
   /** Inclusive start of the audition loop in project seconds. */
   start: number;
@@ -110,6 +126,25 @@ export class Audition {
     return untracked(() => this.source.value);
   }
 
+  /**
+   * Where the running audition is now, from the origin it scheduled its audio at, or null while it is still loading, when nothing plays
+   * and once another audition has replaced it. Read from `context.currentTime`, so it is not tracked: poll it each frame.
+   */
+  position(): AuditionPosition | null {
+    const audition = this.current;
+    if (!audition) return null;
+    const now = this.context.currentTime;
+    if ("clip" in audition) {
+      if (audition.origin === undefined) return null;
+      return { kind: "clip", seconds: Math.min(Math.max(0, now - audition.origin), audition.play.duration) };
+    }
+    const loop = audition.loop;
+    if (!loop) return null;
+    // Before the first pass starts the range start is the position; after it the loop wraps like the scheduled slices.
+    const elapsed = Math.max(0, now - loop.when);
+    return { kind: "range", seconds: loop.range.start + (elapsed % loop.duration) };
+  }
+
   /** Audition the current audio clip, or with `range` that part of its whole recording, through master output independently of Arrangement. */
   async auditionClip(clipId: string, options: { range?: { start: number; end: number } } = {}): Promise<void> {
     if (this.isDisposed()) throw new Error("Workspace is disposed.");
@@ -138,6 +173,7 @@ export class Audition {
         const chunks = Math.ceil(clip.duration / audioChunkSeconds);
         // A fixed origin just ahead: scheduling from the clock's own start would find it already past and skip the clip's head.
         const origin = this.context.currentTime + 0.05;
+        audition.origin = origin;
         const clock = new Clock({
           timeline: new Timeline({ audioContext: this.context }),
           lookAhead: 0.2,
@@ -161,7 +197,9 @@ export class Audition {
       } else {
         // Build the buffer first: scheduling would otherwise treat the time spent building as lateness and skip the clip's head.
         this.scheduler.bufferFor(clip);
-        const handle = this.scheduler.scheduleAudio(clip, this.output, this.context.currentTime + 0.02, 0);
+        const origin = this.context.currentTime + 0.02;
+        audition.origin = origin;
+        const handle = this.scheduler.scheduleAudio(clip, this.output, origin, 0);
         audition.cancel = () => handle.cancel();
         handle.onEnded(finish);
       }
@@ -290,6 +328,7 @@ export class Audition {
         for (const clip of track.clips) if (clip.kind === "midi") audition.unwatch.push(clip.midi.revision.subscribe(stopped));
 
       const loop = new RangeLoop(state, this.context.currentTime + 0.025);
+      audition.loop = loop;
       const timeline = new Timeline({ audioContext: this.context });
       const scheduled = new Map<string, AudioHandle>();
       let began = false;

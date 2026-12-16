@@ -190,6 +190,8 @@ Call `await workspace.auditionRange({ start, end }, { trackIds })` to repeat one
 
 **Stopping.** `stopRangeAudition()`, a new clip or range audition replacing it, and `workspace.dispose()` withdraw what is not yet due and send a note-off now for each note the audition started and has not ended, then put back the controllers it moved. They do not call the instrument's all-notes-off, so notes the Arrangement or a live keyboard hold on the same instrument keep sounding.
 
+**Position.** `workspace.auditionPosition()` says where the running audition is, for a playhead. It returns `{ kind: "range", seconds }` for a range audition (a project second inside the range, wrapping at each repeat) and `{ kind: "clip", seconds }` for `auditionAudioClip` (seconds into the clip, or into its `range` of the recording, up to the clip's duration). It reads the audio clock against the origin the audition actually scheduled its audio at, so it is `null` while the media loads (the cell is already on then, but nothing sounds), when nothing plays, and once a new audition replaced it. It is a plain reader, not a cell: call it each animation frame. It does not subtract output latency, so a playhead that must match what is heard subtracts it itself.
+
 Observe `workspace.cells.auditioningRange` for the active or loading range. **Any edit to the clips of an auditioned track stops the preview**: adding, moving, trimming or removing a clip, or editing the notes inside a MIDI clip (`clip.midi.edit` or `setNotes`). A track rebuild (`sync()`, a device change) also ends a preview that plays a MIDI track, releasing its notes first.
 
 ## Clip windows over a recording

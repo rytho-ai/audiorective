@@ -118,7 +118,7 @@ types: OpenDawProjectResult, PortabilityReport
 ```text
 values: WORKSPACE_WARNING_CODES, Workspace, WorkspaceLoop, createOpfsAudioMediaWriter, exportAudioFallbackTo,
   importAudioFiles, moduleEffect, renderMixRange, renderSession, renderStems, scheduleClipEnvelope
-types: AudioFallbackOptions, AudioFileInput, EffectModulationReading, ImportAudioFilesOptions, ImportAudioFilesResult,
+types: AudioFallbackOptions, AudioFileInput, AuditionPosition, EffectModulationReading, ImportAudioFilesOptions, ImportAudioFilesResult,
   LiveNote, LiveNoteInput, MixRangeOptions, MixRangeResult, MixSeam, ModuleEffectOptions, PatchHost, PitchFilterRow,
   PitchFilters, PlaybackEditStatus, PreparedClipStretch, RangeAuditionState, RenderSessionOptions, RenderSessionResult,
   RenderStemsOptions, SidechainProblem, StemsResult, TakeAnchor, TrackInstrument, WorkspaceLevels, WorkspaceOpenOptions,
