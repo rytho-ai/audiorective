@@ -456,6 +456,7 @@ export class Engine {
   private readonly repitchAudio = new WeakMap<object, { key: LoadKey; audio: Promise<{ buffer: AudioBuffer; origin: number }> }>();
   private readonly warned = new Set<string>();
   private disposed = false;
+  private sweeping: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     readonly host: WarpHost,
@@ -733,13 +734,32 @@ export class Engine {
           slot.owner = null;
           slot.lastUsed = this.host.context.currentTime;
         }
+    this.armSweep();
+  }
+
+  /** The transport may stay stopped, so nothing ticks to release idle nodes: a timer does, until no pool is left. */
+  private armSweep(): void {
+    if (this.sweeping || this.disposed) return;
+    this.sweeping = setTimeout(
+      () => {
+        this.sweeping = undefined;
+        this.sweep(this.host.context.currentTime);
+        if (this.pools.size) this.armSweep();
+      },
+      (idleSeconds + 1) * 1000,
+    );
+  }
+
+  /** Release the pools whose nodes have had no voice for a long time. */
+  private sweep(now: number): void {
+    for (const [key, pool] of this.pools)
+      if (pool.slots.every((slot) => (!slot.owner || !slot.owner.alive) && now - slot.lastUsed > idleSeconds)) this.disposePool(key);
   }
 
   /** Send due changes of every voice, end finished ones and release nodes that have been idle for a long time. */
   pump(now: number, horizon: number): void {
     for (const voice of [...this.voices]) voice.pump(now, horizon);
-    for (const [key, pool] of this.pools)
-      if (pool.slots.every((slot) => (!slot.owner || !slot.owner.alive) && now - slot.lastUsed > idleSeconds)) this.disposePool(key);
+    this.sweep(now);
   }
 
   private disposePool(key: string): void {
@@ -756,6 +776,7 @@ export class Engine {
   /** Cancel and release everything (the tracks are being disposed, or the workspace is). */
   dispose(): void {
     this.disposed = true;
+    if (this.sweeping) clearTimeout(this.sweeping);
     for (const voice of [...this.voices]) voice.finish();
     for (const key of [...this.pools.keys()]) this.disposePool(key);
   }
