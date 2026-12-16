@@ -776,35 +776,56 @@
 }
 .app-links {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   margin-top: auto;
-  padding-top: 20px;
-  font-size: 13px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.app-card .app-uses {
+  margin-bottom: 20px;
+}
+.app-open-label,
+.landing a.app-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 2px;
+  font: 500 12px/1 var(--body);
+  transition:
+    background-color 0.15s,
+    border-color 0.15s,
+    color 0.15s;
 }
 .app-open-label {
-  color: var(--fg);
-  font-weight: 500;
-  transition: color 0.15s;
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  color: var(--bg);
 }
 .app-card:hover .app-open-label {
-  color: var(--accent);
+  background: #f8c27a;
+  border-color: #f8c27a;
 }
 .landing a.app-source {
   position: relative;
   z-index: 1;
-  min-height: 32px;
-  display: inline-flex;
-  align-items: center;
+  border: 1px solid #626963;
   color: var(--fg-dim);
   text-decoration: none;
 }
 .landing a.app-source:hover {
+  border-color: var(--fg);
   color: var(--fg);
 }
+.landing a.app-source:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 2px;
+}
 @media (prefers-reduced-motion: reduce) {
-  .app-open-label {
+  .app-open-label,
+  .landing a.app-source {
     transition: none;
   }
 }
