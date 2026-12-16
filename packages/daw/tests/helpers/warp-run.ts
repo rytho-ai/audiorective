@@ -46,7 +46,15 @@ export type Run = {
 export async function play(
   project: Project,
   seconds: number,
-  options: { actions?: Action[]; from?: number; beats: (beat: number) => boolean; workspace?: WorkspaceOptions; skip?: number },
+  options: {
+    actions?: Action[];
+    from?: number;
+    beats: (beat: number) => boolean;
+    /** The project beats between `from` and `to` that hold a burst, for material that is not on the beat grid (a clip placed in seconds); replaces `beats`. */
+    onsets?: (from: number, to: number) => number[];
+    workspace?: WorkspaceOptions;
+    skip?: number;
+  },
 ): Promise<Run> {
   const context = new AudioContext({ sampleRate: RATE, latencyHint: "interactive" });
   const workspace = await Workspace.create(context, project, { workletUrl: worklet, ...options.workspace });
@@ -68,6 +76,10 @@ export async function play(
     for (const [beat, time] of clicks) if (time > now) clicks.delete(beat);
     const beatNow = timeline.timeToBeat(now);
     const beatEnd = timeline.timeToBeat(now + horizon);
+    if (options.onsets) {
+      for (const beat of options.onsets(beatNow, beatEnd)) if (beat >= beatNow) clicks.set(beat, timeline.beatToTime(beat));
+      return;
+    }
     for (let beat = Math.floor(beatNow) + CLICK_BEAT - 1; beat <= beatEnd; beat++) {
       if (!options.beats(beat) || beat < beatNow) continue;
       clicks.set(beat, timeline.beatToTime(beat));

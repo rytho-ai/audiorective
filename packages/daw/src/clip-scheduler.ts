@@ -15,7 +15,7 @@ import type { SecondsRange } from "./project-edits";
 import type { AudioMedia } from "./media";
 import { TempoMap } from "./tempo-map";
 import { audioChunkSeconds, type AudioClipWindow, type AudioHandle, type TrackRuntime } from "./track-runtime";
-import { Engine } from "./warp-playback";
+import { Engine, WarpVoice } from "./warp-playback";
 import type { WarnFn } from "./workspace-warning";
 import type { StretchFactory } from "@audiorective/player";
 
@@ -672,6 +672,16 @@ export class ClipScheduler {
       this.cutAt = undefined;
       this.cutLoose = false;
     }
+  }
+
+  /**
+   * A tempo edit moved the playhead along the beat axis: every source that is placed in seconds (an unwarped clip) is crossfaded out, and the refill starts it again at the offset
+   * the new playhead gives. A warped clip plays on, because it is placed in beats.
+   */
+  cancelSecondsAudio(): void {
+    const ids = new Set<string>();
+    for (const handle of this.scheduled.values()) if (!(handle instanceof WarpVoice)) ids.add(handle.clipId);
+    if (ids.size) this.cancelAudio(ids);
   }
 
   /** A cut at `at` finds sources still fading out from an earlier one: they fall on from their level there, over a fresh fade, as the new sources fade in. */
