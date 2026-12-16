@@ -9,7 +9,7 @@
 import { afterEach, describe, expect, test } from "vitest";
 import { Project, Workspace } from "../src";
 import { LiveCapture, sleep } from "./helpers/live-capture";
-import { RATE, SRC_BPM, clickAudio, detectClicks, frequencyOf, toneAudio } from "./helpers/warp-clicks";
+import { CLICK_BEAT, RATE, SRC_BPM, clickAudio, detectClicks, frequencyOf, toneAudio } from "./helpers/warp-clicks";
 import { addWarped, cleanups, everyBeat, expectOnGrid, play, report, worklet } from "./helpers/warp-run";
 
 afterEach(async () => {
@@ -308,5 +308,39 @@ describe("modes and fallbacks", () => {
     // No gap: consecutive onsets are one beat apart, also over the wrap.
     for (let i = 1; i < heard.length; i++) expect(Math.abs(heard[i]!.t - heard[i - 1]!.t - 0.5)).toBeLessThan(0.006);
     expect(workspace.cells.warnings.value).toEqual([]);
+  }, 60_000);
+});
+
+describe("the ideal grid follows a tempo edit even when the main thread stalls", () => {
+  test("a stall after the edit that outlasts the next onset leaves the onset on the new grid", async () => {
+    const project = new Project({ bpm: 120 });
+    const track = project.addTrack("Clicks", "audio");
+    addWarped(project, track.id, 6);
+    const run = await play(project, 14, {
+      beats: (beat) => beat < 48 && everyBeat(beat),
+      actions: [
+        {
+          at: 5,
+          run: async (workspace, p) => {
+            const timeline = workspace.transport.timeline;
+            // The onset the harness has already recorded with the old tempo: the next one at least 60 ms ahead.
+            const nowBeat = timeline.timeToBeat(workspace.context.currentTime);
+            let beat = Math.floor(nowBeat) + CLICK_BEAT;
+            while (timeline.beatToTime(beat) < workspace.context.currentTime + 0.15) beat++;
+            const old = timeline.beatToTime(beat);
+            p.setTempoChanges([{ beat: 0, bpm: 132 }]);
+            await workspace.flush();
+            // A stall that outlasts that onset, before the harness reads the new grid.
+            const until = performance.now() + 600;
+            while (workspace.context.currentTime < old + 0.005 && performance.now() < until);
+            console.info(
+              `[stall] onset ${beat}: old grid said +${((old - workspace.context.currentTime) * 1000).toFixed(0)} ms from now at the end of the stall; new grid says ${((timeline.beatToTime(beat) - old) * 1000).toFixed(1)} ms from the old`,
+            );
+          },
+        },
+      ],
+    });
+    report("stall", run);
+    expectOnGrid(run);
   }, 60_000);
 });

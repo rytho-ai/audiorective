@@ -94,7 +94,9 @@ export class ClipScheduler {
   private readonly abutting = new Set<string>();
   /** Audio clips that start right where another clip of the same track ends (the right half of a split); refreshed every window. */
   private readonly continued = new Set<string>();
-  /** Real-time playback of warped clips (live contexts only). */
+  /** Tempo edits that take effect ahead of now: the arrangement beat and the audio time the new tempo starts at, until it is in the past. */
+  private tempoAnchors: Array<{ beat: number; time: number }> = [];
+  /** Real-time playback of warped clips. */
   private readonly warps: Engine;
 
   constructor(
@@ -135,6 +137,7 @@ export class ClipScheduler {
     tracks = [...tracks];
     this.prune(tracks);
     this.tempo = map;
+    this.tempoAnchors = this.tempoAnchors.filter((anchor) => anchor.time > this.context.currentTime - 0.5);
     const stop = fold.region ? map.beatToSeconds(fold.region.endBeat) : Infinity;
     const spanOf = (segment: LoopSegment): AudioClipWindow => ({
       start: map.beatToSeconds(segment.beatStart),
@@ -142,7 +145,18 @@ export class ClipScheduler {
       stop,
       audioTime: (seconds) => timeline.beatToTime(segment.transportStart + map.secondsToBeat(seconds) - segment.beatStart),
       keyPrefix: segment.cycle < 0 ? "" : `${segment.cycle}:`,
+      // What the audio clock really plays, which differs from the tempo map for the moments before a tempo edit takes effect.
+      tempoBreaks: this.tempoAnchors.map((anchor) => anchor.beat),
+      bpmAtBeat: (beat) => timeline.bpm.valueAtTime(timeline.beatToTime(segment.transportStart + beat - segment.beatStart)),
+      secondsAt: (time) => map.beatToSeconds(segment.beatStart + timeline.timeToBeat(time) - segment.transportStart),
     });
+    // Sources placed in seconds start where a tempo edit takes effect, at the offset of the new tempo map, and not before.
+    const anchor = this.tempoAnchors.at(-1);
+    const seconds = (span: AudioClipWindow): AudioClipWindow | undefined => {
+      if (!anchor) return span;
+      const from = map.beatToSeconds(anchor.beat);
+      return span.end <= from ? undefined : { ...span, start: Math.max(span.start, from) };
+    };
     const segments = fold.segments(window.beat.start, window.beat.end);
     // Request file-backed chunks before the ordinary MIDI and PCM look-ahead.
     const mediaSegments = fold.segments(window.beat.start, timeline.timeToBeat(window.time.lookAheadEnd + 0.35));
@@ -170,8 +184,10 @@ export class ClipScheduler {
             continue;
           }
           const playing = this.unwarped(clip);
-          for (const segment of clip.media ? mediaSegments : segments)
-            this.scheduleAudioClipWindow(playing, destination, spanOf(segment), window, this.scheduled);
+          for (const segment of clip.media ? mediaSegments : segments) {
+            const span = seconds(spanOf(segment));
+            if (span) this.scheduleAudioClipWindow(playing, destination, span, window, this.scheduled);
+          }
         }
       }
       if (segments.length)
@@ -671,10 +687,10 @@ export class ClipScheduler {
    * while playing: the new position fades in over the old one fading out, and a source that starts soon after, once its media is read, fades in too).
    * A stop or pause fades the sources out alone, and an offline render keeps exact start times.
    */
-  cancelAudio(clipIds?: ReadonlySet<string>, crossfade = false): void {
+  cancelAudio(clipIds?: ReadonlySet<string>, crossfade = false, at?: number): void {
     const offline = typeof OfflineAudioContext !== "undefined" && this.context instanceof OfflineAudioContext;
     this.cut = null;
-    this.cutAt = (clipIds || crossfade) && !offline ? this.context.currentTime + playbackLead : undefined;
+    this.cutAt = (clipIds || crossfade) && !offline ? (at ?? this.context.currentTime + playbackLead) : undefined;
     this.cutLoose = crossfade;
     this.seekFade = crossfade && !offline;
     try {
@@ -694,10 +710,15 @@ export class ClipScheduler {
    * A tempo edit moved the playhead along the beat axis: every source that is placed in seconds (an unwarped clip) is crossfaded out, and the refill starts it again at the offset
    * the new playhead gives. A warped clip plays on, because it is placed in beats.
    */
-  cancelSecondsAudio(): void {
+  cancelSecondsAudio(at: number): void {
     const ids = new Set<string>();
     for (const handle of this.scheduled.values()) if (!(handle instanceof WarpVoice)) ids.add(handle.clipId);
-    if (ids.size) this.cancelAudio(ids);
+    if (ids.size) this.cancelAudio(ids, false, at);
+  }
+
+  /** A tempo edit takes effect at arrangement beat `beat`, audio time `time`: until then the audio clock plays the tempo it played before. */
+  noteTempoEdit(beat: number, time: number): void {
+    this.tempoAnchors.push({ beat, time });
   }
 
   /** A cut at `at` finds sources still fading out from an earlier one: they fall on from their level there, over a fresh fade, as the new sources fade in. */

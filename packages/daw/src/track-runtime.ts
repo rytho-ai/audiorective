@@ -45,6 +45,12 @@ export type AudioClipWindow = {
   audioTime(seconds: number): number;
   /** Loop-cycle prefix for scheduled-source keys; empty before the first arrangement wrap. */
   keyPrefix: string;
+  /** Arrangement beats of this window where the audio clock's tempo changes without a step in the tempo map: a tempo edit that takes effect a little after it is made. Default: none. */
+  tempoBreaks?: readonly number[];
+  /** The tempo (BPM) the audio clock plays at an arrangement beat of this window. Default: the tempo map's. */
+  bpmAtBeat?(beat: number): number;
+  /** The project seconds at AudioContext time `time`. Default: one project second per second from `start`. */
+  secondsAt?(time: number): number;
 };
 
 /** One playing automation lane of a parameter (effect, WebCLAP device or mixer): its curve, the binding that schedules it on the parameter, and the points it was built from. */

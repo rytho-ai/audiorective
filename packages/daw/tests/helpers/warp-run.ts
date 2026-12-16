@@ -66,9 +66,16 @@ export async function play(
   await context.resume();
   if (options.from !== undefined) workspace.seek(options.from);
   const capture = await LiveCapture.on(context, workspace.output, 1);
-  await workspace.play();
   const timeline = workspace.transport.timeline;
   const clicks = new Map<number, number>();
+  // The ideal grid is read again the moment the transport reports a change, not on the next pass of the polling loop below: a stalled main thread would otherwise leave
+  // the grid of the old tempo in place for an onset that already sounds at the new one.
+  let reread = () => {};
+  workspace.transport.attach({
+    schedule() {},
+    transport: () => reread(),
+  });
+  await workspace.play();
   const horizon = 1.2;
   const refresh = () => {
     const now = context.currentTime;
@@ -85,14 +92,30 @@ export async function play(
       clicks.set(beat, timeline.beatToTime(beat));
     }
   };
+  reread = refresh;
   const origin = context.currentTime;
   const pending = [...(options.actions ?? [])].sort((a, b) => a.at - b.at);
   const states: string[] = [];
+  const actionTimes: number[] = [];
+  // Stalls of the test page itself (garbage collection, the test runner), in seconds from the start of the run: a note that is sent late by a stalled page is not an engine error.
+  const stalls: string[] = [];
+  const watch = new PerformanceObserver((list) => {
+    for (const entry of list.getEntries())
+      stalls.push(
+        `${((entry.startTime - (performance.now() - context.currentTime * 1000)) / 1000 - origin).toFixed(2)}s for ${entry.duration.toFixed(0)} ms`,
+      );
+  });
+  try {
+    watch.observe({ type: "longtask" });
+  } catch {
+    // Not every browser reports long tasks.
+  }
   const started = performance.now();
   while ((performance.now() - started) / 1000 < seconds) {
     refresh();
     while (pending.length && (performance.now() - started) / 1000 >= pending[0]!.at) {
       const action = pending.shift()!;
+      actionTimes.push(context.currentTime - origin);
       await action.run(workspace, project);
       refresh();
     }
@@ -101,12 +124,38 @@ export async function play(
   }
   const end = context.currentTime;
   workspace.stop();
+  watch.disconnect();
   const { first, data, dropouts } = await capture.stop();
   const entries = [...clicks.entries()].filter(([, t]) => t > origin - 1 + (options.skip ?? 0) && t < end - 0.1).sort((a, b) => a[1] - b[1]);
+  // The capture counts a jump of the audio thread's frame counter as a dropout (an underrun of the page, not of the engine). An onset inside such a gap was never captured, so
+  // nothing can be said about it: it is left out, and the number left out is reported.
+  const gaps = dropouts.map((gap) => [gap.startFrame / RATE - 0.01, gap.endFrame / RATE + 0.01] as const);
+  const lost = entries.filter(([, t]) => gaps.some(([from, to]) => t >= from && t <= to));
+  if (lost.length) console.info(`[warp] ${lost.length} onset(s) fall in a gap of the capture (audio-thread dropout) and are not counted`);
+  const kept = entries.filter((entry) => !lost.includes(entry));
+  entries.splice(0, entries.length, ...kept);
   const ideal = entries.map(([, t]) => t);
   // Only what sounds while the grid is being checked counts, so an onset cut off by the end of the run is not an extra.
   const heard = detectClicks(data[0]!, first).filter((click) => click.t > ideal[0]! - 0.08 && click.t < ideal.at(-1)! + 0.08);
   const { matches, extras } = matchClicks(ideal, heard);
+  const worst = Math.max(...matches.map((m) => Math.abs(m.error ?? 0)));
+  // A run that misses the grid says where, so a failure can be told apart from a stall of the test page.
+  if (worst > 5 || matches.some((m) => m.error === null)) {
+    const raw = detectClicks(data[0]!, first, 0.02);
+    for (const m of matches.filter((x) => x.error === null || Math.abs(x.error) > 5))
+      console.info(
+        `[heard-near] ideal ${m.ideal.toFixed(3)}: ${
+          raw
+            .filter((c) => Math.abs(c.t - m.ideal) < 0.3)
+            .map((c) => `${c.t.toFixed(3)} peak ${c.peak.toFixed(2)}`)
+            .join(", ") || "nothing above 0.02"
+        }`,
+      );
+    console.info(
+      `[warp-debug] page stalls over 50 ms: ${stalls.join(", ") || "none"}; per onset, seconds from the first and error in ms (${actionTimes.map((t) => `action at ${t.toFixed(2)}`).join(", ")}): ` +
+        matches.map((m, i) => `${(entries[i]![1] - ideal[0]!).toFixed(2)}:${m.error === null ? "MISSING" : m.error.toFixed(1)}`).join(" "),
+    );
+  }
   return {
     stats: stats(matches, extras),
     matches,

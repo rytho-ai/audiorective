@@ -8,6 +8,7 @@
  */
 import type { SoundFactory } from "@audiorective/core";
 import type { Scheduler, TransportChange } from "@audiorective/clock";
+import type { StretchFactory } from "@audiorective/player";
 import { afterEach, describe, expect, test } from "vitest";
 import { Project, Workspace } from "../src";
 import { LiveCapture, sleep } from "./helpers/live-capture";
@@ -37,16 +38,16 @@ function warpedAndMidi(bpm = 120) {
   addWarped(project, audio.id, 6);
   project.addMidiClip(
     keys.id,
-    { duration: 48, timeBase: "beats", notes: Array.from({ length: 48 }, (_, k) => ({ pitch: 60, velocity: 1, start: k + 0.5, duration: 0.1 })) },
+    { duration: 48, timeBase: "beats", notes: Array.from({ length: 48 }, (_, k) => ({ pitch: 60, velocity: 1, start: k + 0.75, duration: 0.1 })) },
     0,
   );
   return { project, options: { instruments: { [keys.id]: { sound: click } } } };
 }
 
-/** A burst of the audio clip is at beat `k + 0.25`, one of the MIDI clip at `k + 0.5`, for the 48 beats of both clips. */
+/** A burst of the audio clip is at beat `k + 0.25`, one of the MIDI clip at `k + 0.75`, half a beat apart so a detector window never swallows one, for the 48 beats of both clips. */
 const clickBeats = (from: number, to: number): number[] => {
   const beats: number[] = [];
-  for (let k = Math.max(0, Math.floor(from) - 1); k <= Math.min(47, Math.ceil(to)); k++) beats.push(k + CLICK_BEAT, k + 0.5);
+  for (let k = Math.max(0, Math.floor(from) - 1); k <= Math.min(47, Math.ceil(to)); k++) beats.push(k + CLICK_BEAT, k + 0.75);
   return beats;
 };
 
@@ -61,7 +62,7 @@ const split = (run: Run) => {
       mean: found.reduce((sum, m) => sum + m.error!, 0) / Math.max(1, found.length),
     };
   };
-  return { warped: by((beat) => Math.abs((beat % 1) - CLICK_BEAT) < 1e-6), midi: by((beat) => Math.abs((beat % 1) - 0.5) < 1e-6) };
+  return { warped: by((beat) => Math.abs((beat % 1) - CLICK_BEAT) < 1e-6), midi: by((beat) => Math.abs((beat % 1) - 0.75) < 1e-6) };
 };
 
 /** Records the kinds of transport change a workspace's clock reports. */
@@ -91,7 +92,7 @@ describe("a warped loop and a MIDI clip in beats stay on the grid across tempo e
             watched = watchTransport(workspace);
             const timeline = workspace.transport.timeline;
             const before = timeline.timeToBeat(workspace.context.currentTime);
-            p.setTempoChanges([{ beat: 0, bpm: 140 }]);
+            p.setTempoChanges([{ beat: 0, bpm: 162 }]);
             await workspace.flush();
             jump = timeline.timeToBeat(workspace.context.currentTime) - before;
             seconds = workspace.position;
@@ -400,4 +401,94 @@ describe("a note of a MIDI clip placed in seconds", () => {
     expect(during).toBeGreaterThan(0.05);
     expect(after).toBeLessThan(0.02 * during);
   }, 60_000);
+});
+
+/** A stretch factory whose nodes receive every change `delay` seconds after it is sent, as a busy main thread or a deep audio queue would deliver it. */
+async function lateFactory(delay: number): Promise<StretchFactory> {
+  const real = (await import("signalsmith-stretch")).default as StretchFactory;
+  return (async (...args: Parameters<StretchFactory>) => {
+    const node = await real(...args);
+    const schedule = node.schedule.bind(node);
+    node.schedule = ((change: Parameters<typeof schedule>[0]) =>
+      new Promise((resolve) =>
+        delay === 0 ? resolve(schedule(change)) : setTimeout(() => resolve(schedule(change)), delay * 1000),
+      )) as typeof node.schedule;
+    return node;
+  }) as StretchFactory;
+}
+
+/**
+ * The edit is made when an onset of the warped clip is 20 to 50 ms away, so the onset sounds while the stretch node is still waiting for the message that carries the new speed. A node
+ * that applied the new tempo at the instant of the edit would play that onset at the old speed: a 35 percent faster tempo moves an onset 40 ms ahead by 14 ms.
+ */
+describe("a change that reaches the stretch node late", () => {
+  test.each([0.03, 0.06, 0.1])(
+    "a tempo edit of +35%% with the message %s s late lands on the grid, onset by onset",
+    async (delay) => {
+      const { project, options } = warpedAndMidi();
+      const run = await play(project, 14, {
+        beats: () => false,
+        onsets: clickBeats,
+        workspace: { ...options, warpStretch: await lateFactory(delay) },
+        actions: [
+          {
+            at: 6,
+            run: async (workspace, p) => {
+              const timeline = workspace.transport.timeline;
+              for (;;) {
+                const now = workspace.context.currentTime;
+                const next = timeline.beatToTime(Math.ceil(timeline.timeToBeat(now) - CLICK_BEAT) + CLICK_BEAT) - now;
+                if (next > 0.02 && next < 0.05) break;
+                await sleep(1);
+              }
+              p.setTempoChanges([{ beat: 0, bpm: 162 }]);
+              await workspace.flush();
+            },
+          },
+        ],
+      });
+      const edit = run.matches.filter((m) => m.error !== null && Math.abs(m.ideal - run.matches[0]!.ideal - 6) < 1).map((m) => m.error!.toFixed(1));
+      console.info(`[tempo-edit] message ${delay * 1000} ms late: max |error| ${run.stats.max.toFixed(2)} ms; around the edit: ${edit.join(" ")}`);
+      expectOnGrid(run);
+    },
+    60_000,
+  );
+});
+
+describe("a tempo edit while paused or stopped", () => {
+  test.each(["paused", "stopped"] as const)(
+    "%s keeps the playhead's beat",
+    async (state) => {
+      const project = new Project({ bpm: 120 });
+      const track = project.addTrack("Clicks", "audio");
+      addWarped(project, track.id, 2);
+      const context = new AudioContext({ sampleRate: RATE });
+      const workspace = await Workspace.create(context, project, { workletUrl: worklet });
+      cleanups.push(async () => {
+        workspace.dispose();
+        await context.close();
+        project.dispose();
+      });
+      await context.resume();
+      // Beat 10 is second 5 at 120 BPM.
+      workspace.seek(5);
+      if (state === "paused") {
+        await workspace.play();
+        workspace.pause();
+      }
+      const before = project.tempoMap.secondsToBeat(workspace.position);
+      expect(workspace.transport.state.value).toBe(state === "paused" ? "paused" : "stopped");
+      project.setTempoChanges([{ beat: 0, bpm: 60 }]);
+      await workspace.flush();
+      const after = project.tempoMap.secondsToBeat(workspace.position);
+      console.info(
+        `[tempo-edit] ${state}: beat ${before.toFixed(3)} before the edit, ${after.toFixed(3)} after; position ${workspace.position.toFixed(3)} s`,
+      );
+      expect(Math.abs(after - before)).toBeLessThan(0.05);
+      // 60 BPM: one beat a second, so the same beat is at a later second.
+      expect(workspace.position).toBeCloseTo(before, 1);
+      expect(workspace.transport.state.value).toBe(state === "paused" ? "paused" : "stopped");
+    },
+    60_000,
+  );
 });

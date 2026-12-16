@@ -83,6 +83,8 @@ import type { LaneRuntime, TrackRuntime } from "./track-runtime";
 const noPoints: readonly AutomationPoint[] = Object.freeze([]);
 /** A stretch node degrades when it is changed twice within about 100 ms, so tempo edits of a playing song (a dragged slider) are applied at most this often, the latest map winning. */
 const tempoCoalesceSeconds = 0.11;
+/** A tempo edit of a playing song takes effect this long after it is made, so the stretch nodes have their change before the audio clock reaches it. */
+const tempoLeadSeconds = 0.12;
 
 export type PlaybackEditStatus = "applied" | "needs-sync" | "failed" | "superseded";
 
@@ -209,7 +211,7 @@ export type { TakeAnchor } from "./take-placement";
  * `sync()` rebuilds routing after changing tracks or devices (`cells.needsSync` reports when), preserving the playhead and stopping playback. MIDI note edits refresh Clock while playing.
  * `pause`, `stop` and `seek` fade out active arrangement sources and release hosted instruments. Playback schedules a live start ahead on the audio clock. Play and seek wait for file-backed chunks at the target and request later chunks ahead of the playback window.
  * A seek made while playing keeps `clock.state` and `player.isPlaying` at `playing` during that wait: the playhead holds at the target, nothing sounds, and audio resumes from the exact requested frame (a `play()` during the wait resolves when it has).
- * A tempo edit while playing (`setTempoChanges`, a tempo step, `setClipWarp`, a marker edit) does not stop or seek the transport: the playhead keeps its beat and `position` is recomputed from the new tempo map, and the clock reports the edit as a tempo change only. Content in beats (warped clips, MIDI clips with `timeBase: "beats"`, a generator) plays on without a restart and is re-timed from the next tick; notes that sound end at their new beat time. Content placed in seconds has moved against the playhead, so an unwarped audio clip is crossfaded and starts again at its new offset, the sounding notes of a MIDI clip in seconds end, and automation follows the new playhead second. A burst of edits (a dragged tempo control) is applied at most about nine times a second, each time with the latest tempo map, because a stretch node degrades when it is changed twice within 100 ms.
+ * A tempo edit while paused or stopped keeps the playhead's beat too: `position` moves to the same beat under the new tempo map. A tempo edit while playing (`setTempoChanges`, a tempo step, `setClipWarp`, a marker edit) does not stop or seek the transport: the playhead keeps its beat and `position` is recomputed from the new tempo map, and the clock reports the edit as a tempo change only. Content in beats (warped clips, MIDI clips with `timeBase: "beats"`, a generator) plays on without a restart and is re-timed from the next tick; notes that sound end at their new beat time. Content placed in seconds has moved against the playhead, so an unwarped audio clip is crossfaded and starts again at its new offset, the sounding notes of a MIDI clip in seconds end, and automation follows the new playhead second. The new tempo takes effect about 120 ms after the edit, so each stretch node has its change before the audio clock reaches it. A burst of edits (a dragged tempo control) is applied at most about nine times a second, each time with the latest tempo map, because a stretch node degrades when it is changed twice within 100 ms.
  * A media read that fails is reported once in `cells.error` and its clip is skipped for the rest of that playback run; the next `play()` or `seek()` reads it again, and a successful read clears the error (a replaced or removed clip never inherits it).
  * A missing or mismatched bundle yields a warning and leaves that track's device silent.
  * Light edits apply without clicks. Mixer, send and effect changes ramp over about 10 ms. These crossfade over 12 ms from a shared cut time: a clip edit under the playhead (move, trim, split, source range), a clip trimmed to the playhead, and a seek while playing.
@@ -725,29 +727,34 @@ export class Workspace {
 
   /**
    * Re-time the song from now, under the Project's current tempo map and the active loop, while the transport keeps playing: the playhead keeps its beat, the tempo curve is
-   * programmed again from now on (the clock reports it as a tempo change), and the look-ahead is refilled. Content in beats (warped clips, MIDI clips in beats, a generator) plays
-   * on and is placed by the new curve; what sounds now keeps sounding and ends at its new beat time. Content in seconds has moved relative to the playhead and starts again at
-   * its new offset: an unwarped audio clip is crossfaded, notes of a MIDI clip in seconds end, and automation follows the new playhead second.
+   * programmed again, and the look-ahead is refilled. Content in beats (warped clips, MIDI clips in beats, a generator) plays on and is placed by the new curve; what sounds now keeps
+   * sounding and ends at its new beat time. Content in seconds has moved relative to the playhead and starts again at its new offset: an unwarped audio clip is crossfaded, notes of a MIDI clip
+   * in seconds end, and automation follows the new playhead second.
+   *
+   * A tempo edit takes effect `lead` seconds ahead of now (the tempo curve changes then, and every stretch node gets its change before that time): a stretch node follows the audio clock by
+   * the time its messages take to arrive, which a busy page makes longer, and a change applied at the very moment it is sent would let the node run at the old speed for that long.
    */
-  private rebaseLive(): void {
+  private rebaseLive(lead = 0): void {
     const now = this.context.currentTime;
     const transport = this.timeline.timeToBeat(now);
     const beat = this.fold.toBeat(transport);
-    const anchor = Math.max(now, this.timeline.beatToTime(transport));
+    const anchor = Math.max(now + lead, this.timeline.beatToTime(transport));
+    const anchorBeat = lead ? this.fold.toBeat(this.timeline.timeToBeat(anchor)) : beat;
     const before = this.activeTempoMap;
     const after = untracked(() => this.project.tempoMap);
     if (before !== after) {
       this.activeTempoMap = after;
       this.lastTempoRebase = now;
-      this.scheduler.cancelSecondsAudio();
+      this.scheduler.cancelSecondsAudio(anchor);
+      if (lead) this.scheduler.noteTempoEdit(anchorBeat, anchor);
       this.endSecondsNotes(before, after, beat);
     }
     this.fold = new LoopFold(transport, beat, this.activeLoopRegion());
-    this.programTempo(beat, anchor, true);
-    // The refresh revokes everything not yet sounding; what is sounding plays on under the new stop time.
-    const refilled = this.clock.refresh();
+    this.programTempo(anchorBeat, anchor, true);
+    // The refresh revokes everything not yet sounding from the moment the new tempo applies (what comes sooner is unchanged and stays); what is sounding plays on under the new stop time.
+    const refilled = this.clock.refresh(lead ? anchor : undefined);
     this.scheduler.refold(this.fold.wrapTransport === null ? null : this.timeline.beatToTime(this.fold.wrapTransport));
-    this.positionAutomation(this.activeTempoMap.beatToSeconds(beat), true, anchor);
+    this.positionAutomation(this.activeTempoMap.beatToSeconds(anchorBeat), true, anchor);
     void refilled;
   }
 
@@ -769,6 +776,11 @@ export class Workspace {
         runtime.midi.allNotesOff();
   }
 
+  /** The project second that holds the beat `seconds` is at under the tempo map playback last used, under the Project's current tempo map: a paused or stopped playhead keeps its beat across a tempo edit. */
+  private keepBeat(seconds: number): number {
+    return untracked(() => this.project.tempoMap).beatToSeconds(this.activeTempoMap.secondsToBeat(seconds));
+  }
+
   /** A tempo edit came within `tempoCoalesceSeconds` of the last one: it is applied once that time has passed, with the Project's latest tempo map. */
   private deferTempo(): void {
     if (this.tempoTimer !== undefined) return;
@@ -781,9 +793,9 @@ export class Workspace {
           if (this.disposed || this.activeTempoMap === untracked(() => this.project.tempoMap)) return;
           if (this.clock.state.value === "playing" && !this.resumingSeek) {
             if (this.context.currentTime - this.lastTempoRebase < tempoCoalesceSeconds) return this.deferTempo();
-            this.rebaseLive();
+            this.rebaseLive(tempoLeadSeconds);
             this.bindNotes();
-          } else this.seek(this.position);
+          } else this.seek(this.keepBeat(this.position));
         });
       },
       wait * 1000 + 5,
@@ -1843,12 +1855,10 @@ export class Workspace {
     const live = tempoChanged && this.clock.state.value === "playing" && !this.resumingSeek;
     const deferred = live && this.context.currentTime - this.lastTempoRebase < tempoCoalesceSeconds;
     if (deferred) this.deferTempo();
-    if (tempoChanged && !live)
-      // A loop region is in beats, so while looping the playhead keeps its beat across a tempo edit and stays in the region.
-      this.seek(this.fold.region && this.activeLoopRegion() ? project.tempoMap.beatToSeconds(this.activeTempoMap.secondsToBeat(position)) : position);
+    if (tempoChanged && !live) this.seek(this.keepBeat(position));
     else if (live && !deferred) {
       if (invalidatedAudio.size) this.scheduler.cancelAudio(invalidatedAudio);
-      this.rebaseLive();
+      this.rebaseLive(tempoLeadSeconds);
       this.bindNotes();
     } else if (refreshClips) {
       this.scheduler.cancelAudio(invalidatedAudio);

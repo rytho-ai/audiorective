@@ -240,13 +240,17 @@ export class WarpVoice implements AudioHandle {
       if (stopSeconds <= span.end && stopSeconds >= span.start - 1e-9) this.setEnd(span.audioTime(stopSeconds), now);
       return;
     }
-    const secondsAt = (time: number) => span.start + (time - span.audioTime(span.start));
+    const secondsAt = span.secondsAt ?? ((time: number) => span.start + (time - span.audioTime(span.start)));
     const t0 = span.audioTime(from);
     const first = Math.max(t0, now);
     const fromSeconds = Math.min(to, first === t0 ? from : secondsAt(first));
     const fromBeat = tempo.secondsToBeat(fromSeconds);
     const toBeat = tempo.secondsToBeat(to);
     const inner = warpChangePoints(warp, tempo, { fromBeat, toBeat }, { loop, start: clip.time }).map((point) => point.beat);
+    // Where the audio clock changes tempo with no step in the map (a tempo edit ahead of now) is a change point too.
+    for (const beat of span.tempoBreaks ?? [])
+      if (beat > fromBeat + 1e-9 && beat < toBeat - 1e-9 && !inner.some((other) => Math.abs(other - beat) < 1e-9)) inner.push(beat);
+    inner.sort((a, b) => a - b);
     const beats = [fromBeat, ...inner, toBeat];
     const planned: Entry[] = [];
     let rate = NaN;
@@ -258,10 +262,10 @@ export class WarpVoice implements AudioHandle {
       if (b - a < 1e-9) continue;
       const mid = (a + b) / 2;
       const content = warpContentBeat(mid, loop, clip.time);
-      const perSecond = (warpSourcePerBeat(warp, content) * tempo.bpmAtBeat(mid)) / 60;
-      const secondsA = tempo.beatToSeconds(a);
-      const at = index === 0 ? first : span.audioTime(secondsA);
-      const source = warpBeatToSource(warp, content) - perSecond * (tempo.beatToSeconds(mid) - secondsA) - origin;
+      const perSecond = (warpSourcePerBeat(warp, content) * (span.bpmAtBeat ? span.bpmAtBeat(mid) : tempo.bpmAtBeat(mid))) / 60;
+      const timeA = span.audioTime(tempo.beatToSeconds(a));
+      const at = index === 0 ? first : timeA;
+      const source = warpBeatToSource(warp, content) - perSecond * (span.audioTime(tempo.beatToSeconds(mid)) - timeA) - origin;
       const previous = index === 0 ? this.stateBefore(first - 1e-6) : { active: true, input: input + (at - time) * rate, rate };
       const continues = previous.active && Math.abs(previous.input - source) < NEAR && Math.abs(previous.rate - perSecond) < RATE_NEAR;
       if (!continues) planned.push({ t: at, active: true, input: source, rate: perSecond, sent: false });
