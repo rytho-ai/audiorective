@@ -21,6 +21,25 @@ type DeviceState = { data: Uint8Array; rest?: Uint8Array; atRest: boolean; when:
 
 const sameMessage = (a: Uint8Array, b: Uint8Array) => a[0] === b[0] && a[1] === b[1] && (a[2] ?? 0) === (b[2] ?? 0);
 
+/** At one time: note-offs, then program changes, then controllers and bend, then note-ons, so a note always sounds with the program and controllers of its beat. */
+const messageRank = (data: Uint8Array): number => {
+  const status = data[0] & 0xf0;
+  const bank = status === 0xb0 && (data[1] === 0 || data[1] === 32);
+  return status === 0x80 || (status === 0x90 && data[2] === 0) ? 0 : bank ? 0.9 : status === 0xc0 ? 1 : status === 0x90 ? 3 : 2;
+};
+
+/** One message of a beat span: where it falls on the beat axis, its place among the messages of one instant, and the MPE-free expression a note carries. */
+type SpanMessage = { beat: number; rank: number; data: Uint8Array; expressive?: TimedEvent["expressive"] };
+
+/** What one loop slice of a range audition asks of a track's instrument. Times are project seconds, except `when` (audio-context seconds of `start`). */
+export type MidiAuditionSlice = Readonly<{
+  /** The whole audition range, which a wrap repeats. */
+  range: Readonly<{ start: number; end: number }>;
+  slice: Readonly<{ start: number; end: number; when: number; cycle: number }>;
+  /** The slice starts a pass (or the first slice the audition schedules): bring the device to what the range start needs first. */
+  begins: boolean;
+}>;
+
 /**
  * Turns clips into scheduled Web Audio sources: arrangement windows, media chunk loading and
  * decoded-buffer caches. It owns every scheduled handle of the arrangement transport and holds no
@@ -129,12 +148,7 @@ export class ClipScheduler {
         this.messaged.add(host);
         this.note(host, data, when);
       };
-      // A track lane replaces the clips' own events for the same controller (the lane wins, as an automation lane does over clip content in a DAW).
-      const laneKeys = new Set(runtime.controllerLanes.map(controllerLaneKey));
-      const clipOwns = (data: Uint8Array) => {
-        const key = messageLaneKey(data);
-        return key === undefined || !laneKeys.has(key);
-      };
+      const clipOwns = this.clipOwner(runtime);
       for (const segment of segments) {
         // A note-off at the wrap goes first, so a note restarting on that exact time is not cut by it.
         if (fold.region && segment.cycle >= 0 && segment.beatStart <= fold.region.startBeat + 1e-9) {
@@ -145,52 +159,120 @@ export class ClipScheduler {
             [])
             send(data, when);
         }
-        // At one time: note-offs, then program changes, then controllers and bend, then note-ons, so a note always sounds with the program and controllers of its beat.
-        const queue: Array<{ when: number; rank: number; data: Uint8Array; expressive?: TimedEvent["expressive"] }> = [];
-        const enqueue = (data: Uint8Array, when: number, expressive?: TimedEvent["expressive"]) => {
-          const status = data[0] & 0xf0;
-          const bank = status === 0xb0 && (data[1] === 0 || data[1] === 32);
-          const rank = status === 0x80 || (status === 0x90 && data[2] === 0) ? 0 : bank ? 0.9 : status === 0xc0 ? 1 : status === 0x90 ? 3 : 2;
-          queue.push({ when, rank, data, ...(expressive ? { expressive } : {}) });
-        };
         // A segment that begins a run (the start, a seek, a loop wrap, the arrangement switched back on) first brings the device to what the position needs.
         const begins =
           (this.chasePending && segment === segments[0]) ||
           (segment.cycle < 0
             ? Math.abs(segment.transportStart - fold.originTransport) < 1e-9
             : !!fold.region && segment.beatStart <= fold.region.startBeat + 1e-9);
-        if (begins) {
-          const needed = this.neededAt(runtime, segment.beatStart);
-          const at = timeline.beatToTime(segment.transportStart);
-          let order = 0;
-          // The chase goes before the segment's own messages at its time, in the order the song set them (a bank select before its program change).
-          for (const data of this.chase(host, needed, window.time.current)) queue.push({ when: at, rank: 0.5 + order++ * 1e-6, data });
-          // A channel that an MPE note used before this position still needs its bend range.
-          for (const event of timed)
-            if (event.mpeSetup && event.beat < segment.beatStart - 1e-8) queue.push({ when: at, rank: 0.4, data: event.data });
-        }
-        for (const event of timed) {
-          if (event.beat < segment.beatStart - 1e-8 || event.beat >= segment.beatEnd - 1e-8) continue;
-          if (clipOwns(event.data))
-            enqueue(event.data, timeline.beatToTime(segment.transportStart + event.beat - segment.beatStart), event.expressive);
-        }
+        // The chase goes before the segment's own messages at its time, in the order the song set them (a bank select before its program change).
+        const chased = begins ? this.chase(host, this.neededAt(runtime, segment.beatStart), window.time.current) : [];
         // Generated notes are asked for in arrangement beats (canonical windows, whatever the loop fold or tick), then placed on the timeline like a clip's events.
-        for (const { beat, data, expressive } of runtime.generator?.eventsIn(segment.beatStart, segment.beatEnd, {
-          tuning: runtime.tuning,
-          applies: host.appliesExpression === true,
-        }) ?? [])
-          enqueue(data, timeline.beatToTime(segment.transportStart + beat - segment.beatStart), expressive);
-        for (const lane of runtime.controllerLanes) {
-          const messages = controllerMessagesIn(lane, segment.beatStart, segment.beatEnd, begins);
-          // The first message of a beginning segment is the lane's start value, which the chase already decided.
-          for (const { beat, data } of begins && controllerStartMessage(lane, segment.beatStart) ? messages.slice(1) : messages)
-            enqueue(data, timeline.beatToTime(segment.transportStart + beat - segment.beatStart));
-        }
+        const generated =
+          runtime.generator?.eventsIn(segment.beatStart, segment.beatEnd, { tuning: runtime.tuning, applies: host.appliesExpression === true }) ?? [];
+        const queue = this.spanMessages(runtime, timed, segment.beatStart, segment.beatEnd, begins, chased, generated).map((message) => ({
+          ...message,
+          when: timeline.beatToTime(segment.transportStart + message.beat - segment.beatStart),
+        }));
         queue.sort((a, b) => a.when - b.when || a.rank - b.rank);
         for (const { data, when, expressive } of queue) send(data, when, expressive);
       }
     }
     this.chasePending = false;
+  }
+
+  /** Whether a clip's own message of `runtime`'s track plays: a track lane replaces the clips' events for the same controller (the lane wins, as an automation lane does over clip content in a DAW). */
+  private clipOwner(runtime: TrackRuntime): (data: Uint8Array) => boolean {
+    const laneKeys = new Set(runtime.controllerLanes.map(controllerLaneKey));
+    return (data) => {
+      const key = messageLaneKey(data);
+      return key === undefined || !laneKeys.has(key);
+    };
+  }
+
+  /**
+   * The messages of the beat span `[beatStart, beatEnd)` of one track, in the order they are sent: a beginning span first sends the `chased` state and the bend setup of an MPE channel used before it, then the
+   * clips' events, the `generated` notes and the controller lanes. A message is placed by its beat, which the caller maps to its own clock; sort by that time, then `rank`, to send them.
+   */
+  private spanMessages(
+    runtime: TrackRuntime,
+    timed: readonly TimedEvent[],
+    beatStart: number,
+    beatEnd: number,
+    begins: boolean,
+    chased: readonly Uint8Array[],
+    generated: ReadonlyArray<{ beat: number; data: Uint8Array; expressive?: TimedEvent["expressive"] }>,
+  ): SpanMessage[] {
+    const clipOwns = this.clipOwner(runtime);
+    const out: SpanMessage[] = [];
+    const enqueue = (data: Uint8Array, beat: number, expressive?: TimedEvent["expressive"]) =>
+      out.push({ beat, rank: messageRank(data), data, ...(expressive ? { expressive } : {}) });
+    if (begins) {
+      let order = 0;
+      for (const data of chased) out.push({ beat: beatStart, rank: 0.5 + order++ * 1e-6, data });
+      // A channel that an MPE note used before this position still needs its bend range.
+      for (const event of timed) if (event.mpeSetup && event.beat < beatStart - 1e-8) out.push({ beat: beatStart, rank: 0.4, data: event.data });
+    }
+    for (const event of timed) {
+      if (event.beat < beatStart - 1e-8 || event.beat >= beatEnd - 1e-8) continue;
+      if (clipOwns(event.data)) enqueue(event.data, event.beat, event.expressive);
+    }
+    for (const { beat, data, expressive } of generated) enqueue(data, beat, expressive);
+    for (const lane of runtime.controllerLanes) {
+      const messages = controllerMessagesIn(lane, beatStart, beatEnd, begins);
+      // The first message of a beginning span is the lane's start value, which the chase already decided.
+      for (const { beat, data } of begins && controllerStartMessage(lane, beatStart) ? messages.slice(1) : messages) enqueue(data, beat);
+    }
+    return out;
+  }
+
+  /**
+   * Schedule one loop slice of a range audition for one MIDI track, independently of the Arrangement: the clips' events, the controller lanes, the note-offs of a wrap and the chase of the
+   * range start, through `send`, which places and tracks each message. It reads the track's clips and lanes only (generators are not played) and none of the transport's chase state: a
+   * beginning slice sends what the range start needs directly, and `rests` (the audition's own record, controller key to the message that puts it back) is how a controller the audition moved
+   * is put back when nothing at the start drives it. A note-on of a muted or unsoloed pitch is not sent.
+   */
+  scheduleMidiAudition(
+    runtime: TrackRuntime,
+    host: MidiSink,
+    map: TempoMap,
+    { range, slice, begins }: MidiAuditionSlice,
+    rests: Map<string, Uint8Array>,
+    send: (data: Uint8Array, when: number, expressive?: TimedEvent["expressive"]) => void,
+  ): void {
+    const timed = this.trackEvents(runtime, host, map);
+    const at = (beat: number) => slice.when + (map.beatToSeconds(beat) - slice.start);
+    const emit = (data: Uint8Array, when: number, expressive?: TimedEvent["expressive"]) => {
+      if ((data[0] & 0xf0) === 0x90 && data[2] > 0 && !this.audible(runtime.id, data[1])) return;
+      const moved = controllerRestOf(data);
+      if (moved) {
+        if (moved.atRest) rests.delete(moved.key);
+        else rests.set(moved.key, moved.rest);
+      }
+      send(data, when, expressive);
+    };
+    const startBeat = map.secondsToBeat(range.start);
+    const endBeat = map.secondsToBeat(range.end);
+    const sliceStart = map.secondsToBeat(slice.start);
+    // The last slice of a pass ends at the range end exactly; do not let tempo round-off leave a note out.
+    const sliceEnd = slice.end >= range.end ? endBeat : map.secondsToBeat(slice.end);
+    // A pass after the first begins by ending what the last one left held at the range end.
+    if (begins && slice.cycle > 0) {
+      const clipOwns = this.clipOwner(runtime);
+      for (const data of loopWrapMessages(runtime.clips, { startBeat, endBeat }, map, timed)) if (clipOwns(data)) emit(data, slice.when);
+    }
+    let chased: Uint8Array[] = [];
+    if (begins) {
+      const needed = this.neededAt(runtime, sliceStart, map);
+      chased = [...needed.values()];
+      for (const [key, rest] of rests) if (!needed.has(key)) chased.push(rest);
+    }
+    const queue = this.spanMessages(runtime, timed, sliceStart, sliceEnd, begins, chased, []).map((message) => ({
+      ...message,
+      when: at(message.beat),
+    }));
+    queue.sort((a, b) => a.when - b.when || a.rank - b.rank);
+    for (const { data, when, expressive } of queue) emit(data, when, expressive);
   }
 
   /**
@@ -207,12 +289,12 @@ export class ClipScheduler {
     return host.appliesExpression ? events : mpeEvents(events, map);
   }
 
-  private neededAt(runtime: TrackRuntime, beat: number): Map<string, Uint8Array> {
+  private neededAt(runtime: TrackRuntime, beat: number, map: TempoMap = this.tempo): Map<string, Uint8Array> {
     const laneKeys = new Set(runtime.controllerLanes.map(controllerLaneKey));
     const events: Array<{ beat: number; data: Uint8Array }> = [];
     for (const clip of runtime.clips)
       if (clip.kind === "midi")
-        for (const event of clipTimedEvents(clip, this.tempo)) {
+        for (const event of clipTimedEvents(clip, map)) {
           const key = messageLaneKey(event.data);
           if (key === undefined || !laneKeys.has(key)) events.push({ beat: event.beat, data: event.data });
         }

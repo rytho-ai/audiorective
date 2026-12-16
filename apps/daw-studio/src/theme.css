@@ -286,6 +286,12 @@ body {
   font-size: 13px;
   overflow: hidden;
 }
+/* The workspace stays unpainted until boot has opened the start screen (or a flagged project), and while the start screen
+   covers it: otherwise the placeholder song flashes on load and shows through the start screen's fade-in. */
+body:not([data-booted]) #root,
+body[data-start="open"] #root {
+  visibility: hidden;
+}
 button,
 input,
 select {

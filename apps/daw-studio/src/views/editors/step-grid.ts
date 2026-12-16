@@ -8,6 +8,7 @@ import { h, disposer } from "../../dom";
 import { trackColor } from "../../colors";
 import { isDrumTrack } from "../../music";
 import { auditionNote } from "./audition";
+import { clipAuditionButton } from "./clip-audition";
 import { listenControls } from "./listen";
 import { noteName } from "./music-theory";
 import { openPopup } from "./popup";
@@ -102,6 +103,11 @@ export function buildGrid(host: HTMLElement, app: App, { clip, track }: Open): (
     return f ? { clipId: clip.id, trackId: f.track.id, startBeat: f.clip.time, endBeat: f.clip.time + f.clip.duration } : null;
   });
   d.add(listen.dispose);
+  const audition = clipAuditionButton(app, () => {
+    const f = findClip(app, clip.id);
+    return f ? { clipId: clip.id, trackId: f.track.id } : null;
+  });
+  d.add(audition.dispose);
   const clipBtn = h("button", { class: "pill sg-clip", "data-role": "sg-clip" });
   const linkedBadge = h("span", { class: "sg-linked" });
   const header = h(
@@ -113,6 +119,7 @@ export function buildGrid(host: HTMLElement, app: App, { clip, track }: Open): (
     linkedBadge,
     h("span", { class: "pr-range" }, t("editors.sg.range", { n: bars, bars, steps: bars * STEPS_PER_BAR })),
     h("span", { class: "spacer" }),
+    audition.el,
     listen.el,
     h("span", { class: "sg-hint" }, t("editors.sg.hint")),
   );

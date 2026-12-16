@@ -179,7 +179,8 @@ await run(`modulation (${lang})`, async ({ newStudio }) => {
 
   // ---- a rack insert's knobs take routes too: drag the LFO's handle onto Rack · Cutoff
   await page.getByRole("button", { name: L.addFx }).click();
-  await page.locator(".dv-menu-item", { hasText: "Rack" }).first().click();
+  // the item that starts with "Rack": a plain "Rack" text match also hits "Ducked by another track" in English (it is case-insensitive)
+  await page.locator(".dv-menu-item", { hasText: /^Rack/ }).first().click();
   await page.locator('[data-role="rack-insert"] .dv-knob[data-param]').first().waitFor();
   const rackParam = await page.locator('[data-role="rack-insert"] .dv-knob[data-param]').first().getAttribute("data-param");
   const rackSlot = await page.locator('[data-role="rack-insert"]').getAttribute("data-slot");

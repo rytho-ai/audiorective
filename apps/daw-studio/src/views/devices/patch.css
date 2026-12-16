@@ -365,7 +365,8 @@
   opacity: 0.4;
   cursor: not-allowed;
 }
-.ghost {
+/* the module being dragged from the palette; a unique name, since this sheet is global and `.ghost` is also a button variant */
+.patch-drag-ghost {
   position: fixed;
   z-index: 1100;
   pointer-events: none;

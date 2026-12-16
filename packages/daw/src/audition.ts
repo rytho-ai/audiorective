@@ -2,13 +2,69 @@ import { Clock, RangeLoop, Timeline } from "@audiorective/clock";
 import type { LoopRange } from "@audiorective/clock";
 import { batch, cell, readonlyCell, untracked, type ReadonlyCell } from "@audiorective/core";
 import type { ClipScheduler } from "./clip-scheduler";
-import { recordingWindow, type AudioClip, type Project, type ProjectTrack } from "./model";
+import type { MidiSink } from "./midi-sink";
+import { recordingWindow, type AudioClip, type MidiClip, type Project, type ProjectTrack } from "./model";
 import { findAudioClip } from "./project-lookup";
-import { audioChunkSeconds, type AudioClipWindow, type AudioHandle } from "./track-runtime";
+import type { TempoMap } from "./tempo-map";
+import { audioChunkSeconds, type AudioClipWindow, type AudioHandle, type TrackRuntime } from "./track-runtime";
 
 /** `clip` is the Project clip (its identity decides staleness); `play` is what sounds, the clip itself or a range of its recording. */
 type ClipAudition = { clip: AudioClip; play: AudioClip; cancel?: () => void };
-type RangeAudition = { range: RangeAuditionState; tracks: readonly ProjectTrack[]; clock?: Clock };
+type RangeAudition = {
+  range: RangeAuditionState;
+  tracks: readonly ProjectTrack[];
+  clock?: Clock;
+  /** The note-ons and note-offs this audition sent to each instrument, to release what still sounds when it ends. */
+  notes: NoteLedger;
+  /** Ends the subscriptions to the auditioned MIDI clips' notes. */
+  unwatch: Array<() => void>;
+};
+
+/** Every note message a range audition sent, by instrument, channel and pitch, with the time it was due. */
+class NoteLedger {
+  private readonly hosts = new Map<MidiSink, Map<number, Array<{ when: number; on: boolean }>>>();
+  /** The controllers the audition moved off rest, by instrument: state key to the message that puts it back. */
+  readonly rests = new Map<MidiSink, Map<string, Uint8Array>>();
+
+  restsOf(host: MidiSink): Map<string, Uint8Array> {
+    let rests = this.rests.get(host);
+    if (!rests) this.rests.set(host, (rests = new Map()));
+    return rests;
+  }
+
+  add(host: MidiSink, data: Uint8Array, when: number): void {
+    const status = data[0] & 0xf0;
+    if (status !== 0x80 && status !== 0x90) return;
+    let keys = this.hosts.get(host);
+    if (!keys) this.hosts.set(host, (keys = new Map()));
+    const key = ((data[0] & 15) << 8) | data[1];
+    const list = keys.get(key) ?? [];
+    keys.set(key, list);
+    list.push({ when, on: status === 0x90 && data[2] > 0 });
+  }
+
+  /** Forget notes that ended long enough ago that nothing can still be sounding from them. */
+  prune(now: number): void {
+    for (const keys of this.hosts.values())
+      for (const [key, list] of keys) {
+        const last = list.findLastIndex((entry) => entry.when <= now - 1);
+        if (last >= 0) list.splice(0, list[last].on ? last : last + 1);
+        if (!list.length) keys.delete(key);
+      }
+  }
+
+  /** The notes that were due by `now` and have no note-off due by then: what is sounding. Messages due later are withdrawn with the clock. */
+  held(now: number): Array<{ host: MidiSink; channel: number; pitch: number }> {
+    const out: Array<{ host: MidiSink; channel: number; pitch: number }> = [];
+    for (const [host, keys] of this.hosts)
+      for (const [key, list] of keys) {
+        const due = list.filter((entry) => entry.when <= now + 0.005).sort((a, b) => a.when - b.when);
+        if (due.at(-1)?.on) out.push({ host, channel: key >> 8, pitch: key & 0xff });
+      }
+    return out;
+  }
+}
+
 export type RangeAuditionState = Readonly<{
   /** Inclusive start of the audition loop in project seconds. */
   start: number;
@@ -33,6 +89,8 @@ export class Audition {
     private readonly project: () => Project,
     private readonly scheduler: ClipScheduler,
     private readonly isDisposed: () => boolean,
+    private readonly tracks: () => ReadonlyMap<string, TrackRuntime> = () => new Map(),
+    private readonly tempoMap: () => TempoMap | undefined = () => undefined,
   ) {
     const source = this.source;
     this.cells = Object.freeze({
@@ -128,33 +186,85 @@ export class Audition {
     if (stale) this.stop();
   }
 
+  /** The tracks' runtimes are about to be replaced: a range audition that plays a MIDI track ends while the old instrument can still be told to stop its notes. */
+  stopForRebuild(): void {
+    const audition = this.current;
+    if (audition && "range" in audition && audition.tracks.some((track) => track.kind === "midi")) this.stop();
+  }
+
   stop(): void {
     const audition = this.current;
     if (!audition) return;
     batch(() => {
       this.source.value = null;
       if ("clip" in audition) audition.cancel?.();
-      else audition.clock?.dispose();
+      else {
+        // The clock first, so what is not yet due is withdrawn; then the notes already started are ended, on this audition's instruments only.
+        audition.clock?.dispose();
+        for (const off of audition.unwatch.splice(0)) off();
+        this.release(audition);
+      }
     });
   }
 
-  /** Repeat one project-second range over a group of audio tracks, independently of Arrangement. */
+  /** End every note this audition started and has not ended, and put back the controllers it moved, without touching the notes of anything else on those instruments. */
+  private release(audition: RangeAudition): void {
+    const now = this.context.currentTime;
+    const hosts = new Set<MidiSink>();
+    for (const { host, channel, pitch } of audition.notes.held(now)) {
+      hosts.add(host);
+      this.tell(host, [0x80 | channel, pitch, 0], now);
+    }
+    for (const [host, rests] of audition.notes.rests) {
+      for (const rest of rests.values()) this.tell(host, rest, now);
+      rests.clear();
+    }
+  }
+
+  /** A device that has been disposed has nothing left to stop. */
+  private tell(host: MidiSink, data: Uint8Array | readonly number[], when: number): void {
+    try {
+      host.scheduleMidi(data, when);
+    } catch {
+      // The instrument is gone with its notes.
+    }
+  }
+
+  /**
+   * Repeat one project-second range over a group of audio and MIDI tracks, independently of Arrangement. Audio clips play straight to master. MIDI clips play into
+   * their track's own instrument, so they sound through its device chain and mixer strip; the Arrangement's transport is not started, stopped or moved.
+   */
   async auditionRange(range: LoopRange, options: { trackIds?: readonly string[] } = {}): Promise<void> {
     if (this.isDisposed()) throw new Error("Workspace is disposed.");
     const { start, end } = range;
     if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end - start < 1 / this.context.sampleRate)
       throw new RangeError("Workspace range audition needs a non-negative range at least one audio frame long.");
     const ids = options.trackIds ? new Set(options.trackIds) : undefined;
-    const tracks = untracked(() => this.project().tracks.filter((track) => track.kind === "audio" && (!ids || ids.has(track.id))));
-    if (!tracks.length || (ids && tracks.length !== ids.size)) throw new Error("Workspace range audition needs existing audio tracks.");
-    const clips = untracked(() =>
-      tracks.flatMap((track) =>
-        track.clips.filter((clip): clip is AudioClip => clip.kind === "audio" && clip.time < end && clip.time + clip.duration > start),
-      ),
+    const tracks = untracked(() =>
+      this.project().tracks.filter((track) => (track.kind === "audio" || track.kind === "midi") && (!ids || ids.has(track.id))),
     );
-    if (!clips.length) throw new Error("Workspace range audition needs audio in the selected range.");
+    if (!tracks.length || (ids && tracks.length !== ids.size)) throw new Error("Workspace range audition needs existing audio or MIDI tracks.");
+    for (const track of tracks)
+      if (track.kind === "midi" && !this.tracks().get(track.id)?.midi)
+        throw new Error(`Workspace range audition needs an instrument on MIDI track "${track.id}".`);
+    const { clips, midiClips } = untracked(() => {
+      const project = this.project();
+      const audio: AudioClip[] = [];
+      const midi: MidiClip[] = [];
+      for (const track of tracks)
+        for (const clip of track.clips) {
+          if (clip.kind === "audio") {
+            if (clip.time < end && clip.time + clip.duration > start) audio.push(clip);
+          } else midi.push(clip);
+        }
+      return {
+        clips: audio,
+        midiClips: midi.filter((clip) => project.clipTimeSeconds(clip, 0) < end && project.clipTimeSeconds(clip, clip.duration) > start),
+      };
+    });
+    if (!clips.length && !midiClips.length) throw new Error("Workspace range audition needs a clip in the selected range.");
     const state = Object.freeze({ start, end, trackIds: Object.freeze(tracks.map(({ id }) => id)) });
-    const audition: RangeAudition = { range: state, tracks };
+    const audition: RangeAudition = { range: state, tracks, notes: new NoteLedger(), unwatch: [] };
     batch(() => {
       this.stop();
       this.source.value = audition;
@@ -172,16 +282,25 @@ export class Audition {
       if (this.current !== audition) return;
       this.stopStale();
       if (this.current !== audition) return;
+      // A note edit leaves the clip itself in place, so the notes are watched: any edit to a MIDI clip of these tracks ends the audition.
+      const stopped = () => {
+        if (this.current === audition) this.stop();
+      };
+      for (const track of tracks)
+        for (const clip of track.clips) if (clip.kind === "midi") audition.unwatch.push(clip.midi.revision.subscribe(stopped));
 
       const loop = new RangeLoop(state, this.context.currentTime + 0.025);
       const timeline = new Timeline({ audioContext: this.context });
       const scheduled = new Map<string, AudioHandle>();
+      let began = false;
       const clock = new Clock({
         timeline,
         lookAhead: 0.15,
         tickInterval: 0.025,
         onTick: (window) => {
           const audioStart = timeline.beatToTime(window.beat.start);
+          const map = this.tempoMap();
+          audition.notes.prune(window.time.current);
           for (const slice of loop.slices(audioStart, window.time.lookAheadEnd)) {
             const span: AudioClipWindow = {
               start: slice.start,
@@ -191,6 +310,20 @@ export class Audition {
               keyPrefix: `${slice.cycle}:`,
             };
             for (const clip of clips) this.scheduler.scheduleAudioClipWindow(clip, this.output, span, window, scheduled);
+            if (!map) continue;
+            // A slice that starts a pass, or the first one scheduled, brings each instrument to what the range start needs.
+            const begins = !began || slice.start <= start + 1e-9;
+            for (const track of tracks) {
+              const runtime = track.kind === "midi" ? this.tracks().get(track.id) : undefined;
+              const host = runtime?.midi;
+              if (!runtime || !host) continue;
+              const rests = audition.notes.restsOf(host);
+              this.scheduler.scheduleMidiAudition(runtime, host, map, { range: state, slice, begins }, rests, (data, when, expressive) => {
+                window.own(expressive ? host.scheduleMidi(data, when, expressive) : host.scheduleMidi(data, when), when);
+                audition.notes.add(host, data, when);
+              });
+            }
+            began = true;
           }
         },
       });
