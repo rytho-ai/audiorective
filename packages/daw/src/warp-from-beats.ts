@@ -55,7 +55,7 @@ export type WarpFromBeatsOptions = Readonly<{
   downbeats?: readonly number[];
   /** `"stretch"` (default) keeps the pitch; `"repitch"` lets it move with the speed. */
   mode?: AudioClipWarp["mode"];
-  /** The most, in seconds of project time, that a beat may sit off its project beat once the markers are thinned. Default 0.005; 0 keeps a marker at every beat. */
+  /** The most, in seconds of project time, that a beat may sit off its project beat once the markers are thinned. Default 0.002, which leaves room for the 2 to 3 ms the stretcher itself adds inside a 5 ms budget; 0 keeps a marker at every beat. */
   tolerance?: number;
 }>;
 
@@ -129,7 +129,7 @@ function thin(points: readonly Point[], projectTempo: number, tolerance: number)
  * @throws RangeError when `projectTempo` or `duration` is not above 0, `tolerance` is negative, or a beat is not a finite number.
  */
 export function warpFromBeats(beatTimes: readonly number[], options: WarpFromBeatsOptions): WarpFromBeatsResult | WarpFromBeatsRefusal {
-  const { projectTempo, duration, downbeats = [], mode = "stretch", tolerance = 0.005 } = options;
+  const { projectTempo, duration, downbeats = [], mode = "stretch", tolerance = 0.002 } = options;
   if (!(projectTempo > 0) || !Number.isFinite(projectTempo)) throw new RangeError("warpFromBeats needs a finite projectTempo above 0.");
   if (!(duration > 0) || !Number.isFinite(duration)) throw new RangeError("warpFromBeats needs a finite duration above 0.");
   if (!(tolerance >= 0) || !Number.isFinite(tolerance)) throw new RangeError("warpFromBeats needs a finite tolerance of 0 or more.");

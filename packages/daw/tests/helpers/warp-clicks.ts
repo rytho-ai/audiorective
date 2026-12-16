@@ -41,6 +41,13 @@ export function clickAudio(loops: number, bpm = SRC_BPM): Float32Array {
   return x;
 }
 
+/** A mono recording of `seconds` with one burst centred at each of `times` (seconds): material for a grid that is not even, such as a drummer who drifts. */
+export function clicksAt(times: readonly number[], seconds: number): Float32Array {
+  const x = new Float32Array(Math.round(seconds * RATE));
+  for (const t of times) burst(x, t * RATE);
+  return x;
+}
+
 export type Click = { t: number; peak: number };
 
 /** Energy-weighted centre (context seconds) of each burst above `threshold`, one per `gap` seconds; `first` is the context frame of `x[0]`. */

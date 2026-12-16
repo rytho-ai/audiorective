@@ -29,16 +29,16 @@ describe("warpFromBeats", () => {
     expect(worstMs(r.warp, beats, 0, 120)).toBeLessThan(1e-6);
   });
 
-  test("a drifting grid keeps the markers it needs and stays within the tolerance", () => {
+  test("a drifting grid keeps the markers it needs and stays within the 2 ms default", () => {
     const beats = drifting(64);
     const duration = beats.at(-1)! + 0.5;
     const thinned = ok(warpFromBeats(beats, { projectTempo: 120, duration }));
     const full = ok(warpFromBeats(beats, { projectTempo: 120, duration, tolerance: 0 }));
     expect(full.warp.markers).toHaveLength(64);
     expect(thinned.warp.markers.length).toBeGreaterThan(2);
-    expect(thinned.warp.markers.length).toBeLessThan(40);
+    expect(thinned.warp.markers.length).toBeLessThan(64);
     expect(worstMs(full.warp, beats, 0, 120)).toBeLessThan(1e-6);
-    expect(worstMs(thinned.warp, beats, 0, 120)).toBeLessThanOrEqual(5);
+    expect(worstMs(thinned.warp, beats, 0, 120)).toBeLessThanOrEqual(2);
     // a wider tolerance keeps fewer markers
     expect(ok(warpFromBeats(beats, { projectTempo: 120, duration, tolerance: 0.02 })).warp.markers.length).toBeLessThan(thinned.warp.markers.length);
   });
