@@ -1,63 +1,100 @@
 ---
-title: Overview
+title: Get Started
 ---
 
-Audiorective is a modular toolkit for Web Audio applications. Use it to build instruments, sequencers, spatial scenes, visualizers, and audio tools.
+Audiorective is a modular toolkit for Web Audio applications: instruments, sequencers, spatial scenes, visualizers, DAWs and audio tools.
 
-The audio engine owns its state. Your interfaces observe parameters, change values, and call methods. React components and canvas or 3D views can control the same engine without separate copies of that state.
+Pick what you need. Most packages solve one problem and work on their own with `core`, so an app installs and loads only the packages it uses. Plain Web Audio nodes mix in freely.
 
-## Choose your packages
+The audio engine owns its state. Your interfaces read parameters, change values and call methods. React components and canvas or 3D views all control the same engine. None of them keeps its own copy of that state.
 
-| Package                                                                                                                                                                                | What it provides                                                                                                                             |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| [Core](/docs/core)                                                                                                                                                                     | Reactive parameters and cells, processors, playback, analysis, spatial audio, and graph routing                                              |
-| [Clock](/docs/clock)                                                                                                                                                                   | Transport, tempo automation, scheduling windows, and beat/bar/time rulers                                                                    |
-| [Effects](/docs/effects)                                                                                                                                                               | Filters, delay, reverb, distortion, modulation, pitch shifting, dynamics, channel strips, and send buses                                     |
-| [Widgets](/docs/widgets)                                                                                                                                                               | Browser waveform/piano-roll display, shared selection, audition and custom drawing                                                           |
-| [Player](/docs/player), [Recorder](/docs/recorder), [Samples](/docs/samples), [Pads](/docs/pads), [Analysis](/docs/analysis), [Sequencer](/docs/sequencer), [Launcher](/docs/launcher) | Headless capabilities, one package each: WavePlayer, AudioRecorder, SampleLibrary, PadBank, the analysis socket, StepSequencer, ClipLauncher |
-| [MIDI](/docs/midi)                                                                                                                                                                     | MIDI file parsing, note editing, take recording and ordered playback events                                                                  |
-| [DAW](/docs/daw)                                                                                                                                                                       | Audio/MIDI project model, DAWproject codec and browser playback runtime, as separate entries                                                 |
-| [Host](/docs/host)                                                                                                                                                                     | WebCLAP instrument/effect host, MIDI scheduling, state and editor bridge                                                                     |
-| [React](/docs/react)                                                                                                                                                                   | Hooks and an engine context for reactive interfaces                                                                                          |
-| [Three.js](/docs/threejs)                                                                                                                                                              | A shared audio context and spatial sound that follows scene objects                                                                          |
-| [PlayCanvas](/docs/playcanvas)                                                                                                                                                         | Engine integration and entity-to-panner bindings                                                                                             |
-| [Devtools](/docs/devtools)                                                                                                                                                             | Latency, exact tone levels and click measurements                                                                                            |
+## Start with your coding agent
 
-[PixiJS](/docs/pixijs) uses core directly; it does not need a dedicated binding package. Other imperative interfaces can also observe and change the engine's state.
+Paste this into Claude Code, Codex, Cursor or another coding agent, and replace the last line with what you want to build:
 
-## Playback and sound
+```text
+Install the audiorective agent skills by running:
+npx skills add audiorective/audiorective --skill '*' -y
+Then read .agents/skills/audiorective/SKILL.md and follow it while you work.
+Build: a 16-step drum machine with a React UI.
+```
 
-Choose a source for the job:
+The skill tells the agent which packages to use and which mistakes to avoid. To write the code yourself, continue with the next section. [Use the agent skills](#use-the-agent-skills) covers other ways to install them.
 
-- **Sampler** plays polyphonic one-shots and keyboards of one sound (a buffer or a sound factory), with velocity, pitch, `noteOn`/`noteOff` and a release fade.
-- **BufferPlayer** plays in-memory loops and stems with sample-accurate scheduling and a schedulable playback rate.
-- **FilePlayer** streams longer tracks with play, pause, and seek.
-- **AudioProcessor** is the base for your own instruments and effects.
+## Play your first sound
 
-Route sources through effects, add a `Spatial` processor for positional sound, and use `LiveAnalyzer` (from `@audiorective/analysis/live`) for waveform or frequency data. See [Choosing Playback](/docs/choosing-playback).
+Install core in a browser application:
 
-## Waveform tools
+```sh
+npm install @audiorective/core
+```
 
-Mount a complete waveform selector into a DOM element to load a URL or File, select a range, and audition it through your own audio context and routing. For a visual-only view, provide peaks and an external playhead, then attach optional selection or marker plugins. See [Widgets](/docs/widgets) and the [waveform showroom](/showroom/waveform).
+Add a button to your page:
 
-## Timing and automation
+```html
+<button id="play">Play tone</button>
+```
 
-Use the clock for transport and look-ahead scheduling. Rulers express positions as bars, beats, cycles, or seconds. Tempo supports scheduled changes and ramps.
+Run this TypeScript in the browser, after the button mounts. It generates a short tone, so you do not need an audio file.
 
-Audio parameters use the Web Audio `.value` and scheduling conventions. Native-backed parameters delegate automation to the audio thread and update reactive values for the interface. See [Clock](/docs/clock) and [Core](/docs/core).
+```typescript
+import { createEngine, Sampler } from "@audiorective/core";
 
-## Routing, latency, and offline rendering
+const engine = createEngine((context) => {
+  const buffer = context.createBuffer(1, context.sampleRate * 0.4, context.sampleRate);
+  const samples = buffer.getChannelData(0);
+  for (let i = 0; i < samples.length; i++) {
+    samples[i] = Math.sin((2 * Math.PI * 440 * i) / context.sampleRate);
+  }
+  return { tone: new Sampler(context, { sound: buffer, volume: 0.15, release: 0.05 }) };
+});
 
-`defineGraph` connects processors from a reactive list of edges. When the graph changes, it updates the connections and compensates unequal processing latency where paths join.
+engine.core.defineGraph(() => [[engine.tone, engine.core.context.destination]]);
 
-Use `renderOffline` for a graph or `renderTimeline` for clock-driven audio. Both let you render audio without real-time playback. Devtools checks whether a processor's measured latency matches its declared latency.
+document.querySelector<HTMLButtonElement>("#play")!.onclick = async () => {
+  await engine.core.resume();
+  engine.tone.trigger();
+};
+```
 
-## Start building
+The click starts the audio context. `Sampler` plays the buffer as a voice and fades it out over `release` when it is stopped. Change `engine.tone.params.volume.value` to adjust its level. When your application unmounts, call `engine.core.dispose()` to release the engine and its processors.
 
-Follow [Get Started](/docs/get-started) for a runnable sound, or [Installation](/docs/installation) to choose packages. The [showroom](/showroom) contains working examples and source links.
+For Astro, Next.js, or another server-rendered framework, keep audio code behind a [client-only boundary](./client-boundary.md).
 
-Audiorective's audio engine runs in the browser. For Astro, Next.js, or other server-rendered frameworks, keep audio code behind a [client-only boundary](/docs/client-boundary).
+## Find what you need
 
-### MIDI notes and piano roll
+Start with `core`. The table below points to the page for each job.
 
-Use the pure `@audiorective/midi` entry to parse SMF note data into beats, edit notes in a `MidiClip` and play it on a `Clock`. Use `@audiorective/midi/web` to record a caller-selected Web MIDI input (`MidiRecorder`) or play one live (`MidiKeyboard`). Mount independent piano-roll views through `widgets/piano-roll`; the caller chooses instruments and playback. See [MIDI and Piano Roll](/docs/midi) and the [showroom](/showroom/piano-roll).
+| I want to…                                         | Start with                                                                                                                                  |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Play one-shots, loops or long tracks               | [Choosing Playback](./choosing-playback.md): `Sampler`, `BufferPlayer`, `FilePlayer` in [Core](./core.md); [Player](./player.md) for ranges |
+| Write my own instrument or effect                  | [Authoring Processors](./authoring-processors.md)                                                                                           |
+| Route, compensate latency, render offline          | [Core](./core.md): `defineGraph`, `renderOffline`, `renderTimeline`                                                                         |
+| Keep time: transport, tempo, look-ahead scheduling | [Clock](./clock.md), then [Sequencer](./sequencer.md) or [Launcher](./launcher.md)                                                          |
+| Automate parameters                                | [Automation](./automation.md)                                                                                                               |
+| Add effects, mixing and dynamics                   | [Effects](./effects.md)                                                                                                                     |
+| Build a synth or a modular patch                   | [Synth modules](./synth.md), [Modules](./modules.md), [Rack](./rack.md)                                                                     |
+| Bind the engine to a UI                            | [React](./react.md), [Three.js](./threejs.md), [PlayCanvas](./playcanvas.md), [PixiJS](./pixijs.md)                                         |
+| Show a waveform or piano roll                      | [Widgets](./widgets.md), [MIDI and Piano Roll](./midi.md)                                                                                   |
+| Analyze beats, key, chords, loudness or pitch      | [Analysis](./analysis.md)                                                                                                                   |
+| Record audio or MIDI                               | [Recorder](./recorder.md), [MIDI](./midi.md)                                                                                                |
+| Build a DAW, or read and write `.dawproject` files | [DAW](./daw.md)                                                                                                                             |
+| Let an AI agent drive my page                      | [MCP](./mcp.md)                                                                                                                             |
+| Plan a whole app with several sources and UIs      | [Designing Audio Apps](./designing-audio-apps.md)                                                                                           |
+
+[Installation](./installation.md) lists every package by layer, with its peer dependencies and environment requirements. The [showroom](/showroom) has working examples with source links.
+
+## Use the agent skills
+
+The skills give your coding assistant API guidance and application patterns.
+
+```sh
+npx skills add audiorective/audiorective
+```
+
+For the Claude Code plugin:
+
+```sh
+/plugin marketplace add audiorective/audiorective
+/plugin install audiorective@audiorective
+```

@@ -6,32 +6,48 @@ Which `@audiorective/*` packages to install, what they pull in, and how to keep 
 
 ## Packages
 
-| Package                    | Install when you need…                                                                                                       | Peer dependency                  |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
-| `@audiorective/core`       | Reactive audio state — `AudioProcessor`, `Param`, `Cell`, `createEngine`, `defineGraph`, the players                         | —                                |
-| `@audiorective/clock`      | Transport, tempo, look-ahead scheduling, rulers (sequencers, drum machines, loopers)                                         | —                                |
-| `@audiorective/effects`    | DSP effects, channel strips, send buses, offline rendering of an effects chain                                               | `signalsmith-stretch` (optional) |
-| `@audiorective/widgets`    | Waveform/MIDI piano-roll display, range selection and audio audition without a UI framework                                  | —                                |
-| `@audiorective/player`     | Headless `WavePlayer`: range playback, selection, loading and offline stretch                                                | —                                |
-| `@audiorective/recorder`   | Headless `AudioRecorder` and `MicrophoneInput`: AudioWorklet PCM take capture                                                | —                                |
-| `@audiorective/samples`    | Headless `SampleLibrary`: imported sample storage and previews                                                               | —                                |
-| `@audiorective/pads`       | Headless `PadBank`: sample hits with choke groups                                                                            | —                                |
-| `@audiorective/analysis`   | Analysis by category: `Analyzer` socket, `catalog`, `/onsets` `/beats` `/key` `/chords` `/tags` `/loudness`, `/live`, `/dsp` | —                                |
-| `@audiorective/sequencer`  | Headless `StepSequencer`: lanes of steps from one-line patterns                                                              | —                                |
-| `@audiorective/launcher`   | Headless `ClipLauncher`: tracks of clips on quantized boundaries                                                             | —                                |
-| `@audiorective/midi`       | MIDI file parsing, shared note data, playback event projection and browser MIDI take recording                               | —                                |
-| `@audiorective/daw`        | Audio/MIDI project (`daw/project`), DAWproject codec (`daw/dawproject`) and browser playback (`daw/runtime`)                 | —                                |
-| `@audiorective/host`       | WebCLAP plug-in hosting through the `./webclap` entry                                                                        | —                                |
-| `@audiorective/react`      | React hooks and an engine context                                                                                            | `react` `^18 \|\| ^19`           |
-| `@audiorective/threejs`    | Spatial audio that follows three.js objects                                                                                  | `three` `>=0.150.0`              |
-| `@audiorective/playcanvas` | A shared `AudioContext` and spatial sound bound to PlayCanvas entity transforms                                              | `playcanvas` `>=2.18.1`          |
-| `@audiorective/devtools`   | Latency, exact levels and clicks (dev dependency for tests)                                                                  | —                                |
+The packages stack in layers. A package imports only the layers below it. The capabilities in layer 2 never import each other, so installing one never loads another. [Architecture](./architecture.md#layers-and-dependency-direction) explains the layers.
 
-Every package depends on `@audiorective/core`; installing any of them installs core. `core` brings `alien-signals` (the reactive primitive) and `immer` (for `Cell.update`) along with it — you do not install those yourself unless you call `signal`/`computed`/`effect` from `alien-signals` directly in your own code.
+Start with `core`, then add what your app needs.
+
+| Package                               | Install when you need…                                                                                                                | Peer dependency                  |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| **1 · Foundation**                    |                                                                                                                                       |                                  |
+| `@audiorective/core`                  | Reactive audio state — `AudioProcessor`, `Param`, `Cell`, `createEngine`, `defineGraph`, the players                                  | —                                |
+| **2 · Capabilities: time & notes**    |                                                                                                                                       |                                  |
+| `@audiorective/clock`                 | Transport, tempo, look-ahead scheduling, rulers (sequencers, drum machines, loopers)                                                  | —                                |
+| `@audiorective/sequencer`             | Headless `StepSequencer`: lanes of steps from one-line patterns                                                                       | —                                |
+| `@audiorective/launcher`              | Headless `ClipLauncher`: tracks of clips on quantized boundaries                                                                      | —                                |
+| `@audiorective/midi`                  | MIDI file parsing, shared note data, playback event projection and browser MIDI take recording                                        | —                                |
+| **2 · Capabilities: sound**           |                                                                                                                                       |                                  |
+| `@audiorective/effects`               | DSP effects, channel strips, send buses, offline rendering of an effects chain                                                        | `signalsmith-stretch` (optional) |
+| `@audiorective/synth`                 | Ready-made modules in the `MidiToCv` signal convention: `Vco`, `Lfo`, `Env`, `Vca`, `Noise`                                           | —                                |
+| `@audiorective/pads`                  | Headless `PadBank`: sample hits with choke groups                                                                                     | —                                |
+| `@audiorective/rack`                  | A `Patch` as plain JSON and `createRack`, a live module graph kept equal to it; `/mcp` agent tools                                    | —                                |
+| `@audiorective/host`                  | WebCLAP plug-in hosting through the `./webclap` entry                                                                                 | —                                |
+| **2 · Capabilities: media**           |                                                                                                                                       |                                  |
+| `@audiorective/player`                | Headless `WavePlayer`: range playback, selection, loading and offline stretch                                                         | —                                |
+| `@audiorective/recorder`              | Headless `AudioRecorder` and `MicrophoneInput`: AudioWorklet PCM take capture                                                         | —                                |
+| `@audiorective/samples`               | Headless `SampleLibrary`: imported sample storage and previews                                                                        | —                                |
+| **2 · Capabilities: analysis**        |                                                                                                                                       |                                  |
+| `@audiorective/analysis`              | Analysis by category: `Analyzer` socket, `catalog`, `/onsets` `/beats` `/key` `/chords` `/tags` `/loudness` `/pitch`, `/live`, `/dsp` | `onnxruntime-web` (optional)     |
+| **3 · App layer**                     |                                                                                                                                       |                                  |
+| `@audiorective/widgets`               | Waveform/MIDI piano-roll display, range selection and audio audition without a UI framework                                           | —                                |
+| `@audiorective/daw`                   | Audio/MIDI project (`daw/project`), DAWproject codec (`daw/dawproject`) and browser playback (`daw/runtime`)                          | —                                |
+| `@audiorective/mcp`                   | A Node MCP server that relays an agent's tool calls to your page, and the page side (`/page`) that serves them                        | —                                |
+| **Beside core: bindings and tooling** |                                                                                                                                       |                                  |
+| `@audiorective/react`                 | React hooks and an engine context                                                                                                     | `react` `^18 \|\| ^19`           |
+| `@audiorective/threejs`               | Spatial audio that follows three.js objects                                                                                           | `three` `>=0.150.0`              |
+| `@audiorective/playcanvas`            | A shared `AudioContext` and spatial sound bound to PlayCanvas entity transforms                                                       | `playcanvas` `>=2.18.1`          |
+| `@audiorective/devtools`              | Latency, exact levels and clicks (dev dependency for tests)                                                                           | —                                |
+
+Every package except `mcp` depends on `@audiorective/core`; installing any of them installs core. `core` brings `alien-signals` (the reactive primitive) and `immer` (for `Cell.update`) along with it — you do not install those yourself unless you call `signal`/`computed`/`effect` from `alien-signals` directly in your own code.
 
 ## Optional peer dependencies
 
 `@audiorective/effects` lists `signalsmith-stretch` as an optional peer. Install it (`npm i signalsmith-stretch`) only when you construct `PitchShift` with `engine: "stretch"`; it is loaded lazily at that point. Without it, every other effect and the granular pitch engine work, and the stretch engine rejects `ready` with an install hint.
+
+`@audiorective/analysis` lists `onnxruntime-web` as an optional peer. Install it only to run a model-backed analyzer; your app imports it and passes it in, so the root, `/dsp`, `/loudness` and the catalogs never load it. See [Analysis](./analysis.md).
 
 ## Install
 
