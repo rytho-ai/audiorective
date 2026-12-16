@@ -212,7 +212,8 @@ describe("a patch in a .dawproject file", () => {
     expect(reopened.effects).toEqual(project.tracks[0].effects);
     expect(reopened.patch).toEqual(project.tracks[0].patch);
     expect(reopened.effectMacros).toEqual(project.tracks[0].effectMacros);
-    expect(saveDawProject(opened.project)).toEqual(saved);
+    // Compare entries, not archive bytes: zip headers carry the save time.
+    expect(unzipSync(saveDawProject(opened.project))).toEqual(unzipSync(saved));
     opened.project.dispose();
     project.dispose();
   });
