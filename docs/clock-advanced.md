@@ -245,7 +245,7 @@ clock.refresh();
 
 For a lane/step pattern use `StepSequencer`; its `onHit` does this registration for you. Keep this loop for patterns that are not step lanes.
 
-`refresh()` retracts owned hits at or after now and refills them in one microtask, so `onTick` is never re-entered from the caller, and filling 16 cells costs one refill. Await it when later work needs the rebuilt look-ahead, especially before `ctx.startRendering()`. Use core's `batch` only when observers should see one pattern change instead of sixteen.
+`refresh()` retracts owned hits at or after now and refills them in one microtask, so `onTick` is never re-entered from the caller, and filling 16 cells costs one refill. Await it when later work needs the rebuilt look-ahead, especially before `ctx.startRendering()`. `refresh(from)` retracts only what starts at or after the audio time `from`: use it for a change that takes effect at a known time ahead, such as a tempo step set with `bpm.setValueAtTime(value, from)`. Use core's `batch` only when observers should see one pattern change instead of sixteen.
 
 ## Rulers — reading the beat axis
 
