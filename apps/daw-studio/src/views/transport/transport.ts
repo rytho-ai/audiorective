@@ -157,11 +157,9 @@ export function mountTransport(root: HTMLElement, app: App): () => void {
         toast(t("transport.bpmRange"), "warn");
         return;
       }
-      // keep the playhead on the same beat: the new tempo moves that beat to different seconds
+      // The workspace keeps the playhead on its beat through a tempo edit, playing or not, and keeps warped audio on the bars: no seek here.
       const beat = beatNow();
-      const wasPlaying = isPlaying();
       app.project.edit(t("transport.edit.bpm"), () => setTempoAtBeat(app.project, beat, bpm), { author: app.author });
-      if (wasPlaying || ws.position > 0) ws.seek(app.project.tempoMap.beatToSeconds(beat));
     }),
   );
   sigEl.addEventListener("click", () =>

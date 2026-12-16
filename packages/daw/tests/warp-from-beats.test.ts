@@ -43,6 +43,20 @@ describe("warpFromBeats", () => {
     expect(ok(warpFromBeats(beats, { projectTempo: 120, duration, tolerance: 0.02 })).warp.markers.length).toBeLessThan(thinned.warp.markers.length);
   });
 
+  test("range adds a marker at each end of the clip along the nearest segment, so the warp covers it", () => {
+    const beats = steady(90, 33, 0.5);
+    const plain = ok(warpFromBeats(beats, { projectTempo: 120, duration: 22 }));
+    const covered = ok(warpFromBeats(beats, { projectTempo: 120, duration: 22, range: [0, 22] }));
+    expect(plain.warp.markers).toHaveLength(2);
+    expect(covered.warp.markers).toHaveLength(4);
+    expect(covered.warp.markers[0]).toMatchObject({ source: 0 });
+    expect(covered.warp.markers.at(-1)).toMatchObject({ source: 22 });
+    // the audio plays as before: every second maps to the same beat
+    for (const s of [0, 0.5, 7.3, 21, 22]) expect(warpSourceToBeat(covered.warp, s)).toBeCloseTo(warpSourceToBeat(plain.warp, s), 9);
+    // a range inside the beats adds nothing
+    expect(ok(warpFromBeats(beats, { projectTempo: 120, duration: 22, range: [1, 20] })).warp.markers).toHaveLength(2);
+  });
+
   test("a grid at twice the song's tempo is read at half speed, on the downbeat's parity", () => {
     const beats = steady(180, 65);
     const even = ok(warpFromBeats(beats, { projectTempo: 120, duration: 22 }));

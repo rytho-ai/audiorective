@@ -1,4 +1,4 @@
-import { ClipTimeMap, audioClipTimeMap, type AudioClip } from "@audiorective/daw/project";
+import { audioClipTimeMap, type AudioClip, type ClipTimeMap } from "@audiorective/daw/project";
 import { windowSeconds } from "../../clip-units";
 
 /**
@@ -7,6 +7,7 @@ import { windowSeconds } from "../../clip-units";
  */
 export function tabMap(clip: AudioClip): ClipTimeMap {
   if (!clip.warp) return audioClipTimeMap(clip);
-  const seconds = windowSeconds(clip);
-  return new ClipTimeMap(seconds, seconds, [], clip.sampleRate);
+  // the same clip as an unwarped one that plays its window once at its own speed: no stretch, no loop, `duration` in seconds
+  const { warp: _warp, loop: _loop, stretch: _stretch, ...rest } = clip;
+  return audioClipTimeMap({ ...rest, duration: windowSeconds(clip) } as AudioClip);
 }

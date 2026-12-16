@@ -409,7 +409,7 @@ declare const beats: number[]; // seconds of the recording, from a beat detector
 declare const downbeats: number[];
 declare const seconds: number; // the recording's length
 
-const found = warpFromBeats(beats, { projectTempo: project.tempoMap.initialBpm, duration: seconds, downbeats });
+const found = warpFromBeats(beats, { projectTempo: project.tempoMap.initialBpm, duration: seconds, downbeats, range: [0, seconds] });
 if ("refused" in found) {
   console.warn(`The beats cannot steer a warp: ${found.refused}`); // leave the clip as it is
 } else {
@@ -424,6 +424,7 @@ if ("refused" in found) {
 - **One marker per beat that matters.** A steady loop becomes two markers at constant speed; a drummer who drifts keeps a marker wherever the speed changes, so every beat lands within `tolerance` of its project beat.
 - **Half and double time** are read toward `projectTempo`: a loop detected at 70 BPM in a 120 BPM song is doubled, one detected at 180 BPM is halved. The result says which in `resolution`.
 - **A weak grid is refused** (`{ refused }`), by the rule `gridWeakness` states, so a pad or a rubato passage is not bent onto the grid.
+- **Cover the clip.** Pass `range` (the seconds of the recording the clip plays) and the warp gets a marker at each end along the nearest segment, so the audio plays the same and a saved `.dawproject` keeps the warp: another DAW reads a warp only when its markers cover the clip.
 - **Placing the clip.** The markers count project beats from `anchor`, the first downbeat. `setClipWarp` keeps the clip's start beat, so move the clip as the example does to put the anchor on a bar.
 
 <!-- api: daw warpFromBeats gridWeakness beatGridTempo -->

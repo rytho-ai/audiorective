@@ -44,6 +44,8 @@ export function planAutoWarp(
   const found = warpFromBeats(grid.beats, {
     projectTempo: tempo,
     duration: windowSeconds(sourceOf(clip) as AudioClip),
+    // markers at both ends of the clip's window: playback is the same, and a saved .dawproject keeps a warp only when its markers cover the clip
+    range: [sourceOf(clip).sourceOffset, sourceOf(clip).sourceOffset + windowSeconds(sourceOf(clip) as AudioClip)],
     downbeats: grid.downbeats,
     mode,
   });

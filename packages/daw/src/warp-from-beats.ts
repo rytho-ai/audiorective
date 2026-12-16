@@ -53,6 +53,11 @@ export type WarpFromBeatsOptions = Readonly<{
   duration: number;
   /** Bar starts in the same seconds as the beats. The first one that lies on a beat becomes project beat 0 of the markers and decides which beats stay when the grid is read at half speed. */
   downbeats?: readonly number[];
+  /**
+   * The seconds of the recording the clip plays, `[from, to]`. When the markers do not reach them, a marker is added at each end along the nearest
+   * segment, so the warp covers the whole clip: playback is the same, and a `.dawproject` can hold (and another DAW read) a warp only when its markers cover the clip.
+   */
+  range?: readonly [from: number, to: number];
   /** `"stretch"` (default) keeps the pitch; `"repitch"` lets it move with the speed. */
   mode?: AudioClipWarp["mode"];
   /** The most, in seconds of project time, that a beat may sit off its project beat once the markers are thinned. Default 0.002, which leaves room for the 2 to 3 ms the stretcher itself adds inside a 5 ms budget; 0 keeps a marker at every beat. */
@@ -132,7 +137,7 @@ function thin(points: readonly Point[], projectTempo: number, tolerance: number)
  * @throws RangeError when `projectTempo` or `duration` is not above 0, `tolerance` is negative, or a beat is not a finite number.
  */
 export function warpFromBeats(beatTimes: readonly number[], options: WarpFromBeatsOptions): WarpFromBeatsResult | WarpFromBeatsRefusal {
-  const { projectTempo, duration, downbeats = [], mode = "stretch", tolerance = 0.002 } = options;
+  const { projectTempo, duration, downbeats = [], mode = "stretch", tolerance = 0.002, range } = options;
   if (!(projectTempo > 0) || !Number.isFinite(projectTempo)) throw new RangeError("warpFromBeats needs a finite projectTempo above 0.");
   if (!(duration > 0) || !Number.isFinite(duration)) throw new RangeError("warpFromBeats needs a finite duration above 0.");
   if (!(tolerance >= 0) || !Number.isFinite(tolerance)) throw new RangeError("warpFromBeats needs a finite tolerance of 0 or more.");
@@ -172,5 +177,14 @@ export function warpFromBeats(beatTimes: readonly number[], options: WarpFromBea
     if (i + 1 < filled.length) points.push({ source: (source + filled[i + 1]!) / 2, beat: 2 * offset + 1 });
   });
   const markers: WarpMarker[] = thin(points, projectTempo, tolerance);
+  if (range && range[0] < range[1]) {
+    // the ends continue the nearest segment, so nothing sounds different
+    const [a, b] = [markers[0]!, markers[1]!];
+    const [y, z] = [markers[markers.length - 2]!, markers[markers.length - 1]!];
+    if (range[1] > z.source + 1e-9)
+      markers.push({ source: range[1], beat: z.beat + ((range[1] - z.source) * (z.beat - y.beat)) / (z.source - y.source) });
+    if (range[0] < a.source - 1e-9)
+      markers.unshift({ source: range[0], beat: a.beat - ((a.source - range[0]) * (b.beat - a.beat)) / (b.source - a.source) });
+  }
   return { warp: normalizeClipWarp({ mode, markers }), sourceTempo, detectedTempo, resolution, anchor: filled[anchor]! };
 }

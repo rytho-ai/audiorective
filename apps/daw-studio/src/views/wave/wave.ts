@@ -64,7 +64,7 @@ export function mountWave(root: HTMLElement, app: App): () => void {
             c.media ? `${c.startFrame}:${c.frameCount}` : (c.channels?.[0]?.length ?? 0),
             c.stretch?.ratio,
             JSON.stringify(c.stretch?.anchors ?? []),
-            JSON.stringify(c.warp ?? null),
+            c.warp ? `${c.warp.mode}:${c.warp.markers.map((m) => `${m.source},${m.beat}`).join(";")}` : "",
             JSON.stringify(c.loop ?? null),
           ].join("|")
         : "none";

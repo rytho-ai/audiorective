@@ -195,8 +195,9 @@ export function buildBeats(o: BeatsOptions): () => void {
       // a trusted grid also warps the clip onto the song; a weak one leaves it alone and says why
       const outcome = edit(t("wave.beats.edit.analyze"), found.grid, true);
       selected.value = null;
-      if (outcome === "none")
-        setStatus(found.seconds < 10 ? t("wave.beats.short", { s: found.seconds.toFixed(1) }) : found.cached ? t("wave.beats.cached") : "");
+      const note = found.seconds < 10 ? t("wave.beats.short", { s: found.seconds.toFixed(1) }) : found.cached ? t("wave.beats.cached") : "";
+      if (outcome === "none") setStatus(note);
+      else if (note) setStatus(`${status.textContent} · ${note}`, status.dataset.tone === "error" ? "error" : "info");
     } catch (e) {
       if (e instanceof DOMException && e.name === "AbortError") setStatus("");
       else {
