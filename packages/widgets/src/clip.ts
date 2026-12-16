@@ -213,7 +213,12 @@ export type ClipWaveformSource = Readonly<{
    */
   warp?: Readonly<{
     /** At least two markers, increasing in both `at` and `source`. */
-    markers: readonly Readonly<{ at: number; source: number }>[];
+    markers: readonly Readonly<{
+      /** Position on the clip element's width, from 0 on its left edge to `length` on its right edge. */
+      at: number;
+      /** Seconds into `data` that are drawn at `at`. */
+      source: number;
+    }>[];
     /** The width of the clip element in the unit of `at`; greater than 0. */
     length: number;
   }>;

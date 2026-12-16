@@ -177,6 +177,7 @@ const DAW_RUNTIME = [
   "mixer.ts",
   "audition.ts",
   "clip-stretch.ts",
+  "warp-playback.ts",
   "take-placement.ts",
   "track-reconcile.ts",
   "track-effects.ts",

@@ -393,7 +393,16 @@ project.setClipWarp(clipId, null); // off: the same seconds position and length 
 - **For a player or a ruler,** `warpBeatToSource(warp, beat)` gives the recording second at a project beat, and `warpChangePoints(warp, tempoMap, { fromBeat, toBeat })` lists the beats where the speed changes (a tempo step, a marker, a loop wrap), so a player schedules one segment per interval and not one per tick.
 - **From an offline stretch:** `setClipWarp(id, { mode })` on a stretched clip turns its anchors into markers and plays the original recording.
 - **Saving:** a warped clip is written as `Warps` in beats with one `Warp` per marker, and a beat-warped clip from another DAW opens as a warped clip. See [Audio files, warps, video](./dawproject-support.md#audio-files-warps-video).
-- **Playback:** a Workspace plays a warped clip at the recording's own speed from its start, without the warp, a loop or the stretch. A Session slot cannot hold one.
+- **Playback:** a Workspace plays a warped clip in real time, so a tempo step, `setTempoChanges`, a seek, a loop (the clip's or the arrangement's) and a range audition all keep it on the beat grid. A `"stretch"` clip keeps its pitch through the optional `signalsmith-stretch` package; a `"repitch"` clip plays faster or slower and its pitch moves with it. The limits are below.
+
+### Warped audio playback limits
+
+- **Memory.** A `"stretch"` clip is held in a stretch node as a whole, about 46 MB for 2 minutes of stereo. A track keeps two nodes, one for the playing clip and one for the next, so only two warped clips of a track sound at once; a third that overlaps plays by repitch and `warningEntries` has `warp.voices`. A clip with more than 10 minutes of audio raises `warp.too-long`; split it or turn its warp off.
+- **No `signalsmith-stretch`.** The package is an optional peer. Without it, or with `warpStretch: false` in the `WorkspaceOptions`, a `"stretch"` clip plays by repitch and `warningEntries` has `warp.stretch-unavailable` once for the clip.
+- **After a jump.** A start, a seek or a tempo edit while playing restarts a warped `"stretch"` clip. The transport starts about 130 ms after the call, because the node needs about 120 ms to produce full audio after a jump.
+- **Gain automation.** A warped clip's gain, fades and gain automation are baked into the audio the node holds. An edit to gain automation is heard the next time the clip starts, and a looped clip keeps its gain but not its fades.
+- **Offline.** `renderMixRange`, `renderStems`, `renderSession` and the audio fallback export still play a warped clip unwarped at the recording's own speed, so a render does not match what is heard. Offline parity is the next phase of the warp work.
+- **Session.** A Session slot cannot hold a warped clip, and `copyToSlot` throws for one.
 
 ## Pitch-preserving clip stretch
 

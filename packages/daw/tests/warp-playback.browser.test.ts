@@ -394,4 +394,35 @@ describe("modes and fallbacks", () => {
     expect(entries).toHaveLength(1);
     expect(entries[0]!.message).toMatch(/11\d\d? seconds|660 seconds/);
   }, 60_000);
+
+  test("a range audition plays a warped clip on the grid and wraps with the range", async () => {
+    const project = new Project({ bpm: 120 });
+    const track = project.addTrack("Clicks", "audio");
+    addWarped(project, track.id, 4);
+    const context = new AudioContext({ sampleRate: RATE });
+    const workspace = await Workspace.create(context, project, { workletUrl: worklet });
+    cleanups.push(async () => {
+      workspace.dispose();
+      await context.close();
+      project.dispose();
+    });
+    await context.resume();
+    const capture = await LiveCapture.on(context, workspace.output, 1);
+    await workspace.auditionRange({ start: 1, end: 5 });
+    await sleep(9000);
+    workspace.stopRangeAudition();
+    const { first, data } = await capture.stop();
+    // Every click of the range lies on a half-second grid whose offset is the first click's; the audition's own clock is not exposed, so the grid is fitted.
+    const heard = detectClicks(data[0]!, first);
+    expect(heard.length).toBeGreaterThanOrEqual(14);
+    const grid = heard[0]!.t;
+    const errors = heard.map((click) => (click.t - grid - Math.round((click.t - grid) / 0.5) * 0.5) * 1000);
+    console.info(
+      `[warp] range audition: ${heard.length} onsets, max |error| ${Math.max(...errors.map(Math.abs)).toFixed(2)} ms from a fitted half-second grid`,
+    );
+    expect(Math.max(...errors.map(Math.abs))).toBeLessThanOrEqual(5);
+    // No gap: consecutive onsets are one beat apart, also over the wrap.
+    for (let i = 1; i < heard.length; i++) expect(Math.abs(heard[i]!.t - heard[i - 1]!.t - 0.5)).toBeLessThan(0.006);
+    expect(workspace.cells.warnings.value).toEqual([]);
+  }, 60_000);
 });
