@@ -1,5 +1,18 @@
 /** The Project model and its pure helpers. Loads without a DOM or AudioContext. */
 export { Project, MidiClip, audioClipTimeMap } from "./model";
+export {
+  normalizeClipWarp,
+  placeClipWarp,
+  shiftClipWarp,
+  splitClipWarp,
+  warpBeatToSource,
+  warpChangePoints,
+  warpContentBeat,
+  warpedSourceAt,
+  warpSourcePerBeat,
+  warpSourceToBeat,
+} from "./clip-warp";
+export type { AudioClipWarp, WarpChangePoint, WarpLoop, WarpMarker } from "./clip-warp";
 export { defineExtension, defineOperation } from "./extensions";
 export type {
   ExtensionDefinition,

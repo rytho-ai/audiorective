@@ -1784,6 +1784,7 @@ export const EDIT_METHODS_NOT_OFFERED: Readonly<Record<string, string>> = {
   "Project.clipRecording": "read: audio data, not JSON",
   "Project.clipName": "read: `read_project`",
   "Project.clipTimeSeconds": "read: unit conversion",
+  "Project.clipSpanSeconds": "read: unit conversion",
   "ProjectSession.clipAt": "read: `read_project` lists slot clips",
   "ProjectSession.midiClipAt": "read: `read_project` lists slot clips",
   "ProjectSession.audioClipAt": "read: `read_project` lists slot clips",

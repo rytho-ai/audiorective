@@ -767,8 +767,8 @@ function windowFields(clip: ProjectClip | null | undefined) {
     timeBase: "",
     sourceOffset: round(clip.sourceOffset),
     sourceLength: round(clip.sourceLength),
-    loopStart: clip.loop ? round(clip.loop.startSeconds) : "",
-    loopEnd: clip.loop ? round(clip.loop.endSeconds) : "",
+    loopStart: clip.loop ? round("startSeconds" in clip.loop ? clip.loop.startSeconds : clip.loop.startBeat) : "",
+    loopEnd: clip.loop ? round("endSeconds" in clip.loop ? clip.loop.endSeconds : clip.loop.endBeat) : "",
     stretchRatio: clip.stretch ? round(clip.stretch.ratio) : "",
   };
 }

@@ -71,6 +71,7 @@ import { MeterMap, type TimeSignatureChange } from "./meter-map";
 import { rippleDelete as rippleDeleteRange } from "./ripple-delete";
 import type { TempoChange } from "./tempo-map";
 import { ClipTimeMap, normalizeClipAnchors, type ClipStretchAnchor } from "./clip-time-map";
+import type { AudioClipWarp } from "./clip-warp";
 import { normalizeClipEnvelope, unityClipEnvelope, type ClipEnvelope } from "./clip-envelope";
 import {
   findProjectClips,
@@ -197,14 +198,16 @@ export type AudioClipOptions = {
   stretch?: AudioClipStretchInit;
   /** Gain curve in original recording seconds; omitted for no clip gain automation. */
   gainAutomation?: AudioClipGainAutomation;
+  /** Put the clip on the beat grid: the markers set its shape and `time` is the project beat where its window starts (see `AudioClipWarp`). Not with `stretch`. */
+  warp?: AudioClipWarp;
 };
 
 export interface AudioClipBase extends AudioSourceSpan {
   readonly kind: "audio";
   readonly id: string;
-  /** Position on the project timeline, in seconds. */
+  /** Position on the project timeline, in seconds; in project beats when the clip has a `warp`. */
   readonly time: number;
-  /** Length on the project timeline, in seconds (after any stretch); greater than 0. */
+  /** Length on the project timeline, in seconds (after any stretch); in project beats when the clip has a `warp`; greater than 0. */
   readonly duration: number;
   /** Clip gain and edge fades in seconds; omitted for unity gain and no fades. */
   readonly envelope?: ClipEnvelope;
@@ -212,8 +215,13 @@ export interface AudioClipBase extends AudioSourceSpan {
   readonly gainAutomation?: AudioClipGainAutomation;
   /** Original source and stretch map; omitted for unstretched audio. */
   readonly stretch?: AudioClipStretch;
-  /** The part of the recording that repeats, in seconds of the recording (the frame `sourceOffset` uses). Set with `Project.setClipLoop`. */
-  readonly loop?: SecondsRange;
+  /** Beat grid warp: the markers that tie recording seconds to project beats, and the playback mode. A warped clip's `time`, `duration` and `loop` are project beats. Set with `Project.setClipWarp`. */
+  readonly warp?: AudioClipWarp;
+  /**
+   * The part of the recording that repeats. Seconds of the recording (the frame `sourceOffset` uses) for a clip without a `warp`, and beats on the
+   * markers' axis for a warped clip. Set with `Project.setClipLoop`.
+   */
+  readonly loop?: SecondsRange | BeatRange;
 }
 
 export type PcmAudioClip = AudioClipBase & PcmAudioSource;
@@ -784,10 +792,25 @@ export type ExtensionRecord = Readonly<{
   data: JsonValue;
 }>;
 
+/** Whether a clip's `time`, `duration` and loop are project beats: a MIDI clip in beats or a warped audio clip. */
+const clipInBeats = (clip: ProjectClip): boolean => (clip.kind === "midi" ? clip.timeBase === "beats" : !!clip.warp);
+
 const clipSeconds = (tempoMap: TempoMap, clip: ProjectClip, localTime = 0): number => {
   const position = clip.time + localTime;
-  return clip.kind === "midi" && clip.timeBase === "beats" ? tempoMap.beatToSeconds(position) : position;
+  return clipInBeats(clip) ? tempoMap.beatToSeconds(position) : position;
 };
+
+/** A copy of `clips` in start order by project seconds under `tempoMap` (stable for equal starts), frozen. */
+function clipsByStart(clips: readonly ProjectClip[], tempoMap: TempoMap): readonly ProjectClip[] {
+  const start = new Map(clips.map((clip) => [clip, clipSeconds(tempoMap, clip)]));
+  return Object.freeze([...clips].sort((a, b) => start.get(a)! - start.get(b)!));
+}
+
+/** `track` itself when its clips are in start order under `tempoMap`, else a copy with them in order. */
+function withStartOrder(track: ProjectTrack, tempoMap: TempoMap): ProjectTrack {
+  const sorted = clipsByStart(track.clips, tempoMap);
+  return sorted.every((clip, index) => clip === track.clips[index]) ? track : Object.freeze({ ...track, clips: sorted });
+}
 
 const SECONDS_LINK = "Project seconds MIDI clips cannot be linked: copy it without linked, or make a beats clip.";
 const validTime = (time: number) => Number.isFinite(time) && time >= 0;
@@ -2524,9 +2547,11 @@ export class Project {
       for (const key of [...slots.keys()]) if (!dropped.has(splitSlotKey(key).sceneId)) slots.delete(key);
       session = Object.freeze({ scenes: Object.freeze(scenes), slots });
     }
+    // A tempo step that comes back can change which clip starts first when a track mixes beats and seconds.
+    const ordered = entry.tempo ? tracks.map((track) => withStartOrder(track, side.tempoMap)) : tracks;
     this.commit({
       clipNames,
-      tracks: Object.freeze(tracks),
+      tracks: Object.freeze(ordered),
       ...(session ? { session } : {}),
       ...(entry.title ? { title: side.title } : {}),
       ...(entry.masterVolume ? { masterVolume: side.masterVolume } : {}),
@@ -2601,14 +2626,20 @@ export class Project {
     return this.store.value.tempoMap;
   }
 
-  /** Convert a clip's native position and offset (seconds for audio, beats for MIDI) to project seconds. Tracks tempo changes. */
+  /** Convert a clip's native position and offset (seconds for audio, beats for MIDI and warped audio) to project seconds. Tracks tempo changes. */
   clipTimeSeconds(clip: ProjectClip, localTime = 0): number {
     return clipSeconds(this.store.value.tempoMap, clip, localTime);
   }
 
-  /** A track holds one clip kind, so the native position (seconds for audio, beats for MIDI) orders it. */
+  /** Where a clip starts and ends on the timeline in project seconds under the current tempo map, whatever unit the clip is in. Tracks tempo changes. */
+  clipSpanSeconds(clip: ProjectClip): Readonly<{ start: number; end: number }> {
+    const tempoMap = this.store.value.tempoMap;
+    return Object.freeze({ start: clipSeconds(tempoMap, clip), end: clipSeconds(tempoMap, clip, clip.duration) });
+  }
+
+  /** Clips in start order, by project seconds: a track can hold clips in several units (beats and seconds MIDI, warped and plain audio). */
   private sortClips(clips: ProjectClip[]): readonly ProjectClip[] {
-    return Object.freeze(untracked(() => clips.sort((a, b) => a.time - b.time)));
+    return untracked(() => clipsByStart(clips, this.s.tempoMap));
   }
 
   /** The tempo at beat 0. Tracked. */
@@ -2654,7 +2685,9 @@ export class Project {
       changes.filter(({ beat }) => beat !== 0),
     );
     if (this.s.tempoMap.initialBpm === tempoMap.initialBpm && sameJson(this.s.tempoMap.changes, tempoMap.changes)) return;
-    this.commit({ tempoMap });
+    // Clips in beats and clips in seconds can swap places when the tempo moves, and a track keeps its clips in start order.
+    const tracks = this.s.tracks.map((track) => withStartOrder(track, tempoMap));
+    this.commit(tracks.some((track, index) => track !== this.s.tracks[index]) ? { tempoMap, tracks: Object.freeze(tracks) } : { tempoMap });
   }
 
   /** The markers in time order; each `time` is in project seconds from 0. Tracked. */
@@ -4336,7 +4369,7 @@ export class Project {
   }
 
   private segmentUntracked(clip: AudioClip, start: number, end: number, id: string): AudioClip {
-    if (clip.loop) return this.loopedAudioSegment(clip, clip.loop, start, end, id);
+    if (clip.loop) return this.loopedAudioSegment(clip, clip.loop as SecondsRange, start, end, id);
     const first = Math.round(start * clip.sampleRate);
     const last = Math.round(end * clip.sampleRate);
     if (first >= last) throw new RangeError("Project audio trim needs at least one sample.");

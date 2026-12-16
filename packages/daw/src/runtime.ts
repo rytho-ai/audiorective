@@ -2029,19 +2029,22 @@ export class Workspace {
       return { scheduler, loop: true, length: `${beats / ((numerator * 4) / denominator)}m`, name: clip.id };
     }
     if (clip.kind !== "audio") return null;
+    // A warped clip plays on the beat grid; the Session has no warp playback yet.
+    if (clip.warp) return null;
     // A file-backed clip plays from a copy of its audio read into memory: null until it has been read, then the launcher clip arrives.
     const pcm = clip.media ? this.sessionPcm(clip) : (clip as PcmAudioClip);
     if (!pcm) return null;
     clip = pcm;
-    if (clip.loop) {
+    const loop = clip.loop as SecondsRange | undefined;
+    if (loop) {
       // The launcher counts a buffer's material in beats at `bpm`; 60 makes a beat one second of the recording, so the loop and the entry point are the clip's seconds.
       const plan = audioLoopFrames(clip as PcmAudioClip & { loop: SecondsRange });
       const reach = plan.entry / clip.sampleRate + clip.duration;
-      const sessionLoopEnd = reach > clip.loop.startSeconds && reach < clip.loop.endSeconds ? reach : clip.loop.endSeconds;
+      const sessionLoopEnd = reach > loop.startSeconds && reach < loop.endSeconds ? reach : loop.endSeconds;
       return {
         buffer: this.scheduler.sessionLoopBufferFor(clip as PcmAudioClip),
         // A clip shorter than its first pass never reaches the loop end, so the Session stops the loop where the Arrangement does.
-        loop: { startBeat: clip.loop.startSeconds, endBeat: sessionLoopEnd },
+        loop: { startBeat: loop.startSeconds, endBeat: sessionLoopEnd },
         offsetBeats: plan.entry / clip.sampleRate,
         bpm: 60,
         warp: false,

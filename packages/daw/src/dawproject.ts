@@ -700,7 +700,7 @@ function writeClip(
         if (!source?.recordings.has(recording.key)) writeAudioSource(path, recording.source, entries, mediaEntries);
       }
     } else writeAudioSource(path, clip, entries, mediaEntries);
-    if (clip.loop) {
+    if (clip.loop && "startSeconds" in clip.loop) {
       element.setAttribute("loopStart", String(clip.loop.startSeconds));
       element.setAttribute("loopEnd", String(clip.loop.endSeconds));
     }
