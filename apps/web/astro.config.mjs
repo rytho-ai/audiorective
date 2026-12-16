@@ -52,6 +52,7 @@ export default defineConfig({
       head: [
         { tag: "meta", attrs: { property: "og:image", content: "https://audiorective-showroom.vercel.app/og.png" } },
         { tag: "meta", attrs: { name: "twitter:card", content: "summary_large_image" } },
+        { tag: "link", attrs: { rel: "apple-touch-icon", href: "/apple-touch-icon.png" } },
       ],
       customCss: ["./src/styles/docs.css"],
       components: { ThemeSelect: "./src/components/docs/ThemeSelect.astro" },
