@@ -43,8 +43,11 @@ const freePort = () =>
     });
   });
 
-/** Runs `body({ url, browser, newStudio, errors, server })`, always closing browser and server; exits non-zero on failure. */
-export async function run(name, body) {
+/**
+ * Runs `body({ url, browser, newStudio, errors, server })`, always closing browser and server; exits non-zero on failure.
+ * `budget` is how long the whole run may take before the watchdog fails it (150 s unless a smoke with a long step says otherwise).
+ */
+export async function run(name, body, { budget = 150_000 } = {}) {
   const port = await freePort();
   const server = await createServer({
     configFile: false,
@@ -62,9 +65,9 @@ export async function run(name, body) {
     await server.listen();
     // a hung step must fail the run, not hang it
     watchdog = setTimeout(() => {
-      console.error(`FAIL ${name}: no result after 150 s`);
+      console.error(`FAIL ${name}: no result after ${budget / 1000} s`);
       process.exit(1);
-    }, 150_000);
+    }, budget);
     browser = await chromium.launch({
       headless: true,
       executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined,
