@@ -8,6 +8,20 @@ export const LOOP_BEATS = 8;
 export const CLICK_BEAT = 0.25;
 export const RATE = 48_000;
 
+/** A steady sine of `frequency` Hz and `seconds` length at 0.5 amplitude, mono. */
+export function toneAudio(frequency: number, seconds: number): Float32Array {
+  return Float32Array.from({ length: Math.round(seconds * RATE) }, (_, i) => 0.5 * Math.sin((2 * Math.PI * frequency * i) / RATE));
+}
+
+/** The frequency of a steady tone in `x` between two times, from its rising zero crossings. */
+export function frequencyOf(x: Float32Array, from: number, to: number): number {
+  const crossings: number[] = [];
+  for (let i = Math.max(1, Math.round(from * RATE)); i < Math.min(x.length, Math.round(to * RATE)); i++)
+    if (x[i - 1]! < 0 && x[i]! >= 0) crossings.push(i - 1 + -x[i - 1]! / (x[i]! - x[i - 1]!));
+  if (crossings.length < 3) return NaN;
+  return ((crossings.length - 1) * RATE) / (crossings.at(-1)! - crossings[0]!);
+}
+
 /** One 2 ms, Hann-windowed 3 kHz burst centred at `centre` frames. */
 function burst(out: Float32Array, centre: number): void {
   const half = Math.round(0.001 * RATE);
@@ -19,9 +33,9 @@ function burst(out: Float32Array, centre: number): void {
   }
 }
 
-/** `loops` repeats of the 8-beat click loop at 90 BPM, mono; its length in source seconds is `loops * 8 * 60 / 90`. */
-export function clickAudio(loops: number): Float32Array {
-  const beat = 60 / SRC_BPM;
+/** `loops` repeats of the 8-beat click loop at `bpm` (90 by default), mono; its length in source seconds is `loops * 8 * 60 / bpm`. */
+export function clickAudio(loops: number, bpm = SRC_BPM): Float32Array {
+  const beat = 60 / bpm;
   const x = new Float32Array(Math.round(loops * LOOP_BEATS * beat * RATE));
   for (let k = 0; k < loops * LOOP_BEATS; k++) burst(x, (k + CLICK_BEAT) * beat * RATE);
   return x;

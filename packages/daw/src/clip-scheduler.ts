@@ -19,6 +19,8 @@ import { Engine } from "./warp-playback";
 import type { WarnFn } from "./workspace-warning";
 import type { StretchFactory } from "@audiorective/player";
 
+/** The lead of a transport start that a warped stretch clip sounds in: a little more than the 120 ms latency of the stretch node. */
+const warpStartLead = 0.13;
 /** How many seconds ahead of the playhead a warped clip's audio is put into a stretch node. */
 const warpPrepareSeconds = 4;
 
@@ -291,6 +293,24 @@ export class ClipScheduler {
         }
     if (reads.length) return Promise.all(reads).then(() => undefined);
     return undefined;
+  }
+
+  /**
+   * How far ahead of now a transport start at `position` is placed: `playbackLead`, or longer when a warped stretch clip sounds in the first moments, because its
+   * stretcher needs about its own latency to produce full audio after a jump and a start that is nearer than that would lose the head of the clip.
+   */
+  startLead(tracks: Iterable<TrackRuntime>, position: number, map: TempoMap): number {
+    if (!this.warps.live) return playbackLead;
+    for (const runtime of tracks)
+      for (const clip of runtime.clips)
+        if (
+          clip.kind === "audio" &&
+          clip.warp?.mode === "stretch" &&
+          map.beatToSeconds(clip.time) < position + warpStartLead &&
+          map.beatToSeconds(clip.time + clip.duration) > position
+        )
+          return Math.max(playbackLead, warpStartLead);
+    return playbackLead;
   }
 
   /** Release every warped voice and node (the workspace is disposed). */

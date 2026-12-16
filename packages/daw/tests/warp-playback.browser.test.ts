@@ -9,7 +9,20 @@
 import { afterEach, describe, expect, test } from "vitest";
 import { Project, Workspace, type WorkspaceOptions } from "../src";
 import { LiveCapture, sleep } from "./helpers/live-capture";
-import { CLICK_BEAT, LOOP_BEATS, RATE, SRC_BPM, clickAudio, detectClicks, format, matchClicks, stats, type Stats } from "./helpers/warp-clicks";
+import {
+  CLICK_BEAT,
+  LOOP_BEATS,
+  RATE,
+  SRC_BPM,
+  clickAudio,
+  detectClicks,
+  format,
+  frequencyOf,
+  matchClicks,
+  stats,
+  toneAudio,
+  type Stats,
+} from "./helpers/warp-clicks";
 
 const worklet = "/@fs" + new URL("../../host/dist/webclap-worklet.js", import.meta.url).pathname.replace(/^\/@fs/, "");
 const cleanups: Array<() => unknown> = [];
@@ -33,7 +46,7 @@ function addWarped(project: Project, trackId: string, loops: number, time = 0, m
   });
 }
 
-type Action = { at: number; run: (workspace: Workspace, project: Project) => void };
+type Action = { at: number; run: (workspace: Workspace, project: Project) => void | Promise<void> };
 
 type Run = {
   stats: Stats;
@@ -61,7 +74,7 @@ async function play(
     project.dispose();
   });
   await context.resume();
-  if (options.from) workspace.seek(options.from);
+  if (options.from !== undefined) workspace.seek(options.from);
   const capture = await LiveCapture.on(context, workspace.output, 1);
   await workspace.play();
   const timeline = workspace.transport.timeline;
@@ -69,10 +82,12 @@ async function play(
   const horizon = 1.2;
   const refresh = () => {
     const now = context.currentTime;
+    // What is still to come is read again every time, so an edit or a seek that lands a moment late is still what is measured against.
+    for (const [beat, time] of clicks) if (time > now) clicks.delete(beat);
     const beatNow = timeline.timeToBeat(now);
     const beatEnd = timeline.timeToBeat(now + horizon);
     for (let beat = Math.floor(beatNow) + CLICK_BEAT - 1; beat <= beatEnd; beat++) {
-      if (!options.beats(beat) || beat < beatNow - 0.01) continue;
+      if (!options.beats(beat) || beat < beatNow) continue;
       clicks.set(beat, timeline.beatToTime(beat));
     }
   };
@@ -84,13 +99,11 @@ async function play(
     refresh();
     while (pending.length && (performance.now() - started) / 1000 >= pending[0]!.at) {
       const action = pending.shift()!;
-      // Clicks that were due after the action are not what plays any more.
-      for (const [beat, time] of clicks) if (time > context.currentTime - 0.02) clicks.delete(beat);
-      action.run(workspace, project);
+      await action.run(workspace, project);
       refresh();
     }
     states.push(workspace.transport.state.value);
-    await sleep(40);
+    await sleep(8);
   }
   const end = context.currentTime;
   workspace.stop();
@@ -105,7 +118,12 @@ async function play(
 /** A beat that holds a click: `n + 0.25`. */
 const everyBeat = (beat: number) => Math.abs((beat % 1) - CLICK_BEAT) < 1e-6;
 
-const report = (label: string, run: Run) => console.info(`[warp] ${format(label, run.stats)}, dropouts ${run.dropouts}`);
+const report = (label: string, run: Run) => {
+  console.info(`[warp] ${format(label, run.stats)}, dropouts ${run.dropouts}`);
+  const origin = run.matches[0]?.ideal ?? 0;
+  const missing = run.matches.filter((m) => m.error === null).map((m) => (m.ideal - origin).toFixed(2));
+  if (missing.length) console.info(`[warp]   missing at +${missing.join("s, +")}s of the first onset`);
+};
 
 function expectOnGrid(run: Run, max = 5) {
   expect(run.stats.count).toBeGreaterThan(5);
@@ -129,4 +147,251 @@ describe("warped playback keeps the grid", () => {
     },
     60_000,
   );
+
+  test("a tempo step in the middle of the song", async () => {
+    const project = new Project({ bpm: 120 });
+    project.setTempoChanges([{ beat: 12, bpm: 150 }]);
+    const track = project.addTrack("Clicks", "audio");
+    addWarped(project, track.id, 6);
+    const run = await play(project, 16, { beats: (beat) => beat < 48 && everyBeat(beat) });
+    report("step 120 to 150 at beat 12", run);
+    expectOnGrid(run);
+  }, 60_000);
+
+  test("setTempoChanges while playing keeps the transport running", async () => {
+    const project = new Project({ bpm: 120 });
+    const track = project.addTrack("Clicks", "audio");
+    addWarped(project, track.id, 6);
+    const positions: number[] = [];
+    const run = await play(project, 18, {
+      beats: (beat) => beat < 48 && everyBeat(beat),
+      actions: [
+        {
+          at: 5,
+          run: async (workspace, p) => {
+            p.setTempoChanges([{ beat: 14, bpm: 100 }]);
+            await workspace.flush();
+            positions.push(workspace.position);
+          },
+        },
+        {
+          at: 9,
+          run: async (workspace, p) => {
+            p.setTempoChanges([
+              { beat: 0, bpm: 135 },
+              { beat: 30, bpm: 110 },
+            ]);
+            await workspace.flush();
+            positions.push(workspace.position);
+          },
+        },
+      ],
+    });
+    report("tempo edits while playing", run);
+    expectOnGrid(run);
+    expect(new Set(run.states)).toEqual(new Set(["playing"]));
+    // The playhead carried on from where it was (in seconds) through both edits.
+    expect(positions[0]).toBeGreaterThan(4);
+    expect(positions[1]).toBeGreaterThan(positions[0]!);
+  }, 60_000);
+
+  test("seeks while playing", async () => {
+    const project = new Project({ bpm: 120 });
+    const track = project.addTrack("Clicks", "audio");
+    addWarped(project, track.id, 6);
+    const run = await play(project, 16, {
+      beats: (beat) => beat < 48 && everyBeat(beat),
+      actions: [
+        { at: 4, run: (workspace) => workspace.seek(9.3) },
+        { at: 8, run: (workspace) => workspace.seek(3.7) },
+        { at: 12, run: (workspace) => workspace.seek(15.1) },
+      ],
+    });
+    report("seeks", run);
+    expectOnGrid(run);
+  }, 60_000);
+
+  test("the loop of a clip wraps on the grid", async () => {
+    const project = new Project({ bpm: 120 });
+    const track = project.addTrack("Clicks", "audio");
+    const clip = addWarped(project, track.id, 1);
+    project.setClipLoop(clip.id, { startBeat: 2, endBeat: 6 });
+    project.resizeClip(clip.id, { end: 40 });
+    const run = await play(project, 16, { beats: (beat) => beat < 40 && everyBeat(beat) });
+    report("clip loop 2 to 6", run);
+    expectOnGrid(run);
+    expect(Math.abs(run.stats.shift)).toBeLessThan(1.5);
+  }, 60_000);
+
+  test("the arrangement loop wraps on the grid", async () => {
+    const project = new Project({ bpm: 120 });
+    const track = project.addTrack("Clicks", "audio");
+    addWarped(project, track.id, 4);
+    const run = await play(project, 14, {
+      beats: (beat) => everyBeat(beat),
+      actions: [
+        {
+          at: 0.5,
+          run: (workspace) => {
+            workspace.loop.setRegion({ startBeat: 4, endBeat: 12 });
+            workspace.loop.setEnabled(true);
+          },
+        },
+      ],
+    });
+    report("arrangement loop 4 to 12", run);
+    expectOnGrid(run);
+  }, 60_000);
+
+  test.each([
+    ["on a clip boundary", 0],
+    ["a quarter beat before a click", 10.0],
+    ["just before a click", 10.2],
+    ["well inside", 11.3],
+  ])(
+    "the transport starts %s",
+    async (_name, beat) => {
+      const project = new Project({ bpm: 120 });
+      const track = project.addTrack("Clicks", "audio");
+      addWarped(project, track.id, 4);
+      const run = await play(project, 8, { from: beat / 2, beats: (b) => b < 32 && everyBeat(b) });
+      report(`start at beat ${beat}`, run);
+      expectOnGrid(run);
+    },
+    60_000,
+  );
+
+  test("two warped clips in a row swap their nodes", async () => {
+    const project = new Project({ bpm: 120 });
+    const track = project.addTrack("Clicks", "audio");
+    for (let i = 0; i < 4; i++) addWarped(project, track.id, 1, i * 8);
+    const run = await play(project, 16, { beats: (beat) => beat < 32 && everyBeat(beat) });
+    report("four clips on one track", run);
+    expectOnGrid(run);
+    expect(run.warnings).toEqual([]);
+  }, 60_000);
+
+  test("a warped clip and an unwarped clip on one track sound on the same grid", async () => {
+    const project = new Project({ bpm: 120 });
+    const track = project.addTrack("Clicks", "audio");
+    addWarped(project, track.id, 2);
+    // The clip that is not warped holds clicks at the project tempo, placed in seconds where beat 16 is.
+    project.addAudioClip(track.id, { sampleRate: RATE, channels: [clickAudio(2, 120)] }, project.tempoMap.beatToSeconds(16));
+    const run = await play(project, 18, { beats: (beat) => beat < 32 && everyBeat(beat) });
+    report("warped then unwarped", run);
+    expectOnGrid(run);
+    const warped = run.matches.filter((m) => m.error !== null && m.ideal < run.matches[0]!.ideal + 7.5);
+    const plain = run.matches.filter((m) => m.error !== null && m.ideal > run.matches[0]!.ideal + 8.5);
+    const mean = (list: typeof warped) => list.reduce((sum, m) => sum + m.error!, 0) / list.length;
+    console.info(`[warp] warped mean ${mean(warped).toFixed(2)} ms, unwarped mean ${mean(plain).toFixed(2)} ms`);
+    expect(warped.length).toBeGreaterThan(5);
+    expect(plain.length).toBeGreaterThan(5);
+    expect(Math.abs(mean(warped) - mean(plain))).toBeLessThanOrEqual(5);
+  }, 60_000);
+});
+
+describe("modes and fallbacks", () => {
+  test("repitch mode follows the grid", async () => {
+    const project = new Project({ bpm: 120 });
+    const track = project.addTrack("Clicks", "audio");
+    addWarped(project, track.id, 4, 0, "repitch");
+    const run = await play(project, 12, { beats: (beat) => beat < 32 && everyBeat(beat) });
+    report("repitch", run);
+    expectOnGrid(run);
+  }, 60_000);
+
+  test.each([
+    ["stretch", 1000],
+    ["repitch", 1000 * (120 / 90)],
+  ] as const)(
+    "%s keeps or moves the pitch",
+    async (mode, expected) => {
+      const project = new Project({ bpm: 120 });
+      const track = project.addTrack("Tone", "audio");
+      // 12 beats of a 1 kHz tone recorded at 90 BPM.
+      const seconds = (12 * 60) / SRC_BPM;
+      project.addAudioClip(track.id, { sampleRate: RATE, channels: [toneAudio(1000, seconds)] }, 0, {
+        warp: {
+          mode,
+          markers: [
+            { source: 0, beat: 0 },
+            { source: seconds, beat: 12 },
+          ],
+        },
+      });
+      const context = new AudioContext({ sampleRate: RATE });
+      const workspace = await Workspace.create(context, project, { workletUrl: worklet });
+      cleanups.push(async () => {
+        workspace.dispose();
+        await context.close();
+        project.dispose();
+      });
+      await context.resume();
+      const capture = await LiveCapture.on(context, workspace.output, 1);
+      await workspace.play();
+      const start = workspace.transport.timeline.beatToTime(0);
+      await sleep(4500);
+      workspace.stop();
+      const { first, data } = await capture.stop();
+      const from = start + 1.5 - first / RATE;
+      const heard = frequencyOf(data[0]!, from, from + 2);
+      console.info(`[warp] ${mode} tone: ${heard.toFixed(1)} Hz, expected ${expected.toFixed(1)} Hz`);
+      expect(Math.abs(heard - expected) / expected).toBeLessThan(0.01);
+    },
+    60_000,
+  );
+
+  test("without Signalsmith a stretch clip plays by repitch and warns once", async () => {
+    const project = new Project({ bpm: 120 });
+    const track = project.addTrack("Clicks", "audio");
+    addWarped(project, track.id, 4);
+    const run = await play(project, 10, { beats: (beat) => beat < 32 && everyBeat(beat), workspace: { warpStretch: false } });
+    report("no engine", run);
+    expectOnGrid(run);
+    const entries = run.workspace.cells.warningEntries.value.filter((entry) => entry.code === "warp.stretch-unavailable");
+    expect(entries).toHaveLength(1);
+    expect(entries[0]!.severity).toBe("warning");
+  }, 60_000);
+
+  test("a third overlapping warped clip on one track plays by repitch and warns", async () => {
+    const project = new Project({ bpm: 120 });
+    const track = project.addTrack("Clicks", "audio");
+    for (let i = 0; i < 3; i++) addWarped(project, track.id, 2);
+    const run = await play(project, 10, { beats: (beat) => beat < 16 && everyBeat(beat) });
+    report("three overlapping clips", run);
+    expectOnGrid(run);
+    const entries = run.workspace.cells.warningEntries.value.filter((entry) => entry.code === "warp.voices");
+    expect(entries).toHaveLength(1);
+  }, 60_000);
+
+  test("a warped clip of more than 10 minutes of audio warns about its memory", async () => {
+    const project = new Project({ bpm: 120 });
+    const track = project.addTrack("Long", "audio");
+    // 11 minutes of silence at 8 kHz (a small buffer) with one burst at its start; repitch holds a plain buffer, so the check costs little memory here.
+    const seconds = 11 * 60;
+    const channel = new Float32Array(seconds * 8000);
+    channel[4000] = 0.5;
+    project.addAudioClip(track.id, { sampleRate: 8000, channels: [channel] }, 0, {
+      warp: {
+        mode: "repitch",
+        markers: [
+          { source: 0, beat: 0 },
+          { source: seconds, beat: seconds * 2 },
+        ],
+      },
+    });
+    const context = new AudioContext({ sampleRate: RATE });
+    const workspace = await Workspace.create(context, project, { workletUrl: worklet });
+    cleanups.push(async () => {
+      workspace.dispose();
+      await context.close();
+      project.dispose();
+    });
+    await context.resume();
+    await workspace.play();
+    workspace.stop();
+    const entries = workspace.cells.warningEntries.value.filter((entry) => entry.code === "warp.too-long");
+    expect(entries).toHaveLength(1);
+    expect(entries[0]!.message).toMatch(/11\d\d? seconds|660 seconds/);
+  }, 60_000);
 });

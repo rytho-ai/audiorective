@@ -1,5 +1,5 @@
 import { importedBundles } from "./project-persistence";
-import { chainFadeSeconds, chainLead, holdSeconds, playbackLead, smoothGain } from "./internal/playback-gain";
+import { chainFadeSeconds, chainLead, holdSeconds, smoothGain } from "./internal/playback-gain";
 import { WidthPath } from "./width-path";
 import { probeWidth } from "./internal/width-probe";
 import { Clock, Timeline, createSongClock } from "@audiorective/clock";
@@ -2178,7 +2178,8 @@ export class Workspace {
     this.activeTempoMap = untracked(() => this.project.tempoMap);
     const beat = this.activeTempoMap.secondsToBeat(position);
     const now = this.context.currentTime;
-    const when = isOfflineContext(this.context) ? now : Math.ceil((now + playbackLead) * this.context.sampleRate) / this.context.sampleRate;
+    const lead = isOfflineContext(this.context) ? 0 : this.scheduler.startLead(this.tracks.values(), position, this.activeTempoMap);
+    const when = isOfflineContext(this.context) ? now : Math.ceil((now + lead) * this.context.sampleRate) / this.context.sampleRate;
     this.rebaseTempo(beat, when);
     this.scheduler.armSeekFade(when);
     this.clock.start(when, beat);
