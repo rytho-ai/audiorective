@@ -62,7 +62,7 @@ In words:
 | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
 | `start(when)`                  | `trigger({ when, velocity, pitch })`                                                                                    |
 | `fadeOut`                      | `release` (constructor option or live `params.release`, seconds)                                                        |
-| `reverse`                      | a reversed copy of the buffer as the `sound` ([recipe](./core.md#recipe-reverse-a-buffer))                              |
+| `reverse`                      | a reversed copy of the buffer as the `sound` ([recipe](./core-playback.md#recipe-reverse-a-buffer))                     |
 | `mute`                         | `params.volume.value = 0`                                                                                               |
 | `volume` (dB, schedulable)     | `params.volume` (linear, schedulable; `10 ** (dB / 20)` for dB, [recipe](./effects.md#recipe-decibels-and-linear-gain)) |
 | `onstop`                       | `cells.activeVoices` → `0`, or `voice.playing` on the returned handle                                                   |

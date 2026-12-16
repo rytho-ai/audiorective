@@ -190,13 +190,13 @@ The metadata object is frozen. Its borrowed buffer and peak arrays are read-only
 
 `sourceToOutput(seconds)` and `outputToSource(seconds)` map uniformly between the original and committed timelines using their actual durations. They clamp finite input to the relevant duration, return zero without a source, and reject nonfinite time. This is uniform offline editing, with no seamless live warp or arbitrary warp-marker map.
 
-| Error                                                     | Fix                                                                                                                                                                            |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `Stretch ratio must be finite and positive.`              | Supply a finite ratio greater than zero.                                                                                                                                       |
-| `No audio source is loaded.`                              | Await a successful load before editing.                                                                                                                                        |
-| `WavePlayer needs a stretch processor.`                   | Supply `{ stretch }` at construction for a ratio other than 1.                                                                                                                 |
-| `Stretch processor returned an incompatible AudioBuffer.` | Return the original sample rate and channel count, with exactly the rounded target frames. Samples must also satisfy the [PCM summary contract](./core.md#pcm-peak-summaries). |
-| `Time must be finite seconds.`                            | Pass finite time to the mapping helpers.                                                                                                                                       |
+| Error                                                     | Fix                                                                                                                                                                                |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Stretch ratio must be finite and positive.`              | Supply a finite ratio greater than zero.                                                                                                                                           |
+| `No audio source is loaded.`                              | Await a successful load before editing.                                                                                                                                            |
+| `WavePlayer needs a stretch processor.`                   | Supply `{ stretch }` at construction for a ratio other than 1.                                                                                                                     |
+| `Stretch processor returned an incompatible AudioBuffer.` | Return the original sample rate and channel count, with exactly the rounded target frames. Samples must also satisfy the [PCM summary contract](./core-pcm.md#pcm-peak-summaries). |
+| `Time must be finite seconds.`                            | Pass finite time to the mapping helpers.                                                                                                                                           |
 
 ## Compose offline stretch and a selector
 
@@ -285,7 +285,7 @@ Loading through either view replaces the shared source. Each view keeps its own 
 
 The [pure waveform selection plugin](./widgets-advanced.md#selection-plugin-api) can use `model: player` without importing audio into the pure view entry. An application can supply any structural model with a `cells.selection` cell and a `setSelection()` method. Pointer previews stay local to the view; release writes one selection command to the shared model, and `onCommit` runs afterward. Escape, cancellation, capture loss, detachment or external model replacement discards the preview. Detaching a view does not clear an external model.
 
-See [Core](./core.md#pcm-peak-summaries) for pure PCM summaries, [TimeStretch](./effects.md#timestretch) for offline DSP, and [Widgets: advanced](./widgets-advanced.md) for visual plugins, custom drawing and snapping.
+See [Core](./core-pcm.md#pcm-peak-summaries) for pure PCM summaries, [TimeStretch](./effects.md#timestretch) for offline DSP, and [Widgets: advanced](./widgets-advanced.md) for visual plugins, custom drawing and snapping.
 
 ## LivePlayer
 

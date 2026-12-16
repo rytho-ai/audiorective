@@ -372,7 +372,7 @@ With all three gains at 1 the sum is flat within 0.1 dB from 40 Hz to 10 kHz (th
 
 ### Frequency-coloured waveform
 
-A DJ waveform that shows where the energy sits (bass blue, mids amber, highs white) is the [isolator](#three-band-isolator-with-kill) run offline, one band per output channel, then [`summarizePeaks`](core.md#pcm-peak-summaries) on each channel. No analysis package is involved, and the layers match the mixer EQ exactly: what the LOW kill removes is the blue layer.
+A DJ waveform that shows where the energy sits (bass blue, mids amber, highs white) is the [isolator](#three-band-isolator-with-kill) run offline, one band per output channel, then [`summarizePeaks`](core-pcm.md#pcm-peak-summaries) on each channel. No analysis package is involved, and the layers match the mixer EQ exactly: what the LOW kill removes is the blue layer.
 
 ```typescript
 import { summarizePeaks } from "@audiorective/core/peaks";

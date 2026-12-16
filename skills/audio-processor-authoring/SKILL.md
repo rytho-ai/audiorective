@@ -21,8 +21,8 @@ state, graph wiring, latency, lifecycle, and tests.
 
 > **Read [`references/authoring-processors.md`](references/authoring-processors.md)
 > for the full walkthrough**, each section paired with a wrong/right example.
-> [`references/core.md`](references/core.md) is the API reference for every
-> type, option, and built-in processor.
+> [`references/core.md`](references/core.md) maps the core API reference. Its topic
+> pages cover every type, option, and built-in processor.
 
 ## Skeleton
 
@@ -86,7 +86,7 @@ An instrument is the same minus `input`. A class with no audio nodes at all
 
 State that may only change through a method (it needs validation, or has to start,
 stop or cancel something) is a `readonlyCell(...)` in `cells` over a private `Cell` —
-see `references/core.md` → ReadonlyCell.
+see `references/core-params.md` → ReadonlyCell.
 
 ## Checklist
 
@@ -135,5 +135,5 @@ see `references/core.md` → ReadonlyCell.
 ## References
 
 - [Authoring AudioProcessor Subclasses](references/authoring-processors.md) — the walkthrough
-- [Core](references/core.md) — `AudioProcessor`, `Param`, `Cell`, `defineGraph`, latency, built-in processors
+- [Core](references/core.md) — the map of the core reference; [Params and State](references/core-params.md) (`Param`, `Cell`), [Processors and Graphs](references/core-processors.md) (`AudioProcessor`, `defineGraph`, latency), [Sound Playback](references/core-playback.md) (built-in processors)
 - [Modules](references/modules.md) — `defineModule`: a processor declared as data with named jacks, `paths`, a catalog, loop refusal and cable fades

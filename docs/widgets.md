@@ -53,7 +53,7 @@ Selection callbacks, viewport, playhead and renderer times use committed **outpu
 
 ## Plain player controls
 
-Use a [FilePlayer](./core.md#fileplayer) for a long track or stream; a control bar does not decode a waveform. Given an existing player:
+Use a [FilePlayer](./core-playback.md#fileplayer) for a long track or stream; a control bar does not decode a waveform. Given an existing player:
 
 ```typescript prelude=player:FilePlayer
 import { fromFilePlayer, mountPlayer } from "@audiorective/widgets/player";

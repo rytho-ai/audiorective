@@ -200,7 +200,7 @@ declaration for processors whose true latency isn't visible in the graph — mos
 wrapping an `AudioWorkletNode`, whose lookahead `defineGraph` can't see.
 
 For the runtime-ownership subtlety with a `param()`-created `latency` (dispose-tracking, the
-`AudioParam`-sink footgun), see [Latency (PDC) in `core.md`](./core.md#latency-pdc) — this doc
+`AudioParam`-sink footgun), see [Latency (PDC) in `core.md`](./core-processors.md#latency-pdc) — this doc
 only covers the authoring decision, not the mechanism.
 
 ### Wrong — sample-count literal for a time-based delay
