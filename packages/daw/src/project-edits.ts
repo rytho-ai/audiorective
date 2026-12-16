@@ -347,7 +347,12 @@ export type SetClipWarpEdit = Readonly<{
     /** `"stretch"` keeps the pitch while the speed changes; `"repitch"` lets the pitch follow the speed. */
     mode: "stretch" | "repitch";
     /** Marker shape: source seconds of the recording against project beats, at least two, increasing on both axes. Omitted to use the clip's start and end (or its stretch anchors). */
-    markers?: readonly Readonly<{ source: number; beat: number }>[];
+    markers?: readonly Readonly<{
+      /** Seconds of the recording. */
+      source: number;
+      /** The project beat where that second plays. */
+      beat: number;
+    }>[];
   }> | null;
 }>;
 /** Repeat part of a clip's content for the clip's whole length, or stop repeating with `null`; the range is in MIDI and warped audio beats, or in audio recording seconds. */

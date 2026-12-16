@@ -16,6 +16,7 @@ export type SessionSlot = Readonly<{
 
 const unknownSlot = () => new RangeError("Project session has no scene or track with that id.");
 const secondsClip = () => new Error("Project Session slots hold MIDI clips in beats only: a seconds clip stays on the timeline.");
+const warpedClip = () => new Error("Project Session slots play audio at its own speed: a warped clip stays on the timeline.");
 const wrongKind = () => new RangeError("Project session slot clip must match its track kind.");
 const emptySlot = () => new RangeError("Project session slot has no clip.");
 
@@ -285,6 +286,7 @@ export class ProjectSession {
       if (!source) throw new Error("Project clip does not exist.");
       if (source.kind !== kind) throw wrongKind();
       if (source.kind === "midi" && source.timeBase === "seconds") throw secondsClip();
+      if (source.kind === "audio" && source.warp) throw warpedClip();
       const copy = this.bridge.clone(source, 0, options.linked === true);
       this.fill(state, slot, copy.clip, copy.name);
       return copy.clip;

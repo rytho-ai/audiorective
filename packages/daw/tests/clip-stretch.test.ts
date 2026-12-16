@@ -43,8 +43,12 @@ test("retains the original PCM, carries its window through a split and reopens t
   const files = unzipSync(archive);
   delete files["audiorective/state.json"];
   const portable = openDawProject(zipSync(files));
-  expect(portable.project.tracks[0].clips[1].duration).toBe(0.5);
-  expect(portable.project.tracks[0].clips[1]).toHaveProperty("stretch");
+  // Without the Audiorective details the warp is the file's own, in beats: a warped clip that lasts the same 0.5 s at the file's tempo.
+  const [portableClip] = portable.project.tracks[0].clips.slice(1);
+  const span = portable.project.clipSpanSeconds(portableClip);
+  expect(span.end - span.start).toBeCloseTo(0.5, 9);
+  expect(portableClip).toHaveProperty("warp");
+  expect(portableClip).not.toHaveProperty("stretch");
 });
 
 test("streams the original file-backed window even when the current rendered clip is PCM", async () => {

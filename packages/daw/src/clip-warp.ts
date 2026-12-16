@@ -118,11 +118,17 @@ export function splitClipWarp(warp: AudioClipWarp, beat: number): readonly [Audi
 export type WarpChangePoint = Readonly<{
   /** Project beat where the speed of the recording against project time changes. */
   beat: number;
+  /** What changes there: a `"tempo"` step of the song, a warp `"marker"`, or the wrap of a `"loop"`; a tempo step wins when it shares the beat. */
   reason: "tempo" | "marker" | "loop";
 }>;
 
 /** The loop of a warped clip as the playback sees it: a range of the content in project beats, as the markers count them. */
-export type WarpLoop = Readonly<{ startBeat: number; endBeat: number }>;
+export type WarpLoop = Readonly<{
+  /** Inclusive loop start, on the markers' beat axis. */
+  startBeat: number;
+  /** Exclusive loop end on the same axis; after `startBeat`. */
+  endBeat: number;
+}>;
 
 /**
  * The content beat (the beat the markers count) that plays at project `beat` for a clip that starts playing at `start` and repeats `loop`.

@@ -101,7 +101,7 @@ import {
   type SecondsRange,
   type TimeRange,
 } from "./project-edits";
-import { varispeedAudio } from "./internal/varispeed";
+import { varispeedAudio } from "./varispeed";
 import { audioLoopFrames, audioLoopSourceFrame, midiContentAt, midiPasses } from "./clip-loop";
 import { emptySession, registerSessionReader, slotKey, splitSlotKey, type SessionScene, type SessionState } from "./session-state";
 
@@ -3844,12 +3844,14 @@ export class Project {
     if (!validTime(time) || !validPcm(audio)) throw new RangeError("Project audio clips need a time, sample rate and equal-length PCM channels.");
     const stretch = normalizeClipStretch(options.stretch, audio.sampleRate, audio.channels.length, audio.channels[0].length);
     const seconds = audio.channels[0].length / audio.sampleRate;
-    const placed = this.placedWarp(options, stretch, time, 0, seconds);
+    const adopted = adoptedWindows.has(audio.channels[0]);
+    // A window handed over as part of a recording starts where it does in that recording; a copy starts a new one at second 0.
+    const offset = adopted ? recordingOf({ sampleRate: audio.sampleRate, channels: audio.channels }).offset / audio.sampleRate : 0;
+    const placed = this.placedWarp(options, stretch, time, offset, seconds);
     const duration = placed?.duration ?? seconds;
     const envelope = normalizeClipEnvelope(options.envelope ?? unityClipEnvelope, seconds);
     const gainAutomation = normalizeClipGainAutomation(options.gainAutomation);
     const name = normalizeClipName(options.name);
-    const adopted = adoptedWindows.has(audio.channels[0]);
     adoptedWindows.delete(audio.channels[0]);
     const channels = adopted ? Object.freeze([...audio.channels]) : Object.freeze(audio.channels.map((channel) => new Float32Array(channel)));
     if (!adopted) pcmRecordings.set(channels[0], { channels, offset: 0 });

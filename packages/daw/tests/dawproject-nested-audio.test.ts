@@ -212,11 +212,19 @@ describe("a clip with warp markers from Bitwig Studio 6.1.7", () => {
     return zipSync(entries);
   };
 
-  test("at the project's 100 BPM the 8 beats last 4.8 s for 4 s of audio: it is a stretched clip and the file is saved untouched", () => {
+  test("at the project's 100 BPM the 8 beats last 4.8 s for 4 s of audio: it is a warped clip that follows the tempo and the file is saved untouched", () => {
     const { project, warnings } = openDawProject(B);
     expect(warnings.join()).not.toMatch(/Audio clip/);
     const [clip] = audioClips(project);
-    expect(clip.stretch?.ratio).toBeCloseTo(1.2, 9);
+    expect(clip.stretch).toBeUndefined();
+    expect(clip.warp).toEqual({
+      mode: "stretch",
+      markers: [
+        { source: 0, beat: 1 },
+        { source: 4, beat: 9 },
+      ],
+    });
+    expect([clip.time, clip.duration]).toEqual([1, 8]);
     expect(project.tracks[0].clips).toHaveLength(1);
     const saved = saveDawProject(project);
     expect(treeDifferences(parseTree(projectXmlOf(B)), parseTree(projectXmlOf(saved)))).toEqual([]);

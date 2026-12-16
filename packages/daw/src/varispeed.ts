@@ -1,5 +1,5 @@
 import { resamplePCM } from "@audiorective/core";
-import type { ProjectAudio } from "../model";
+import type { ProjectAudio } from "./model";
 
 /** A point of a stretch's time map in frames of the clip's rate: a source frame and the output frame it lands on. */
 export type FrameKnot = Readonly<{

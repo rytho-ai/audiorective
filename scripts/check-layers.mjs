@@ -132,6 +132,8 @@ const DAW_PROJECT = [
   "modulation.ts",
   "media.ts",
   "clip-time-map.ts",
+  "clip-warp.ts",
+  "varispeed.ts",
   "clip-loop.ts",
   "tempo-map.ts",
   "tuning.ts",
