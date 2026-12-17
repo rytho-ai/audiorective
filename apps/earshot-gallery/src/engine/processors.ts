@@ -219,6 +219,61 @@ export class FountainNoise extends AudioProcessor<{}, {}> {
   }
 }
 
+/** Crossfade the music without restarting any of the synchronized sources.
+ * Keep the splash and spatial exhibits outside the filtered path. */
+export class PoolAcoustics extends AudioProcessor<{ submerged: Param<boolean> }> {
+  private readonly inlet: GainNode;
+  private readonly outlet: GainNode;
+
+  constructor(ctx: AudioContext) {
+    const input = new GainNode(ctx);
+    const output = new GainNode(ctx);
+    const dry = new GainNode(ctx);
+    const wet = new GainNode(ctx, { gain: 0 });
+    const lowpass = new BiquadFilterNode(ctx, { type: "lowpass", frequency: 720, Q: -2 });
+    const reflection = new DelayNode(ctx, { delayTime: 0.084 });
+    const echo = new GainNode(ctx, { gain: 0.21 });
+    super(ctx, ({ param }) => ({
+      params: {
+        submerged: param<boolean>({
+          default: false,
+          bind: {
+            set: (under) => {
+              const now = ctx.currentTime;
+              const fade = under ? 0.06 : 0.045;
+              dry.gain.setTargetAtTime(under ? 0 : 1, now, fade);
+              wet.gain.setTargetAtTime(under ? 0.92 : 0, now, fade);
+            },
+          },
+        }),
+      },
+    }));
+    this.inlet = input;
+    this.outlet = output;
+    // Keep the reflection delayed relative to the direct sound.
+    this.defineGraph(
+      () => [
+        [input, dry],
+        [dry, output],
+        [input, lowpass],
+        [lowpass, wet],
+        [lowpass, reflection],
+        [reflection, echo],
+        [echo, wet],
+        [wet, output],
+      ],
+      { compensate: false },
+    );
+  }
+
+  override get input() {
+    return this.inlet;
+  }
+  get output() {
+    return this.outlet;
+  }
+}
+
 /** The master bus: every exhibit's Spatial sums here, then goes to the destination and to the capture recorder. */
 export class MasterBus extends AudioProcessor<{}, {}> {
   private readonly _bus: GainNode;

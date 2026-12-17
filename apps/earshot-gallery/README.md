@@ -23,7 +23,7 @@ Click the five ivory bars or press 5–9 to jump to a C minor pentatonic note. J
 
 All four records loop on one audio clock. Each landing fades a gain without moving playback. The spatial bird and fountain stay audible.
 In the top bar, switch between chirps and owl calls or between fountain and surf. Music only fades both out.
-Click the pool or press P to dive in. Swim with WASD or tap a point on the water. Space or P jumps back to shore. You can also jump from the water straight to a record or the radio.
+Click the pool or press P to dive in. The records and keys sound muffled with a short echo underwater. Swim with WASD or tap a point on the water. Space or P jumps back to shore. You can also jump from the water straight to a record or the radio.
 Click the bird or press B to call it over. It follows you with its spatial sound until you release it. Music-only stays active until toggled off. Each record’s inner ring follows its own signal level. These changes preserve gallery volume and mute settings.
 Gallery mode restores the original directional radio (24–32 seconds).
 

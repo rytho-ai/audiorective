@@ -115,7 +115,7 @@ export function createGallery(container: HTMLElement): GalleryInternal {
     strike: new Set(),
     clearNotes: new Set(),
     birdCall: new Set(),
-    splash: new Set(),
+    swim: new Set(),
     ambience: new Set(),
     pick: new Set(),
     drop: new Set(),
@@ -147,7 +147,7 @@ export function createGallery(container: HTMLElement): GalleryInternal {
     },
     (swimming) => {
       hud.set({ swimming });
-      if (swimming) emit("splash");
+      emit("swim", swimming);
     },
     () => api.toggleRecording(),
   );

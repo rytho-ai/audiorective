@@ -29,7 +29,7 @@ export interface GalleryEvents {
   strike: (index: number, repeat: boolean) => void;
   clearNotes: () => void;
   birdCall: () => void;
-  splash: () => void;
+  swim: (swimming: boolean) => void;
   ambience: (settings: Ambience) => void;
   remix: (mix: Mix | null) => void;
   frame: (dt: number) => void;

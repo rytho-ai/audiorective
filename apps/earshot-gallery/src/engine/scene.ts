@@ -90,7 +90,12 @@ export function bindScene(g: Gallery): SceneBinding {
   }
   offs.push(g.on("ambience", ambience));
   offs.push(g.on("birdCall", () => eng.birdSong.answer()));
-  offs.push(g.on("splash", () => eng.fountainNoise.splash()));
+  offs.push(
+    g.on("swim", (swimming) => {
+      eng.pool.params.submerged.value = swimming;
+      if (swimming) eng.fountainNoise.splash();
+    }),
+  );
 
   const ears = new ListenerAnchor(eng);
   o.head.add(ears);

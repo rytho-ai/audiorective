@@ -2,7 +2,7 @@ import { Chimes } from "./chimes";
 import { BufferPlayer, Cell, Spatial, createEngine } from "@audiorective/core";
 import type { ExhibitId } from "../shell";
 import { AudioRecorder } from "@audiorective/recorder";
-import { BirdSong, Exhibit, FountainNoise, MasterBus } from "./processors";
+import { BirdSong, Exhibit, FountainNoise, MasterBus, PoolAcoustics } from "./processors";
 import { layers, type Mix } from "../remix";
 import { loadLoops } from "./stems";
 
@@ -36,15 +36,17 @@ function build() {
     const birdSpatial = new Spatial(ctx, { distanceModel: "inverse", refDistance: 1 });
     const fountainSpatial = new Spatial(ctx, { distanceModel: "inverse", refDistance: 1 });
 
+    const pool = new PoolAcoustics(ctx);
     const master = new MasterBus(ctx);
     const capture = new AudioRecorder(ctx, { channels: 2 }); // stereo capture of the master, for the agent's "what do I hear" tool
 
     defineGraph(() => [
-      [chimes, master],
-      [drums, master],
-      [bass, master],
-      [keys, master],
-      [voice, master],
+      [chimes, pool],
+      [drums, pool],
+      [bass, pool],
+      [keys, pool],
+      [voice, pool],
+      [pool, master],
       [radioDeck, radioStrip],
       [radioStrip, radioSpatial],
       [radioSpatial, master],
@@ -64,6 +66,7 @@ function build() {
       bass,
       keys,
       voice,
+      pool,
       master,
       capture,
       radioDeck,
@@ -141,6 +144,7 @@ function build() {
     meters,
     ui,
     setRemix(mix: Mix | null) {
+      if (!mix) engine.pool.params.submerged.value = false;
       const now = engine.core.context.currentTime;
       engine.radioDeck.params.volume.setTargetAtTime(mix ? 0 : 1, now, 0.018);
       for (const key of layers) engine[key].params.volume.setTargetAtTime(mix?.[key] ? 1 : 0, now, 0.018);
