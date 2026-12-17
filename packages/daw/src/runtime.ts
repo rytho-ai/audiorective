@@ -40,7 +40,7 @@ import { AudioTrackSession } from "./audio-track-session";
 import { Audition, type AuditionPosition, type RangeAuditionState } from "./audition";
 import { ClipStretch, renderOpenedStretches, type PreparedClipStretch } from "./clip-stretch";
 import { createWorkspaceLoop, LoopFold, type WorkspaceLoop } from "./arrangement-loop";
-import { ClipScheduler } from "./clip-scheduler";
+import { ClipScheduler, warpStartLead } from "./clip-scheduler";
 import { Mixer, ownLatency, type MixerStrip, type SidechainProblem } from "./mixer";
 import { LevelMeters, type WorkspaceLevels } from "./level-meters";
 import { audioChannelCount, captureDeviceParameters, captureDeviceState, MidiClip, Project } from "./model";
@@ -66,6 +66,8 @@ import type { TempoMap } from "./tempo-map";
 import type { AudioClipGainAutomation, MediaAudioClip, PcmAudioClip, ProjectClip, ProjectTrack, WebClapDevice } from "./model";
 import type { BeatRange, ProjectVersion, SecondsRange } from "./project-edits";
 import { audioLoopFrames } from "./clip-loop";
+import type { AudioClipWarp } from "./clip-warp";
+import { sessionWarp } from "./internal/session-warp";
 import { sessionFor } from "./session";
 import { sessionNotes } from "./session-notes";
 import { sessionWindow } from "./session-state";
@@ -2042,7 +2044,7 @@ export class Workspace {
 
   /**
    * The launcher clip of a Session slot clip, found by its id: `session.value.tracks[trackId].clips[i]` for the clip's scene, or null when the
-   * clip is not a slot clip of that track, file-backed audio, or MIDI on a track without a device or instrument (a timeline clip has none). Audio Session clips loop at their original sample rate and length and keep their recorded speed (`warp: false`); `clip.configure({ loop: false })` makes one a one-shot that returns the track to Arrangement at its exact audio end.
+   * clip is not a slot clip of that track, file-backed audio, or MIDI on a track without a device or instrument (a timeline clip has none). Audio Session clips loop at their original sample rate and length and keep their recorded speed (`warp: false`), except a warped clip, which follows the song tempo with its warp mode (`warp` is `"stretch"` or `"repitch"`, `bpm` its overall source tempo); `clip.configure({ loop: false })` makes one a one-shot that returns the track to Arrangement at its exact audio end.
    * A MIDI Session clip loops over its length through the track's first device or its instrument; notes still sounding are released when the track changes clip, stops or returns to Arrangement, and that track's Arrangement MIDI is not sent while a Session clip holds it. Non-note MIDI events in a clip are not sent from Session.
    * It sends its controllers, pitch bend, program changes and pressure as the Arrangement does for the same content: the values before the clip's window (its loop, for a looped clip) are carried to the start of every pass, and a pedal still down at a pass end is released there.
    * When the clip stops, is replaced, or the transport stops or pauses, each performance controller it moved goes back to rest (pedal up, bend centre), unless a later clip took it over; a seek chases the new position instead, so a pedal held on both sides is not lifted.
@@ -2071,6 +2073,8 @@ export class Workspace {
     const launcher = new ClipLauncher(specs, {
       context: this.context,
       scenes: grid.scenes.map(({ name }) => ({ name })),
+      stretch: this.options.warpStretch,
+      warn: (message, code) => this.warn(message, code),
       // A scene launch stops the tracks whose slot in that scene is empty, as a Session view does.
       emptySlots: "stop",
       onSchedule: ({ track, clip, when, endsAt }) => {
@@ -2121,12 +2125,11 @@ export class Workspace {
       return { scheduler, loop: true, length: `${beats / ((numerator * 4) / denominator)}m`, name: clip.id };
     }
     if (clip.kind !== "audio") return null;
-    // A warped clip plays on the beat grid; the Session has no warp playback yet.
-    if (clip.warp) return null;
     // A file-backed clip plays from a copy of its audio read into memory: null until it has been read, then the launcher clip arrives.
     const pcm = clip.media ? this.sessionPcm(clip) : (clip as PcmAudioClip);
     if (!pcm) return null;
     clip = pcm;
+    if (clip.warp) return this.warpedSessionSpec(clip as PcmAudioClip & { warp: AudioClipWarp });
     const loop = clip.loop as SecondsRange | undefined;
     if (loop) {
       // The launcher counts a buffer's material in beats at `bpm`; 60 makes a beat one second of the recording, so the loop and the entry point are the clip's seconds.
@@ -2147,6 +2150,24 @@ export class Workspace {
   }
 
   /**
+   * A warped slot clip follows the tempo as one launcher buffer clip: it plays its window on repeat at one steady speed, the clip's overall source seconds per beat, with the clip's warp mode (`"stretch"` or `"repitch"`),
+   * so its markers' own shape and its loop are not played in the Session. A pass is the clip's `duration` in beats, and `bpm` is the tempo the recording has at that speed.
+   */
+  private warpedSessionSpec(clip: PcmAudioClip & { warp: AudioClipWarp }): ClipSpec | null {
+    const { mode, bpm, from, to } = sessionWarp(clip);
+    const seconds = clip.channels[0].length / clip.sampleRate;
+    return {
+      buffer: this.scheduler.sessionWarpedBufferFor(clip),
+      loop: true,
+      bpm,
+      // A window longer than the clip's span is cut at the span, as the Arrangement cuts it.
+      ...(to - from < seconds - 1e-9 ? { length: to - from } : {}),
+      warp: mode,
+      name: clip.id,
+    };
+  }
+
+  /**
    * The in-memory audio of a file-backed Session clip: its window, or its whole recording when it loops (the loop can play any part of it). Reading is
    * asynchronous; the Session clip is replaced as soon as it is done.
    */
@@ -2154,7 +2175,7 @@ export class Workspace {
     const ready = this.sessionMedia.get(clip);
     if (ready || this.sessionMediaLoading.has(clip)) return ready ?? null;
     this.sessionMediaLoading.add(clip);
-    const [first, count] = clip.loop ? [0, clip.media.frameCount] : [clip.startFrame, clip.frameCount];
+    const [first, count] = clip.loop && !clip.warp ? [0, clip.media.frameCount] : [clip.startFrame, clip.frameCount];
     void clip.media.readFrames(first, count).then(
       (channels) => {
         if (this.disposed) return;
@@ -2248,6 +2269,8 @@ export class Workspace {
     const position = this.position;
     this.scheduler.retryFailures();
     await this.prefetchMediaAt(position);
+    // A Session clip that waits for the start plays through a stretch node, which has its audio before the transport starts.
+    await this.sessionLauncher?.prepare();
     if (request !== this.playRequest) return;
     this.resumingSeek = false;
     if (fresh) this.levelMeters.resetLoudness();
@@ -2264,15 +2287,22 @@ export class Workspace {
     const beat = this.activeTempoMap.secondsToBeat(position);
     const now = this.context.currentTime;
     // An offline render starts at once, unless a warped stretch clip sounds at the start: its node needs a lead of its own, as live.
-    const lead = isOfflineContext(this.context)
+    const arrangementLead = isOfflineContext(this.context)
       ? this.scheduler.warpLead(this.tracks.values(), position, this.activeTempoMap)
       : this.scheduler.startLead(this.tracks.values(), position, this.activeTempoMap);
+    // A Session launch that waits for the start and plays through a stretch node needs that lead as well.
+    const lead = isOfflineContext(this.context) ? arrangementLead : Math.max(arrangementLead, this.sessionStretchLead());
     const when = isOfflineContext(this.context) ? now : Math.ceil((now + lead) * this.context.sampleRate) / this.context.sampleRate;
     this.rebaseTempo(beat, when);
     this.scheduler.armSeekFade(when);
     this.clock.start(when, beat);
     this.positionAutomation(position, true, when);
     return this.clock.refresh();
+  }
+  /** The lead a transport start needs for the Session clips waiting for it: that of a stretch node, or 0 when none of them is a stretch clip. */
+  private sessionStretchLead(): number {
+    const queued = this.sessionLauncher ? untracked(() => this.sessionLauncher!.queued.value) : [];
+    return queued.some((change) => change.clip && untracked(() => change.clip!.options.value.warp) === "stretch") ? warpStartLead : 0;
   }
   /** Stop the sound and keep `position` where it is, so `play()` continues from there. */
   pause(): void {

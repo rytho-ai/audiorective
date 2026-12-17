@@ -1174,6 +1174,25 @@ export class ClipScheduler {
     return buffer;
   }
 
+  /** A warped clip's Session audio: its window at the clip's gain and gain automation (read at recording seconds). Fades follow the Arrangement only. */
+  sessionWarpedBufferFor(clip: PcmAudioClip): AudioBuffer {
+    const gain = clip.envelope?.gain ?? 1;
+    const automation = clip.gainAutomation;
+    if (gain === 1 && !automation) return this.bufferFor(clip);
+    const curve = automation && new AutomationCurve(automation.points);
+    let buffer = this.sessionAudioBuffers.get(clip);
+    if (!buffer) {
+      buffer = this.context.createBuffer(clip.channels.length, clip.channels[0].length, clip.sampleRate);
+      clip.channels.forEach((samples, index) => {
+        const out = buffer!.getChannelData(index);
+        for (let frame = 0; frame < out.length; frame++)
+          out[frame] = samples[frame] * gain * (curve?.valueAt(frame / clip.sampleRate + automation!.sourceStart) ?? 1);
+      });
+      this.sessionAudioBuffers.set(clip, buffer);
+    }
+    return buffer;
+  }
+
   sessionBufferFor(clip: PcmAudioClip): AudioBuffer {
     const { envelope, gainAutomation } = clip;
     if (!envelope && !gainAutomation) return this.bufferFor(clip);
