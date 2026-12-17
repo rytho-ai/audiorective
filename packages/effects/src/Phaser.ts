@@ -13,6 +13,8 @@ export interface PhaserOptions extends EffectOptions {
   baseFrequency?: number;
   /** Allpass Q, shared by every stage. Default 10. */
   Q?: number;
+  /** Fraction of the notched mix fed back after a nominal 5 ms. Default 0. */
+  feedback?: number;
   /** Allpass stages per channel. Default 10. */
   stages?: number;
 }
@@ -23,6 +25,8 @@ export interface PhaserOptions extends EffectOptions {
  * notches; `wet` blends between the dry input and that phased mix.
  */
 export class Phaser extends Effect<{
+  /** Regeneration before the wet/dry blend, capped at the node to 0..0.75. Zero disables the return. */
+  feedback: SchedulableParam;
   /** LFO rate in Hz, 0..20. */
   frequency: SchedulableParam;
   /** Allpass Q shared by every stage, 0.1..100. */
@@ -40,7 +44,7 @@ export class Phaser extends Effect<{
     super(
       ctx,
       ({ param, own }) => {
-        const entry = new GainNode(ctx, { channelCount: 2, channelCountMode: "explicit" });
+        const entry = own(new GainNode(ctx, { channelCount: 2, channelCountMode: "explicit" }));
         const splitter = new ChannelSplitterNode(ctx, { numberOfOutputs: 2 });
         const merger = new ChannelMergerNode(ctx, { numberOfInputs: 2 });
         const sum = new GainNode(ctx);
@@ -51,6 +55,10 @@ export class Phaser extends Effect<{
         dryTap.connect(sum);
         merger.connect(wetTap);
         wetTap.connect(sum);
+        // Keep the return inside the wet arm. The dry path must never recirculate.
+        const delay = own(new DelayNode(ctx, { delayTime: 0.005, maxDelayTime: 0.1 }));
+        const feedback = own(new GainNode(ctx, { gain: 0 }));
+        sum.connect(delay).connect(feedback).connect(entry);
         const all: BiquadFilterNode[] = [];
         for (let ch = 0; ch < 2; ch++) {
           const chain = Array.from({ length: stages }, () => new BiquadFilterNode(ctx, { type: "allpass" }));
@@ -77,6 +85,13 @@ export class Phaser extends Effect<{
           input: entry,
           output: sum,
           params: {
+            feedback: param({
+              default: opts.feedback ?? 0,
+              min: 0,
+              max: 0.75,
+              smoothing: SMOOTHING,
+              bind: { param: feedback.gain, map: (value: number) => Math.min(0.75, Math.max(0, value)), unmap: (value: number) => value },
+            }),
             frequency: param({ default: opts.frequency ?? 0.5, bind: lfo.frequency, min: 0, max: 20, smoothing: SMOOTHING }),
             Q: param({ default: opts.Q ?? 10, bind: q.offset, min: 0.1, max: 100, smoothing: SMOOTHING }),
             octaves: param<number>({

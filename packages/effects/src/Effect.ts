@@ -32,7 +32,7 @@ export interface WetArm {
 }
 
 export interface EffectOptions {
-  /** Initial wet mix 0..1. Default 1; wet writes smooth over 10 ms automatically. */
+  /** Initial wet mix 0..1. Defaults to 1 unless the effect specifies a different mix. */
   wet?: number;
   /** Start bypassed. Default false. */
   bypass?: boolean;
@@ -64,7 +64,7 @@ export interface EffectBuildHelpers extends BuildHelpers {
 }
 
 type EffectParams<P> = P & {
-  /** Linear wet/dry mix 0..1, default 1; writes smooth over 10 ms automatically, scheduled ramps stay exact. */
+  /** Linear wet/dry mix 0..1. Defaults to 1 unless overridden by the effect. Writes smooth over 10 ms, scheduled ramps stay exact. */
   wet: SchedulableParam;
   /** Fades the effect out of the sound in about 15 ms and keeps its settings; the effect stays connected, so there is no connect/disconnect toggling. Passes the full dry signal, also while loading or after a failed load. Default false. */
   bypass: Param<boolean>;

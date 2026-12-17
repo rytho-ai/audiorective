@@ -13,6 +13,10 @@ predates that API. See the "Version mismatches" note in the skill.
 
 ## [Unreleased]
 
+### Added
+
+- **effects:** `Chorus` and `ChorusOptions` provide a modulated short delay with rate in Hz and depth in milliseconds. `Phaser` accepts a schedulable `feedback` control, off by default. See [Chorus and Phaser](docs/effects-builtin.md#chorus-and-phaser).
+
 ### Changed
 
 - **daw:** a clip a `.dawproject` warps in beats (Bitwig Studio's stretched audio) opens as a warped clip instead of a stretch frozen at the file's tempo. **Behaviour change:** `clip.stretch` is `undefined` and `clip.warp` holds the markers for such a clip; its `time` and `duration` are beats, it follows later tempo edits, and it has no varispeed placeholder and no render to wait for (`takeOpenedStretches` is empty for it). A clip on a lane in seconds, and a clip Audiorective wrote as an offline stretch, are read as before. A stretch the app wrote and Bitwig saved without the Audiorective folder is now a warped clip too. Unchanged saves keep the file's XML. A track now keeps its clips in order of project seconds (`sortClips`), which fixes a track that mixes beats and seconds MIDI clips.

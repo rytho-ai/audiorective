@@ -4,6 +4,8 @@ title: "Analysis: Loudness, Pitch and Live Meters"
 
 Measure the signal itself: a spectrum, loudness, the pitch of one voice, and meters that read a node while it plays.
 
+For an LED, a moving speaker or a signal level at each effect, use [core meters](./core-processors.md#meter-and-createmeter). Call `engine.meter(target)` with an engine or `createMeter(ctx, target)` with an existing audio context. Await `meter.ready`, read `meter.rms` for signal strength or `meter.peak` for transients, then call `meter.dispose()` when the display closes. For perceived loudness over time, use `LiveLoudness` below.
+
 ## Spectrum
 
 `measureSpectrogram` turns a whole signal into a spectrogram, and `fft` transforms one frame. `createStft` and `melFilterbank` build your own front end. They are pure TypeScript, synchronous and free of DOM, so they run in a Worker or in Node. Run a long file in a Worker.

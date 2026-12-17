@@ -1,8 +1,8 @@
 import { createMeter, type Meter, defineGraph, type GraphHandle } from "@audiorective/core";
-import { Effect, EffectChain, FeedbackDelay, Phaser, Reverb, type AnyEffect } from "@audiorective/effects";
+import { Chorus, Effect, EffectChain, FeedbackDelay, Phaser, Reverb, type AnyEffect } from "@audiorective/effects";
 import { Amp } from "../engine/Amp";
 import { Cab } from "../engine/Cab";
-import { Chorus, Fuzz, Overdrive } from "../engine/pedals";
+import { Fuzz, Overdrive } from "../engine/pedals";
 import { loadRigWorklets } from "../engine/worklets";
 import { StudioStrings } from "./audio-strings";
 
@@ -34,7 +34,6 @@ export class StudioAudio {
   private distortion!: Fuzz;
   private distortionTone!: BiquadFilterNode;
   private phaser!: Phaser;
-  private phaserFeedback!: GainNode;
   private verb!: Reverb;
   private verbTone!: BiquadFilterNode;
   private values: Record<string, number> = { "amp:gain": 0.35, mode: 0, distance: 0.2, angle: 0 };
@@ -62,17 +61,13 @@ export class StudioAudio {
     this.distortionTone = new BiquadFilterNode(ctx, { type: "lowpass", frequency: 4500 });
     this.distortion.output.connect(this.distortionTone);
     const distortion = new StudioEffect(ctx, { input: this.distortion.input, output: this.distortionTone });
-    this.phaser = new Phaser(ctx, { wet: 1 });
-    this.phaserFeedback = new GainNode(ctx, { gain: 0.2 });
-    const feedbackDelay = new DelayNode(ctx, { maxDelayTime: 0.1, delayTime: 0.005 });
-    this.phaser.output.connect(feedbackDelay).connect(this.phaserFeedback).connect(this.phaser.input);
-    const phaser = new StudioEffect(ctx, { input: this.phaser.input, output: this.phaser.output }, 0.5);
+    this.phaser = new Phaser(ctx, { wet: 0.5, feedback: 0.2 });
     const delay = new FeedbackDelay(ctx, { delayTime: 0.28, feedback: 0.3, wet: 0.25 });
     this.verb = new Reverb(ctx, { decay: 2, wet: 1 });
     this.verbTone = new BiquadFilterNode(ctx, { type: "lowpass", frequency: 6500 });
     this.verb.output.connect(this.verbTone);
     const reverb = new StudioEffect(ctx, { input: this.verb.input, output: this.verbTone }, 0.2);
-    const list: AnyEffect[] = [od, distortion, chorus, phaser, delay, reverb];
+    const list: AnyEffect[] = [od, distortion, chorus, this.phaser, delay, reverb];
     IDS.forEach((id, i) => {
       this.effects.set(id, list[i]);
       list[i].params.bypass.value = true;
@@ -197,7 +192,7 @@ export class StudioAudio {
     }
     if (id === "phaser") {
       if (name === "speed") this.phaser.params.frequency.value = 0.1 + v * 6;
-      if (name === "feedback") this.phaserFeedback.gain.setTargetAtTime(v * 0.75, t, 0.02);
+      if (name === "feedback") this.phaser.params.feedback.value = v * 0.75;
     }
     if (id === "delay") {
       if (name === "time") p.delayTime.value = 0.06 + v * 0.74;
@@ -219,7 +214,6 @@ export class StudioAudio {
     this.taps.clear();
     this.graph?.dispose();
     this.room?.dispose();
-    this.phaser?.dispose();
     this.verb?.dispose();
     this.distortion?.dispose();
     this.strings?.dispose();
