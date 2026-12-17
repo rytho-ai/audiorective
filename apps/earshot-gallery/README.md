@@ -13,6 +13,8 @@ Wear headphones: the left/right and front/back cues are binaural. Either entry b
 
 ## Jump Remix
 
+The first visit opens How to play. Press H or select How to play to reopen it. Escape dismisses the guide without changing the mix.
+
 Click a record or its matching button, or press 1–4 to jump directly to drums, bass, keys or vocals. For free movement use WASD and Space.
 Only landing a jump on a record toggles it. Its rim lights up while it plays. R resets the character and restores drums, bass and keys.
 Gallery returns to the previous listening position. Enter again from the gallery toolbar for a fresh mix.

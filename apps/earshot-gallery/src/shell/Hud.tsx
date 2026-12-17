@@ -1,3 +1,4 @@
+import { PlayGuide } from "./PlayGuide";
 import { useSyncExternalStore, type ReactNode } from "react";
 import { layers, maxNotes } from "../remix";
 import { pads } from "./remix-stage";
@@ -42,6 +43,7 @@ export function Hud({ g, onLeave, children }: { g: GalleryInternal; onLeave?: ()
   if (s.playing && s.view === "remix")
     return (
       <div className="sg-hud sg-remix">
+        {s.guide && <PlayGuide g={g} />}
         <div className="sg-wordmark">
           <span>Jump Remix</span>
           <span>Earshot Gallery</span>
@@ -56,6 +58,9 @@ export function Hud({ g, onLeave, children }: { g: GalleryInternal; onLeave?: ()
           </button>
         </section>
         <div className="sg-remix-tools">
+          <button className="sg-text-btn sg-amber" aria-haspopup="dialog" aria-keyshortcuts="H" onClick={() => g.setGuide(true)}>
+            How to play
+          </button>
           <button className="sg-text-btn" onClick={g.resetMix}>
             Reset · R
           </button>

@@ -91,6 +91,7 @@ export interface Gallery {
 
 /** What GalleryView holds; apps only ever see `Gallery`. */
 export interface GalleryInternal extends Gallery {
+  setGuide(open: boolean): void;
   jumpTo: (key: Layer) => void;
   changeSound(id: "bird" | "fountain"): void;
   setAmbience: (settings: Ambience) => void;

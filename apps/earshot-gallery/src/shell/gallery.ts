@@ -171,6 +171,11 @@ export function createGallery(container: HTMLElement): GalleryInternal {
     const k = keyName(e);
     if (!hud.get().playing) return;
     if (view === "remix") {
+      if (k === "h" && !e.repeat) {
+        api.setGuide(!hud.get().guide);
+        return;
+      }
+      if (hud.get().guide) return;
       if (!e.repeat && k === "b") {
         api.callBird();
         return;
@@ -620,6 +625,11 @@ export function createGallery(container: HTMLElement): GalleryInternal {
       head: v.head,
     },
     hud,
+    setGuide(guide) {
+      down.clear();
+      vel.set(0, 0);
+      hud.set({ guide });
+    },
     jumpTo(key) {
       if (view === "remix") remix.jump(key);
     },
