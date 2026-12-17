@@ -34,6 +34,7 @@
         <div id="frame">
           <canvas width="2000" height="1000" id="stage"></canvas><button id="leave" aria-label="Exit clean view">Exit view</button>
         </div>
+        <p id="tips" aria-live="polite"></p>
         <footer>
           <div id="extra"></div>
           <details id="settings">
@@ -43,7 +44,7 @@
           </details>
           <div class="readout"><output id="info"></output></div>
         </footer>
-        <p id="tips"></p>
+
         <p id="notice" role="status"></p>
       </div>
     </article>
@@ -65,19 +66,35 @@
         <h2 id="instrument-name">Singing Garden</h2>
       </div>
     </div>
-    <p>Grow a band and mix it by moving the players.</p>
+    <p>Grow a band on a tiny island.</p>
+    <svg class="gesture" viewBox="0 0 320 68" aria-hidden="true">
+      <g opacity=".36">
+        <path d="M40 54H280 M80 53Q65 42 68 36Q81 37 80 53 Q91 38 96 40Q94 52 80 53 M80 53V28" />
+        <circle cx="80" cy="21" r="11" />
+      </g>
+      <path d="M240 53V28 M240 53Q221 50 223 39Q237 39 240 53 Q246 39 257 40Q257 50 240 53 M112 31H209L201 24 M209 31L201 38" />
+      <circle cx="240" cy="34" r="5" />
+      <circle cx="249.53" cy="28.5" r="5" />
+      <circle cx="249.53" cy="17.5" r="5" />
+      <circle cx="240" cy="12" r="5" />
+      <circle cx="230.47" cy="17.5" r="5" />
+      <circle cx="230.47" cy="28.5" r="5" />
+      <g opacity=".36"><circle cx="240" cy="23" r="11" /></g>
+      <circle cx="240" cy="23" r="7" />
+      <g class="touch"><circle cx="240" cy="23" r="3" /></g>
+    </svg>
     <dl>
       <div>
-        <dt>Start</dt>
-        <dd>Press Start and listen on headphones. Drag a singer left or right to place its voice.</dd>
+        <dt>Move</dt>
+        <dd>Drag a singer left or right. Listen for its voice on that side.</dd>
       </div>
       <div>
         <dt>Plant</dt>
-        <dd>Open the Plant menu and pick a singer or drummer, then tap an empty patch of grass. Choose Remove and tap a performer to take it out.</dd>
+        <dd>Choose Kick Crab under Plant, then tap the grass to add a beat.</dd>
       </div>
       <div>
-        <dt>Explore</dt>
-        <dd>Try Night for a different arrangement. Cycle seasons lets the island change as it plays.</dd>
+        <dt>Remove</dt>
+        <dd>Choose Remove, tap a creature, then choose Done.</dd>
       </div>
     </dl>
     <form method="dialog">

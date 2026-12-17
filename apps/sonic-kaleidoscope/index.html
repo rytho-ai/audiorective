@@ -34,6 +34,7 @@
         <div id="frame">
           <canvas width="2000" height="1000" id="stage"></canvas><button id="leave" aria-label="Exit clean view">Exit view</button>
         </div>
+        <p id="tips" aria-live="polite"></p>
         <footer>
           <div id="extra"></div>
           <details id="settings">
@@ -43,7 +44,7 @@
           </details>
           <div class="readout"><output id="info"></output></div>
         </footer>
-        <p id="tips"></p>
+
         <p id="notice" role="status"></p>
       </div>
     </article>
@@ -65,19 +66,34 @@
         <h2 id="instrument-name">Sonic Kaleidoscope</h2>
       </div>
     </div>
-    <p>Cut a recording into tiny mirrored sounds and play them together.</p>
+    <p>Turn a recording into a pattern of tiny repeating sounds.</p>
+    <svg class="gesture" viewBox="0 0 320 68" aria-hidden="true">
+      <g opacity=".36">
+        <path transform="rotate(0 160 34)" d="M160 34L148 13H172Z" />
+        <path transform="rotate(60 160 34)" d="M160 34L148 13H172Z" />
+        <path transform="rotate(120 160 34)" d="M160 34L148 13H172Z" />
+        <path transform="rotate(180 160 34)" d="M160 34L148 13H172Z" />
+        <path transform="rotate(240 160 34)" d="M160 34L148 13H172Z" />
+        <path transform="rotate(300 160 34)" d="M160 34L148 13H172Z" />
+      </g>
+      <path d="M123 51Q108 29 129 11L120 12M129 11L129 20 M197 17Q212 39 191 57L200 56M191 57L191 48" />
+      <circle cx="160" cy="34" r="24" />
+      <g opacity=".36"><circle cx="177" cy="17" r="11" /></g>
+      <circle cx="177" cy="17" r="7" />
+      <g class="touch"><circle cx="177" cy="17" r="3" /></g>
+    </svg>
     <dl>
       <div>
         <dt>Turn</dt>
-        <dd>Press Start and turn the glass. Each pair of mirrors plays a fragment forward and backward.</dd>
+        <dd>Drag the glass in a circle to move through the recording.</dd>
       </div>
       <div>
         <dt>Find</dt>
-        <dd>Drag the waveform to a new sound. Freeze scan holds the current spot while you change the mirrors.</dd>
+        <dd>Drag the waveform to jump to a different part of the sound.</dd>
       </div>
       <div>
-        <dt>Collect</dt>
-        <dd>Choose Collect to keep up to six cuts. Tap a gem to mute it or drag it onto another to swap places.</dd>
+        <dt>Keep</dt>
+        <dd>Choose Collect to save a fragment. Tap its gem to mute or unmute it.</dd>
       </div>
     </dl>
     <form method="dialog">

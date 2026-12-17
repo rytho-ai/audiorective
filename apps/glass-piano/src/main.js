@@ -496,7 +496,9 @@ function ui() {
   $("own").classList.toggle("on", manual);
   $("msg").textContent = manual
     ? "Glide over the keys or play with A S D F G H J K. Hold Space for sustain."
-    : "Press Play for a duet or tap the keys to play.";
+    : playing
+      ? "Watch the hands. Choose Free play to take over."
+      : "Press Play for a duet or tap the keys to play.";
 }
 $("play").onclick = run;
 $("back").onclick = () => {

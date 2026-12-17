@@ -34,6 +34,7 @@
         <div id="frame">
           <canvas width="2000" height="1000" id="stage"></canvas><button id="leave" aria-label="Exit clean view">Exit view</button>
         </div>
+        <p id="tips" aria-live="polite"></p>
         <footer>
           <div id="extra"></div>
           <details id="settings">
@@ -43,7 +44,7 @@
           </details>
           <div class="readout"><output id="info"></output></div>
         </footer>
-        <p id="tips"></p>
+
         <p id="notice" role="status"></p>
       </div>
     </article>
@@ -65,19 +66,26 @@
         <h2 id="instrument-name">Draw to Music</h2>
       </div>
     </div>
-    <p>Draw a melody and hear the page play from left to right.</p>
+    <p>Hear the drawing from left to right.</p>
+    <svg class="gesture" viewBox="0 0 320 68" aria-hidden="true">
+      <g opacity=".36"><path d="M35 16H285M35 34H285M35 52H285M66 9V59M160 9V59M254 9V59" /></g>
+      <path d="M55 52C115 52 110 15 160 15 S210 52 265 52 M258 46L266 52L258 58" />
+      <g opacity=".36"><circle cx="160" cy="15" r="11" /></g>
+      <circle cx="160" cy="15" r="7" />
+      <g class="touch"><circle cx="160" cy="15" r="3" /></g>
+    </svg>
     <dl>
       <div>
-        <dt>Start</dt>
-        <dd>Press Start to hear the landscape. Watch the line cross each stroke.</dd>
+        <dt>Listen</dt>
+        <dd>Watch the moving line. Each stroke makes a sound as it crosses.</dd>
       </div>
       <div>
         <dt>Draw</dt>
-        <dd>Choose Crayon or Ink. Draw high for a bright, high note or low for a bass note.</dd>
+        <dd>Draw a hill. The melody rises and falls with your line.</dd>
       </div>
       <div>
         <dt>Edit</dt>
-        <dd>Move the sun to change its timing. Erase a gap in a line to leave a rest.</dd>
+        <dd>Choose Erase and rub out a gap to hear a pause.</dd>
       </div>
     </dl>
     <form method="dialog">

@@ -277,19 +277,36 @@
           <h2 id="instrument-name">Light Table</h2>
         </div>
       </div>
-      <p>Shape the sound by touching its path.</p>
+      <p>Follow the light to hear how sound reaches the center.</p>
+      <svg class="gesture" viewBox="0 0 320 68" aria-hidden="true">
+        <g opacity=".36">
+          <circle cx="74" cy="34" r="22" />
+          <circle cx="246" cy="34" r="22" />
+          <path d="M175 34H224" />
+        </g>
+        <circle cx="74" cy="34" r="15" />
+        <circle cx="246" cy="34" r="15" />
+        <path d="M89 34H146M159 8V18L154 13 M159 18L164 13" />
+        <g class="touch">
+          <circle cx="110" cy="34" r="3" />
+          <circle cx="129" cy="34" r="3" />
+        </g>
+        <g opacity=".36"><circle cx="159" cy="34" r="11" /></g>
+        <circle cx="159" cy="34" r="7" />
+        <g class="touch"><circle cx="159" cy="34" r="3" /></g>
+      </svg>
       <dl>
         <div>
-          <dt>Listen</dt>
-          <dd>Choose Play table, then Play trio. Follow the moving light from each sound source to the center.</dd>
-        </div>
-        <div>
           <dt>Connect</dt>
-          <dd>Drag modules together to link them. Pull them apart to break the connection.</dd>
+          <dd>Drag two discs closer until a line lights up.</dd>
         </div>
         <div>
-          <dt>Perform</dt>
-          <dd>Hold a wire to block it. Drag for echo, use Fork for stereo, or Refract to bend the sound.</dd>
+          <dt>Mute</dt>
+          <dd>Hold a glowing line to block sound. Let go to bring it back.</dd>
+        </div>
+        <div>
+          <dt>Echo</dt>
+          <dd>Choose Touch and drag the line to hear a delay.</dd>
         </div>
       </dl>
       <form method="dialog">

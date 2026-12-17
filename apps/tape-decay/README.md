@@ -1,6 +1,6 @@
 # Tape Decay
 
-On your first visit, the play guide opens automatically. Press `H` to reopen it and `Esc` to close it.
+On your first visit, start playing from the guide or choose Explore first to enter silently. Press `H` to reopen it and `Esc` to close it.
 
 Play a loop, switch between amplitude and frequency decay, then compare the snapshots at the same playback position. Open Tape versions & texture to save a snapshot or compare it with the original.
 

@@ -1,6 +1,6 @@
 # No-Input Mixer
 
-On your first visit, the play guide opens automatically. Press `H` to reopen it and `Esc` to close it.
+On your first visit, start playing from the guide or choose Explore first to enter silently. Press `H` to reopen it and `Esc` to close it.
 
 Start with low speaker volume. Power on, excite the feedback circuit and use Cut to break the loop. The patch lab shows the underlying circuit.
 

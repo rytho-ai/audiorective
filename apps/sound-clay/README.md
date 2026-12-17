@@ -1,6 +1,6 @@
 # Sound Clay
 
-On your first visit, the play guide opens automatically. Press `H` to reopen it and `Esc` to close it.
+On your first visit, start playing from the guide or choose Explore first to enter silently. Press `H` to reopen it and `Esc` to close it.
 
 Drag to shape the body, tap to strike, then slice and join it. Fire a shape and play it from the shelf.
 

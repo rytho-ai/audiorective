@@ -89,7 +89,7 @@ nav select {
   border: 1px solid #fffc;
   border-radius: 6px;
 }
-#guide,
+#how,
 #controls {
   border: 0;
   background: transparent;
@@ -97,7 +97,7 @@ nav select {
   padding: 5px 6px;
   font-size: 16px;
 }
-#guide:hover,
+#how:hover,
 #controls:hover {
   color: var(--gold);
 }
@@ -274,7 +274,7 @@ header .tools button {
   line-height: 1.25;
   min-height: 36px;
 }
-#guide,
+#how,
 #controls {
   color: #e3d9ca;
   padding: 7px 10px;
@@ -296,7 +296,7 @@ header .tools button {
   header .tools button {
     font-size: 12px;
   }
-  #guide,
+  #how,
   #controls,
   #demo {
     padding: 7px;
@@ -312,7 +312,7 @@ header .tools button {
   header .tools button {
     min-height: 32px;
   }
-  #guide,
+  #how,
   #controls,
   #demo {
     padding: 6px 7px;
@@ -321,4 +321,27 @@ header .tools button {
     gap: 4px;
     justify-content: space-around;
   }
+}
+
+#instructions {
+  max-height: 90dvh;
+  overflow: auto;
+}
+#instructions form {
+  margin: 20px 0 12px;
+}
+#instructions form button:not(.quiet) {
+  background: var(--gold);
+  color: #21190e;
+  font-weight: 650;
+}
+dialog#instructions form + a {
+  display: inline-block;
+  color: var(--gold);
+  margin-top: 16px;
+  padding: 2px 0;
+  background: none;
+  border: none;
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }

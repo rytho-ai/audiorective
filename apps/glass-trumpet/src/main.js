@@ -803,7 +803,7 @@ const slider = $("volume"),
     $("steps").append(tick);
     return tick;
   });
-const instruction = "Drag Breath to glide, or hold Space to blow. Hold ↑ ↓ to adjust pressure. Use 1, 2, 3 for the valves.";
+const instruction = "Choose Continuous, slide Breath, then hold a valve to change the note.";
 const center = (i) => (i * 100) / (openNotes.length - 1);
 let force = center(1),
   partial = 1,

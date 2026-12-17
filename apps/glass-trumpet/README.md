@@ -1,6 +1,6 @@
 # Glass Trumpet
 
-On your first visit, the play guide opens automatically. Press `H` to reopen it and `Esc` to close it.
+On your first visit, start playing from the guide or choose Explore first to enter silently. Press `H` to reopen it and `Esc` to close it.
 
 Select Continuous or hold Space. Use the up and down arrows for breath and 1, 2, 3 for valves. Valve changes bend the active sample with Voice.express.
 

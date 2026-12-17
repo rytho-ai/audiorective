@@ -1,6 +1,6 @@
 # Sonic Kaleidoscope
 
-On your first visit, the play guide opens automatically. Press `H` to reopen it and `Esc` to close it.
+On your first visit, start playing from the guide or choose Explore first to enter silently. Press `H` to reopen it and `Esc` to close it.
 
 Freeze the scan, collect colored fragments and play combinations of the captured sounds.
 

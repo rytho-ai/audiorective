@@ -1,6 +1,6 @@
 # Glass Piano
 
-On your first visit, the play guide opens automatically. Press `?` to reopen it and `Esc` to close it.
+On your first visit, start playing from the guide or choose Explore first to enter silently. Press `?` to reopen it and `Esc` to close it.
 
 Play the score or switch to free play. Use A W S E D for consecutive notes and hold Space for sustain. Buffer voices use live expression for release control. Open View to show the mechanism, change the camera or hide the hands.
 

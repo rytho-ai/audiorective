@@ -6,7 +6,7 @@ const root = process.cwd();
 const app = basename(root);
 const browser = await chromium.launch({
   executablePath: process.env.CHROME,
-  args: ["--enable-unsafe-swiftshader", "--autoplay-policy=no-user-gesture-required"],
+  args: ["--enable-unsafe-swiftshader"],
 });
 const server = await preview({ root, configFile: false, preview: { host: "127.0.0.1", port: 0 } });
 try {
@@ -44,9 +44,14 @@ try {
   const help = f.getByRole("button", { name: "How to play", exact: true });
   await guide.waitFor();
   if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + "/" + app + "-guide.jpg" });
-  await guide.getByRole("button").click();
+  await guide.getByRole("button", { name: "Explore first" }).waitFor();
+  assert.equal(await guide.locator(".gesture").count(), 1);
+  assert.equal(await f.evaluate(() => window.peakLevel), 0);
+  await guide.locator(".first-sound:enabled").click();
   await guide.waitFor({ state: "hidden" });
   await help.click();
+  await guide.getByRole("button", { name: "Close guide" }).waitFor();
+  assert.equal(await guide.locator(".first-sound").count(), 0);
   await guide.waitFor();
   await page.keyboard.press("Escape");
   await guide.waitFor({ state: "hidden" });
@@ -54,17 +59,9 @@ try {
   await guide.waitFor();
   await page.keyboard.press("Escape");
   await guide.waitFor({ state: "hidden" });
-  const sel =
-    { "light-table": "#startBtn", "no-input-mixer": "#power", "music-pinball": "#launch", "guitar-studio": 'button:has-text("Play demo")' }[app] ||
-    "#play:enabled";
-  const button = f.locator(sel).first();
-  await button.waitFor();
-  if (app === "guitar-studio") await button.evaluate((el) => el.click());
-  else await button.click();
-  if (app === "no-input-mixer") await page.keyboard.press("1");
-  if (["brass-rain", "draw-to-music", "sound-clay"].includes(app)) await f.locator("#stage").click({ force: true });
   await f.waitForFunction(() => window.peakLevel > 0.0001, null, { timeout: 60000, polling: 100 });
   const peak = await f.evaluate(() => window.peakLevel);
+  if (["brass-rain", "draw-to-music", "sound-clay"].includes(app)) await f.locator("#stage").click({ force: true });
   const click = async (selector) => f.locator(selector).first().click();
   const toggle = async (name, after) => {
     const button = f.getByRole("button", { name, exact: true });

@@ -34,6 +34,7 @@
         <div id="frame">
           <canvas width="2000" height="1000" id="stage"></canvas><button id="leave" aria-label="Exit clean view">Exit view</button>
         </div>
+        <p id="tips" aria-live="polite"></p>
         <footer>
           <div id="extra"></div>
           <details id="settings">
@@ -43,7 +44,7 @@
           </details>
           <div class="readout"><output id="info"></output></div>
         </footer>
-        <p id="tips"></p>
+
         <p id="notice" role="status"></p>
       </div>
     </article>
@@ -65,19 +66,31 @@
         <h2 id="instrument-name">Sound Loom</h2>
       </div>
     </div>
-    <p>Scratch a record and turn your performance into patterned cloth.</p>
+    <p>Scratch a record to knit a pattern from sound.</p>
+    <svg class="gesture" viewBox="0 0 320 68" aria-hidden="true">
+      <g opacity=".36">
+        <circle cx="160" cy="34" r="26" />
+        <circle cx="160" cy="34" r="21" />
+        <circle cx="160" cy="34" r="17" />
+      </g>
+      <circle cx="160" cy="34" r="9" />
+      <path d="M121 52Q106 30 126 12L117 13 M126 12L126 21 M199 16Q214 38 194 56L203 55 M194 56L194 47 M224 9L183 39" />
+      <g opacity=".36"><circle cx="144" cy="47" r="11" /></g>
+      <circle cx="144" cy="47" r="7" />
+      <g class="touch"><circle cx="144" cy="47" r="3" /></g>
+    </svg>
     <dl>
       <div>
-        <dt>Play</dt>
-        <dd>Press Space to play the demo or Load song to choose a local track. Tap the waveform to set a cue.</dd>
+        <dt>Scratch</dt>
+        <dd>Drag the record back and forth or hold ← or → to scratch faster.</dd>
       </div>
       <div>
-        <dt>Scratch</dt>
-        <dd>Drag the vinyl in either direction, or hold ← or → to accelerate. Change spools with keys 1–4.</dd>
+        <dt>Yarn</dt>
+        <dd>Tap a spool to change the sound and thread color.</dd>
       </div>
       <div>
         <dt>Keep</dt>
-        <dd>Open Take &amp; textile to replay your moves, save a WAV or export the cloth.</dd>
+        <dd>Open Take &amp; textile to replay your scratch or save the audio and cloth.</dd>
       </div>
     </dl>
     <form method="dialog">

@@ -1,6 +1,6 @@
 # Music Pinball
 
-On your first visit, the play guide opens automatically. Press `H` to reopen it and `Esc` to close it.
+On your first visit, start playing from the guide or choose Explore first to enter silently. Press `H` to reopen it and `Esc` to close it.
 
 Launch a ball, use the flippers and edit the board to change the sounds triggered by collisions. Mute and Undo appear when a take exists. Return the ball and choose Edit board to place parts or reset.
 

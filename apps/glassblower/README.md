@@ -1,6 +1,6 @@
 # Glassblower
 
-On your first visit, the play guide opens automatically. Press `H` to reopen it and `Esc` to close it.
+On your first visit, start playing from the guide or choose Explore first to enter silently. Press `H` to reopen it and `Esc` to close it.
 
 Hold B to blow and pinch the shape. Switch to Water glasses and adjust the tuning. Cool your piece, then open Glass & session to shatter it into playable shards.
 

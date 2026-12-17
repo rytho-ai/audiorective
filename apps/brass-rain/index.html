@@ -34,6 +34,7 @@
         <div id="frame">
           <canvas width="2000" height="1000" id="stage"></canvas><button id="leave" aria-label="Exit clean view">Exit view</button>
         </div>
+        <p id="tips" aria-live="polite"></p>
         <footer>
           <div id="extra"></div>
           <details id="settings">
@@ -43,7 +44,7 @@
           </details>
           <div class="readout"><output id="info"></output></div>
         </footer>
-        <p id="tips"></p>
+
         <p id="notice" role="status"></p>
       </div>
     </article>
@@ -65,19 +66,33 @@
         <h2 id="instrument-name">Brass Rain</h2>
       </div>
     </div>
-    <p>Let gravity and magnetic forces play the sculpture.</p>
+    <p>Turn collisions into music.</p>
+    <svg class="gesture" viewBox="0 0 320 68" aria-hidden="true">
+      <g opacity=".36">
+        <path d="M61 8H261 M136 8L90 33" />
+        <circle cx="90" cy="33" r="13" />
+      </g>
+      <path d="M136 8L161 43M192 8V43 M223 8V43 M110 37Q124 45 140 45L134 38M140 45L133 51" />
+      <circle cx="161" cy="43" r="15" />
+      <circle cx="192" cy="43" r="15" />
+      <circle cx="223" cy="43" r="15" />
+      <g opacity=".36"><circle cx="90" cy="33" r="11" /></g>
+      <circle cx="90" cy="33" r="7" />
+      <g class="touch"><circle cx="90" cy="33" r="3" /></g>
+      <path d="M171 24L168 18M178 25L180 17M184 28L189 24" />
+    </svg>
     <dl>
       <div>
-        <dt>Release</dt>
-        <dd>Pull a hanging weight toward its neighbor and let go. Each collision rings.</dd>
+        <dt>Pull</dt>
+        <dd>Drag a ball toward its neighbor and let go. Listen for the impact.</dd>
       </div>
       <div>
-        <dt>Couple</dt>
-        <dd>Choose Couple, then tap two weights in turn. Pull one to hear how they move together.</dd>
+        <dt>Link</dt>
+        <dd>Choose Couple and tap two balls. Pull one to move both.</dd>
       </div>
       <div>
-        <dt>Loop</dt>
-        <dd>Try Orbit magnet for a steady push, or switch from Play to Loop, choose Record force and trace your own path.</dd>
+        <dt>Repeat</dt>
+        <dd>Turn on Orbit magnet to keep the sculpture moving.</dd>
       </div>
     </dl>
     <form method="dialog">

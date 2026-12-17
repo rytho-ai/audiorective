@@ -1,6 +1,6 @@
 # Brass Rain
 
-On your first visit, the play guide opens automatically. Press `H` to reopen it and `Esc` to close it.
+On your first visit, start playing from the guide or choose Explore first to enter silently. Press `H` to reopen it and `Esc` to close it.
 
 Pull a suspended weight and release it. Try Orbit magnet to drive further collisions. Use the Play menu to switch to Weights, Forces or Loop. Each panel explains its gesture below the stage.
 

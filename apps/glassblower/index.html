@@ -34,6 +34,7 @@
         <div id="frame">
           <canvas width="2000" height="1000" id="stage"></canvas><button id="leave" aria-label="Exit clean view">Exit view</button>
         </div>
+        <p id="tips" aria-live="polite"></p>
         <footer>
           <div id="extra"></div>
           <details id="settings">
@@ -43,7 +44,7 @@
           </details>
           <div class="readout"><output id="info"></output></div>
         </footer>
-        <p id="tips"></p>
+
         <p id="notice" role="status"></p>
       </div>
     </article>
@@ -65,19 +66,31 @@
         <h2 id="instrument-name">Glassblower</h2>
       </div>
     </div>
-    <p>Blow a vessel, then tune a row of singing glasses.</p>
+    <p>Shape hot glass and listen to its pitch.</p>
+    <svg class="gesture" viewBox="0 0 320 68" aria-hidden="true">
+      <g opacity=".36">
+        <path d="M52 34H144 M52 29H144 M52 39H144" />
+        <circle cx="163" cy="34" r="20" />
+      </g>
+      <path
+        d="M143 29C154 29 157 8 188 8A26 26 0 0 1 188 60C157 60 154 39 143 39 M92 34H130L125 30 M130 34L125 38 M224 34H251L245 28 M251 34L245 40"
+      />
+      <g opacity=".36"><circle cx="61" cy="34" r="11" /></g>
+      <circle cx="61" cy="34" r="7" />
+      <g class="touch"><circle cx="61" cy="34" r="3" /></g>
+    </svg>
     <dl>
       <div>
         <dt>Blow</dt>
-        <dd>Hold B or Hold to blow. As the glass grows, its note gets deeper.</dd>
+        <dd>Press and hold the blow control. The glass grows and the note drops.</dd>
       </div>
       <div>
         <dt>Shape</dt>
-        <dd>Pinch inward for a brighter, shorter ring. Choose Cool and tap the glass to hear it.</dd>
+        <dd>Drag the hot glass inward, choose Cool, then tap to hear it ring.</dd>
       </div>
       <div>
         <dt>Tune</dt>
-        <dd>Open Water glasses. Drag up to add water and lower a note. Play the glasses with keys 1–8.</dd>
+        <dd>Choose Water glasses. Drag up to add water, then tap a glass to play.</dd>
       </div>
     </dl>
     <form method="dialog">

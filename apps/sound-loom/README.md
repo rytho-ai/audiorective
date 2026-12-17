@@ -1,6 +1,6 @@
 # Sound Loom
 
-On your first visit, the play guide opens automatically. Press `H` to reopen it and `Esc` to close it.
+On your first visit, start playing from the guide or choose Explore first to enter silently. Press `H` to reopen it and `Esc` to close it.
 
 Drop a song, use Space for playback and hold either arrow to scratch faster. Change yarn and needle, then replay the take or save the WAV and cloth. Open Take & textile to replay or export. Change the needle with the menu or Q, W, E, R and T.
 

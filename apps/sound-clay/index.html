@@ -34,6 +34,7 @@
         <div id="frame">
           <canvas width="2000" height="1000" id="stage"></canvas><button id="leave" aria-label="Exit clean view">Exit view</button>
         </div>
+        <p id="tips" aria-live="polite"></p>
         <footer>
           <div id="extra"></div>
           <details id="settings">
@@ -43,7 +44,7 @@
           </details>
           <div class="readout"><output id="info"></output></div>
         </footer>
-        <p id="tips"></p>
+
         <p id="notice" role="status"></p>
       </div>
     </article>
@@ -65,19 +66,29 @@
         <h2 id="instrument-name">Sound Clay</h2>
       </div>
     </div>
-    <p>Turn a lump of clay into a set of percussion instruments.</p>
+    <p>Shape a lump of clay into an instrument.</p>
+    <svg class="gesture" viewBox="0 0 320 68" aria-hidden="true">
+      <g opacity=".36"><path d="M112 55Q102 41 113 20Q160 10 207 20Q218 41 208 55Z M87 60H233" /></g>
+      <path d="M112 55Q138 28 113 20Q160 31 207 20Q182 28 208 55Z M78 38H114L108 32M114 38L108 44 M242 38H206L212 32M206 38L212 44" />
+      <g opacity=".36"><circle cx="82" cy="38" r="11" /></g>
+      <circle cx="82" cy="38" r="7" />
+      <g class="touch"><circle cx="82" cy="38" r="3" /></g>
+      <g opacity=".36"><circle cx="238" cy="38" r="11" /></g>
+      <circle cx="238" cy="38" r="7" />
+      <g class="touch"><circle cx="238" cy="38" r="3" /></g>
+    </svg>
     <dl>
       <div>
-        <dt>Knock</dt>
-        <dd>Tap the clay to hear its pitch. Drag the surface to reshape it, then tap again.</dd>
+        <dt>Tap</dt>
+        <dd>Tap the clay once to hear its note.</dd>
       </div>
       <div>
         <dt>Shape</dt>
-        <dd>Try Hollow to open a bowl. Slice lifts the top and Join puts it back.</dd>
+        <dd>Drag the surface, then tap again. Try Hollow to hear a bowl.</dd>
       </div>
       <div>
-        <dt>Fire</dt>
-        <dd>Fire a copy onto the shelf. Make three shapes and play them with keys 1, 2 and 3.</dd>
+        <dt>Keep</dt>
+        <dd>Choose Fire clay. Tap the copy on the shelf to play it.</dd>
       </div>
     </dl>
     <form method="dialog">
