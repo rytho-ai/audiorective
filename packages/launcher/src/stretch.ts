@@ -110,6 +110,8 @@ export class StretchEngine {
     private readonly context: BaseAudioContext,
     private readonly option: StretchFactory | false | undefined,
     private readonly warn: (message: string, code: LauncherWarningCode) => void,
+    /** Whether `owner` still has a start (a paused one too) that needs its node, so the node is kept however long it has been idle. */
+    private readonly inUse: (owner: object) => boolean = () => false,
   ) {}
 
   private resolve(): Promise<void> {
@@ -239,7 +241,7 @@ export class StretchEngine {
       }
       slot.voices = slot.voices.filter((voice) => !voice.finished);
       if (slot.voices.length) slot.lastUsed = now;
-      else if (now - slot.lastUsed > idleSeconds) this.release(owner);
+      else if (now - slot.lastUsed > idleSeconds && !this.inUse(owner)) this.release(owner);
     }
   }
 

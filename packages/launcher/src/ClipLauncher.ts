@@ -40,8 +40,8 @@ export type { LauncherWarningCode, StretchFactory, StretchNode } from "./stretch
 
 const EPS = 1e-7;
 const FAR = 1e9;
-/** How long before a stretch clip's start its first change is sent, in seconds: the node's 120 ms latency and a margin for a late tick. */
-const stretchLead = stretchAhead + 0.05;
+/** The least time between now and a stretch clip's start, in seconds: its first change is sent at once and the node needs most of its 120 ms latency to have the head of the clip in time. */
+const stretchLead = 0.1;
 /** How much further than the clock's window a stretch launch and its scene tempo are handed to the graph, so the start keeps its boundary. */
 const stretchCommit = 0.15;
 
@@ -569,7 +569,9 @@ export class ClipLauncher extends EventTarget implements Scheduler {
     this.transform = options.transform;
     this.onSchedule = options.onSchedule;
     this.emptySlots = options.emptySlots ?? "keep";
-    this.stretch = new StretchEngine(options.context, options.stretch, options.warn ?? ((message) => console.warn(message)));
+    this.stretch = new StretchEngine(options.context, options.stretch, options.warn ?? ((message) => console.warn(message)), (clip) =>
+      Object.values(this.tracks).some((t) => [...t.insts].some((inst) => inst.clip === clip)),
+    );
     const slots = Math.max(0, ...Object.values(tracks).map((c) => c.length), options.scenes?.length ?? 0);
     this.sceneList = Array.from({ length: slots }, (_, i) => new Scene(i, options.scenes?.[i]));
     const made: Record<string, Track> = {};
@@ -770,6 +772,19 @@ export class ClipLauncher extends EventTarget implements Scheduler {
     this.endChain();
     const playing = track.cur && track.cur.state !== "ended" && track.cur.stopBeat == null ? track.cur.clip : null;
     this.requestStop(track, "stop", options?.quantize ?? this.clipQuantize(playing));
+  }
+  /**
+   * Loads the audio of stretch clips into their stretch nodes now, so that their launch starts on its boundary: `clips`, or by default the clips whose launch waits. A launch of a stretch clip whose node is
+   * not loaded yet waits for it. Resolves when the nodes are loaded, at once for clips that need none (not stretch clips, or no `signalsmith-stretch`); never rejects.
+   */
+  prepare(clips?: readonly Clip[]): Promise<void> {
+    return untracked(() => {
+      const list = clips ?? Object.values(this.tracks).flatMap((t) => (t.pending?.clip ? [t.pending.clip] : []));
+      const loads = list.flatMap((clip) =>
+        clip._src.kind === "buffer" && clip._opts.value.warp === "stretch" ? [this.stretch.prepare(clip, clip._src.buffer)] : [],
+      );
+      return Promise.all(loads).then(() => undefined);
+    });
   }
   /** Silences every track at the next boundary of `options.quantize`, else `launcher.quantize`; the clock keeps running. */
   stopAll(options?: LaunchOptions): void {
@@ -1235,6 +1250,11 @@ export class ClipLauncher extends EventTarget implements Scheduler {
   }
   private buildSource(inst: Inst, when: number, matStart = inst.mat0): void {
     const src = inst.clip._src;
+    // A resumed start whose node is gone (its buffer was replaced meanwhile and not loaded yet) plays by repitch until its next start.
+    if (src.kind === "buffer" && inst.wmode === "stretch" && !this.stretch.usable(inst.clip, src.buffer)) {
+      inst.wmode = "repitch";
+      inst.pf = semis(inst.clip.pitch.value);
+    }
     if (src.kind === "buffer" && inst.wmode === "stretch") {
       inst.source = this.stretch.voice(inst.clip, inst, this.stretchEnv(), inst.clip._out, inst.clip.pitch.value);
     } else if (src.kind === "buffer") {
