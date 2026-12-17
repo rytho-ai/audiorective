@@ -8,7 +8,7 @@
  */
 import { afterEach, describe, expect, test } from "vitest";
 import { Project, warpFromBeats, warpSourceToBeat, type WarpFromBeatsResult } from "../src";
-import { CLICK_BEAT, RATE, SRC_BPM, clickAudio, clicksAt } from "./helpers/warp-clicks";
+import { RATE, clicksAt } from "./helpers/warp-clicks";
 import { cleanups, expectOnGrid, play, report } from "./helpers/warp-run";
 
 afterEach(async () => {
@@ -16,8 +16,6 @@ afterEach(async () => {
 });
 
 const BAR = 4;
-const period = 60 / SRC_BPM;
-
 /** A recorded live take: 24 beats from 84 to 96 BPM and back, the beat times of its clicks in seconds. */
 const DRIFT = (() => {
   const times = [0.3];
@@ -46,17 +44,8 @@ const onsetsFrom =
     Array.from({ length: count }, (_, i) => first + i * step).filter((beat) => beat >= from && beat <= to);
 
 describe("warpFromBeats puts a loop on the song's grid", () => {
-  test("a steady 90 BPM loop in a 120 BPM song", async () => {
-    const project = new Project({ bpm: 120 });
-    const beats = Array.from({ length: 33 }, (_, k) => (k + CLICK_BEAT) * period);
-    const found = warpClip(project, clickAudio(4), beats, 120);
-    expect(found.warp.markers).toHaveLength(2);
-    const run = await play(project, 12, { beats: () => false, onsets: onsetsFrom(BAR, 28) });
-    report("steady 90 to 120", run);
-    expectOnGrid(run);
-    expect(run.warnings).toEqual([]);
-  }, 60_000);
-
+  // The drifting take is the case that needs the helper: a steady loop is two markers and a plain warp, covered by the warp tests. The steady and half-speed grids are
+  // checked on the markers in `warp-from-beats.test.ts`.
   test("a drummer who drifts, with thinned markers", async () => {
     const project = new Project({ bpm: 120 });
     const found = warpClip(project, clicksAt(DRIFT, DRIFT.at(-1)! + 1), DRIFT, 120);
@@ -64,16 +53,6 @@ describe("warpFromBeats puts a loop on the song's grid", () => {
     expect(found.warp.markers.length).toBeLessThan(DRIFT.length);
     const run = await play(project, 12, { beats: () => false, onsets: onsetsFrom(BAR, DRIFT.length) });
     report("drifting drummer to 120", run);
-    expectOnGrid(run);
-  }, 60_000);
-
-  test("a grid detected at twice the tempo is read at half speed", async () => {
-    const project = new Project({ bpm: 120 });
-    const beats = Array.from({ length: 65 }, (_, j) => (j / 2 + CLICK_BEAT) * period);
-    const found = warpClip(project, clickAudio(4), beats, 120);
-    expect(found.resolution).toBe("halved");
-    const run = await play(project, 12, { beats: () => false, onsets: onsetsFrom(BAR, 28) });
-    report("90 detected as 180, halved", run);
-    expectOnGrid(run);
+    expectOnGrid(run, "drifting drummer (24 beats, 84 to 96 BPM) warped to 120 BPM");
   }, 60_000);
 });

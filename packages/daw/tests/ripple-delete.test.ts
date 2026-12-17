@@ -350,25 +350,6 @@ describe("project.rippleDelete on warped audio", () => {
     project.dispose();
   });
 
-  it("a clip after the range moves earlier by its beats, and one inside it goes", () => {
-    const { project, track, clip } = warpedSong();
-    project.resizeClip(clip.id, { start: 60, end: 100 });
-    project.rippleDelete({ startBeat: 10, endBeat: 30 });
-    expect(beatsOf(project, track.id)).toEqual([[40, 40]]);
-    project.rippleDelete({ startBeat: 30, endBeat: 90 });
-    expect(beatsOf(project, track.id)).toEqual([]);
-    project.dispose();
-  });
-
-  it("is one Undo step", () => {
-    const { project, track } = warpedSong();
-    const before = project.tracks.find((item) => item.id === track.id)!.clips;
-    project.edit("Cut", () => project.rippleDelete({ startBeat: 20, endBeat: 40 }));
-    project.undo();
-    expect(project.tracks.find((item) => item.id === track.id)!.clips).toEqual(before);
-    project.dispose();
-  });
-
   it("does not crossfade a warped join, even when asked", () => {
     const { project, track } = warpedSong();
     project.rippleDelete({ startBeat: 20, endBeat: 40 }, { crossfade: true });

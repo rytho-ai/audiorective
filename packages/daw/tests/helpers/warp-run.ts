@@ -13,14 +13,14 @@ export const cleanups: Array<() => unknown> = [];
 /** Seconds of source in `loops` repeats of the loop. */
 export const sourceSeconds = (loops: number) => (loops * LOOP_BEATS * 60) / SRC_BPM;
 
-/** A warped clip of `loops` repeats of the click loop on `trackId`, starting at project beat `time`. */
+/** A warped clip of `loops` repeats of the click loop on `trackId`, starting at project beat `time`: its markers are project beats, so the clip plays the whole recording. */
 export function addWarped(project: Project, trackId: string, loops: number, time = 0, mode: "stretch" | "repitch" = "stretch") {
   return project.addAudioClip(trackId, { sampleRate: RATE, channels: [clickAudio(loops)] }, time, {
     warp: {
       mode,
       markers: [
-        { source: 0, beat: 0 },
-        { source: sourceSeconds(loops), beat: loops * LOOP_BEATS },
+        { source: 0, beat: time },
+        { source: sourceSeconds(loops), beat: time + loops * LOOP_BEATS },
       ],
     },
   });
@@ -37,6 +37,13 @@ export type Run = {
   warnings: readonly string[];
   states: string[];
   dropouts: number;
+  /** What is wrong with the run, one sentence per onset (missing, off the grid, extra), each with its time in seconds after the start of the run; empty for a clean run. */
+  problems: string[];
+  /** The captured master: the context frame of its first sample and its channels. */
+  capture: { first: number; data: Float32Array[] };
+  /** The context time the run started at, and the context time each action started at. */
+  origin: number;
+  actionAt: number[];
 };
 
 /**
@@ -76,7 +83,8 @@ export async function play(
     schedule() {},
     transport: (change) => {
       if (change.type === "seek") seeks.push(change.when);
-      reread();
+      // After the call that made the change returns: a seek writes the tempo curve in several steps, and the grid must be read from the finished one.
+      queueMicrotask(reread);
     },
   });
   await workspace.play();
@@ -101,6 +109,7 @@ export async function play(
   const pending = [...(options.actions ?? [])].sort((a, b) => a.at - b.at);
   const states: string[] = [];
   const actionTimes: number[] = [];
+  const running: Promise<unknown>[] = [];
   // Stalls of the test page itself (garbage collection, the test runner), in seconds from the start of the run: a note that is sent late by a stalled page is not an engine error.
   const stalls: string[] = [];
   const watch = new PerformanceObserver((list) => {
@@ -120,12 +129,13 @@ export async function play(
     while (pending.length && (performance.now() - started) / 1000 >= pending[0]!.at) {
       const action = pending.shift()!;
       actionTimes.push(context.currentTime - origin);
-      await action.run(workspace, project);
-      refresh();
+      // Not awaited here: an action that waits for a moment (a seek just before an onset) must not stop the grid from being read while it waits.
+      running.push(Promise.resolve(action.run(workspace, project)).then(refresh));
     }
     states.push(workspace.transport.state.value);
     await sleep(8);
   }
+  await Promise.all(running);
   const end = context.currentTime;
   workspace.stop();
   watch.disconnect();
@@ -150,31 +160,31 @@ export async function play(
   const tail = heard.filter((click) => !matchedTimes.has(click.t) && seeks.some((at) => click.t >= at - 0.01 && click.t <= at + 0.1));
   if (tail.length) console.info(`[warp] ${tail.length} click(s) of the old position sound within 100 ms after a seek and are not counted as extras`);
   const extras = matched0.extras - tail.length;
-  const worst = Math.max(...matches.map((m) => Math.abs(m.error ?? 0)));
-  // A run that misses the grid says where, so a failure can be told apart from a stall of the test page.
-  if (extras > 0) {
-    const matched = new Set(matches.map((m) => m.heard));
-    const odd = heard.filter((click) => !matched.has(click.t));
-    console.info(
-      `[heard-extra] ${odd.map((c) => `${(c.t - origin).toFixed(3)} s peak ${c.peak.toFixed(2)} (nearest ideal ${(Math.min(...ideal.map((t) => Math.abs(t - c.t))) * 1000).toFixed(0)} ms away)`).join(", ")}; actions at ${actionTimes.map((t) => t.toFixed(2)).join(", ")} s`,
-    );
-  }
-  if (worst > 5 || extras > 0 || matches.some((m) => m.error === null)) {
-    const raw = detectClicks(data[0]!, first, 0.02);
-    for (const m of matches.filter((x) => x.error === null || Math.abs(x.error) > 5))
-      console.info(
-        `[heard-near] ideal ${m.ideal.toFixed(3)}: ${
-          raw
-            .filter((c) => Math.abs(c.t - m.ideal) < 0.3)
-            .map((c) => `${c.t.toFixed(3)} peak ${c.peak.toFixed(2)}`)
-            .join(", ") || "nothing above 0.02"
-        }`,
+  // One sentence per fault, with its time after the start of the run, so a failure names the scenario's moment and not only a count.
+  const at = (time: number) => `${(time - origin).toFixed(2)} s`;
+  const problems: string[] = [];
+  matches.forEach((m, i) => {
+    if (m.error === null) problems.push(`no onset heard at ${at(m.ideal)} (beat ${entries[i]![0].toFixed(2)})`);
+    else if (Math.abs(m.error) > 5)
+      problems.push(`onset at ${at(m.ideal)} (beat ${entries[i]![0].toFixed(2)}) is ${m.error.toFixed(1)} ms off the grid`);
+  });
+  const matchedAll = new Set(matches.map((m) => m.heard));
+  for (const click of heard)
+    if (!matchedAll.has(click.t) && !tail.includes(click))
+      problems.push(
+        `extra click at ${at(click.t)}, ${(Math.min(...ideal.map((t) => Math.abs(t - click.t))) * 1000).toFixed(0)} ms from the nearest onset of the grid (grid near it: ${entries
+          .filter(([, t]) => Math.abs(t - click.t) < 1)
+          .map(([b, t]) => `${at(t)}=beat ${b}`)
+          .join(", ")}; all keys: ${[...clicks.keys()]
+          .filter((b) => Math.abs((clicks.get(b) ?? 0) - click.t) < 1.2)
+          .map((b) => `${b}@${at(clicks.get(b)!)}`)
+          .join(", ")}; heard near it: ${heard
+          .filter((c) => Math.abs(c.t - click.t) < 1)
+          .map((c) => at(c.t))
+          .join(", ")})`,
       );
-    console.info(
-      `[warp-debug] page stalls over 50 ms: ${stalls.join(", ") || "none"}; per onset, seconds from the first and error in ms (${actionTimes.map((t) => `action at ${t.toFixed(2)}`).join(", ")}): ` +
-        matches.map((m, i) => `${(entries[i]![1] - ideal[0]!).toFixed(2)}:${m.error === null ? "MISSING" : m.error.toFixed(1)}`).join(" "),
-    );
-  }
+  if (problems.length)
+    problems.push(`(page stalls over 50 ms: ${stalls.join(", ") || "none"}; actions at ${actionTimes.map((t) => t.toFixed(2)).join(", ")} s)`);
   return {
     stats: stats(matches, extras),
     matches,
@@ -183,6 +193,10 @@ export async function play(
     warnings: workspace.cells.warnings.value,
     states,
     dropouts: dropouts.length,
+    problems,
+    capture: { first, data },
+    origin,
+    actionAt: actionTimes.map((t) => t + origin),
   };
 }
 
@@ -196,9 +210,13 @@ export const report = (label: string, run: Run) => {
   if (missing.length) console.info(`[warp]   missing at +${missing.join("s, +")}s of the first onset`);
 };
 
-export function expectOnGrid(run: Run, max = 5) {
-  expect(run.stats.count).toBeGreaterThan(5);
-  expect(run.stats.missing).toBe(0);
-  expect(run.stats.extras).toBe(0);
-  expect(run.stats.max).toBeLessThanOrEqual(max);
+/**
+ * The run is on the grid: every onset within `max` ms, at most `missing` of them not heard, no extra click. The failure message starts with `label`, the scenario, and lists each
+ * faulty onset with its time in the run.
+ */
+export function expectOnGrid(run: Run, label: string, { max = 5, missing = 0 }: { max?: number; missing?: number } = {}) {
+  const unheard = run.matches.filter((m) => m.error === null).length;
+  const faults = run.problems.filter((problem) => !problem.startsWith("no onset heard") || unheard > missing);
+  expect(run.stats.count, `${label}: too few onsets heard`).toBeGreaterThan(5);
+  expect(unheard > missing || run.stats.max > max || run.stats.extras > 0 ? faults : [], `${label}: ${faults.join("; ")}`).toEqual([]);
 }

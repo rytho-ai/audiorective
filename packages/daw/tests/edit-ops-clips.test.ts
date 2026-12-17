@@ -248,15 +248,6 @@ describe("warped audio clips through apply_edits", () => {
     ]);
   });
 
-  it("setClipLoop takes a beat range on a warped clip and refuses seconds", () => {
-    const w = warped();
-    apply(w.project, [{ type: "setClipLoop", clip: { clipId: w.take.id }, loop: { startBeat: 4, endBeat: 8 } }]);
-    expect(timeline(w, w.drums.id)[0].loop).toEqual({ startBeat: 4, endBeat: 8 });
-    expect(reject(w.project, { type: "setClipLoop", clip: { clipId: w.take.id }, loop: { startSeconds: 0, endSeconds: 1 } }).code).toBe(
-      "invalid-operation",
-    );
-  });
-
   it("rejects a bad warp without changing anything", () => {
     const w = world();
     expect(

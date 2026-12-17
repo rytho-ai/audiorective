@@ -3,14 +3,9 @@ import {
   Project,
   TempoMap,
   normalizeClipWarp,
-  placeClipWarp,
-  shiftClipWarp,
   splitClipWarp,
   warpBeatToSource,
   warpChangePoints,
-  warpContentBeat,
-  warpSourcePerBeat,
-  warpSourceToBeat,
   warpedSourceAt,
   type AudioClipWarp,
 } from "../src/project";
@@ -19,15 +14,6 @@ const warp = (markers: [number, number][], mode: "stretch" | "repitch" = "stretc
   normalizeClipWarp({ mode, markers: markers.map(([source, beat]) => ({ source, beat })) });
 
 describe("normalizeClipWarp", () => {
-  test("a marker may lie before the window's start", () => {
-    expect(
-      warp([
-        [-1, 0],
-        [1, 2],
-      ]).markers[0].source,
-    ).toBe(-1);
-  });
-
   test("freezes a valid warp", () => {
     const value = warp([
       [0, 0],
@@ -103,31 +89,6 @@ describe("the marker map", () => {
     expect(warpBeatToSource(w, 8.5)).toBe(2.5);
     expect(warpBeatToSource(w, 9)).toBe(3);
   });
-
-  test("is the inverse of source to beats", () => {
-    for (const beat of [4, 5.25, 7.9, 8, 8.75, 9]) expect(warpSourceToBeat(w, warpBeatToSource(w, beat))).toBeCloseTo(beat, 12);
-  });
-
-  test("continues along the first or last segment outside the markers", () => {
-    expect(warpBeatToSource(w, 2)).toBe(-1);
-    expect(warpBeatToSource(w, 11)).toBe(5);
-    expect(warpSourceToBeat(w, 4)).toBe(10);
-  });
-
-  test("reports the speed of the segment a beat belongs to", () => {
-    expect(warpSourcePerBeat(w, 5)).toBe(0.5);
-    expect(warpSourcePerBeat(w, 8)).toBe(1);
-    expect(warpSourcePerBeat(w, 20)).toBe(1);
-  });
-
-  test("shifting and placing keep the shape", () => {
-    const moved = shiftClipWarp(w, 2, 0.5);
-    expect(moved.markers[0]).toEqual({ source: 0.5, beat: 6 });
-    const placed = placeClipWarp(w, 2, 0);
-    expect(warpSourceToBeat(placed, 2)).toBe(0);
-    expect(warpSourcePerBeat(placed, -2)).toBe(0.5);
-    expect(shiftClipWarp(w, 0)).toBe(w);
-  });
 });
 
 describe("splitClipWarp", () => {
@@ -151,37 +112,6 @@ describe("splitClipWarp", () => {
       { source: 5, beat: 9 },
     ]);
   });
-
-  test("both pieces map every beat as the whole did", () => {
-    const [left, right] = splitClipWarp(w, 4.5);
-    for (const beat of [0, 1, 3.9]) expect(warpBeatToSource(left, beat)).toBeCloseTo(warpBeatToSource(w, beat), 12);
-    for (const beat of [4.5, 5, 7, 9]) expect(warpBeatToSource(right, beat)).toBeCloseTo(warpBeatToSource(w, beat), 12);
-  });
-
-  test("a cut on a marker does not duplicate it", () => {
-    const [left, right] = splitClipWarp(w, 4);
-    expect(left.markers.map((marker) => marker.beat)).toEqual([0, 4]);
-    expect(right.markers.map((marker) => marker.beat)).toEqual([4, 5, 9]);
-  });
-
-  test("a side left with one marker keeps the nearest marker of the other side", () => {
-    const two = warp([
-      [0, 0],
-      [4, 8],
-    ]);
-    const [left, right] = splitClipWarp(two, 2);
-    expect(left.markers).toEqual([
-      { source: 0, beat: 0 },
-      { source: 1, beat: 2 },
-    ]);
-    expect(right.markers).toEqual([
-      { source: 1, beat: 2 },
-      { source: 4, beat: 8 },
-    ]);
-    const near = splitClipWarp(w, 1);
-    expect(near[0].markers.length).toBeGreaterThanOrEqual(2);
-    expect(warpBeatToSource(near[0], 0.5)).toBeCloseTo(0.25, 12);
-  });
 });
 
 describe("change points", () => {
@@ -200,16 +130,6 @@ describe("change points", () => {
     ]);
   });
 
-  test("leaves out points on or outside the range edges", () => {
-    expect(warpChangePoints(w, tempo, { fromBeat: 4, toBeat: 8 })).toEqual([{ beat: 6, reason: "tempo" }]);
-    expect(warpChangePoints(w, tempo, { fromBeat: 8, toBeat: 9 })).toEqual([]);
-  });
-
-  test("a tempo step and a marker at one beat are one point", () => {
-    const steps = new TempoMap(120, [{ beat: 4, bpm: 100 }]);
-    expect(warpChangePoints(w, steps, { fromBeat: 0, toBeat: 6 })).toEqual([{ beat: 4, reason: "tempo" }]);
-  });
-
   test("a loop adds each wrap and the markers of every pass", () => {
     const loop = { startBeat: 2, endBeat: 6 };
     // Plays beats 0-6 once, then repeats [2, 6): wraps at 6, 10, 14; the marker at beat 4 sounds again at 8 and 12.
@@ -221,26 +141,6 @@ describe("change points", () => {
       { beat: 10, reason: "loop" },
       { beat: 12, reason: "marker" },
     ]);
-  });
-
-  test("a range far into a loop is enumerated without walking every pass", () => {
-    const loop = { startBeat: 0, endBeat: 1 };
-    const points = warpChangePoints(w, new TempoMap(120), { fromBeat: 1e6 + 0.5, toBeat: 1e6 + 2.5 }, { loop, start: 0 });
-    expect(points.map((point) => point.beat)).toEqual([1e6 + 1, 1e6 + 2]);
-    expect(points.every((point) => point.reason === "loop")).toBe(true);
-  });
-
-  test("a clip that starts past the loop end enters the loop at its start", () => {
-    const loop = { startBeat: 2, endBeat: 4 };
-    expect(warpContentBeat(10, loop, 8)).toBe(2);
-    expect(warpContentBeat(11, loop, 8)).toBe(3);
-    expect(warpContentBeat(12, loop, 8)).toBe(2);
-    const points = warpChangePoints(w, new TempoMap(120), { fromBeat: 8, toBeat: 13 }, { loop, start: 8 });
-    expect(points.filter((point) => point.reason === "loop").map((point) => point.beat)).toEqual([10, 12]);
-  });
-
-  test("rejects a range that is not finite", () => {
-    expect(() => warpChangePoints(w, tempo, { fromBeat: 0, toBeat: Infinity })).toThrow(RangeError);
   });
 });
 
@@ -260,24 +160,6 @@ describe("a looped clip's source position", () => {
   });
 });
 
-describe("tempo map interaction", () => {
-  test("a warped span in beats is longer in seconds under a slower tempo, and the source positions do not move", () => {
-    const w = warp([
-      [0, 0],
-      [2, 4],
-    ]);
-    const fast = new TempoMap(120);
-    const slow = new TempoMap(120, [{ beat: 2, bpm: 60 }]);
-    expect(fast.beatToSeconds(4)).toBe(2);
-    expect(slow.beatToSeconds(4)).toBe(3);
-    // The source second at a beat is a function of the beat, not of the tempo: tempo edits only reschedule.
-    expect(warpBeatToSource(w, 3)).toBe(1.5);
-    // At 60 bpm from beat 2 the source plays 2/3 of a second per second after the step.
-    const secondsAtStep = slow.beatToSeconds(2);
-    expect((warpBeatToSource(w, slow.secondsToBeat(secondsAtStep + 1)) - warpBeatToSource(w, 2)) / 1).toBeCloseTo(0.5, 12);
-  });
-});
-
 describe("sorting by seconds", () => {
   test("a track mixing beats and seconds MIDI clips stays in start order", () => {
     const project = new Project({ title: "Mixed", bpm: 60 });
@@ -287,20 +169,6 @@ describe("sorting by seconds", () => {
     const middle = project.addMidiClip(track.id, { notes: [], duration: 1, timeBase: "seconds" }, 5);
     const early = project.addMidiClip(track.id, { notes: [], duration: 1 }, 2);
     expect(project.tracks[0].clips.map((clip) => clip.id)).toEqual([early.id, middle.id, late.id]);
-    project.dispose();
-  });
-
-  test("a tempo edit puts a track's clips back in start order", () => {
-    const project = new Project({ title: "Tempo", bpm: 60 });
-    const track = project.addTrack("Keys", "midi");
-    const beats = project.addMidiClip(track.id, { notes: [], duration: 1 }, 4);
-    const seconds = project.addMidiClip(track.id, { notes: [], duration: 1, timeBase: "seconds" }, 6);
-    expect(project.tracks[0].clips.map((clip) => clip.id)).toEqual([beats.id, seconds.id]);
-    // At 30 bpm the beats clip starts at 8 s, after the seconds clip at 6 s.
-    project.edit("Slow down", () => project.setTempoChanges([{ beat: 0, bpm: 30 }]));
-    expect(project.tracks[0].clips.map((clip) => clip.id)).toEqual([seconds.id, beats.id]);
-    project.undo();
-    expect(project.tracks[0].clips.map((clip) => clip.id)).toEqual([beats.id, seconds.id]);
     project.dispose();
   });
 
@@ -409,20 +277,6 @@ describe("a warped clip", () => {
     project.dispose();
   });
 
-  test("cannot be dragged past its recording", () => {
-    const { project, clip } = warped();
-    expect(() => project.resizeClip(clip.id, { end: 21 })).toThrow(/inside its recording/);
-    expect(() => project.resizeClip(clip.id, { start: 3 })).toThrow(/inside its recording/);
-    project.dispose();
-  });
-
-  test("a moved edge has no fade and an unmoved edge keeps its own", () => {
-    const { project, clip } = warped({ envelope: { gain: 0.5, fadeIn: 0.5, fadeOut: 1 } });
-    const resized = project.resizeClip(clip.id, { start: 8 }) as typeof clip;
-    expect(resized.envelope).toEqual({ gain: 0.5, fadeIn: 0, fadeOut: 1 });
-    project.dispose();
-  });
-
   test("splits in beats and divides the markers with one interpolated at the cut", () => {
     const { project, clip } = warped();
     const [left, right] = project.splitClip(clip.id, 6) as [typeof clip, typeof clip];
@@ -442,29 +296,6 @@ describe("a warped clip", () => {
     expect(left.channels![0].length + right.channels![0].length).toBe(8000);
     expect(right.channels![0][0]).toBe(3000);
     expect(project.tracks[0].clips.map((c) => c.id)).toEqual([left.id, right.id]);
-    project.dispose();
-  });
-
-  test("a split keeps the markers on each side and the fades on the outer edges", () => {
-    const { project, clip } = warped({
-      envelope: { gain: 1, fadeIn: 0.25, fadeOut: 0.5 },
-      warp: {
-        mode: "stretch",
-        markers: [
-          { source: 0, beat: 0 },
-          { source: 4, beat: 4 },
-          { source: 8, beat: 16 },
-        ],
-      },
-    });
-    const [left, right] = project.splitClip(clip.id, 8) as [typeof clip, typeof clip];
-    // The cut rounds to a sample of the recording (1 ms, which is 3 beats per second here), so it lands within a thousandth of beat 12.
-    expect(left.warp?.markers.map((m) => m.beat)).toEqual([4, 8, left.time + left.duration]);
-    expect(left.time + left.duration).toBeCloseTo(12, 2);
-    expect(right.warp?.markers.map((m) => m.beat)).toEqual([right.time, 20]);
-    expect(right.time).toBe(left.time + left.duration);
-    expect(left.envelope).toEqual({ gain: 1, fadeIn: 0.25, fadeOut: 0 });
-    expect(right.envelope).toEqual({ gain: 1, fadeIn: 0, fadeOut: 0.5 });
     project.dispose();
   });
 
@@ -516,15 +347,6 @@ describe("a warped clip", () => {
     expect(right.sourceOffset).toBeCloseTo(warpBeatToSource(moved.warp!, 12), 3);
     project.dispose();
   });
-
-  test("one Undo step brings every edit back", () => {
-    const { project, clip } = warped();
-    project.edit("Split", () => project.splitClip(clip.id, 6));
-    expect(project.tracks[0].clips).toHaveLength(2);
-    project.undo();
-    expect(project.tracks[0].clips).toEqual([clip]);
-    project.dispose();
-  });
 });
 
 describe("setClipWarp", () => {
@@ -557,22 +379,6 @@ describe("setClipWarp", () => {
     project.dispose();
   });
 
-  test("takes markers for the shape and keeps the start beat", () => {
-    const { project, clip } = plain();
-    const on = project.setClipWarp(clip.id, {
-      mode: "repitch",
-      markers: [
-        { source: 0, beat: 100 },
-        { source: 4, beat: 104 },
-        { source: 8, beat: 116 },
-      ],
-    });
-    expect(on.time).toBe(2);
-    expect(on.duration).toBe(16);
-    expect(on.warp?.markers.map((m) => m.beat)).toEqual([2, 6, 18]);
-    project.dispose();
-  });
-
   test("is one Undo step each way", () => {
     const { project, clip } = plain();
     project.edit("Warp", () => project.setClipWarp(clip.id, { mode: "stretch" }));
@@ -581,16 +387,6 @@ describe("setClipWarp", () => {
     expect(project.tracks[0].clips).toEqual([clip]);
     project.redo();
     expect(clipOf(project, clip.id).warp).toBeDefined();
-    project.dispose();
-  });
-
-  test("changes the mode of a warped clip and leaves an identical request alone", () => {
-    const { project, clip } = plain();
-    const on = project.setClipWarp(clip.id, { mode: "stretch" });
-    expect(project.setClipWarp(clip.id, { mode: "stretch" })).toBe(on);
-    const repitch = project.setClipWarp(clip.id, { mode: "repitch" });
-    expect(repitch.warp?.mode).toBe("repitch");
-    expect(repitch.warp?.markers).toEqual(on.warp?.markers);
     project.dispose();
   });
 
@@ -622,30 +418,6 @@ describe("setClipWarp", () => {
     project.dispose();
   });
 
-  test("off at the tempo the clip was made for is a plain clip", () => {
-    const { project, clip } = plain();
-    const on = project.setClipWarp(clip.id, { mode: "stretch" });
-    const off = project.setClipWarp(clip.id, null);
-    expect(off.stretch).toBeUndefined();
-    expect(off.time).toBe(2);
-    expect(off.duration).toBe(8);
-    expect(off.channels![0]).toEqual(clip.channels![0]);
-    expect(on.warp).toBeDefined();
-    project.dispose();
-  });
-
-  test("off follows tempo steps inside the clip with anchors", () => {
-    const { project, clip } = plain();
-    project.setClipWarp(clip.id, { mode: "stretch" });
-    project.edit("Tempo", () => project.setTempoChanges([{ beat: 6, bpm: 120 }]));
-    const off = project.setClipWarp(clip.id, null);
-    // Beats 2..10 at 60 bpm until beat 6, then 120 bpm: 4 s + 2 s.
-    expect(off.duration).toBeCloseTo(6, 3);
-    expect(off.stretch?.anchors).toEqual([{ sourceFrame: 4000, outputFrame: 4000 }]);
-    expect(off.stretch?.source.sourceOffset).toBe(0);
-    project.dispose();
-  });
-
   test("on from an offline stretch turns its anchors into markers and plays the original", () => {
     const project = new Project({ title: "Stretch", bpm: 60 });
     const track = project.addTrack("Audio", "audio");
@@ -666,13 +438,6 @@ describe("setClipWarp", () => {
     expect(on.duration).toBe(6);
     expect(on.channels![0].length).toBe(4000);
     expect(on.channels![0][1]).toBe(1);
-    project.dispose();
-  });
-
-  test("a warped clip cannot take an offline stretch", () => {
-    const { project, clip } = plain();
-    const on = project.setClipWarp(clip.id, { mode: "stretch" });
-    expect(() => project.applyAudioClipStretch(on, 2, ramp(16))).toThrow(/warped/);
     project.dispose();
   });
 

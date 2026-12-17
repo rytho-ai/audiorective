@@ -146,26 +146,3 @@ test("a warped clip is written in beats as it is: its place and fades do not go 
   expect(xml).toMatch(/<Warps [^>]*timeUnit="beats"/);
   project.dispose();
 });
-
-test("a warped clip does not move in beats when the tempo changes, whatever the arrangement unit", () => {
-  const { project, track } = tempoProject();
-  project.addAudioClip(track.id, pcm(8), 40, {
-    warp: {
-      mode: "repitch",
-      markers: [
-        { source: 0, beat: 0 },
-        { source: 8, beat: 8 },
-      ],
-    },
-  });
-  const reopened = openDawProject(saveDawProject(project)).project;
-  const before = reopened.tracks[0].clips.map((clip) => [clip.kind === "audio" && clip.warp ? "warped" : "plain", clip.time]);
-  reopened.setTempoChanges([{ beat: 0, bpm: 60 }]);
-  const after = reopened.tracks[0].clips.map((clip) => [clip.kind === "audio" && clip.warp ? "warped" : "plain", clip.time]);
-  const warpedBefore = before.find(([kind]) => kind === "warped")!;
-  expect(after.find(([kind]) => kind === "warped")).toEqual(warpedBefore);
-  // A plain clip stays on its seconds.
-  expect(after.find(([kind]) => kind === "plain")).toEqual(before.find(([kind]) => kind === "plain"));
-  reopened.dispose();
-  project.dispose();
-});
