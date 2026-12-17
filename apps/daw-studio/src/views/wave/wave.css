@@ -427,3 +427,8 @@
   outline: 1px solid var(--accent);
   outline-offset: -1px;
 }
+/* the waveform's playhead is only the audition cursor here (the arrangement playhead is not drawn in this tab): audition accent, not white */
+.wv-wave .ar-playhead {
+  background: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}

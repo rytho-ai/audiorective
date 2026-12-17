@@ -7,6 +7,7 @@ import { selectionFor } from "@audiorective/daw/selection";
 import type { App } from "../../app";
 import { h, disposer } from "../../dom";
 import { listenControls } from "../editors/listen";
+import { audioAuditionSeconds, watchAudition } from "../editors/audition-cursor";
 import { trackColor } from "../../colors";
 import { findClip } from "../arrange/edit";
 import { setEnvelope } from "../arrange/clip-audio";
@@ -303,6 +304,9 @@ function build(host: HTMLElement, app: App, { clip, trackId }: Open): () => void
   d.add(() => {
     if (ws.cells.auditioningClip.value === clip.id) ws.stopClipAudition();
   });
+
+  // the waveform's own playhead is free (the arrangement playhead is not drawn here): it follows a running clip or range audition
+  d.add(watchAudition(app, audioAuditionSeconds(app, clip, trackId), (seconds) => wave.setPlayhead(seconds)));
 
   const listen = listenControls(app, () => {
     const f = findClip(project, clip.id);
