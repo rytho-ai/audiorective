@@ -1,6 +1,7 @@
 import type { Param, SchedulableParam } from "@audiorective/core";
 import {
   AutoWah,
+  Chorus,
   BitCrusher,
   Compressor,
   Distortion,
@@ -134,39 +135,6 @@ export class Fuzz extends Effect<FuzzParams> {
   }
 }
 
-// ---- Chorus: a short delay swept by a sine LFO ------------------------------------------------------------------------
-type ChorusParams = { rate: SchedulableParam; depth: SchedulableParam };
-export class Chorus extends Effect<ChorusParams> {
-  static override readonly type = "Chorus";
-  private readonly lfo: OscillatorNode;
-  constructor(ctx: BaseAudioContext, opts: EffectOptions = {}) {
-    const delay = new DelayNode(ctx, { delayTime: 0.008, maxDelayTime: 0.05 });
-    const lfo = new OscillatorNode(ctx, { frequency: 1.5 });
-    const depth = new GainNode(ctx, { gain: 0.003 });
-    lfo.connect(depth).connect(delay.delayTime);
-    lfo.start();
-    super(
-      ctx,
-      { input: delay, output: delay },
-      ({ param }) => ({
-        // rate in Hz; depth is the sweep in ms, the knob's unit, over a gain in seconds
-        params: {
-          rate: param({ default: 1.5, bind: lfo.frequency, min: 0.1, max: 4.1 }),
-          depth: param({ default: 3, bind: { param: depth.gain, map: (ms) => ms / 1000, unmap: (s) => s * 1000 }, min: 0, max: 6 }),
-        },
-        cells: {},
-        latency: 0,
-      }),
-      opts,
-    );
-    this.lfo = lfo;
-  }
-  override dispose(): void {
-    this.lfo.stop();
-    super.dispose();
-  }
-}
-
 // ---- Tremolo: gain = 1 - depth * (0.5 + 0.5 * sin) -------------------------------------------------------------------
 type TremoloParams = { speed: SchedulableParam; depth: Param<number> };
 export class Tremolo extends Effect<TremoloParams> {
@@ -280,7 +248,7 @@ export function constructPedal(type: PedalType, ctx: BaseAudioContext): AnyEffec
       fx = new Fuzz(ctx) as unknown as AnyEffect;
       break;
     case "chorus":
-      fx = new Chorus(ctx, { wet: 0.5 }) as unknown as AnyEffect;
+      fx = new Chorus(ctx, { wet: 0.5 });
       break;
     case "echo":
       // an exact echo: repeats land delayTime apart to the sample (a native loop drifts by 128 samples a pass); each repeat a little darker than the last

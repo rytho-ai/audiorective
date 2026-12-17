@@ -24,7 +24,7 @@ pnpm add @audiorective/effects
 
 Every live effect extends `Effect`, an `AudioProcessor` with stable `input` and `output` gain nodes, so it drops into `defineGraph` or `connect()` like any processor. Each one has:
 
-- `params.wet`, a linear dry/wet crossfade (default `1`), and `params.bypass`, which fades the effect out and keeps its settings.
+- `params.wet`, a linear dry/wet crossfade (default `1`, or `0.5` for `Chorus`), and `params.bypass`, which fades the effect out and keeps its settings.
 - `cells.status`, `cells.error` and `ready`, for effects that load a worklet, an impulse response or a WASM engine. Until the status is `"ready"` only the dry share `1 − wet` passes, so a fully wet send return is silent.
 - A latency in samples. The dry path is delay-compensated to match the wet arm.
 
@@ -54,15 +54,15 @@ Every name below is exported by the entry named in its heading, and nothing else
 ### `@audiorective/effects`
 
 ```text
-values: AutoWah, BitCrusher, Channel, Compressor, Convolver, Distortion, Ducker, Effect, EffectChain, Equalizer,
+values: AutoWah, BitCrusher, Channel, Chorus, Compressor, Convolver, Distortion, Ducker, Effect, EffectChain, Equalizer,
   FeedbackDelay, Filter, FrequencyShifter, Limiter, Phaser, PingPongDelay, PitchShift, Reverb, Send, SendBus,
   SendReceive, Vibrato, reverbImpulse
-types: AnyEffect, AutoWahOptions, BitCrusherOptions, ChannelOptions, CompressorOptions, ConvolverOptions, Disposer,
-  DistortionOptions, DuckerOptions, EffectBuildHelpers, EffectBuildResult, EffectChainFromJSONOptions, EffectChainIssue,
-  EffectChainJSON, EffectChainJSONEffect, EffectChainOptions, EffectChainRestoreOptions, EffectOptions, EffectStatus,
-  EffectType, EqualizerOptions, FeedbackDelayOptions, FilterOptions, FrequencyShifterOptions, LimiterOptions,
-  PhaserOptions, PingPongDelayOptions, PitchShiftEngine, PitchShiftOptions, ReverbOptions, StretchOptions,
-  VibratoOptions, WetArm
+types: AnyEffect, AutoWahOptions, BitCrusherOptions, ChannelOptions, ChorusOptions, CompressorOptions, ConvolverOptions,
+  Disposer, DistortionOptions, DuckerOptions, EffectBuildHelpers, EffectBuildResult, EffectChainFromJSONOptions,
+  EffectChainIssue, EffectChainJSON, EffectChainJSONEffect, EffectChainOptions, EffectChainRestoreOptions,
+  EffectOptions, EffectStatus, EffectType, EqualizerOptions, FeedbackDelayOptions, FilterOptions,
+  FrequencyShifterOptions, LimiterOptions, PhaserOptions, PingPongDelayOptions, PitchShiftEngine, PitchShiftOptions,
+  ReverbOptions, StretchOptions, VibratoOptions, WetArm
 ```
 
 ### `@audiorective/effects/time-stretch`
