@@ -11,6 +11,7 @@ export const pads = {
   voice: { name: "人聲", color: "#ffcf66", x: 2.48, z: 1.96, height: 0.26 },
 };
 const radius = 0.79;
+const characterScale = 0.82;
 const enamel = (color: string) =>
   new THREE.MeshStandardMaterial({ color, roughness: 0.46, metalness: 0.12, emissive: color, emissiveIntensity: 0.22 });
 const ink = (color: string) => new THREE.MeshBasicMaterial({ color, toneMapped: false });
@@ -30,6 +31,7 @@ function headphones() {
   const round = (w: number, h: number, d: number, r: number) => new RoundedBoxGeometry(w, h, d, 4, r);
   const head = new THREE.Group();
   body.add(head);
+  head.scale.x = 0.94;
   const eyes: THREE.Mesh[] = [];
   piece(head, round(0.603, 0.47, 0.366, 0.18), shell);
   for (const s of [-1, 1]) {
@@ -41,19 +43,19 @@ function headphones() {
   }
   piece(head, new THREE.TorusGeometry(0.041, 0.011, 8, 18, Math.PI), ink("#502532"), 0, -0.015, 0.186).rotation.z = Math.PI;
   piece(head, new THREE.TorusGeometry(0.314, 0.018, 10, 40, Math.PI), rubber).scale.y = 0.92;
-  piece(body, round(0.31, 0.345, 0.235, 0.115), gold, 0, 0.448);
-  piece(body, round(0.225, 0.19, 0.053, 0.026), rubber, 0, 0.435, -0.117);
-  piece(body, round(0.116, 0.025, 0.013, 0.006), ink("#a4ffe1"), 0, 0.445, -0.145);
+  piece(body, round(0.258, 0.345, 0.205, 0.1), gold, 0, 0.448);
+  piece(body, round(0.19, 0.19, 0.053, 0.026), rubber, 0, 0.435, -0.102);
+  piece(body, round(0.116, 0.025, 0.013, 0.006), ink("#a4ffe1"), 0, 0.445, -0.13);
   const limbs = [-1, 1].map((s) => {
     const leg = new THREE.Group(),
       arm = new THREE.Group();
     body.add(leg, arm);
-    leg.position.set(s * 0.088, 0.32, 0);
-    arm.position.set(s * 0.155, 0.547, 0);
-    piece(leg, new THREE.CapsuleGeometry(0.043, 0.171, 4, 10), rubber, 0, -0.127);
-    piece(leg, round(0.135, 0.11, 0.204, 0.054), shell, 0, -0.265, 0.028);
-    piece(arm, new THREE.CapsuleGeometry(0.045, 0.145, 4, 10), gold, 0, -0.09);
-    piece(arm, new THREE.SphereGeometry(0.061, 12, 8), shell, 0, -0.216);
+    leg.position.set(s * 0.074, 0.32, 0);
+    arm.position.set(s * 0.129, 0.547, 0);
+    piece(leg, new THREE.CapsuleGeometry(0.036, 0.171, 4, 10), rubber, 0, -0.127);
+    piece(leg, round(0.118, 0.11, 0.18, 0.054), shell, 0, -0.265, 0.028);
+    piece(arm, new THREE.CapsuleGeometry(0.037, 0.145, 4, 10), gold, 0, -0.09);
+    piece(arm, new THREE.SphereGeometry(0.053, 12, 8), shell, 0, -0.216);
     return { leg, arm, s };
   });
   let stride = 0,
@@ -78,8 +80,7 @@ function headphones() {
     head.rotation.z = 0.055 * Math.sin(t * 2) + 0.12 * lift;
     const blink = Math.min(1, Math.abs((t % 3.8) - 2) * 12);
     for (const eye of eyes) eye.scale.y = 0.14 + 0.86 * blink;
-    body.scale.y = 1 - impact * 0.15;
-    body.scale.x = 1 + impact * 0.09;
+    body.scale.set(1 + impact * 0.09, 1 - impact * 0.15, 1).multiplyScalar(characterScale);
   }
   return { body, pose };
 }
@@ -135,7 +136,7 @@ export function buildRemix(visitor: THREE.Group, change: (mix: Mix) => void) {
   const discs = layers.map((key) => record(key, stage));
   const shadow = piece(
     stage,
-    new THREE.CircleGeometry(0.235, 32).rotateX(-Math.PI / 2),
+    new THREE.CircleGeometry(0.2 * characterScale, 32).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({ color: "#100e17", transparent: true, opacity: 0.65, depthWrite: false }),
   );
   let mix = initialMix();
