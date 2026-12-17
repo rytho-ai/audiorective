@@ -1028,3 +1028,57 @@ button:focus-visible {
     padding-top: 8px;
   }
 }
+
+.sg-tape {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  background: #211820f2;
+  color: #ffe2a9;
+  border: 1px solid currentColor;
+  border-radius: 12px;
+  padding: 6px 11px;
+  box-shadow: 0 5px 16px #120b1580;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.sg-tape:after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  border: 6px solid transparent;
+  border-top-color: currentColor;
+}
+.sg-tape[data-mode="record"] {
+  color: #ffac97;
+}
+.sg-tape[data-mode="play"] {
+  color: #88ffda;
+}
+.sg-tape canvas:not([hidden]) {
+  display: block;
+  width: 150px;
+  height: 26px;
+  background: #08060988;
+  margin-top: 5px;
+  border-radius: 5px;
+}
+.sg-tape:enabled:hover {
+  background: #493537;
+}
+.sg-tape:disabled {
+  cursor: default;
+}
+@media (max-width: 600px), (max-height: 520px) {
+  .sg-tape {
+    font-size: 10px;
+    padding: 4px 7px;
+  }
+  .sg-tape canvas:not([hidden]) {
+    width: 105px;
+    height: 19px;
+  }
+}

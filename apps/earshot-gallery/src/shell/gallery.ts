@@ -67,7 +67,7 @@ export function createGallery(container: HTMLElement): GalleryInternal {
   room.add(plinth);
   scene.add(turntable);
   const recordLight = new THREE.Mesh(
-    new THREE.RingGeometry(0.86, 0.89, 64).rotateX(-Math.PI / 2),
+    new THREE.RingGeometry(0.84, 0.89, 64).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({ color: "#ff6651", toneMapped: false }),
   );
   recordLight.position.y = LAYOUT.turntable.platterTop + 0.004;
@@ -514,7 +514,7 @@ export function createGallery(container: HTMLElement): GalleryInternal {
   function step(dt: number) {
     t += dt;
     turntable.rotation.y = (t / L.turntable.period) * TAU;
-    recordLight.visible = hud.get().recording;
+
     birdPhase = L.bird.phase0 + (t / L.bird.period) * TAU;
     const B = L.bird;
     const follow = view === "remix" && hud.get().following;
@@ -587,6 +587,12 @@ export function createGallery(container: HTMLElement): GalleryInternal {
     updateCamera();
 
     emit("frame", dt);
+    const { recording, noteCount } = hud.get();
+    recordLight.visible = view === "remix" && (recording || noteCount > 0);
+    if (view === "remix") {
+      recordLight.material.color.set(recording ? "#ff4b39" : "#72ffce");
+      remix.updateTape(t, recording, noteCount);
+    }
     renderer.render(scene, rendered);
     if (view !== "remix") {
       labels.render(scene, rendered);
@@ -644,6 +650,7 @@ export function createGallery(container: HTMLElement): GalleryInternal {
       emit("ambience", ambience);
     },
     keyLights: remix.keyLights,
+    loopDisplay: { phase: 0, notes: [] },
     callBird() {
       if (view === "remix" && hud.get().present.bird) {
         hud.set({ following: !hud.get().following });
@@ -722,6 +729,7 @@ export function createGallery(container: HTMLElement): GalleryInternal {
         const game = mode === "remix";
         labels.domElement.hidden = game;
         remix.visible(game);
+        radio.object.visible = !game;
         fountain.setPlayable(game);
         hud.set({ swimming: false, following: false });
         if (game) {

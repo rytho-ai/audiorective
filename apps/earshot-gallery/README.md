@@ -21,11 +21,11 @@ Gallery returns to the previous listening position. Enter again from the gallery
 
 The records play eight bars from bar 25 at 82 BPM. An electric piano answers the original synth on the keys record.
 
-Click the five ivory bars or press 5–9 to jump to a C minor pentatonic note. Jump onto the radio turntable (click it or press T) to start or stop recording on landing. L and Record keys switch recording immediately. Landings repeat every four bars with their original timing. Stop recording to play over the loop. Clear removes the recorded notes without changing the records. Recording stops at twelve notes. Reset and leaving remix mode discard the loop.
+Click the five ivory bars or press 5–9 to jump to a C minor pentatonic note. Jump onto the tape recorder (click it or press T) to start or stop recording on landing. L and Record keys switch recording immediately. The recorder shows each note by pitch and timing. The playhead and key lights follow the audio. Only ivory key landings repeat every four bars with their original timing. Stop recording to play over the loop. Clear removes the recorded notes without changing the records. Recording stops at twelve notes. Reset and leaving remix mode discard the loop.
 
 All four records loop on one audio clock. Each landing fades a gain without moving playback. The spatial bird and fountain stay audible.
 In the top bar, switch between chirps and owl calls or between fountain and surf. Music only fades both out.
-Click the pool or press P to dive in. The records and keys sound muffled with a short echo underwater. Swim with WASD or tap a point on the water. Space or P jumps back to shore. You can also jump from the water straight to a record or the radio.
+Click the pool or press P to dive in. The records and keys sound muffled with a short echo underwater. Swim with WASD or tap a point on the water. Space or P jumps back to shore. You can also jump from the water straight to a record or the recorder.
 Click the bird or press B to call it over. It follows you with its spatial sound until you release it. Music-only stays active until toggled off. Each record’s inner ring follows its own signal level. These changes preserve gallery volume and mute settings.
 Gallery mode restores the original directional radio (24–32 seconds).
 

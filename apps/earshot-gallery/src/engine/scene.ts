@@ -81,7 +81,7 @@ export function bindScene(g: Gallery): SceneBinding {
   offs.push(g.on("clearNotes", () => eng.chimes.clear()));
   offs.push(
     g.on("frame", () => {
-      if (g.getView() === "remix") eng.chimes.levels(g.keyLights);
+      if (g.getView() === "remix") eng.chimes.levels(g.keyLights, g.loopDisplay);
     }),
   );
   function ambience({ owl, surf, muted }: Ambience) {

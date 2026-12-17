@@ -15,3 +15,9 @@ export const galleryAmbience: Ambience = { owl: false, surf: false, muted: false
 export const notes = [72, 75, 77, 79, 82] as const;
 export const loopSeconds = (4 * 4 * 60) / 82;
 export const maxNotes = 12;
+
+/** Positions within the repeating audio buffer, relative to the first recorded strike. */
+export interface LoopDisplay {
+  phase: number;
+  notes: { index: number; phase: number; level: number }[];
+}

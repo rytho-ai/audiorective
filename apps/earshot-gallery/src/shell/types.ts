@@ -1,4 +1,4 @@
-import type { Ambience, Layer, Mix } from "../remix";
+import type { Ambience, LoopDisplay, Layer, Mix } from "../remix";
 import type * as THREE from "three";
 import type { ExhibitInfo } from "./models";
 
@@ -68,6 +68,7 @@ export interface Gallery {
   on<K extends keyof GalleryEvents>(event: K, cb: GalleryEvents[K]): () => void;
 
   readonly keyLights: number[];
+  readonly loopDisplay: LoopDisplay;
   setLayerLevel(key: Layer, level: number): void;
   setSounding(id: ExhibitId, level: number): void;
   setMuted(id: ExhibitId, muted: boolean): void;

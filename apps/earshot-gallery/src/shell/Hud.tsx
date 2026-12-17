@@ -1,3 +1,4 @@
+import { Recorder } from "./Recorder";
 import { PlayGuide } from "./PlayGuide";
 import { useSyncExternalStore, type ReactNode } from "react";
 import { layers, maxNotes } from "../remix";
@@ -44,6 +45,7 @@ export function Hud({ g, onLeave, children }: { g: GalleryInternal; onLeave?: ()
     return (
       <div className="sg-hud sg-remix">
         {s.guide && <PlayGuide g={g} />}
+        <Recorder g={g} recording={s.recording} count={s.noteCount} />
         <div className="sg-wordmark">
           <span>Jump Remix</span>
           <span>Earshot Gallery</span>
@@ -78,7 +80,7 @@ export function Hud({ g, onLeave, children }: { g: GalleryInternal; onLeave?: ()
             </button>
           )}
           <button onClick={() => g.visit("radio")}>
-            Radio <kbd>T</kbd>
+            Loop <kbd>T</kbd>
           </button>
         </section>
         <section className="sg-looper" aria-label="Melody loop">
@@ -102,14 +104,16 @@ export function Hud({ g, onLeave, children }: { g: GalleryInternal; onLeave?: ()
             {s.swimming
               ? "Swim with WASD or tap the water · Space to jump out"
               : s.recording
-                ? "Recording keys · 4-bar loop"
+                ? s.noteCount
+                  ? "Tap the recorder again to finish · Your notes keep looping"
+                  : "Jump on the glowing ivory keys to record your melody"
                 : s.noteCount > 0
-                  ? "Loop playing · Jump on the keys to play along"
+                  ? "Your melody repeats every four bars · Play along on the keys"
                   : layers.every((k) => s.mix[k])
                     ? "Full mix · Jump again to mute a part"
                     : layers.every((k) => !s.mix[k])
                       ? "Jump on a record to bring the music back"
-                      : "Jump on records to mix · Visit the radio to record"}
+                      : "Jump on records to mix · Tap the recorder to loop a melody"}
           </p>
         </div>
         <div className="sg-remix-keys">WASD move · Space jump · 1–4 records · 5–9 keys</div>

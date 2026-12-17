@@ -1,6 +1,6 @@
 import { tine } from "./piano";
 import { AudioProcessor } from "@audiorective/core";
-import { loopSeconds, notes } from "../remix";
+import { loopSeconds, notes, type LoopDisplay } from "../remix";
 
 /** One bell per key. Silence after its decay fills out the same period as the decks. */
 function bell(ctx: BaseAudioContext, midi: number) {
@@ -45,13 +45,29 @@ export class Chimes extends AudioProcessor<{}, {}> {
     source.start(start);
     if (!repeat) source.stop(start + 1.4);
   }
-  levels(out: number[]) {
+  levels(out: number[], display: LoopDisplay) {
+    let origin = 0,
+      count = 0;
     out.fill(0);
     const now = this.context.currentTime;
     for (const [source, { index, start }] of this.voices) {
       const age = source.loop ? (now - start) % source.buffer!.duration : now - start;
-      out[index] = Math.max(out[index], Math.exp(-age * 6));
+      const level = Math.exp(-age * 6);
+      out[index] = Math.max(out[index], level);
+      if (source.loop) {
+        const duration = source.buffer!.duration;
+        if (!count) {
+          origin = start;
+          display.phase = age / duration;
+        }
+        const mark = (display.notes[count++] ??= { index, phase: 0, level: 0 });
+        mark.index = index;
+        mark.phase = ((start - origin) % duration) / duration;
+        mark.level = level;
+      }
     }
+    display.notes.length = count;
+    if (!count) display.phase = 0;
   }
   clear() {
     const now = this.context.currentTime;

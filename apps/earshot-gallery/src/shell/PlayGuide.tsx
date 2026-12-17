@@ -5,7 +5,7 @@ const moves = [
   ["WASD", "Space", "Move with WASD and jump with Space."],
   ["1–4", "Records", "Tap a record to jump to it. Land to mute or unmute its part."],
   ["5–9", "Keys", "Tap the ivory keys to play notes."],
-  ["T", "Radio", "Tap the radio, play a few keys, then tap it again. Your melody loops every four bars."],
+  ["T", "Loop", "Tap the recorder, then jump on the ivory keys. Tap again to stop recording. Your notes keep looping every four bars."],
   ["P", "Pool", "Tap to dive in or swim. Use WASD to steer and Space to jump out."],
   ["B", "Bird", "Tap to call or release the bird."],
 ] as const;

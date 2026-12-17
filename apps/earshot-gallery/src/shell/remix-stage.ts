@@ -17,7 +17,7 @@ const enamel = (color: string) =>
   new THREE.MeshStandardMaterial({ color, roughness: 0.46, metalness: 0.12, emissive: color, emissiveIntensity: 0.22 });
 const ink = (color: string) => new THREE.MeshBasicMaterial({ color, toneMapped: false });
 
-function piece(parent: THREE.Object3D, geometry: THREE.BufferGeometry, material: THREE.Material, x = 0, y = 0, z = 0) {
+function piece<M extends THREE.Material>(parent: THREE.Object3D, geometry: THREE.BufferGeometry, material: M, x = 0, y = 0, z = 0) {
   const m = new THREE.Mesh(geometry, material);
   m.position.set(x, y, z);
   parent.add(m);
@@ -147,7 +147,7 @@ const deck = LAYOUT.turntable;
 const stops = {
   pool: { x: pool.x, z: pool.z + 0.38, height: 0 },
   shore: { x: pool.x, z: pool.z + 1.54, height: 0 },
-  radio: { x: deck.x, z: deck.z, height: deck.platterTop },
+  radio: { x: deck.x - 0.32, z: deck.z + 0.12, height: deck.platterTop },
 };
 type Target = Layer | number | keyof typeof stops;
 function point(key: Target) {
@@ -166,6 +166,32 @@ export function buildRemix(
   visitor.add(body);
   stage.add(new THREE.HemisphereLight("#fff5ed", "#b499e8", 1.4));
   const levels: Record<Layer, number> = { drums: 0, bass: 0, keys: 0, voice: 0 };
+  const tape = new THREE.Group();
+  stage.add(tape);
+  tape.position.set(deck.x + 0.32, deck.platterTop + 0.28, deck.z - 0.08);
+  tape.rotation.set(-0.32, -0.15, 0);
+  const black = enamel("#261d26"),
+    ivory = enamel("#fff0c5"),
+    led = ink("#ffce76");
+  piece(tape, new RoundedBoxGeometry(0.84, 0.54, 0.34, 4, 0.075), enamel("#f05432"));
+  piece(tape, new RoundedBoxGeometry(0.76, 0.36, 0.045, 3, 0.045), black, 0, 0.044, 0.17);
+  const reels = [-1, 1].map((side) => {
+    const reel = piece(tape, new THREE.CircleGeometry(0.147, 32), ivory, side * 0.184, 0.045, 0.196);
+    piece(reel, new THREE.CircleGeometry(0.033, 16), black, 0, 0, 0.003);
+    for (let j = 0; j < 3; j++) {
+      const angle = (j * 2 * Math.PI) / 3;
+      piece(reel, new THREE.CircleGeometry(0.032, 12), black, 0.091 * Math.cos(angle), 0.091 * Math.sin(angle), 0.003);
+    }
+    return reel;
+  });
+  piece(tape, new THREE.CircleGeometry(0.036, 16), led, -0.298, -0.193, 0.172);
+  for (let j = 0; j < 5; j++) piece(tape, new RoundedBoxGeometry(0.064, 0.048, 0.043, 2, 0.008), ivory, 0.012 + j * 0.073, -0.19, 0.17);
+  function updateTape(t: number, recording: boolean, count: number) {
+    led.color.set(recording ? "#ff2424" : count ? "#65ffb7" : "#ffcd72");
+    if (recording || count) for (const reel of reels) reel.rotation.z = -t * 3;
+    const cue = recording && !count ? 0.68 + 0.27 * Math.sin(t * 5) : 0;
+    keys.forEach((k) => k.update(cue));
+  }
   const discs = layers.map((key) => record(key, stage));
   const keyLights = notes.map(() => 0);
   const keys = bars.map(({ x, z }, i) => {
@@ -186,11 +212,11 @@ export function buildRemix(
     for (const s of [-1, 1]) piece(key, new THREE.CylinderGeometry(0.017, 0.017, 0.014, 12), ink("#956838"), s * 0.244, 0.038, 0);
     return {
       key,
-      update() {
+      update(cue: number) {
         const pulse = keyLights[i];
-        glow.opacity = pulse;
-        porcelain.emissiveIntensity = 0.15 + pulse * 1.7;
-        lamp.color.set(pulse > 0.06 ? "#fff9c9" : "#815232");
+        glow.opacity = Math.max(pulse, cue);
+        porcelain.emissiveIntensity = 0.15 + Math.max(pulse, cue) * 1.7;
+        lamp.color.set(pulse > 0.06 ? "#fff9c9" : cue ? "#ff481f" : "#815232");
         key.position.y = 0.041 - pulse * 0.021;
       },
     };
@@ -254,6 +280,7 @@ export function buildRemix(
     } else vy = 5.65;
   }
   function hit(ray: THREE.Raycaster) {
+    if (ray.intersectObject(tape, true).length) return "radio" as const;
     const index = discs.findIndex((d) => ray.intersectObject(d.top, false).length > 0);
     if (index >= 0) return layers[index];
     const bar = keys.findIndex((k) => ray.intersectObject(k.key, false).length > 0);
@@ -348,12 +375,11 @@ export function buildRemix(
     shadow.scale.setScalar(1 - Math.max(0, pos.y - h) * 0.23);
     impact *= Math.exp(-dt * 8);
     pose(pos.x - x, pos.z - z, airborne, dt, t, impact, swimming);
-    keys.forEach((k) => k.update());
     discs.forEach((d, i) => d.update(dt, mix[layers[i]], levels[layers[i]]));
   }
   function visible(on: boolean) {
     stage.visible = body.visible = on;
   }
   visible(false);
-  return { swimTo, keyLights, levels, stage, reset, jump, step, hit, visible };
+  return { updateTape, swimTo, keyLights, levels, stage, reset, jump, step, hit, visible };
 }
