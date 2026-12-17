@@ -14,10 +14,12 @@
     "@audiorective/core": "workspace:^",
     "@audiorective/effects": "workspace:^",
     "@audiorective/mcp": "workspace:^",
-    "@audiorective/recorder": "workspace:^"
+    "@audiorective/recorder": "workspace:^",
+    "three": "^0.182.0"
   },
   "devDependencies": {
     "@audiorective/devtools": "workspace:^",
+    "@types/three": "^0.182.0",
     "@vitest/browser": "^4.0.18",
     "@vitest/browser-playwright": "^4.0.18",
     "playwright": "^1.58.2",
