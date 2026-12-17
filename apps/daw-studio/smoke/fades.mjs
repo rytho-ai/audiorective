@@ -24,6 +24,44 @@ await run("fades", async ({ newStudio }) => {
   assert.equal(await fade.inputValue(), "0");
   await page.locator('[data-role="redo"]').click();
   assert.equal(await fade.inputValue(), "0.25");
+  // A warped clip's fades are seconds of the recording, drawn through the markers: a 4 s recording over beats 8 to 12 (one second a beat, so twice the speed at 120 BPM) with a 1 s fade in and
+  // a 1 s fade out has its boundaries at beats 9 and 11. Drawn as if the fade were project seconds they sat at half the width, a second at 120 BPM being two beats of the four.
+  const warpedFades = await page.evaluate(async () => {
+    const { project } = window.app;
+    const track = project.addTrack("Warped fades", "audio");
+    const rate = 8000;
+    const warped = project.addAudioClip(track.id, { sampleRate: rate, channels: [new Float32Array(rate * 4)] }, 8, {
+      warp: {
+        mode: "repitch",
+        markers: [
+          { source: 0, beat: 8 },
+          { source: 4, beat: 12 },
+        ],
+      },
+    });
+    project.setAudioClipEnvelope(warped.id, { gain: 1, fadeIn: 1, fadeOut: 1 });
+    const selector = `.arr-clip.audio[data-clip-id="${warped.id}"]`;
+    for (let wait = 0; wait < 100 && !document.querySelector(`${selector} .clip-fades polygon[points]:not([points=""])`); wait++)
+      await new Promise((r) => setTimeout(r, 50));
+    const el = document.querySelector(selector);
+    const [fadeIn, fadeOut] = [...el.querySelectorAll(".clip-fades polygon")].map((polygon) =>
+      polygon
+        .getAttribute("points")
+        .split(" ")
+        .map((point) => Number(point.split(",")[0])),
+    );
+    // Where beats 9 and 11 fall in a clip over beats 8 to 12, by the song's own tempo map (the demo song has tempo changes).
+    const seconds = (beat) => project.tempoMap.beatToSeconds(beat);
+    const share = (beat) => (seconds(beat) - seconds(8)) / (seconds(12) - seconds(8));
+    return { width: el.clientWidth, fadeInEnd: fadeIn[1], fadeOutStart: fadeOut[1], expectedIn: share(9), expectedOut: share(11) };
+  });
+  assert.ok(warpedFades.width > 20, `the warped clip is on screen: ${JSON.stringify(warpedFades)}`);
+  assert.ok(
+    Math.abs(warpedFades.fadeInEnd - warpedFades.expectedIn * warpedFades.width) < 1.5 &&
+      Math.abs(warpedFades.fadeOutStart - warpedFades.expectedOut * warpedFades.width) < 1.5,
+    `warped fades are drawn at beats 9 and 11 of a clip over beats 8 to 12: ${JSON.stringify(warpedFades)}`,
+  );
+
   const auditionButton = page.locator('[data-role="audition-clip"]');
   await auditionButton.click();
   await page.getByRole("button", { name: "停止試聽", exact: true }).waitFor();

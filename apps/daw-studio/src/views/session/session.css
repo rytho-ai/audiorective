@@ -298,6 +298,22 @@
   font-size: 12px;
   font-weight: 500;
 }
+/* a warped clip follows the song tempo here too: the same mark as on a timeline clip, at the right end of the slot */
+.slot .warp-badge {
+  flex: none;
+  margin-left: auto;
+  display: grid;
+  place-items: center;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--clip-ink) 55%, transparent);
+  color: var(--on-clip);
+  font-size: 11px;
+  line-height: 1;
+  pointer-events: none;
+}
 .slot-play {
   flex: none;
   width: 20px;

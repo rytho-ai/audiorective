@@ -2,7 +2,9 @@ import type { PCMData } from "@audiorective/core";
 import { RenderControl, renderSnapshotFrames } from "./offline-render";
 import type { WorkspaceWarning } from "./workspace-warning";
 import { measureLoudness } from "@audiorective/analysis/loudness";
-import { renderSnapshot, type Project, type ProjectClip } from "./model";
+import type { AudioClipWarp } from "./clip-warp";
+import { sessionWarp } from "./internal/session-warp";
+import { renderSnapshot, type AudioClip, type Project, type ProjectClip } from "./model";
 import type { ProjectVersion } from "./project-edits";
 import type { Workspace } from "./runtime";
 import { sessionFor } from "./session";
@@ -115,6 +117,21 @@ export async function renderSession(workspace: Workspace, options: RenderSession
             }
             const stop = Math.min(at + pass, end);
             if (Math.abs(copy.time + copy.duration - stop) > EPS) snapshot.resizeClip(copy.id, { end: stop });
+          }
+        } else if (clip.warp) {
+          // A warped clip plays one pass of its duration in beats, at the steady speed the Session plays (`sessionWarp`), whatever its markers and loop say.
+          for (let at = cursor; at < end - EPS; at += clip.duration) {
+            const copy = grid.copyToArrangement(slot, { atBeat: at }) as AudioClip & { warp: AudioClipWarp };
+            const { mode, from, to } = sessionWarp(copy);
+            if (copy.loop) snapshot.setClipLoop(copy.id, null);
+            snapshot.setClipWarp(copy.id, {
+              mode,
+              markers: [
+                { source: from, beat: at },
+                { source: to, beat: at + clip.duration },
+              ],
+            });
+            if (at + clip.duration > end + EPS) snapshot.resizeClip(copy.id, { end });
           }
         } else {
           for (let at = startSeconds; at < endSeconds - EPS; at += clip.duration) {

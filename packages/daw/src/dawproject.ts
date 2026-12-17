@@ -1132,7 +1132,8 @@ function prepareDawProject(
       for (const track of project.tracks) {
         const clip = session.clipAt({ trackId: track.id, sceneId: scene.id });
         if (!clip) continue;
-        const slot = append(element, "ClipSlot", { track: track.id, timeUnit: clip.kind === "midi" ? "beats" : "seconds" });
+        // A MIDI clip and a warped audio clip are placed in beats.
+        const slot = append(element, "ClipSlot", { track: track.id, timeUnit: clip.kind === "midi" || clip.warp ? "beats" : "seconds" });
         const slotIndex = nextIndex.get(track.id) ?? 0;
         nextIndex.set(track.id, slotIndex + 1);
         writeClip(

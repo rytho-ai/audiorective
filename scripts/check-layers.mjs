@@ -115,7 +115,7 @@ const CAPABILITIES = {
     helpers: { "StepSequencer.ts": ["notation.ts", "sounds.ts"], "sounds.ts": ["notation.ts"] },
     private: ["notation.ts", "sounds.ts"],
   },
-  launcher: { entry: "ClipLauncher.ts", helpers: { "ClipLauncher.ts": ["types.ts"] }, private: ["types.ts"] },
+  launcher: { entry: "ClipLauncher.ts", helpers: { "ClipLauncher.ts": ["types.ts", "stretch.ts"] }, private: ["types.ts", "stretch.ts"] },
 };
 
 /** Packages that may import `@audiorective/core*` and nothing else of ours. */

@@ -41,6 +41,16 @@
           "none": ["querySelector", "_clips"]
         }
       ]
+    },
+    {
+      "id": "C3-warped-slot",
+      "prompt": "A browser DAW has an open song as `project` (120 BPM) and its running engine as `workspace`. The Drums track has a drum loop recorded at 90 BPM on the timeline, warped to the beat grid so it follows the song (its id is `loopId`), and the song has a session grid with scenes. Put that loop in scene 2 of the Drums track so the Session plays it on the song's tempo with its pitch kept, leave the timeline clip where it is, and then render scene 2 for 2 seconds of tail to check it.",
+      "hostDeclarations": "declare const project: import(\"@audiorective/daw\").Project;\ndeclare const workspace: import(\"@audiorective/daw\").Workspace;\ndeclare const loopId: string;",
+      "expectations": [
+        "Copies the warped timeline clip into the scene's slot through the song's session grid (a copy to a slot), not by re-adding the audio or unwarping it.",
+        "Does not change the clip's warp mode or markers by hand to make it follow the tempo: the slot clip keeps the clip's warp.",
+        "Renders the scene with the Session render function, naming the scene by its id and a tail of 2 seconds."
+      ]
     }
   ]
 }

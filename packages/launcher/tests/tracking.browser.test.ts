@@ -196,7 +196,7 @@ describe("public readers are tracked", () => {
 
 describe("every public member of a tracked class is covered", () => {
   test.each([
-    ["ClipLauncher", ClipLauncher, touched.launcher, {}],
+    ["ClipLauncher", ClipLauncher, touched.launcher, { prepare: "loads audio into stretch nodes; reads and writes no state" }],
     ["Clip", Clip, touched.clip, {}],
     ["Track", Track, touched.track, {}],
     ["Scene", Scene, touched.scene, {}],
