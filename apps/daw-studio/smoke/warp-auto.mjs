@@ -306,6 +306,44 @@ await run(
       .evaluate((el) => [Number(el.getAttribute("aria-valuemin")), Number(el.getAttribute("aria-valuemax"))]);
     assert.ok(limit[0] < moved[index].beat && moved[index].beat < limit[1], "the marker sits inside its limits");
 
+    // ---- the audition cursor of the Waveform tab sits on the sound of a warped clip: the clip's recording second, through its markers, not the second into the clip
+    const cursor = await page.evaluate(async (id) => {
+      const { ws, project } = window.app;
+      const clip = project.tracks.flatMap((t) => t.clips).find((c) => c.id === id);
+      const track = project.tracks.find((t) => t.clips.some((c) => c.id === id));
+      await ws.auditionRange(
+        { start: project.tempoMap.beatToSeconds(clip.time), end: project.tempoMap.beatToSeconds(clip.time + Math.min(clip.duration, 16)) },
+        { trackIds: [track.id] },
+      );
+      const rows = [];
+      for (let i = 0; i < 8; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        const head = document.querySelector(".wv-wave .ar-playhead");
+        const wave = document.querySelector(".wv-wave .ar-wave");
+        const pos = ws.auditionPosition();
+        if (!pos || !head || head.hidden) continue;
+        const source =
+          ((head.getBoundingClientRect().left - wave.getBoundingClientRect().left) / wave.getBoundingClientRect().width) * (clip.sourceLength ?? 0);
+        // the project second the cursor's recording second plays at: invert the markers
+        const m = clip.warp.markers;
+        let k = 1;
+        while (k < m.length - 1 && m[k].source < source) k++;
+        const beat = m[k - 1].beat + ((source - m[k - 1].source) / (m[k].source - m[k - 1].source)) * (m[k].beat - m[k - 1].beat);
+        rows.push(pos.seconds - project.tempoMap.beatToSeconds(beat));
+      }
+      ws.stopRangeAudition();
+      return rows;
+    }, ids.clip);
+    assert.ok(cursor.length >= 4, `the cursor was drawn while the range played (${cursor.length} readings)`);
+    // The cursor trails the position by the output latency, the same at every reading: with the second into the clip it would drift by the difference of the two speeds.
+    assert.ok(
+      Math.max(...cursor) - Math.min(...cursor) < 0.15,
+      `the audition cursor holds its distance from the sound: ${cursor.map((x) => x.toFixed(2)).join(" ")}`,
+    );
+    console.log(
+      `audition cursor on the warped clip: distance from the sound ${Math.min(...cursor).toFixed(2)} to ${Math.max(...cursor).toFixed(2)} s over ${cursor.length} readings`,
+    );
+
     // ---- the light theme: the same screens
     await page.evaluate(() => (window.app.settings.theme.value = "canvas"));
     await page.waitForFunction(() => document.documentElement.dataset.theme === "canvas");
