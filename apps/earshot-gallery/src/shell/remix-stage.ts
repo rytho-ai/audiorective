@@ -90,11 +90,15 @@ function record(key: Layer, stage: THREE.Group) {
   const disc = new THREE.Group();
   disc.position.set(x, 0, z);
   stage.add(disc);
-  const vinyl = enamel("#262128"),
+  const vinyl = enamel("#26232d"),
     label = ink(color);
   const top = piece(disc, new THREE.CylinderGeometry(radius, radius + 0.02, height, 64), vinyl, 0, height / 2);
   const ring = (r: number, w: number, y: number, mat: THREE.Material) =>
     piece(disc, new THREE.RingGeometry(r - w, r, 64).rotateX(-Math.PI / 2), mat, 0, y);
+  const brass = new THREE.MeshStandardMaterial({ color: "#dda268", metalness: 0.48, roughness: 0.32, emissive: "#8c552d", emissiveIntensity: 0.26 });
+  for (const y of [0.04, height - 0.041]) piece(disc, new THREE.CylinderGeometry(radius + 0.022, radius + 0.022, 0.017, 64), brass, 0, y);
+  const contact = new THREE.MeshBasicMaterial({ map: glowTexture(), color: "#180d10", transparent: true, depthWrite: false, opacity: 0.94 });
+  piece(disc, new THREE.PlaneGeometry(2.94, 2.94).rotateX(-Math.PI / 2), contact, 0, 0.009);
   const groove = ink("#514652");
   const playRing = ring(0.406, 0.026, height + 0.01, label);
   let signal = 0;
@@ -103,7 +107,7 @@ function record(key: Layer, stage: THREE.Group) {
   ring(0.3, 0.024, height + 0.006, label);
   ring(0.25, 0.25, height + 0.004, label);
   ring(0.04, 0.04, height + 0.008, vinyl);
-  piece(disc, new THREE.CylinderGeometry(radius + 0.01, radius + 0.02, 0.042, 64), label, 0, 0.085);
+  piece(disc, new THREE.CylinderGeometry(radius + 0.01, radius + 0.02, 0.023, 64), label, 0, 0.085);
   const halo = new THREE.MeshBasicMaterial({ map: glowTexture(), color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
   piece(disc, new THREE.PlaneGeometry(3.25, 3.25).rotateX(-Math.PI / 2), halo, 0, 0.015);
   const ripple = new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, toneMapped: false });
