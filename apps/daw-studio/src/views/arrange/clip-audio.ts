@@ -1,5 +1,12 @@
 import { selectionFor } from "@audiorective/daw/selection";
-import { unityClipEnvelope, type AudioClip, type ClipEnvelope, type ProjectTrack } from "@audiorective/daw/project";
+import {
+  unityClipEnvelope,
+  warpBeatToSource,
+  warpSourceToBeat,
+  type AudioClip,
+  type ClipEnvelope,
+  type ProjectTrack,
+} from "@audiorective/daw/project";
 import type { App } from "../../app";
 import { h } from "../../dom";
 import type { ArrangeView } from "./arrange-ctx";
@@ -80,6 +87,45 @@ export function attachClipAudio(el: HTMLElement, clip: AudioClip, _track: Projec
   const height = () => el.clientHeight || 43;
   const pxPerSec = () => width() / dur();
 
+  /**
+   * Fades are seconds of the recording. A clip in seconds draws them at the clip's own speed. A warped clip plays the recording at the speed of its markers, so a fade boundary is
+   * drawn where the markers put it: the project beat that plays the recording second `offset + fade` (for the fade out, `offset + length - fade`), read through the tempo map as a share of
+   * the clip's width. A looped clip has no recording second at its end: its fade out takes the beats the same seconds take where the window starts, back from the clip's end.
+   */
+  const warped = () => {
+    const fresh = findClip(project, clip.id)?.clip;
+    return fresh?.kind === "audio" && fresh.warp ? fresh : undefined;
+  };
+  const spanOf = (w: AudioClip) => project.clipSpanSeconds(w);
+  /** The px a fade of `seconds` of the recording takes from its own edge. */
+  const fadePx = (side: "in" | "out", seconds: number) => {
+    const w = warped();
+    if (!w?.warp || seconds <= 0) return seconds * pxPerSec();
+    const { offset, length } = { offset: w.sourceOffset, length: audioSeconds(w) };
+    const beat =
+      side === "in"
+        ? warpSourceToBeat(w.warp, offset + seconds)
+        : w.loop
+          ? w.time + w.duration - (warpSourceToBeat(w.warp, offset + seconds) - w.time)
+          : warpSourceToBeat(w.warp, offset + length - seconds);
+    const span = spanOf(w);
+    const share = (project.tempoMap.beatToSeconds(beat) - span.start) / Math.max(1e-6, span.end - span.start);
+    return (side === "in" ? share : 1 - share) * width();
+  };
+  /** The fade, in seconds of the recording, that reaches `px` from its own edge. */
+  const fadeSeconds = (side: "in" | "out", px: number) => {
+    const w = warped();
+    if (!w?.warp) return px / pxPerSec();
+    const span = spanOf(w);
+    const x = side === "in" ? px : width() - px;
+    const beat = project.tempoMap.secondsToBeat(span.start + (x / width()) * (span.end - span.start));
+    const offset = w.sourceOffset;
+    if (side === "in") return warpBeatToSource(w.warp, beat) - offset;
+    return w.loop
+      ? warpBeatToSource(w.warp, w.time + (w.time + w.duration - beat)) - offset
+      : offset + audioSeconds(w) - warpBeatToSource(w.warp, beat);
+  };
+
   const svg = document.createElementNS(SVG, "svg");
   svg.setAttribute("class", "clip-fades");
   svg.setAttribute("preserveAspectRatio", "none");
@@ -103,8 +149,8 @@ export function attachClipAudio(el: HTMLElement, clip: AudioClip, _track: Projec
     env = e;
     const W = width();
     const H = height();
-    const inPx = Math.min(W, e.fadeIn * pxPerSec());
-    const outPx = Math.min(W, e.fadeOut * pxPerSec());
+    const inPx = Math.max(0, Math.min(W, fadePx("in", e.fadeIn)));
+    const outPx = Math.max(0, Math.min(W, fadePx("out", e.fadeOut)));
     svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
     polyIn.setAttribute("points", inPx > 0.5 ? `0,0 ${inPx},0 0,${H}` : "");
     polyOut.setAttribute("points", outPx > 0.5 ? `${W},0 ${W - outPx},0 ${W},${H}` : "");
@@ -197,12 +243,14 @@ export function attachClipAudio(el: HTMLElement, clip: AudioClip, _track: Projec
     drag(
       e,
       (dx) => {
-        const secs = (side === "in" ? dx : -dx) / pxPerSec();
-        value = Math.max(0, Math.min(start[key] + secs, dur() - other));
+        // The pointer sits at `dx` px from where the handle was grabbed: its place gives the fade, through the markers for a warped clip.
+        const grabbed = fadePx(side, start[key]);
+        const room = audioSeconds(findClip(project, clip.id)?.clip as AudioClip) - other;
+        value = Math.max(0, Math.min(fadeSeconds(side, Math.max(0, Math.min(width(), grabbed + (side === "in" ? dx : -dx)))), room));
         paint({ ...start, [key]: value });
         showTip(
           t("arrange.gain.fadeTip", { label: t(side === "in" ? "arrange.gain.fadeIn" : "arrange.gain.fadeOut"), value: value.toFixed(2) }),
-          side === "in" ? value * pxPerSec() : width() - value * pxPerSec() - 60,
+          side === "in" ? fadePx(side, value) : width() - fadePx(side, value) - 60,
         );
       },
       () => {
