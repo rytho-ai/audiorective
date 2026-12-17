@@ -663,3 +663,62 @@
 .sc-item[aria-disabled="true"] small {
   color: var(--danger);
 }
+
+/* The same fader travel and meter scale under each faceplate. */
+[data-theme="slate"] .mx :is(.mx-strip, .mx-ms, .mx-add, .mx-out, .mx-insert, .lvl) {
+  border-radius: 3px;
+}
+[data-theme="slate"] .mx-strip {
+  background-image: linear-gradient(color-mix(in srgb, var(--tc) 32%, transparent) 38px, transparent 38px);
+}
+[data-theme="slate"] .mx-fader {
+  background: repeating-linear-gradient(to bottom, var(--border-2) 0 1px, transparent 1px 5%) center / 26px 100% no-repeat;
+}
+[data-theme="slate"] .mx-fader input[type="range"]::-webkit-slider-thumb {
+  border-radius: 2px;
+  background: linear-gradient(var(--text), var(--muted) 44%, var(--bg) 44% 56%, var(--text) 56%, var(--muted));
+}
+[data-theme="slate"] .mx-meter .lvl-segs {
+  background: repeating-linear-gradient(to bottom, transparent 0 5px, var(--panel) 5px 7px);
+}
+
+[data-theme="canvas"] .mx-strip {
+  border-radius: 5px;
+  background-image: linear-gradient(var(--tc) 4px, transparent 4px);
+}
+[data-theme="canvas"] .mx-strip:not(.selected) {
+  border-color: var(--border);
+}
+[data-theme="canvas"] .mx :is(.mx-ms, .mx-insert, .mx-out, .mx-add) {
+  border-radius: 5px;
+}
+[data-theme="canvas"] .mx-fader input[type="range"]::-webkit-slider-runnable-track {
+  background: linear-gradient(to right, transparent 1px, var(--muted) 1px 3px, transparent 3px);
+}
+[data-theme="canvas"] .mx-fader input[type="range"]::-webkit-slider-thumb {
+  border-radius: 3px;
+  background: linear-gradient(var(--text) 42%, var(--panel) 42% 58%, var(--text) 58%);
+}
+[data-theme="canvas"] .mx-meter .lvl {
+  width: 6px;
+  margin: auto;
+}
+[data-theme="canvas"] .mx-meter .lvl-segs {
+  display: none;
+}
+
+[data-theme="orchid"] .mx-strip {
+  border-radius: 20px;
+  background-image: linear-gradient(color-mix(in srgb, var(--tc) 22%, transparent), transparent 120px);
+}
+[data-theme="orchid"] .mx-fader input[type="range"]::-webkit-slider-thumb {
+  background: var(--tc);
+  border: 2px solid var(--text);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--tc) 50%, transparent);
+}
+[data-theme="orchid"] .mx-meter .lvl {
+  border-radius: var(--radius-pill);
+}
+[data-theme="orchid"] .mx-meter .lvl-segs {
+  background: repeating-linear-gradient(to bottom, transparent 0 8px, var(--panel) 8px 10px);
+}
