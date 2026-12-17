@@ -1821,12 +1821,20 @@ export class Project {
     const name = this.s.clipNames.get(clip.id);
     if (clip.kind === "audio") {
       if (linked) throw new Error("Project can link only MIDI clips; an audio clip cannot share content.");
-      const options = { name, envelope: clip.envelope, stretch: sharedStretch(clip.stretch), gainAutomation: clip.gainAutomation };
+      // A copy of an in-memory clip is a new recording cut from the window, so a warp's markers count seconds from the window's start; a warped clip's `time` is in beats.
+      const moved = clip.warp ? movedAudio(clip, time) : undefined;
+      const options: AudioClipOptions = {
+        name,
+        envelope: clip.envelope,
+        stretch: sharedStretch(clip.stretch),
+        gainAutomation: clip.gainAutomation,
+        ...(moved?.warp ? { warp: shiftClipWarp(moved.warp, 0, clip.media ? 0 : -clip.sourceOffset) } : {}),
+      };
       const built = clip.media
         ? this.buildMediaClip(clip.media, time, { ...options, startFrame: clip.startFrame, frameCount: clip.frameCount })
         : this.buildAudioClip(clip, time, options);
       if (!clip.loop) return built;
-      return { clip: Object.freeze({ ...built.clip, duration: clip.duration, loop: Object.freeze({ ...clip.loop }) }), name };
+      return { clip: Object.freeze({ ...built.clip, duration: clip.duration, loop: Object.freeze({ ...(moved?.loop ?? clip.loop) }) }), name };
     }
     if (linked && clip.timeBase === "seconds") throw new Error(SECONDS_LINK);
     const id = this.reserve(undefined, "clip");
