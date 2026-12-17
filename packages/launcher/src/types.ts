@@ -145,8 +145,14 @@ export type FollowTarget = {
   weight?: number;
 };
 
-/** How a buffer clip follows the transport tempo: "repitch" plays at clock tempo / `bpm` times its natural speed (pitch moves with it); false always plays at natural speed. A scene `tempo` and `clock.bpm` ramps move a repitched clip too. There is no real-time stretch; a pre-stretched buffer (`@audiorective/effects` `TimeStretch` is an offline PCM-to-PCM processor) is the app's job. */
-export type ClipWarp = "repitch" | false;
+/**
+ * How a buffer clip follows the transport tempo. "repitch" plays at clock tempo / `bpm` times its natural speed (pitch moves with it); "stretch" plays at the same speed through a
+ * Signalsmith Stretch node, so the pitch stays; false always plays at natural speed. A scene `tempo`, a `clock.bpm` step and a `clock.bpm` ramp move a warped clip too (a stretch clip follows a ramp in steps of
+ * a quarter of a second). With "stretch", `clip.pitch` shifts the pitch only and the clip keeps its speed. A stretch clip needs the optional peer `signalsmith-stretch`; without it (or with
+ * `LauncherOptions.stretch` false) it plays by repitch and `LauncherOptions.warn` is called once. A stretch clip holds a copy of its buffer in its node while it is in use, about 46 MB for 2 minutes of
+ * stereo, and gives it up after 20 idle seconds.
+ */
+export type ClipWarp = "repitch" | "stretch" | false;
 
 /** A loop: `true` repeats the whole material, a region repeats [startBeat, endBeat) of it (material beats from the first beat). */
 export type LoopSetting =
@@ -190,7 +196,7 @@ export type ClipSettings = Readonly<{
   legato: boolean;
   /** Tempo of a buffer's material; the clock tempo when the clip was created (or attached) for a buffer clip without `bpm`, unused otherwise. */
   bpm: number;
-  /** Tempo-following rule for buffers; defaults to "repitch", false keeps natural speed. */
+  /** Tempo-following rule for buffers; defaults to "repitch", "stretch" keeps the pitch, false keeps natural speed. */
   warp: ClipWarp;
 }>;
 
@@ -238,7 +244,7 @@ export type ClipOptions = {
   legato?: boolean;
   /** Buffer clips: the tempo the buffer was recorded at, which sets its beat grid (a 4-beat loop at 120 is 2 s). Default the clock tempo when the clip is created (for a clip made before `clock.attach`, when it is attached). */
   bpm?: number;
-  /** Buffer clips: how the clip follows tempo changes and ramps of the transport, scene tempo included. Default "repitch": it plays at clock tempo / `bpm` times its natural speed, so every buffer clip follows the song tempo; `false` plays at its own speed. Real-time time stretching is not offered. */
+  /** Buffer clips: how the clip follows tempo changes and ramps of the transport, scene tempo included. Default "repitch": it plays at clock tempo / `bpm` times its natural speed, so every buffer clip follows the song tempo; "stretch" does the same and keeps the pitch (see `ClipWarp`); `false` plays at its own speed. */
   warp?: ClipWarp;
 } & (
   | {

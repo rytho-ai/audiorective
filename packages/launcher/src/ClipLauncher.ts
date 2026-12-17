@@ -33,11 +33,17 @@ import type {
   TransportChange,
   TransportWindow,
 } from "./types";
+import { StretchEngine, stretchAhead, type LauncherWarningCode, type StretchFactory, type StretchVoice } from "./stretch";
 
 export * from "./types";
+export type { LauncherWarningCode, StretchFactory, StretchNode } from "./stretch";
 
 const EPS = 1e-7;
 const FAR = 1e9;
+/** How long before a stretch clip's start its first change is sent, in seconds: the node's 120 ms latency and a margin for a late tick. */
+const stretchLead = stretchAhead + 0.05;
+/** How much further than the clock's window a stretch launch and its scene tempo are handed to the graph, so the start keeps its boundary. */
+const stretchCommit = 0.15;
 
 // ---------------------------------------------------------------- helpers
 function xmur(str: string): number {
@@ -155,6 +161,13 @@ export interface LauncherOptions {
   /** Aborting the signal calls `dispose()`. */
   signal?: AbortSignal;
   /**
+   * The stretch engine of the clips with `warp: "stretch"`: the default export of the optional peer `signalsmith-stretch`, or `false` to play them by repitch. Default: the peer is imported when the first
+   * stretch clip is launched. A clip whose node is not loaded yet waits for it, so its first launch can start a moment after its boundary.
+   */
+  stretch?: StretchFactory | false;
+  /** Called with a sentence and a stable code when stretch clips play by repitch because `signalsmith-stretch` is missing, `stretch` is `false` or a node could not be loaded; once per launcher. Default `console.warn`. */
+  warn?: (message: string, code: LauncherWarningCode) => void;
+  /**
    * Called once per launch or stop when it is handed to the audio graph, so a host can switch other audio at the same boundary; a launch made while the clock is stopped or paused
    * is reported when it starts or resumes. A tempo change while a change waits calls the returned `cancel()` and then `onSchedule` again with the new `when`. Returns optional callbacks.
    */
@@ -191,6 +204,7 @@ type Inst = {
   pausedAt: number | null;
   pf: number; // pitch factor
   rate: number; // last playbackRate set
+  wmode: "stretch" | "repitch" | false; // how this start follows the tempo: a stretch voice, a source whose playbackRate follows it, or natural speed
   loop: { start: number; end: number } | null; // buffer loop region in material beats
   period: number | null; // non-buffer loop period
   endMat: number | null; // material beat where a one-shot ends
@@ -248,7 +262,7 @@ export class Clip {
   readonly options: ReadonlyCell<ClipSettings>;
   /** Live volume in decibels; a write that gives no finite gain (NaN, +Infinity) throws RangeError and is not stored. */
   readonly gainDb: Cell<number>;
-  /** Live pitch in semitones (NaN or an infinite rate throws RangeError and is not stored); a buffer's playback rate follows it, a factory reads it at start, a scheduler clip ignores it. */
+  /** Live pitch in semitones (NaN or an infinite rate throws RangeError and is not stored); a buffer's playback rate follows it (a stretch clip shifts its pitch and keeps its speed), a factory reads it at start, a scheduler clip ignores it. */
   readonly pitch: Cell<number>;
   /** True from the clip's start until it is replaced, stopped or ends; independent of `queued`. */
   readonly playing: ReadonlyCell<boolean>;
@@ -539,6 +553,7 @@ export class ClipLauncher extends EventTarget implements Scheduler {
   private sceneTempos: Array<{ beat: number | null; tempo: number; time: number | null }> = [];
   private reseedQueued = false;
   private disposed = false;
+  private readonly stretch: StretchEngine;
   private readonly listeners: Array<[string, EventListenerOrEventListenerObject, boolean | AddEventListenerOptions | undefined]> = [];
   private readonly abortSignal?: AbortSignal;
   private readonly onAbort = () => this.dispose();
@@ -554,6 +569,7 @@ export class ClipLauncher extends EventTarget implements Scheduler {
     this.transform = options.transform;
     this.onSchedule = options.onSchedule;
     this.emptySlots = options.emptySlots ?? "keep";
+    this.stretch = new StretchEngine(options.context, options.stretch, options.warn ?? ((message) => console.warn(message)));
     const slots = Math.max(0, ...Object.values(tracks).map((c) => c.length), options.scenes?.length ?? 0);
     this.sceneList = Array.from({ length: slots }, (_, i) => new Scene(i, options.scenes?.[i]));
     const made: Record<string, Track> = {};
@@ -979,6 +995,7 @@ export class ClipLauncher extends EventTarget implements Scheduler {
         this.silence(inst, "ended");
       }
       old._stop();
+      this.stretch.release(old);
       this.finishCommand();
     }
     while (track._clips.length <= index) track._clips.push(null);
@@ -1034,7 +1051,9 @@ export class ClipLauncher extends EventTarget implements Scheduler {
     track.pending = { clip, source, quantize, beat, legato, asIf: o.asIf, chain: o.chain };
     this.emit("queued", track, clip, beat == null ? null : this.beatTime(beat));
     this.syncCells(track);
-    if (beat != null && beat < this.lastEnd - EPS) this.commitPending(track);
+    // A stretch clip's audio goes into its node while the launch waits for its boundary.
+    if (clip) this.waitsForStretch(clip);
+    if (beat != null && this.commitDue(track.pending)) this.commitPending(track);
   }
   /** Withdraws the track's waiting launch or stop (also one already handed to the audio graph but not yet sounding). */
   private withdraw(track: Track, why: "cancelled"): boolean {
@@ -1068,9 +1087,12 @@ export class ClipLauncher extends EventTarget implements Scheduler {
   private commitPending(track: Track): void {
     const p = track.pending;
     if (!p || p.beat == null) return;
+    // A stretch clip starts once its audio is in its node: the launch stays queued until then.
+    if (p.clip && this.waitsForStretch(p.clip)) return;
     track.pending = null;
     const timeB = this.beatTime(p.beat);
-    const when = Math.max(timeB, this.now());
+    // A stretch clip needs its node's latency between the change it is sent and the sound, so a start nearer than that waits for it.
+    const when = Math.max(timeB, this.now() + (p.clip && this.stretches(p.clip) ? stretchLead : 0));
     const startBeat = when > timeB + 1e-9 ? this.beatAt(when) : p.beat;
     this.dirtyFrom = Math.min(this.dirtyFrom ?? Infinity, startBeat);
     if (!p.clip) {
@@ -1086,7 +1108,7 @@ export class ClipLauncher extends EventTarget implements Scheduler {
     if (p.asIf && when > timeB + 1e-9 && p.clip._src.kind === "buffer") {
       // as if started at p.beat: advance the material by what has elapsed since, at the clip's own rate
       const cfg = p.clip._opts.value;
-      mat0 += (cfg.warp ? startBeat - p.beat : ((when - timeB) * cfg.bpm) / 60) * semis(p.clip.pitch.value);
+      mat0 += (cfg.warp ? startBeat - p.beat : ((when - timeB) * cfg.bpm) / 60) * (this.stretches(p.clip) ? 1 : semis(p.clip.pitch.value));
     }
     if (p.legato && prev) mat0 = this.posOf(prev, when);
     const inst = this.startInst(p.clip, when, startBeat, mat0, p.legato && !!prev);
@@ -1107,7 +1129,8 @@ export class ClipLauncher extends EventTarget implements Scheduler {
     const track = clip.track;
     const cfg = clip._opts.value;
     const src = clip._src;
-    const pf = semis(clip.pitch.value);
+    const wmode = this.modeFor(clip, cfg);
+    const pf = wmode === "stretch" ? 1 : semis(clip.pitch.value);
     const loopSetting = cfg.loop;
     const lengthBeats = this._materialBeats(clip, cfg);
     const loop =
@@ -1137,6 +1160,7 @@ export class ClipLauncher extends EventTarget implements Scheduler {
       pausedAt: null,
       pf,
       rate: 1,
+      wmode,
       loop,
       period,
       endMat,
@@ -1161,12 +1185,59 @@ export class ClipLauncher extends EventTarget implements Scheduler {
     if (cfg.mode === "repeat") inst.repeatBeat = startBeat + cfg.repeatBeats;
     return inst;
   }
+  /** Whether the clip's next start follows the tempo through a stretch node (not by repitch because the engine is missing). */
+  private stretches(clip: Clip): boolean {
+    const src = clip._src;
+    return src.kind === "buffer" && clip._opts.value.warp === "stretch" && this.stretch.usable(clip, src.buffer);
+  }
+  /** How a start of `clip` follows the tempo. */
+  private modeFor(clip: Clip, cfg: ClipSettings): Inst["wmode"] {
+    if (clip._src.kind !== "buffer" || !cfg.warp) return false;
+    if (cfg.warp === "repitch") return "repitch";
+    if (this.stretches(clip)) return "stretch";
+    if (this.stretch.missing) this.stretch.warnMissing();
+    return "repitch";
+  }
+  /** Whether a stretch clip is still waiting for its node (and starts loading it). */
+  private waitsForStretch(clip: Clip): boolean {
+    const src = clip._src;
+    return src.kind === "buffer" && clip._opts.value.warp === "stretch" && !this.stretch.settled(clip, src.buffer);
+  }
+  /** Whether any clip is a stretch clip: the launcher then looks further ahead than the clock's window. */
+  private anyStretch(): boolean {
+    for (const t of Object.values(this.tracks))
+      for (const c of t._clips) if (c && c._src.kind === "buffer" && c._opts.value.warp === "stretch") return true;
+    return false;
+  }
+  /** The beat up to which waiting boundaries are handed to the graph: the end of the window, and for a stretch clip a little further, so its change reaches its node in time. */
+  private reach(p: Pending | null): number {
+    if (!this.timeline || !p?.clip || !this.waitsOrIsStretch(p.clip)) return this.lastEnd;
+    return this.timeline.timeToBeat(this.timeline.beatToTime(this.lastEnd) + stretchCommit);
+  }
+  private waitsOrIsStretch(clip: Clip): boolean {
+    return clip._src.kind === "buffer" && clip._opts.value.warp === "stretch";
+  }
+  private commitDue(p: Pending | null): boolean {
+    return !!p && p.beat != null && p.beat < this.reach(p) - EPS;
+  }
+  private stretchEnv() {
+    const timeline = this.timeline!;
+    return {
+      context: this.context,
+      now: () => this.now(),
+      beatAt: (time: number) => timeline.timeToBeat(time),
+      beatTime: (beat: number) => timeline.beatToTime(beat),
+      bpmAt: (time: number) => timeline.bpm.valueAtTime(time),
+    };
+  }
   private rateAt(inst: Inst, t: number): number {
     return inst.pf * (inst.cfg.warp ? this.timeline!.bpm.valueAtTime(t) / inst.cfg.bpm : 1);
   }
   private buildSource(inst: Inst, when: number, matStart = inst.mat0): void {
     const src = inst.clip._src;
-    if (src.kind === "buffer") {
+    if (src.kind === "buffer" && inst.wmode === "stretch") {
+      inst.source = this.stretch.voice(inst.clip, inst, this.stretchEnv(), inst.clip._out, inst.clip.pitch.value);
+    } else if (src.kind === "buffer") {
       const node = new AudioBufferSourceNode(this.context, { buffer: src.buffer });
       inst.rate = this.rateAt(inst, when);
       node.playbackRate.value = inst.rate;
@@ -1346,6 +1417,11 @@ export class ClipLauncher extends EventTarget implements Scheduler {
     for (const t of Object.values(this.tracks))
       for (const inst of t.insts) {
         if (inst.kind !== "buffer" || !inst.cfg.warp || !inst.source || inst.frozen != null) continue;
+        if (inst.wmode === "stretch") {
+          // The voice reads the tempo curve at every change point; only the end of a one-shot moves with it.
+          this.armEnd(inst);
+          continue;
+        }
         const r = this.rateAt(inst, Math.max(from, this.now()));
         const p = (inst.source as AudioBufferSourceNode).playbackRate;
         p.cancelScheduledValues(Math.max(from, this.now()));
@@ -1364,6 +1440,10 @@ export class ClipLauncher extends EventTarget implements Scheduler {
     const now = this.now();
     for (const inst of clip.track.insts) {
       if (inst.clip !== clip || inst.kind !== "buffer" || !inst.source || inst.state === "ended" || inst.frozen != null) continue;
+      if (inst.wmode === "stretch") {
+        (inst.source as unknown as StretchVoice).setSemitones(st);
+        continue;
+      }
       if (inst.state === "scheduled" && inst.startTime > now) {
         inst.pf = semis(st);
         inst.rate = this.rateAt(inst, inst.startTime);
@@ -1418,6 +1498,15 @@ export class ClipLauncher extends EventTarget implements Scheduler {
         inst.endMat = region ? null : lengthBeats;
         continue;
       }
+      if (inst.wmode === "stretch") {
+        // The node takes the new audio and the voice carries on from where the clip is, a moment later.
+        inst.loop = region;
+        inst.endMat = region ? null : lengthBeats;
+        const voice = inst.source as unknown as StretchVoice;
+        void this.stretch.reload(clip, buf).then(() => voice.poke(this.now() + stretchAhead));
+        this.armEnd(inst);
+        continue;
+      }
       const t = Math.max(inst.startTime, now + lead);
       let pos = this.posOf(inst, t);
       if (region && pos >= region.end) pos = region.start + ((pos - region.start) % (region.end - region.start));
@@ -1467,26 +1556,34 @@ export class ClipLauncher extends EventTarget implements Scheduler {
     const pos = this.posOf(inst, now);
     const wrapAt = inst.loop ? inst.loop.end : (inst.endMat ?? bufBeats);
     const remBeats = wrapAt - pos;
-    const secs = (remBeats * 60) / inst.cfg.bpm / inst.rate;
-    const t = now + secs;
+    const stretched = inst.wmode === "stretch";
+    // A stretch clip moves through its material one beat per transport beat, so the wrap is where the transport has gone `remBeats` further.
+    const t = stretched ? this.beatTime(this.beatAt(now) + remBeats) : now + (remBeats * 60) / inst.cfg.bpm / inst.rate;
     const region = next ? (typeof next === "object" ? { start: next.startBeat, end: next.endBeat } : { start: 0, end: bufBeats }) : null;
     // end the old source at the wrap; start the new one there, from the new loop's start
-    try {
-      inst.source?.stop(t);
-    } catch {
-      /* */
+    if (!stretched) {
+      try {
+        inst.source?.stop(t);
+      } catch {
+        /* */
+      }
     }
-    inst.source = null;
-    const node = new AudioBufferSourceNode(this.context, { buffer: buf, playbackRate: inst.rate });
-    if (region) {
-      node.loop = true;
-      node.loopStart = (region.start * 60) / inst.cfg.bpm;
-      node.loopEnd = (region.end * 60) / inst.cfg.bpm;
-    }
-    node.connect(inst.clip._out);
     const startMat = region ? region.start : wrapAt;
-    node.start(t, (startMat * 60) / inst.cfg.bpm);
-    inst.source = node;
+    if (stretched) {
+      // The same voice goes on: its anchor moves to the wrap and it is asked for a change there.
+      (inst.source as unknown as StretchVoice).poke(t);
+    } else {
+      inst.source = null;
+      const node = new AudioBufferSourceNode(this.context, { buffer: buf, playbackRate: inst.rate });
+      if (region) {
+        node.loop = true;
+        node.loopStart = (region.start * 60) / inst.cfg.bpm;
+        node.loopEnd = (region.end * 60) / inst.cfg.bpm;
+      }
+      node.connect(inst.clip._out);
+      node.start(t, (startMat * 60) / inst.cfg.bpm);
+      inst.source = node;
+    }
     inst.loop = region;
     inst.cfg = { ...inst.cfg, loop: next };
     inst.endMat = next ? null : bufBeats;
@@ -1524,6 +1621,7 @@ export class ClipLauncher extends EventTarget implements Scheduler {
       this.pump();
       this.feed(window.beat.start, window.beat.end, window, timing);
       this.sampleRates(window, timing);
+      this.stretch.pump(this.now());
       this.syncAll();
     } finally {
       this.inWindow = false;
@@ -1535,13 +1633,17 @@ export class ClipLauncher extends EventTarget implements Scheduler {
     for (let guard = 0; guard < 64; guard++) {
       let changed = false;
       for (const t of Object.values(this.tracks)) {
-        if (t.pending && t.pending.beat != null && t.pending.beat < this.lastEnd - EPS) {
+        if (this.commitDue(t.pending)) {
+          const before = t.pending;
           this.commitPending(t);
-          changed = true;
+          // A stretch launch that still waits for its node has not changed anything.
+          if (t.pending !== before) changed = true;
         }
       }
       for (const t of Object.values(this.tracks)) for (const inst of [...t.insts]) changed = this.tick(inst) || changed;
-      for (const e of this.sceneTempos) if (e.beat != null && e.time == null && e.beat < this.lastEnd) this.applySceneTempo(e);
+      const tempoReach =
+        this.timeline && this.anyStretch() ? this.timeline.timeToBeat(this.timeline.beatToTime(this.lastEnd) + stretchCommit) : this.lastEnd;
+      for (const e of this.sceneTempos) if (e.beat != null && e.time == null && e.beat < tempoReach) this.applySceneTempo(e);
       changed = this.advanceChain() || changed;
       if (!changed) break;
     }
@@ -1706,6 +1808,10 @@ export class ClipLauncher extends EventTarget implements Scheduler {
     for (const t of Object.values(this.tracks))
       for (const inst of t.insts) {
         if (inst.kind !== "buffer" || !inst.cfg.warp || !inst.source || inst.frozen != null || inst.state === "ended") continue;
+        if (inst.wmode === "stretch") {
+          this.armEnd(inst);
+          continue;
+        }
         const p = (inst.source as AudioBufferSourceNode).playbackRate;
         for (let k = 0; k <= 5; k++) {
           const tt = Math.max(w0 + ((w1 - w0) * k) / 5, inst.startTime);
@@ -1913,6 +2019,7 @@ export class ClipLauncher extends EventTarget implements Scheduler {
       this.abortSignal?.removeEventListener("abort", this.onAbort);
       this.handle?.detach();
       this.resetFor("detach");
+      this.stretch.dispose();
       for (const t of Object.values(this.tracks)) {
         for (const c of t._clips) c?._stop();
         t.output.disconnect();
