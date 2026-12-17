@@ -345,3 +345,9 @@
   width: 0;
   border-left: 1px dashed color-mix(in srgb, var(--accent) 35%, transparent);
 }
+
+/* the waveform's playhead is only the audition cursor here (the arrangement playhead is not drawn in this tab): audition accent, not white */
+.wv-wave .ar-playhead {
+  background: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
