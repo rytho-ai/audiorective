@@ -71,6 +71,14 @@ A reverb fed post-panner tracks the dry signal and never opens up as you move. F
 
 Import only the capability modules the app needs. A drum machine with its own buffers uses `clock`, `sequencer` and `pads`. A project-file tool in Node uses `daw/project` and `daw/dawproject`. Wire widgets to the module that owns the value, and keep the wiring between `widgets` and `daw` in the app. See [Architecture](./architecture.md#layers-and-dependency-direction).
 
+### 7. Teach the first move in a playable demo
+
+Give first-time players one action they can try immediately and tell them what they will hear. In Earshot Gallery, Jump Remix opens with “Click or tap the yellow record to add vocals.” The rim lights up when the vocals join the mix.
+
+A single gesture can use a short hint beside the control. For several controls, show a dismissible **How to play** guide on first entry. Pair each action with the key or gesture available on the current device. Include how to stop or reset. Keep the guide easy to reopen without changing the mix.
+
+For actions with several steps, use the engine state to show what to do next. When the recorder is ready, light the keys. As the player adds notes, mark them on the loop and move the playhead with the audio clock. Players can see when the notes will return.
+
 ## Common pitfalls
 
 - **Headless audio tests need a path to `ctx.destination`.** An `AudioParam` ramp does not advance `.value` unless its node subgraph reaches the destination. Connect to `ctx.destination` in the test.
@@ -85,6 +93,7 @@ Import only the capability modules the app needs. A drum machine with its own bu
 - [ ] One `AudioContext`; renderers integrated via `attach` / `bindPanner` / `PannerAnchor`; control-only views are audio-free.
 - [ ] Spatial sends (reverb) are pre-panner; only the dry path attenuates with distance.
 - [ ] Imports use the narrowest subpath (`sequencer`, `daw/project`); no layer-3 package imports another.
+- [ ] In a fresh session, follow only the on-screen instructions to produce the first audible change. Reopen help, check that the mix is intact, then try the advertised reset or stop action.
 
 ## Worked example: Livehouse PA Simulator
 
