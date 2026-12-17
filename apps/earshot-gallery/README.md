@@ -1,4 +1,4 @@
-# Earshot Gallery (會搬家的聲音展覽館)
+# Earshot Gallery
 
 Walk a small night gallery with headphones on. Three exhibits make sound (a radio on a turntable, a bird circling overhead, a fountain) and each sound comes from
 where the exhibit is, relative to where you are and which way you face. Pick the radio up and carry it to the table, and its sound moves with it. A React console
@@ -11,32 +11,34 @@ pnpm --filter @audiorective/earshot-gallery dev     # http://127.0.0.1:5398
 Build the packages the app imports once first: `pnpm --filter @audiorective/core --filter @audiorective/react --filter @audiorective/threejs --filter @audiorective/mcp --filter @audiorective/recorder build`.
 Wear headphones: the left/right and front/back cues are binaural. Either entry button starts audio. `?mcp` (or `?mcp=<port>`) opens the agent bridge, see below.
 
-## Jump remix (跳台混音)
+## Jump Remix
 
 Click a record or its matching button, or press 1–4 to jump directly to drums, bass, keys or vocals. For free movement use WASD and Space.
 Only landing a jump on a record toggles it. Its rim lights up while it plays. R resets the character and restores drums, bass and keys.
-回展廳 returns to the previous listening position. Enter again from the gallery toolbar for a fresh mix.
+Gallery returns to the previous listening position. Enter again from the gallery toolbar for a fresh mix.
 
 The records play eight bars from bar 25 at 82 BPM. An electric piano answers the original synth on the keys record.
 
-Click the five ivory bars or press 5–9 to jump to a C minor pentatonic note. Click the radio turntable, press L or use 錄下琴鍵 to arm recording. Landings repeat every four bars with their original timing. Stop recording to play over the loop. Clear removes the recorded notes without changing the records. Recording stops at twelve notes. Reset and leaving remix mode discard the loop.
+Click the five ivory bars or press 5–9 to jump to a C minor pentatonic note. Jump onto the radio turntable (click it or press T) to start or stop recording on landing. L and Record keys switch recording immediately. Landings repeat every four bars with their original timing. Stop recording to play over the loop. Clear removes the recorded notes without changing the records. Recording stops at twelve notes. Reset and leaving remix mode discard the loop.
 
 All four records loop on one audio clock. Each landing fades a gain without moving playback. The spatial bird and fountain stay audible.
-In the top bar, switch between chirps and owl calls or between fountain and surf. 只聽音樂 fades both out. Click the flying bird or basin to switch their sounds directly. Music-only stays active until toggled off. Each record’s inner ring follows its own signal level. These changes preserve gallery volume and mute settings.
+In the top bar, switch between chirps and owl calls or between fountain and surf. Music only fades both out.
+Click the pool or press P to dive in. Swim with WASD or tap a point on the water. Space or P jumps back to shore. You can also jump from the water straight to a record or the radio.
+Click the bird or press B to call it over. It follows you with its spatial sound until you release it. Music-only stays active until toggled off. Each record’s inner ring follows its own signal level. These changes preserve gallery volume and mute settings.
 Gallery mode restores the original directional radio (24–32 seconds).
 
-## Gallery controls (開始聆聽)
+## Explore Gallery
 
-| Input                               | Does                                                                       |
-| ----------------------------------- | -------------------------------------------------------------------------- |
-| `W A S D`                           | walk                                                                       |
-| `← → ↑ ↓`, or drag the background   | turn and look                                                              |
-| `V`, or the 第一人稱 / 俯瞰 buttons | switch between first person and the top-down view                          |
-| click an exhibit                    | pick it (its label grows, the console row follows)                         |
-| drag the radio onto the table       | carry it there; `B` carries it back to the turntable                       |
-| 收回飛鳥 / 放回飛鳥                 | take the bird out of the scene (it goes silent) or back                    |
-| 離開展廳                            | leave; coming back puts you at the door, the radio stays where you left it |
-| console sliders                     | volume; with a slider focused the arrows change it and walking keys pause  |
+| Input                                       | Does                                                                       |
+| ------------------------------------------- | -------------------------------------------------------------------------- |
+| `W A S D`                                   | walk                                                                       |
+| `← → ↑ ↓`, or drag the background           | turn and look                                                              |
+| `V`, or the First person / Overhead buttons | switch between first person and the top-down view                          |
+| click an exhibit                            | pick it (its label grows, the console row follows)                         |
+| drag the radio onto the table               | carry it there; `B` carries it back to the turntable                       |
+| Hide bird / Show bird                       | take the bird out of the scene (it goes silent) or back                    |
+| Leave                                       | leave; coming back puts you at the door, the radio stays where you left it |
+| console sliders                             | volume; with a slider focused the arrows change it and walking keys pause  |
 
 ## How it uses the library
 

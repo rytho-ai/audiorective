@@ -4,6 +4,8 @@ import type { CompassItem, ExhibitId, ViewMode } from "./types";
 export interface HudState {
   view: ViewMode;
   playing: boolean;
+  swimming: boolean;
+  following: boolean;
   recording: boolean;
   noteCount: number;
   loadPercent: number;
@@ -19,6 +21,8 @@ export class HudStore {
   private state: HudState = {
     view: "firstPerson",
     playing: false,
+    swimming: false,
+    following: false,
     recording: false,
     noteCount: 0,
     loadPercent: 0,

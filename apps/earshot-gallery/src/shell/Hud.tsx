@@ -7,7 +7,7 @@ import type { GalleryInternal, ViewMode } from "./types";
 function Compass({ g }: { g: GalleryInternal }) {
   const s = useSyncExternalStore(g.hud.subscribe, g.hud.get);
   return (
-    <svg className="sg-compass" viewBox="0 0 100 100" role="img" aria-label="聽覺羅盤：展品相對於你面對方向的位置">
+    <svg className="sg-compass" viewBox="0 0 100 100" role="img" aria-label="Exhibit locations relative to your heading">
       <circle cx="50" cy="50" r="46" fill="rgba(13,11,9,.6)" stroke="rgba(236,228,211,.16)" />
       <path d="M50 50 L33 12 A42 42 0 0 1 67 12 Z" fill="rgba(236,228,211,.1)" />
       <circle cx="50" cy="50" r="3" fill="#ece4d3" />
@@ -43,31 +43,45 @@ export function Hud({ g, onLeave, children }: { g: GalleryInternal; onLeave?: ()
     return (
       <div className="sg-hud sg-remix">
         <div className="sg-wordmark">
-          <span>跳台混音</span>
+          <span>Jump Remix</span>
           <span>Earshot Gallery</span>
         </div>
-        <section className="sg-ambience" aria-label="環境聲">
+        <section className="sg-ambience" aria-label="Ambience">
           <button disabled={!s.present.bird} onClick={() => g.changeSound("bird")}>
-            {!s.present.bird ? "飛鳥已收回" : a.owl ? "夜梟" : "啁啾"} ⇄
+            {!s.present.bird ? "Bird away" : a.owl ? "Owl" : "Chirps"} ⇄
           </button>
-          <button onClick={() => g.changeSound("fountain")}>{a.surf ? "海浪" : "噴泉"} ⇄</button>
+          <button onClick={() => g.changeSound("fountain")}>{a.surf ? "Surf" : "Fountain"} ⇄</button>
           <button aria-pressed={a.muted} onClick={() => g.setAmbience({ ...a, muted: !a.muted })}>
-            只聽音樂
+            Music only
           </button>
         </section>
         <div className="sg-remix-tools">
           <button className="sg-text-btn" onClick={g.resetMix}>
-            重來　R
+            Reset · R
           </button>
           <button className="sg-text-btn" onClick={() => setView("firstPerson")}>
-            回展廳 ↗
+            Gallery ↗
           </button>
         </div>
-        <section className="sg-looper" aria-label="琴鍵循環">
-          <button aria-pressed={s.recording} disabled={s.noteCount >= maxNotes} onClick={g.toggleRecording}>
-            {s.recording ? "● 停止疊錄" : s.noteCount === 0 ? "○ 錄下琴鍵" : s.noteCount >= maxNotes ? "已錄滿" : "○ 繼續疊錄"} <kbd>L</kbd>
+        <section className="sg-visits" aria-label="Explore the room">
+          <button onClick={() => g.visit("pool")}>
+            {s.swimming ? "Jump out" : "Dive in"} <kbd>P</kbd>
           </button>
-          {s.noteCount > 0 && <button onClick={g.clearNotes}>清除 {s.noteCount} 音</button>}
+          {s.present.bird && (
+            <button aria-pressed={s.following} onClick={g.callBird}>
+              {s.following ? "Release bird" : "Call bird"} <kbd>B</kbd>
+            </button>
+          )}
+          <button onClick={() => g.visit("radio")}>
+            Radio <kbd>T</kbd>
+          </button>
+        </section>
+        <section className="sg-looper" aria-label="Melody loop">
+          <button aria-pressed={s.recording} disabled={s.noteCount >= maxNotes} onClick={g.toggleRecording}>
+            {s.recording ? "● Stop recording" : s.noteCount === 0 ? "○ Record keys" : s.noteCount >= maxNotes ? "Loop full" : "○ Overdub"}{" "}
+            <kbd>L</kbd>
+          </button>
+          {s.noteCount > 0 && <button onClick={g.clearNotes}>Clear ({s.noteCount})</button>}
         </section>
         <div className="sg-mix">
           <div className="sg-layers">
@@ -80,26 +94,28 @@ export function Hud({ g, onLeave, children }: { g: GalleryInternal; onLeave?: ()
             ))}
           </div>
           <p aria-live="polite">
-            {s.recording
-              ? "跳上琴鍵錄音，每四小節循環"
-              : s.noteCount > 0
-                ? "旋律循環中，可以繼續試彈"
-                : layers.every((k) => s.mix[k])
-                  ? "四軌齊奏，再跳一次可關閉該聲部"
-                  : layers.every((k) => !s.mix[k])
-                    ? "跳上唱片加回音樂"
-                    : "跳唱片混音　踩琴鍵彈奏　點收音機錄音"}
+            {s.swimming
+              ? "Swim with WASD or tap the water · Space to jump out"
+              : s.recording
+                ? "Recording keys · 4-bar loop"
+                : s.noteCount > 0
+                  ? "Loop playing · Jump on the keys to play along"
+                  : layers.every((k) => s.mix[k])
+                    ? "Full mix · Jump again to mute a part"
+                    : layers.every((k) => !s.mix[k])
+                      ? "Jump on a record to bring the music back"
+                      : "Jump on records to mix · Visit the radio to record"}
           </p>
         </div>
-        <div className="sg-remix-keys">WASD 移動　空白鍵 跳躍　1–4 唱片　5–9 琴鍵</div>
+        <div className="sg-remix-keys">WASD move · Space jump · 1–4 records · 5–9 keys</div>
       </div>
     );
   return (
     <div className={"sg-hud" + (s.playing ? "" : " is-entry")}>
       {!s.playing && (
         <div className="sg-entry">
-          <h1>會搬家的聲音展覽館</h1>
-          <p>戴上耳機，跳上唱片改變歌曲，或在展廳裡循著聲音漫遊。</p>
+          <h1>Earshot Gallery</h1>
+          <p>Put on headphones. Jump between records or follow sounds through the gallery.</p>
           <div className="sg-choices">
             <button
               disabled={s.loading === "loading"}
@@ -109,7 +125,7 @@ export function Hud({ g, onLeave, children }: { g: GalleryInternal; onLeave?: ()
                 g.emit("start");
               }}
             >
-              跳台混音
+              Jump Remix
             </button>
             <button
               disabled={s.loading === "loading"}
@@ -119,22 +135,22 @@ export function Hud({ g, onLeave, children }: { g: GalleryInternal; onLeave?: ()
                 g.emit("start");
               }}
             >
-              開始聆聽
+              Explore Gallery
             </button>
           </div>
           <div className="sg-load-slot">
             {failed ? (
-              <span role="alert">音樂載入失敗，請再點一次重試。</span>
+              <span role="alert">Audio failed to load. Choose a mode to retry.</span>
             ) : percent < 100 || s.loading === "loading" ? (
               <div className="sg-loading">
                 <div className="sg-load-caption">
-                  <span role="status">{percent < 90 ? "正在載入音樂" : percent < 100 ? "正在準備音軌" : "正在開啟音訊"}</span>
+                  <span role="status">{percent < 90 ? "Loading music" : percent < 100 ? "Preparing tracks" : "Starting audio"}</span>
                   <strong>{percent}%</strong>
                 </div>
                 <div
                   className="sg-load-track"
                   role="progressbar"
-                  aria-label="音樂載入進度"
+                  aria-label="Music loading progress"
                   aria-valuenow={percent}
                   aria-valuemin={0}
                   aria-valuemax={100}
@@ -143,16 +159,16 @@ export function Hud({ g, onLeave, children }: { g: GalleryInternal; onLeave?: ()
                 </div>
               </div>
             ) : (
-              <span role="status">音樂已就緒，選擇上方模式開始。</span>
+              <span role="status">Audio ready. Choose a mode to begin.</span>
             )}
           </div>
-          <span className="sg-entry-brand">Earshot Gallery</span>
+          <span className="sg-entry-brand">Audiorective</span>
         </div>
       )}
 
       <div className="sg-wordmark">
-        <span>會搬家的聲音展覽館</span>
         <span>Earshot Gallery</span>
+        <span>Spatial audio</span>
       </div>
 
       <div className="sg-console-slot">{children}</div>
@@ -162,34 +178,34 @@ export function Hud({ g, onLeave, children }: { g: GalleryInternal; onLeave?: ()
       <div className="sg-bottomright">
         <div className="sg-controls">
           <button className="sg-text-btn sg-amber" onClick={() => setView("remix")}>
-            跳台混音
+            Jump Remix
           </button>
-          <div role="group" aria-label="視角">
+          <div role="group" aria-label="Camera">
             <button
               className={"sg-text-btn" + (s.view === "firstPerson" ? " is-on" : "")}
               aria-pressed={s.view === "firstPerson"}
               onClick={() => setView("firstPerson")}
             >
-              第一人稱
+              First person
             </button>
             <button
               className={"sg-text-btn" + (s.view === "topDown" ? " is-on" : "")}
               aria-pressed={s.view === "topDown"}
               onClick={() => setView("topDown")}
             >
-              俯瞰
+              Overhead
             </button>
           </div>
           <button className="sg-text-btn" onClick={() => g.emit("toggle", "bird")}>
-            {s.present.bird ? "收回飛鳥" : "放出飛鳥"}
+            {s.present.bird ? "Hide bird" : "Show bird"}
           </button>
           {onLeave && (
             <button className="sg-text-btn" onClick={onLeave}>
-              離開展廳
+              Leave
             </button>
           )}
         </div>
-        <p className="sg-hint">WASD 走動 · 拖曳轉頭 · V 俯瞰</p>
+        <p className="sg-hint">WASD move · Drag to look · V switch view</p>
       </div>
     </div>
   );

@@ -48,21 +48,21 @@ export interface SceneBinding {
 }
 
 /** The words on the in-scene labels. `radio` follows its parent. */
-const KIND: Record<ExhibitId, string> = { radio: "在旋轉台上", bird: "頭頂繞圈", fountain: "固定不動" };
+const KIND: Record<ExhibitId, string> = { radio: "On turntable", bird: "Circling above", fountain: "Stationary" };
 const DETAIL = {
   radio: {
-    turntable: "放在旋轉台上，台子八秒轉一圈，聲音就繞著你轉。",
-    table: "放在木桌上，它不動，聲音就留在原地。",
+    turntable: "The sound circles you once every eight seconds.",
+    table: "The radio stays in one place on the table.",
   },
-  bird: "沿著空中的圈飛，聲音從頭頂掠過。",
-  fountain: "固定不動，靠近才聽得清楚。",
+  bird: "Follow its call as it flies overhead.",
+  fountain: "Walk closer to hear the water.",
 };
 
 const dirName = (a: number) => {
   const abs = Math.abs(a);
-  if (abs < 15) return "正前方";
-  if (abs > 165) return "正後方";
-  return (a < 0 ? "左" : "右") + (abs < 90 ? "前" : "後");
+  if (abs < 15) return "Ahead";
+  if (abs > 165) return "Behind";
+  return (abs < 90 ? "Front " : "Rear ") + (a < 0 ? "left" : "right");
 };
 
 const frac = (x: number) => Math.min(1, Math.max(0, x));
@@ -89,6 +89,8 @@ export function bindScene(g: Gallery): SceneBinding {
     eng.fountainNoise.setWater(surf, muted);
   }
   offs.push(g.on("ambience", ambience));
+  offs.push(g.on("birdCall", () => eng.birdSong.answer()));
+  offs.push(g.on("splash", () => eng.fountainNoise.splash()));
 
   const ears = new ListenerAnchor(eng);
   o.head.add(ears);
@@ -219,18 +221,18 @@ export function bindScene(g: Gallery): SceneBinding {
         const onTable = eng.ui.radioOn.value === "table";
         for (const i of items) {
           const id = i.id;
-          const where = `${i.distance.toFixed(1)} 公尺 · ${dirName(i.angleDeg)} ${Math.abs(Math.round(i.angleDeg))}°`;
+          const where = `${i.distance.toFixed(1)} m · ${dirName(i.angleDeg)} ${Math.abs(Math.round(i.angleDeg))}°`;
           const info: ExhibitInfo =
             id === "radio"
               ? {
-                  kind: onTable ? "在木桌上" : KIND.radio,
+                  kind: onTable ? "On table" : KIND.radio,
                   where,
                   detail: DETAIL.radio[onTable ? "table" : "turntable"],
                   action: {
-                    text: onTable ? "搬回旋轉台 →" : "搬到木桌 →",
+                    text: onTable ? "Return to turntable →" : "Move to table →",
                     onClick: () => void session.binding?.dropRadio(onTable ? "turntable" : "table"),
                   },
-                  alt: "或直接拖過去",
+                  alt: "or drag the radio",
                 }
               : { kind: KIND[id], where, detail: DETAIL[id] };
           g.setLabel(id, info);

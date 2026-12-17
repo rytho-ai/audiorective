@@ -28,6 +28,8 @@ export interface GalleryEvents {
   start: () => void;
   strike: (index: number, repeat: boolean) => void;
   clearNotes: () => void;
+  birdCall: () => void;
+  splash: () => void;
   ambience: (settings: Ambience) => void;
   remix: (mix: Mix | null) => void;
   frame: (dt: number) => void;
@@ -92,6 +94,8 @@ export interface GalleryInternal extends Gallery {
   jumpTo: (key: Layer) => void;
   changeSound(id: "bird" | "fountain"): void;
   setAmbience: (settings: Ambience) => void;
+  callBird(): void;
+  visit(id: "pool" | "radio"): void;
   toggleRecording(): void;
   clearNotes(): void;
   resetMix: () => void;

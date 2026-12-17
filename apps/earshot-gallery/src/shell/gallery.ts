@@ -114,6 +114,8 @@ export function createGallery(container: HTMLElement): GalleryInternal {
     remix: new Set(),
     strike: new Set(),
     clearNotes: new Set(),
+    birdCall: new Set(),
+    splash: new Set(),
     ambience: new Set(),
     pick: new Set(),
     drop: new Set(),
@@ -143,9 +145,16 @@ export function createGallery(container: HTMLElement): GalleryInternal {
       emit("strike", index, recording);
       if (recording) hud.set({ noteCount: noteCount + 1, recording: noteCount + 1 < maxNotes });
     },
+    (swimming) => {
+      hud.set({ swimming });
+      if (swimming) emit("splash");
+    },
+    () => api.toggleRecording(),
   );
   scene.add(remix.stage);
   const savedPosition = new THREE.Vector3();
+  let radioOnTable = false;
+  const tableRotation = new THREE.Quaternion();
   let savedYaw = 0,
     savedPitch = 0;
   let t = 0;
@@ -162,6 +171,18 @@ export function createGallery(container: HTMLElement): GalleryInternal {
     const k = keyName(e);
     if (!hud.get().playing) return;
     if (view === "remix") {
+      if (!e.repeat && k === "b") {
+        api.callBird();
+        return;
+      }
+      if (!e.repeat && k === "p") {
+        api.visit("pool");
+        return;
+      }
+      if (!e.repeat && k === "t") {
+        api.visit("radio");
+        return;
+      }
       const n = Number(k) - 5;
       const key = notes[n] !== undefined ? n : layers[Number(k) - 1];
       if (k === " " || key !== undefined) {
@@ -271,8 +292,11 @@ export function createGallery(container: HTMLElement): GalleryInternal {
     if (e.button !== 0) return;
     if (view === "remix") {
       const target = remixTarget(e);
-      if (target === "bird" || target === "fountain") api.changeSound(target);
-      else if (target === "radio") api.toggleRecording();
+      if (target === "bird") api.callBird();
+      else if (target === "fountain") {
+        const water = new THREE.Vector3();
+        if (floorPoint(e, 0.4, water)) remix.swimTo(water.x, water.z);
+      } else if (target === "radio") api.visit("radio");
       else if (target !== null) remix.jump(target);
       return;
     }
@@ -426,6 +450,7 @@ export function createGallery(container: HTMLElement): GalleryInternal {
    * After the labels are placed, each exhibit placard in turn (fountain, radio, bird) is lifted by CSS `translate` (which stacks on the
    * renderer's own transform) just far enough to clear everything placed before it. The table's own label stops saying "empty" when the radio is on it. */
   const DODGE = [0, -26, -52, 26, 52, -78, 78, -104, 104, -130, 130, -156, 156];
+  const shifts: Partial<Record<ExhibitId, number>> = {};
   const lift: Partial<Record<ExhibitId, number>> = {};
   const overlaps = (a: DOMRect, b: DOMRect) => a.left < b.right + 6 && a.right > b.left - 6 && a.top < b.bottom + 4 && a.bottom > b.top - 4;
   const setLineText = (e: HTMLElement, text: string) => {
@@ -433,21 +458,37 @@ export function createGallery(container: HTMLElement): GalleryInternal {
   };
   function declutterPlacards() {
     const onTable = ex.radio.object.parent === tb.tableSpot;
-    setLineText(tb.sub, onTable ? "收音機在上面" : "空著，可以放東西");
+    setLineText(tb.sub, onTable ? "Radio on table" : "Drop the radio here");
     tb.label.position.x = onTable ? -0.8 : 0; // step aside so the radio's stem does not cross it
     const settled = blend >= 1;
+    const bounds = labels.domElement.getBoundingClientRect();
+    const mixer = container.parentElement?.querySelector<HTMLElement>(".sg-console-slot");
     const placed: DOMRect[] = Array.from(labels.domElement.querySelectorAll<HTMLElement>(".sg-plac-table .sg-card, .sg-plac-you"))
       .filter((el) => el.offsetParent)
       .map((el) => el.getBoundingClientRect());
+    if (mixer && bounds.width < 660) placed.push(mixer.getBoundingClientRect());
     for (const id of ["fountain", "radio", "bird"] as const) {
       const el = ex[id].placard;
       let next = 0;
       if (settled && el.offsetParent) {
-        const r = ex[id].card.getBoundingClientRect();
+        const card = ex[id].card;
+        const r = card.getBoundingClientRect();
+        const left = r.left - (shifts[id] ?? 0);
+        // Keep labels readable near the edge, without pulling off-screen exhibits into view.
+        const shift =
+          left + r.width > bounds.left && left < bounds.right ? THREE.MathUtils.clamp(left, bounds.left + 8, bounds.right - 8 - r.width) - left : 0;
+        if (shift !== (shifts[id] ?? 0)) {
+          shifts[id] = shift;
+          card.style.translate = shift ? shift + "px" : "";
+        }
+        r.x = left + shift;
         const cur = lift[id] ?? 0;
         const at = (d: number) => new DOMRect(r.left, r.top - cur + d, r.width, r.height);
         const base = id === "radio" && onTable ? -34 : 0; // on the table the placard rides higher, clear of the model
-        next = DODGE.map((d) => d + base).find((d) => !placed.some((o) => overlaps(at(d), o))) ?? base;
+        const options = DODGE.map((d) => d + base);
+        if (bounds.width < 660) options.push(182, 208, 234, 260, 286, 312, 338, 364, 390);
+        next =
+          options.find((d) => at(d).top >= bounds.top + 4 && at(d).bottom <= bounds.bottom - 4 && !placed.some((o) => overlaps(at(d), o))) ?? base;
         placed.push(at(next));
       }
       if (next !== (lift[id] ?? 0)) {
@@ -462,6 +503,8 @@ export function createGallery(container: HTMLElement): GalleryInternal {
   const fwd = new THREE.Vector2();
   const right = new THREE.Vector2();
   let birdPhase = L.bird.phase0;
+  const birdTarget = new THREE.Vector3();
+  let companion = 0;
 
   function step(dt: number) {
     t += dt;
@@ -469,8 +512,15 @@ export function createGallery(container: HTMLElement): GalleryInternal {
     recordLight.visible = hud.get().recording;
     birdPhase = L.bird.phase0 + (t / L.bird.period) * TAU;
     const B = L.bird;
+    const follow = view === "remix" && hud.get().following;
+    companion = view === "remix" ? THREE.MathUtils.damp(companion, follow ? 1 : 0, 4, dt) : 0;
+    birdGuide.visible = hud.get().present.bird && companion < 0.1;
     bird.object.position.set(B.cx + Math.cos(birdPhase) * B.ax, B.y + Math.sin(birdPhase) * B.dy, B.cz + Math.sin(birdPhase) * B.az);
-    bird.object.rotation.y = Math.atan2(-Math.sin(birdPhase) * B.ax, Math.cos(birdPhase) * B.az);
+    const listener = v.visitor.position;
+    birdTarget.set(listener.x + (listener.x > 2.85 ? -0.57 : 0.57), listener.y + 1.04 + Math.sin(t * 4) * 0.07, listener.z - 0.16);
+    bird.object.position.lerp(birdTarget, companion);
+    bird.object.scale.setScalar(1 - 0.42 * companion);
+    bird.object.rotation.y = (1 - companion) * Math.atan2(-Math.sin(birdPhase) * B.ax, Math.cos(birdPhase) * B.az) - companion * 0.56;
 
     // head turn
     const turn = (down.has("ArrowLeft") ? 1 : 0) - (down.has("ArrowRight") ? 1 : 0);
@@ -584,6 +634,15 @@ export function createGallery(container: HTMLElement): GalleryInternal {
       emit("ambience", ambience);
     },
     keyLights: remix.keyLights,
+    callBird() {
+      if (view === "remix" && hud.get().present.bird) {
+        hud.set({ following: !hud.get().following });
+        if (hud.get().following) emit("birdCall");
+      }
+    },
+    visit(id) {
+      if (view === "remix") remix.jump(id === "pool" && hud.get().swimming ? "shore" : id);
+    },
     toggleRecording() {
       const { noteCount, recording } = hud.get();
       if (view === "remix" && noteCount < maxNotes) hud.set({ recording: !recording });
@@ -595,6 +654,7 @@ export function createGallery(container: HTMLElement): GalleryInternal {
     resetMix() {
       if (view === "remix") {
         vel.set(0, 0);
+        hud.set({ following: false });
         remix.reset();
         api.clearNotes();
         api.setAmbience(galleryAmbience);
@@ -624,7 +684,7 @@ export function createGallery(container: HTMLElement): GalleryInternal {
         removedFrom[id] = o.parent;
         o.parent?.remove(o);
       }
-      if (id === "bird") birdGuide.visible = present;
+      if (id === "bird" && !present) hud.set({ following: false });
       hud.set({ present: { ...hud.get().present, [id]: present } });
     },
     isPresent: (id) => hud.get().present[id],
@@ -652,7 +712,16 @@ export function createGallery(container: HTMLElement): GalleryInternal {
         const game = mode === "remix";
         labels.domElement.hidden = game;
         remix.visible(game);
+        fountain.setPlayable(game);
+        hud.set({ swimming: false, following: false });
         if (game) {
+          radioOnTable = radio.object.parent === tb.tableSpot;
+          if (radioOnTable) {
+            tableRotation.copy(radio.object.quaternion);
+            turntable.add(radio.object);
+            radio.object.position.set(L.radioHome.x, L.radioHome.y, L.radioHome.z);
+            radio.object.rotation.set(0, 0, 0);
+          }
           savedPosition.copy(v.visitor.position);
           savedYaw = yawOf();
           savedPitch = v.head.rotation.x;
@@ -660,6 +729,11 @@ export function createGallery(container: HTMLElement): GalleryInternal {
           remix.reset();
           api.setAmbience(galleryAmbience);
         } else {
+          if (radioOnTable) {
+            tb.tableSpot.add(radio.object);
+            radio.object.position.set(0, 0, 0);
+            radio.object.quaternion.copy(tableRotation);
+          }
           v.visitor.position.copy(savedPosition);
           v.visitor.rotation.y = savedYaw;
           v.head.rotation.x = savedPitch;

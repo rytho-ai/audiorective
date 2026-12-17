@@ -58,6 +58,9 @@ export class BirdSong extends AudioProcessor<{}, {}> {
   private _owl = false;
   private readonly _calls: [GainNode, GainNode];
 
+  answer() {
+    this._nextPhrase = this.context.currentTime + 0.22;
+  }
   setCall(owl: boolean, muted: boolean) {
     const now = this.context.currentTime;
     if (owl !== this._owl) this._nextPhrase = now + 0.05;
@@ -144,6 +147,18 @@ export class FountainNoise extends AudioProcessor<{}, {}> {
   private _started = false;
   private readonly _water: { hp: BiquadFilterNode; lp: BiquadFilterNode; shimmer: GainNode; lfoDepth: GainNode };
 
+  splash() {
+    const ctx = this.context,
+      now = ctx.currentTime;
+    const noise = new AudioBufferSourceNode(ctx, { buffer: this._src.buffer });
+    const filter = new BiquadFilterNode(ctx, { type: "lowpass", frequency: 4400 });
+    const envelope = new GainNode(ctx, { gain: 0 });
+    filter.frequency.exponentialRampToValueAtTime(360, now + 0.52);
+    envelope.gain.linearRampToValueAtTime(0.68, now + 0.024);
+    envelope.gain.exponentialRampToValueAtTime(0.001, now + 0.56);
+    noise.connect(filter).connect(envelope).connect(this._out);
+    noise.start(now, 0, 0.6);
+  }
   setWater(surf: boolean, muted: boolean) {
     const now = this.context.currentTime;
     const { hp, lp, shimmer, lfoDepth } = this._water;

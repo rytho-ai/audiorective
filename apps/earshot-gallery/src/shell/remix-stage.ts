@@ -2,13 +2,14 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { notes, initialMix, layers, type Layer, type Mix } from "../remix";
+import { LAYOUT } from "./types";
 import { glowTexture } from "./textures";
 
 export const pads = {
-  drums: { name: "鼓組", color: "#ff9161", x: -2.48, z: 1.96, height: 0.26 },
-  bass: { name: "貝斯", color: "#a89afe", x: -0.92, z: 0.62, height: 0.44 },
-  keys: { name: "鍵盤", color: "#68ebcb", x: 0.92, z: 0.62, height: 0.44 },
-  voice: { name: "人聲", color: "#ffcf66", x: 2.48, z: 1.96, height: 0.26 },
+  drums: { name: "Drums", color: "#ff9161", x: -2.48, z: 1.96, height: 0.26 },
+  bass: { name: "Bass", color: "#a89afe", x: -0.92, z: 0.62, height: 0.44 },
+  keys: { name: "Keys", color: "#68ebcb", x: 0.92, z: 0.62, height: 0.44 },
+  voice: { name: "Vocals", color: "#ffcf66", x: 2.48, z: 1.96, height: 0.26 },
 };
 const radius = 0.79;
 const characterScale = 0.82;
@@ -60,7 +61,7 @@ function headphones() {
   });
   let stride = 0,
     lift = 0;
-  function pose(dx: number, dz: number, air: boolean, dt: number, t: number, impact: number) {
+  function pose(dx: number, dz: number, air: boolean, dt: number, t: number, impact: number, swim: boolean) {
     const speed = Math.hypot(dx, dz);
     lift = THREE.MathUtils.damp(lift, air ? 1 : 0, 18, dt);
     if (speed > 0.001) {
@@ -75,8 +76,17 @@ function headphones() {
       arm.rotation.x = -s * walk * 0.68;
       arm.rotation.z = s * (0.24 + lift * 1.32);
     }
+    if (swim) {
+      for (const { leg, arm, s } of limbs) {
+        const stroke = t * 6 + (s * Math.PI) / 2;
+        leg.rotation.x = -0.85 + 0.28 * Math.cos(stroke);
+        arm.rotation.z = s * (1.12 + 0.45 * Math.sin(stroke));
+        arm.rotation.x = -0.56 + 0.85 * Math.cos(stroke);
+      }
+    }
+    body.rotation.x = THREE.MathUtils.damp(body.rotation.x, swim ? 0.32 : 0, 15, dt);
     head.position.y = 0.84 + Math.sin(t * 3) * 0.009;
-    head.rotation.x = -0.39 - lift * 0.13 + impact * 0.15;
+    head.rotation.x = -body.rotation.x - 0.39 - lift * 0.13 + impact * 0.15;
     head.rotation.z = 0.055 * Math.sin(t * 2) + 0.12 * lift;
     const blink = Math.min(1, Math.abs((t % 3.8) - 2) * 12);
     for (const eye of eyes) eye.scale.y = 0.14 + 0.86 * blink;
@@ -132,11 +142,25 @@ function record(key: Layer, stage: THREE.Group) {
 }
 
 const bars = notes.map((_, i) => ({ x: (i - 2) * 0.68, z: 2.78, height: 0.077 }));
-type Target = Layer | number;
+const pool = LAYOUT.fountain;
+const deck = LAYOUT.turntable;
+const stops = {
+  pool: { x: pool.x, z: pool.z + 0.38, height: 0 },
+  shore: { x: pool.x, z: pool.z + 1.54, height: 0 },
+  radio: { x: deck.x, z: deck.z, height: deck.platterTop },
+};
+type Target = Layer | number | keyof typeof stops;
 function point(key: Target) {
-  return typeof key === "number" ? bars[key] : pads[key];
+  if (typeof key === "number") return bars[key];
+  return key === "pool" || key === "shore" || key === "radio" ? stops[key] : pads[key];
 }
-export function buildRemix(visitor: THREE.Group, change: (mix: Mix) => void, strike: (index: number) => void) {
+export function buildRemix(
+  visitor: THREE.Group,
+  change: (mix: Mix) => void,
+  strike: (index: number) => void,
+  onSwim: (swimming: boolean) => void,
+  onRadio: () => void,
+) {
   const stage = new THREE.Group();
   const { body, pose } = headphones();
   visitor.add(body);
@@ -176,6 +200,30 @@ export function buildRemix(visitor: THREE.Group, change: (mix: Mix) => void, str
     new THREE.CircleGeometry(0.2 * characterScale, 32).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({ color: "#100e17", transparent: true, opacity: 0.65, depthWrite: false }),
   );
+  const ripples = Array.from({ length: 3 }, () =>
+    piece(
+      stage,
+      new THREE.RingGeometry(0.96, 1, 48).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: "#d1ffff", transparent: true, depthWrite: false }),
+    ),
+  );
+  let swimming = false;
+  let swimGoal: THREE.Vector2 | null = null;
+  let wake = 0;
+  function setSwimming(value: boolean) {
+    if (swimming === value) return;
+    swimming = value;
+    swimGoal = null;
+    wake = 0;
+    onSwim(value);
+  }
+  function swimTo(x: number, z: number) {
+    if (!swimming) {
+      jump("pool");
+      return;
+    }
+    swimGoal = new THREE.Vector2(x - pool.x, z - pool.z).clampLength(0, 0.78);
+  }
   let mix = initialMix();
   const pos = visitor.position;
   let flight: { start: THREE.Vector3; key: Target; elapsed: number; duration: number } | null = null;
@@ -183,6 +231,7 @@ export function buildRemix(visitor: THREE.Group, change: (mix: Mix) => void, str
     vy = 0,
     impact = 0;
   function reset() {
+    setSwimming(false);
     pos.set(0, 0, 2.07);
     visitor.rotation.y = 0;
     body.rotation.y = 0;
@@ -194,6 +243,10 @@ export function buildRemix(visitor: THREE.Group, change: (mix: Mix) => void, str
   }
   function jump(key?: Target) {
     if (airborne) return;
+    if (swimming) {
+      key ??= "shore";
+      setSwimming(false);
+    }
     airborne = true;
     if (key !== undefined) {
       const dest = point(key);
@@ -210,6 +263,7 @@ export function buildRemix(visitor: THREE.Group, change: (mix: Mix) => void, str
     const x = pos.x,
       z = pos.z;
     let landed = false;
+    let target: Target | undefined;
     if (flight) {
       const { key, start, duration } = flight;
       const dest = point(key);
@@ -220,16 +274,40 @@ export function buildRemix(visitor: THREE.Group, change: (mix: Mix) => void, str
         THREE.MathUtils.lerp(start.z, dest.z, u),
       );
       if (u === 1) {
+        target = key;
         flight = null;
         landed = true;
       }
+    } else if (swimming) {
+      if (velocity.length() > 0.12) swimGoal = null;
+      if (swimGoal) {
+        const dx = pool.x + swimGoal.x - pos.x,
+          dz = pool.z + swimGoal.y - pos.z;
+        const f = Math.min(1, (dt * 1.3) / Math.max(0.001, Math.hypot(dx, dz)));
+        pos.x += dx * f;
+        pos.z += dz * f;
+      } else {
+        pos.x += velocity.x * dt * 0.38;
+        pos.z += velocity.y * dt * 0.38;
+      }
+      const d = Math.hypot(pos.x - pool.x, pos.z - pool.z);
+      if (d > 0.78) {
+        pos.x = pool.x + ((pos.x - pool.x) * 0.78) / d;
+        pos.z = pool.z + ((pos.z - pool.z) * 0.78) / d;
+      }
     } else {
       pos.x = THREE.MathUtils.clamp(pos.x + velocity.x * dt, -3.48, 3.48);
-      pos.z = THREE.MathUtils.clamp(pos.z + velocity.y * dt, -0.18, 2.95);
+      pos.z = THREE.MathUtils.clamp(pos.z + velocity.y * dt, -2.55, 2.95);
+      const d = Math.hypot(pos.x - pool.x, pos.z - pool.z);
+      if (!airborne && d < 1.38) {
+        pos.x = pool.x + ((pos.x - pool.x) * 1.38) / d;
+        pos.z = pool.z + ((pos.z - pool.z) * 1.38) / d;
+      }
     }
     const key = layers.find((k) => Math.hypot(pos.x - pads[k].x, pos.z - pads[k].z) <= radius);
     const bar = bars.findIndex((b) => Math.abs(pos.x - b.x) <= 0.31 && Math.abs(pos.z - b.z) <= 0.26);
-    const h = key ? pads[key].height : bar >= 0 ? bars[bar].height : 0;
+    const onDeck = Math.hypot(pos.x - deck.x, pos.z - deck.z) < deck.radius;
+    const h = key ? pads[key].height : bar >= 0 ? bars[bar].height : onDeck ? deck.platterTop : 0;
     if (!flight && !landed) {
       if (airborne) {
         const lastY = pos.y;
@@ -246,16 +324,30 @@ export function buildRemix(visitor: THREE.Group, change: (mix: Mix) => void, str
       airborne = false;
       vy = 0;
       impact = 1;
-      if (key && pos.y > 0) {
+      if (target === "pool" || Math.hypot(pos.x - pool.x, pos.z - pool.z) < 1.12) setSwimming(true);
+      else if (target === "radio" || (onDeck && pos.y > 0)) onRadio();
+      else if (key && pos.y > 0) {
         mix = { ...mix, [key]: !mix[key] };
         discs[layers.indexOf(key)].hit();
         change(mix);
       } else if (bar >= 0 && pos.y > 0) strike(bar);
     }
+    if (swimming) pos.y = 0.03 + 0.028 * Math.sin(t * 4.5);
+    shadow.visible = !swimming;
+    wake += dt;
+    ripples.forEach((ring, i) => {
+      ring.visible = swimming;
+      if (!swimming) return;
+      const phase = ((wake + i * 0.4) % 1.2) / 1.2;
+      const limit = 1.04 - Math.hypot(pos.x - pool.x, pos.z - pool.z);
+      ring.scale.setScalar(Math.min(0.58, Math.max(0.24, limit)) * (0.38 + phase * 0.62));
+      ring.position.set(pos.x, 0.445, pos.z);
+      ring.material.opacity = (1 - phase) * 0.82;
+    });
     shadow.position.set(pos.x, h + 0.014, pos.z);
     shadow.scale.setScalar(1 - Math.max(0, pos.y - h) * 0.23);
     impact *= Math.exp(-dt * 8);
-    pose(pos.x - x, pos.z - z, airborne, dt, t, impact);
+    pose(pos.x - x, pos.z - z, airborne, dt, t, impact, swimming);
     keys.forEach((k) => k.update());
     discs.forEach((d, i) => d.update(dt, mix[layers[i]], levels[layers[i]]));
   }
@@ -263,5 +355,5 @@ export function buildRemix(visitor: THREE.Group, change: (mix: Mix) => void, str
     stage.visible = body.visible = on;
   }
   visible(false);
-  return { keyLights, levels, stage, reset, jump, step, hit, visible };
+  return { swimTo, keyLights, levels, stage, reset, jump, step, hit, visible };
 }
