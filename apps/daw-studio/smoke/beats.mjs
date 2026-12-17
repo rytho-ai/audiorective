@@ -1,6 +1,6 @@
 // Beat analysis in the Waveform tab (Beat This! in a Worker): a rendered 100 BPM drum loop (32 s) is analysed, the beat ruler and its tempo
 // controls edit the saved grid, a trusted analysis warps the clip onto the song (in the same undo step) and a tempo edit keeps its beats on the
-// 120 BPM grid (checked in an offline render), Warp to project tempo and the Warp toggle redo it, and undo, save and reopen keep what they should. Needs the small model file; without it the check prints SKIP and exits 0:
+// 120 BPM grid (checked in an offline render), Re-warp from beats and the Warp toggle redo it, and undo, save and reopen keep what they should. Needs the small model file; without it the check prints SKIP and exits 0:
 //   apps/daw-studio/public/models/beat_this_small0.onnx  (the pinned small0 of huggingface.co/openmirlab/beat-this-onnx, sha256 74b5d843cf6a...)
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
@@ -386,12 +386,12 @@ await run("beats", async ({ newStudio }) => {
   await page.locator('[data-role="undo"]').click();
   await page.waitForFunction((id) => window.app.project.tracks.flatMap((t) => t.clips).find((c) => c.id === id).warp?.mode === "stretch", ids.clipA);
 
-  // ---- Warp to project tempo from the saved grid does the same in one step, and the render still lands on the grid
+  // ---- Re-warp from beats from the saved grid does the same in one step, and the render still lands on the grid
   await page.locator('[data-role="beat-warp"]').waitFor();
   await page.locator('[data-role="beat-warp"]').click();
   await page.waitForFunction(() => /Warp|對齊/.test(document.querySelector('[data-role="beat-status"]')?.textContent ?? ""));
   assert.equal((await grid(ids.clipA)).beats.length, gridBefore.beats.length, "the grid survives");
-  await checkRender("after Warp to project tempo");
+  await checkRender("after Re-warp from beats");
 
   // ---- save and reopen keeps the grid and the warp
   const reopened = await page.evaluate(async (id) => {

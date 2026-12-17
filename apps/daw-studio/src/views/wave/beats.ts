@@ -1,7 +1,7 @@
 /**
  * Beats in the Waveform tab: Analyze beats (Beat This! in a Worker), the beat ruler above the waveform with its tempo controls,
  * and the auto-warp that follows a trusted analysis: the clip is warped onto the song's bars (`warpFromBeats`) so it follows the tempo, in the same
- * undo step as the analysis. Warp to project tempo does the same again from the saved grid. The grid is saved with the song (the `studio.beats`
+ * undo step as the analysis. Re-warp from beats does the same again from the saved grid. The grid is saved with the song (the `studio.beats`
  * extension, keyed by clip id, in recording seconds), and every change is one undo step through `project.edit`.
  */
 import { cell, effect, untracked } from "@audiorective/core";
