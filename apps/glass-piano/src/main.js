@@ -1,5 +1,5 @@
 import { attach as attachThree } from "@audiorective/threejs";
-import { attachRenderer, openAudio } from "@audiorective/sound-atlas/audio";
+import { attachRenderer, openAudio } from "./audio.js";
 import { playSound } from "@audiorective/core";
 import { buildHand, glassMaterial } from "./glass.js";
 const T = await import("three");
@@ -594,6 +594,44 @@ canvas.onpointermove = (e) => {
   if (canvas.hasPointerCapture(e.pointerId)) playKey(e.pointerId, pick(e));
 };
 canvas.onlostpointercapture = (e) => lift(e.pointerId);
+// The touch keyboard shares the same voice and sustain handling as the 3D keys.
+const keyboard = $("touchKeys");
+const touchKeys = new Map();
+let natural = 0;
+for (let n = 60; n <= 72; n++) {
+  const key = document.createElement("button");
+  const note = name(n);
+  key.dataset.note = String(n);
+  key.setAttribute("aria-label", note);
+  if (note.includes("♯")) {
+    key.className = "sharp";
+    key.style.left = natural * 12.5 + "%";
+  } else {
+    natural++;
+    key.textContent = note;
+  }
+  key.onclick = (e) => {
+    if (e.detail === 0) {
+      playKey("virtual", n);
+      setTimeout(() => lift("virtual"), 220);
+    }
+  };
+  keyboard.append(key);
+  touchKeys.set(n, key);
+}
+function glide(e) {
+  const note = document.elementFromPoint(e.clientX, e.clientY)?.dataset.note;
+  playKey(e.pointerId, Number(note));
+}
+keyboard.onpointerdown = (e) => {
+  e.preventDefault();
+  keyboard.setPointerCapture(e.pointerId);
+  glide(e);
+};
+keyboard.onpointermove = (e) => {
+  if (keyboard.hasPointerCapture(e.pointerId)) glide(e);
+};
+keyboard.onlostpointercapture = (e) => lift(e.pointerId);
 const letters = "awsedftgyhujkolp;";
 window.onkeydown = (e) => {
   if (e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -792,6 +830,7 @@ function frame(ms) {
   dirty--;
   const active = manual ? [] : score.filter((a) => a.start <= pos && pos < a.start + a.len);
   const down = manual ? new Set(pressed.keys()) : new Set(active.map((a) => a.n));
+  for (const [n, button] of touchKeys) button.classList.toggle("down", down.has(n));
   for (let [n, k] of keys) {
     k.d += ((down.has(n) ? 1 : 0) - k.d) * (1 - Math.exp(-dt * 48));
     k.group.rotation.x = 0.037 * k.d;

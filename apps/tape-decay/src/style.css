@@ -1,0 +1,473 @@
+* {
+  box-sizing: border-box;
+}
+:root {
+  color-scheme: dark;
+  --accent: #ffd18b;
+  --edge: #ffffff19;
+  --raised: #22252c;
+}
+body {
+  margin: 0;
+  background: #0e1014;
+  color: #f4f5f8;
+  font:
+    500 14px/1.45 system-ui,
+    sans-serif;
+}
+main {
+  width: min(96%, 1340px, max(910px, calc(200dvh - 640px)));
+  margin: auto;
+}
+section,
+aside,
+.identity,
+#extra,
+.tools,
+.readout,
+.switches,
+.pages,
+label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+section,
+.readout {
+  justify-content: space-between;
+}
+section {
+  padding: 15px 0;
+}
+.identity {
+  gap: 12px;
+  color: var(--accent);
+}
+h1 {
+  margin: 0;
+  font-size: clamp(19px, 2.3vw, 25px);
+  letter-spacing: -0.04em;
+  color: white;
+}
+button,
+select,
+label.file,
+summary {
+  cursor: pointer;
+  font: 600 13px system-ui;
+  color: #e9ebef;
+  line-height: 1.2;
+  transition:
+    background 0.15s,
+    border-color 0.15s;
+}
+button,
+select,
+label.file {
+  border-radius: 9px;
+  padding: 9px 12px;
+  min-height: 36px;
+  border: 1px solid var(--edge);
+  background: var(--raised);
+  touch-action: manipulation;
+}
+button:hover:not(:disabled),
+select:hover,
+label.file:hover {
+  border-color: #ffffff55;
+  background: #343944;
+}
+button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+button:focus-visible,
+select:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+button:disabled {
+  opacity: 0.44;
+  cursor: default;
+}
+#play,
+#play:hover,
+.tools button.selected,
+.pages button[aria-pressed="true"] {
+  background: var(--accent);
+  color: #15171a;
+  border-color: transparent;
+}
+#play {
+  min-width: 104px;
+  margin-left: 5px;
+}
+#film {
+  display: grid;
+  place-items: center;
+  width: 37px;
+  padding: 0;
+}
+#how,
+#reset {
+  background: transparent;
+  color: #c1c5ce;
+  border-color: transparent;
+}
+#how:hover,
+#reset:hover {
+  background: var(--raised);
+  color: #fff;
+}
+#reset {
+  font-size: 12px;
+}
+#frame {
+  position: relative;
+  overflow: hidden;
+  border-radius: 16px;
+  background: #080a10;
+}
+#stage {
+  display: block;
+  width: 100%;
+  aspect-ratio: 2;
+  touch-action: none;
+  cursor: crosshair;
+}
+#extra {
+  gap: 9px;
+  margin-top: 12px;
+  align-items: stretch;
+}
+.tools {
+  flex: 1 0 auto;
+  max-width: 100%;
+  align-content: flex-start;
+  border: 1px solid var(--edge);
+  background: #16191f;
+  border-radius: 14px;
+  padding: 11px 12px 13px;
+}
+.tools::before {
+  content: attr(aria-label);
+  flex-basis: 100%;
+  font: 600 10px/1.4 system-ui;
+  text-transform: uppercase;
+  letter-spacing: 0.13em;
+  color: var(--accent);
+  margin-bottom: 2px;
+}
+.tools:empty,
+.tools:not(:has(> :not([hidden]))) {
+  display: none;
+}
+.switches,
+.pages {
+  gap: 4px;
+}
+label:not(.file) {
+  font-size: 12px;
+  color: #c7cad4;
+  min-height: 34px;
+}
+input[type="range"] {
+  width: 86px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.file {
+  display: inline-flex;
+}
+.readout {
+  margin-top: 6px;
+}
+#info {
+  font:
+    500 12px/1.5 ui-monospace,
+    monospace;
+  color: var(--accent);
+}
+#tips,
+#notice {
+  font-size: 13px;
+  color: #acb2be;
+  margin: 3px 0 16px;
+  overflow-wrap: anywhere;
+}
+#notice {
+  color: var(--accent);
+}
+#notice:empty,
+[hidden],
+#leave {
+  display: none !important;
+}
+.film :is(section, footer, #tips, #notice) {
+  display: none;
+}
+.film main {
+  width: 100%;
+  min-height: 100dvh;
+  display: grid;
+  align-items: center;
+}
+.film #frame {
+  border-radius: 0;
+  width: min(100vw, 200dvh);
+  margin: auto;
+}
+.film #leave {
+  display: block !important;
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  z-index: 4;
+  opacity: 0;
+}
+.film #leave:focus-visible,
+.film #frame:hover #leave {
+  opacity: 1;
+}
+@media (hover: none) {
+  .film #leave {
+    opacity: 0.75;
+  }
+}
+@media (max-width: 740px) {
+  main {
+    width: 95%;
+  }
+  section {
+    padding: 12px 0;
+  }
+  aside {
+    gap: 4px;
+  }
+  #how {
+    font-size: 12px;
+    padding: 8px;
+  }
+  .identity {
+    gap: 6px;
+  }
+  .identity svg {
+    width: 23px;
+  }
+  #frame {
+    border-radius: 10px;
+  }
+  #extra {
+    gap: 7px;
+  }
+  .tools {
+    flex-basis: 100%;
+    padding: 10px;
+  }
+  button,
+  select,
+  label.file {
+    font-size: 13px;
+    min-height: 39px;
+    padding: 9px 11px;
+  }
+  #play {
+    margin: 0;
+    min-width: 80px;
+  }
+  #info {
+    max-width: 70%;
+  }
+}
+@media (max-width: 530px) {
+  aside {
+    width: 100%;
+  }
+  #play {
+    margin-left: auto;
+    min-width: 120px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  button,
+  select,
+  label.file {
+    transition: none;
+  }
+}
+
+.memoryShelf {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  box-sizing: border-box;
+  padding: 11px 14px;
+  border-radius: 12px;
+  background: linear-gradient(#3e342e, #271e1c 75%, #594233 96%, #2b211e);
+  border: 1px solid #66513e;
+  box-shadow: inset 0 4px 8px #110a0899;
+}
+#extra:has(.memoryShelf) {
+  width: 100%;
+  min-width: 0;
+}
+.cartridges {
+  display: flex;
+  overflow-x: auto;
+  flex: 1;
+  gap: 8px;
+  padding: 5px 3px 8px;
+  scrollbar-width: thin;
+  scrollbar-color: #ad8964 #201d19;
+}
+#extra .cartridges button {
+  position: relative;
+  flex: 1 0 88px;
+  max-width: 125px;
+  height: 76px;
+  padding: 5px 6px 13px;
+  border-radius: 5px;
+  border: 1px solid #766d5f;
+  background: linear-gradient(145deg, #474440, #141514 42%, #383632);
+  box-shadow: 0 5px 4px #140a07;
+  transition: transform 0.16s;
+}
+#extra .cartridges button[aria-pressed="true"] {
+  transform: translateY(-4px);
+  outline: 2px solid #ffca82;
+}
+.cartridges span {
+  display: block;
+  color: #302620;
+  border-radius: 3px 3px 0 0;
+  background: #ebdbb6;
+  font: bold 12px/20px monospace;
+  white-space: nowrap;
+  border-bottom: 6px solid var(--stripe);
+}
+.cartridges i {
+  display: block;
+  height: 26px;
+  background:
+    radial-gradient(circle at 22% 50%, #1d1c19 4px, #efe4c8 4.5px 7px, #28221e 7.5px 11px, transparent 12px),
+    radial-gradient(circle at 78% 50%, #1d1c19 4px, #efe4c8 4.5px 7px, #28221e 7.5px 11px, transparent 12px),
+    linear-gradient(#d8c8a7 23%, #4b3428 24% 75%, #d8c8a7 76%);
+  border-radius: 0 0 4px 4px;
+}
+.cartridges button:after {
+  content: "";
+  position: absolute;
+  bottom: 2px;
+  left: 18%;
+  width: 64%;
+  height: 9px;
+  border: 1px solid #111;
+  border-radius: 6px 6px 0 0;
+  background:
+    radial-gradient(circle at 20% 55%, #10100f 2px, transparent 3px), radial-gradient(circle at 80% 55%, #10100f 2px, transparent 3px), #433e36;
+}
+.machine {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 10px;
+  align-items: center;
+  color: #eedbc0;
+  font: 600 12px system-ui;
+}
+.machine label {
+  gap: 6px;
+}
+.machine input[type="range"] {
+  accent-color: #f9b365;
+  width: 84px;
+}
+.machine output {
+  color: #ffce90;
+  font: 12px monospace;
+  min-width: 34px;
+}
+.machine .timeDial {
+  display: grid;
+  grid-template-columns: 48px 1fr;
+  gap: 0 8px;
+}
+.timeDial output {
+  margin-left: 7px;
+}
+.machine .timeDial input[type="range"] {
+  width: 100%;
+  margin: 0;
+}
+.timeDial i {
+  position: relative;
+  grid-row: span 2;
+  touch-action: none;
+  cursor: grab;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: conic-gradient(#988b78, #fff3d8, #8b8277, #ebe4d3, #807369, #fff6e1, #988b78);
+  box-shadow:
+    0 3px 5px #140e0c,
+    0 0 0 2px #19150f,
+    inset 0 0 0 3px #6e6354;
+  transform: rotate(var(--angle));
+}
+.timeDial i:after {
+  content: "";
+  position: absolute;
+  left: 21px;
+  top: 3px;
+  height: 15px;
+  width: 3px;
+  background: #632819;
+}
+#extra .machine :is(select, button) {
+  padding: 7px;
+  font-size: 12px;
+  border-radius: 6px;
+  text-align: center;
+}
+@media (max-width: 1220px) {
+  .memoryShelf {
+    display: block;
+  }
+  .machine {
+    display: flex;
+    flex-wrap: wrap;
+    margin-top: 9px;
+    justify-content: space-between;
+  }
+}
+@media (max-width: 600px) {
+  .memoryShelf {
+    padding: 8px;
+  }
+  .machine .timeDial {
+    width: 100%;
+  }
+  .machine label {
+    gap: 4px;
+  }
+  .machine input[type="range"] {
+    width: 65px;
+  }
+  .machine {
+    gap: 10px 5px;
+  }
+}
+
+@media (max-width: 640px) {
+  .cartridges {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 9px;
+  }
+  #extra .cartridges button {
+    max-width: none;
+    height: 69px;
+  }
+}

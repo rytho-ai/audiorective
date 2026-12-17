@@ -1,4 +1,4 @@
-import { openAudio } from "@audiorective/sound-atlas/audio";
+import { openAudio } from "./audio.js";
 import { registerWorklet } from "@audiorective/core";
 import feedbackSource from "./feedback.js?raw";
 const $ = (s) => document.querySelector(s);

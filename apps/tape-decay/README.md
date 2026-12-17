@@ -1,7 +1,9 @@
 # Tape Decay
 
+On your first visit, the play guide opens automatically. Press `H` to reopen it and `Esc` to close it.
+
 Play a loop, switch between amplitude and frequency decay, then compare the snapshots at the same playback position.
 
-Run `pnpm --filter @audiorective/tape-decay dev` and open http://127.0.0.1:5418/ after [building the workspace dependencies](../sound-atlas/README.md).
+Run `pnpm --filter @audiorective/tape-decay dev` and open http://127.0.0.1:5418/ after building dependencies with `pnpm --filter "@audiorective/tape-decay^..." run build`.
 
-Build with `pnpm --filter @audiorective/tape-decay build`. Serve `dist/` directly or run `pnpm --filter @audiorective/tape-decay smoke` to exercise it in Chromium.
+Build with `pnpm --filter @audiorective/tape-decay build`. Serve `dist/` directly or run `pnpm --filter @audiorective/tape-decay smoke` to exercise it in Chromium. Install the browser once with `pnpm exec playwright install chromium` from the repository root.

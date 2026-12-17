@@ -275,3 +275,58 @@ footer,
 #cue {
   z-index: 1;
 }
+
+header .tools button {
+  font: 600 13px system-ui;
+  border-radius: 9px;
+  line-height: 1.25;
+  min-height: 36px;
+}
+#guide,
+#controls {
+  color: #e3d9ca;
+  padding: 7px 10px;
+  background: #171411bb;
+  border: 1px solid #f9d09827;
+}
+#controls[aria-expanded="true"] {
+  color: var(--gold);
+  border-color: var(--gold);
+}
+#demo,
+#demo:hover {
+  background: #f6cf95;
+  color: #261808;
+  border: 0;
+  padding: 8px 14px;
+}
+@media (max-width: 1100px) {
+  header .tools button {
+    font-size: 12px;
+  }
+  #guide,
+  #controls,
+  #demo {
+    padding: 7px;
+  }
+  nav {
+    gap: 6px;
+  }
+}
+@media (max-width: 560px) {
+  header .tools {
+    margin-left: auto;
+  }
+  header .tools button {
+    min-height: 32px;
+  }
+  #guide,
+  #controls,
+  #demo {
+    padding: 6px 7px;
+  }
+  nav {
+    gap: 4px;
+    justify-content: space-around;
+  }
+}

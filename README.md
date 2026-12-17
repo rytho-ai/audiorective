@@ -106,7 +106,7 @@ All packages use the `@audiorective/` scope and are released together under one 
 
 ## Examples
 
-Each one uses only the public packages. The demos run on the [showroom site](https://audiorective-showroom.vercel.app/showroom). Each app's README says how to run it.
+Each one uses only the public packages. The [showroom](https://audiorective-showroom.vercel.app/showroom) features a selection of demos. Each app's README says how to run it.
 
 | Example                                                                                     | What it shows                                                        | Main packages                                |
 | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | -------------------------------------------- |
@@ -121,7 +121,19 @@ Each one uses only the public packages. The demos run on the [showroom site](htt
 | [skiff-rack](./apps/skiff-rack)                                                             | A modular synth                                                      | rack, synth, clock                           |
 | [slab-sampler](./apps/slab-sampler)                                                         | A performance sampler with skip-back capture                         | pads, clock, recorder, effects               |
 | [earshot-gallery](./apps/earshot-gallery)                                                   | A walkable gallery with spatial audio                                | core, threejs, react                         |
-| [Sound Atlas](./apps/sound-atlas)                                                           | Fourteen playable instruments, workshops and musical worlds          | core, effects, threejs                       |
+| [Draw to Music](./apps/draw-to-music)                                                       | Paint and erase a score                                              | core, effects                                |
+| [Sound Clay](./apps/sound-clay)                                                             | Shape and fire playable pottery                                      | core, effects, threejs                       |
+| [Singing Garden](./apps/singing-garden)                                                     | Arrange a spatial choir                                              | core, effects, threejs                       |
+| [Brass Rain](./apps/brass-rain)                                                             | Conduct a suspended percussion sculpture                             | core, effects, threejs                       |
+| [Music Pinball](./apps/music-pinball)                                                       | Build and play a musical pinball board                               | core                                         |
+| [Light Table](./apps/light-table)                                                           | Patch a tabletop instrument                                          | core                                         |
+| [No-Input Mixer](./apps/no-input-mixer)                                                     | Explore a mixer feedback loop                                        | core                                         |
+| [Tape Decay](./apps/tape-decay)                                                             | Age and compare tape loops                                           | core, effects                                |
+| [Glass Piano](./apps/glass-piano)                                                           | Play a sampled piano with sustain                                    | core, threejs                                |
+| [Glass Trumpet](./apps/glass-trumpet)                                                       | Combine breath and valve fingering                                   | core, threejs, effects                       |
+| [Sound Loom](./apps/sound-loom)                                                             | Scratch a song and knit a pattern                                    | core, effects                                |
+| [Glassblower](./apps/glassblower)                                                           | Shape glass and tune it with water                                   | core, effects, threejs                       |
+| [Sonic Kaleidoscope](./apps/sonic-kaleidoscope)                                             | Compose with mirrored sound fragments                                | core, effects                                |
 | [Guitar Studio](./apps/guitar-studio)                                                       | Playable guitar, pedals, amp, microphone and live input              | effects, recorder, analysis                  |
 | [rhythm-game](./apps/rhythm-game)                                                           | A rhythm game with latency calibration                               | clock, midi, sequencer                       |
 | [auto-pitch](./apps/auto-pitch)                                                             | Live pitch correction of a voice                                     | analysis, effects, recorder                  |

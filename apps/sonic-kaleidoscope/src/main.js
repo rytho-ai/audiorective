@@ -38,15 +38,12 @@ import {
   grad,
   txt,
   info,
-} from "@audiorective/sound-atlas/stage";
-import { workshopTools, workshopPaper, engraving } from "@audiorective/sound-atlas/paper";
+} from "./stage.js";
+import { workshopTools, workshopPaper, engraving } from "./paper.js";
 // A moving sample window folded into mirror pairs, in sound and in glass.
 // Keep only short cuts so changing recordings can leave the collection intact.
 const shardBox = [];
 mount({
-  id: "prism",
-  type: "Kaleidoscope",
-  title: "Sonic Kaleidoscope",
   tip: "Turn the glass to scan the recording. Each pair of mirrors plays a grain forward and backward. Drag the waveform to jump. Collect up to six cuts across recordings. Tap gems to mute or restore them. Drag one onto another to swap cuts.",
   make() {
     source(() => nocturne(false));

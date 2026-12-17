@@ -1,7 +1,9 @@
 # Brass Rain
 
+On your first visit, the play guide opens automatically. Press `H` to reopen it and `Esc` to close it.
+
 Pull a suspended weight and release it. Try Orbit magnet to drive further collisions.
 
-Run `pnpm --filter @audiorective/brass-rain dev` and open http://127.0.0.1:5414/ after [building the workspace dependencies](../sound-atlas/README.md).
+Run `pnpm --filter @audiorective/brass-rain dev` and open http://127.0.0.1:5414/ after building dependencies with `pnpm --filter "@audiorective/brass-rain^..." run build`.
 
-Build with `pnpm --filter @audiorective/brass-rain build`. Serve `dist/` directly or run `pnpm --filter @audiorective/brass-rain smoke` to exercise it in Chromium.
+Build with `pnpm --filter @audiorective/brass-rain build`. Serve `dist/` directly or run `pnpm --filter @audiorective/brass-rain smoke` to exercise it in Chromium. Install the browser once with `pnpm exec playwright install chromium` from the repository root.

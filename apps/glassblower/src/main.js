@@ -33,13 +33,10 @@ import {
   c,
   playing,
   loop,
-} from "@audiorective/sound-atlas/stage";
-import { studio } from "@audiorective/sound-atlas/studio";
-import { workshopTools, engraving } from "@audiorective/sound-atlas/paper";
+} from "./stage.js";
+import { studio } from "./studio.js";
+import { workshopTools, engraving } from "./paper.js";
 mount({
-  id: "glass",
-  type: "Glassblower",
-  title: "Ember & Air",
   tip: "Hold B for a deeper note. Pinch inward for a brighter, shorter ring. Cool and Shatter, or open Water glasses. Drag up to add water and lower the pitch. Play keys 1–8.",
   make() {
     let heat = 1,

@@ -1,0 +1,102 @@
+#how {
+  cursor: pointer;
+  white-space: nowrap;
+}
+#instructions {
+  --ink: #ceb1ff;
+  box-sizing: border-box;
+  width: min(450px, calc(100vw - 28px));
+  max-height: 90dvh;
+  overflow: auto;
+  margin: auto;
+  padding: clamp(18px, 4vw, 31px);
+  border: 1px solid #ffffff30;
+  border-radius: 20px;
+  background: radial-gradient(ellipse at 0 0, color-mix(in srgb, var(--ink) 11%, transparent), transparent 58%), #15171b;
+  color: #f5f6f5;
+  box-shadow: 0 20px 70px #0008;
+  font: 400 14px/1.48 system-ui;
+  text-align: left;
+  letter-spacing: normal;
+  text-transform: none;
+}
+#instructions::backdrop {
+  background: #090b10a6;
+  backdrop-filter: blur(4px);
+}
+#instructions .intro,
+#instructions form {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+}
+#instructions .intro {
+  color: var(--ink);
+  font: 700 11px/1.4 monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+}
+#instructions h2 {
+  font: 650 clamp(21px, 5vw, 28px) / 1.2 system-ui;
+  color: white;
+  letter-spacing: -0.04em;
+  text-transform: none;
+  margin: 4px 0 0;
+}
+#instructions p {
+  margin: 18px 0;
+  color: #f3f3f3;
+  font: 500 16px/1.45 system-ui;
+}
+#instructions dl {
+  margin: 0 0 20px;
+}
+#instructions dl div {
+  border-top: 1px solid #ffffff20;
+  display: grid;
+  grid-template-columns: 5em 1fr;
+  gap: 9px;
+  padding: 13px 0;
+}
+#instructions dt {
+  color: var(--ink);
+  font-weight: 650;
+}
+#instructions dd {
+  margin: 0;
+  color: #c5c9d0;
+}
+#instructions form {
+  justify-content: space-between;
+  color: #b3b6bf;
+  font-size: 13px;
+  margin: 0;
+}
+#instructions kbd {
+  border: 1px solid #ffffff40;
+  border-radius: 5px;
+  padding: 2px 6px;
+}
+#instructions button {
+  color: #11151b;
+  background: var(--ink);
+  font: 700 14px system-ui;
+  border: 0;
+  border-radius: 22px;
+  cursor: pointer;
+  padding: 11px 24px;
+}
+#instructions button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+@media (max-width: 460px) {
+  #instructions dl div {
+    grid-template-columns: 1fr;
+    gap: 4px;
+    padding: 10px 0;
+  }
+  #instructions dd {
+    font-size: 13px;
+  }
+}

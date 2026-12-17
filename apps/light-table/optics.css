@@ -202,3 +202,50 @@
   flex: none;
   border-radius: 22px;
 }
+
+.optics aside {
+  gap: 12px;
+}
+.optics aside .row {
+  gap: 6px;
+}
+.optics aside .btn,
+.optics #patch,
+.optics #how {
+  font: 600 13px system-ui;
+  border-radius: 9px;
+  min-height: 36px;
+  padding: 8px 10px;
+  letter-spacing: normal;
+  cursor: pointer;
+}
+.optics #patch,
+.optics .start button {
+  border: none;
+  border-radius: 10px;
+  background: #88eedb;
+  color: #082c2a;
+}
+.optics #how {
+  margin: 0;
+}
+.optics aside .btn.on {
+  background: #88eedb;
+  color: #082c2a;
+}
+.optics aside button:hover {
+  border-color: #9be6dc;
+}
+.optics .row button[data-add] {
+  min-width: 44%;
+  flex: 1;
+}
+.optics .transport {
+  padding-top: 8px;
+}
+.optics .transport #patch {
+  flex: 1;
+}
+.optics aside .hint {
+  line-height: 1.45;
+}

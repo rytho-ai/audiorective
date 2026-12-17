@@ -25,13 +25,10 @@ import {
   max,
   exp,
   info,
-} from "@audiorective/sound-atlas/stage";
-import { studio } from "@audiorective/sound-atlas/studio";
+} from "./stage.js";
+import { studio } from "./studio.js";
 // The suspension points slide on individual retractable wires.
 mount({
-  id: "spring",
-  type: "Spring Sculpture",
-  title: "Brass Rain",
   tip: "Drag a weight or its hook. Couple two weights by tapping them in turn. Choose Record force, draw a magnetic path and release to loop. Orbit magnet follows the RPM dial. Choose a suspension and raise Wind to stir the weights.",
   make() {
     let orbit = false,

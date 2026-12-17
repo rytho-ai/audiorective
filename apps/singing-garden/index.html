@@ -5,21 +5,80 @@
   <link rel="icon" href="data:," />
   <title>Singing Garden</title>
   <main>
-    <article style="display: block">
+    <article>
       <div id="main">
         <section>
-          <h1 id="title"></h1>
-          <aside><button id="play">▶ Start</button><button id="reset">Reset</button><button id="film">Clean view</button></aside>
+          <div class="identity">
+            <svg viewBox="0 0 36 36" width="29" height="29" aria-hidden="true">
+              <path
+                d="M18 32 V15 Q2 17 4 4 Q17 2 18 15 M18 24 Q18 9 32 12 Q33 26 18 24 M9 32 H27"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+            <h1 id="title">Singing Garden</h1>
+          </div>
+          <aside>
+            <button type="button" id="how" aria-haspopup="dialog" aria-controls="instructions">How to play</button>
+            <button id="film" title="Clean view" aria-label="Clean view">
+              <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                <path d="M3 8V3H8M12 3H17V8M17 12V17H12M8 17H3V12" />
+              </svg>
+            </button>
+            <button id="play">▶ Start</button>
+          </aside>
         </section>
-        <div id="frame"><canvas width="2000" height="1000" id="stage"></canvas></div>
+        <div id="frame">
+          <canvas width="2000" height="1000" id="stage"></canvas><button id="leave" aria-label="Exit clean view">Exit view</button>
+        </div>
         <footer>
           <div id="extra"></div>
-          <output id="info"></output>
+          <div class="readout"><output id="info"></output><button id="reset">Reset session</button></div>
         </footer>
         <p id="tips"></p>
         <p id="notice" role="status"></p>
       </div>
     </article>
   </main>
+  <dialog id="instructions" aria-labelledby="instrument-name">
+    <div class="intro">
+      <svg viewBox="0 0 36 36" width="38" height="38" aria-hidden="true">
+        <path
+          d="M18 32 V15 Q2 17 4 4 Q17 2 18 15 M18 24 Q18 9 32 12 Q33 26 18 24 M9 32 H27"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </svg>
+      <div>
+        <span>How to play</span>
+        <h2 id="instrument-name">Singing Garden</h2>
+      </div>
+    </div>
+    <p>Grow a band and mix it by moving the players.</p>
+    <dl>
+      <div>
+        <dt>Start</dt>
+        <dd>Press Start and listen on headphones. Drag a singer left or right to place its voice.</dd>
+      </div>
+      <div>
+        <dt>Plant</dt>
+        <dd>Pick a singer or drummer, then tap an empty patch of grass. Choose Remove and tap a performer to take it out.</dd>
+      </div>
+      <div>
+        <dt>Explore</dt>
+        <dd>Try Night for a different arrangement. Cycle seasons lets the island change as it plays.</dd>
+      </div>
+    </dl>
+    <form method="dialog">
+      <span>Press <kbd>H</kbd> for help</span><button autofocus>Got it</button>
+    </form>
+  </dialog>
+  <script type="module" src="./src/guide.js"></script>
   <script type="module" src="./src/main.js"></script>
 </html>

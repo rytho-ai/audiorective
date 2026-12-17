@@ -6,11 +6,10 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5417 --strictPort",
     "build": "vite build --base ./",
-    "smoke": "node ../sound-atlas/tests/smoke.mjs no-input-mixer"
+    "smoke": "node ../../scripts/smoke-instrument.mjs"
   },
   "dependencies": {
     "@audiorective/core": "workspace:^",
-    "@audiorective/sound-atlas": "workspace:^",
     "three": "^0.182.0"
   },
   "devDependencies": {

@@ -1,5 +1,5 @@
 import { registerWorklet } from "@audiorective/core";
-import { openAudio } from "@audiorective/sound-atlas/audio";
+import { openAudio } from "./audio.js";
 // A no-input mixer: the only "source" is the mixer's own output, routed back in.
 // Web Audio only allows a cycle if a DelayNode sits in it (and clamps that delay to >= 128 samples).
 const NCH = 3,

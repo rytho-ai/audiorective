@@ -25,8 +25,8 @@ import {
   loop,
   min,
   info,
-} from "@audiorective/sound-atlas/stage";
-import { studio } from "@audiorective/sound-atlas/studio";
+} from "./stage.js";
+import { studio } from "./studio.js";
 function marbleAudio() {
   source(() => nocturne(false));
   const filter = ac.createBiquadFilter(),
@@ -45,9 +45,6 @@ function marbleAudio() {
   return { filter, wet };
 }
 mount({
-  id: "clay",
-  type: "Sound Clay",
-  title: "Resonant Glaze",
   tip: "Drag the clay or tap to knock. Slice lifts the top, Join fuses it back. Hollow opens a bowl. Fire a copy onto the shelf, then tap it or play keys 1–3. Rotate shelf to change key assignments. Replace overwrites the indicated slot.",
   make() {
     const { filter, wet } = marbleAudio();
@@ -161,7 +158,7 @@ mount({
       const shelf = [],
         markers = [],
         rings = [];
-      button("Rotate shelf", () => {
+      const rotate = button("Rotate shelf", () => {
         if (shelf.length < 2) {
           $("notice").textContent = "Fire at least two pieces first.";
           return;
@@ -170,6 +167,7 @@ mount({
         shelf.forEach(({ mesh }, i) => (mesh.position.y = rings[i].position.y - mesh.geometry.boundingBox.min.y * mesh.scale.x));
         playSlot(0);
       });
+      $("extra").querySelector('[aria-label="Shelf"]')?.append(rotate);
       const sliceTop = add(geo.clone(), ceramic, 0, 0, 0);
       sliceTop.visible = false;
       let next = 0,

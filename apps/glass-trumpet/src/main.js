@@ -1,6 +1,6 @@
 import { attach as attachThree } from "@audiorective/threejs";
 import { playSound } from "@audiorective/core";
-import { attachRenderer, openAudio, channel } from "@audiorective/sound-atlas/audio";
+import { attachRenderer, openAudio, channel } from "./audio.js";
 const B = await import("three");
 const $ = (id) => document.getElementById(id),
   canvas = $("stage"),

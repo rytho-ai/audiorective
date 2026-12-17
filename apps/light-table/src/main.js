@@ -1,4 +1,4 @@
-import { openAudio } from "@audiorective/sound-atlas/audio";
+import { openAudio } from "./audio.js";
 import { registerWorklet } from "@audiorective/core";
 // Each cable has an insert path and an optional parallel dry path.
 // Allocate the heavier processors only when an effect is selected.
@@ -145,8 +145,8 @@ function wireControls(aside) {
     tools.append(b);
   }
   tools.firstChild.click();
-  aside.firstElementChild.append(tools);
-  aside.firstElementChild.after(panel);
+  aside.querySelector("section").append(tools);
+  aside.querySelector("section").after(panel);
   $("wireFX").onchange = () => {
     selectedWire.insert($("wireFX").value, selectedWire.split);
     chooseWire(selectedWire);
@@ -1085,7 +1085,7 @@ if (depth) {
   const transport = document.createElement("div");
   transport.className = "row transport";
   transport.append(patch, pulse);
-  aside.firstElementChild.append(transport);
+  aside.querySelector("section").append(transport);
   let previous;
   patch.onclick = async () => {
     if (!rig) await start();

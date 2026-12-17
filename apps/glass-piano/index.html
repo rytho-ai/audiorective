@@ -235,26 +235,193 @@
         display: none;
       }
     }
-    .atlas header a,
-    .atlas header h1 {
+
+    body {
+      --key: #b6d9ff;
+    }
+    header,
+    footer {
+      background: #10141b;
+    }
+    header h1 {
+      font: 650 clamp(18px, 2vw, 24px) system-ui;
+      letter-spacing: -0.045em;
+    }
+    header nav {
+      gap: 5px;
+    }
+    main :is(button, select) {
+      cursor: pointer;
+      font: 600 13px system-ui;
+      border-radius: 9px;
+      min-height: 36px;
+      padding: 9px 13px;
+      border: 1px solid #ffffff19;
+      background: #202733;
+      color: #e2e8ef;
+    }
+    main :is(button, select):hover {
+      border-color: #ffffff66;
+    }
+    main :is(button, select):focus-visible {
+      outline: 2px solid var(--key);
+      outline-offset: 2px;
+    }
+    main button.on,
+    main button[aria-pressed="true"] {
+      color: var(--key);
+      border-color: color-mix(in srgb, var(--key) 42%, transparent);
+      background: color-mix(in srgb, var(--key) 12%, #10141b);
+    }
+    header #how {
+      border-color: transparent;
+      background: transparent;
+      color: #bfc8d6;
+      order: 4;
+    }
+    footer #play,
+    footer #blow,
+    footer #own.on,
+    footer #valves button.hit {
+      color: #121a21;
+      background: var(--key);
+    }
+    footer input {
+      accent-color: var(--key);
+    }
+    footer #play {
+      min-width: 88px;
+    }
+    footer #valves {
+      display: flex;
+      gap: 7px;
+    }
+    footer #valves button {
+      width: 46px;
+      height: 46px;
+      border-radius: 50%;
+      font-size: 16px;
+      box-shadow:
+        inset 0 2px 1px #ffffff22,
+        0 3px 1px #060911;
+      border-color: #d9e3f635;
+    }
+    footer #valves button.hit {
+      transform: translateY(3px);
+      box-shadow: none;
+    }
+    footer #blow {
+      min-height: 44px;
+    }
+    @media (max-width: 760px) {
+      main :is(button, select) {
+        padding: 7px 9px;
+        min-height: 34px;
+        font-size: 12px;
+      }
+      header #how {
+        position: absolute;
+        top: 7px;
+        right: 9px;
+      }
+      header {
+        position: relative;
+        display: grid;
+        gap: 8px;
+        padding: 10px 12px;
+      }
+      header h1 {
+        margin: 0;
+        line-height: 30px;
+      }
+      header nav {
+        width: 100%;
+        gap: 5px;
+      }
+      footer {
+        padding: 10px 12px;
+      }
+      footer #valves button {
+        width: 40px;
+        height: 40px;
+      }
+      footer #valves {
+        width: auto;
+      }
+      footer #blow {
+        min-height: 40px;
+      }
+      footer .airPanel {
+        gap: 7px;
+      }
+      footer #song {
+        min-width: 0;
+        max-width: 45vw;
+      }
+    }
+
+    #touchKeys {
       display: none;
     }
-    .atlas header {
-      padding: 8px 2%;
-      justify-content: flex-end;
-    }
-    .atlas footer {
-      padding: 10px 2%;
+    @media (max-width: 760px) and (orientation: portrait) {
+      figure {
+        height: min(70vw, 36dvh);
+      }
+      footer #touchKeys {
+        display: flex;
+        position: relative;
+        width: 100%;
+        height: clamp(112px, 18dvh, 175px);
+        margin: 14px 0 4px;
+        gap: 2px;
+        touch-action: none;
+        user-select: none;
+      }
+      #touchKeys button {
+        flex: 1;
+        min-width: 0;
+        padding: 0 0 9px;
+        display: flex;
+        align-items: flex-end;
+        justify-content: center;
+        touch-action: none;
+        background: linear-gradient(#b7c4d6, #fbfaf6 36%);
+        color: #495063;
+        box-shadow: inset 0 -6px #abb6c9;
+        border: 0;
+        border-radius: 3px 3px 7px 7px;
+        font: 600 12px system-ui;
+      }
+      #touchKeys .sharp {
+        position: absolute;
+        height: 60%;
+        width: 8%;
+        z-index: 1;
+        transform: translateX(-50%);
+        background: linear-gradient(#080a10, #262c38);
+        box-shadow:
+          inset 0 -6px #0b0c10,
+          1px 3px 5px #07081088;
+      }
+      #touchKeys .down {
+        background: var(--key);
+        box-shadow: inset 0 -2px #76a1cf;
+      }
+      footer {
+        gap: 12px;
+      }
+      #msg {
+        font-size: 13px;
+      }
     }
   </style>
-  <script>
-    if (new URLSearchParams(location.search).has("embed")) document.documentElement.classList.add("atlas");
-  </script>
+
   <main>
     <header>
-      <h1>Glass Etude<small>Glass Piano</small></h1>
+      <h1>Glass Piano</h1>
       <nav>
         <button id="inside" aria-pressed="false">Inside</button><button id="view">Angled</button><button id="hands" class="on">Glass Hands</button>
+        <button type="button" id="how" aria-haspopup="dialog" aria-controls="instructions">How to play</button>
       </nav>
     </header>
     <figure>
@@ -281,8 +448,46 @@
         <label>Tempo <input type="range" id="speed" min="46" max="148" value="88" /><output id="bpm">88 BPM</output></label
         ><button id="pedal">Sustain</button><button id="own">Free play</button>
       </nav>
+      <div id="touchKeys" aria-label="One octave keyboard" role="group"></div>
     </footer>
   </main>
+  <dialog id="instructions" aria-labelledby="instrument-name">
+    <div class="intro">
+      <svg viewBox="0 0 36 36" width="38" height="38" aria-hidden="true">
+        <path
+          d="M3 6 H33 V30 H3 Z M10 6 V19 H14 V6 M22 6 V19 H26 V6 M12 19 V30 M24 19 V30"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </svg>
+      <div>
+        <span>How to play</span>
+        <h2 id="instrument-name">Glass Piano</h2>
+      </div>
+    </div>
+    <p>Follow the glass hands or take over the keyboard.</p>
+    <dl>
+      <div>
+        <dt>Listen</dt>
+        <dd>Press Play and watch the fingers. Try Inside to see the mechanism behind each key.</dd>
+      </div>
+      <div>
+        <dt>Play</dt>
+        <dd>Choose Free play. Tap a key or play A, W, S, E, D for five rising notes.</dd>
+      </div>
+      <div>
+        <dt>Sustain</dt>
+        <dd>Hold Space while you play a chord. Lift your fingers, then release Space to hear the notes fade.</dd>
+      </div>
+    </dl>
+    <form method="dialog">
+      <span>Press <kbd>?</kbd> for help</span><button autofocus>Got it</button>
+    </form>
+  </dialog>
+  <script type="module" src="./src/guide.js"></script>
   <script type="module">
     try {
       await import("./src/main.js");

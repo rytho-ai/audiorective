@@ -43,17 +43,14 @@ import {
   meter,
   wave,
   info,
-} from "@audiorective/sound-atlas/stage";
-import { engraving } from "@audiorective/sound-atlas/paper";
+} from "./stage.js";
+import { engraving } from "./paper.js";
 let tapeMode = new URLSearchParams(location.search).get("decay") === "frequency" ? 1 : 0;
 const tapeTips = [
   "Each pass lowers the volume and keeps the current cutoff. Drag through the dust to erase a section.",
   "Each pass softens the highs and keeps earlier volume loss. Drag the cutoff line to adjust the tone.",
 ];
 mount({
-  id: "tape",
-  type: "Tape Decay",
-  title: "Fading Memory",
   tip: tapeTips[0],
   make() {
     source();

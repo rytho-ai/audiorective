@@ -1,7 +1,7 @@
 import { attach } from "@audiorective/threejs";
 import { attachRenderer } from "./audio.js";
 import { rev, bg, txt, max, c, draw, stage, $ } from "./stage.js";
-// WebGL shares the atlas transport. Keep one context alive between rooms.
+
 let gpu;
 const module3d = import("three");
 async function geometry(T, name) {

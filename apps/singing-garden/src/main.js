@@ -29,12 +29,9 @@ import {
   bus,
   loop,
   info,
-} from "@audiorective/sound-atlas/stage";
-import { studio } from "@audiorective/sound-atlas/studio";
+} from "./stage.js";
+import { studio } from "./studio.js";
 mount({
-  id: "garden",
-  type: "Singing Garden",
-  title: "Island Choir",
   tip: "Drag performers to mix them without changing their notes. Tap grass to plant. Cycle seasons changes the sky every 12 seconds and the music each dawn. Choose Listen and drag across the island to hear it from inside.",
   make() {
     const names = [
@@ -164,6 +161,11 @@ mount({
     for (const group of [choose.slice(0, firstDrum), choose.slice(firstDrum, remove), [choose[remove], daylight]]) {
       const row = document.createElement("div");
       row.style.cssText = "display:flex;flex-wrap:wrap;gap:6px";
+      if (group[0] === choose[remove]) {
+        $("extra").append(...group);
+        continue;
+      }
+      row.dataset.tool = group[0] === choose[0] ? "Voices" : "Drums";
       row.append(...group);
       $("extra").append(row);
     }

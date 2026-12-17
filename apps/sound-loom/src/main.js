@@ -41,8 +41,8 @@ import {
   tone,
   random,
   txt,
-} from "@audiorective/sound-atlas/stage";
-import { textile, brass, engraving, workshopPaper, workshopTools } from "@audiorective/sound-atlas/paper";
+} from "./stage.js";
+import { textile, brass, engraving, workshopPaper, workshopTools } from "./paper.js";
 import { registerWorklet, encodeWavBytes } from "@audiorective/core";
 import platterSource from "./platter.js?raw";
 // Analyse the unprocessed source once. Looking up a groove works at any
@@ -951,14 +951,34 @@ function scratchLoom() {
 const scratchTip =
   "Drop a song. Space plays or pauses. Drag the vinyl or threads, or hold ← or → to scratch backward or forward. Hold for 2 seconds to reach 6×. Release to play normally. Press 1–4 or tap a spool to change the sound without jumping. Tap the waveform to set its cue. Bass packs the pattern tighter, highs add highlights and hits start new motifs. Save cloth exports the last 60 seconds.";
 mount({
-  id: "loom",
-  type: "Sound Loom",
-  title: "Thread Song",
   tip: scratchTip,
   make() {
+    function arrangeTools() {
+      const dock = $("extra");
+      const layout = {
+        Record: ["Load song", "Restore track", "Jump to cue", "Restart song"],
+        Take: ["Replay take", "Save WAV", "New take"],
+        Textile: ["View cloth", "Save cloth"],
+      };
+      const controls = Array.from(dock.children).filter((el) => !el.matches(".needles,.memoryShelf,.mode-switch"));
+      const parts = Object.entries(layout).map(([name, tools]) => {
+        const box = document.createElement("div");
+        box.className = "tools";
+        box.setAttribute("role", "group");
+        box.setAttribute("aria-label", name);
+        dock.append(box);
+        return { name, tools, box };
+      });
+      for (const el of controls) {
+        const key = el.dataset.tool || el.getAttribute("aria-label") || el.querySelector("button,summary")?.textContent || el.textContent.trim();
+        const part = parts.find((p) => p.tools.includes(key)) || parts[0];
+        part.box.append(el);
+      }
+    }
     const views = [];
     let active;
     const toggle = button("Pattern loom", () => select(1 - active));
+    toggle.classList.add("mode-switch");
     function select(i) {
       if (active !== undefined) {
         const old = views[active];
@@ -971,6 +991,7 @@ mount({
       stage.setAttribute("aria-label", $("tips").textContent);
       if (!views[i]) {
         const scene = i ? patternLoom() : scratchLoom();
+        if (!i) arrangeTools();
         views[i] = { scene, controls: [...$("extra").children].filter((el) => el !== toggle) };
       } else $("extra").append(...views[i].controls);
       if (playing) views[i].scene.start?.();

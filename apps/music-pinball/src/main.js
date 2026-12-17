@@ -1,4 +1,4 @@
-import { openAudio } from "@audiorective/sound-atlas/audio";
+import { openAudio } from "./audio.js";
 import { playSound } from "@audiorective/core";
 // Light the machined parts once in Three.js, then composite at physics coordinates.
 const parts = {};
@@ -447,7 +447,7 @@ function roll() {
   const text = building
     ? ports().length % 2
       ? "Place a second portal"
-      : "Tap space to add"
+      : "Tap an open spot"
     : armed
       ? "Waiting for a hit"
       : active
@@ -502,10 +502,15 @@ function launch() {
   active = null;
   spawn(280, 510, (target - 280) * 1.45 + (target === 280 ? 65 : 0), -945);
   tone(90, 0.19, 0.22, "sine", 520);
-  $("launch").disabled = true;
-  $("launch").textContent = "In play";
+  $("build").disabled = true;
+  $("launch").textContent = "Return ball";
 }
-$("launch").onclick = launch;
+$("launch").onclick = () => {
+  if (!balls.length) return launch();
+  balls = [];
+  active = null;
+  ready();
+};
 $("reset").onclick = () => {
   extras.length = 0;
   build(false);
@@ -530,7 +535,7 @@ $("reset").onclick = () => {
 };
 function ready() {
   armed = false;
-  $("launch").disabled = false;
+  $("build").disabled = false;
   $("launch").textContent = round ? "Launch again" : "Launch ↑";
 }
 function strike(b, x, y, dist, kick = 0) {

@@ -1,4 +1,4 @@
-import { openAudio, closeAudio, channel, startLoop } from "./audio.js";
+import { openAudio, closeAudio, channel } from "./audio.js";
 import { playSound } from "@audiorective/core";
 import "./style.css";
 const $ = (id) => document.getElementById(id),
@@ -6,8 +6,7 @@ const $ = (id) => document.getElementById(id),
   c = stage.getContext("2d");
 const { sin, cos, PI, abs, exp, sqrt, round, floor, hypot, min, max, random } = Math,
   T = PI * 2;
-const clamp = (x, a = 0, b = 1) => max(a, min(b, x)),
-  dist = (a, b) => hypot(a.x - b.x, a.y - b.y);
+const clamp = (x, a = 0, b = 1) => max(a, min(b, x));
 const seq = (n, f) => Array.from({ length: n }, (_, i) => f(i));
 const scale = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24, 26, 28, 31, 33, 36];
 const hz = (i) => 130.8128 * 2 ** (scale[i] / 12);
@@ -76,10 +75,7 @@ function glow(x, y, r, col) {
   g.addColorStop(1, col.slice(0, 7) + "00");
   dot(x, y, r, g);
 }
-const stars = seq(220, () => [random() * 1000, random() * 500, random() * 1.6 + 0.3]);
-function sky(t) {
-  for (let [x, y, r] of stars) dot(x, y, r * (0.75 + 0.2 * sin(x + t * 2)), "#ffffffab");
-}
+
 let definition;
 let ac,
   out,
@@ -165,13 +161,7 @@ function tone(f, d = 0.55, v = 0.19, type = "sine", pan = 0, end = 0, delay = 0,
     duration: d + 0.02,
   });
 }
-function chime(i, v = 0.18, p = 0) {
-  tone(hz(i), 0.86, v, "sine", p);
-  tone(hz(i) * 2.01, 0.29, v * 0.38, "sine", p);
-}
-function loop(dest, b = buffer) {
-  return startLoop(dest, b);
-}
+
 function source(fallback = melody) {
   buffer = custom || fallback();
   const el = document.createElement("label");
@@ -211,6 +201,7 @@ function source(fallback = melody) {
 function button(name, fn) {
   let b = document.createElement("button");
   b.textContent = name;
+  b.dataset.tool = name;
   b.onclick = () => {
     play();
     fn(b);
@@ -239,7 +230,7 @@ function info(t) {
 function load() {
   scene?.dispose?.();
   stage.hidden = false;
-  document.body.classList.remove("original");
+
   rev++;
   drag = false;
   playing = false;
@@ -255,8 +246,8 @@ function load() {
     meter = null;
   }
   const def = definition;
-  document.title = def.title + " · Sound Atlas";
-  $("title").innerHTML = def.title + "<small>" + def.type + "</small>";
+  document.title = "Sound Loom · Audiorective";
+  $("title").textContent = "Sound Loom";
   $("tips").textContent = def.tip;
   $("notice").textContent = "";
   $("extra").replaceChildren();
@@ -294,7 +285,23 @@ function point(e) {
 function mount(app) {
   definition = app;
   $("play").onclick = () => (playing ? pause() : play());
-  $("reset").onclick = load;
+  const reset = $("reset");
+  let confirmation;
+  function cancelReset() {
+    clearTimeout(confirmation);
+    confirmation = undefined;
+    reset.textContent = "Reset session";
+  }
+  reset.onblur = cancelReset;
+  reset.onclick = () => {
+    if (confirmation) {
+      cancelReset();
+      load();
+      return;
+    }
+    reset.textContent = "Confirm reset";
+    confirmation = setTimeout(cancelReset, 3000);
+  };
 
   stage.onpointerdown = (e) => {
     stage.setPointerCapture(e.pointerId);
@@ -325,6 +332,7 @@ function mount(app) {
     }
     if (e.key === "Escape") document.body.classList.remove("film");
   };
+  $("leave").onclick = () => document.body.classList.remove("film");
   $("film").onclick = () => document.body.classList.toggle("film");
   stage.ondblclick = () => document.body.classList.remove("film");
   load();
@@ -392,7 +400,6 @@ export {
   cos,
   PI,
   abs,
-  exp,
   sqrt,
   round,
   floor,
@@ -402,9 +409,7 @@ export {
   random,
   T,
   clamp,
-  dist,
   seq,
-  scale,
   hz,
   grad,
   bg,
@@ -417,33 +422,17 @@ export {
   txt,
   local,
   glow,
-  stars,
-  sky,
   ac,
-  out,
-  meter,
   session,
   buffer,
-  custom,
-  peak,
   playing,
-  time,
   rev,
-  wave,
-  prepare,
-  melody,
   play,
-  pause,
-  bus,
   tone,
-  chime,
-  loop,
   source,
   button,
   slide,
   info,
-  load,
-  draw,
   mount,
   nocturne,
 };

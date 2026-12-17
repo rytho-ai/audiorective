@@ -214,6 +214,7 @@
         <div class="start" id="start"><button id="startBtn">Listen</button></div>
       </div>
       <aside>
+        <button type="button" id="how" aria-haspopup="dialog" aria-controls="instructions">How to play</button>
         <section>
           <h2>Play</h2>
           <div class="row">
@@ -235,7 +236,7 @@
           <div class="mono" id="live" style="margin-top: 6px"></div>
         </section>
         <section>
-          <h2>What does Audiorective test?</h2>
+          <h2>What to listen for</h2>
           <ol>
             <li>The graph must handle <b>many changes per second</b> without stale connections.</li>
             <li>Disconnects should <b>sound smooth</b>. Fade each link before removing it.</li>
@@ -251,11 +252,46 @@
             </p>
           </div>
         </section>
-        <p class="hint">
-          <span class="tag">mockup</span> Audio runs in Web Audio. Only the sweep gesture is simulated. These controls are experimental.
-        </p>
+        <p class="hint">Sweep moves the oscillator automatically. Switch Crossfade off and listen for clicks.</p>
       </aside>
     </div>
+    <dialog id="instructions" aria-labelledby="instrument-name">
+      <div class="intro">
+        <svg viewBox="0 0 36 36" width="38" height="38" aria-hidden="true">
+          <path
+            d="M4 19 Q18 8 32 19 Q18 30 4 19 M18 15 V5 M14 6 H22 M18 24 V31 M14 30 H22 M21 19 A3 3 0 1 0 15 19 A3 3 0 1 0 21 19"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
+        <div>
+          <span>How to play</span>
+          <h2 id="instrument-name">Light Table</h2>
+        </div>
+      </div>
+      <p>Shape the sound by touching its path.</p>
+      <dl>
+        <div>
+          <dt>Listen</dt>
+          <dd>Choose Play table, then Play trio. Follow the moving light from each sound source to the center.</dd>
+        </div>
+        <div>
+          <dt>Connect</dt>
+          <dd>Drag modules together to link them. Pull them apart to break the connection.</dd>
+        </div>
+        <div>
+          <dt>Perform</dt>
+          <dd>Hold a wire to block it. Drag for echo, use Fork for stereo, or Refract to bend the sound.</dd>
+        </div>
+      </dl>
+      <form method="dialog">
+        <span>Press <kbd>H</kbd> for help</span><button autofocus>Got it</button>
+      </form>
+    </dialog>
+    <script type="module" src="./src/guide.js"></script>
     <script type="module" src="./src/main.js"></script>
   </body>
 </html>

@@ -20,12 +20,18 @@ importers:
       oxlint-tsgolint:
         specifier: ^0.4.0
         version: 0.4.0
+      playwright:
+        specifier: ^1.58.2
+        version: 1.58.2
       prettier:
         specifier: 3.6.2
         version: 3.6.2
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
+      vite:
+        specifier: ^8.1.3
+        version: 8.1.3(@types/node@24.10.0)(esbuild@0.28.1)(jiti@2.6.1)(yaml@2.8.1)
 
   apps/auto-pitch:
     dependencies:
@@ -66,9 +72,15 @@ importers:
       '@audiorective/core':
         specifier: workspace:^
         version: link:../../packages/core
-      '@audiorective/sound-atlas':
+      '@audiorective/effects':
         specifier: workspace:^
-        version: link:../sound-atlas
+        version: link:../../packages/effects
+      '@audiorective/threejs':
+        specifier: workspace:^
+        version: link:../../packages/threejs
+      three:
+        specifier: ^0.182.0
+        version: 0.182.0
     devDependencies:
       vite:
         specifier: ^8.1.3
@@ -220,9 +232,9 @@ importers:
       '@audiorective/core':
         specifier: workspace:^
         version: link:../../packages/core
-      '@audiorective/sound-atlas':
+      '@audiorective/effects':
         specifier: workspace:^
-        version: link:../sound-atlas
+        version: link:../../packages/effects
     devDependencies:
       vite:
         specifier: ^8.1.3
@@ -276,9 +288,6 @@ importers:
       '@audiorective/core':
         specifier: workspace:^
         version: link:../../packages/core
-      '@audiorective/sound-atlas':
-        specifier: workspace:^
-        version: link:../sound-atlas
       '@audiorective/threejs':
         specifier: workspace:^
         version: link:../../packages/threejs
@@ -295,9 +304,9 @@ importers:
       '@audiorective/core':
         specifier: workspace:^
         version: link:../../packages/core
-      '@audiorective/sound-atlas':
+      '@audiorective/effects':
         specifier: workspace:^
-        version: link:../sound-atlas
+        version: link:../../packages/effects
       '@audiorective/threejs':
         specifier: workspace:^
         version: link:../../packages/threejs
@@ -314,9 +323,15 @@ importers:
       '@audiorective/core':
         specifier: workspace:^
         version: link:../../packages/core
-      '@audiorective/sound-atlas':
+      '@audiorective/effects':
         specifier: workspace:^
-        version: link:../sound-atlas
+        version: link:../../packages/effects
+      '@audiorective/threejs':
+        specifier: workspace:^
+        version: link:../../packages/threejs
+      three:
+        specifier: ^0.182.0
+        version: 0.182.0
     devDependencies:
       vite:
         specifier: ^8.1.3
@@ -373,9 +388,6 @@ importers:
       '@audiorective/core':
         specifier: workspace:^
         version: link:../../packages/core
-      '@audiorective/sound-atlas':
-        specifier: workspace:^
-        version: link:../sound-atlas
       three:
         specifier: ^0.182.0
         version: 0.182.0
@@ -389,9 +401,6 @@ importers:
       '@audiorective/core':
         specifier: workspace:^
         version: link:../../packages/core
-      '@audiorective/sound-atlas':
-        specifier: workspace:^
-        version: link:../sound-atlas
       three:
         specifier: ^0.182.0
         version: 0.182.0
@@ -405,9 +414,6 @@ importers:
       '@audiorective/core':
         specifier: workspace:^
         version: link:../../packages/core
-      '@audiorective/sound-atlas':
-        specifier: workspace:^
-        version: link:../sound-atlas
       three:
         specifier: ^0.182.0
         version: 0.182.0
@@ -461,9 +467,15 @@ importers:
       '@audiorective/core':
         specifier: workspace:^
         version: link:../../packages/core
-      '@audiorective/sound-atlas':
+      '@audiorective/effects':
         specifier: workspace:^
-        version: link:../sound-atlas
+        version: link:../../packages/effects
+      '@audiorective/threejs':
+        specifier: workspace:^
+        version: link:../../packages/threejs
+      three:
+        specifier: ^0.182.0
+        version: 0.182.0
     devDependencies:
       vite:
         specifier: ^8.1.3
@@ -560,15 +572,15 @@ importers:
       '@audiorective/core':
         specifier: workspace:^
         version: link:../../packages/core
-      '@audiorective/sound-atlas':
+      '@audiorective/effects':
         specifier: workspace:^
-        version: link:../sound-atlas
+        version: link:../../packages/effects
     devDependencies:
       vite:
         specifier: ^8.1.3
         version: 8.1.3(@types/node@24.10.0)(esbuild@0.28.1)(jiti@2.6.1)(yaml@2.8.1)
 
-  apps/sound-atlas:
+  apps/sound-clay:
     dependencies:
       '@audiorective/core':
         specifier: workspace:^
@@ -583,22 +595,6 @@ importers:
         specifier: ^0.182.0
         version: 0.182.0
     devDependencies:
-      playwright:
-        specifier: ^1.58.2
-        version: 1.58.2
-      vite:
-        specifier: ^8.1.3
-        version: 8.1.3(@types/node@24.10.0)(esbuild@0.28.1)(jiti@2.6.1)(yaml@2.8.1)
-
-  apps/sound-clay:
-    dependencies:
-      '@audiorective/core':
-        specifier: workspace:^
-        version: link:../../packages/core
-      '@audiorective/sound-atlas':
-        specifier: workspace:^
-        version: link:../sound-atlas
-    devDependencies:
       vite:
         specifier: ^8.1.3
         version: 8.1.3(@types/node@24.10.0)(esbuild@0.28.1)(jiti@2.6.1)(yaml@2.8.1)
@@ -608,9 +604,9 @@ importers:
       '@audiorective/core':
         specifier: workspace:^
         version: link:../../packages/core
-      '@audiorective/sound-atlas':
+      '@audiorective/effects':
         specifier: workspace:^
-        version: link:../sound-atlas
+        version: link:../../packages/effects
     devDependencies:
       vite:
         specifier: ^8.1.3
@@ -621,9 +617,9 @@ importers:
       '@audiorective/core':
         specifier: workspace:^
         version: link:../../packages/core
-      '@audiorective/sound-atlas':
+      '@audiorective/effects':
         specifier: workspace:^
-        version: link:../sound-atlas
+        version: link:../../packages/effects
     devDependencies:
       vite:
         specifier: ^8.1.3

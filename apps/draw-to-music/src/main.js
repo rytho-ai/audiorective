@@ -23,11 +23,8 @@ import {
   tone,
   hz,
   info,
-} from "@audiorective/sound-atlas/stage";
+} from "./stage.js";
 mount({
-  id: "draw",
-  type: "Draw to Music",
-  title: "Paper Melody",
   tip: "Choose Move and drag the sun. Up raises pitch, right plays later. Erase a section to leave a rest. Width sets the eraser size.",
   make() {
     const paper = document.createElement("canvas"),

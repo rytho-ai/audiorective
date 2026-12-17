@@ -241,17 +241,6 @@
       letter-spacing: 0.07em;
       font-size: 14px;
     }
-    .atlas header a,
-    .atlas header h1 {
-      display: none;
-    }
-    .atlas header {
-      padding: 8px 2%;
-      justify-content: flex-end;
-    }
-    .atlas footer {
-      padding: 10px 2%;
-    }
     footer {
       gap: 8px;
     }
@@ -313,16 +302,181 @@
         width: 100%;
       }
     }
+
+    body {
+      --key: #ffd18b;
+    }
+    header,
+    footer {
+      background: #10141b;
+    }
+    header h1 {
+      font: 650 clamp(18px, 2vw, 24px) system-ui;
+      letter-spacing: -0.045em;
+    }
+    header nav {
+      gap: 5px;
+    }
+    main :is(button, select) {
+      cursor: pointer;
+      font: 600 13px system-ui;
+      border-radius: 9px;
+      min-height: 36px;
+      padding: 9px 13px;
+      border: 1px solid #ffffff19;
+      background: #202733;
+      color: #e2e8ef;
+    }
+    main :is(button, select):hover {
+      border-color: #ffffff66;
+    }
+    main :is(button, select):focus-visible {
+      outline: 2px solid var(--key);
+      outline-offset: 2px;
+    }
+    main button.on,
+    main button[aria-pressed="true"] {
+      color: var(--key);
+      border-color: color-mix(in srgb, var(--key) 42%, transparent);
+      background: color-mix(in srgb, var(--key) 12%, #10141b);
+    }
+    header #how {
+      border-color: transparent;
+      background: transparent;
+      color: #bfc8d6;
+      order: 4;
+    }
+    footer #play,
+    footer #blow,
+    footer #own.on,
+    footer #valves button.hit {
+      color: #121a21;
+      background: var(--key);
+    }
+    footer input {
+      accent-color: var(--key);
+    }
+    footer #play {
+      min-width: 88px;
+    }
+    footer #valves {
+      display: flex;
+      gap: 7px;
+    }
+    footer #valves button {
+      width: 46px;
+      height: 46px;
+      border-radius: 50%;
+      font-size: 16px;
+      box-shadow:
+        inset 0 2px 1px #ffffff22,
+        0 3px 1px #060911;
+      border-color: #d9e3f635;
+    }
+    footer #valves button.hit {
+      transform: translateY(3px);
+      box-shadow: none;
+    }
+    footer #blow {
+      min-height: 44px;
+    }
+    @media (max-width: 760px) {
+      main :is(button, select) {
+        padding: 7px 9px;
+        min-height: 34px;
+        font-size: 12px;
+      }
+      header #how {
+        position: absolute;
+        top: 7px;
+        right: 9px;
+      }
+      header {
+        position: relative;
+        display: grid;
+        gap: 8px;
+        padding: 10px 12px;
+      }
+      header h1 {
+        margin: 0;
+        line-height: 30px;
+      }
+      header nav {
+        width: 100%;
+        gap: 5px;
+      }
+      footer {
+        padding: 10px 12px;
+      }
+      footer #valves button {
+        width: 40px;
+        height: 40px;
+      }
+      footer #valves {
+        width: auto;
+      }
+      footer #blow {
+        min-height: 40px;
+      }
+      footer .airPanel {
+        gap: 7px;
+      }
+      footer #song {
+        min-width: 0;
+        max-width: 45vw;
+      }
+    }
+
+    @media (max-width: 760px) and (orientation: portrait) {
+      header nav {
+        gap: 4px;
+      }
+      header nav button {
+        font-size: 12px;
+        padding: 6px 8px;
+      }
+      footer .airPanel {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+        width: 100%;
+        margin-top: 6px;
+      }
+      footer .airPanel .ladder {
+        min-width: 0;
+      }
+      footer .airPanel #valves {
+        justify-content: space-evenly;
+        grid-column: 1/-1;
+        padding: 6px 0;
+      }
+      footer #valves button {
+        width: clamp(54px, 17vw, 78px);
+        height: clamp(54px, 17vw, 78px);
+        font-size: 20px;
+      }
+      footer .airPanel #mic {
+        grid-column: 1/-1;
+      }
+      footer .airPanel :is(#blow, #air) {
+        min-height: 48px;
+      }
+      footer .airPanel label {
+        grid-column: 1/-1;
+      }
+      footer .airPanel .ladder {
+        grid-column: 1/-1;
+      }
+    }
   </style>
-  <script>
-    if (new URLSearchParams(location.search).has("embed")) document.documentElement.classList.add("atlas");
-  </script>
+
   <main>
     <header>
-      <h1>Glass Brass<small>Glass Trumpet · B♭</small></h1>
+      <h1>Glass Trumpet<small>B♭</small></h1>
       <nav>
         <button id="full" class="on">Wide</button><button id="mouth">Lips</button><button id="hand">Valves</button><button id="bell">Bell</button
         ><button id="flow" aria-pressed="false">Air path</button><button id="film">Clean view</button>
+        <button type="button" id="how" aria-haspopup="dialog" aria-controls="instructions">How to play</button>
       </nav>
     </header>
     <figure>
@@ -349,6 +503,43 @@
       </section>
     </footer>
   </main>
+  <dialog id="instructions" aria-labelledby="instrument-name">
+    <div class="intro">
+      <svg viewBox="0 0 36 36" width="38" height="38" aria-hidden="true">
+        <path
+          d="M3 14 H22 L32 7 V26 L22 19 H8 C2 19 3 30 10 30 H22 Q25 30 25 23 M10 9 V22 M15 9 V22 M20 9 V22"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </svg>
+      <div>
+        <span>How to play</span>
+        <h2 id="instrument-name">Glass Trumpet</h2>
+      </div>
+    </div>
+    <p>Combine a steady breath with three valves to play a melody.</p>
+    <dl>
+      <div>
+        <dt>Blow</dt>
+        <dd>Turn on Continuous for a steady tone, or hold Blow or Space for a single breath.</dd>
+      </div>
+      <div>
+        <dt>Climb</dt>
+        <dd>Slide Breath up or hold ↑ to jump to a higher register. Slide down or hold ↓ to come back.</dd>
+      </div>
+      <div>
+        <dt>Finger</dt>
+        <dd>Keep blowing and hold keys 1, 2 or 3 together. The pitch changes without a new attack. Try Valves for a close-up.</dd>
+      </div>
+    </dl>
+    <form method="dialog">
+      <span>Press <kbd>H</kbd> for help</span><button autofocus>Got it</button>
+    </form>
+  </dialog>
+  <script type="module" src="./src/guide.js"></script>
   <script type="module">
     try {
       await import("./src/main.js");
