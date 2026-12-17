@@ -14,6 +14,26 @@ await run("mixer", async ({ newStudio }) => {
   await page.locator('[data-view="mixer"]').click();
   const strip = (id) => page.locator(`.mx-strip[data-track-id="${id}"]`);
   await strip("keys").waitFor();
+  // Drag the actual fader, then verify the gain column, skin switches and undo all agree.
+  const fader = strip("keys").locator(".mx-fader");
+  const original = (await track(page, "keys")).volume;
+  await page.locator('[data-skin="orchid"]').click();
+  const box = await settledBox(page, fader.locator("input"));
+  await page.mouse.move(box.x + box.width / 2, box.y + 6 + (1 - original / 1.5) * (box.height - 12));
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 4, { steps: 8 });
+  await page.mouse.up();
+  const changed = (await track(page, "keys")).volume;
+  assert.ok(changed > 1 && changed < 1.2);
+  for (const skin of ["canvas", "slate", "midnight", "orchid"]) {
+    await page.locator(`[data-skin="${skin}"]`).click();
+    assert.equal((await track(page, "keys")).volume, changed);
+    assert.equal(await fader.evaluate((el) => Number(el.style.getPropertyValue("--gain"))), changed / 1.5);
+  }
+  await page.locator('[data-role="undo"]').click();
+  assert.equal((await track(page, "keys")).volume, original);
+  assert.equal(await fader.evaluate((el) => Number(el.style.getPropertyValue("--gain"))), original / 1.5);
+  await page.locator('[data-skin="midnight"]').click();
   const region = { startBeat: 0, endBeat: 16 }; // Keys plays bars 1-8
   const base = await renderRange(page, region, ["keys"]);
   assert.ok(base.rms > 0.001, `Keys alone must be audible (rms ${base.rms})`);

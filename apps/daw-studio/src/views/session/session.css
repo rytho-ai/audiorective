@@ -337,7 +337,7 @@
   left: 0;
   bottom: 0;
   height: 3px;
-  width: 0;
+  width: var(--played, 0%);
   background: var(--sounding);
 }
 /* playing = "sounding" colour (never track colour, never orange) */
@@ -571,8 +571,19 @@
   background: linear-gradient(90deg, var(--well) var(--launch-width, 32px), color-mix(in srgb, var(--c) 36%, var(--panel)) var(--launch-width, 32px));
 }
 [data-theme="slate"] .slot-progress {
-  height: 5px;
-  mask-image: repeating-linear-gradient(90deg, currentColor 0 4px, transparent 4px 6px);
+  height: 6px;
+  width: 100%;
+  background: linear-gradient(to right, var(--sounding) var(--played, 0%), var(--well) 0);
+  mask: linear-gradient(to right, transparent 1px, currentColor 1px calc(100% - 1px), transparent 0) 0 0 / var(--beat-width, 100%) 100%;
+}
+[data-theme="slate"] .slot[data-clip] {
+  box-shadow:
+    inset 0 1px color-mix(in srgb, var(--text) 26%, transparent),
+    inset 0 -2px var(--well);
+}
+[data-theme="slate"] .slot[data-clip] .slot-name {
+  font-weight: 600;
+  transform: translateY(-2px);
 }
 
 [data-theme="canvas"] .session :is(.track-head, .scene-head, .slot) {
@@ -608,11 +619,17 @@
 [data-theme="orchid"] .slot[data-clip] {
   background: linear-gradient(115deg, color-mix(in srgb, var(--c) 40%, var(--panel)), var(--panel));
 }
-[data-theme="orchid"] .slot[data-state="idle"] .slot-play {
-  box-shadow: 0 0 0 2px var(--c);
-}
 [data-theme="orchid"] .slot-progress {
-  height: 4px;
-  border-radius: var(--radius-pill);
-  box-shadow: 0 -2px 9px var(--sounding);
+  display: none;
+}
+[data-theme="orchid"] .slot-play::before {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+  background: conic-gradient(var(--sounding) var(--played, 0%), color-mix(in srgb, var(--c) 80%, var(--text)) 0);
+  mask: radial-gradient(closest-side, transparent calc(100% - 3px), currentColor calc(100% - 2px));
+}
+[data-theme="orchid"] .slot[data-state="playing"] .slot-play::before {
+  background: conic-gradient(var(--sounding) var(--played, 0%), var(--well) 0);
 }
