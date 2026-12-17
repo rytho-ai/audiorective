@@ -82,14 +82,15 @@ function clothTexture() {
   ctx.fillRect(0, 0, 256, 256);
   for (let y = 0; y < 256; y += 4)
     for (let x = 0; x < 256; x += 4) {
-      ctx.fillStyle = (x + y) % 8 === 0 ? "#78674e" : "#3f382b";
+      ctx.fillStyle = (x + y) % 8 === 0 ? "#93724f" : "#513b2c";
       ctx.fillRect(x, y, 2, 3);
       ctx.fillStyle = "#151411";
       ctx.fillRect(x + 2, y + 2, 2, 1);
     }
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(5, 4);
+  t.repeat.set(1, 1);
+  t.anisotropy = 8;
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
@@ -121,6 +122,20 @@ function knob(parent: THREE.Object3D, x: number, y: number, z: number, key: stri
   cyl(root, size * 1.16, 0.035, brass, 0, 0, 0);
   const body = cyl(root, size, 0.14, light ? cream : black, 0, 0, 0.07);
   body.userData.action = root.userData.action;
+  for (let j = 0; j < 11; j++) {
+    const a = (j / 10 - 0.5) * 4.6;
+    box(
+      root,
+      0.013,
+      j % 5 === 0 ? 0.052 : 0.029,
+      0.008,
+      light ? black : cream,
+      Math.sin(a) * size * 1.36,
+      Math.cos(a) * size * 1.36,
+      0.012,
+      0.001,
+    ).rotation.z = -a;
+  }
   for (let i = 0; i < 16; i++) {
     const a = (i * Math.PI) / 8;
     cyl(root, 0.009, 0.12, light ? brass : metal("#3a3e3d"), Math.sin(a) * size, Math.cos(a) * size, 0.07);
@@ -140,7 +155,9 @@ export function createGear() {
   shell.map = leatherTexture();
   const amp = new THREE.Group();
   group.add(amp);
-  amp.position.set(5.2, 0, -0.15);
+  amp.position.set(5.74, 0, -0.14);
+  amp.rotation.y = -0.1;
+  amp.scale.y = 1.055;
   amp.userData.action = "amp";
   // Separate enclosure walls allow the glass mode to expose the actual chassis.
   const walls = [
@@ -156,6 +173,15 @@ export function createGear() {
   for (const x of [-2.05, 2.05]) for (const z of [-1.15, -0.2]) box(amp, 0.42, 0.18, 0.4, black, x, 0.09, z);
   const grilleMat = metal("#b4a18a", 0.95, 0.05);
   grilleMat.map = clothTexture();
+  const fabric = grilleMat.map.image as HTMLCanvasElement;
+  const weave = fabric.getContext("2d")!;
+  const coneShadow = weave.createRadialGradient(128, 128, 36, 128, 128, 116);
+  coneShadow.addColorStop(0, "#0804028c");
+  coneShadow.addColorStop(0.61, "#070501b3");
+  coneShadow.addColorStop(0.88, "#03020185");
+  coneShadow.addColorStop(1, "transparent");
+  weave.fillStyle = coneShadow;
+  weave.fillRect(0, 0, 256, 256);
   grilleMat.bumpMap = grilleMat.map;
   grilleMat.bumpScale = 0.025;
   const grille = box(amp, 4.48, 3.55, 0.075, grilleMat, 0, 2.12, 0.11);
@@ -204,6 +230,10 @@ export function createGear() {
   brush.fillStyle = light;
   brush.fillRect(0, 0, 128, 128);
   const halo = new THREE.CanvasTexture(flame);
+  const jewel = new THREE.Sprite(new THREE.SpriteMaterial({ map: halo, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }));
+  jewel.position.set(1.99, 4.53, 0.38);
+  jewel.scale.setScalar(0.65);
+  amp.add(jewel);
   const tubeGlass = new THREE.MeshPhysicalMaterial({
     color: "#f4dbc1",
     roughness: 0.05,
@@ -212,9 +242,9 @@ export function createGear() {
     transparent: true,
     opacity: 0.5,
   });
-  for (const x of [-1.25, -0.42, 0.42, 1.25]) {
+  for (const x of [-0.48, 0.48]) {
     cyl(amp, 0.23, 0.1, chrome, x, 4.99, -0.63, "y");
-    mesh(amp, new THREE.CapsuleGeometry(0.17, 0.4, 8, 16), tubeGlass, x, 5.29, -0.63);
+    mesh(amp, new THREE.CapsuleGeometry(0.198, 0.38, 8, 16), tubeGlass, x, 5.29, -0.63);
     const filament = new THREE.MeshStandardMaterial({ color: amber, emissive: "#ff740a", emissiveIntensity: 1.5 });
     tubes.push(filament);
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: halo, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
@@ -253,7 +283,7 @@ export function createGear() {
   const micHead = new THREE.Group();
   micHead.position.set(0, 2.16, 0.1);
   micHead.rotation.x = 0.48;
-  micHead.scale.setScalar(1.32);
+  micHead.scale.setScalar(1.58);
   mic.add(micHead);
   micHead.userData.action = "mic";
   const micBody = cyl(micHead, 0.12, 0.7, black, 0, 0, 0.08);
@@ -285,19 +315,20 @@ export function createGear() {
   axis.userData.action = "mic";
   // Pedal deck: a single row with the labels and controls facing the player.
   const deck = new THREE.Group();
-  deck.position.set(0, 0.83, 3.8);
-  deck.rotation.x = -1.02;
+  deck.position.set(-0.5, 0.66, 4.35);
+  deck.scale.set(0.91, 1, 1);
+  deck.rotation.x = -1.245;
   group.add(deck);
   box(deck, 12.15, 2.75, 0.2, metal("#302820", 0.8, 0.1), 0, 0, -0.28, 0.1);
   box(deck, 11.9, 2.55, 0.09, metal("#171b19", 0.92, 0.05), 0, 0, -0.13, 0.06);
   for (const x of [-5.86, 5.86]) for (const y of [-1.16, 1.16]) screw(deck, x, y, -0.055);
   const defs = [
-    { id: "overdrive", title: "OVERDRIVE", sub: "WARM CIRCUIT", color: "#b06810", params: ["drive", "tone", "level"] },
-    { id: "distortion", title: "DISTORTION", sub: "HARD CLIP", color: "#87241b", params: ["gain", "filter", "volume"] },
-    { id: "chorus", title: "CHORUS", sub: "ANALOG MOTION", color: "#055657", params: ["rate", "depth", "mix"] },
-    { id: "phaser", title: "PHASER", sub: "PHASE SHIFT", color: "#602763", params: ["speed", "feedback", "mix"] },
-    { id: "delay", title: "DELAY", sub: "TAPE ECHO", color: "#153764", params: ["time", "feedback", "mix"] },
-    { id: "reverb", title: "REVERB", sub: "ROOM / HALL", color: "#395119", params: ["decay", "tone", "mix"] },
+    { id: "overdrive", title: "OVERDRIVE", sub: "WARM CIRCUIT", color: "#c78a21", params: ["drive", "tone", "level"] },
+    { id: "distortion", title: "DISTORTION", sub: "HARD CLIP", color: "#921e0d", params: ["gain", "filter", "volume"] },
+    { id: "chorus", title: "CHORUS", sub: "ANALOG MOTION", color: "#0c6860", params: ["rate", "depth", "mix"] },
+    { id: "phaser", title: "PHASER", sub: "PHASE SHIFT", color: "#122f58", params: ["speed", "feedback", "mix"] },
+    { id: "delay", title: "DELAY", sub: "TAPE ECHO", color: "#2c501c", params: ["time", "feedback", "mix"] },
+    { id: "reverb", title: "REVERB", sub: "ROOM / HALL", color: "#d5af73", params: ["decay", "tone", "mix"] },
   ];
   const pedals: Record<string, { root: THREE.Group; led: THREE.MeshStandardMaterial; signal: THREE.MeshStandardMaterial; foot: THREE.Mesh }> = {};
   for (const [index, def] of defs.entries()) {
@@ -305,23 +336,24 @@ export function createGear() {
     p.position.x = (index - 2.5) * 1.94;
     p.userData.action = `pedal:${def.id}`;
     deck.add(p);
-    const finish = metal(def.color, 0.43, 0.4);
+    p.scale.x = 0.785;
+    const finish = metal(def.color, 0.31, 0.36);
     box(p, 1.57, 2.12, 0.36, finish, 0, 0, 0.14, 0.1).userData.action = `pedal:${def.id}`;
-    box(p, 0.52, 0.39, 0.05, black, 0, -0.7, 0.34, 0.045).userData.action = "switch:" + def.id;
+    cyl(p, 0.21, 0.035, brass, 0, -0.67, 0.34).userData.action = "switch:" + def.id;
     for (const x of [-0.64, 0.64]) for (const y of [-0.9, 0.9]) screw(p, x, y, 0.34);
     def.params.forEach((param, i) => {
       const x = (i - 1) * 0.48;
-      knob(p, x, 0.61, 0.35, `${def.id}:${param}`, knobs, false, 0.145);
+      knob(p, x, 0.61, 0.35, `${def.id}:${param}`, knobs, false, 0.15);
       textLabel(p, param.toUpperCase(), x, 0.31, 0.335, 0.49, 0.145, "#f4e6c7");
     });
-    textLabel(p, def.title, 0, 0.02, 0.335, 1.44, 0.26, "#f7ebd3", "800");
+    textLabel(p, def.title, 0, 0.07, 0.335, 1.56, 0.31, index % 5 === 0 ? "#180d06" : "#fae6bf", "italic 900");
     textLabel(p, def.sub, 0, -0.19, 0.335, 1.1, 0.075, "#e0d3ba");
     cyl(p, 0.15, 0.06, chrome, 0, -0.67, 0.4).userData.action = "switch:" + def.id;
-    const foot = cyl(p, 0.12, 0.13, chrome, 0, -0.67, 0.48);
+    const foot = cyl(p, 0.12, 0.21, chrome, 0, -0.67, 0.48);
     foot.userData.action = `switch:${def.id}`;
     const led = new THREE.MeshStandardMaterial({ color: "#91c9bc", emissive: "#8ee4c4", emissiveIntensity: 0, roughness: 0.2 });
-    cyl(p, 0.065, 0.04, chrome, 0, -0.33, 0.36);
-    cyl(p, 0.049, 0.065, led, 0, -0.33, 0.39);
+    cyl(p, 0.075, 0.04, chrome, 0, -0.265, 0.36);
+    cyl(p, 0.063, 0.065, led, 0, -0.265, 0.39);
     const signal = new THREE.MeshStandardMaterial({ color: "#9a723f", emissive: "#ffac42", emissiveIntensity: 0, roughness: 0.4 });
     for (const side of [-1, 1]) {
       const jack = cyl(p, 0.1, 0.17, chrome, side * 0.85, -0.25, 0.1);
@@ -344,29 +376,21 @@ export function createGear() {
         b = pedals[order[i + 1]];
       if (!a || !b) continue;
       const x = (i - 2.5) * 1.94;
+      const cord = [
+        [x + 0.74, -0.25, 0.12],
+        [x + 0.82, -0.34, 0.17],
+        [x + 0.86, -0.98, 0.17],
+        [x + 0.97, -1.1, 0.16],
+        [x + 1.08, -0.98, 0.17],
+        [x + 1.12, -0.34, 0.17],
+        [x + 1.2, -0.25, 0.12],
+      ];
+      cable(wires, cord, black, 0.057);
       cable(
         wires,
-        [
-          [x + 0.9, -0.25, 0.12],
-          [x + 1, -0.59, 0.05],
-          [x + 1.03, -1.05, 0.03],
-          [x + 1.17, -0.57, 0.04],
-          [x + 1.05, -0.25, 0.12],
-        ],
-        black,
-        0.035,
-      );
-      cable(
-        wires,
-        [
-          [x + 0.92, -0.25, 0.14],
-          [x + 1, -0.62, 0.09],
-          [x + 1.03, -0.92, 0.08],
-          [x + 1.06, -0.59, 0.09],
-          [x + 1.03, -0.25, 0.14],
-        ],
+        cord.map(([x, y, z]) => [x, y, z + 0.05]),
         a.signal,
-        0.009,
+        0.013,
       );
     }
   }
@@ -375,7 +399,7 @@ export function createGear() {
   cable(
     group,
     [
-      [-5.9, 0.98, 4.04],
+      [-5.6, 0.91, 4.67],
       [-6.5, 0.08, 3.1],
       [-6.6, 0.06, 1.9],
       [-5.7, 0.08, 0.8],
@@ -386,11 +410,11 @@ export function createGear() {
   cable(
     group,
     [
-      [5.8, 0.98, 4.04],
+      [4.56, 0.91, 4.67],
       [6.5, 0.07, 3],
       [7.5, 0.05, 1.9],
       [7.3, 0.2, 0.5],
-      [7.17, 4.15, 0.16],
+      [7.8, 4.36, 0.21],
     ],
     black,
     0.045,
@@ -437,7 +461,7 @@ export function createGear() {
         shell.needsUpdate = true;
         grilleMat.needsUpdate = true;
       }
-      mic.position.set(3.75 + (values.micX ?? 0.5) * 2.9, 0, 0.8 + (values.distance ?? 0.3) * 1.35);
+      mic.position.set(4.5 + (values.micX ?? 0.5) * 2.9, 0, 1.16 + (values.distance ?? 0.3) * 1.35);
       micHead.rotation.y = (values.angle ?? 0.5) * 1.45;
       axisMat.opacity = 0.15 + Math.min(1, levels.mic ?? 0) * 0.45;
     },

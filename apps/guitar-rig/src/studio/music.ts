@@ -58,10 +58,10 @@ export const params: Record<string, string[]> = {
 };
 export const values: Record<string, number> = {
   pickup: 0.64,
-  pluck: 0.65,
+  pluck: 0.42,
   damping: 0.34,
   mute: 0,
-  micX: 0.48,
+  micX: 0.69,
   angle: 0.64,
   distance: 0.26,
   mode: 0,

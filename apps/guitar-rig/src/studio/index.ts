@@ -10,19 +10,19 @@ const $ = (id: string) => document.getElementById(id)!;
 const views = ["Studio", "Guitar", "Pedals", "Amp", "Follow Sound"];
 $("root").innerHTML = `
 <canvas aria-label="Playable guitar, amplifier and pedals"></canvas>
-<header><strong><i></i>Guitar Studio</strong>
+<header><strong>Guitar Studio</strong>
 <nav>${views.map((name) => "<button>" + name + "</button>").join("")}</nav>
-<div class="tools"><button id="guide">How to play</button><button id="clean" title="Clean view · H">⛶</button><button id="demo">▶ Play demo</button></div></header>
-<footer><div class="tools"><select aria-label="Tone" id="tone">${tones.map((s) => "<option>" + s + "</option>").join("")}</select><select id="chord" aria-label="Chord">${Object.keys(
+<div class="tools"><button id="guide" title="How to play" aria-label="How to play">?</button><button id="controls" aria-expanded="false" title="Playing controls">☷</button><button id="demo">Play demo</button></div></header>
+<footer hidden><div class="tools"><select aria-label="Tone" id="tone">${tones.map((s) => "<option>" + s + "</option>").join("")}</select><select id="chord" aria-label="Chord">${Object.keys(
   chords,
 )
   .map((s) => "<option>" + s + "</option>")
   .join("")}</select><button id="strum">Strum</button></div>
 <span id="hint"></span><div id="options"></div>
-<div class="tools"><button id="game">Rhythm</button><button id="loop">● Loop</button></div></footer>
+<div class="tools"><button id="clean">Clean view</button><button id="game">Rhythm</button><button id="loop">● Loop</button></div></footer>
 <div hidden id="tip"></div><div hidden id="cue"><span></span><meter max="1"></meter></div>
 <dialog><h2>Play the room</h2>
-<p><b>Play</b> · Tap strings or press 1–6, low to high. Choose a chord and press Space to strum. Drag along a fret to slide, up to bend. Hold V for vibrato or M to palm mute. X stops playback.</p>
+<p><b>Play</b> · Tap strings or press 1–6, low to high. Open ☷ to choose a chord and press Space to strum. Drag along a fret to slide, up to bend. Hold V for vibrato or M to palm mute. X stops playback.</p>
 <p><b>Shape</b> · Select Guitar to move the pickup or change your picking point. Drag knobs vertically, click switches and drag pedal bodies to swap order. In Amp, drag the mic sideways for tone and vertically for distance.</p>
 <p><b>Explore</b> · Press Loop, play, then press again to repeat. Press Rhythm and strum on the beat. Follow Sound tracks your next note. H hides or restores controls. Double-click to return to Studio.</p>
 <button id="back">Play guitar</button><a href="?classic">Classic rig &amp; live input ↗</a></dialog>`;
@@ -75,6 +75,11 @@ const tone = $("tone") as HTMLSelectElement;
 tone.onchange = () => set("mode", tone.selectedIndex / 2);
 const chord = $("chord") as HTMLSelectElement;
 const dialog = document.querySelector("dialog")!;
+const footer = document.querySelector("footer")!;
+$("controls").onclick = () => {
+  footer.hidden = !footer.hidden;
+  $("controls").setAttribute("aria-expanded", String(!footer.hidden));
+};
 $("guide").onclick = () => dialog.showModal();
 $("back").onclick = () => dialog.close();
 $("clean").onclick = () => document.body.classList.toggle("clean");
@@ -96,6 +101,8 @@ const frets = [0, 0, 0, 0, 0, 0];
 const names = ["Pickup", "Pluck", "Damping", "Angle", "Distance"];
 function view(n: number) {
   current = n;
+  footer.hidden = n === 0 || n === 4;
+  $("controls").setAttribute("aria-expanded", String(!footer.hidden));
   follow = undefined;
   document.querySelectorAll("nav button").forEach((button, i) => button.classList.toggle("active", n === i));
   $("hint").textContent = [
@@ -127,10 +134,10 @@ function view(n: number) {
 document.querySelectorAll<HTMLButtonElement>("nav button").forEach((b, i) => (b.onclick = () => view(i)));
 type Pose = [number, number, number, number, number];
 const poses: Pose[] = [
-  [0, 2.46, 0, 16.6, 11],
-  [-3, 3.15, 0, 11.8, 4],
-  [0, 0.97, 3.8, 13.15, 52],
-  [5.2, 2.8, 0, 12.9, 14],
+  [0, 2.32, 0, 17.45, 15],
+  [-4.45, 3.15, 0, 13.75, 4],
+  [-0.5, 0.8, 4.35, 12.2, 60],
+  [5.74, 2.91, 0, 12.25, 12],
 ];
 let follow: { start: number; stages: [string, string, Pose][]; trace: Record<string, number>[] } | undefined;
 function trace(s: number) {
@@ -140,13 +147,13 @@ function trace(s: number) {
     start: performance.now(),
     trace: [],
     stages: [
-      ["String " + (s + 1), "string" + s, [-3, 3.8 - s * 0.151, 0, 5, 6]],
-      ["Pickup", "pickup", [-1.85 + values.pickup * 2.33, 3.3, 0, 4, 10]],
-      ...order.map((id, i): [string, string, Pose] => [id + (on[id] ? "" : " · bypass"), id, [(i - 2.5) * 1.87, 1, 3.8, 7.1, 52]]),
-      ["Preamp", "amp", [5.2, 4.1, 0, 6.2, 7]],
-      ["Valves", "amp", [5.2, 5, 0, 4, 4]],
-      ["Speaker", "speaker", [5.2, 2, 0, 5.4, 6]],
-      ["Microphone", "mic", [3.75 + values.micX * 2.9, 2, 1, 6.3, 13]],
+      ["String " + (s + 1), "string" + s, [-2, 3.65 - s * 0.151, 0, 5.6, 6]],
+      ["Pickup", "pickup", [-1.21 + values.pickup * 1.68, 3.21, 0, 4.8, 10]],
+      ...order.map((id, i): [string, string, Pose] => [id + (on[id] ? "" : " · bypass"), id, [-0.5 + (i - 2.5) * 1.765, 0.85, 4.35, 6.2, 60]]),
+      ["Preamp", "amp", [5.74, 4.1, 0, 6.2, 7]],
+      ["Valves", "amp", [5.74, 5, 0, 4, 4]],
+      ["Speaker", "speaker", [5.74, 2, 0, 5.4, 6]],
+      ["Microphone", "mic", [4.5 + values.micX * 2.9, 2, 1, 6.3, 13]],
     ],
   };
 }
@@ -200,7 +207,7 @@ function stop() {
   recording = false;
   follow = undefined;
   audio.mute();
-  $("demo").textContent = "▶ Play demo";
+  $("demo").textContent = "Play demo";
   $("loop").textContent = "● Loop";
   $("game").textContent = "Rhythm";
 }
@@ -254,9 +261,18 @@ $("demo").onclick = async () => {
   step = 0;
   $("demo").textContent = "■ Stop demo";
   const next = () => {
-    const [s, f] = riff[step % riff.length];
+    // Move low frets to the same pitch one string down, in view of the studio camera.
+    let [s, f] = riff[step % riff.length];
+    if (s > 0 && f > 0 && f < 5) {
+      f += s === 4 ? 4 : 5;
+      s--;
+    }
     play(s, f, step % 8 === 0 ? 0.92 : step % 2 ? 0.54 : 0.72, false);
-    if (step % 16 === 12) later(() => audio.pitch(s, f + 1), 115);
+    if (step % 16 === 12)
+      later(() => {
+        frets[s] = f + 1;
+        audio.pitch(s, f + 1);
+      }, 115);
     step++;
   };
   next();
@@ -387,7 +403,7 @@ canvas.onpointermove = (e) => {
   if (key === "mic") {
     set("micX", initial + dx / 2.9);
     set("distance", distance + dy / 175);
-  } else if (key === "pickup") set(key, initial + dx / 2.33);
+  } else if (key === "pickup") set(key, initial + dx / 1.68);
   else if (key in values) set(key, initial - dy / 150);
   else if (key === "fret") {
     const next = Math.max(0, Math.min(22, f + dx * 2 - dy / 42));
@@ -400,7 +416,7 @@ canvas.onpointermove = (e) => {
       play(hit.string, 0);
     }
   } else if (key.startsWith("pedal:")) {
-    const target = Math.min(5, Math.max(0, slot + Math.round(dx / 1.94)));
+    const target = Math.min(5, Math.max(0, slot + Math.round(dx / 1.765)));
     const from = order.indexOf(key.split(":")[1]);
     if (target !== from) {
       order.splice(target, 0, ...order.splice(from, 1));
