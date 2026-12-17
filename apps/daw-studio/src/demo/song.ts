@@ -202,7 +202,7 @@ export function buildDemoSong(sampleRate: number): Project {
   const SR_PAD = 16000;
   const SR_SUB = 8000;
   const SR_VOX = 24000;
-  const project = new Project({ title: "示範歌曲 · C 小調", bpm: 120, signature: [4, 4] });
+  const project = new Project({ title: "Demo Song · C minor", bpm: 120, signature: [4, 4] });
   // One tempo change: 118 BPM from bar 25 (beat 96). Set first so audio clip seconds are exact.
   project.setTempoChanges([{ beat: 96, bpm: 118 }]);
   const sec = (beat: number) => project.tempoMap.beatToSeconds(beat);
@@ -328,27 +328,27 @@ export function buildDemoSong(sampleRate: number): Project {
 
   // --- sections (markers are project seconds)
   project.setMarkers([
-    { time: sec(bar(1)), name: "前奏" },
-    { time: sec(bar(9)), name: "主歌" },
-    { time: sec(bar(17)), name: "副歌" },
-    { time: sec(bar(25)), name: "尾奏" },
+    { time: sec(bar(1)), name: "Intro" },
+    { time: sec(bar(9)), name: "Verse" },
+    { time: sec(bar(17)), name: "Chorus" },
+    { time: sec(bar(25)), name: "Outro" },
   ]);
 
   // --- buses: group + two effect returns (added last so lanes stay 1-12)
-  const group = project.addTrack("鼓組", "bus", { id: "bus-drums", volume: 0.9 });
+  const group = project.addTrack("Drum Bus", "bus", { id: "bus-drums", volume: 0.9 });
   setTrackColor(project, group.id, PALETTE.blue);
   project.setTrackEffects(group.id, [
     { id: "comp", type: "compressor", enabled: true, wet: 1, threshold: -18, ratio: 3, knee: 6, attack: 0.012, release: 0.15 },
   ]);
-  const reverb = project.addTrack("殘響", "bus", { id: "bus-reverb", busRole: "effect", volume: 0.8 });
+  const reverb = project.addTrack("Reverb", "bus", { id: "bus-reverb", busRole: "effect", volume: 0.8 });
   setTrackColor(project, reverb.id, PALETTE.purple);
   project.setTrackEffects(reverb.id, [{ id: "rev", type: "reverb", enabled: true, wet: 1, decay: 2.4, preDelay: 0.02 }]);
-  const delay = project.addTrack("延遲", "bus", { id: "bus-delay", busRole: "effect", volume: 0.7 });
+  const delay = project.addTrack("Delay", "bus", { id: "bus-delay", busRole: "effect", volume: 0.7 });
   setTrackColor(project, delay.id, PALETTE.cyan);
   project.setTrackEffects(delay.id, [{ id: "dly", type: "delay", enabled: true, wet: 1, delayTime: 0.375, feedback: 0.35 }]);
 
-  // The master has no effects, so a 主控 bus carries the master limiter and every strip routes into it.
-  const main = project.addTrack("主控", "bus", { id: "bus-main", volume: 1 });
+  // The master has no effects, so a Main bus carries the master limiter and every strip routes into it.
+  const main = project.addTrack("Main", "bus", { id: "bus-main", volume: 1 });
   setTrackColor(project, main.id, PALETTE.grey);
   project.setTrackEffects(main.id, [{ id: "lim", type: "limiter", enabled: true, wet: 1, threshold: -1, release: 0.05 }]);
   const route = (id: string, outputBusId: string | null, sends: Array<[string, number]> = []) =>
@@ -375,7 +375,7 @@ export function buildDemoSong(sampleRate: number): Project {
 
   // --- session scenes with slot clips
   const session = sessionFor(project);
-  const scenes = [session.addScene({ name: "前奏" }), session.addScene({ name: "主歌" }), session.addScene({ name: "副歌" })];
+  const scenes = [session.addScene({ name: "Intro" }), session.addScene({ name: "Verse" }), session.addScene({ name: "Chorus" })];
   const slotMidi = (trackId: string, sceneIdx: number, name: string, bars: number, notes: Notes) =>
     session.setMidiClip({ trackId, sceneId: scenes[sceneIdx]!.id }, { duration: bars * BAR, notes }, { name });
   slotMidi(drumsT.id, 0, "Beat A", 2, drums(2, "A"));

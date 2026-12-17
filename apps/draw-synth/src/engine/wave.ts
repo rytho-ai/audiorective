@@ -198,10 +198,10 @@ export class Brush {
 }
 
 export const PRESETS: { name: string; make: () => Float32Array }[] = [
-  { name: "正弦", make: sineWave },
-  { name: "方波", make: () => Float32Array.from({ length: N }, (_, i) => (i < N / 2 ? 0.9 : -0.9)) },
-  { name: "鋸齒", make: () => Float32Array.from({ length: N }, (_, i) => 0.9 * (1 - (2 * i) / N)) },
-  { name: "三角", make: () => Float32Array.from({ length: N }, (_, i) => 0.9 * (i < N / 2 ? (4 * i) / N - 1 : 3 - (4 * i) / N)) },
-  { name: "脈衝", make: () => Float32Array.from({ length: N }, (_, i) => (i < N / 8 ? 0.9 : -0.9)) },
-  { name: "鈴音", make: () => Float32Array.from({ length: N }, (_, i) => 0.55 * SIN[i] + 0.3 * SIN[(3 * i) % N] + 0.25 * SIN[(7 * i) % N]) },
+  { name: "Sine", make: sineWave },
+  { name: "Square", make: () => Float32Array.from({ length: N }, (_, i) => (i < N / 2 ? 0.9 : -0.9)) },
+  { name: "Saw", make: () => Float32Array.from({ length: N }, (_, i) => 0.9 * (1 - (2 * i) / N)) },
+  { name: "Triangle", make: () => Float32Array.from({ length: N }, (_, i) => 0.9 * (i < N / 2 ? (4 * i) / N - 1 : 3 - (4 * i) / N)) },
+  { name: "Pulse", make: () => Float32Array.from({ length: N }, (_, i) => (i < N / 8 ? 0.9 : -0.9)) },
+  { name: "Bell", make: () => Float32Array.from({ length: N }, (_, i) => 0.55 * SIN[i] + 0.3 * SIN[(3 * i) % N] + 0.25 * SIN[(7 * i) % N]) },
 ];

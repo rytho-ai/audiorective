@@ -9,7 +9,7 @@ import { Synth } from "./synth";
 import { Brush, N, PRESETS, type Tool, harmonics, playedWave, setHarmonic, sidebands, smoothAll, toTable } from "./wave";
 
 export const RATIOS = [0.5, 1, 1.5, 2, 3, 3.5, 4, 7];
-export const START_PRESET = 2; // 鋸齒: the wave the synth starts with
+export const START_PRESET = 2; // Saw: the wave the synth starts with
 export const BETA_MAX = 8; // FM depth 1 = 8 rad of phase modulation
 export const bpmOf = (v: number) => 70 + v * 90;
 export const releaseOf = (v: number) => 0.06 + v * 1.1;

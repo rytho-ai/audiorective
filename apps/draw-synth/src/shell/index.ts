@@ -22,38 +22,38 @@ const FM_TRAVEL = 70;
 const SVGNS = "http://www.w3.org/2000/svg";
 
 const TOOLS: [Tool, string, string][] = [
-  ["pencil", "鉛筆", "M 4 14 C 16 4, 28 4, 52 10"],
-  ["fuzz", "毛邊", "M 4 12 L 8 6 L 11 15 L 15 5 L 18 16 L 22 6 L 25 15 L 29 5 L 32 16 L 36 6 L 39 14 L 44 8 L 52 11"],
-  ["smooth", "抹平", "M 4 15 C 18 15, 22 5, 28 5 S 40 15, 52 15"],
-  ["eraser", "橡皮（拉回正弦）", "M 4 10 L 52 10 M 20 4 L 36 4 L 36 16 L 20 16 Z"],
+  ["pencil", "Pencil", "M 4 14 C 16 4, 28 4, 52 10"],
+  ["fuzz", "Rough", "M 4 12 L 8 6 L 11 15 L 15 5 L 18 16 L 22 6 L 25 15 L 29 5 L 32 16 L 36 6 L 39 14 L 44 8 L 52 11"],
+  ["smooth", "Smooth", "M 4 15 C 18 15, 22 5, 28 5 S 40 15, 52 15"],
+  ["eraser", "Sine eraser", "M 4 10 L 52 10 M 20 4 L 36 4 L 36 16 L 20 16 Z"],
 ];
 const ACTIONS: [string, string, string][] = [
-  ["undo", "復原", "M 20 4 L 8 10 L 20 16 M 8 10 L 40 10 C 50 10, 50 18, 44 18"],
-  ["redo", "重做", "M 36 4 L 48 10 L 36 16 M 48 10 L 16 10 C 6 10, 6 18, 12 18"],
+  ["undo", "Undo", "M 20 4 L 8 10 L 20 16 M 8 10 L 40 10 C 50 10, 50 18, 44 18"],
+  ["redo", "Redo", "M 36 4 L 48 10 L 36 16 M 48 10 L 16 10 C 6 10, 6 18, 12 18"],
 ];
 const KNOBS: { k: KnobName; name: string; a0: number; a1: number; side: "l" | "r"; fmt: (v: number) => string }[] = [
-  { k: "fuzz", name: "毛邊", a0: 292, a1: 342, side: "l", fmt: (v) => String(Math.round(v * 100)) },
-  { k: "smooth", name: "抹平", a0: 18, a1: 68, side: "r", fmt: (v) => String(Math.round(v * 100)) },
-  { k: "morph", name: "變形", a0: 198, a1: 248, side: "l", fmt: (v) => String(Math.round(v * 100)) },
-  { k: "release", name: "釋放", a0: 112, a1: 162, side: "r", fmt: (v) => Math.round((0.06 + v * 1.1) * 1000) + "ms" },
+  { k: "fuzz", name: "Rough", a0: 292, a1: 342, side: "l", fmt: (v) => String(Math.round(v * 100)) },
+  { k: "smooth", name: "Smooth", a0: 18, a1: 68, side: "r", fmt: (v) => String(Math.round(v * 100)) },
+  { k: "morph", name: "Morph", a0: 198, a1: 248, side: "l", fmt: (v) => String(Math.round(v * 100)) },
+  { k: "release", name: "Release", a0: 112, a1: 162, side: "r", fmt: (v) => Math.round((0.06 + v * 1.1) * 1000) + "ms" },
 ];
 // Default labels reproduce the mockup's texts; the engine can override them with setKnob/setFader labels.
 const FADERS: { k: FaderName; fmt: (v: number) => string }[] = [
-  { k: "drive", fmt: () => "扭曲" },
-  { k: "volume", fmt: () => "音量" },
-  { k: "tempo", fmt: (v) => "速度 " + Math.round(70 + v * 90) },
+  { k: "drive", fmt: () => "Warp" },
+  { k: "volume", fmt: () => "Volume" },
+  { k: "tempo", fmt: (v) => "Speed " + Math.round(70 + v * 90) },
 ];
-const IDLE_STATUS = "按中央的 ▶ 開始發聲 · 在玻璃盤或下方細條上畫";
+const IDLE_STATUS = "Press ▶ to play · Draw on the disc or the strip below";
 
 const TEMPLATE = `
 <div class="stage" data-r="stage">
   <div class="chassis"></div>
-  <div class="title">DRAWN · <b>畫出來的合成器</b></div>
-  <div class="notice" data-r="notice" role="alert" hidden><span data-r="noticeText"></span><button data-r="noticeX" aria-label="關閉">×</button></div>
+  <div class="title">DRAWN · <b>Draw your own synth</b></div>
+  <div class="notice" data-r="notice" role="alert" hidden><span data-r="noticeText"></span><button data-r="noticeX" aria-label="Close">×</button></div>
   <div class="tools">
     ${TOOLS.map(([t, l, d]) => `<button class="tool" data-tool="${t}" aria-label="${l}" title="${l}"><svg viewBox="0 0 56 20"><path d="${d}" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`).join("")}
     ${ACTIONS.map(([a, l, d]) => `<button class="tool" data-act="${a}" aria-label="${l}" title="${l}" disabled><svg viewBox="0 0 56 20"><path d="${d}" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`).join("")}
-    <div class="preset"><button data-act="pprev" aria-label="上一個音色">◀</button><span class="pname" data-r="pname">手繪 No.12</span><button data-act="pnext" aria-label="下一個音色">▶</button></div>
+    <div class="preset"><button data-act="pprev" aria-label="Previous sound">◀</button><span class="pname" data-r="pname">Drawn No.12</span><button data-act="pnext" aria-label="Next sound">▶</button></div>
   </div>
   <svg class="hw" width="640" height="834" viewBox="0 0 640 834">
     <defs>
@@ -71,15 +71,15 @@ const TEMPLATE = `
     <g data-r="knobs"></g>
   </svg>
   <canvas class="dish" data-r="dish"></canvas>
-  <button class="play" data-r="play" aria-label="開始">▶</button>
+  <button class="play" data-r="play" aria-label="Start">▶</button>
   <canvas class="strip" data-r="strip"></canvas>
-  <div class="modes" role="group" aria-label="盤面"><button class="sel" data-mode="wave">波形</button><button data-mode="harm">泛音</button></div>
-  <div class="fm"><span class="fl">FM</span><button class="fmr" data-r="fmr" title="調變比例（右鍵往回）">×1</button><div class="fmtrack" data-r="fmtrack" title="調變深度"><span class="fmval" data-r="fmval">0</span><div class="fmthumb" data-r="fmthumb"></div></div></div>
+  <div class="modes" role="group" aria-label="Disc"><button class="sel" data-mode="wave">Wave</button><button data-mode="harm">Harmonics</button></div>
+  <div class="fm"><span class="fl">FM</span><button class="fmr" data-r="fmr" title="Modulation ratio (right-click to reverse)">×1</button><div class="fmtrack" data-r="fmtrack" title="Modulation depth"><span class="fmval" data-r="fmval">0</span><div class="fmthumb" data-r="fmthumb"></div></div></div>
   <div data-r="klabels"></div>
   <div class="faders" data-r="faders"></div>
   <div class="status" data-r="status">${IDLE_STATUS}</div>
 </div>
-<div class="help">玻璃盤：繞一圈 = 一個週期，離中心越遠越大聲。外圈：點一格換音（關 → C D E G A Ċ → 關），右鍵清除，改動在下一小節才生效（虛線）。四個旋鈕沿弧線拖。泛音模式：每根光柱是一個泛音，往外拉變大聲。FM：×N 是調變比例，拉深度會長出白色細線（旁頻）。</div>
+<div class="help">One turn equals one waveform cycle. Draw farther from the center for more volume. Click a step to cycle notes (Off → C D E G A Ċ → Off). Right-click to clear. Edits start next bar. Drag the knobs along their arcs. In Harmonics mode, drag a ray outward to raise that harmonic. FM: ×N sets the modulation ratio. More depth adds white sidebands.</div>
 `;
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -207,13 +207,13 @@ export function createShell(root: HTMLElement): Shell {
   const paintPlay = () => {
     playBtn.classList.toggle("on", S.playing);
     playBtn.textContent = S.playing ? "■" : "▶";
-    playBtn.setAttribute("aria-label", S.playing ? "停止" : "開始");
+    playBtn.setAttribute("aria-label", S.playing ? "Stop" : "Start");
   };
 
   // ---- step ring ----
   const segs: { g: Element; p: Element; t: Element; st: string }[] = [];
   for (let i = 0; i < NSTEPS; i++) {
-    const g = svgEl("g", { class: "seg", role: "button", "aria-label": "第 " + (i + 1) + " 拍" }, R_("segs"));
+    const g = svgEl("g", { class: "seg", role: "button", "aria-label": "Beat " + (i + 1) }, R_("segs"));
     const p = svgEl("path", { d: segD(i) }, g);
     const [lx, ly] = pt(221, i * 22.5 + 11.25);
     const t = svgEl(

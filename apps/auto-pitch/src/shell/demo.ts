@@ -93,14 +93,14 @@ export function startDemo(shell: Shell) {
       latency: {
         totalMs: 21.4,
         parts: [
-          { label: "輸入", ms: null },
-          { label: "處理", ms: 10.7 },
-          { label: "輸出", ms: 10.7 },
+          { label: "Input", ms: null },
+          { label: "Processing", ms: 10.7 },
+          { label: "Output", ms: 10.7 },
         ],
-        detail: "（示範資料，不是實測）輸入延遲瀏覽器量不到，顯示為 —。",
+        detail: "Simulated data. Input latency is unavailable.",
       },
     });
-    shell.setFootnote("（示範資料）");
+    shell.setFootnote(" (Simulated data)");
   };
   const stop = () => {
     clearInterval(timer);
@@ -110,7 +110,7 @@ export function startDemo(shell: Shell) {
   shell.on("source", (s) => {
     if (s === "mic") {
       stop();
-      shell.showMessage("denied", "麥克風權限被拒絕了。請在網址列允許麥克風後再按一次，或先用測試人聲。");
+      shell.showMessage("denied", "Microphone blocked. Allow access or use Test voice.");
     } else {
       shell.clearMessage();
       start();

@@ -1,6 +1,6 @@
 // (i) Language: switch to English in the settings panel, visit every view / dock / side panel / dialog, and fail if any
-// visible text node or tooltip / aria-label / placeholder still contains CJK (song data, the demo song and the native
-// language name excepted). Then switch back to 繁體中文 and fail if a stale English catalogue string is still on screen.
+// visible text node or tooltip / aria-label / placeholder still contains CJK, including factory content.
+// Then switch back to 繁體中文 and fail if a stale English catalogue string is still on screen.
 // Also reports (and fails on) page-level horizontal overflow, and lists labels that clip. Controls are found by data-*
 // hooks, never by their text. SHOTS_DIR saves i18n-en-*.png; WIDTH picks the viewport width (default 1440).
 import { mkdirSync, readFileSync } from "node:fs";
@@ -9,23 +9,8 @@ import { assert, loadCatalogue, run, studioRoot } from "./lib.mjs";
 
 const SHOTS = process.env.SHOTS_DIR;
 const WIDTH = Number(process.env.WIDTH ?? 1440);
-const CJK_RE = /[　-〿㐀-鿿＀-￯]+/g;
-
-// Song data is not translated: every CJK run in the demo song / sound library source (comments dropped) is allowed,
-// plus the native name of the language in the language picker.
-const songRuns = new Set(["繁體中文"]);
-for (const f of ["src/demo/song.ts", "src/demo/sounds.ts"]) {
-  const code = readFileSync(resolve(studioRoot, f), "utf8")
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/(^|[^:])\/\/.*$/gm, "$1");
-  for (const m of code.matchAll(CJK_RE)) songRuns.add(m[0]);
-}
-const allow = [...songRuns].sort((a, b) => b.length - a.length);
-
-/** Runs in the page: every visible text node and visible tooltip-ish attribute with CJK left after removing allowed runs. */
-const scanCjk = (allowList) => {
+const scanCjk = () => {
   const re = /[　-〿㐀-鿿＀-￯]/;
-  const strip = (s) => allowList.reduce((acc, a) => acc.split(a).join(""), s);
   const shown = (el) => {
     const host = el.tagName === "OPTION" ? el.closest("select") : el;
     return !!host && host.checkVisibility({ visibilityProperty: true, opacityProperty: false });
@@ -36,12 +21,12 @@ const scanCjk = (allowList) => {
     const el = n.parentElement;
     if (!el || ["SCRIPT", "STYLE", "TEXTAREA"].includes(el.tagName)) continue;
     const text = n.textContent ?? "";
-    if (re.test(strip(text)) && shown(el)) hits.push(`text: ${text.trim()}`);
+    if (re.test(text) && shown(el)) hits.push(`text: ${text.trim()}`);
   }
   for (const el of document.body.querySelectorAll("[title], [aria-label], [placeholder], [alt]")) {
     for (const attr of ["title", "aria-label", "placeholder", "alt"]) {
       const v = el.getAttribute(attr);
-      if (v && re.test(strip(v)) && shown(el)) hits.push(`${attr}: ${v}`);
+      if (v && re.test(v) && shown(el)) hits.push(`${attr}: ${v}`);
     }
   }
   return hits;
@@ -109,7 +94,7 @@ await run("i18n", async ({ newStudio, server }) => {
   // song data is in English too ("Strings" is a demo track): messages that are also literals of the demo song do not count
   const demoSource = ["src/demo/song.ts", "src/demo/sounds.ts"].map((f) => readFileSync(resolve(studioRoot, f), "utf8")).join("\n");
   const stale = englishOnly.filter((m) => !zhValues.has(m) && !demoSource.includes(`"${m}"`));
-  const page = await newStudio({ project: null, lang: "en", viewport: { width: WIDTH, height: 900 } });
+  const page = await newStudio({ project: null, lang: null, viewport: { width: WIDTH, height: 900 } });
   const problems = [];
   const fitNotes = [];
   let shotN = 0;
@@ -123,7 +108,7 @@ await run("i18n", async ({ newStudio, server }) => {
   const check = async (name) => {
     await page.waitForTimeout(350); // let the motion settle
     states++;
-    const hits = await page.evaluate(scanCjk, allow);
+    const hits = await page.evaluate(scanCjk);
     for (const h of hits) problems.push(`[${name}] ${h}`);
     const fit = await page.evaluate(scanFit);
     if (fit.pageScroll) problems.push(`[${name}] the page scrolls horizontally`);
@@ -195,7 +180,7 @@ await run("i18n", async ({ newStudio, server }) => {
     assert.equal(await zhPage.locator('[data-seg="language"] [aria-pressed="true"]').getAttribute("data-value"), "en");
     assert.equal(await zhPage.evaluate(() => document.querySelector(".dock").dataset.open), "true", "the dock stays open");
     assert.equal(await zhPage.evaluate(() => document.querySelector(".side").dataset.kind), "settings", "the settings panel stays open");
-    for (const h of await zhPage.evaluate(scanCjk, allow)) problems.push(`[live-switch] ${h}`);
+    for (const h of await zhPage.evaluate(scanCjk)) problems.push(`[live-switch] ${h}`);
     if (SHOTS) {
       mkdirSync(SHOTS, { recursive: true });
       await zhPage.screenshot({ path: resolve(SHOTS, `i18n-en-${WIDTH === 1440 ? "" : WIDTH + "-"}00-live-switch.png`) });
@@ -385,7 +370,7 @@ await run("i18n", async ({ newStudio, server }) => {
   await view("arrange");
   await dock("piano");
   // negative control: the CJK scanner really sees the Chinese UI (it would be vacuous if it never matched)
-  const control = await page.evaluate(scanCjk, []);
+  const control = await page.evaluate(scanCjk);
   assert.ok(control.length > 60, `CJK scanner sees only ${control.length} strings on the Chinese UI`);
   console.log(`scanner control: ${control.length} CJK strings on the Chinese UI`);
   const staleHits = [];

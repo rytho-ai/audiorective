@@ -535,7 +535,7 @@ const kitHits = (sr: number, hits: Array<[number, string, Pcm, number?]>): Prese
 export const INSTRUMENT_PRESETS: InstrumentPreset[] = [
   {
     id: "kit-full",
-    name: "完整鼓組",
+    name: "Full Kit",
     tag: "Drum kit · 9 pads",
     kit: true,
     zones: memo((sr) =>
@@ -554,7 +554,7 @@ export const INSTRUMENT_PRESETS: InstrumentPreset[] = [
   },
   {
     id: "kit-lite",
-    name: "精簡鼓組",
+    name: "Mini Kit",
     tag: "Drum kit · kick / snare / hat",
     kit: true,
     zones: memo((sr) =>
@@ -565,12 +565,12 @@ export const INSTRUMENT_PRESETS: InstrumentPreset[] = [
       ]),
     ),
   },
-  pitched("bass-saw", "鋸齒低音", "Bass", bassNote, 36, 24, 60, 0.08),
-  pitched("bass-sub", "圓潤超低音", "Sub bass", subNote, 36, 24, 60, 0.1),
-  pitched("keys-ep", "電鋼琴", "Keys", keysNote, 60, 48, 96, 0.4),
-  pitched("pluck", "撥弦", "Pluck", pluckNote, 60, 36, 96, 0.3),
-  pitched("strings", "弦樂", "Strings", stringsNote, 60, 48, 96, 0.5),
-  pitched("pad", "柔和鋪底", "Pad", padNote, 60, 36, 96, 0.9),
-  pitched("lead", "方鋸主奏", "Lead", leadNote, 72, 60, 96, 0.25),
-  pitched("bell", "FM 鈴音", "Bell", bellNote, 72, 60, 108, 0.5),
+  pitched("bass-saw", "Saw Bass", "Bass", bassNote, 36, 24, 60, 0.08),
+  pitched("bass-sub", "Round Sub", "Sub bass", subNote, 36, 24, 60, 0.1),
+  pitched("keys-ep", "Electric Piano", "Keys", keysNote, 60, 48, 96, 0.4),
+  pitched("pluck", "Pluck", "Pluck", pluckNote, 60, 36, 96, 0.3),
+  pitched("strings", "Strings", "Strings", stringsNote, 60, 48, 96, 0.5),
+  pitched("pad", "Soft Pad", "Pad", padNote, 60, 36, 96, 0.9),
+  pitched("lead", "Square Saw Lead", "Lead", leadNote, 72, 60, 96, 0.25),
+  pitched("bell", "FM Bell", "Bell", bellNote, 72, 60, 108, 0.5),
 ];

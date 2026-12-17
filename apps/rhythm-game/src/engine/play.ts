@@ -267,7 +267,7 @@ export function createPlay(engine: GameEngine, shell: Shell) {
       shell.keyDown(L);
       if (other) {
         s.wrong++;
-        shell.showJudgment({ kind: "wrong", text: drumType === "rim" ? "要用 F / J" : "要用 D / K" });
+        shell.showJudgment({ kind: "wrong", text: drumType === "rim" ? "Use F / J" : "Use D / K" });
       } else s.stray++;
       return;
     }
@@ -397,18 +397,18 @@ export function createPlay(engine: GameEngine, shell: Shell) {
   engine.on("ended", finish);
 
   function readoutRows() {
-    const f = (x: number) => (Number.isFinite(x) ? `${x.toFixed(1)} ms` : "尚無");
+    const f = (x: number) => (Number.isFinite(x) ? `${x.toFixed(1)} ms` : "None");
     const r = stats();
     const judged = r.perfect + r.good;
     return [
       {
-        label: "按鍵→出聲（估）",
+        label: "Key to sound (est.)",
         value: lat.n
-          ? `${f(lat.meanTotal)}（事件→處理 ${f(lat.handlerMs.reduce((a, b) => a + b, 0) / lat.handlerMs.length)} + 圖領先聽到 ${f(lat.aheadMs.reduce((a, b) => a + b, 0) / lat.aheadMs.length)}）`
-          : "尚無",
+          ? `${f(lat.meanTotal)} (Event to input ${f(lat.handlerMs.reduce((a, b) => a + b, 0) / lat.handlerMs.length)} + Graph lead ${f(lat.aheadMs.reduce((a, b) => a + b, 0) / lat.aheadMs.length)})`
+          : "None",
       },
-      { label: "判定（完美／好／漏）", value: `${r.perfect} / ${r.good} / ${r.miss}` },
-      { label: "偏差 平均 · σ", value: judged ? `${f(r.meanMs)} · ${f(r.spreadMs)}` : "尚無" },
+      { label: "Perfect / Good / Miss", value: `${r.perfect} / ${r.good} / ${r.miss}` },
+      { label: "Mean offset · σ", value: judged ? `${f(r.meanMs)} · ${f(r.spreadMs)}` : "None" },
     ];
   }
 

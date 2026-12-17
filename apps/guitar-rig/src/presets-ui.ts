@@ -22,7 +22,7 @@ export function setupPresets({ rig, audio, board, enqueue }: PresetsDeps) {
   let index = store.current;
   let scenes: (SceneMap | null)[] = [null, null, null, null];
   let scene: number | null = null;
-  let name = store.presets[index]?.name ?? "預設";
+  let name = store.presets[index]?.name ?? "Preset";
 
   const ampParams = audio.amp.params as unknown as Record<string, { value: number } | undefined>;
 
@@ -126,16 +126,16 @@ export function setupPresets({ rig, audio, board, enqueue }: PresetsDeps) {
   // ---- the top bar's preset and scene controls -------------------------------------------------------------
   const presetBox = document.querySelector<HTMLElement>(".preset")!;
   const sceneBox = document.querySelector<HTMLElement>(".scenes")!;
-  sceneBox.title = "點一下切換場景；空的場景點一下存入目前的踏板開關；Shift 點擊覆寫";
+  sceneBox.title = "Click to switch scenes. Click an empty scene to save the current switches. Shift Click to overwrite";
   const [prevBtn, nextBtn, saveBtn] = presetBox.querySelectorAll<HTMLButtonElement>("button");
   const nameEl = presetBox.querySelector<HTMLElement>(".name")!;
   const addBtn = document.createElement("button");
   addBtn.className = "add";
   addBtn.textContent = "＋";
-  addBtn.title = "另存為新預設";
-  addBtn.setAttribute("aria-label", "另存為新預設");
+  addBtn.title = "Save as new preset";
+  addBtn.setAttribute("aria-label", "Save as new preset");
   saveBtn!.after(addBtn);
-  saveBtn!.title = "存回目前的預設";
+  saveBtn!.title = "Save preset";
   const sceneBtns = [...sceneBox.querySelectorAll<HTMLButtonElement>("button")];
 
   const sameAsSaved = () => {
@@ -152,7 +152,7 @@ export function setupPresets({ rig, audio, board, enqueue }: PresetsDeps) {
     return norm(a, scene !== null) === norm(b, scene !== null);
   };
   function refresh(): void {
-    nameEl.innerHTML = `${esc(name)}<small>${index + 1} / ${store.presets.length}${sameAsSaved() ? "" : '<span class="dirty">● 已修改</span>'}</small>`;
+    nameEl.innerHTML = `${esc(name)}<small>${index + 1} / ${store.presets.length}${sameAsSaved() ? "" : '<span class="dirty">● Edited</span>'}</small>`;
     sceneBtns.forEach((b, i) => {
       b.classList.toggle("empty", !scenes[i]);
       b.setAttribute("aria-pressed", String(scene === i));
@@ -180,7 +180,7 @@ export function setupPresets({ rig, audio, board, enqueue }: PresetsDeps) {
     saveStore(store);
     await apply(clone(store.presets[index]!));
     persistNow();
-    rig.toast(`預設：${name}`);
+    rig.toast(`Preset: ${name}`);
   }
 
   prevBtn!.addEventListener("click", () => void select(index - 1));
@@ -190,19 +190,19 @@ export function setupPresets({ rig, audio, board, enqueue }: PresetsDeps) {
     store.current = index;
     const ok = saveStore(store);
     persistNow();
-    rig.toast(ok ? `已存：${name}` : "瀏覽器不讓我存（儲存空間被封鎖）");
+    rig.toast(ok ? `Saved: ${name}` : "Storage blocked. Could not save.");
   });
   addBtn.addEventListener("click", () => {
-    name = `預設 ${store.presets.length + 1}`;
+    name = `Preset ${store.presets.length + 1}`;
     store.presets.push(capture());
     index = store.presets.length - 1;
     store.current = index;
     const ok = saveStore(store);
     persistNow();
-    rig.toast(ok ? `已另存：${name}` : "瀏覽器不讓我存（儲存空間被封鎖）");
+    rig.toast(ok ? `Saved as: ${name}` : "Storage blocked. Could not save.");
   });
   nameEl.addEventListener("dblclick", () => {
-    const next = window.prompt("預設名稱", name);
+    const next = window.prompt("Preset name", name);
     if (next && next.trim()) {
       name = next.trim().slice(0, 24);
       persistNow();
@@ -213,7 +213,7 @@ export function setupPresets({ rig, audio, board, enqueue }: PresetsDeps) {
       if (!scenes[i] || ev.shiftKey) {
         scenes[i] = sceneFromNow();
         scene = i;
-        rig.toast(`場景 S${i + 1} 已存入目前的踏板開關`);
+        rig.toast(`Scene S${i + 1} Switches saved`);
         refresh();
         persist();
       } else void applyScene(i);

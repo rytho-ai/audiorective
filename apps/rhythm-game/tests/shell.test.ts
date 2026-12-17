@@ -22,8 +22,8 @@ const click = (label: string) => {
 };
 /** the calibration card with eight taps in, the result handed over by the engine */
 function resultCard(r: CalibrationResult) {
-  click("校準延遲");
-  click("開始校準");
+  click("Calibrate");
+  click("Calibrate");
   for (let i = 0; i < 8; i++) shell.calibrationTap(i, 30);
   shell.calibrationResult(r);
 }
@@ -36,33 +36,33 @@ describe("calibration card", () => {
       shell.on(name, (payload) => events.push({ name, payload }));
   });
 
-  test("a stable result offers 套用 and 重試; 套用 emits the result without a forced flag", () => {
+  test("a stable result offers Apply and Retry; Apply emits the result without a forced flag", () => {
     resultCard({ medianMs: 30, spreadMs: 1, stable: true, reason: "steady" });
-    expect(buttons()).toEqual(["套用", "重試"]);
+    expect(buttons()).toEqual(["Apply", "Retry"]);
     expect(host.querySelector(".warn")).toBeNull();
-    click("套用");
+    click("Apply");
     expect(events.at(-1)).toEqual({ name: "calibrate:apply", payload: { medianMs: 30, spreadMs: 1, stable: true, reason: "steady" } });
   });
 
-  test("an unstable result shows the reason, offers no 套用, and applies only through 仍要套用", () => {
+  test("an unstable result shows the reason, offers no Apply, and applies only through Apply anyway", () => {
     resultCard({ medianMs: 31.5, spreadMs: 38.3, stable: false, reason: "stepped 120.4 ms, 0.2 s ago" });
     expect(host.querySelector(".warn")!.textContent).toContain("stepped 120.4 ms, 0.2 s ago");
-    expect(host.querySelector(".status")!.textContent).toContain("不穩");
-    expect(buttons()).toEqual(["重試", "仍要套用"]);
+    expect(host.querySelector(".status")!.textContent).toContain("Unstable");
+    expect(buttons()).toEqual(["Retry", "Apply anyway"]);
     expect(events.filter((e) => e.name === "calibrate:apply")).toEqual([]); // nothing was applied silently
-    click("仍要套用");
+    click("Apply anyway");
     const apply = events.filter((e) => e.name === "calibrate:apply");
     expect(apply).toHaveLength(1);
     expect(apply[0]!.payload).toMatchObject({ medianMs: 31.5, stable: false, forced: true });
-    expect(host.querySelector(".applied")!.textContent).toContain("不穩");
+    expect(host.querySelector(".applied")!.textContent).toContain("Unstable");
   });
 
-  test("重試 on an unstable result starts a new run and clears the warning", () => {
+  test("Retry on an unstable result starts a new run and clears the warning", () => {
     resultCard({ medianMs: 31.5, spreadMs: 38.3, stable: false, reason: "slewing 3.9 ms per second" });
-    click("重試");
+    click("Retry");
     expect(events.at(-1)!.name).toBe("calibrate:retry");
     expect(host.querySelector(".warn")).toBeNull();
-    expect(buttons()).toEqual(["取消"]);
+    expect(buttons()).toEqual(["Cancel"]);
   });
 });
 

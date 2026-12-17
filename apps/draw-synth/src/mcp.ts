@@ -58,6 +58,9 @@ function presetIndex(v: unknown): number {
   const s = String(v);
   const byName = PRESETS.findIndex((p) => p.name === s);
   if (byName >= 0) return byName;
+  // Keep preset names from older saved tool calls readable.
+  const legacy = ["正弦", "方波", "鋸齒", "三角", "脈衝", "鈴音"].indexOf(s);
+  if (legacy >= 0) return legacy;
   if (s.toLowerCase() in PRESET_ALIASES) return PRESET_ALIASES[s.toLowerCase()]!;
   return refuse(
     `preset must be an index 0..${PRESETS.length - 1} or one of ${PRESETS.map((p, i) => `${i}=${p.name}`).join(", ")} (English: ${Object.keys(PRESET_ALIASES).join(", ")}); got ${JSON.stringify(v)}.`,
@@ -150,7 +153,7 @@ export function mcpTools(app: DrawSynthApp): McpTool[] {
   };
   const names = (p: number[]) => p.map((s) => (s ? STEP_NAMES[s - 1]! : "-"));
   const describe = (e: Awaited<ReturnType<typeof app.ensure>>) =>
-    `current sound (preset ${PRESETS[e.preset]!.name}${e.edited ? " edited" : ""}, 抹平 ${r(e.knobs.smooth, 2)}${e.depth > 0.001 ? `, FM x${e.ratio} depth ${r(e.depth, 2)}` : ""})`;
+    `current sound (preset ${PRESETS[e.preset]!.name}${e.edited ? " edited" : ""}, Smooth ${r(e.knobs.smooth, 2)}${e.depth > 0.001 ? `, FM x${e.ratio} depth ${r(e.depth, 2)}` : ""})`;
 
   const state = async () => {
     const e = await app.ensure();
@@ -193,7 +196,7 @@ export function mcpTools(app: DrawSynthApp): McpTool[] {
       wave: waveSummary(e.drawn),
       harmonicsDrawn: Array.from(harmonics(e.drawn).amp, (v) => r(v)),
       harmonicsHeard: Array.from(e.harmView(), (v) => r(v)),
-      heardNote: `harmonicsHeard = what the spokes show: the drawn cycle after the 抹平 low-pass (抹平 ${r(e.knobs.smooth, 2)})`,
+      heardNote: `harmonicsHeard = what the spokes show: the drawn cycle after the Smooth low-pass (Smooth ${r(e.knobs.smooth, 2)})`,
       fmOn: e.depth > 0.001,
       ...(withPoints ? { points: Array.from(e.drawn, (v) => r(v)) } : {}),
     };
@@ -216,7 +219,7 @@ export function mcpTools(app: DrawSynthApp): McpTool[] {
   const readWaveTool: McpTool = {
     name: "read_wave",
     description:
-      "Read the drawn wave: its harmonics 1..32 (drawn amplitude, and the amplitude heard after 抹平), peak, rms, preset. `points: true` adds the 256 points. These are the app's numbers; use analyze_note to measure rendered audio.",
+      "Read the drawn wave: its harmonics 1..32 (drawn amplitude, and the amplitude heard after Smooth), peak, rms, preset. `points: true` adds the 256 points. These are the app's numbers; use analyze_note to measure rendered audio.",
     inputSchema: {
       type: "object",
       properties: { points: { type: "boolean", description: "include the 256 points (default false)" } },
@@ -230,7 +233,7 @@ export function mcpTools(app: DrawSynthApp): McpTool[] {
   const setControls: McpTool = {
     name: "set_controls",
     description:
-      "Set any of: knobs (fuzz, smooth = 抹平, morph = 變形, release = 釋放; each 0..1), faders (drive, volume, tempo; each 0..1, tempo 0..1 = 70..160 BPM), fm_ratio (one of 0.5, 1, 1.5, 2, 3, 3.5, 4, 7), fm_depth (0..1, index = 8 x depth radians). All values are checked first; one bad value refuses the whole call and changes nothing.",
+      "Set any of: knobs (fuzz, smooth = Smooth, morph = Morph, release = Release; each 0..1), faders (drive, volume, tempo; each 0..1, tempo 0..1 = 70..160 BPM), fm_ratio (one of 0.5, 1, 1.5, 2, 3, 3.5, 4, 7), fm_depth (0..1, index = 8 x depth radians). All values are checked first; one bad value refuses the whole call and changes nothing.",
     inputSchema: {
       type: "object",
       properties: {
@@ -348,7 +351,7 @@ export function mcpTools(app: DrawSynthApp): McpTool[] {
   const analyze: McpTool = {
     name: "analyze_note",
     description:
-      "Render one sustained note of the CURRENT sound offline (the drawn wave, 抹平 and, unless with_fm is false, FM; no 變形, drive or delay) and return the amplitude of harmonics 1..N measured from the rendered samples (Hann-windowed projection at exactly k x f0), as a fraction of a unit sine and in dB, next to what the app's own view of the same cycle predicts (the drawn spokes, or the FM sideband view when FM is on); diffDb = measured - expected. Use it to prove that the harmonics you drew are the ones you hear. Arguments: note (C3 D3 E3 G3 A3 C4, default C3), harmonics (1..32, default 16), seconds (0.6..8, default 1.2), with_fm (default true).",
+      "Render one sustained note of the CURRENT sound offline (the drawn wave, Smooth and, unless with_fm is false, FM; no Morph, drive or delay) and return the amplitude of harmonics 1..N measured from the rendered samples (Hann-windowed projection at exactly k x f0), as a fraction of a unit sine and in dB, next to what the app's own view of the same cycle predicts (the drawn spokes, or the FM sideband view when FM is on); diffDb = measured - expected. Use it to prove that the harmonics you drew are the ones you hear. Arguments: note (C3 D3 E3 G3 A3 C4, default C3), harmonics (1..32, default 16), seconds (0.6..8, default 1.2), with_fm (default true).",
     inputSchema: {
       type: "object",
       properties: {
@@ -376,7 +379,7 @@ export function mcpTools(app: DrawSynthApp): McpTool[] {
         maxAbsDiffDb: res.maxAbsDiffDb === null ? null : r(res.maxAbsDiffDb, 3),
         note2: res.fmOn
           ? "FM is on: expected is the app's sideband view (integer harmonics of the carrier); pass with_fm false to compare the drawn spokes"
-          : "expected = the heard spokes (drawn x 抹平); measured is divided by the chain gain (a unit sine's output), so 1 = full scale of the dish",
+          : "expected = the heard spokes (drawn x Smooth); measured is divided by the chain gain (a unit sine's output), so 1 = full scale of the dish",
         harmonics: res.rows,
       });
     }),
@@ -385,7 +388,7 @@ export function mcpTools(app: DrawSynthApp): McpTool[] {
   const sidebands: McpTool = {
     name: "fm_sidebands",
     description:
-      "Render one note offline with phase-modulation FM on a SINE and compare every component with the Bessel prediction: a component at (1 + ratio x n) x f0 has amplitude A x |sum of J_n(I)| over the orders n that land on it, with I = 8 x depth radians and A the carrier measured with FM off. The current wave must be a sine (preset 0, 抹平 low) unless `sine: true`, which renders a pure sine instead of the drawn wave. Defaults to the current FM ratio and depth; give `ratio` (0.5, 1, 1.5, 2, 3, 3.5, 4, 7) and `depth` (0..1) to test others. Returns, per component, measured and expected dB and the difference, and the worst difference over components within 40 dB of the strongest.",
+      "Render one note offline with phase-modulation FM on a SINE and compare every component with the Bessel prediction: a component at (1 + ratio x n) x f0 has amplitude A x |sum of J_n(I)| over the orders n that land on it, with I = 8 x depth radians and A the carrier measured with FM off. The current wave must be a sine (preset 0, Smooth low) unless `sine: true`, which renders a pure sine instead of the drawn wave. Defaults to the current FM ratio and depth; give `ratio` (0.5, 1, 1.5, 2, 3, 3.5, 4, 7) and `depth` (0..1) to test others. Returns, per component, measured and expected dB and the difference, and the worst difference over components within 40 dB of the strongest.",
     inputSchema: {
       type: "object",
       properties: {
@@ -411,7 +414,7 @@ export function mcpTools(app: DrawSynthApp): McpTool[] {
         for (let k = 1; k < 32; k++) rest += h[k]! * h[k]!;
         if (h[0]! < 0.05 || Math.sqrt(rest) / h[0]! > 0.01)
           return bad(
-            "the heard wave is not a sine (harmonics 2..32 are above 1 % of harmonic 1), so Bessel does not apply. Set preset 0 (正弦) with 抹平 0 first, or pass sine: true to render a pure sine instead.",
+            "the heard wave is not a sine (harmonics 2..32 are above 1 % of harmonic 1), so Bessel does not apply. Set preset 0 (Sine) with Smooth 0 first, or pass sine: true to render a pure sine instead.",
           );
       }
       const res = await fmSidebands(e, { slot, ratio, depth, sine: !!a.sine, orders });
@@ -435,9 +438,9 @@ export function mcpTools(app: DrawSynthApp): McpTool[] {
   const clickStats: McpTool = {
     name: "click_stats",
     description:
-      "Does a change click? Measured offline on rendered samples, over many moments of sustained notes. Give EXACTLY ONE of: `to` = {points | preset | harmonics} (replace the drawn wave; the new wave uses the current 抹平) or `change` = {control, value} with control one of smooth (抹平), morph (變形), fm_depth, fm_ratio (the change goes from the current setting to `value`). A trial renders the notes untouched (O), with the new sound from the start (N) and with the change at one moment (A). Flag rule for a wave or 抹平 change: " +
+      "Does a change click? Measured offline on rendered samples, over many moments of sustained notes. Give EXACTLY ONE of: `to` = {points | preset | harmonics} (replace the drawn wave; the new wave uses the current Smooth) or `change` = {control, value} with control one of smooth (Smooth), morph (Morph), fm_depth, fm_ratio (the change goes from the current setting to `value`). A trial renders the notes untouched (O), with the new sound from the start (N) and with the change at one moment (A). Flag rule for a wave or Smooth change: " +
       FLAG_RULES.table +
-      ". Flag rule for 變形: " +
+      ". Flag rule for Morph: " +
       FLAG_RULES.linear +
       ". Flag rule for FM depth or ratio (run on a pure sine carrier): " +
       FLAG_RULES.smoothCarrier +
@@ -504,7 +507,7 @@ export function mcpTools(app: DrawSynthApp): McpTool[] {
           note: study.controlsNote,
         },
         fields:
-          "dRel = |output - ideal crossfade of O and N| / max|N - O|; mStep = for 變形 the most the blend fraction moves within 2 ms (blendJump), otherwise the largest step of the blend fraction between neighbouring samples; briefRatio = largest jump around the change / largest jump away from it; worstChange = max|N - O| (how different the two sounds are)",
+          "dRel = |output - ideal crossfade of O and N| / max|N - O|; mStep = for Morph the most the blend fraction moves within 2 ms (blendJump), otherwise the largest step of the blend fraction between neighbouring samples; briefRatio = largest jump around the change / largest jump away from it; worstChange = max|N - O| (how different the two sounds are)",
       });
     }),
   };
@@ -512,7 +515,7 @@ export function mcpTools(app: DrawSynthApp): McpTool[] {
   const voiceCounts: McpTool = {
     name: "voice_counts",
     description:
-      "Voice counts: live (the running page) and from an offline render of the CURRENT pattern for `bars` bars (default 2, 1..8) plus a 2 s tail at the current tempo, release, wave, 抹平, 變形 and FM, with the kick and hat. Offline returns the notes and drums scheduled, the most voices sounding at once (12 voices), voices still sounding at the end (should be 0 after the tail) and events applied late.",
+      "Voice counts: live (the running page) and from an offline render of the CURRENT pattern for `bars` bars (default 2, 1..8) plus a 2 s tail at the current tempo, release, wave, Smooth, Morph and FM, with the kick and hat. Offline returns the notes and drums scheduled, the most voices sounding at once (12 voices), voices still sounding at the end (should be 0 after the tail) and events applied late.",
     inputSchema: { type: "object", properties: { bars: { type: "integer", minimum: 1, maximum: 8 } }, additionalProperties: false },
     call: guarded(async (a: { bars?: number }) => {
       const bars = a.bars === undefined ? 2 : integer(a.bars, "bars", 1, 8);

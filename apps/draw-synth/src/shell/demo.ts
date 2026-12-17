@@ -6,17 +6,17 @@ import type { Shell, StepState } from "./types";
 const TAU = Math.PI * 2;
 const sine = (p: number) => Math.sin(p * TAU);
 const PRESETS: [string, (p: number) => number][] = [
-  ["正弦", sine],
-  ["鋸齒", (p) => 1 - 2 * ((p + 0.5) % 1)],
-  ["方波", (p) => (p < 0.5 ? 0.8 : -0.8)],
+  ["Sine", sine],
+  ["Saw", (p) => 1 - 2 * ((p + 0.5) % 1)],
+  ["Square", (p) => (p < 0.5 ? 0.8 : -0.8)],
   [
-    "手繪 No.12",
+    "Drawn No.12",
     (p) =>
       0.72 * sine(p) +
       0.24 * Math.sin(2 * TAU * p + 0.6) +
       (p > 0.18 && p < 0.48 ? 0.09 * Math.sin(TAU * 29 * p) + 0.05 * Math.sin(TAU * 47 * p + 1) : 0),
   ],
-  ["鈴", (p) => 0.6 * sine(p) + 0.3 * Math.sin(5 * TAU * p) + 0.15 * Math.sin(9 * TAU * p + 1)],
+  ["Bell", (p) => 0.6 * sine(p) + 0.3 * Math.sin(5 * TAU * p) + 0.15 * Math.sin(9 * TAU * p + 1)],
 ];
 const RATIOS = [0.5, 1, 1.5, 2, 3, 3.5, 4, 7];
 
@@ -130,7 +130,7 @@ export function startDemo(shell: Shell): () => void {
     shell.on("fader", (e) => {
       if (e.name !== "tempo") return;
       tempo = e.value;
-      shell.setStatus(`${Math.round(70 + tempo * 90)} BPM · 這是假資料，沒有聲音`);
+      shell.setStatus(`${Math.round(70 + tempo * 90)} BPM · Preview only · No audio`);
     }),
     shell.on("fmRatio", (d) => {
       ratio = (ratio + d + RATIOS.length) % RATIOS.length;
@@ -146,7 +146,7 @@ export function startDemo(shell: Shell): () => void {
   load(preset);
   shell.setFmRatio("×" + RATIOS[ratio]);
   shell.setPlaying(true);
-  shell.setStatus(`${Math.round(70 + tempo * 90)} BPM · 這是假資料，沒有聲音`);
+  shell.setStatus(`${Math.round(70 + tempo * 90)} BPM · Preview only · No audio`);
   syncUndo();
 
   // Playhead and the bar line: pending edits are "heard" when the head wraps to step 0.

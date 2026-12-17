@@ -11,24 +11,18 @@ export type StringKey = keyof typeof en;
 export type Params = Record<string, string | number>;
 
 export const LANGS: readonly Lang[] = ["en", "zh-Hant"];
-export const languageNames: Record<Lang, string> = { en: "English", "zh-Hant": "繁體中文" };
-const KEY = "rack:lang";
+export const languageNames: Record<Lang, string> = { en: "English", "zh-Hant": "Traditional Chinese" };
+const KEY = "rack:lang:v2";
 const tables: Record<Lang, Record<string, string>> = { en, "zh-Hant": zhHant };
-
-/** the browser's own language when nothing is saved: any Chinese is Traditional Chinese here, everything else English */
-export function detectLang(languages: readonly string[] | undefined = typeof navigator === "undefined" ? undefined : navigator.languages): Lang {
-  const first = languages?.[0] ?? "en";
-  return /^zh/i.test(first) ? "zh-Hant" : "en";
-}
 
 function load(): Lang {
   try {
     const s = localStorage.getItem(KEY);
     if (s === "en" || s === "zh-Hant") return s;
   } catch {
-    /* storage can be blocked (or absent, in a test): the browser's language decides */
+    /* storage can be blocked (or absent, in a test): use the English default */
   }
-  return detectLang();
+  return "en";
 }
 
 let current: Lang = load();
