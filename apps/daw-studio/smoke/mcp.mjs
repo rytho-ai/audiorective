@@ -254,6 +254,15 @@ await run("mcp", async ({ newStudio, errors }) => {
       assert.ok(beats.beatCount > 30 && beats.downbeatCount > 5, `beats ${beats.beatCount}, downbeats ${beats.downbeatCount}`);
       assert.equal(beats.firstBeats.length, 8);
       assert.equal(beats.saved, true, "a clip with no grid gets it saved");
+      assert.equal(beats.warped, true, "a confident grid that is saved also warps the clip");
+      assert.equal(beats.warpSkipped, undefined);
+      const warpState = (id) =>
+        page.evaluate((id) => {
+          const c = window.app.project.tracks.flatMap((t) => t.clips).find((x) => x.id === id);
+          return { markers: c.warp?.markers.length ?? 0, undo: window.app.project.cells.history.value.undo };
+        }, id);
+      const warpedNow = await warpState(clipId);
+      assert.ok(warpedNow.markers >= 2, `the clip carries the warp markers (${warpedNow.markers})`);
       assert.ok(beats.tempoCandidates.length >= 1);
       const stored = await page.evaluate(async (id) => {
         const { beatGridsExtension } = await import("/src/views/wave/beat-grid.ts");
@@ -280,6 +289,35 @@ await run("mcp", async ({ newStudio, errors }) => {
       assert.equal(await gridOf(clipId), true);
       await client.callTool({ name: "undo", arguments: {} });
       assert.equal(await gridOf(clipId), false, "the agent's undo removed the saved grid");
+      assert.equal((await warpState(clipId)).markers, 0, "the same undo step took the warp back");
+
+      // warp: false saves the grid and leaves the clip alone
+      const noWarp = parse(await client.callTool({ name: "analyze_beats", arguments: { clipId, warp: false } }));
+      assert.equal(noWarp.saved, true);
+      assert.equal(noWarp.warped, false);
+      assert.equal(noWarp.warpSkipped, "warp-false");
+      assert.equal((await warpState(clipId)).markers, 0, "warp: false leaves the clip unwarped");
+      // save: false reports only and never warps
+      const dry2 = parse(await client.callTool({ name: "analyze_beats", arguments: { clipId, save: false } }));
+      assert.equal(dry2.warped, false);
+      assert.equal(dry2.warpSkipped, "not-saved");
+      await client.callTool({ name: "undo", arguments: {} });
+
+      // a weak grid (a few clicks, no steady beat) is saved but does not warp
+      const weakId = await page.evaluate(async () => {
+        const rate = 44100;
+        const x = new Float32Array(rate * 6);
+        for (const at of [0.7, 2.9, 3.4]) for (let i = 0; i < 2000; i++) x[Math.floor(at * rate) + i] = Math.sin(i / 3) * (1 - i / 2000);
+        const track = window.app.project.addTrack("Weak", "audio");
+        return window.app.project.addAudioClip(track.id, { sampleRate: rate, channels: [x] }, 0).id;
+      });
+      const weak = parse(await client.callTool({ name: "analyze_beats", arguments: { clipId: weakId } }));
+      assert.equal(weak.confidence, "weak", `the sparse clip is weak (${JSON.stringify(weak)})`);
+      assert.equal(weak.saved, true);
+      assert.equal(weak.warped, false);
+      assert.equal(weak.warpSkipped, "weak");
+      assert.equal((await warpState(weakId)).markers, 0, "a weak grid does not warp the clip");
+      await client.callTool({ name: "undo", arguments: {} });
     }
 
     // ---- undo per author: the agent's undo takes back its own newest step (the comment edits, then the volume), never the person's
