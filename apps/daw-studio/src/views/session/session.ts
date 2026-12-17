@@ -504,9 +504,24 @@ export function mountSession(root: HTMLElement, app: App): () => void {
             h("span", { class: "slot-name" }, names[si]![ti] || `${t.name} ${si + 1}`),
             bar,
           );
+          if (clip.kind === "audio" && clip.warp) {
+            // a warped clip follows the song tempo in the Session too: the same mark as on the timeline, and the mode for scripts and tests
+            slot.dataset.warp = clip.warp.mode;
+            slot.insertBefore(
+              h(
+                "span",
+                {
+                  class: "warp-badge",
+                  title: tr(clip.warp.mode === "stretch" ? "arrange.clip.warpBadge.stretch" : "arrange.clip.warpBadge.repitch"),
+                },
+                "≋",
+              ),
+              bar,
+            );
+          }
           slot.addEventListener("click", () => void launchClip(t.id, si));
           // state and progress are read per frame from the live launcher clip (audio and MIDI alike), so a rebuilt launcher clip never leaves a stale cell
-          const beats = clip.kind === "midi" ? clip.duration : project.tempoMap.secondsToBeat(clip.duration);
+          const beats = clip.kind === "midi" || clip.warp ? clip.duration : project.tempoMap.secondsToBeat(clip.duration);
           bars.push({ slot, el: bar, trackId: t.id, index: si, beats });
           grid.append(slot);
         });
