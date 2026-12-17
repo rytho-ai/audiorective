@@ -52,6 +52,7 @@ export function fingerprint(project: Project): string {
     duration: c.duration,
     sourceOffset: c.sourceOffset,
     loop: c.loop,
+    warp: c.kind === "audio" ? c.warp : undefined,
     name: project.clipName(c.id),
     envelope: c.kind === "audio" ? c.envelope : undefined,
     gain: c.kind === "audio" ? c.gainAutomation : undefined,

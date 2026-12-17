@@ -468,15 +468,19 @@ export class Clock<TRulers extends Record<string, Ruler<unknown, unknown>> = Rec
    * first boundary stays the refill's start so no beat is skipped. Any transport call (`start`, `pause`,
    * `stop`, `seek`, `dispose`) cancels the pending refill; a tick that runs first performs it.
    *
+   * `from` (audio-context seconds, default now) moves the boundary: events starting before it stay, those at or after it are retracted, and the refill starts at the beat the transport
+   * reaches there. Use it for a change that takes effect at a known time ahead, such as a tempo edit scheduled with `setValueAtTime(bpm, from)`.
+   *
    * Resolves after the coalesced refill, including any further refresh requested synchronously by its
    * callbacks, or when a transport call cancels it. Stopped, paused or disposed: already resolved, no refill.
    * Await it before starting an offline render; no manual tick or microtask fence is needed. Acts only while playing. A hit exactly at now belongs to the refill and is emitted once; an already-started hit
    * (`when` before now) stays active. It does not touch manual pad hits or other unregistered sound. Any number of edits in one task rebuild the look-ahead once, so `batch()` is not needed for the re-queue.
    */
-  refresh(): Promise<void> {
+  refresh(from?: number): Promise<void> {
     if (this._disposed || this._timeline._transportState !== "playing") return Promise.resolve();
     if (this._refill?.queued) return this._refill.promise;
-    const now = this._timeline.now;
+    // Events before `from` are kept as they are: a change that takes effect later (a tempo edit a little ahead) does not move them, and a hit a moment from sounding is not retracted and re-sent too late.
+    const now = from === undefined ? this._timeline.now : Math.max(from, this._timeline.now);
     const refill = this._queueRefill();
     this._cancelOwned(true, now);
     if (this._refill !== refill) return refill.promise;
@@ -485,7 +489,9 @@ export class Clock<TRulers extends Record<string, Ruler<unknown, unknown>> = Rec
     const firstWindowPending = this._timeline.generation !== this._previousWindowEndGeneration;
     const boundary = this._previousWindowEndBeat;
     const nowBeat = this._timeline._invalidate(now);
-    this._previousWindowEndBeat = firstWindowPending ? boundary : nowBeat;
+    // A `from` ahead of the last window's end leaves nothing between them to refill or to skip: the refill starts where the last window ended.
+    const ahead = from !== undefined && from > this._timeline.now;
+    this._previousWindowEndBeat = firstWindowPending ? boundary : ahead ? Math.min(nowBeat, boundary) : nowBeat;
     queueMicrotask(() => {
       if (this._refill === refill && refill.queued) this._tick();
     });

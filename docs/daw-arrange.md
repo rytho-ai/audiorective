@@ -359,6 +359,107 @@ project.clipTimeSeconds(clip); // still 12
 
 Loops carry limits in the Session and in file-backed audio: read `setClipLoop` in the [Reference](./daw-reference.md#reference) before relying on them.
 
+## Warped audio
+
+`project.setClipWarp(clipId, { mode })` puts an audio clip on the beat grid: from then on its `time`, `duration` and `loop` are project beats, so the clip keeps its bars when the tempo changes. A clip without a warp is unchanged and stays in seconds. Use it for a loop that has to follow the song; use the [offline stretch](#pitch-preserving-clip-stretch) for a fixed render.
+
+A warp is a list of markers, each tying a second of the recording to a project beat; the audio plays at one steady speed between two markers. Without `markers` the clip's start and end become the two markers at the beats they have now.
+
+```ts
+import type { Project } from "@audiorective/daw";
+
+declare const project: Project;
+declare const clipId: string;
+declare const trackId: string;
+
+project.edit("Warp loop", () => {
+  // The loop's 4 beats are its first 2.667 seconds: play them over 4 song beats from beat 8.
+  project.setClipWarp(clipId, {
+    mode: "stretch",
+    markers: [
+      { source: 0, beat: 0 },
+      { source: 2.667, beat: 4 },
+    ],
+  });
+  project.moveClip(clipId, trackId, 8); // beats, like every edit of a warped clip
+});
+project.setTempoChanges([{ beat: 16, bpm: 90 }]); // the clip stays on beats 8 to 12
+project.setClipWarp(clipId, null); // off: the same seconds position and length it has now
+```
+
+- **Edits are in beats.** `moveClip`, `duplicateClip`, `resizeClip`, `splitClip`, `setClipLoop` (`{ startBeat, endBeat }`), `setClipSourceRange` (a slip: the markers slide along the recording) and `rippleDelete` take beats for a warped clip, in `applyEdits` as well. A split divides the markers and puts one at the cut.
+- **Fades and the source window stay in seconds of the recording** and are mapped through the markers.
+- **One conversion point.** `project.clipTimeSeconds(clip)` and `project.clipSpanSeconds(clip)` give a clip's place in project seconds whatever its unit; a track's clips are kept in that order.
+- **For a player or a ruler,** `warpBeatToSource(warp, beat)` gives the recording second at a project beat, and `warpChangePoints(warp, tempoMap, { fromBeat, toBeat })` lists the beats where the speed changes (a tempo step, a marker, a loop wrap), so a player schedules one segment per interval and not one per tick.
+- **From an offline stretch:** `setClipWarp(id, { mode })` on a stretched clip turns its anchors into markers and plays the original recording.
+- **Saving:** a warped clip is written as `Warps` in beats with one `Warp` per marker, and a beat-warped clip from another DAW opens as a warped clip. See [Audio files, warps, video](./dawproject-support.md#audio-files-warps-video).
+- **Playback:** a Workspace plays a warped clip in real time, so a tempo step, `setTempoChanges`, a seek, a loop (the clip's or the arrangement's) and a range audition all keep it on the beat grid. A `"stretch"` clip keeps its pitch through the optional `signalsmith-stretch` package; a `"repitch"` clip plays faster or slower and its pitch moves with it. The limits are below.
+
+### Warp from detected beats
+
+`warpFromBeats(beatTimes, { projectTempo, duration })` turns the beats a detector found into the markers of a warp, so a recording of any tempo, even one played by a person, follows the song. It reads numbers only, so any detector fits; `@audiorective/analysis/beats` gives `beats` and `downbeats` in recording seconds. It is opt-in: call it when your app decides a clip should follow the song.
+
+```ts
+import { warpFromBeats, warpSourceToBeat, type Project } from "@audiorective/daw";
+
+declare const project: Project;
+declare const clipId: string;
+declare const trackId: string;
+declare const beats: number[]; // seconds of the recording, from a beat detector
+declare const downbeats: number[];
+declare const seconds: number; // the recording's length
+
+const found = warpFromBeats(beats, { projectTempo: project.tempoMap.initialBpm, duration: seconds, downbeats, range: [0, seconds] });
+if ("refused" in found) {
+  console.warn(`The beats cannot steer a warp: ${found.refused}`); // leave the clip as it is
+} else {
+  project.edit("Auto-warp", () => {
+    project.setClipWarp(clipId, found.warp);
+    // Put the first downbeat on bar 3 (beat 8), whatever the recording has before it.
+    project.moveClip(clipId, trackId, 8 + warpSourceToBeat(found.warp, 0));
+  });
+}
+```
+
+- **One marker per beat that matters.** A steady loop becomes two markers at constant speed; a drummer who drifts keeps a marker wherever the speed changes, so every beat lands within `tolerance` of its project beat.
+- **Half and double time** are read toward `projectTempo`: a loop detected at 70 BPM in a 120 BPM song is doubled, one detected at 180 BPM is halved. The result says which in `resolution`.
+- **A weak grid is refused** (`{ refused }`), by the rule `gridWeakness` states, so a pad or a rubato passage is not bent onto the grid.
+- **Cover the clip.** Pass `range` (the seconds of the recording the clip plays) and the warp gets a marker at each end along the nearest segment, so the audio plays the same and a saved `.dawproject` keeps the warp: another DAW reads a warp only when its markers cover the clip.
+- **Placing the clip.** The markers count project beats from `anchor`, the first downbeat. `setClipWarp` keeps the clip's start beat, so move the clip as the example does to put the anchor on a bar.
+
+<!-- api: daw warpFromBeats gridWeakness beatGridTempo -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/daw. Edit the JSDoc in packages/daw/src, not this block. -->
+
+Warp markers that put a clip's detected beats on the project's beat grid, or a refusal when the grid is too weak to trust. `beatTimes` are seconds in the recording, ascending, as a beat detector such as `@audiorective/analysis/beats` gives them; nothing here reads audio, so apps decide when to call it. The beats are read at the speed closest to `projectTempo`: a grid detected at 70 BPM in a 120 BPM song is doubled, one at 180 is halved. Each kept beat becomes one marker on a whole project beat, so a drummer who drifts is pulled onto the grid and a steady loop becomes two markers at constant speed: a beat that is not a marker is dropped only when it stays within `tolerance` of its project beat. A beat the detector missed (a gap of two to four typical gaps) is filled in first. The gap rule for refusing is `gridWeakness`. The markers count project beats from the anchor and say nothing about where the clip sits. After `Project.setClipWarp(id, { mode, markers })` the clip's window starts at its old start beat; to land the anchor on beat `B` of the song, move the clip to `B + warpSourceToBeat(warp, windowStart)` where `windowStart` is the second of the recording the window starts at (`sourceOffset`).
+
+```typescript fragment: generated from the declarations
+function warpFromBeats(beatTimes: readonly number[], options: WarpFromBeatsOptions): WarpFromBeatsResult | WarpFromBeatsRefusal;
+```
+
+`null` when `beats` (ascending seconds) are a trustworthy pulse over `clipSeconds` of audio, otherwise why not. A grid is trusted with at least `MIN_BEATS` beats that span at least `MIN_SPAN` of the audio, and at least `MIN_REGULAR` of whose gaps are within `REGULAR_TOL` of the median gap; a few missed or doubled beats do not fail a steady loop, scattered ones do.
+
+```typescript fragment: generated from the declarations
+function gridWeakness(beats: readonly number[], clipSeconds: number): GridWeakness | null;
+```
+
+The tempo in BPM of beats (ascending seconds): the median over spans of 8 beats, so the rounding of detected beats washes out. 0 for fewer than two beats.
+
+```typescript fragment: generated from the declarations
+function beatGridTempo(beats: readonly number[]): number;
+```
+
+<!-- /api -->
+
+### Warped audio playback limits
+
+- **Memory.** A `"stretch"` clip is held in a stretch node as a whole, about 46 MB for 2 minutes of stereo. A track keeps two nodes, one for the playing clip and one for the next, so only two warped clips of a track sound at once; a third that overlaps plays by repitch and `warningEntries` has `warp.voices`. A clip with more than 10 minutes of audio raises `warp.too-long`; split it or turn its warp off.
+- **No `signalsmith-stretch`.** The package is an optional peer. Without it, or with `warpStretch: false` in the `WorkspaceOptions`, a `"stretch"` clip plays by repitch and `warningEntries` has `warp.stretch-unavailable` once for the clip.
+- **After a jump.** A start or a seek restarts a warped `"stretch"` clip. The transport starts about 130 ms after the call, because the node needs about 120 ms to produce full audio after a jump.
+- **Tempo edits while playing.** `setTempoChanges`, a tempo step, `setClipWarp` and marker edits do not restart a warped clip or stop the transport. The playhead keeps its beat, the clip carries on at its new speed from the next tick, and a MIDI clip in beats re-times the same way. An unwarped audio clip and a MIDI clip in seconds are placed in seconds, so they move against the playhead: the audio clip crossfades to its new offset and the sounding notes of the MIDI clip end. The new tempo takes effect about 120 ms after the edit, so the stretch nodes have their change before the clock reaches it. A dragged tempo control is applied at most about nine times a second, with the latest tempo each time. A tempo edit while paused or stopped keeps the playhead's beat too, so `workspace.position` moves to the same beat under the new tempo.
+- **Gain automation.** A warped clip's gain, fades and gain automation are baked into the audio the node holds. An edit to gain automation is heard the next time the clip starts, and a looped clip keeps its gain but not its fades.
+- **Offline.** `renderMixRange`, `renderStems` and the audio fallback export play a warped clip on the same beat grid as playback: a `"stretch"` clip through a stretch node, a `"repitch"` clip by repitch, and by repitch with `warp.stretch-unavailable` in the result's `warningEntries` when `warpStretch` is `false` or the package is missing. A render of a song with a `"stretch"` clip takes a little longer to set up, and a stretcher's phase moves a click by up to about 2 ms between two runs, so compare a render with playback to a few milliseconds, not to the frame. `renderSession` shares the render, but a Session slot cannot hold a warped clip.
+- **Session.** A Session slot cannot hold a warped clip, and `copyToSlot` throws for one.
+
 ## Pitch-preserving clip stretch
 
 `Workspace.prepareAudioClipStretch(clipId, ratio, processor, { anchors?, signal? })` renders a stretched clip without touching the Project, and the app applies it inside its own undo transaction.

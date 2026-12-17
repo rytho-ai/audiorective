@@ -1,6 +1,6 @@
 // Beat analysis in the Waveform tab (Beat This! in a Worker): a rendered 100 BPM drum loop (32 s) is analysed, the beat ruler and its tempo
-// controls edit the saved grid, Warp to project tempo puts the loop's beats on the 120 BPM grid (checked in an offline render), and undo,
-// save and reopen keep what they should. Needs the small model file; without it the check prints SKIP and exits 0:
+// controls edit the saved grid, a trusted analysis warps the clip onto the song (in the same undo step) and a tempo edit keeps its beats on the
+// 120 BPM grid (checked in an offline render), Re-warp from beats and the Warp toggle redo it, and undo, save and reopen keep what they should. Needs the small model file; without it the check prints SKIP and exits 0:
 //   apps/daw-studio/public/models/beat_this_small0.onnx  (the pinned small0 of huggingface.co/openmirlab/beat-this-onnx, sha256 74b5d843cf6a...)
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
@@ -89,7 +89,16 @@ await run("beats", async ({ newStudio }) => {
   const clipOf = (id) =>
     page.evaluate((id) => {
       const c = window.app.project.tracks.flatMap((t) => t.clips).find((c) => c.id === id);
-      return c && { time: c.time, duration: c.duration, anchors: (c.stretch?.anchors ?? []).map((a) => ({ ...a })), stretched: !!c.stretch };
+      return (
+        c && {
+          time: c.time,
+          duration: c.duration,
+          anchors: (c.stretch?.anchors ?? []).map((a) => ({ ...a })),
+          stretched: !!c.stretch,
+          warp: c.warp ? { mode: c.warp.mode, markers: c.warp.markers.map((m) => ({ ...m })) } : null,
+          seconds: window.app.project.clipSpanSeconds(c),
+        }
+      );
     }, id);
   const open = async (clipId) => {
     await page.locator(`.arr-clip.audio[data-clip-id="${clipId}"]`).click();
@@ -169,6 +178,26 @@ await run("beats", async ({ newStudio }) => {
   assert.ok(Math.abs(first.bpm / BPM - 1) < 0.01, `BPM within 1% (${first.bpm})`);
   assert.ok(f1 >= 0.9, `beat F >= 0.9 (${f1})`);
   assert.match(await bpmRead(), /^(99\.\d|100|100\.\d) BPM$|^100 BPM$/);
+
+  // ---- a trusted grid also warped the clip onto the song, in the analysis' own undo step
+  const autoWarped = await clipOf(ids.clipA);
+  assert.ok(autoWarped.warp, "the analysis warped the clip");
+  assert.equal(autoWarped.warp.mode, "stretch");
+  assert.ok(autoWarped.warp.markers.length >= 2 && autoWarped.warp.markers.length <= first.beats.length, "the markers come from the grid");
+  assert.equal(
+    await page.locator('.arr-clip.audio[data-clip-id="' + ids.clipA + '"][data-warp="stretch"]').count(),
+    1,
+    "the arrangement marks the warped clip",
+  );
+  assert.equal(await page.locator('[data-role="warp-toggle"]').getAttribute("aria-pressed"), "true", "the Warp toggle is on");
+  await page.waitForFunction(() => document.querySelectorAll('[data-role="warp-marker"]').length >= 2);
+  console.log(`auto-warp: ${autoWarped.warp.markers.length} markers for ${first.beats.length} beats`);
+  await page.locator('[data-role="undo"]').click();
+  await page.waitForFunction((id) => !window.app.project.tracks.flatMap((t) => t.clips).find((c) => c.id === id).warp, ids.clipA);
+  assert.equal(await grid(ids.clipA), null, "one undo takes the analysis and the warp away together");
+  await page.locator('[data-role="redo"]').click();
+  await page.waitForFunction((id) => window.app.project.tracks.flatMap((t) => t.clips).find((c) => c.id === id).warp, ids.clipA);
+  await page.locator('[data-role="beat-bpm"]:not([hidden])').waitFor();
 
   // ---- the ruler shows the grid: ticks, bar numbers, the line overlay
   await page.waitForFunction(() => document.querySelectorAll(".wv-ruler .wv-tick").length > 10);
@@ -269,36 +298,17 @@ await run("beats", async ({ newStudio }) => {
   await page.locator('[data-role="undo"]').click();
   await page.waitForFunction(() => document.querySelector('[data-role="beat-bpm"]'));
 
-  // ---- Warp to project tempo at 120 BPM (every beat)
+  // ---- a tempo edit keeps the warped clip on its bars: the clip stays where it is in beats, and the beats sound on the new grid
   await page.evaluate(() => {
     const { project } = window.app;
     project.edit("tempo 120", () => project.setTempoChanges([{ beat: 0, bpm: 120 }]));
   });
-  await page.locator('[data-role="beat-warp"]').waitFor();
-  await page.waitForFunction(() => !document.querySelector('[data-role="beat-warp"]').disabled, null, { timeout: 30_000 });
   const gridBefore = await grid(ids.clipA);
-  const clipBefore = await clipOf(ids.clipA);
-  await page.locator('[data-role="beat-warp"]').click();
-  await page.waitForFunction(
-    (id) => window.app.project.tracks.flatMap((t) => t.clips).find((c) => c.id === id).stretch?.anchors?.length > 20,
-    ids.clipA,
-  );
-  await page.waitForFunction(() => !document.querySelector(".wv-progress:not([hidden])"));
   const warped = await clipOf(ids.clipA);
-  console.log(`warped: ${warped.anchors.length} anchors, duration ${clipBefore.duration.toFixed(2)} -> ${warped.duration.toFixed(2)} s`);
-  assert.ok(
-    Math.abs(warped.duration - (SECONDS * BPM) / 120) < 0.4,
-    `the clip got ${((SECONDS * BPM) / 120).toFixed(1)} s long (${warped.duration})`,
+  assert.ok(warped.warp, "the clip is still warped after the tempo edit");
+  console.log(
+    `warped: ${warped.warp.markers.length} markers, ${warped.duration.toFixed(2)} beats, ${warped.seconds.end - warped.seconds.start} s at 120 BPM`,
   );
-  await page.waitForFunction((n) => document.querySelectorAll(".ar-warp-marker").length === n, warped.anchors.length);
-  // every anchor sits on the 120 BPM grid (0.5 s)
-  const offGrid = warped.anchors.map((a) => {
-    const t = warped.time + a.outputFrame / RATE;
-    return Math.abs(t / 0.5 - Math.round(t / 0.5)) * 0.5;
-  });
-  assert.ok(Math.max(...offGrid) < 0.002, `anchors on the grid (worst ${(Math.max(...offGrid) * 1000).toFixed(2)} ms)`);
-
-  // offline render: the loop's own beats (source beat k) really sound on the grid
   const render = (seconds) =>
     page.evaluate(
       async ({ trackId, seconds }) => {
@@ -330,70 +340,107 @@ await run("beats", async ({ newStudio }) => {
       return at / sr - t;
     });
   };
-  const rendered = await render(warped.duration + 0.3);
-  // the beats that are source beats: skip the first and last two (the model's edge beats), judge the rest
-  const targets = warped.anchors.map((a) => warped.time + a.outputFrame / RATE).filter((_, i, all) => i > 1 && i < all.length - 2);
-  // only judge anchors whose source beat is a drum hit of the loop: all of them are (a kick on every beat)
-  const errs = onsetErrors(rendered, targets).map((e) => Math.abs(e));
-  const worst = Math.max(...errs);
-  const mean = errs.reduce((s, e) => s + e, 0) / errs.length;
-  console.log(`offline render: ${targets.length} beats, onset error mean ${(mean * 1000).toFixed(1)} ms, worst ${(worst * 1000).toFixed(1)} ms`);
-  assert.ok(worst < 0.01, `beats on the 120 BPM grid within 10 ms (worst ${(worst * 1000).toFixed(1)} ms)`);
+  // the second of every analysed beat, through the markers and the song's tempo map: where the loop's beats should sound
+  const beatSeconds = (id) =>
+    page.evaluate(async (id) => {
+      const { beatGridsExtension } = await import("/src/views/wave/beat-grid.ts");
+      const { project } = window.app;
+      const clip = project.tracks.flatMap((t) => t.clips).find((c) => c.id === id);
+      const g = project.extension(beatGridsExtension).value.clips[id];
+      return g.beats.map((b) => project.tempoMap.beatToSeconds(window.dawApi.warpSourceToBeat(clip.warp, b)));
+    }, id);
+  const checkRender = async (label) => {
+    const clip = await clipOf(ids.clipA);
+    const targets = (await beatSeconds(ids.clipA)).filter((t, i, all) => i > 1 && i < all.length - 2 && t > 0.2);
+    const errs = onsetErrors(await render(clip.seconds.end + 0.3), targets).map((e) => Math.abs(e));
+    const worst = Math.max(...errs);
+    const mean = errs.reduce((a, e) => a + e, 0) / errs.length;
+    console.log(
+      `${label}: offline render, ${targets.length} beats, onset error mean ${(mean * 1000).toFixed(1)} ms, worst ${(worst * 1000).toFixed(1)} ms`,
+    );
+    assert.ok(worst < 0.01, `${label}: beats on the 120 BPM grid within 10 ms (worst ${(worst * 1000).toFixed(1)} ms)`);
+  };
+  await checkRender("after the tempo edit");
 
-  // ---- undo restores the audio and the length; the grid stays; redo brings the warp back
-  await page.locator('[data-role="undo"]').click();
-  await page.waitForFunction((id) => !window.app.project.tracks.flatMap((t) => t.clips).find((c) => c.id === id).stretch, ids.clipA);
-  const undone = await clipOf(ids.clipA);
-  assert.ok(Math.abs(undone.duration - clipBefore.duration) < 1e-3, "undo restores the length");
-  assert.equal((await grid(ids.clipA)).beats.length, gridBefore.beats.length, "the grid survives the undo");
-  await page.locator('[data-role="redo"]').click();
-  await page.waitForFunction(
-    (n) => window.app.project.tracks.flatMap((t) => t.clips).find((c) => c.id === n).stretch?.anchors?.length > 20,
-    ids.clipA,
+  // ---- the Warp toggle: off keeps the place and length in seconds, on warps to the grid again (markers as before), each one undo step
+  const toggle = page.locator('[data-role="warp-toggle"]');
+  await toggle.click();
+  await page.waitForFunction((id) => !window.app.project.tracks.flatMap((t) => t.clips).find((c) => c.id === id).warp, ids.clipA);
+  const off = await clipOf(ids.clipA);
+  assert.ok(
+    Math.abs(off.time - warped.seconds.start) < 1e-3 && Math.abs(off.duration - (warped.seconds.end - warped.seconds.start)) < 2e-3,
+    "off keeps the place and length in seconds",
   );
+  assert.equal(await page.locator('[data-role="warp-marker"]').count(), 0, "no markers when warp is off");
+  assert.equal(await page.locator('.arr-clip.audio[data-clip-id="' + ids.clipA + '"][data-warp]').count(), 0);
+  await toggle.click();
+  await page.waitForFunction((id) => window.app.project.tracks.flatMap((t) => t.clips).find((c) => c.id === id).warp, ids.clipA);
+  const on = await clipOf(ids.clipA);
+  assert.deepEqual(
+    on.warp.markers.map((m) => [+m.source.toFixed(6), +m.beat.toFixed(6)]),
+    warped.warp.markers.map((m) => [+m.source.toFixed(6), +m.beat.toFixed(6)]),
+    "warping again from the grid gives the same markers on the same bars",
+  );
+  await page.locator('[data-role="warp-mode-repitch"]').click();
+  await page.waitForFunction((id) => window.app.project.tracks.flatMap((t) => t.clips).find((c) => c.id === id).warp?.mode === "repitch", ids.clipA);
+  await page.locator('[data-role="undo"]').click();
+  await page.waitForFunction((id) => window.app.project.tracks.flatMap((t) => t.clips).find((c) => c.id === id).warp?.mode === "stretch", ids.clipA);
 
-  // ---- save and reopen keeps grid + anchors
+  // ---- Re-warp from beats from the saved grid does the same in one step, and the render still lands on the grid
+  await page.locator('[data-role="beat-warp"]').waitFor();
+  await page.locator('[data-role="beat-warp"]').click();
+  await page.waitForFunction(() => /Warp|對齊/.test(document.querySelector('[data-role="beat-status"]')?.textContent ?? ""));
+  assert.equal((await grid(ids.clipA)).beats.length, gridBefore.beats.length, "the grid survives");
+  await checkRender("after Re-warp from beats");
+
+  // ---- save and reopen keeps the grid and the warp
   const reopened = await page.evaluate(async (id) => {
     const archive = await window.dawApi.saveWorkspace(window.app.ws);
-    const project = window.dawApi.openDawProject(archive).project;
+    const opened = window.dawApi.openDawProject(archive);
+    const project = opened.project;
     const { beatGridsExtension } = await import("/src/views/wave/beat-grid.ts");
     const track = project.tracks.find((t) => t.name === "Loop 100");
+    if (!track?.clips[0])
+      throw new Error(
+        "no clip after reopening: " + JSON.stringify({ tracks: project.tracks.map((t) => [t.name, t.clips.length]), warnings: opened.warnings }),
+      );
     const clip = track.clips[0];
     const out = {
       sameId: clip.id === id,
       grid: project.extension(beatGridsExtension).value.clips[clip.id] ?? null,
-      anchors: clip.stretch?.anchors?.map((a) => ({ ...a })) ?? [],
+      warp: clip.warp ? { mode: clip.warp.mode, markers: clip.warp.markers.map((m) => ({ ...m })) } : null,
+      time: clip.time,
       duration: clip.duration,
     };
     project.dispose();
     return out;
   }, ids.clipA);
   const finalGrid = await grid(ids.clipA);
+  const live = await clipOf(ids.clipA);
   assert.ok(reopened.grid, "the beat grid is in the saved file");
   assert.deepEqual(reopened.grid.beats, finalGrid.beats);
   assert.deepEqual(reopened.grid.downbeats, finalGrid.downbeats);
-  // the file keeps only the knots where the speed changes (an even stretch needs no knot per beat), so compare the time maps, not the lists
-  const live = await clipOf(ids.clipA);
-  assert.ok(reopened.anchors.length > 0, "warp anchors are in the saved file");
-  assert.ok(Math.abs(reopened.duration - live.duration) < 2e-3, "same clip length after reopening");
-  const mapAt = (anchors, total, src) => {
-    const pts = [{ sourceFrame: 0, outputFrame: 0 }, ...anchors, { sourceFrame: SECONDS * RATE, outputFrame: Math.round(total * RATE) }];
-    for (let i = 1; i < pts.length; i++)
-      if (src <= pts[i].sourceFrame) {
-        const [p, q] = [pts[i - 1], pts[i]];
-        return p.outputFrame + ((src - p.sourceFrame) / (q.sourceFrame - p.sourceFrame)) * (q.outputFrame - p.outputFrame);
-      }
+  assert.ok(reopened.warp, "the warp is in the saved file");
+  assert.equal(reopened.warp.mode, live.warp.mode);
+  assert.ok(
+    Math.abs(reopened.time - live.time) < 1e-3 && Math.abs(reopened.duration - live.duration) < 1e-3,
+    "same place and length in beats after reopening",
+  );
+  // the file carries the warp as a time map, so compare where each source second plays
+  const at = (warp, s) => {
+    const m = warp.markers;
+    let k = 0;
+    while (k < m.length - 2 && m[k + 1].source <= s) k++;
+    return m[k].beat + ((s - m[k].source) / (m[k + 1].source - m[k].source)) * (m[k + 1].beat - m[k].beat);
   };
-  const drift = Math.max(...live.anchors.map((a) => Math.abs(mapAt(reopened.anchors, reopened.duration, a.sourceFrame) - a.outputFrame)));
-  assert.ok(drift < 3, `the reopened warp map matches the saved one (worst ${drift.toFixed(2)} frames)`);
+  const drift = Math.max(...finalGrid.beats.map((b) => Math.abs(at(reopened.warp, b) - at(live.warp, b))));
+  assert.ok(drift < 0.002, `the reopened warp maps every beat to the same project beat (worst ${drift.toFixed(5)} beats)`);
   console.log(
     "save/reopen: grid",
     reopened.grid.beats.length,
-    "beats, anchors",
-    reopened.anchors.length,
-    "of",
-    live.anchors.length,
-    "clip id kept:",
+    "beats, warp",
+    reopened.warp.markers.length,
+    "markers, clip id kept:",
     reopened.sameId,
   );
 
@@ -430,6 +477,7 @@ await run("beats", async ({ newStudio }) => {
   assert.match(await page.locator('[data-role="beat-weak"]').innerText(), /偵測不到穩定的節拍/);
   assert.equal(await page.locator('[data-role="beat-warp"]').isDisabled(), true, "warp is off on a weak detection");
   assert.match((await page.locator('[data-role="beat-warp"]').getAttribute("title")) ?? "", /自動對齊/);
+  assert.match(await page.locator('[data-role="beat-status"]').innerText(), /沒有 Warp/, "the status says why the clip was not warped");
   const padBefore = await clipOf(pad.clip);
   await page
     .locator('[data-role="beat-warp"]')
@@ -437,6 +485,7 @@ await run("beats", async ({ newStudio }) => {
     .catch(() => {});
   const padStill = await clipOf(pad.clip);
   assert.equal(padStill.stretched, false, "the clip is untouched");
+  assert.equal(padStill.warp, null, "the weak analysis left the clip unwarped");
   assert.ok(Math.abs(padStill.duration - padBefore.duration) < 1e-6);
 
   // ---- tap tempo on the pad sets the tempo by hand: the grid spans the whole clip and warp is allowed
@@ -451,15 +500,12 @@ await run("beats", async ({ newStudio }) => {
   assert.ok(Math.abs(tapped.bpm / 100 - 1) < 0.03, `tapped tempo ~100 (${tapped.bpm})`);
   assert.equal(await page.locator('[data-role="beat-warp"]').isDisabled(), false, "warp is allowed once a tempo is set");
   await page.locator('[data-role="beat-warp"]').click();
-  await page.waitForFunction(
-    (id) => window.app.project.tracks.flatMap((t) => t.clips).find((c) => c.id === id).stretch?.anchors?.length > 5,
-    pad.clip,
-  );
-  await page.waitForFunction(() => !document.querySelector(".wv-progress:not([hidden])"));
+  await page.waitForFunction((id) => window.app.project.tracks.flatMap((t) => t.clips).find((c) => c.id === id).warp, pad.clip);
   const padWarped = await clipOf(pad.clip);
-  const want = (PAD_SECONDS * tapped.bpm) / 120;
-  console.log(`pad warped: ${padWarped.duration.toFixed(2)} s (expected ${want.toFixed(2)})`);
-  assert.ok(Math.abs(padWarped.duration - want) < 0.5, `the pad changed length by the tempo ratio only (${padWarped.duration} vs ${want})`);
+  const want = (PAD_SECONDS * 100) / 120; // the pad's tapped 100 BPM now plays at the song's 120
+  const padLen = padWarped.seconds.end - padWarped.seconds.start;
+  console.log(`pad warped: ${padLen.toFixed(2)} s (expected about ${want.toFixed(2)})`);
+  assert.ok(Math.abs(padLen - (PAD_SECONDS * tapped.bpm) / 120) < 0.5, `the pad changed length by the tempo ratio only (${padLen})`);
   const header = await bpmRead();
   assert.ok(Math.abs(Number(header.split(" ")[0]) - tapped.bpm) < 1, `the header keeps the clip's own tempo after warping (${header})`);
 });

@@ -131,3 +131,59 @@ describe("a clip a Bitwig file stretched, with a tempo change added by the app",
     });
   }
 });
+
+describe("a warped clip with tempo changes reopens", () => {
+  // The same audio and tempo variants as the stretched clip: a warped clip is placed in beats, so no variant gets a knot, and a change made after
+  // the save does not move the clip in beats.
+  const warped = (changes: Array<{ beat: number; bpm: number }>) => {
+    const project = new Project({ bpm: 100 });
+    const track = project.addTrack("T", "audio");
+    project.setTempoChanges(changes);
+    const clip = project.addAudioClip(track.id, { sampleRate: RATE, channels: [ORIGINAL] }, 2, {
+      warp: {
+        mode: "stretch",
+        markers: [
+          { source: 0, beat: 0 },
+          { source: 1.5, beat: 3 },
+          { source: 4, beat: 10 },
+        ],
+      },
+    });
+    return { project, clip };
+  };
+
+  for (const variant of variants.filter((item) => !item.after && !item.anchors && !item.rate)) {
+    test(variant.name, async () => {
+      const { project, clip } = warped(variant.changes);
+      const saved = saveDawProject(project);
+      expect(warpsOf(saved)).toEqual([
+        [
+          [0, 0],
+          [3, 1.5],
+          [10, 4],
+        ],
+      ]);
+      expect(await xsdViolations([{ name: "warped", bytes: saved }])).toEqual([]);
+      const reopened = openDawProject(saved).project;
+      const [back] = reopened.tracks[0].clips as AudioClip[];
+      expect([back.time, back.duration]).toEqual([clip.time, clip.duration]);
+      expect(back.warp?.markers).toEqual(clip.warp?.markers);
+      expect(reopened.tempoMap.changes).toEqual(project.tempoMap.changes);
+      reopened.dispose();
+      project.dispose();
+    });
+  }
+
+  test("a tempo change made after the save moves the clip in seconds, not in beats", () => {
+    const { project } = warped([]);
+    const reopened = openDawProject(saveDawProject(project)).project;
+    reopened.setTempoChanges([{ beat: 5, bpm: 200 }]);
+    const [back] = reopened.tracks[0].clips as AudioClip[];
+    expect([back.time, back.duration]).toEqual([2, 10]);
+    expect(reopened.clipSpanSeconds(back).start).toBeCloseTo(1.2, 9);
+    // 3 beats at 100 BPM, then 7 beats at 200: 1.8 s + 2.1 s.
+    expect(reopened.clipSpanSeconds(back).end - reopened.clipSpanSeconds(back).start).toBeCloseTo(0.6 * 3 + 0.3 * 7, 9);
+    reopened.dispose();
+    project.dispose();
+  });
+});

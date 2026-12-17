@@ -1,9 +1,9 @@
 /**
- * Beat grids of audio clips: the saved data (a project extension), the edits a person makes to a grid (x2, /2, tap tempo, "bar 1 here",
- * a tempo candidate) and the plan that turns a grid into warp anchors. Pure: no DOM, so the smoke and the worker can share it.
+ * Beat grids of audio clips: the saved data (a project extension) and the edits a person makes to a grid (x2, /2, tap tempo, "bar 1 here",
+ * a tempo candidate). Turning a grid into a warp is `warpFromBeats` (see warp-edit.ts). Pure: no DOM, so the smoke and the worker can share it.
  * All grid times are seconds of the clip's recording (the same clock as `sourceOffset`), so a trim or a warp never moves a beat.
  */
-import { defineExtension } from "@audiorective/daw/project";
+import { beatGridTempo, defineExtension, gridWeakness, type GridWeakness } from "@audiorective/daw/project";
 
 export interface TempoCandidate {
   bpm: number;
@@ -63,44 +63,15 @@ function withBpm(g: BeatGrid, bpm: number | undefined): BeatGrid {
 /** The tempo a grid reports: the stored clip tempo, else derived from its beats. */
 export const bpmOf = (g: BeatGrid): number => g.bpm ?? gridBpm(g.beats);
 
-// Confidence thresholds. A detection is trusted for warping only when all hold:
-//  - at least MIN_BEATS beats (fewer cannot show a steady pulse),
-//  - the beats span at least MIN_SPAN of the clip (a pad that yields two beats near the start must not steer the whole clip),
-//  - at least MIN_REGULAR of the inter-beat intervals are within REGULAR_TOL of the median interval (a robust stand-in for a low
-//    coefficient of variation: a few missed or doubled beats do not fail a steady loop, scattered ones do).
-export const MIN_BEATS = 8;
-export const MIN_SPAN = 0.6;
-export const MIN_REGULAR = 0.8;
-export const REGULAR_TOL = 0.15;
-/** A warp must keep the whole clip within these overall rates, and its anchors must cover at least MIN_SPAN of the clip. */
-export const MIN_RATE = 0.5;
-export const MAX_RATE = 2;
-
-export type GridWeakness = "few" | "short" | "irregular";
-
-/** null when the beats are a trustworthy pulse over `clipSeconds`; otherwise why not. */
-export function gridWeakness(beats: readonly number[], clipSeconds: number): GridWeakness | null {
-  if (beats.length < MIN_BEATS) return "few";
-  if ((beats.at(-1)! - beats[0]!) / clipSeconds < MIN_SPAN) return "short";
-  const gaps = beats.slice(1).map((b, i) => b - beats[i]!);
-  const m = median(gaps);
-  const regular = gaps.filter((g) => Math.abs(g - m) <= REGULAR_TOL * m).length / gaps.length;
-  return regular < MIN_REGULAR ? "irregular" : null;
-}
+// The rule that decides whether a detected grid is trusted to steer a warp (gridWeakness) and the grid's tempo (beatGridTempo) live in
+// @audiorective/daw, where warpFromBeats uses them; the studio shows the same verdict.
+export { gridWeakness, type GridWeakness };
+export const gridBpm = beatGridTempo;
 
 const median = (xs: number[]): number => {
   const s = [...xs].sort((a, b) => a - b);
   return s.length ? (s.length % 2 ? s[(s.length - 1) / 2]! : (s[s.length / 2 - 1]! + s[s.length / 2]!) / 2) : NaN;
 };
-
-/** The grid's tempo: the median over 8-beat spans, so the 20 ms rounding of detected beats washes out. 0 for fewer than two beats. */
-export function gridBpm(beats: readonly number[]): number {
-  if (beats.length < 2) return 0;
-  const span = Math.min(8, beats.length - 1);
-  const spans: number[] = [];
-  for (let i = 0; i + span < beats.length; i++) spans.push((beats[i + span]! - beats[i]!) / span);
-  return 60 / median(spans);
-}
 
 /** Beats per bar the detected downbeats imply (the median gap, in beats, between neighbouring downbeats); 4 when there is no evidence. */
 export function inferBeatsPerBar(beats: readonly number[], downbeats: readonly number[]): number {
@@ -277,69 +248,4 @@ export function tapTempo(taps: readonly number[]): { bpm: number | null; taps: n
   if (run.length < 3) return { bpm: null, taps: run };
   const gaps = run.slice(1).map((t, i) => t - run[i]!);
   return { bpm: 60000 / median(gaps), taps: run }; // the median, so one late tap does not drag the tempo
-}
-
-// ---------------------------------------------------------------------------------------------------------------- warp plan
-
-export interface WarpPlanInput {
-  /** Beat (or downbeat) times in seconds of the source window, 0 = its first sample. */
-  times: readonly number[];
-  sampleRate: number;
-  /** Frames of the source window. */
-  sourceFrames: number;
-  /** Where a source second plays now, in clip seconds. */
-  outputOf(sourceSeconds: number): number;
-  /** Project seconds of the clip's start. */
-  clipStart: number;
-  /** Project tempo map: quarter-note beats <-> seconds. */
-  tempo: { beatToSeconds(beat: number): number; secondsToBeat(seconds: number): number };
-  /** Quarter-note beats the grid lines are apart: 1 for every beat, a bar for every downbeat. */
-  step: number;
-}
-
-export type WarpRefusal = "few" | "rate" | "cover";
-
-export interface WarpPlan {
-  ratio: number;
-  anchors: { sourceFrame: number; outputFrame: number }[];
-  /** Project seconds each anchor lands on, for tests. */
-  targets: number[];
-}
-
-/**
- * Anchors that put each time on the project's grid: the first lands on the nearest grid line (pushed to the next one when that
- * would sit at or before the clip's start) and the rest on consecutive lines. The stretch before the first anchor and after the last
- * follows its neighbouring segment, so the clip changes length with the tempo. Refuses (`{ refused }`) with fewer than two usable anchors, when the anchors cover under MIN_SPAN of the clip, or when the clip's overall rate would leave MIN_RATE..MAX_RATE.
- */
-export function planWarp(input: WarpPlanInput): WarpPlan | { refused: WarpRefusal } {
-  const { sampleRate: sr, sourceFrames, step, tempo, clipStart } = input;
-  const eps = 1 / sr;
-  const times = input.times.filter((s) => s * sr < sourceFrames - 1);
-  if (times.length < 2) return { refused: "few" };
-  const p0 = clipStart + input.outputOf(times[0]!);
-  let line = Math.round(tempo.secondsToBeat(p0) / step) * step;
-  const out = (k: number) => tempo.beatToSeconds(line + k * step) - clipStart;
-  const startsAtZero = times[0]! <= eps;
-  if (!startsAtZero) while (out(0) <= eps) line += step;
-  const anchors: { sourceFrame: number; outputFrame: number }[] = [];
-  const targets: number[] = [];
-  times.forEach((s, k) => {
-    if (s <= eps) return; // the clip start is an implicit anchor
-    const sourceFrame = Math.round(s * sr);
-    const outputFrame = Math.round(out(k) * sr);
-    const last = anchors.at(-1);
-    if (outputFrame <= 0 || (last && (sourceFrame <= last.sourceFrame || outputFrame <= last.outputFrame))) return;
-    anchors.push({ sourceFrame, outputFrame });
-    targets.push(clipStart + out(k));
-  });
-  if (anchors.length < 2) return { refused: "few" };
-  const a = anchors.at(-1)!;
-  const b = anchors.at(-2)!;
-  const slope = (a.outputFrame - b.outputFrame) / (a.sourceFrame - b.sourceFrame);
-  const total = a.outputFrame + (sourceFrames - a.sourceFrame) * slope;
-  const ratio = total / sourceFrames;
-  const covered = (a.sourceFrame - Math.min(anchors[0]!.sourceFrame, Math.round(times[0]! * sr))) / sourceFrames;
-  if (covered < MIN_SPAN) return { refused: "cover" };
-  if (!(ratio >= MIN_RATE && ratio <= MAX_RATE)) return { refused: "rate" };
-  return { ratio, anchors, targets };
 }

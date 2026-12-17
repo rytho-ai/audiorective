@@ -555,3 +555,40 @@ test("invalid owned-event time cancels the event before rejecting registration",
   expect(bad.cancel).toHaveBeenCalledTimes(1);
   clock.dispose();
 });
+
+test("refresh(from) keeps the events before `from`, retracts the rest and refills from there", async () => {
+  let now = 0;
+  const timeline = new Timeline({
+    audioContext: {
+      get currentTime() {
+        return now;
+      },
+    },
+    bpm: 120,
+  });
+  const ticks = new ManualTickSource();
+  const windows: Array<{ start: number; end: number }> = [];
+  const hits: Array<{ at: number; hit: ReturnType<typeof event> }> = [];
+  const clock = new Clock({
+    timeline,
+    tickSource: ticks,
+    onTick(window) {
+      windows.push({ start: window.beat.start, end: window.beat.end });
+      // One hit at the start of each window, a stand-in for a note whose time the window decides.
+      const hit = event();
+      hits.push({ at: window.time.current, hit });
+      window.own(hit.value, window.time.current + 0.03);
+    },
+  });
+  clock.start();
+  ticks.tick();
+  now = 0.02;
+  // A tempo edit that takes effect at 0.1 s: what sounds before it is not retracted, so nothing is re-sent a moment before it sounds.
+  const from = 0.1;
+  const beatAtFrom = timeline.timeToBeat(from);
+  clock.refresh(from);
+  expect(hits[0]!.hit.cancel).not.toHaveBeenCalled(); // its start (0.03) is before `from`
+  await flushRefill();
+  expect(windows.at(-1)!.start).toBeCloseTo(Math.min(beatAtFrom, windows[0]!.end), 9);
+  clock.dispose();
+});

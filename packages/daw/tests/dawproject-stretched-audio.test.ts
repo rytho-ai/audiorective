@@ -9,6 +9,7 @@ import { renderMatches } from "../src/internal/stretch-render";
 import type { AudioClip } from "../src";
 import { takeOpenedStretches } from "../src/internal/open-stretch";
 import { decodeWav } from "../src/internal/wav";
+import { secondsLane } from "./helpers/seconds-lane";
 import { xsdViolations } from "./helpers/xsd";
 import { parseTree, projectXmlOf, treeDifferences } from "./helpers/xml-tree";
 import type { Tree } from "./helpers/xml-tree";
@@ -19,7 +20,9 @@ import type { Tree } from "./helpers/xml-tree";
  */
 const dir = new URL("./fixtures/dawproject/", import.meta.url);
 const file = (name: string) => new Uint8Array(readFileSync(fileURLToPath(new URL(name, dir))));
-const B = file("b-bitwig-native.dawproject");
+/** The fixture as Bitwig wrote it (the clip warps in beats and follows the tempo) and with the clip's lane in seconds, a fixed stretch. */
+const BEATS = file("b-bitwig-native.dawproject");
+const B = secondsLane(BEATS);
 const RATE = 44_100;
 
 /** Sample-for-sample equality without `toEqual`: its deep comparison of a 200k-sample array takes hundreds of milliseconds, which a slow CI runner multiplies past the test timeout. */
@@ -37,7 +40,7 @@ const editXml = (archive: Uint8Array, edit: (xml: string) => string) => {
   entries["project.xml"] = strToU8(edit(strFromU8(entries["project.xml"])));
   return zipSync(entries);
 };
-const WARPS = /<Warp time="0.0" contentTime="0.0"\/>\s*<Warp time="8.0" contentTime="4.0"\/>/;
+const WARPS = /<Warp time="0.0" contentTime="0.0"\/>\s*<Warp time="4.8" contentTime="4.0"\/>/;
 const warpsOf = (archive: Uint8Array) => {
   const found: Array<{ audio: Tree; points: Array<[number, number]>; path: string }> = [];
   const walk = (tree: Tree) => {
@@ -65,7 +68,7 @@ function clicks(channel: Float32Array): number[] {
 const renderWavs = (archive: Uint8Array) => Object.keys(unzipSync(archive)).filter((path) => path.startsWith("audiorective/render/"));
 const violations = (archive: Uint8Array) => xsdViolations([{ name: "x", bytes: archive }]);
 
-describe("a clip stretched by Bitwig's warp markers", { timeout: 60_000 }, () => {
+describe("a clip stretched by Bitwig's warp markers on a lane in seconds", { timeout: 60_000 }, () => {
   test("b-bitwig-native at its own 100 BPM: ratio 1.2, 4.8 s, the original 4 s window, a varispeed placeholder of exact length", () => {
     const { project, warnings } = openDawProject(B);
     expect(warnings.join()).not.toMatch(/Audio clip/);
@@ -90,29 +93,10 @@ describe("a clip stretched by Bitwig's warp markers", { timeout: 60_000 }, () =>
     project.dispose();
   });
 
-  test("the Bitwig README fixture: 2.8235 s over 8.00003 beats at 149 BPM is ratio 1.141 and 3.2216 s", () => {
-    const archive = zipSync({
-      "project.xml": file("bitwig-readme/project.xml"),
-      "metadata.xml": strToU8("<MetaData><Title>README</Title></MetaData>"),
-      "audio/Drumfunk3 170bpm.wav": encodeWavBytes({ sampleRate: 48_000, channels: [new Float32Array(135_530), new Float32Array(135_530)] }),
-    });
-    const { project } = openDawProject(archive);
-    const clip = only(project);
-    const seconds = (8.00003433227539 * 60) / 149;
-    expect(clip.duration).toBeCloseTo(seconds, 4);
-    expect(clip.duration).toBeCloseTo(3.2216, 3);
-    expect(clip.stretch?.ratio).toBeCloseTo(seconds / (135_530 / 48_000), 5);
-    expect(clip.stretch?.ratio).toBeCloseTo(1.141, 3);
-    expect(clip.channels[0]).toHaveLength(Math.round(clip.duration * 48_000));
-    const saved = saveDawProject(project);
-    expect(treeDifferences(parseTree(projectXmlOf(archive)), parseTree(projectXmlOf(saved)))).toEqual([]);
-    project.dispose();
-  });
-
   test("two warp slopes make one anchor, and the placeholder puts each click where its segment's speed says", () => {
-    // 4 beats (2.4 s) for the first 1 s of audio, then 4 beats for the next 3 s: ratios 2.4 and 0.8.
+    // 2.4 s for the first 1 s of audio, then 2.4 s for the next 3 s: ratios 2.4 and 0.8.
     const archive = editXml(B, (xml) =>
-      xml.replace(WARPS, '<Warp time="0.0" contentTime="0.0"/><Warp time="4.0" contentTime="1.0"/><Warp time="8.0" contentTime="4.0"/>'),
+      xml.replace(WARPS, '<Warp time="0.0" contentTime="0.0"/><Warp time="2.4" contentTime="1.0"/><Warp time="4.8" contentTime="4.0"/>'),
     );
     const { project } = openDawProject(archive);
     const clip = only(project);
@@ -126,39 +110,6 @@ describe("a clip stretched by Bitwig's warp markers", { timeout: 60_000 }, () =>
     expect(Math.abs(third - (105_840 + (110_250 - 44_100) * 0.8))).toBeLessThanOrEqual(2);
     const saved = saveDawProject(project);
     expect(treeDifferences(parseTree(projectXmlOf(archive)), parseTree(projectXmlOf(saved)))).toEqual([]);
-    project.dispose();
-  });
-
-  test("a tempo change inside the clip is an anchor: the same warp steady in beats is not steady in seconds", () => {
-    // 100 BPM for beats 0 to 5, then 200 BPM; the clip lies on beats 1 to 9 with the steady warp 8 beats : 4 s.
-    const archive = editXml(B, (xml) =>
-      xml.replace(
-        '<RealPoint value="100.000000" interpolation="linear" time="0.000000"/>',
-        '<RealPoint value="100.000000" interpolation="hold" time="0.000000"/><RealPoint value="200.000000" interpolation="hold" time="5.000000"/>',
-      ),
-    );
-    const { project } = openDawProject(archive);
-    expect(project.tempoMap.changes).toEqual([{ beat: 5, bpm: 200 }]);
-    const clip = only(project);
-    // Beats 1 to 5 last 2.4 s and play 2 s of audio; beats 5 to 9 last 1.2 s and play the other 2 s.
-    expect(clip.stretch?.anchors).toEqual([{ sourceFrame: 88_200, outputFrame: 105_840 }]);
-    expect(clip.duration).toBeCloseTo(3.6, 9);
-    expect(clip.stretch?.ratio).toBeCloseTo(0.9, 9);
-    const saved = saveDawProject(project);
-    expect(treeDifferences(parseTree(projectXmlOf(archive)), parseTree(projectXmlOf(saved)))).toEqual([]);
-    // Moved, the clip keeps its seconds and its Warps are written in beats from the tempo map, with a point where the tempo changes.
-    project.moveClip(clip.id, project.tracks[1].id, 0);
-    const moved = saveDawProject(project);
-    const [warp] = warpsOf(moved);
-    // The clip's own change of speed (an anchor at 2.4 s) and the song's tempo change (3 s into the clip now) are both points.
-    expect(warp.points.map(([, content]) => content)).toEqual([0, 2, 3, 4]);
-    warp.points.forEach(([time], i) => expect(time).toBeCloseTo([0, 4, 5, 7][i], 9));
-    const reopened = openDawProject(moved);
-    const again = only(reopened.project);
-    expect(again.stretch?.anchors).toEqual(clip.stretch?.anchors);
-    expect(again.duration).toBeCloseTo(clip.duration, 9);
-    expect(again.time).toBeCloseTo(0, 9);
-    reopened.project.dispose();
     project.dispose();
   });
 
@@ -193,7 +144,7 @@ describe("a clip stretched by Bitwig's warp markers", { timeout: 60_000 }, () =>
     expect(warp.path).toBe("audio/click44.wav");
     expect(warp.points).toEqual([
       [0, 1],
-      [4, 3],
+      [2.4, 3],
     ]);
     expect(unzipSync(trimmed)["audio/click44.wav"]).toEqual(unzipSync(B)["audio/click44.wav"]);
     expect(Object.keys(unzipSync(trimmed)).filter((path) => path.startsWith("audio/"))).toEqual(["audio/click44.wav"]);
@@ -228,15 +179,15 @@ describe("a clip stretched by Bitwig's warp markers", { timeout: 60_000 }, () =>
     expect(warps.map((warp) => warp.points)).toEqual([
       [
         [0, 0],
-        [4, 2],
+        [2.4, 2],
       ],
       [
         [0, 2],
-        [4, 4],
+        [2.4, 4],
       ],
       [
         [0, 2],
-        [4, 4],
+        [2.4, 4],
       ],
     ]);
     expect(await violations(saved)).toEqual(await violations(B));
@@ -445,32 +396,40 @@ describe("the render of a clip stretched in the app travels in the file's own fo
     expect(renderMatches({ ...stored, hash: "00000001" }, { ...now, anchors: [] }, hash)).toBe(false);
   });
 
-  test("without the Audiorective folder (as Bitwig saves it) the clip is the standard form: a placeholder the engine renders, and it stores no render", () => {
-    const { project, clip } = stretched();
-    const bare = without(saveDawProject(project), (path) => path.startsWith("audiorective/"));
-    const opened = waiting(bare);
+  test("a file as Bitwig saves it (no Audiorective folder) holds the standard form: a placeholder the engine renders, and it stores no render", () => {
+    const opened = waiting(B);
     expect(opened.queued).toBe(1);
-    expect(opened.clip.channels[0]).toHaveLength(clip.channels[0].length);
-    expect(opened.clip.channels).not.toEqual(clip.channels);
-    expect(opened.clip.stretch?.ratio).toBe(1.25);
+    expect(opened.clip.channels[0]).toHaveLength(211_680);
+    expect(opened.clip.stretch?.ratio).toBeCloseTo(1.2, 9);
     // A clip that only has the varispeed placeholder has no render to store, itself or as a piece or a copy.
-    const [, tail] = opened.project.splitClip(opened.clip.id, 0.05);
-    opened.project.duplicateClip(tail.id, 5);
-    opened.project.duplicateClip(opened.clip.id, 7);
+    const [, tail] = opened.project.splitClip(opened.clip.id, 2);
+    opened.project.duplicateClip(tail.id, 10);
+    opened.project.duplicateClip(opened.clip.id, 14);
     expect(renderWavs(saveDawProject(opened.project))).toEqual([]);
     opened.project.dispose();
-    project.dispose();
   });
 
   test("a render the engine made after opening is stored: the placeholder's replacement is a render", () => {
-    const { project } = stretched();
-    const bare = without(saveDawProject(project), (path) => path.startsWith("audiorective/"));
-    const opened = waiting(bare);
-    const made = render(opened.clip.channels[0].length);
+    const opened = waiting(B);
+    const made = { sampleRate: RATE, channels: [Float32Array.from({ length: opened.clip.channels[0].length }, (_, i) => Math.sin(i / 11) * 0.4)] };
     adoptRenderedStretch(opened.project, opened.clip, made);
     const saved = saveDawProject(opened.project);
     expect(renderWavs(saved)).toHaveLength(1);
     expect(waiting(saved).clip.channels).toEqual(only(opened.project).channels);
+    opened.project.dispose();
+  });
+
+  test("a stretch the app wrote, saved by Bitwig without the Audiorective folder, is a warped clip: it follows the tempo and has no render to wait for", () => {
+    const { project, clip } = stretched();
+    const bare = without(saveDawProject(project), (path) => path.startsWith("audiorective/"));
+    const opened = waiting(bare);
+    expect(opened.queued).toBe(0);
+    expect(opened.clip.stretch).toBeUndefined();
+    expect(opened.clip.warp?.mode).toBe("stretch");
+    // The clip keeps its place in seconds at the tempo the file has, and its window is the original recording.
+    expect(opened.project.clipSpanSeconds(opened.clip).start).toBeCloseTo(clip.time, 9);
+    expect(opened.project.clipSpanSeconds(opened.clip).end).toBeCloseTo(clip.time + clip.duration, 9);
+    expect(opened.clip.channels[0]).toEqual(original);
     opened.project.dispose();
     project.dispose();
   });
@@ -627,25 +586,25 @@ describe("a stretched clip's file always reopens", () => {
       `<RealPoint value="100.000000" interpolation="hold" time="0.000000"/>${extra}`,
     );
   const fixtures: Array<[string, () => Project]> = [
-    ["b-bitwig-native", fromFile(B)],
+    ["b-bitwig-native on a lane in seconds", fromFile(B)],
     [
-      "b-bitwig-native with a middle marker",
+      "b-bitwig-native on a lane in seconds with a middle marker",
       fromFile(
         editXml(B, (xml) =>
-          xml.replace(WARPS, '<Warp time="0.0" contentTime="0.0"/><Warp time="4.0" contentTime="1.0"/><Warp time="8.0" contentTime="4.0"/>'),
+          xml.replace(WARPS, '<Warp time="0.0" contentTime="0.0"/><Warp time="2.4" contentTime="1.0"/><Warp time="4.8" contentTime="4.0"/>'),
         ),
       ),
     ],
     [
-      "b-bitwig-native with a tempo change inside",
+      "b-bitwig-native on a lane in seconds with a tempo change inside",
       fromFile(editXml(B, (xml) => steps(xml, '<RealPoint value="200.000000" interpolation="hold" time="5.000000"/>'))),
     ],
     [
-      "b-bitwig-native with a tempo change on its marker",
+      "b-bitwig-native on a lane in seconds with a tempo change on its marker",
       fromFile(
         editXml(B, (xml) =>
           steps(
-            xml.replace(WARPS, '<Warp time="0.0" contentTime="0.0"/><Warp time="4.0" contentTime="1.0"/><Warp time="8.0" contentTime="4.0"/>'),
+            xml.replace(WARPS, '<Warp time="0.0" contentTime="0.0"/><Warp time="2.4" contentTime="1.0"/><Warp time="4.8" contentTime="4.0"/>'),
             '<RealPoint value="130.000000" interpolation="hold" time="5.000000"/>',
           ),
         ),

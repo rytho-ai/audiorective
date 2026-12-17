@@ -5,6 +5,7 @@ import type { WaveStretchAnchor, WaveStretchProcessor } from "@audiorective/play
 import { encodeWavBytes } from "@audiorective/core";
 import { Project, Workspace, openDawProject, openWorkspace, renderMixRange, saveDawProject } from "../src";
 import type { AudioClip } from "../src";
+import { secondsLane } from "./helpers/seconds-lane";
 
 /**
  * Playback of audio stretched by warp markers. `b-bitwig-native` (Bitwig Studio 6.1.7, tests/fixtures/dawproject/SOURCES.md) holds 4 s of 44.1 kHz audio
@@ -23,7 +24,8 @@ afterEach(async () => {
 
 async function bitwigFile(edit?: (xml: string) => string, audio?: Float32Array): Promise<Uint8Array> {
   const response = await fetch(new URL("./fixtures/dawproject/b-bitwig-native.dawproject", import.meta.url).href);
-  const entries = unzipSync(new Uint8Array(await response.arrayBuffer()));
+  // The clip's lane in seconds: a fixed stretch. On Bitwig's own lane in beats it is a warped clip, which has no render to wait for.
+  const entries = unzipSync(secondsLane(new Uint8Array(await response.arrayBuffer())));
   if (edit) entries["project.xml"] = strToU8(edit(strFromU8(entries["project.xml"])));
   if (audio) entries["audio/click44.wav"] = encodeWavBytes({ sampleRate: SOURCE_RATE, channels: [audio] });
   return zipSync(entries);
@@ -121,8 +123,8 @@ test("a stretch processor renders each stretched clip once with its ratio and an
   const processor = new FakeStretch();
   const bytes = await bitwigFile((xml) =>
     xml.replace(
-      /<Warp time="0.0" contentTime="0.0"\/>\s*<Warp time="8.0" contentTime="4.0"\/>/,
-      '<Warp time="0.0" contentTime="0.0"/><Warp time="4.0" contentTime="1.0"/><Warp time="8.0" contentTime="4.0"/>',
+      /<Warp time="0.0" contentTime="0.0"\/>\s*<Warp time="4.8" contentTime="4.0"\/>/,
+      '<Warp time="0.0" contentTime="0.0"/><Warp time="2.4" contentTime="1.0"/><Warp time="4.8" contentTime="4.0"/>',
     ),
   );
   const workspace = await open(bytes, processor);
@@ -226,17 +228,36 @@ test("a file the app saved opens with its own render and no stretch processor: t
   expect(audioClip(engine).channels[0]).toEqual(render);
 });
 
-test("the same file without the Audiorective folder is the standard form: varispeed and a warning without an engine, one render with one", async () => {
-  const { bytes, render } = appFile(false);
-  const bare = await open(bytes);
-  expect(bare.cells.warnings.value.join("\n")).toMatch(/1 audio clip is time-stretched.*changed pitch.*stretch processor/s);
-  expect(audioClip(bare).channels[0]).toHaveLength(render.length);
-  expect(audioClip(bare).channels[0]).not.toEqual(render);
+test("the same file without the Audiorective folder is a warped clip: it follows the tempo, plays without an engine and asks for no render", async () => {
+  const { bytes } = appFile(false);
   const processor = new FakeStretch(0.2);
-  const engine = await open(bytes, processor);
-  expect(processor.calls).toHaveLength(1);
-  expect(processor.calls[0]).toMatchObject({ frames: 4800 });
-  expect(processor.calls[0].ratio).toBeCloseTo(1.25, 9);
-  expect(engine.cells.warnings.value.join("\n")).not.toMatch(/stretch/i);
-  expect(audioClip(engine).channels[0].every((sample) => Math.abs(sample - 0.2) < 1e-6)).toBe(true);
+  const bare = await open(bytes, processor);
+  expect(bare.cells.warnings.value.join("\n")).not.toMatch(/stretch/i);
+  expect(processor.calls).toHaveLength(0);
+  const clip = audioClip(bare);
+  expect(clip.stretch).toBeUndefined();
+  expect(clip.warp?.mode).toBe("stretch");
+  expect(clip.channels[0]).toHaveLength(4800);
+});
+
+test("Bitwig's own file, warped in beats, opens as a warped clip: no warning, no render, and a render plays it through its markers", async () => {
+  const response = await fetch(new URL("./fixtures/dawproject/b-bitwig-native.dawproject", import.meta.url).href);
+  const processor = new FakeStretch();
+  const workspace = await open(new Uint8Array(await response.arrayBuffer()), processor);
+  const clip = audioClip(workspace);
+  expect(clip.stretch).toBeUndefined();
+  expect(clip.warp?.markers).toEqual([
+    { source: 0, beat: 1 },
+    { source: 4, beat: 9 },
+  ]);
+  expect(workspace.cells.warnings.value.join("\n")).not.toMatch(/stretch/i);
+  expect(processor.calls).toHaveLength(0);
+  // The render follows the warp: 4 s of the file over beats 1 to 9 of a 100 BPM song, so the clicks at 0.5, 1.5, 2.5 and 3.5 s of the file are at beats 2, 4, 6 and 8 (1.2, 2.4, 3.6 and 4.8 s).
+  // The clip's stretch node smears a click by a few milliseconds, and the front of a click is where its level crosses the threshold.
+  const starts = clickStarts(await mix(workspace, 6), 0.2);
+  expect(starts).toHaveLength(4);
+  console.info(
+    `[bitwig warp render] click fronts at ${starts.map((frame, i) => ((frame / RATE - 0.6 * (2 + 2 * i)) * 1000).toFixed(2)).join(", ")} ms from their beats`,
+  );
+  starts.forEach((frame, i) => expect(Math.abs(frame - 0.6 * (2 + 2 * i) * RATE)).toBeLessThanOrEqual(0.005 * RATE));
 });

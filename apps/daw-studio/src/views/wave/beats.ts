@@ -1,10 +1,11 @@
 /**
  * Beats in the Waveform tab: Analyze beats (Beat This! in a Worker), the beat ruler above the waveform with its tempo controls,
- * and Warp to project tempo. The grid is saved with the song (the `studio.beats` extension, keyed by clip id, in recording seconds),
- * and every change is one undo step through `project.edit`.
+ * and the auto-warp that follows a trusted analysis: the clip is warped onto the song's bars (`warpFromBeats`) so it follows the tempo, in the same
+ * undo step as the analysis. Re-warp from beats does the same again from the saved grid. The grid is saved with the song (the `studio.beats`
+ * extension, keyed by clip id, in recording seconds), and every change is one undo step through `project.edit`.
  */
-import { cell, effect, untracked, type ReadonlyCell } from "@audiorective/core";
-import { audioClipTimeMap, type AudioClip } from "@audiorective/daw/project";
+import { cell, effect, untracked } from "@audiorective/core";
+import type { AudioClip } from "@audiorective/daw/project";
 import type { WaveformHandle } from "@audiorective/widgets/waveform";
 import type { App } from "../../app";
 import { h, disposer } from "../../dom";
@@ -16,7 +17,6 @@ import {
   gridWeakness,
   halveGrid,
   nearest,
-  planWarp,
   setBarOne,
   setBeatsPerBar,
   tapTempo,
@@ -25,6 +25,9 @@ import {
 } from "./beat-grid";
 import type { AnalyzeRun } from "./beat-analysis";
 import { detectClipBeats } from "./clip-beats";
+import { findClip } from "../arrange/edit";
+import { tabMap } from "./tab-map";
+import { planAutoWarp, putWarp } from "./warp-edit";
 
 export interface BeatsOptions {
   app: App;
@@ -34,16 +37,10 @@ export interface BeatsOptions {
   /** The empty strip above the waveform the ruler draws into, and the row the controls go in. */
   ruler: HTMLElement;
   row: HTMLElement;
-  /** Stretch the clip to `ratio` with these anchors as one undo step (the tab's existing warp path). */
-  warp(ratio: number, anchors: readonly { sourceFrame: number; outputFrame: number }[], label: string): Promise<void>;
-  /** Warp is possible: the engine is loaded and no stretch job runs. */
-  canWarp: ReadonlyCell<boolean>;
-  /** Show warp markers once a warp has been applied. */
-  showMarkers(): void;
+  /** The track the clip is on (a warp moves the clip on its own track). */
+  trackId: string;
   fail(e: unknown): void;
 }
-
-let warpEvery: "beat" | "bar" = "beat";
 
 const fmtBpm = (bpm: number): string => (Math.abs(bpm - Math.round(bpm)) < 0.05 ? String(Math.round(bpm)) : bpm.toFixed(1));
 
@@ -56,7 +53,7 @@ export function buildBeats(o: BeatsOptions): () => void {
   const origin = src.sourceOffset;
   const sr = clip.sampleRate;
   const sourceFrames = src.media ? src.frameCount : src.channels![0]!.length;
-  const map = audioClipTimeMap(clip);
+  const map = tabMap(clip);
   const toOutput = (rec: number) => map.sourceToOutput(rec - origin);
   const span: [number, number] = [origin, origin + sourceFrames / sr];
   const gridNow = (): BeatGrid | undefined => grids.value.clips[clip.id];
@@ -64,17 +61,35 @@ export function buildBeats(o: BeatsOptions): () => void {
   /** Why the grid should not steer a warp (null: it can). */
   const weakOf = (g: BeatGrid) => gridWeakness(g.beats, clipSeconds);
 
-  const edit = (label: string, next: BeatGrid | null) => {
+  /**
+   * Save `next` as the clip's grid, one undo step. With `warp` the clip is also warped onto the song from that grid in the same step (a trusted grid
+   * only); a grid that is too weak leaves the clip as it is and the status says why. Returns what happened to the warp.
+   */
+  const edit = (label: string, next: BeatGrid | null, warp = false): "warped" | "refused" | "none" => {
+    const now = findClip(project, clip.id);
+    const current = now?.clip.kind === "audio" ? now.clip : clip;
+    const plan = warp && next ? planAutoWarp(project, current, next, current.warp?.mode ?? "stretch") : null;
     project.edit(
       label,
-      () =>
+      () => {
         grids.update((draft) => {
           if (next) draft.clips[clip.id] = next;
           else delete draft.clips[clip.id];
-        }),
+        });
+        if (plan && !("refused" in plan)) putWarp(project, current, o.trackId, plan.warp);
+      },
       { author: app.author },
     );
     void app.ws.flush().catch(o.fail);
+    if (!plan) return "none";
+    if ("refused" in plan) {
+      setStatus(t(`wave.beats.autowarp.refused.${plan.refused}`), "error");
+      return "refused";
+    }
+    setStatus(
+      t("wave.beats.autowarp.done", { bpm: fmtBpm(plan.found.sourceTempo), to: fmtBpm(project.tempoMap.bpmAtBeat(Math.max(0, plan.startBeat))) }),
+    );
+    return "warped";
   };
 
   // ---------------------------------------------------------------- controls
@@ -128,47 +143,11 @@ export function buildBeats(o: BeatsOptions): () => void {
   }) as HTMLInputElement;
   const perBarField = h("label", { class: "wv-field" }, t("wave.beats.perBar"), perBar);
   const chips = h("span", { class: "wv-chips", role: "group", "aria-label": t("wave.beats.candidates") });
-  const modeSeg = h(
-    "span",
-    { class: "seg", "data-role": "beat-warp-mode", role: "group", "aria-label": t("wave.beats.warp.mode") },
-    ...(["beat", "bar"] as const).map((m) =>
-      h("button", {
-        class: "pill sm",
-        "data-value": m,
-        text: t(m === "beat" ? "wave.beats.warp.beat" : "wave.beats.warp.bar"),
-        onclick: () => {
-          warpEvery = m;
-          syncMode();
-        },
-      }),
-    ),
-  );
-  const syncMode = () => modeSeg.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.value === warpEvery)));
   const warpBtn = h("button", { class: "pill sm primary", "data-role": "beat-warp", text: t("wave.beats.warp") }) as HTMLButtonElement;
   const clearBtn = h("button", { class: "pill sm", "data-role": "beat-clear", text: t("wave.beats.clear") }) as HTMLButtonElement;
   const grow = h("span", { class: "spacer" });
-  row.append(
-    analyzeBtn,
-    goBtn,
-    bar,
-    cancelBtn,
-    status,
-    bpmOut,
-    summary,
-    weakNote,
-    x2,
-    half,
-    tap,
-    bar1,
-    perBarField,
-    chips,
-    grow,
-    modeSeg,
-    warpBtn,
-    clearBtn,
-  );
+  row.append(analyzeBtn, goBtn, bar, cancelBtn, status, bpmOut, summary, weakNote, x2, half, tap, bar1, perBarField, chips, grow, warpBtn, clearBtn);
   d.add(() => row.replaceChildren());
-  syncMode();
 
   // ---------------------------------------------------------------- analysis
   let run: AnalyzeRun | undefined;
@@ -213,9 +192,12 @@ export function buildBeats(o: BeatsOptions): () => void {
         goBtn.hidden = false;
         return;
       }
-      edit(t("wave.beats.edit.analyze"), found.grid);
+      // a trusted grid also warps the clip onto the song; a weak one leaves it alone and says why
+      const outcome = edit(t("wave.beats.edit.analyze"), found.grid, true);
       selected.value = null;
-      setStatus(found.seconds < 10 ? t("wave.beats.short", { s: found.seconds.toFixed(1) }) : found.cached ? t("wave.beats.cached") : "");
+      const note = found.seconds < 10 ? t("wave.beats.short", { s: found.seconds.toFixed(1) }) : found.cached ? t("wave.beats.cached") : "";
+      if (outcome === "none") setStatus(note);
+      else if (note) setStatus(`${status.textContent} · ${note}`, status.dataset.tone === "error" ? "error" : "info");
     } catch (e) {
       if (e instanceof DOMException && e.name === "AbortError") setStatus("");
       else {
@@ -235,11 +217,16 @@ export function buildBeats(o: BeatsOptions): () => void {
   d.add(() => run?.cancel());
 
   // ---------------------------------------------------------------- edits
+  const fresh = (): AudioClip | undefined => {
+    const now = findClip(project, clip.id);
+    return now?.clip.kind === "audio" ? now.clip : undefined;
+  };
   const apply = (label: string, fn: (g: BeatGrid) => BeatGrid) => {
     const g = gridNow();
     if (!g) return;
     const next = fn(g);
-    if (next !== g) edit(label, next);
+    // a clip that follows the tempo follows its edited grid too
+    if (next !== g) edit(label, next, !!fresh()?.warp);
   };
   x2.onclick = () => apply(t("wave.beats.edit.x2"), doubleGrid);
   half.onclick = () => apply(t("wave.beats.edit.half"), halveGrid);
@@ -277,22 +264,16 @@ export function buildBeats(o: BeatsOptions): () => void {
   // ---------------------------------------------------------------- warp
   warpBtn.onclick = () => {
     const g = gridNow();
-    if (!g) return;
+    const current = fresh();
+    if (!g || !current) return;
     if (weakOf(g)) return setStatus(t("wave.beats.warp.weak"), "error");
-    const [num, den] = project.signature;
-    const times = (warpEvery === "beat" ? g.beats : g.downbeats).map((b) => b - origin).filter((s) => s >= 0);
-    const plan = planWarp({
-      times,
-      sampleRate: sr,
-      sourceFrames,
-      outputOf: (s) => map.sourceToOutput(s),
-      clipStart: project.clipTimeSeconds(clip),
-      tempo: project.tempoMap,
-      step: warpEvery === "beat" ? 1 : (num * 4) / den,
-    });
-    if ("refused" in plan) return setStatus(t(`wave.beats.warp.refused.${plan.refused}`), "error");
-    o.showMarkers();
-    void o.warp(plan.ratio, plan.anchors, t("wave.beats.edit.warp"));
+    const plan = planAutoWarp(project, current, g, current.warp?.mode ?? "stretch");
+    if ("refused" in plan) return setStatus(t(`wave.beats.autowarp.refused.${plan.refused}`), "error");
+    project.edit(t("wave.beats.edit.warp"), () => putWarp(project, current, o.trackId, plan.warp), { author: app.author });
+    void app.ws.flush().catch(o.fail);
+    setStatus(
+      t("wave.beats.autowarp.done", { bpm: fmtBpm(plan.found.sourceTempo), to: fmtBpm(project.tempoMap.bpmAtBeat(Math.max(0, plan.startBeat))) }),
+    );
   };
 
   // ---------------------------------------------------------------- ruler + lines over the waveform
@@ -380,7 +361,7 @@ export function buildBeats(o: BeatsOptions): () => void {
   function syncControls() {
     const g = gridNow();
     const on = !!g;
-    for (const el of [bpmOut, summary, weakNote, x2, half, tap, bar1, perBarField, chips, modeSeg, warpBtn, clearBtn]) el.hidden = !on;
+    for (const el of [bpmOut, summary, weakNote, x2, half, tap, bar1, perBarField, chips, warpBtn, clearBtn]) el.hidden = !on;
     analyzeBtn.textContent = on ? t("wave.beats.reanalyze") : t("wave.beats.analyze");
     analyzeBtn.classList.toggle("primary", !on);
     analyzeBtn.disabled = busy.value;
@@ -412,12 +393,8 @@ export function buildBeats(o: BeatsOptions): () => void {
     chips.hidden = chips.childElementCount === 0;
     bar1.disabled = selected.value === null;
     const tempo = project.tempoMap.initialBpm;
-    warpBtn.title = weak
-      ? t("wave.beats.warp.weak")
-      : o.canWarp.value
-        ? t("wave.beats.warp.title", { bpm: fmtBpm(tempo) })
-        : t("wave.beats.warp.off");
-    warpBtn.disabled = !o.canWarp.value || busy.value || !!weak;
+    warpBtn.title = weak ? t("wave.beats.warp.weak") : t("wave.beats.warp.title", { bpm: fmtBpm(tempo) });
+    warpBtn.disabled = busy.value || !!weak;
     x2.disabled = half.disabled = tap.disabled = busy.value;
   }
   d.add(
@@ -425,7 +402,6 @@ export function buildBeats(o: BeatsOptions): () => void {
       grids.value; // tracked: edits, undo, redo, open
       selected.value;
       busy.value;
-      o.canWarp.value;
       project.tempoMap;
       app.settings.language.value;
       untracked(() => {

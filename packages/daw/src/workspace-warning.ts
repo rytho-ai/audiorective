@@ -29,6 +29,14 @@ export const WORKSPACE_WARNING_CODES = {
   "stretch.varispeed": "warning",
   /** The stretch processor failed on one clip; it plays varispeed. */
   "stretch.render-failed": "warning",
+  /** A warped clip set to `"stretch"` plays by repitch (its pitch moves with the speed) because the optional `signalsmith-stretch` package is missing. */
+  "warp.stretch-unavailable": "warning",
+  /** A warped clip holds more than 10 minutes of audio in its stretch node, which costs about 46 MB of memory per stereo 2 minutes. It still plays. */
+  "warp.too-long": "warning",
+  /** More than two warped clips of one track sound at once: the extra one plays by repitch while it overlaps. */
+  "warp.voices": "warning",
+  /** The audio of a warped clip could not be read or given to its engine. */
+  "warp.load-failed": "warning",
   /** `renderStems` only: a muted track's stem is silent. */
   "stem.muted": "warning",
   /** `renderStems` only: a MIDI track with no instrument, plug-in or saved sampler has a silent stem. */

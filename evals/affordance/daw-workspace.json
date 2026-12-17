@@ -263,6 +263,87 @@
           "any": ["abort\\("]
         }
       ]
+    },
+    {
+      "id": "W6-warp-loop",
+      "prompt": "A browser DAW has an open 4/4 song as `project` (120 BPM) with an in-memory audio clip `loopId` on the track `drumsId`: a one-bar drum loop recorded at 90 BPM, so its 4 beats are the first 2.667 seconds of the recording, and the clip sits at 4 seconds. Write `warpToGrid()` so the loop follows the song's tempo and plays its 4 beats over 4 song beats, whatever the tempo is. Then write `onTempoStep()`, which slows the song to 90 BPM from beat 16 on, and `moveToBar(bar)`, which puts the loop on a bar (1-based) of the song. A `Warp` toggle button runs `setWarp(on)`: turning it off must leave the clip where it is and as long as it is now, in seconds, instead of snapping it to a length it never had. The warp and its removal are each one Undo step, and a quantized drag of the loop is one Undo step too.",
+      "hostDeclarations": "declare const project: import(\"@audiorective/daw\").Project;\ndeclare const loopId: string;\ndeclare const drumsId: string;",
+      "expectations": [
+        "Puts the clip on the beat grid with the song's own warp edit, giving the two markers that tie 0 and 2.667 seconds of the recording to 4 beats, instead of resampling the audio or stretching it with offline processing.",
+        "The warp keeps the pitch (stretch mode) and the clip stays where it is on the timeline.",
+        "The tempo step is a tempo-change edit; the loop's length in beats does not change with it, because a warped clip is placed and measured in beats.",
+        "Moving the loop to a bar converts the bar to beats through the song's meter and moves the clip in beats, not seconds.",
+        "Turning the warp off is the same warp edit with null, so its position and length in seconds under the current tempo stay.",
+        "The warp, its removal and the drag each go in one Undo step."
+      ],
+      "checks": [
+        {
+          "expectation": 0,
+          "label": "Warp edit with markers",
+          "all": ["setClipWarp", "markers"]
+        },
+        {
+          "expectation": 1,
+          "label": "Pitch kept",
+          "all": ["\"stretch\""]
+        },
+        {
+          "expectation": 2,
+          "label": "Tempo step",
+          "all": ["setTempoChanges"]
+        },
+        {
+          "expectation": 3,
+          "label": "Bar to beats, clip moved",
+          "all": ["moveClip"],
+          "any": ["barToBeat", "meterMap"]
+        },
+        {
+          "expectation": 4,
+          "label": "Warp off",
+          "all": ["setClipWarp"],
+          "any": ["null"]
+        },
+        {
+          "expectation": 5,
+          "label": "One Undo step",
+          "all": ["\\.edit\\("]
+        }
+      ]
+    },
+    {
+      "id": "W7-auto-warp",
+      "prompt": "A browser DAW has an open 4/4 song as `project` (120 BPM) with an in-memory audio clip `loopId` on the track `drumsId`: a drum take a person played, 24 seconds long, with no fixed tempo. A beat detector gave `beatTimes` (seconds of the recording, ascending) and `downbeats`. Write `autoWarp(): string` so the take follows the song's tempo and its first downbeat sits on bar 3. It returns an empty string on success and, when the detected beats are too weak to trust, a short message saying why and leaves the clip as it is. Do not add a dependency on the analysis package.",
+      "hostDeclarations": "declare const project: import(\"@audiorective/daw\").Project;\ndeclare const loopId: string;\ndeclare const drumsId: string;\ndeclare const beatTimes: number[];\ndeclare const downbeats: number[];",
+      "expectations": [
+        "Turns the beat times into warp markers with the daw package's own helper, passing the song's tempo and the audio's length, instead of computing a tempo and one stretch ratio by hand.",
+        "Handles the helper's refusal: it returns the reason as a message and edits nothing.",
+        "Applies the markers with the song's warp edit, so the clip follows the tempo in beats, and puts the first downbeat (the result's markers start from it) on bar 3 by converting the bar to beats and moving the clip.",
+        "The warp and the move are one Undo step."
+      ],
+      "checks": [
+        {
+          "expectation": 0,
+          "label": "Helper with tempo and length",
+          "all": ["warpFromBeats", "projectTempo", "duration"]
+        },
+        {
+          "expectation": 1,
+          "label": "Refusal handled",
+          "all": ["refused"]
+        },
+        {
+          "expectation": 2,
+          "label": "Warp edit, clip moved by beats",
+          "all": ["setClipWarp", "moveClip"],
+          "any": ["warpSourceToBeat", "barToBeat", "meterMap"]
+        },
+        {
+          "expectation": 3,
+          "label": "One Undo step",
+          "all": ["\\.edit\\("]
+        }
+      ]
     }
   ]
 }

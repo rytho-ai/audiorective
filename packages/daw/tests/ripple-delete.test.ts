@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MidiClip, Project, type AudioClip, type ProjectClip } from "../src/project";
+import { MidiClip, Project, warpSourceToBeat, type AudioClip, type ProjectClip } from "../src/project";
 
 const RATE = 1000;
 /** The sample at frame n holds n, so any window of the recording says where in it the audio came from. */
@@ -292,4 +292,69 @@ it("crossfade: true uses a short default; false and 0 cut hard", () => {
     off.dispose();
   }
   on.dispose();
+});
+
+describe("project.rippleDelete on warped audio", () => {
+  /** 60 s of audio, warped to beats 0-120 (half a second per beat) at 120 bpm: a beat of the clip is a beat of the song. */
+  function warpedSong() {
+    const project = new Project({ bpm: 120 });
+    const track = project.addTrack("Loop", "audio");
+    const plain = project.addTrack("Voice", "audio");
+    const clip = project.addAudioClip(track.id, ramp(60), 0, {
+      warp: {
+        mode: "stretch",
+        markers: [
+          { source: 0, beat: 0 },
+          { source: 60, beat: 120 },
+        ],
+      },
+    });
+    const voice = project.addAudioClip(plain.id, ramp(60), 0);
+    return { project, track, plain, clip, voice };
+  }
+  const beatsOf = (project: Project, trackId: string) =>
+    project.tracks.find((track) => track.id === trackId)!.clips.map((clip) => [clip.time, clip.duration]);
+
+  it("cuts a warped clip by beats and a seconds clip by seconds, from one range", () => {
+    const { project, track, plain } = warpedSong();
+    // Beats 20-40 are seconds 10-20 at 120 bpm.
+    project.rippleDelete({ startBeat: 20, endBeat: 40 });
+    expect(beatsOf(project, track.id)).toEqual([
+      [0, 20],
+      [20, 80],
+    ]);
+    expect(beatsOf(project, plain.id)).toEqual([
+      [0, 10],
+      [10, 40],
+    ]);
+    const pieces = project.tracks.find((item) => item.id === track.id)!.clips as AudioClip[];
+    // The right piece plays the recording from second 20, the cut's far side.
+    expect(pieces[1].sourceOffset).toBeCloseTo(20, 9);
+    expect(pieces[1].channels![0][0]).toBe(20 * RATE);
+    // The markers moved with the piece: second 20 of the recording plays at its new start.
+    expect(warpSourceToBeat(pieces[1].warp!, 20)).toBeCloseTo(20, 9);
+    expect(project.clipSpanSeconds(pieces[1]).start).toBe(10);
+    project.dispose();
+  });
+
+  it("takes a range in seconds, converting it through the tempo map", () => {
+    const { project, track } = warpedSong();
+    project.setTempoChanges([{ beat: 40, bpm: 60 }]);
+    // Seconds 10-30 are beats 20-40 at 120 bpm, then 40-50 at 60 bpm.
+    project.rippleDelete({ startSeconds: 10, endSeconds: 30 });
+    const [left, right] = project.tracks.find((item) => item.id === track.id)!.clips;
+    expect(left.duration).toBe(20);
+    // Beats 20-50 are gone from the clip: the right piece starts where the cut was.
+    expect(right.time).toBe(20);
+    expect(right.time + right.duration).toBe(90);
+    project.dispose();
+  });
+
+  it("does not crossfade a warped join, even when asked", () => {
+    const { project, track } = warpedSong();
+    project.rippleDelete({ startBeat: 20, endBeat: 40 }, { crossfade: true });
+    const pieces = project.tracks.find((item) => item.id === track.id)!.clips as AudioClip[];
+    expect(pieces.map((clip) => clip.envelope)).toEqual([undefined, undefined]);
+    project.dispose();
+  });
 });

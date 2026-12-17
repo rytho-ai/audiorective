@@ -49,6 +49,7 @@ Every edit the core supports is an `apply_edits` operation; what lives outside t
 | `duplicateClip`              | `clip`, `atBeat?`, `atSeconds?`, `trackId?`, `linked?`, `as?`                                                       |
 | `removeClip`                 | `clip`                                                                                                              |
 | `setClipLoop`                | `clip`, `loop`                                                                                                      |
+| `setClipWarp`                | `clip`, `warp`                                                                                                      |
 | `addMidiClip`                | `trackId`, `atBeat?`, `atSeconds?`, `timeBase?`, `duration`, `notes?`, `sourceOffset?`, `name?`, `linkedTo?`, `as?` |
 | `setAudioClipEnvelope`       | `clip`, `gain?`, `fadeIn?`, `fadeOut?`                                                                              |
 | `setAudioClipGainAutomation` | `clip`, `points`                                                                                                    |
@@ -126,6 +127,7 @@ Each public method of `Project` and `ProjectSession` either has an operation or 
 | `Project.duplicateClip`              | `duplicateClip`                                                                                                                                                                       |
 | `Project.removeClip`                 | `removeClip`                                                                                                                                                                          |
 | `Project.setClipLoop`                | `setClipLoop`                                                                                                                                                                         |
+| `Project.setClipWarp`                | `setClipWarp`                                                                                                                                                                         |
 | `Project.makeClipUnique`             | `makeClipUnique`                                                                                                                                                                      |
 | `Project.addMidiClip`                | `addMidiClip`                                                                                                                                                                         |
 | `Project.setAudioClipEnvelope`       | `setAudioClipEnvelope`                                                                                                                                                                |
@@ -210,6 +212,7 @@ Each public method of `Project` and `ProjectSession` either has an operation or 
 | `Project.clipRecording`              | not offered: read: audio data, not JSON                                                                                                                                               |
 | `Project.clipName`                   | not offered: read: `read_project`                                                                                                                                                     |
 | `Project.clipTimeSeconds`            | not offered: read: unit conversion                                                                                                                                                    |
+| `Project.clipSpanSeconds`            | not offered: read: unit conversion                                                                                                                                                    |
 | `ProjectSession.clipAt`              | not offered: read: `read_project` lists slot clips                                                                                                                                    |
 | `ProjectSession.midiClipAt`          | not offered: read: `read_project` lists slot clips                                                                                                                                    |
 | `ProjectSession.audioClipAt`         | not offered: read: `read_project` lists slot clips                                                                                                                                    |

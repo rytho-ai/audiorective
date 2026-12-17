@@ -254,6 +254,15 @@ await run("mcp", async ({ newStudio, errors }) => {
       assert.ok(beats.beatCount > 30 && beats.downbeatCount > 5, `beats ${beats.beatCount}, downbeats ${beats.downbeatCount}`);
       assert.equal(beats.firstBeats.length, 8);
       assert.equal(beats.saved, true, "a clip with no grid gets it saved");
+      assert.equal(beats.warped, true, "a confident grid that is saved also warps the clip");
+      assert.equal(beats.warpSkipped, undefined);
+      const warpState = (id) =>
+        page.evaluate((id) => {
+          const c = window.app.project.tracks.flatMap((t) => t.clips).find((x) => x.id === id);
+          return { markers: c.warp?.markers.length ?? 0, undo: window.app.project.cells.history.value.undo };
+        }, id);
+      const warpedNow = await warpState(clipId);
+      assert.ok(warpedNow.markers >= 2, `the clip carries the warp markers (${warpedNow.markers})`);
       assert.ok(beats.tempoCandidates.length >= 1);
       const stored = await page.evaluate(async (id) => {
         const { beatGridsExtension } = await import("/src/views/wave/beat-grid.ts");
@@ -280,6 +289,15 @@ await run("mcp", async ({ newStudio, errors }) => {
       assert.equal(await gridOf(clipId), true);
       await client.callTool({ name: "undo", arguments: {} });
       assert.equal(await gridOf(clipId), false, "the agent's undo removed the saved grid");
+      assert.equal((await warpState(clipId)).markers, 0, "the same undo step took the warp back");
+
+      // warp: false saves the grid and leaves the clip alone
+      const noWarp = parse(await client.callTool({ name: "analyze_beats", arguments: { clipId, warp: false } }));
+      assert.equal(noWarp.saved, true);
+      assert.equal(noWarp.warped, false);
+      assert.equal(noWarp.warpSkipped, "warp-false");
+      assert.equal((await warpState(clipId)).markers, 0, "warp: false leaves the clip unwarped");
+      await client.callTool({ name: "undo", arguments: {} });
     }
 
     // ---- undo per author: the agent's undo takes back its own newest step (the comment edits, then the volume), never the person's

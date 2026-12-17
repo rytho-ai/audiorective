@@ -1,5 +1,20 @@
 /** The Project model and its pure helpers. Loads without a DOM or AudioContext. */
 export { Project, MidiClip, audioClipTimeMap } from "./model";
+export {
+  normalizeClipWarp,
+  placeClipWarp,
+  shiftClipWarp,
+  splitClipWarp,
+  warpBeatToSource,
+  warpChangePoints,
+  warpContentBeat,
+  warpedSourceAt,
+  warpSourcePerBeat,
+  warpSourceToBeat,
+} from "./clip-warp";
+export type { AudioClipWarp, WarpChangePoint, WarpLoop, WarpMarker } from "./clip-warp";
+export { MAX_RATE, MIN_BEATS, MIN_RATE, MIN_REGULAR, MIN_SPAN, REGULAR_TOL, beatGridTempo, gridWeakness, warpFromBeats } from "./warp-from-beats";
+export type { GridWeakness, WarpFromBeatsOptions, WarpFromBeatsRefusal, WarpFromBeatsResult } from "./warp-from-beats";
 export { defineExtension, defineOperation } from "./extensions";
 export type {
   ExtensionDefinition,
@@ -29,6 +44,7 @@ export type {
   AudioClipSource,
   AudioClipStretch,
   AudioClipStretchInit,
+  ClipWarpInit,
   AudioSourceSpan,
   AudioClipGainAutomation,
   PcmAudioSource,
@@ -93,6 +109,7 @@ export type {
   SetAudioClipGainAutomationEdit,
   SetClipLoopEdit,
   SetClipNameEdit,
+  SetClipWarpEdit,
   SetClipSourceRangeEdit,
   SetEffectSidechainEdit,
   SetMarkersEdit,

@@ -48,6 +48,8 @@ import { EXTENSION_ID } from "./extensions";
 import { sessionFor } from "./session";
 import { readSession, splitSlotKey } from "./session-state";
 import type { ClipStretchAnchor } from "./clip-time-map";
+import type { BeatRange } from "./project-edits";
+import { normalizeClipWarp, warpBeatToSource, warpSourceToBeat, type AudioClipWarp } from "./clip-warp";
 import type {
   AudioClip,
   AudioClipGainAutomation,
@@ -78,11 +80,11 @@ import { applySourcePatch, snapshot } from "./internal/patch-source";
 import type { FreshIndex } from "./internal/patch-source";
 import type { GainCurveLink, SourceXml, TrackLink } from "./internal/source-xml";
 import { exactWarpRatio, readWarpPoints, warpKnots, warpTolerance, warpVerdict } from "./internal/nested-audio";
-import type { NestedAudioLink, WarpKnot } from "./internal/nested-audio";
+import type { NestedAudioLink, WarpKnot, WarpPoint } from "./internal/nested-audio";
 import { noteOpenedStretch } from "./internal/open-stretch";
 import { RenderCollector, hashPcm, readStoredRender, renderMatches, renderPrefix } from "./internal/stretch-render";
 import type { StoredRender } from "./internal/stretch-render";
-import { varispeedAudio } from "./internal/varispeed";
+import { varispeedAudio } from "./varispeed";
 import { crc32, writeStoredZip } from "./internal/stored-zip";
 import type { StoredZipEntry } from "./internal/stored-zip";
 import { zipDirectory, zipBlobDirectory, readZipEntry, safeArchivePath } from "./internal/zip-directory";
@@ -142,6 +144,12 @@ type StoredClip = {
   /** A stretched clip's pitch-correct audio and what it was rendered from; a reader uses it only while it matches the standard XML. */
   render?: StoredRender;
   gainAutomation?: AudioClipGainAutomation;
+  /** The clip is a warped clip (a stretched one has a render and a time map in seconds instead): a reader keeps the warp in beats, where a file from another application is read as one only by its shape. */
+  warped?: boolean;
+  /** A warped clip's loop, in beats on the markers' axis; the standard form holds the first pass only. */
+  warpLoop?: { startBeat: number; endBeat: number };
+  /** A looped warped clip's length in beats, which the standard form's nested clip does not state. */
+  warpLength?: number;
 };
 /** The `audiorective/state.json` version a save writes. 7 added `modulation` (a track's modulators and the routes to its effect parameters); 6 added `patches` (a MIDI track's patch instrument); 5 renamed `rackMacros` to `effectMacros`; 4 is where a point's `interpolation` began to mean how the value arrives. */
 const STATE_VERSION = 7;
@@ -486,9 +494,60 @@ function stretchWarpPoints(clip: AudioClip, tempo: TempoMap): Array<{ local: num
  * play the original recording through the clip's time map (`algorithm="stretch"`). The recording is the original file, written once.
  */
 function writeStretchedAudio(clip: AudioClip, stretch: NonNullable<AudioClip["stretch"]>, outer: Element, write: StretchWrite): void {
-  const { entries, mediaEntries, recordingPaths, state, track, index, source, toBeat, tempo, renders } = write;
+  const { toBeat, tempo } = write;
   const unit = toBeat ? "beats" : "seconds";
-  const recording = audioRecording(stretch.source);
+  const length = toBeat ? snap12(toBeat(clip.time + clip.duration) - toBeat(clip.time)) : clip.duration;
+  const startBeat = toBeat?.(clip.time) ?? 0;
+  const points = stretchWarpPoints(clip, tempo).map((point) => ({
+    time: toBeat ? snap12(toBeat(clip.time + point.local) - startBeat) : point.local,
+    content: point.content,
+  }));
+  writeNestedAudio(clip, audioRecording(stretch.source), outer, write, { unit, length, algorithm: "stretch", points, renders: true });
+}
+
+/**
+ * A warped audio clip in the same nested form, in beats: one `Warp` per marker, at the marker's beat from the clip's start and the recording second it
+ * plays, and no knot for a tempo change, so the clip keeps following the song's tempo in a reader that warps in beats. A loop and the clip's full
+ * length stay in Audiorective's details (`warpLoop`, `warpLength`); the standard form holds what plays once from the window's start.
+ */
+function writeWarpedAudio(clip: AudioClip, warp: AudioClipWarp, outer: Element, write: StretchWrite): void {
+  const length = warpedFormLength(clip);
+  const points = warp.markers.map((marker) => ({ time: snap12(marker.beat - clip.time), content: snap12(marker.source) }));
+  const loop = clip.loop as BeatRange | undefined;
+  writeNestedAudio(clip, audioRecording(clip), outer, write, {
+    unit: "beats",
+    length,
+    algorithm: warp.mode,
+    points,
+    renders: false,
+    stored: { warped: true, ...(loop ? { warpLoop: { startBeat: loop.startBeat, endBeat: loop.endBeat }, warpLength: clip.duration } : {}) },
+  });
+}
+
+/** How long the standard form of a warped clip is: its length, or for a looped clip the part that plays once from the window's start. */
+function warpedFormLength(clip: AudioClip): number {
+  if (!clip.loop || !clip.warp) return clip.duration;
+  const end = warpSourceToBeat(clip.warp, clip.sourceOffset + audioFrameCount(clip) / clip.sampleRate);
+  return Math.min(clip.duration, snap12(end - clip.time));
+}
+
+function writeNestedAudio(
+  clip: AudioClip,
+  recording: ReturnType<typeof audioRecording>,
+  outer: Element,
+  write: StretchWrite,
+  shape: {
+    unit: "seconds" | "beats";
+    length: number;
+    algorithm: string;
+    points: ReadonlyArray<{ time: number; content: number }>;
+    /** Whether a render sidecar may be kept for the clip (an offline stretch has one, a warp does not). */
+    renders: boolean;
+    stored?: Partial<StoredClip>;
+  },
+): void {
+  const { entries, mediaEntries, recordingPaths, state, track, index, source, renders } = write;
+  const { unit, length, algorithm, points: warpPoints } = shape;
   const path = recordingPaths.get(recording.key) ?? source?.recordings.get(recording.key) ?? `audio/${clip.id}.wav`;
   if (!recordingPaths.has(recording.key)) {
     recordingPaths.set(recording.key, path);
@@ -496,7 +555,6 @@ function writeStretchedAudio(clip: AudioClip, stretch: NonNullable<AudioClip["st
     if (!source?.recordings.has(recording.key)) writeAudioSource(path, recording.source, entries, mediaEntries);
   }
   const { gain = 1 } = clip.envelope ?? {};
-  const length = toBeat ? snap12(toBeat(clip.time + clip.duration) - toBeat(clip.time)) : clip.duration;
   outer.setAttribute("contentTimeUnit", unit);
   const clips = append(outer, "Clips", { id: `${clip.id}-nested`, timeUnit: unit });
   const inner = append(clips, "Clip", { time: 0, duration: length, contentTimeUnit: unit });
@@ -507,7 +565,7 @@ function writeStretchedAudio(clip: AudioClip, stretch: NonNullable<AudioClip["st
   const stated = source?.encodedAudio.get(path);
   const audio = append(content, "Audio", {
     id: `${clip.id}-audio`,
-    algorithm: "stretch",
+    algorithm,
     channels: stated?.channels ?? audioChannelCount(recording.source),
     sampleRate: stated?.sampleRate ?? clip.sampleRate,
     duration: stated?.duration ?? recording.frames / clip.sampleRate,
@@ -518,12 +576,7 @@ function writeStretchedAudio(clip: AudioClip, stretch: NonNullable<AudioClip["st
     append(points, "Target", { expression: "gain" });
     for (const time of [0, length]) append(points, "RealPoint", { time, value: gain, interpolation: "linear" });
   }
-  const startBeat = toBeat?.(clip.time) ?? 0;
-  for (const point of stretchWarpPoints(clip, tempo))
-    append(warps, "Warp", {
-      time: toBeat ? snap12(toBeat(clip.time + point.local) - startBeat) : point.local,
-      contentTime: snap12(point.content),
-    });
+  for (const point of warpPoints) append(warps, "Warp", { time: point.time, contentTime: snap12(point.content) });
   const stored: StoredClip = {
     track: track.id,
     index,
@@ -531,10 +584,11 @@ function writeStretchedAudio(clip: AudioClip, stretch: NonNullable<AudioClip["st
     fingerprint: path,
     ...(gain === 1 ? {} : { audioGain: gain }),
     ...(clip.gainAutomation ? { gainAutomation: clip.gainAutomation } : {}),
+    ...shape.stored,
   };
   state.clips.push(stored);
   // The standard form holds the original and the warp; the render, when the clip has one, goes in the sidecar for a reader that has no engine.
-  renders.add(clip, path, stored);
+  if (shape.renders) renders.add(clip, path, stored);
 }
 
 /**
@@ -612,17 +666,32 @@ function writeClip(
   renders: RenderCollector,
 ): void {
   // A seconds MIDI clip is placed like an audio clip: its content stays in seconds and only its place and length are written in beats.
-  const inSeconds = clip.kind === "audio" || clip.timeBase === "seconds";
+  // A warped audio clip is placed in beats whatever the arrangement's unit, like a MIDI clip in beats.
+  const warped = clip.kind === "audio" && clip.warp !== undefined;
+  const inSeconds = clip.kind === "audio" ? !warped : clip.timeBase === "seconds";
   const unit = inSeconds ? "seconds" : "beats";
   const start = inBeats && inSeconds && toBeat ? toBeat(clip.time) : clip.time;
-  const length = inBeats && inSeconds && toBeat ? snap12(toBeat(clip.time + clip.duration) - start) : clip.duration;
+  const length = warped ? warpedFormLength(clip) : inBeats && inSeconds && toBeat ? snap12(toBeat(clip.time + clip.duration) - start) : clip.duration;
   const element = append(clips, "Clip", { ...(name === undefined ? {} : { name }), time: start, duration: length, contentTimeUnit: unit });
   if (clip.kind === "audio") {
     // A clip writes its whole recording once, named after the first clip that uses it.
     const recording = audioRecording(clip);
     const path = (recording && (recordingPaths.get(recording.key) ?? source?.recordings.get(recording.key))) ?? `audio/${clip.id}.wav`;
     const { gain = 1, fadeIn = 0, fadeOut = 0 } = clip.envelope ?? {};
-    if (fadeIn || fadeOut) {
+    if (clip.warp && (fadeIn || fadeOut)) {
+      // Fades are seconds of the recording; the file states them in beats, from the edge each one grows from, through the markers.
+      const offset = clip.sourceOffset;
+      const end = clip.time + length;
+      element.setAttribute("fadeTimeUnit", "beats");
+      if (fadeIn) element.setAttribute("fadeInTime", String(snap12(warpSourceToBeat(clip.warp, offset + fadeIn) - clip.time)));
+      if (fadeOut) {
+        // A looped clip has no recording second at its end: its fade-out is the beats the same seconds take where the window starts.
+        const beats = clip.loop
+          ? warpSourceToBeat(clip.warp, offset + fadeOut) - clip.time
+          : end - warpSourceToBeat(clip.warp, offset + audioFrameCount(clip) / clip.sampleRate - fadeOut);
+        element.setAttribute("fadeOutTime", String(snap12(beats)));
+      }
+    } else if (fadeIn || fadeOut) {
       // Bitwig reads a fade as beats whatever `fadeTimeUnit` says, so a freshly written file states fades in beats, converted through the tempo
       // map from the edge each one grows from. A file patched from another application keeps its own seconds.
       if (toBeat) {
@@ -636,6 +705,21 @@ function writeClip(
         if (fadeIn) element.setAttribute("fadeInTime", String(fadeIn));
         if (fadeOut) element.setAttribute("fadeOutTime", String(fadeOut));
       }
+    }
+    if (clip.warp) {
+      writeWarpedAudio(clip, clip.warp, element, {
+        entries,
+        mediaEntries,
+        recordingPaths,
+        state,
+        track,
+        index,
+        source,
+        toBeat: undefined,
+        tempo,
+        renders,
+      });
+      return;
     }
     if (clip.stretch) {
       writeStretchedAudio(clip, clip.stretch, element, {
@@ -700,7 +784,7 @@ function writeClip(
         if (!source?.recordings.has(recording.key)) writeAudioSource(path, recording.source, entries, mediaEntries);
       }
     } else writeAudioSource(path, clip, entries, mediaEntries);
-    if (clip.loop) {
+    if (clip.loop && "startSeconds" in clip.loop) {
       element.setAttribute("loopStart", String(clip.loop.startSeconds));
       element.setAttribute("loopEnd", String(clip.loop.endSeconds));
     }
@@ -963,7 +1047,9 @@ function prepareDawProject(
     if (!inBeats && track.clips.some((clip) => clip.kind === "midi" && clip.timeBase === "seconds"))
       throw new Error("Project cannot save a seconds MIDI clip into a file whose arrangement is in seconds: save it as a new file.");
     for (const unit of inBeats ? (["beats"] as const) : (["seconds", "beats"] as const)) {
-      const group = inBeats ? track.clips : track.clips.filter((clip) => (clip.kind === "audio" ? unit === "seconds" : unit === "beats"));
+      const group = inBeats
+        ? track.clips
+        : track.clips.filter((clip) => (clip.kind === "audio" && !clip.warp ? unit === "seconds" : unit === "beats"));
       if (!group.length && (inBeats ? track.clips.length : unit === "beats" || track.clips.length)) continue;
       const clips = append(lane, "Clips", { id: `${track.id}-clips${unit === "beats" ? "-beats" : ""}`, timeUnit: unit });
       for (const clip of group) {
@@ -1192,6 +1278,8 @@ function readNestedAudio(input: {
   link: NestedAudioLink;
   /** Set when the warp stretches the audio: its time map, and whether the file asks for a pitch-preserving stretch. */
   stretch?: { knots: WarpKnot[]; pitchPreserving: boolean; exactRatio?: number };
+  /** Set with `stretch` when the warp is in beats, so it follows the song's tempo: its markers, and the warp time where the clip's window starts. */
+  warp?: { points: readonly WarpPoint[]; from: number };
 } {
   const { outer, clips, unit, start, length, tempoBreaks } = input;
   const elapsed = unit === "beats" ? input.toSeconds : (position: number) => position;
@@ -1275,6 +1363,7 @@ function readNestedAudio(input: {
   let startSeconds: number;
   let stopSeconds: number;
   let stretch: { knots: WarpKnot[]; pitchPreserving: boolean; exactRatio?: number } | undefined;
+  let beatWarp: { points: readonly WarpPoint[]; from: number } | undefined;
   if (found) {
     const points = readWarpPoints(found);
     const from = inner.hasAttribute("playStart") ? numberAttr(inner, "playStart", -Infinity) : 0;
@@ -1299,6 +1388,7 @@ function readNestedAudio(input: {
       // One speed over the window: its ratio is the warp's own, not the quotient of the clip's rounded frame counts (see `exactWarpRatio`).
       const exactRatio = knots.length === 2 ? exactWarpRatio({ points, from, length, start, elapsed }) : undefined;
       stretch = { knots, pitchPreserving: algorithm === null || algorithm === "stretch", ...(exactRatio === undefined ? {} : { exactRatio }) };
+      if (unit === "beats") beatWarp = { points, from };
       startSeconds = knots[0].content;
       stopSeconds = knots[knots.length - 1].content;
     }
@@ -1325,6 +1415,7 @@ function readNestedAudio(input: {
     ...(moving ? { curve: moving } : {}),
     link: { inner, audio, ...(found ? { warps: found } : {}), ...(gainPoints ? { gain: gainPoints } : {}) },
     ...(stretch ? { stretch } : {}),
+    ...(beatWarp ? { warp: beatWarp } : {}),
   };
 }
 
@@ -2679,7 +2770,18 @@ function parseProjectEntries(entries: ArchiveEntries, kept: string[], browserAud
             decodedFiles.set(path, decoded);
           }
         }
-        if (nested?.stretch && decoded.media && pendingFiles.has(path)) {
+        // A warp in beats follows the song's tempo, so it is read as a warped clip instead of being frozen at the tempo the file has now. A clip this
+        // library wrote as an offline stretch keeps its seconds time map (only a clip it wrote as warped says so in its details).
+        const identityPeek = audio.getAttribute("id");
+        const peek = stored?.clips.find(
+          (item) =>
+            !matchedAudio.has(item) &&
+            item.track === trackId &&
+            (identityPeek === `${item.id}-audio` || (item.index === index && item.fingerprint === path)) &&
+            (item.fingerprint === path || item.fingerprint === ""),
+        );
+        const warpedRead = nested?.stretch !== undefined && nested.warp !== undefined && unit === "beats" && (peek ? peek.warped === true : true);
+        if (nested?.stretch && !warpedRead && decoded.media && pendingFiles.has(path)) {
           // A stretched clip is made from PCM, and this compressed file is still pending: the browser decodes it first, as `openWorkspace` does, and
           // the file is read again with its PCM. (A WAV kept file-backed is read by window further down, so the original stays file-backed.)
           const pcm = browserAudio?.get(path);
@@ -2815,7 +2917,15 @@ function parseProjectEntries(entries: ArchiveEntries, kept: string[], browserAud
           gainAutomation,
         };
         let stretched: { ratio: number; knots: readonly ClipStretchAnchor[]; outputFrames: number } | undefined;
-        if (nested?.stretch) {
+        let warp: AudioClipWarp | undefined;
+        if (warpedRead && nested?.warp) {
+          const markers = nested.warp.points.map((point) => ({ source: point.contentTime, beat: startAttr + (point.time - nested!.warp!.from) }));
+          try {
+            warp = normalizeClipWarp({ mode: nested.stretch!.pitchPreserving ? "stretch" : "repitch", markers });
+          } catch {
+            throw new Unmodeled("Audio clip whose warp markers run backwards or stand still");
+          }
+        } else if (nested?.stretch) {
           // Output frames are the clip's length on the timeline; the ratio makes the model's `round(frames * ratio)` that many.
           const sourceFrames = to - from;
           const outputFrames = Math.round(nested.stretch.knots[nested.stretch.knots.length - 1].output * rate);
@@ -2852,7 +2962,33 @@ function parseProjectEntries(entries: ArchiveEntries, kept: string[], browserAud
             );
           }
         }
-        if (stretched && nested?.stretch) {
+        if (warp) {
+          // The envelope's fades are set from the markers once the clip exists: they are beats in the file and seconds of the recording in the model.
+          const warpOptions = { ...options, envelope: { gain, fadeIn: 0, fadeOut: 0 }, warp };
+          added = decoded.media
+            ? project.addAudioMediaClip(trackId, decoded.media, startAttr, { ...warpOptions, startFrame: from, frameCount: to - from })
+            : project.addAudioClip(trackId, windowOfRecording(decoded, from, to), startAttr, warpOptions);
+          const placed = (added as AudioClip).warp!;
+          const o = (added as AudioClip).sourceOffset;
+          const startBeat = startAttr;
+          const looped = aligned && match.warpLoop !== undefined;
+          const endBeat = startBeat + lengthAttr;
+          const inBeatsOf = (value: number, from: number, direction: 1 | -1): number =>
+            fadeUnit === "beats" ? value : Math.abs(toBeat(toSeconds(from) + direction * value) - from);
+          const warpIn = fadeInAttr ? warpBeatToSource(placed, startBeat + inBeatsOf(fadeInAttr, startBeat, 1)) - o : 0;
+          const lengthSeconds = audioFrameCount(added as AudioClip) / rate;
+          const warpOut = !fadeOutAttr
+            ? 0
+            : looped
+              ? warpBeatToSource(placed, startBeat + inBeatsOf(fadeOutAttr, startBeat, 1)) - o
+              : o + lengthSeconds - warpBeatToSource(placed, endBeat - inBeatsOf(fadeOutAttr, endBeat, -1));
+          options.envelope = { gain, fadeIn: Math.max(0, warpIn), fadeOut: Math.max(0, warpOut) };
+          if (looped) {
+            project.setClipLoop(added.id, match.warpLoop!);
+            project.resizeClip(added.id, { end: startAttr + (match.warpLength ?? lengthAttr) });
+          }
+          project.setAudioClipEnvelope(added.id, options.envelope);
+        } else if (stretched && nested?.stretch) {
           const pcmWindow: ProjectAudio = windowPcm ?? windowOfRecording(decoded as ProjectAudio, from, to);
           const mediaWindow = () =>
             Object.freeze({

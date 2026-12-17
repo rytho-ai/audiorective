@@ -438,6 +438,25 @@
   z-index: 2;
   pointer-events: none;
 }
+
+/* audio that follows the beat grid: a small mark in the clip's lower left corner, clear of the gain knob and the link badge at the top right */
+.arr-clip .warp-badge {
+  position: absolute;
+  left: 5px;
+  bottom: 3px;
+  display: grid;
+  place-items: center;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--clip-ink) 55%, transparent);
+  color: var(--on-clip);
+  font-size: 11px;
+  line-height: 1;
+  z-index: 2;
+  pointer-events: none;
+}
 .arr-band {
   position: absolute;
   z-index: 12;

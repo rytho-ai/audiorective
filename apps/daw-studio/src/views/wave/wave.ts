@@ -13,6 +13,10 @@ import { findClip } from "../arrange/edit";
 import { setEnvelope } from "../arrange/clip-audio";
 import { stretchEngine } from "./stretch-engine";
 import { buildBeats } from "./beats";
+import { buildWarp } from "./warp";
+import { tabMap } from "./tab-map";
+import { audioSeconds } from "../../clip-units";
+import { clipSpanBeats } from "../../layout";
 import { buildChords } from "./chords";
 import { buildOnsets } from "./onsets";
 import "./wave.css";
@@ -61,6 +65,8 @@ export function mountWave(root: HTMLElement, app: App): () => void {
             c.media ? `${c.startFrame}:${c.frameCount}` : (c.channels?.[0]?.length ?? 0),
             c.stretch?.ratio,
             JSON.stringify(c.stretch?.anchors ?? []),
+            c.warp ? `${c.warp.mode}:${c.warp.markers.map((m) => `${m.source},${m.beat}`).join(";")}` : "",
+            JSON.stringify(c.loop ?? null),
           ].join("|")
         : "none";
       if (sig === key) return;
@@ -147,7 +153,7 @@ function build(host: HTMLElement, app: App, { clip, trackId }: Open): () => void
   let wave: WaveformHandle;
   if (clip.media) {
     wave = mountWaveform(mount, {
-      data: { min: new Float32Array(1), max: new Float32Array(1), duration: clip.duration },
+      data: { min: new Float32Array(1), max: new Float32Array(1), duration: audioSeconds(clip) },
       label: t_("wave.clip.label"),
     });
     const media = clip.media;
@@ -176,9 +182,9 @@ function build(host: HTMLElement, app: App, { clip, trackId }: Open): () => void
   d.add(() => {
     disposed = true;
     const v = wave.getViewport();
-    if (v.width > 0 && v.pixelsPerSecond > 0 && clip.duration > 0)
+    if (v.width > 0 && v.pixelsPerSecond > 0 && audioSeconds(clip) > 0)
       viewStates.set(clip.id, {
-        zoom: (v.pixelsPerSecond * clip.duration) / v.width,
+        zoom: (v.pixelsPerSecond * audioSeconds(clip)) / v.width,
         scroll: v.scrollLeft / v.pixelsPerSecond,
         amp: wave.getAmplitudeZoom(),
       });
@@ -231,10 +237,10 @@ function build(host: HTMLElement, app: App, { clip, trackId }: Open): () => void
   const ampGroup = h("div", { class: "wv-group" }, h("small", {}, t_("wave.amp")), ampOut, ampIn, amp);
 
   // ---------- clip gain automation ----------
-  const tool = cell<"gain" | "warp" | null>(lastTool);
+  const tool = cell<"gain" | "warp" | null>(clip.warp && lastTool === "warp" ? null : lastTool);
   d.add(effect(() => void (lastTool = tool.value)));
   const points = readonlyCell(() => fresh().gainAutomation?.points ?? noPoints);
-  const map = audioClipTimeMap(clip);
+  const map = tabMap(clip);
   const start = () => fresh().gainAutomation?.sourceStart ?? 0;
   const autoBtn = h("button", {
     class: "pill sm",
@@ -305,9 +311,8 @@ function build(host: HTMLElement, app: App, { clip, trackId }: Open): () => void
   const listen = listenControls(app, () => {
     const f = findClip(project, clip.id);
     if (!f || f.clip.kind !== "audio") return null;
-    const map = project.tempoMap;
-    const c = f.clip;
-    return { clipId: clip.id, trackId: f.trackId, startBeat: map.secondsToBeat(c.time), endBeat: map.secondsToBeat(c.time + c.duration) };
+    const { start, end } = clipSpanBeats(project, f.clip);
+    return { clipId: clip.id, trackId: f.trackId, startBeat: start, endBeat: end };
   });
   d.add(listen.dispose);
   wrap.append(
@@ -328,6 +333,8 @@ function build(host: HTMLElement, app: App, { clip, trackId }: Open): () => void
 
   // ---------- envelope + stretch row ----------
   const row = h("div", { class: "wv-row" });
+  const warpRow = h("div", { class: "wv-warprow", "data-role": "warp-row" });
+  const warpStrip = h("div", { class: "wv-warpstrip", "data-role": "warp-strip", role: "group", hidden: true });
   const beatRow = h("div", { class: "wv-beatrow", "data-role": "beat-row" });
   const ruler = h("div", { class: "wv-ruler", "data-role": "beat-ruler", role: "img", hidden: true });
   const onsetRow = h("div", { class: "wv-onsetrow", "data-role": "onset-row" });
@@ -335,11 +342,11 @@ function build(host: HTMLElement, app: App, { clip, trackId }: Open): () => void
   const chordRow = h("div", { class: "wv-chordrow", "data-role": "chord-row" });
   const chordStrip = h("div", { class: "wv-chord-strip", "data-role": "chord-strip", role: "group", hidden: true });
   // the two suggestion layers (transients, chords) share one line when it is wide enough, so the waveform keeps its height
-  wrap.append(row, beatRow, h("div", { class: "wv-pairrow" }, onsetRow, chordRow), ruler, onsetStrip, chordStrip, mount);
+  wrap.append(warpRow, warpStrip, row, beatRow, h("div", { class: "wv-pairrow" }, onsetRow, chordRow), ruler, onsetStrip, chordStrip, mount);
   const envHost = h("div", { class: "wv-env" });
   row.append(envHost);
   const env = mountClipEnvelopeEditor(envHost, {
-    duration: () => fresh().duration,
+    duration: () => audioSeconds(fresh()),
     envelope: readonlyCell(() => fresh().envelope ?? unityClipEnvelope),
     labels: { gain: t_("wave.env.gain"), fadeIn: t_("wave.env.fadeIn"), fadeOut: t_("wave.env.fadeOut") },
     onChange: (e) => {
@@ -348,21 +355,13 @@ function build(host: HTMLElement, app: App, { clip, trackId }: Open): () => void
     },
   });
   d.add(() => env.dispose());
-  const stretch = buildStretch(row, app, clip, wave, tool, mount, fail);
-  d.add(stretch.dispose);
-  d.add(
-    buildBeats({
-      app,
-      clip,
-      wave,
-      ruler,
-      row: beatRow,
-      warp: (ratio, anchors, label) => stretch.render(ratio, anchors, label),
-      canWarp: readonlyCell(() => !!stretchEngine.active.value && !stretch.busy.value),
-      showMarkers: () => (tool.value = "warp"),
-      fail,
-    }),
-  );
+  d.add(buildWarp({ app, clip, trackId, row: warpRow, strip: warpStrip, fail }));
+  // The offline stretch (a fixed render at a ratio or through anchors) is for a clip that stays in seconds; a warped clip follows the tempo in real time instead.
+  if (!clip.warp) {
+    const stretch = buildStretch(row, app, clip, wave, tool, mount, fail);
+    d.add(stretch.dispose);
+  }
+  d.add(buildBeats({ app, clip, trackId, wave, ruler, row: beatRow, fail }));
 
   d.add(buildOnsets({ app, clip, wave, strip: onsetStrip, row: onsetRow, fail }));
   d.add(buildChords({ app, clip, wave, strip: chordStrip, row: chordRow, fail }));

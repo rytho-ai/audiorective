@@ -122,3 +122,27 @@ test("clip gain and its curve are also written as a standard gain curve, and Aud
   reopened.project.dispose();
   foreign.project.dispose();
 });
+
+test("a warped clip is written in beats as it is: its place and fades do not go through the tempo map", () => {
+  const { project, track } = tempoProject();
+  project.removeClip(project.tracks[0].clips[0].id);
+  const clip = project.addAudioClip(track.id, pcm(8), 8, {
+    envelope: { gain: 1, fadeIn: 0.5, fadeOut: 1 },
+    warp: {
+      mode: "stretch",
+      markers: [
+        { source: 0, beat: 0 },
+        { source: 8, beat: 16 },
+      ],
+    },
+  });
+  const xml = xmlOf(saveDawProject(project));
+  // The tempo map changes at beats 8 and 16; the clip stays on beats 8 to 24, with a fade of 1 beat (0.5 s at 2 beats per second) and 2 beats.
+  expect(xml).toContain(`time="${clip.time}" duration="${clip.duration}"`);
+  expect(xml).toContain('fadeTimeUnit="beats"');
+  expect(xml).toContain('fadeInTime="1"');
+  expect(xml).toContain('fadeOutTime="2"');
+  expect(xml).toContain("<Warps id=");
+  expect(xml).toMatch(/<Warps [^>]*timeUnit="beats"/);
+  project.dispose();
+});

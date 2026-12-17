@@ -204,7 +204,8 @@ describe("LivePitch", () => {
       oscillator.stop();
       expect(ages.length).toBeGreaterThan(3);
       // `currentTime` is read on the page after the window ended, so the age is at least half a window (less one render block of clock granularity).
-      for (const age of ages) expect(age).toBeGreaterThanOrEqual(tuner.window / 2 - 128 / RATE);
+      // The bound is a difference of two frame counts divided by the rate, and the age is read from a clock in seconds: they can differ by a rounding error of about 1e-17 s.
+      for (const age of ages) expect(age).toBeGreaterThanOrEqual(tuner.window / 2 - 128 / RATE - 1e-9);
       console.info(
         `LivePitch live context: ${ages.length} readings, age of a reading when seen ${(Math.min(...ages) * 1000).toFixed(1)} to ${(Math.max(...ages) * 1000).toFixed(1)} ms (window ${(tuner.window * 1000).toFixed(1)} ms)`,
       );

@@ -723,8 +723,13 @@ export function applySourcePatch({ source, index, entries, mediaEntries, preserv
         movingPoints = freshPoints;
       } else gain = values[0];
     }
-    const t = Number(fresh.getAttribute("time"));
-    const d = Number(fresh.getAttribute("duration"));
+    // A warped clip is written in beats (its Warps follow the tempo); everything below counts the model's clip in seconds, so its place, fades and
+    // warp points are converted through the tempo map first, and come back to the file's unit exactly (a beat survives the round trip).
+    const freshBeats = fresh.getAttribute("contentTimeUnit") === "beats";
+    const beatsStart = Number(fresh.getAttribute("time"));
+    const beatsLength = Number(fresh.getAttribute("duration"));
+    const t = freshBeats ? tempoMap.beatToSeconds(beatsStart) : beatsStart;
+    const d = freshBeats ? tempoMap.beatToSeconds(beatsStart + beatsLength) - t : beatsLength;
     const rate = Number(audio.getAttribute("sampleRate"));
     const recording = Number(audio.getAttribute("duration"));
     const inUnit = (seconds: number) => (unit === "beats" ? tempoMap.secondsToBeat(seconds) : seconds);
@@ -738,8 +743,10 @@ export function applySourcePatch({ source, index, entries, mediaEntries, preserv
     function planNested() {
       const start = inUnit(t);
       const length = inUnit(t + d) - start;
-      const fadeIn = Number(fresh.getAttribute("fadeInTime") ?? 0);
-      const fadeOut = Number(fresh.getAttribute("fadeOutTime") ?? 0);
+      const freshFadeIn = Number(fresh.getAttribute("fadeInTime") ?? 0);
+      const freshFadeOut = Number(fresh.getAttribute("fadeOutTime") ?? 0);
+      const fadeIn = freshBeats && freshFadeIn ? tempoMap.beatToSeconds(beatsStart + freshFadeIn) - t : freshFadeIn;
+      const fadeOut = freshBeats && freshFadeOut ? t + d - tempoMap.beatToSeconds(beatsStart + beatsLength - freshFadeOut) : freshFadeOut;
       const fadeUnit = outer.getAttribute("fadeTimeUnit") ?? (fadeIn || fadeOut ? unit : "seconds");
       const beat = (seconds: number) => tempoMap.secondsToBeat(seconds);
       const inB = fadeUnit === "beats" ? (fadeIn ? beat(t + fadeIn) - beat(t) : 0) : fadeIn;
@@ -778,7 +785,12 @@ export function applySourcePatch({ source, index, entries, mediaEntries, preserv
       if (freshWarps) {
         const base = warps && inner.hasAttribute("playStart") ? Number(inner.getAttribute("playStart")) : 0;
         stretchPoints = kidsOf(freshWarps, "Warp").map((point) => ({
-          time: base + inUnit(t + Number(point.getAttribute("time"))) - start,
+          time:
+            base +
+            (freshBeats
+              ? inUnit(tempoMap.beatToSeconds(beatsStart + Number(point.getAttribute("time"))))
+              : inUnit(t + Number(point.getAttribute("time")))) -
+            start,
           contentTime: Number(point.getAttribute("contentTime")),
         }));
       }
@@ -824,7 +836,7 @@ export function applySourcePatch({ source, index, entries, mediaEntries, preserv
         inner.removeAttribute("playStop");
         inner.setAttribute("contentTimeUnit", unit);
         nested.warps = warps;
-        audio.setAttribute("algorithm", "stretch");
+        audio.setAttribute("algorithm", freshAudio.getAttribute("algorithm") ?? "stretch");
         for (const point of plan.stretchPoints) warps.appendChild(create("Warp", { time: fmt(point.time), contentTime: fmt(point.contentTime) }));
       } else {
         const have = readWarpPoints(warps);
@@ -835,6 +847,9 @@ export function applySourcePatch({ source, index, entries, mediaEntries, preserv
               Math.abs(point.time - plan.stretchPoints![i].time) <= lengthTolerance &&
               Math.abs(point.contentTime - plan.stretchPoints![i].contentTime) <= 1.5 / rate,
           );
+        // A warped clip says its mode in the algorithm; a stretched clip's stays as the file wrote it.
+        if (freshBeats && freshAudio.getAttribute("algorithm") !== audio.getAttribute("algorithm") && freshAudio.hasAttribute("algorithm"))
+          audio.setAttribute("algorithm", freshAudio.getAttribute("algorithm")!);
         if (!same) {
           for (const point of kidsOf(warps, "Warp")) remove(point);
           for (const point of plan.stretchPoints) warps.appendChild(create("Warp", { time: fmt(point.time), contentTime: fmt(point.contentTime) }));
@@ -907,7 +922,7 @@ export function applySourcePatch({ source, index, entries, mediaEntries, preserv
     const clips = create("Clips", { id: freshId(`${clipId}-nested`) });
     const inner = create("Clip", { time: "0.0", duration: "0", contentTimeUnit: "seconds" });
     const audio = adopt(freshAudio);
-    audio.setAttribute("algorithm", firstNamed(fresh, "Warps") ? "stretch" : "raw");
+    audio.setAttribute("algorithm", firstNamed(fresh, "Warps") ? (freshAudio.getAttribute("algorithm") ?? "stretch") : "raw");
     audio.removeAttribute("timeUnit");
     inner.appendChild(audio);
     clips.appendChild(inner);

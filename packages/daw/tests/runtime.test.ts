@@ -190,6 +190,31 @@ describe("workspace automatic application", () => {
     project.dispose();
   });
 
+  test("a tempo edit while stopped keeps the playhead's beat", async () => {
+    const { project, workspace, clock } = await setup();
+    // Beat 10 is second 5 at 120 BPM; at 60 BPM the same beat is second 10.
+    workspace.seek(5);
+    project.setTempoChanges([{ beat: 0, bpm: 60 }]);
+    await workspace.flush();
+    expect(clock.seek).toHaveBeenLastCalledWith(10);
+    expect(workspace.position).toBe(10);
+    workspace.dispose();
+    project.dispose();
+  });
+
+  test("a tempo edit while paused keeps the playhead's beat", async () => {
+    const { project, workspace, clock } = await setup();
+    // A paused transport reads its position from the timeline; the fake reports beat 10.
+    (workspace as unknown as { timeline: { timeToBeat: () => number } }).timeline.timeToBeat = () => 10;
+    clock.state.value = "paused";
+    expect(workspace.position).toBe(5);
+    project.setTempoChanges([{ beat: 0, bpm: 60 }]);
+    await workspace.flush();
+    expect(clock.seek).toHaveBeenLastCalledWith(10);
+    workspace.dispose();
+    project.dispose();
+  });
+
   test("serializes applications; edits during an async state restore run exactly one more", async () => {
     const { project, device, workspace } = await setup({ withDevice: true });
     const gates: Array<() => void> = [];
@@ -905,6 +930,10 @@ describe("structured warnings: cells.warningEntries", () => {
       "sidechain.source-missing": "warning",
       "stretch.varispeed": "warning",
       "stretch.render-failed": "warning",
+      "warp.stretch-unavailable": "warning",
+      "warp.too-long": "warning",
+      "warp.voices": "warning",
+      "warp.load-failed": "warning",
       "stem.muted": "warning",
       "stem.no-instrument": "warning",
       "file.read": "warning",
