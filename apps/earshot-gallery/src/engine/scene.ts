@@ -1,4 +1,4 @@
-import { galleryAmbience, type Ambience } from "../remix";
+import { galleryAmbience, layers, type Ambience } from "../remix";
 import * as THREE from "three";
 import { effect } from "@audiorective/core";
 import { ListenerAnchor, PannerAnchor, attach } from "@audiorective/threejs";
@@ -179,6 +179,7 @@ export function bindScene(g: Gallery): SceneBinding {
         eng.strips.bird.params.present.value = true;
       }
       // meters -> rings
+      if (g.getView() === "remix") for (const key of layers) g.setLayerLevel(key, eng.meters[key].value[0]?.peak ?? 0);
       for (const id of EXHIBIT_IDS) {
         const lv = eng.started && inScene(id) && !eng.strips[id].params.muted.value ? levelOf(eng.meters[id].value[0]?.hold ?? 0) : 0;
         g.setSounding(id, lv);

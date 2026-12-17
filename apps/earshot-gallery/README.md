@@ -19,7 +19,7 @@ Only landing a jump on a record toggles it. Its rim lights up while it plays. R 
 
 The four records share the 72–80 second passage of the original song, where the vocal and synth overlap.
 All four loop on one audio clock. Each landing fades a gain without moving playback. The spatial bird and fountain stay audible.
-In the top bar, switch between chirps and owl calls or between fountain and surf. 只聽音樂 fades both out. Switching a sound brings the ambience back. These changes preserve gallery volume and mute settings.
+In the top bar, switch between chirps and owl calls or between fountain and surf. 只聽音樂 fades both out. Click the flying bird or basin to switch their sounds directly. Music-only stays active until toggled off. Each record’s inner ring follows its own signal level. These changes preserve gallery volume and mute settings.
 Gallery mode restores the original directional radio (24–32 seconds).
 
 ## Gallery controls (開始聆聽)

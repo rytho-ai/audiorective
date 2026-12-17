@@ -45,10 +45,10 @@ export function Hud({ g, onLeave, children }: { g: GalleryInternal; onLeave?: ()
           <span>Earshot Gallery</span>
         </div>
         <section className="sg-ambience" aria-label="環境聲">
-          <button disabled={!s.present.bird} onClick={() => g.setAmbience({ ...a, owl: !a.owl, muted: false })}>
+          <button disabled={!s.present.bird} onClick={() => g.changeSound("bird")}>
             {!s.present.bird ? "飛鳥已收回" : a.owl ? "夜梟" : "啁啾"} ⇄
           </button>
-          <button onClick={() => g.setAmbience({ ...a, surf: !a.surf, muted: false })}>{a.surf ? "海浪" : "噴泉"} ⇄</button>
+          <button onClick={() => g.changeSound("fountain")}>{a.surf ? "海浪" : "噴泉"} ⇄</button>
           <button aria-pressed={a.muted} onClick={() => g.setAmbience({ ...a, muted: !a.muted })}>
             只聽音樂
           </button>
@@ -76,7 +76,7 @@ export function Hud({ g, onLeave, children }: { g: GalleryInternal; onLeave?: ()
               ? "四軌齊奏，再跳一次可關閉該聲部"
               : layers.every((k) => !s.mix[k])
                 ? "跳上唱片加回音樂"
-                : "點唱片跳上去，落地切換聲部"}
+                : "跳上唱片切換聲部　點飛鳥或水池換音色"}
           </p>
         </div>
         <div className="sg-remix-keys">WASD 移動　空白鍵 跳躍　1 – 4 指定落點</div>

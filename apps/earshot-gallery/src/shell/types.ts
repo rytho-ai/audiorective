@@ -63,6 +63,7 @@ export interface Gallery {
 
   on<K extends keyof GalleryEvents>(event: K, cb: GalleryEvents[K]): () => void;
 
+  setLayerLevel(key: Layer, level: number): void;
   setSounding(id: ExhibitId, level: number): void;
   setMuted(id: ExhibitId, muted: boolean): void;
   setSelected(id: ExhibitId | null): void;
@@ -85,6 +86,7 @@ export interface Gallery {
 /** What GalleryView holds; apps only ever see `Gallery`. */
 export interface GalleryInternal extends Gallery {
   jumpTo: (key: Layer) => void;
+  changeSound(id: "bird" | "fountain"): void;
   setAmbience: (settings: Ambience) => void;
   resetMix: () => void;
   readonly hud: import("./store").HudStore;

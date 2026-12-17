@@ -77,6 +77,10 @@ function build() {
   const strips = { radio: engine.radioStrip, bird: engine.birdStrip, fountain: engine.fountainStrip };
   const spatials = { radio: engine.radioSpatial, bird: engine.birdSpatial, fountain: engine.fountainSpatial };
   const meters = {
+    drums: engine.core.meter(engine.drums.output),
+    bass: engine.core.meter(engine.bass.output),
+    keys: engine.core.meter(engine.keys.output),
+    voice: engine.core.meter(engine.voice.output),
     radio: engine.core.meter(engine.radioStrip.output),
     bird: engine.core.meter(engine.birdStrip.output),
     fountain: engine.core.meter(engine.fountainStrip.output),

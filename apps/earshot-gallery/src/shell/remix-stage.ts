@@ -24,52 +24,60 @@ function piece(parent: THREE.Object3D, geometry: THREE.BufferGeometry, material:
 
 function headphones() {
   const body = new THREE.Group();
-  const shell = enamel("#fff0cc"),
-    rubber = enamel("#272231"),
-    gold = enamel("#ff9437"),
-    visor = enamel("#111421");
-  const round = (w: number, h: number, d: number, r: number) => new RoundedBoxGeometry(w, h, d, 3, r);
+  const shell = enamel("#fff4dc"),
+    rubber = enamel("#39263b"),
+    gold = enamel("#ff9348");
+  const round = (w: number, h: number, d: number, r: number) => new RoundedBoxGeometry(w, h, d, 4, r);
   const head = new THREE.Group();
   body.add(head);
-  head.position.y = 0.95;
-  piece(head, round(0.69, 0.57, 0.55, 0.21), shell);
-  piece(head, round(0.54, 0.33, 0.12, 0.1), visor, 0, 0, 0.238);
+  const eyes: THREE.Mesh[] = [];
+  piece(head, round(0.603, 0.47, 0.366, 0.18), shell);
   for (const s of [-1, 1]) {
-    piece(head, new THREE.CapsuleGeometry(0.026, 0.065, 4, 12), ink("#c0ffed"), s * 0.104, 0.005, 0.303);
-    piece(head, new THREE.CylinderGeometry(0.15, 0.15, 0.13, 28), rubber, s * 0.35, 0).rotation.z = Math.PI / 2;
-    piece(head, new THREE.CylinderGeometry(0.108, 0.108, 0.025, 28), gold, s * 0.42, 0).rotation.z = Math.PI / 2;
+    eyes.push(piece(head, new THREE.CapsuleGeometry(0.032, 0.029, 5, 12), ink("#302037"), s * 0.103, 0.018, 0.184));
+    piece(head, new THREE.SphereGeometry(0.031, 14, 10), ink("#ff9285"), s * 0.161, -0.045, 0.178).scale.set(1.22, 0.59, 0.35);
+    piece(head, new THREE.CylinderGeometry(0.114, 0.114, 0.081, 28), rubber, s * 0.308, 0).rotation.z = Math.PI / 2;
+    piece(head, new THREE.CylinderGeometry(0.094, 0.094, 0.026, 28), gold, s * 0.359, 0).rotation.z = Math.PI / 2;
+    piece(head, new THREE.CylinderGeometry(0.052, 0.052, 0.012, 24), shell, s * 0.374, 0).rotation.z = Math.PI / 2;
   }
-  piece(head, new THREE.TorusGeometry(0.36, 0.037, 10, 40, Math.PI), rubber);
-  piece(body, round(0.45, 0.47, 0.38, 0.15), gold, 0, 0.47);
-  piece(body, round(0.33, 0.32, 0.16, 0.08), rubber, 0, 0.47, -0.21);
-  piece(body, round(0.18, 0.042, 0.02, 0.01), ink("#a4ffe1"), 0, 0.5, -0.293);
+  piece(head, new THREE.TorusGeometry(0.041, 0.011, 8, 18, Math.PI), ink("#502532"), 0, -0.015, 0.186).rotation.z = Math.PI;
+  piece(head, new THREE.TorusGeometry(0.314, 0.018, 10, 40, Math.PI), rubber).scale.y = 0.92;
+  piece(body, round(0.31, 0.345, 0.235, 0.115), gold, 0, 0.448);
+  piece(body, round(0.225, 0.19, 0.053, 0.026), rubber, 0, 0.435, -0.117);
+  piece(body, round(0.116, 0.025, 0.013, 0.006), ink("#a4ffe1"), 0, 0.445, -0.145);
   const limbs = [-1, 1].map((s) => {
     const leg = new THREE.Group(),
       arm = new THREE.Group();
     body.add(leg, arm);
-    leg.position.set(s * 0.13, 0.32, 0);
-    arm.position.set(s * 0.25, 0.61, 0);
-    piece(leg, new THREE.CapsuleGeometry(0.072, 0.12, 4, 10), rubber, 0, -0.12);
-    piece(leg, round(0.19, 0.15, 0.29, 0.07), shell, 0, -0.245, 0.028);
-    piece(arm, new THREE.CapsuleGeometry(0.078, 0.15, 4, 10), gold, 0, -0.09);
-    piece(arm, new THREE.SphereGeometry(0.087, 12, 8), shell, 0, -0.24);
+    leg.position.set(s * 0.088, 0.32, 0);
+    arm.position.set(s * 0.155, 0.547, 0);
+    piece(leg, new THREE.CapsuleGeometry(0.043, 0.171, 4, 10), rubber, 0, -0.127);
+    piece(leg, round(0.135, 0.11, 0.204, 0.054), shell, 0, -0.265, 0.028);
+    piece(arm, new THREE.CapsuleGeometry(0.045, 0.145, 4, 10), gold, 0, -0.09);
+    piece(arm, new THREE.SphereGeometry(0.061, 12, 8), shell, 0, -0.216);
     return { leg, arm, s };
   });
-  let stride = 0;
+  let stride = 0,
+    lift = 0;
   function pose(dx: number, dz: number, air: boolean, dt: number, t: number, impact: number) {
     const speed = Math.hypot(dx, dz);
+    lift = THREE.MathUtils.damp(lift, air ? 1 : 0, 18, dt);
     if (speed > 0.001) {
       const angle = Math.atan2(dx, dz) - body.rotation.y;
       body.rotation.y += Math.atan2(Math.sin(angle), Math.cos(angle)) * (1 - Math.exp(-dt * 15));
     }
+    if (!air && speed < 0.001) body.rotation.y -= Math.atan2(Math.sin(body.rotation.y), Math.cos(body.rotation.y)) * (1 - Math.exp(-dt * 5));
     stride += speed * 5;
     const walk = Math.sin(stride) * Math.min(1, speed / Math.max(0.001, dt * 2));
     for (const { leg, arm, s } of limbs) {
       leg.rotation.x = s * (air ? 0.65 : walk * 0.68);
       arm.rotation.x = -s * walk * 0.68;
-      arm.rotation.z = s * (air ? 1.22 : 0.18);
+      arm.rotation.z = s * (0.24 + lift * 1.32);
     }
-    head.position.y = 0.95 + Math.sin(t * 3) * 0.014;
+    head.position.y = 0.84 + Math.sin(t * 3) * 0.009;
+    head.rotation.x = -0.39 - lift * 0.13 + impact * 0.15;
+    head.rotation.z = 0.055 * Math.sin(t * 2) + 0.12 * lift;
+    const blink = Math.min(1, Math.abs((t % 3.8) - 2) * 12);
+    for (const eye of eyes) eye.scale.y = 0.14 + 0.86 * blink;
     body.scale.y = 1 - impact * 0.15;
     body.scale.x = 1 + impact * 0.09;
   }
@@ -87,6 +95,8 @@ function record(key: Layer, stage: THREE.Group) {
   const ring = (r: number, w: number, y: number, mat: THREE.Material) =>
     piece(disc, new THREE.RingGeometry(r - w, r, 64).rotateX(-Math.PI / 2), mat, 0, y);
   const groove = ink("#514652");
+  const playRing = ring(0.406, 0.026, height + 0.01, label);
+  let signal = 0;
   for (let i = 0; i < 5; i++) ring(0.37 + i * 0.065, 0.008, height + 0.004, groove);
   ring(0.77, 0.04, height + 0.005, label);
   ring(0.3, 0.024, height + 0.006, label);
@@ -103,10 +113,13 @@ function record(key: Layer, stage: THREE.Group) {
     hit() {
       age = 0;
     },
-    update(dt: number, on: boolean) {
+    update(dt: number, on: boolean, peak: number) {
+      signal = THREE.MathUtils.damp(signal, on ? Math.min(1, Math.sqrt(peak * 2.8)) : 0, peak > signal ? 36 : 13, dt);
+      playRing.visible = on;
+      playRing.scale.setScalar(1 + signal * 0.68);
       age = Math.min(1, age + dt * 1.6);
       label.color.set(color).multiplyScalar(on ? 1 : 0.21);
-      halo.opacity = on ? 0.86 : 0.1;
+      halo.opacity = on ? 0.41 + signal * 0.59 : 0.1;
       wave.scale.setScalar(1 + age * 0.92);
       ripple.opacity = 1 - age;
     },
@@ -118,10 +131,11 @@ export function buildRemix(visitor: THREE.Group, change: (mix: Mix) => void) {
   const { body, pose } = headphones();
   visitor.add(body);
   stage.add(new THREE.HemisphereLight("#fff5ed", "#b499e8", 1.4));
+  const levels: Record<Layer, number> = { drums: 0, bass: 0, keys: 0, voice: 0 };
   const discs = layers.map((key) => record(key, stage));
   const shadow = piece(
     stage,
-    new THREE.CircleGeometry(0.32, 32).rotateX(-Math.PI / 2),
+    new THREE.CircleGeometry(0.235, 32).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({ color: "#100e17", transparent: true, opacity: 0.65, depthWrite: false }),
   );
   let mix = initialMix();
@@ -150,7 +164,7 @@ export function buildRemix(visitor: THREE.Group, change: (mix: Mix) => void) {
   }
   function hit(ray: THREE.Raycaster) {
     const index = discs.findIndex((d) => ray.intersectObject(d.top, false).length > 0);
-    return layers[index];
+    return index < 0 ? null : layers[index];
   }
   function step(dt: number, t: number, velocity: THREE.Vector2) {
     const x = pos.x,
@@ -201,11 +215,11 @@ export function buildRemix(visitor: THREE.Group, change: (mix: Mix) => void) {
     shadow.scale.setScalar(1 - Math.max(0, pos.y - h) * 0.23);
     impact *= Math.exp(-dt * 8);
     pose(pos.x - x, pos.z - z, airborne, dt, t, impact);
-    discs.forEach((d, i) => d.update(dt, mix[layers[i]]));
+    discs.forEach((d, i) => d.update(dt, mix[layers[i]], levels[layers[i]]));
   }
   function visible(on: boolean) {
     stage.visible = body.visible = on;
   }
   visible(false);
-  return { stage, reset, jump, step, hit, visible };
+  return { levels, stage, reset, jump, step, hit, visible };
 }

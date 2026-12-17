@@ -240,12 +240,17 @@ export function createGallery(container: HTMLElement): GalleryInternal {
     emit("drop", "turntable");
   }
 
+  const remixTarget = (e: PointerEvent) => {
+    const exhibit = hitExhibit(e);
+    if (exhibit === "bird") return exhibit;
+    return remix.hit(raycaster) ?? (exhibit === "fountain" ? exhibit : null);
+  };
   const onPointerDown = (e: PointerEvent) => {
     if (e.button !== 0) return;
     if (view === "remix") {
-      setNdc(e);
-      const target = remix.hit(raycaster);
-      if (target) remix.jump(target);
+      const target = remixTarget(e);
+      if (target === "bird" || target === "fountain") api.changeSound(target);
+      else if (target) remix.jump(target);
       return;
     }
     renderer.domElement.setPointerCapture(e.pointerId);
@@ -273,8 +278,7 @@ export function createGallery(container: HTMLElement): GalleryInternal {
 
   const onPointerMove = (e: PointerEvent) => {
     if (view === "remix") {
-      setNdc(e);
-      renderer.domElement.style.cursor = remix.hit(raycaster) ? "pointer" : "";
+      renderer.domElement.style.cursor = remixTarget(e) ? "pointer" : "";
       return;
     }
     const g = gesture;
@@ -545,7 +549,13 @@ export function createGallery(container: HTMLElement): GalleryInternal {
     jumpTo(key) {
       if (view === "remix") remix.jump(key);
     },
+    changeSound(id) {
+      const a = hud.get().ambience;
+      api.setAmbience(id === "bird" ? { ...a, owl: !a.owl } : { ...a, surf: !a.surf });
+    },
     setAmbience(ambience) {
+      bird.setOwl(ambience.owl);
+      fountain.setSurf(ambience.surf);
       hud.set({ ambience });
       emit("ambience", ambience);
     },
@@ -560,6 +570,9 @@ export function createGallery(container: HTMLElement): GalleryInternal {
     on(event, cb) {
       (listeners[event] as Set<typeof cb>).add(cb);
       return () => void (listeners[event] as Set<typeof cb>).delete(cb);
+    },
+    setLayerLevel(key, level) {
+      remix.levels[key] = level;
     },
     setSounding: (id, level) => ex[id].setLevel(level),
     setMuted: (id, m) => ex[id].setMuted(m),

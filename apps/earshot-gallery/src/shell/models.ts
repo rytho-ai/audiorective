@@ -275,7 +275,7 @@ export function buildRadio(): Exhibit {
 
 /* ───────────────────────── bird ───────────────────────── */
 
-export function buildBird(): Exhibit {
+export function buildBird() {
   const g = new THREE.Group();
   g.name = "bird";
   const m = new THREE.Group();
@@ -308,12 +308,26 @@ export function buildBird(): Exhibit {
     wings.push(pivot);
   }
   m.rotation.z = 0.22;
+  const owl = new THREE.Group();
+  const plum = std("#955fb2", { emissive: "#712981", emissiveIntensity: 0.55 });
+  const amber = std("#ffbc47", { emissive: "#ffae22", emissiveIntensity: 0.6 });
+  const iris = std("#181326");
+  const breast = mesh(new THREE.SphereGeometry(0.146, 20, 16), plum);
+  breast.scale.z = 1.35;
+  owl.add(breast, mesh(new THREE.SphereGeometry(0.162, 20, 16), plum, 0, 0.082, 0.14));
+  for (const side of [-1, 1]) {
+    owl.add(mesh(new THREE.ConeGeometry(0.06, 0.125, 8), plum, 0.104 * side, 0.215, 0.13));
+    owl.add(mesh(new THREE.SphereGeometry(0.067, 14, 10), amber, 0.07 * side, 0.11, 0.267));
+    owl.add(mesh(new THREE.SphereGeometry(0.038, 14, 10), iris, 0.07 * side, 0.122, 0.311));
+  }
+  owl.visible = false;
+  m.add(owl);
 
   const hit = new THREE.Mesh(new THREE.SphereGeometry(0.55, 12, 8), new THREE.MeshBasicMaterial());
   hit.visible = false;
   g.add(hit);
 
-  return makeExhibit({
+  const exhibit = makeExhibit({
     id: "bird",
     object: g,
     model: m,
@@ -328,11 +342,20 @@ export function buildBird(): Exhibit {
       wings[1]!.rotation.z = -f;
     },
   });
+  return {
+    ...exhibit,
+    setOwl(on: boolean) {
+      owl.visible = on;
+      body.visible = head.visible = bk.visible = tail.visible = !on;
+      for (const wing of wings)
+        for (const feather of wing.children) (feather as THREE.Mesh).material = on ? plum : feather === wing.children[0] ? deep : teal;
+    },
+  };
 }
 
 /* ───────────────────────── fountain ───────────────────────── */
 
-export function buildFountain(): Exhibit {
+export function buildFountain() {
   const g = new THREE.Group();
   g.name = "fountain";
   const m = new THREE.Group();
@@ -349,8 +372,16 @@ export function buildFountain(): Exhibit {
   rim.rotation.x = Math.PI / 2;
   m.add(rim);
   m.add(mesh(new THREE.CylinderGeometry(0.8, 0.8, 0.02, 48), water, 0, 0.34, 0));
-  m.add(mesh(new THREE.CylinderGeometry(0.07, 0.1, 0.72, 16), stone, 0, 0.7, 0));
-  m.add(mesh(new THREE.CylinderGeometry(0.2, 0.1, 0.08, 24), stone, 0, 1.06, 0));
+  const spout = new THREE.Group();
+  spout.add(
+    mesh(new THREE.CylinderGeometry(0.07, 0.1, 0.72, 16), stone, 0, 0.7, 0),
+    mesh(new THREE.CylinderGeometry(0.2, 0.1, 0.08, 24), stone, 0, 1.06, 0),
+  );
+  m.add(spout);
+  const surface = new THREE.RingGeometry(0.001, 0.81, 64, 24).rotateX(-Math.PI / 2);
+  const waves = mesh(surface, std("#24798c", { emissive: "#104252", emissiveIntensity: 0.48, roughness: 0.2, side: THREE.DoubleSide }), 0, 0.42, 0);
+  waves.visible = false;
+  m.add(waves);
 
   const N = 160;
   const pos = new Float32Array(N * 3);
@@ -375,7 +406,7 @@ export function buildFountain(): Exhibit {
   hit.visible = false;
   g.add(hit);
 
-  return makeExhibit({
+  const exhibit = makeExhibit({
     id: "fountain",
     object: g,
     model: m,
@@ -385,6 +416,17 @@ export function buildFountain(): Exhibit {
     ring: [1.0, 2.5, 0.015],
     light: [0, 1.4, 0],
     tick(t, _dt, level) {
+      if (waves.visible) {
+        const points = surface.attributes.position!;
+        for (let i = 0; i < points.count; i++) {
+          const phase = points.getZ(i) * 9 + points.getX(i) * 2 - t * 3.1;
+          const edge = 1 - THREE.MathUtils.smoothstep(Math.hypot(points.getX(i), points.getZ(i)), 0.53, 0.81);
+          points.setY(i, edge * (0.018 + level * 0.096) * Math.sin(phase));
+        }
+        points.needsUpdate = true;
+        surface.computeVertexNormals();
+        return;
+      }
       const arms = 6;
       for (let i = 0; i < N; i++) {
         const jet = i % (arms + 1);
@@ -405,6 +447,13 @@ export function buildFountain(): Exhibit {
       geo.attributes.position!.needsUpdate = true;
     },
   });
+  return {
+    ...exhibit,
+    setSurf(on: boolean) {
+      waves.visible = on;
+      drops.visible = spout.visible = !on;
+    },
+  };
 }
 
 /* ───────────────── turntable, table, visitor ───────────────── */
