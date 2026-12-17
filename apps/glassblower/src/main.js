@@ -37,7 +37,7 @@ import {
 import { studio } from "./studio.js";
 import { workshopTools, engraving } from "./paper.js";
 mount({
-  tip: "Hold B for a deeper note. Pinch inward for a brighter, shorter ring. Cool and Shatter, or open Water glasses. Drag up to add water and lower the pitch. Play keys 1–8.",
+  tip: "Hold to blow, then pinch the hot glass. Choose Cool to set its shape.",
   make() {
     let heat = 1,
       targetHeat = 1,
@@ -127,6 +127,9 @@ mount({
       blow(false);
       targetHeat = 1 - targetHeat;
       cool.textContent = targetHeat ? "Cool" : "Reheat";
+      $("tips").textContent = targetHeat
+        ? $("stage").getAttribute("aria-label")
+        : "Tap the cooled glass to play. Open Glass & session to shatter it into playable pieces.";
       tools();
     });
     const knock = button("Tap", () => trigger());
@@ -139,6 +142,7 @@ mount({
       heat = targetHeat = 1;
       restore();
       cool.textContent = "Cool";
+      $("tips").textContent = $("stage").getAttribute("aria-label");
       tools();
     });
     workshopTools(
@@ -176,6 +180,10 @@ mount({
       cup = null;
       bench.forEach((el) => (el.hidden = water));
       tune.hidden = !water;
+      $("tips").textContent = water
+        ? "Drag up to add water and lower the pitch. Tap a glass or press 1–8 to play."
+        : $("stage").getAttribute("aria-label");
+      tools();
       b.textContent = water ? "Back to furnace" : "Water glasses";
       if (water) strikeCup(0);
     });
@@ -210,6 +218,9 @@ mount({
       info("Drag to fill · Tap or play 1–8");
     }
     function tools() {
+      pressure.hidden = water || broken || !targetHeat;
+      cool.hidden = knock.hidden = water || broken;
+      shatter.hidden = water || broken || !!targetHeat || heat > 0.06;
       pressure.disabled = !ready || broken || !targetHeat;
       cool.disabled = !ready || broken;
       knock.disabled = !ready || broken;
@@ -380,6 +391,7 @@ mount({
       };
       breakGlass = () => {
         broken = true;
+        $("tips").textContent = "Play the shards with 1–8. Choose New glass to start again.";
         vessel.visible = pipe.visible = false;
         impact = time;
         groups.forEach((indices, i) => {

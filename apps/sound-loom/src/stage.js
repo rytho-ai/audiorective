@@ -170,7 +170,7 @@ function source(fallback = melody) {
   let input = document.createElement("input");
   input.type = "file";
   input.accept = "audio/*";
-  input.hidden = true;
+  input.className = "audio-file";
   el.append(input);
   $("extra").append(el);
   const id = rev;
@@ -251,6 +251,7 @@ function load() {
   $("tips").textContent = def.tip;
   $("notice").textContent = "";
   $("extra").replaceChildren();
+  $("options").replaceChildren();
   info("");
   $("play").textContent = "▶ Start";
   stage.setAttribute("aria-label", def.tip);
@@ -317,7 +318,7 @@ function mount(app) {
     drag = false;
   };
   window.onkeydown = (e) => {
-    if (e.target.matches("input,select,textarea,[contenteditable]")) return;
+    if (e.target.matches("input,select,summary,textarea,[contenteditable]")) return;
     if (e.code === "Space" && $("play").dataset.space === "song") {
       if (e.altKey || e.ctrlKey || e.metaKey) return;
       e.preventDefault();

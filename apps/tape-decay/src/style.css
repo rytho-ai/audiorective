@@ -323,7 +323,7 @@ input[type="range"] {
   scrollbar-width: thin;
   scrollbar-color: #ad8964 #201d19;
 }
-#extra .cartridges button {
+#options .cartridges button {
   position: relative;
   flex: 1 0 88px;
   max-width: 125px;
@@ -335,7 +335,7 @@ input[type="range"] {
   box-shadow: 0 5px 4px #140a07;
   transition: transform 0.16s;
 }
-#extra .cartridges button[aria-pressed="true"] {
+#options .cartridges button[aria-pressed="true"] {
   transform: translateY(-4px);
   outline: 2px solid #ffca82;
 }
@@ -425,7 +425,7 @@ input[type="range"] {
   width: 3px;
   background: #632819;
 }
-#extra .machine :is(select, button) {
+#options .machine :is(select, button) {
   padding: 7px;
   font-size: 12px;
   border-radius: 6px;
@@ -466,7 +466,7 @@ input[type="range"] {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 9px;
   }
-  #extra .cartridges button {
+  #options .cartridges button {
     max-width: none;
     height: 69px;
   }

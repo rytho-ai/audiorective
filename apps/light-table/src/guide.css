@@ -1,3 +1,6 @@
+:root {
+  --menu-accent: #85f5df;
+}
 #how {
   cursor: pointer;
   white-space: nowrap;

@@ -2,7 +2,7 @@
 
 On your first visit, the play guide opens automatically. Press `H` to reopen it and `Esc` to close it.
 
-Add singers and percussion, drag them to change position and distance, and switch to night.
+Add singers and percussion, drag them to change position and distance, and switch to night. Choose a creature under Plant and tap the grass. Open Island & weather to change the time of day.
 
 Run `pnpm --filter @audiorective/singing-garden dev` and open http://127.0.0.1:5413/ after building dependencies with `pnpm --filter "@audiorective/singing-garden^..." run build`.
 

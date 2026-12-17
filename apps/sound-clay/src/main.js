@@ -45,7 +45,7 @@ function marbleAudio() {
   return { filter, wet };
 }
 mount({
-  tip: "Drag the clay or tap to knock. Slice lifts the top, Join fuses it back. Hollow opens a bowl. Fire a copy onto the shelf, then tap it or play keys 1–3. Rotate shelf to change key assignments. Replace overwrites the indicated slot.",
+  tip: "Drag to shape the clay. Tap to hear it, then fire a copy onto the shelf.",
   make() {
     const { filter, wet } = marbleAudio();
     function menu(label, items) {
@@ -167,6 +167,7 @@ mount({
         shelf.forEach(({ mesh }, i) => (mesh.position.y = rings[i].position.y - mesh.geometry.boundingBox.min.y * mesh.scale.x));
         playSlot(0);
       });
+      rotate.hidden = true;
       $("extra").querySelector('[aria-label="Shelf"]')?.append(rotate);
       const sliceTop = add(geo.clone(), ceramic, 0, 0, 0);
       sliceTop.visible = false;
@@ -251,6 +252,11 @@ mount({
         mesh.position.y = rings[i].position.y - bounds.min.y * scale;
         mesh.rotation.y = angle;
         shelf[i] = { mesh, sound: profile, hit: 0 };
+        rotate.hidden = shelf.length < 2;
+        $("tips").textContent =
+          shelf.length === 3
+            ? "Play keys 1–3. Rotate shelf changes their order. Replace overwrites the indicated piece."
+            : "Press " + (i + 1) + " to hear this piece. Reshape the clay and fire another.";
         playSlot(i);
         next = (i + 1) % 3;
         fire.textContent = shelf.length === 3 ? "Replace " + (next + 1) : "Fire clay → " + (next + 1);

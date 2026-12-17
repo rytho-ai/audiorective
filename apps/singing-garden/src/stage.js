@@ -121,8 +121,7 @@ function info(t) {
 function arrangeTools() {
   const dock = $("extra");
   const layout = {
-    Singers: ["Voices"],
-    Percussion: ["Drums"],
+    Plant: ["Creature"],
     Position: ["Walk in", "Listen", "Remove"],
     Island: ["Weather", "Season", "Night", "Cycle seasons"],
   };
@@ -132,7 +131,8 @@ function arrangeTools() {
     box.className = "tools";
     box.setAttribute("role", "group");
     box.setAttribute("aria-label", name);
-    dock.append(box);
+    const parent = ["Island"].includes(name) ? $("options") : dock;
+    parent.append(box);
     return { name, tools, box };
   });
   for (const el of controls) {
@@ -165,6 +165,7 @@ function load() {
   $("tips").textContent = def.tip;
   $("notice").textContent = "";
   $("extra").replaceChildren();
+  $("options").replaceChildren();
   info("");
   $("play").textContent = "▶ Start";
   stage.setAttribute("aria-label", def.tip);
@@ -232,7 +233,7 @@ function mount(app) {
     drag = false;
   };
   window.onkeydown = (e) => {
-    if (e.target.matches("input,select,textarea,[contenteditable]")) return;
+    if (e.target.matches("input,select,summary,textarea,[contenteditable]")) return;
     if (e.code === "Space" && $("play").dataset.space === "song") {
       if (e.altKey || e.ctrlKey || e.metaKey) return;
       e.preventDefault();

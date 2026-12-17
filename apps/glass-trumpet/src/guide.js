@@ -1,3 +1,4 @@
+import "../../instrument-controls.js";
 import "./guide.css";
 const panel = document.querySelector("#instructions");
 const help = document.querySelector("#how");

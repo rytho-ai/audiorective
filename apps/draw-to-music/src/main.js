@@ -25,7 +25,7 @@ import {
   info,
 } from "./stage.js";
 mount({
-  tip: "Choose Move and drag the sun. Up raises pitch, right plays later. Erase a section to leave a rest. Width sets the eraser size.",
+  tip: "Draw higher for higher notes. Erase a gap for a rest. Open Paper & editing to move a shape or start fresh.",
   make() {
     const paper = document.createElement("canvas"),
       g = paper.getContext("2d");
@@ -68,7 +68,7 @@ mount({
         colors.forEach((b, j) => (b.style.outline = j === i ? "2px solid white" : ""));
       });
       b.setAttribute("aria-label", ["Vermilion", "Ocean", "Gold", "Pine", "Violet"][i]);
-      b.style.cssText = "background:" + z + ";width:26px;height:26px;padding:0";
+      b.style.cssText = "background:" + z + ";width:32px;height:32px;padding:0";
       return b;
     });
     colors[0].style.outline = "2px solid white";

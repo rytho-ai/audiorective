@@ -1,3 +1,4 @@
+import "../../../instrument-controls.js";
 import * as T from "three";
 import { StudioAudio } from "./audio";
 import { createGuitar } from "./guitar";
@@ -11,7 +12,7 @@ const views = ["Studio", "Guitar", "Pedals", "Amp", "Follow Sound"];
 $("root").innerHTML = `
 <canvas aria-label="Playable guitar, amplifier and pedals"></canvas>
 <header><strong>Guitar Studio</strong>
-<nav>${views.map((name) => "<button>" + name + "</button>").join("")}</nav>
+<nav><select aria-label="Camera" id="camera">${views.map((name) => "<option>" + name + "</option>").join("")}</select></nav>
 <div class="tools"><button id="guide" title="How to play" aria-label="How to play">How to play</button><button id="controls" aria-expanded="false" title="Playing controls">Controls</button><button id="demo">Play demo</button></div></header>
 <footer hidden><div class="tools"><select aria-label="Tone" id="tone">${tones.map((s) => "<option>" + s + "</option>").join("")}</select><select id="chord" aria-label="Chord">${Object.keys(
   chords,
@@ -119,12 +120,12 @@ function view(n: number) {
   footer.hidden = n === 0 || n === 4;
   $("controls").setAttribute("aria-expanded", String(!footer.hidden));
   follow = undefined;
-  document.querySelectorAll("nav button").forEach((button, i) => button.classList.toggle("active", n === i));
+  cameraMenu.selectedIndex = n;
   $("hint").textContent = [
-    "1–6  Pick a string   ·   Space  Strum   ·   Click gear for a closer look",
-    "",
+    "Choose a tone and chord, then Strum. Press 1–6 to pick.",
+    "Slide along a string to change fret. Drag up to bend.",
     "Drag a pedal to reorder   ·   Drag knobs up or down   ·   Click a switch",
-    "",
+    "Drag the mic sideways for tone or up and down for distance.",
     "Pick a string to follow its sound",
   ][n];
   $("options").replaceChildren();
@@ -146,7 +147,11 @@ function view(n: number) {
     $("options").append(b);
   }
 }
-document.querySelectorAll<HTMLButtonElement>("nav button").forEach((b, i) => (b.onclick = () => view(i)));
+const cameraMenu = $("camera") as HTMLSelectElement;
+cameraMenu.onchange = () => {
+  view(cameraMenu.selectedIndex);
+  cameraMenu.blur();
+};
 type Pose = [number, number, number, number, number];
 const poses: Pose[] = [
   [0, 2.32, 0, 17.45, 15],
@@ -308,7 +313,7 @@ window.addEventListener("keyup", (e) => {
   if (e.code === "KeyM") set("mute", 0);
 });
 window.addEventListener("keydown", (e) => {
-  if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+  if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || e.target instanceof HTMLSelectElement) return;
   if (e.key === "?") {
     e.preventDefault();
     if (dialog.open) dialog.close();

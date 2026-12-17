@@ -125,7 +125,7 @@ function source(fallback = melody) {
   let input = document.createElement("input");
   input.type = "file";
   input.accept = "audio/*";
-  input.hidden = true;
+  input.className = "audio-file";
   el.append(input);
   $("extra").append(el);
   const id = rev;
@@ -185,7 +185,8 @@ function info(t) {
 function arrangeTools() {
   const dock = $("extra");
   const layout = {
-    Sculpt: ["Material", "Tool", "Slice", "Hollow", "Undo", "Reset clay"],
+    Sculpt: ["Material", "Tool", "Slice", "Hollow", "Undo"],
+    Workshop: ["Reset clay"],
     Wheel: ["Speed", "Twist"],
     Shelf: ["Fire clay", "Knock", "Rotate shelf"],
     Backing: ["Load audio", "Restore track", "Backing"],
@@ -196,7 +197,8 @@ function arrangeTools() {
     box.className = "tools";
     box.setAttribute("role", "group");
     box.setAttribute("aria-label", name);
-    dock.append(box);
+    const parent = ["Wheel", "Backing", "Workshop"].includes(name) ? $("options") : dock;
+    parent.append(box);
     return { name, tools, box };
   });
   for (const el of controls) {
@@ -229,6 +231,7 @@ function load() {
   $("tips").textContent = def.tip;
   $("notice").textContent = "";
   $("extra").replaceChildren();
+  $("options").replaceChildren();
   info("");
   $("play").textContent = "▶ Start";
   stage.setAttribute("aria-label", def.tip);
@@ -296,7 +299,7 @@ function mount(app) {
     drag = false;
   };
   window.onkeydown = (e) => {
-    if (e.target.matches("input,select,textarea,[contenteditable]")) return;
+    if (e.target.matches("input,select,summary,textarea,[contenteditable]")) return;
     if (e.code === "Space" && $("play").dataset.space === "song") {
       if (e.altKey || e.ctrlKey || e.metaKey) return;
       e.preventDefault();

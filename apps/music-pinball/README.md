@@ -2,7 +2,7 @@
 
 On your first visit, the play guide opens automatically. Press `H` to reopen it and `Esc` to close it.
 
-Launch a ball, use the flippers and edit the board to change the sounds triggered by collisions.
+Launch a ball, use the flippers and edit the board to change the sounds triggered by collisions. Mute and Undo appear when a take exists. Return the ball and choose Edit board to place parts or reset.
 
 Run `pnpm --filter @audiorective/music-pinball dev` and open http://127.0.0.1:5415/ after building dependencies with `pnpm --filter "@audiorective/music-pinball^..." run build`.
 

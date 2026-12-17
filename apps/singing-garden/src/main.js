@@ -32,7 +32,7 @@ import {
 } from "./stage.js";
 import { studio } from "./studio.js";
 mount({
-  tip: "Drag performers to mix them without changing their notes. Tap grass to plant. Cycle seasons changes the sky every 12 seconds and the music each dawn. Choose Listen and drag across the island to hear it from inside.",
+  tip: "Choose a creature and tap the grass to plant it. Drag it to change distance and direction.",
   make() {
     const names = [
       "Bellflower",
@@ -82,6 +82,7 @@ mount({
       weather = 0,
       refresh = () => {};
     const drops = [];
+    const arrangeTip = stage.getAttribute("aria-label");
     const listen = button("Listen", () => setListening(!listening));
     const zoom = button("Walk in", () => {
       near = !near;
@@ -92,12 +93,17 @@ mount({
       if (!on) near = false;
       $("tips").textContent = on
         ? "Drag or use the arrow keys to move your listening position. Choose Arrange to edit the band."
-        : stage.getAttribute("aria-label");
+        : selected === remove
+          ? "Tap a creature to remove it. Choose Done to plant again."
+          : arrangeTip;
       stage.setAttribute("aria-label", $("tips").textContent);
       listen.textContent = on ? "Arrange" : "Listen";
       listen.classList.toggle("selected", on);
       zoom.textContent = near ? "Wide view" : "Walk in";
-      choose.forEach((b, j) => b.classList.toggle("selected", !on && j === selected));
+      erase.classList.toggle("selected", !on && selected === remove);
+      erase.textContent = selected === remove ? "Done" : "Remove";
+      creature.hidden = on || selected === remove;
+      erase.hidden = on;
       refresh();
     }
     const sky = document.createElement("select");
@@ -119,13 +125,27 @@ mount({
       ambience.gain.setTargetAtTime([0, 0.032, 0.095][weather], ac.currentTime, 0.24);
       air.frequency.setTargetAtTime(weather === 1 ? 3300 : 440, ac.currentTime, 0.12);
     };
-    const choose = names.map((n, i) =>
-      button(n, () => {
-        selected = i;
-        setListening(false);
-      }),
-    );
-    choose[0].classList.add("selected");
+    const creature = document.createElement("select");
+    creature.setAttribute("aria-label", "Creature");
+    for (const [label, start, end] of [
+      ["Voices", 0, firstDrum],
+      ["Drums", firstDrum, remove],
+    ]) {
+      const group = document.createElement("optgroup");
+      group.label = label;
+      names.slice(start, end).forEach((name) => group.append(new Option(name)));
+      creature.append(group);
+    }
+    creature.onchange = () => {
+      play();
+      selected = creature.selectedIndex;
+      setListening(false);
+    };
+    $("extra").append(creature);
+    const erase = button("Remove", () => {
+      selected = selected === remove ? creature.selectedIndex : remove;
+      setListening(false);
+    });
     let season = 0,
       cycling = false,
       nextSky = 0;
@@ -158,17 +178,6 @@ mount({
       b.textContent = cycling ? "Hold season" : "Cycle seasons";
       b.classList.toggle("selected", cycling);
     });
-    for (const group of [choose.slice(0, firstDrum), choose.slice(firstDrum, remove), [choose[remove], daylight]]) {
-      const row = document.createElement("div");
-      row.style.cssText = "display:flex;flex-wrap:wrap;gap:6px";
-      if (group[0] === choose[remove]) {
-        $("extra").append(...group);
-        continue;
-      }
-      row.dataset.tool = group[0] === choose[0] ? "Voices" : "Drums";
-      row.append(...group);
-      $("extra").append(row);
-    }
     const echo = ac.createDelay(),
       send = ac.createGain(),
       feed = ac.createGain();

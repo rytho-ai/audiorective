@@ -218,8 +218,13 @@
         <section>
           <h2>Play</h2>
           <div class="row">
-            <button class="btn" data-add="osc">＋ Osc</button><button class="btn" data-add="noise">＋ Noise</button>
-            <button class="btn" data-add="filter">＋ Filter</button><button class="btn" data-add="delay">＋ Delay</button>
+            <select class="btn" id="addModule" aria-label="Add module">
+              <option value="" disabled selected>＋ Add module</option>
+              <option value="osc">Oscillator</option>
+              <option value="noise">Noise</option>
+              <option value="filter">Filter</option>
+              <option value="delay">Delay</option>
+            </select>
           </div>
           <div class="row" style="margin-top: 10px">
             <button class="btn on" id="fadeBtn">Crossfade on</button>

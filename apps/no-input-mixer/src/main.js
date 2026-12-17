@@ -55,7 +55,7 @@ async function connect() {
   split.connect(rightScope, 1);
   $("#power").textContent = "Pause";
   $("#cut").disabled = false;
-  $("#hint").textContent = "Drag the scope for pitch and feedback. 1–3 strike · Space boosts · Esc cuts.";
+  showHint();
   document.body.classList.add("running");
   send();
 }
@@ -76,12 +76,21 @@ $("#power").onclick = async () => {
   }
   if (ctx.state === "running") await ctx.suspend();
   else await ctx.resume();
+  showHint();
   const live = ctx.state === "running";
   document.body.classList.toggle("running", live);
   $("#power").textContent = live ? "Pause" : "Resume";
 };
+function showHint() {
+  $("#hint").textContent = cut
+    ? "Feedback is cut. Lower the faders, then press Restore."
+    : ctx?.state === "running"
+      ? "Strike 1–3 or drag the scope. Hold Space to boost. Esc cuts feedback."
+      : "Start at low volume. Press Power or Resume, then raise one fader.";
+}
 function gate(value) {
   cut = value;
+  showHint();
   document.body.classList.toggle("cut", cut);
   $("#cut").textContent = cut ? "Restore" : "Cut";
   send();

@@ -1157,14 +1157,9 @@ let view = 0,
   breath = 0,
   prior = 0,
   amplitude = 0;
-const looks = ["full", "mouth", "hand", "bell"];
-looks.forEach(
-  (id, i) =>
-    ($(id).onclick = () => {
-      view = i;
-      looks.forEach((k, j) => $(k).classList.toggle("on", i === j));
-    }),
-);
+$("camera").onchange = () => {
+  view = $("camera").selectedIndex;
+};
 const cameraPos = new V(),
   target = new V(),
   look = new V();

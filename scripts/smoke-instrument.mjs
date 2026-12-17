@@ -72,7 +72,17 @@ try {
     if (after) await f.getByRole("button", { name: after, exact: true }).waitFor();
     else assert(await button.evaluate((el) => el.classList.contains("selected") || el.getAttribute("aria-pressed") === "true"));
   };
+  const choose = async (label, option) => {
+    await f.getByRole("combobox", { name: label, exact: true }).click();
+    await f.locator(".instrument-menu").getByRole("option", { name: option, exact: true }).click();
+    assert.equal(await f.locator(".instrument-menu").isVisible(), false);
+  };
   switch (app) {
+    case "guitar-studio":
+      await click("#controls");
+      await choose("Tone", "Crunch");
+      assert.equal(await f.locator("#tone").evaluate((el) => el.selectedIndex), 1);
+      break;
     case "draw-to-music":
       await toggle("Ink");
       break;
@@ -80,13 +90,15 @@ try {
       await toggle("Slice", "Join");
       break;
     case "singing-garden":
+      await choose("Creature", "Kick Crab");
+      await click("#settings summary");
       await toggle("Night", "Day");
       break;
     case "brass-rain":
       await toggle("Orbit magnet");
-      await toggle("Weights");
+      await choose("Sculpture controls", "Weights");
       await f.getByRole("button", { name: "Glass", exact: true }).click();
-      await toggle("Play");
+      await choose("Sculpture controls", "Play");
       break;
     case "tape-decay":
       await toggle("Frequency");
@@ -111,6 +123,7 @@ try {
       await page.keyboard.down("ArrowRight");
       await page.waitForTimeout(400);
       await page.keyboard.up("ArrowRight");
+      await click("#settings summary");
       const saved = page.waitForEvent("download");
       await click('button:has-text("Save WAV")');
       assert((await saved).suggestedFilename().endsWith(".wav"));
@@ -120,6 +133,9 @@ try {
     }
     case "glass-piano": {
       await f.waitForFunction(() => window.pianoStatus().samples === 21);
+      await click("[popovertarget]");
+      await click("#inside");
+      await page.keyboard.press("Escape");
       await click("#own");
       const attacks = await f.evaluate(() => window.pianoStatus().attacks);
       await page.keyboard.press("a");
@@ -128,6 +144,7 @@ try {
     }
     case "glass-trumpet": {
       await f.waitForFunction(() => window.hornStatus().samples === 16);
+      await choose("Camera", "Valves");
       await click("#air");
       await f.waitForFunction(() => document.querySelector("#air").classList.contains("on"));
       const before = await f.evaluate(() => window.hornStatus());
@@ -145,6 +162,7 @@ try {
     await click("#film");
     await click("#leave");
     assert.equal(await f.locator("#leave").isVisible(), false);
+    if (!(await f.locator("#reset").isVisible())) await click("#settings summary");
     await click("#reset");
     await f.getByRole("button", { name: "Confirm reset" }).click();
     await f.getByRole("button", { name: "Reset session" }).waitFor();

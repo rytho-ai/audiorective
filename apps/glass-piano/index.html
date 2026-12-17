@@ -420,7 +420,11 @@
     <header>
       <h1>Glass Piano</h1>
       <nav>
-        <button id="inside" aria-pressed="false">Inside</button><button id="view">Angled</button><button id="hands" class="on">Glass Hands</button>
+        <button popovertarget="cameraPanel">View ▾</button>
+        <div class="view-options" popover id="cameraPanel">
+          <strong>Camera & hands</strong><button id="inside" aria-pressed="false">Inside</button><button id="view">Angled</button
+          ><button id="hands" class="on">Glass Hands</button>
+        </div>
         <button type="button" id="how" aria-haspopup="dialog" aria-controls="instructions">How to play</button>
       </nav>
     </header>
@@ -472,7 +476,7 @@
     <dl>
       <div>
         <dt>Listen</dt>
-        <dd>Press Play and watch the fingers. Try Inside to see the mechanism behind each key.</dd>
+        <dd>Press Play and watch the fingers. Open View and choose Inside to see the mechanism behind each key.</dd>
       </div>
       <div>
         <dt>Play</dt>

@@ -2,7 +2,7 @@
 
 On your first visit, the play guide opens automatically. Press `?` to reopen it and `Esc` to close it.
 
-Play the score or switch to free play. Use A W S E D for consecutive notes and hold Space for sustain. Buffer voices use live expression for release control.
+Play the score or switch to free play. Use A W S E D for consecutive notes and hold Space for sustain. Buffer voices use live expression for release control. Open View to show the mechanism, change the camera or hide the hands.
 
 Run `pnpm --filter @audiorective/glass-piano dev` and open http://127.0.0.1:5419/ after building dependencies with `pnpm --filter "@audiorective/glass-piano^..." run build`.
 

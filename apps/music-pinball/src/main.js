@@ -458,7 +458,7 @@ function roll() {
             ? "Ready to record"
             : "Free play";
   if ($("state").textContent !== text) $("state").textContent = text;
-  $("undo").disabled = $("muteLoop").disabled = !takes.length;
+  $("undo").hidden = $("muteLoop").hidden = !takes.length;
   $("build").disabled = !!balls.length;
 }
 $("record").onclick = () => {
@@ -484,7 +484,7 @@ $("muteLoop").onclick = () => {
 function build(on) {
   building = on;
   held = null;
-  $("part").hidden = !on;
+  $("reset").hidden = $("part").hidden = !on;
   $("build").classList.toggle("on", on);
   $("build").textContent = on ? "Done" : "Edit board";
   $("hint").textContent = on

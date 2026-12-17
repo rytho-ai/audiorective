@@ -2,7 +2,7 @@
 
 On your first visit, the play guide opens automatically. Press `H` to reopen it and `Esc` to close it.
 
-Play a loop, switch between amplitude and frequency decay, then compare the snapshots at the same playback position.
+Play a loop, switch between amplitude and frequency decay, then compare the snapshots at the same playback position. Open Tape versions & texture to save a snapshot or compare it with the original.
 
 Run `pnpm --filter @audiorective/tape-decay dev` and open http://127.0.0.1:5418/ after building dependencies with `pnpm --filter "@audiorective/tape-decay^..." run build`.
 

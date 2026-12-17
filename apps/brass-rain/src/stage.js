@@ -147,22 +147,21 @@ function arrangeTools() {
     const part = parts.find((p) => p.tools.includes(key)) || parts[0];
     part.box.append(el);
   }
-  const tabs = document.createElement("div");
-  tabs.className = "pages";
-  dock.prepend(tabs);
-  function open(index) {
-    parts.forEach(({ box }, j) => {
-      box.hidden = j !== index;
-      tabs.children[j].setAttribute("aria-pressed", String(j === index));
-    });
-  }
-  parts.forEach(({ name }, i) => {
-    const tab = document.createElement("button");
-    tab.textContent = name;
-    tab.onclick = () => open(i);
-    tabs.append(tab);
-  });
-  open(0);
+  const page = document.createElement("select");
+  page.setAttribute("aria-label", "Sculpture controls");
+  for (const { name } of parts) page.add(new Option(name));
+  const hints = [
+    definition.tip,
+    "Tap a weight, then choose a material or adjust its suspension.",
+    "Choose a gravity direction. Try a gust or turn on the breeze for continuous motion.",
+    "Choose Record force and drag across the stage. Release to loop your path.",
+  ];
+  page.onchange = () => {
+    parts.forEach(({ box }, i) => (box.hidden = i !== page.selectedIndex));
+    $("tips").textContent = hints[page.selectedIndex];
+  };
+  page.onchange();
+  dock.prepend(page);
 }
 function load() {
   scene?.dispose?.();
@@ -188,6 +187,7 @@ function load() {
   $("tips").textContent = def.tip;
   $("notice").textContent = "";
   $("extra").replaceChildren();
+  $("options").replaceChildren();
   info("");
   $("play").textContent = "▶ Start";
   stage.setAttribute("aria-label", def.tip);
@@ -255,7 +255,7 @@ function mount(app) {
     drag = false;
   };
   window.onkeydown = (e) => {
-    if (e.target.matches("input,select,textarea,[contenteditable]")) return;
+    if (e.target.matches("input,select,summary,textarea,[contenteditable]")) return;
     if (e.code === "Space" && $("play").dataset.space === "song") {
       if (e.altKey || e.ctrlKey || e.metaKey) return;
       e.preventDefault();

@@ -302,3 +302,7 @@ input[type="range"] {
   min-height: 26px;
   margin: 4px;
 }
+
+#extra:has(.tools[aria-label="Brush"] button:first-child:not(.selected)) .tools[aria-label="Palette"] {
+  display: none;
+}

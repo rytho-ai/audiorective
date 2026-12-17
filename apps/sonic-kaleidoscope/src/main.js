@@ -44,7 +44,7 @@ import { workshopTools, workshopPaper, engraving } from "./paper.js";
 // Keep only short cuts so changing recordings can leave the collection intact.
 const shardBox = [];
 mount({
-  tip: "Turn the glass to scan the recording. Each pair of mirrors plays a grain forward and backward. Drag the waveform to jump. Collect up to six cuts across recordings. Tap gems to mute or restore them. Drag one onto another to swap cuts.",
+  tip: "Turn the glass to scan. Collect a cut, then tap its gem to mute it or drag it onto another to swap.",
   make() {
     source(() => nocturne(false));
     const span = min(buffer.duration, 32),

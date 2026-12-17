@@ -2,7 +2,7 @@
 
 On your first visit, the play guide opens automatically. Press `H` to reopen it and `Esc` to close it.
 
-Pull a suspended weight and release it. Try Orbit magnet to drive further collisions.
+Pull a suspended weight and release it. Try Orbit magnet to drive further collisions. Use the Play menu to switch to Weights, Forces or Loop. Each panel explains its gesture below the stage.
 
 Run `pnpm --filter @audiorective/brass-rain dev` and open http://127.0.0.1:5414/ after building dependencies with `pnpm --filter "@audiorective/brass-rain^..." run build`.
 

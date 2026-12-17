@@ -29,7 +29,7 @@ import {
 import { studio } from "./studio.js";
 // The suspension points slide on individual retractable wires.
 mount({
-  tip: "Drag a weight or its hook. Couple two weights by tapping them in turn. Choose Record force, draw a magnetic path and release to loop. Orbit magnet follows the RPM dial. Choose a suspension and raise Wind to stir the weights.",
+  tip: "Pull a weight and release. Choose Couple and tap two weights to link them.",
   make() {
     let orbit = false,
       rpm = 18,
@@ -188,9 +188,10 @@ mount({
       pinButton.classList.toggle("selected", !!pinned || pinMode);
       record.textContent = recording ? "Recording…" : waiting ? "Draw on stage" : "Record force";
       record.classList.toggle("selected", waiting || recording);
-      repeat.disabled = !path.length || recording;
+      repeat.hidden = !path.length;
+      repeat.disabled = recording;
       repeat.textContent = looping ? "Stop loop" : "Play loop";
-      clear.disabled = !path.length && !pinned && !waiting && !pinMode;
+      clear.hidden = !path.length && !pinned && !waiting && !pinMode;
     }
     updateTools();
     addWeight.disabled = removeWeight.disabled = true;

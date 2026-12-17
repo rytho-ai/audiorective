@@ -454,21 +454,17 @@ function scratchLoom() {
   ];
   let needle = 0,
     shown = -1;
-  const rack = document.createElement("div");
-  rack.className = "needles";
-  rack.setAttribute("role", "group");
+  const rack = document.createElement("select");
   rack.setAttribute("aria-label", "Needle material");
-  const keys = needles.map(([name, quality, finish], i) => {
-    const b = document.createElement("button");
-    const letter = "QWERT"[i];
-    b.innerHTML = "<i></i><span>" + name + "<small>" + quality + "</small></span><kbd>" + letter + "</kbd>";
-    b.style.setProperty("--finish", "linear-gradient(120deg," + finish.join(",") + ")");
-    b.setAttribute("aria-keyshortcuts", letter);
-    b.onclick = () => pickNeedle(i);
-    rack.append(b);
-    return b;
-  });
-  $("extra").prepend(rack);
+  needles.forEach(([name, quality], i) => rack.add(new Option(name + " · " + quality + " (" + "QWERT"[i] + ")")));
+  rack.onchange = () => {
+    pickNeedle(rack.selectedIndex);
+    rack.blur();
+  };
+  const label = document.createElement("label");
+  label.append("Needle", rack);
+  label.className = "needles";
+  $("extra").prepend(label);
   function pickNeedle(i) {
     play();
     motor(true);
@@ -749,7 +745,7 @@ function scratchLoom() {
     if (material !== shown) {
       shown = material;
       cache = workshopPaper(board);
-      keys.forEach((b, i) => b.setAttribute("aria-pressed", i === material));
+      rack.selectedIndex = material;
     }
     c.drawImage(cache, 0, 0, 1000, 500);
     const [name, quality, finish] = needles[material];
@@ -948,15 +944,15 @@ function scratchLoom() {
   };
 }
 
-const scratchTip =
-  "Drop a song. Space plays or pauses. Drag the vinyl or threads, or hold ← or → to scratch backward or forward. Hold for 2 seconds to reach 6×. Release to play normally. Press 1–4 or tap a spool to change the sound without jumping. Tap the waveform to set its cue. Bass packs the pattern tighter, highs add highlights and hits start new motifs. Save cloth exports the last 60 seconds.";
+const scratchTip = "Load a song or press Space. Drag the record or hold ← or → to scratch. Open Take & textile to replay or save.";
 mount({
   tip: scratchTip,
   make() {
     function arrangeTools() {
       const dock = $("extra");
       const layout = {
-        Record: ["Load song", "Restore track", "Jump to cue", "Restart song"],
+        Record: ["Load song", "Restore track"],
+        Cue: ["Jump to cue", "Restart song"],
         Take: ["Replay take", "Save WAV", "New take"],
         Textile: ["View cloth", "Save cloth"],
       };
@@ -966,7 +962,8 @@ mount({
         box.className = "tools";
         box.setAttribute("role", "group");
         box.setAttribute("aria-label", name);
-        dock.append(box);
+        const parent = ["Take", "Textile", "Cue"].includes(name) ? $("options") : dock;
+        parent.append(box);
         return { name, tools, box };
       });
       for (const el of controls) {
@@ -984,6 +981,7 @@ mount({
         const old = views[active];
         old.scene.dispose();
         old.controls.forEach((el) => el.remove());
+        $("options").replaceChildren();
       }
       active = i;
       toggle.textContent = i ? "Scratch loom" : "Pattern loom";
@@ -992,8 +990,12 @@ mount({
       if (!views[i]) {
         const scene = i ? patternLoom() : scratchLoom();
         if (!i) arrangeTools();
-        views[i] = { scene, controls: [...$("extra").children].filter((el) => el !== toggle) };
-      } else $("extra").append(...views[i].controls);
+        views[i] = { scene, options: [...$("options").children], controls: [...$("extra").children].filter((el) => el !== toggle) };
+      } else {
+        $("extra").append(...views[i].controls);
+        $("options").append(...views[i].options);
+      }
+      $("settings").querySelector("summary").textContent = i ? "Session" : "Take & textile";
       if (playing) views[i].scene.start?.();
     }
     select(0);

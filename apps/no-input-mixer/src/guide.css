@@ -157,3 +157,11 @@
     font-size: 13px;
   }
 }
+
+#routing a {
+  display: block;
+  padding: 10px 4px 2px;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

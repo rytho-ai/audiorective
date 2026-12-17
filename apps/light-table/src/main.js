@@ -137,6 +137,11 @@ function wireControls(aside) {
     b.textContent = name;
     b.className = "btn";
     b.onclick = () => {
+      aside.querySelector(".hint").textContent = {
+        Touch: "Bring modules close to connect. Hold a wire to block sound or drag it for echo.",
+        Fork: "Drag a wire to split its sound into two stereo paths.",
+        Refract: "Drag across a wire to bend it and change tone and pan.",
+      }[name];
       for (const el of tools.children) {
         el.classList.toggle("on", el === b);
         el.setAttribute("aria-pressed", el === b);
@@ -1055,9 +1060,8 @@ if (depth) {
   document.body.classList.add("optics");
   const aside = document.querySelector("aside");
   wireControls(aside);
-  aside.querySelector("h2").textContent = "Add modules";
-  aside.querySelector(".hint").textContent =
-    "Bring modules close to connect. Touch a wire to block sound, drag for echo. Fork splits it into stereo paths. Refract bends the wire as you drag across it, changing tone and pan.";
+  aside.querySelector("h2").textContent = "Drag to connect";
+
   const details = document.createElement("details");
   details.innerHTML = "<summary>Routing tests and notes</summary>";
   aside.append(details);
@@ -1307,17 +1311,17 @@ cv.addEventListener(
   },
   { passive: false },
 );
-document.querySelectorAll("[data-add]").forEach(
-  (el) =>
-    (el.onclick = () => {
-      if (depth && !rig) start();
-      if (!rig) return;
-      const a = Math.random() * 6.28,
-        r = 0.55 + Math.random() * 0.3;
-      rig.addBlock(el.dataset.add, Math.cos(a) * r, Math.sin(a) * r);
-      rig.sync();
-    }),
-);
+$("addModule").onchange = (event) => {
+  const menu = event.target;
+  const type = menu.value;
+  menu.selectedIndex = 0;
+  if (depth && !rig) start();
+  if (!rig || !type) return;
+  const a = Math.random() * 6.28,
+    r = 0.55 + Math.random() * 0.3;
+  rig.addBlock(type, Math.cos(a) * r, Math.sin(a) * r);
+  rig.sync();
+};
 $("fadeBtn").onclick = () => {
   fadeOn = !fadeOn;
   $("fadeBtn").textContent = "Crossfade " + (fadeOn ? "On" : "Off (hard cut)");
