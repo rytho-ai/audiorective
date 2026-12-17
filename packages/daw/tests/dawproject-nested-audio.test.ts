@@ -23,6 +23,8 @@ const audioClips = (project: Project) => project.tracks.flatMap((track) => track
 const byName = (project: Project, name: string) => audioClips(project).find((clip) => project.clipName(clip.id) === name)!;
 const near = (actual: number, expected: number) => expect(Math.abs(actual - expected)).toBeLessThan(FLOAT32);
 const envelope = (clip: AudioClip) => ({ gain: 1, fadeIn: 0, fadeOut: 0, ...clip.envelope });
+/** Byte equality without `toEqual`, which compares a multi-megabyte audio entry element by element and takes seconds. */
+const sameBytes = (a: Uint8Array | undefined, b: Uint8Array | undefined) => !!a && !!b && Buffer.from(a.buffer, a.byteOffset, a.length).equals(b);
 const messages = (violations: string[]) => new Set(violations.map((line) => line.replace(/^[^ ]+ /, "")));
 /** Everything in the archive except project.xml and metadata.xml. */
 const others = (archive: Uint8Array) => Object.entries(unzipSync(archive)).filter(([path]) => path !== "project.xml" && path !== "metadata.xml");
@@ -78,7 +80,7 @@ describe("our song edited and exported by Bitwig Studio 6.1.7", { timeout: 60_00
     const before = Object.fromEntries(others(A));
     for (const [path, bytes] of others(saved)) {
       if (path.startsWith("audiorective/")) continue;
-      expect(bytes, path).toEqual(before[path]);
+      expect(sameBytes(bytes, before[path]), path).toBe(true);
     }
     expect(Object.keys(before).every((path) => path in unzipSync(saved))).toBe(true);
     await expectNoNewViolations(A, saved);
@@ -228,7 +230,7 @@ describe("a clip with warp markers from Bitwig Studio 6.1.7", () => {
     expect(project.tracks[0].clips).toHaveLength(1);
     const saved = saveDawProject(project);
     expect(treeDifferences(parseTree(projectXmlOf(B)), parseTree(projectXmlOf(saved)))).toEqual([]);
-    expect(unzipSync(saved)["audio/click44.wav"]).toEqual(unzipSync(B)["audio/click44.wav"]);
+    expect(sameBytes(unzipSync(saved)["audio/click44.wav"], unzipSync(B)["audio/click44.wav"])).toBe(true);
     project.dispose();
   });
 

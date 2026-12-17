@@ -61,36 +61,12 @@ jobs:
       # an undocumented error message on main (#89).
       - run: pnpm run check
 
-      # A pull request tests the packages it changes plus every package that depends on them. Every package is tested
-      # when the PR touches a path outside packages/, apps/ and the docs-only paths (lockfile, root config, scripts,
-      # .github), and on every push to main, which catches anything a scoped PR run missed.
-      - name: Choose the packages to test
-        id: scope
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          if [ "$EVENT" != "pull_request" ]; then
-            echo "Not a pull request: testing every package."
-            echo "all=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          changed=$(git diff --name-only "$BASE" HEAD)
-          printf 'Changed files:\n%s\n' "$changed"
-          if [ -z "$changed" ] || printf '%s\n' "$changed" | grep -qvE '^(packages/|apps/|docs/|evals/|skills/|notes/|\.claude-plugin/|[^/]+\.md$)'; then
-            echo "A change outside the package and docs paths: testing every package."
-            echo "all=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "Testing the changed packages and their dependents:"
-            pnpm --filter "...[$BASE]" exec sh -c 'echo "  $PNPM_PACKAGE_NAME"' || true
-            echo "all=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      # --no-bail: every selected package's tests run and report even when one fails, so one failure does not hide the rest
-      - if: steps.scope.outputs.all == 'true'
-        run: pnpm -r --no-bail run test -- --run
-
-      - if: steps.scope.outputs.all == 'false'
+      # A pull request tests the packages it changes plus every package that depends on them (rules and reasons: scripts/ci-test-scope.mjs, which
+      # prints its decision and the package list). A change to a package's resolved dependencies in pnpm-lock.yaml counts as a change to that package.
+      # Every package is tested when the PR touches the root config or .github, and on every push to main, which catches anything a scoped PR run
+      # missed. Check tooling (scripts/check-*) and lint settings are run by the steps above, not here.
+      # The script runs the tests with --no-bail: every selected package's tests run and report even when one fails, so one failure does not hide the rest.
+      - name: Test the packages a change reaches
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
-        run: pnpm --filter "...[$BASE]" --no-bail run test -- --run
+        run: node scripts/ci-test-scope.mjs ${BASE:+--base "$BASE"}

@@ -13,6 +13,8 @@ import { parseTree, projectXmlOf, treeDifferences } from "./helpers/xml-tree";
  * `Points`, and a hold as the value repeated at the next time.
  */
 const bytes = new Uint8Array(readFileSync(fileURLToPath(new URL("./fixtures/dawproject/bitwig-6.1.7-interpolation.dawproject", import.meta.url))));
+/** Byte equality without `toEqual`, which compares a multi-megabyte audio entry element by element and takes seconds. */
+const sameBytes = (a: Uint8Array | undefined, b: Uint8Array | undefined) => !!a && !!b && Buffer.from(a.buffer, a.byteOffset, a.length).equals(b);
 const projectXml = (archive: Uint8Array) => strFromU8(unzipSync(archive)["project.xml"]);
 const gainBlock = /<Points[^>]*>\s*<Target expression="gain"\/>[\s\S]*?<\/Points>/;
 const toneB = (project: Project): AudioClip => {
@@ -43,7 +45,7 @@ describe("Bitwig's moving clip gain curve", () => {
     expect(treeDifferences(parseTree(projectXmlOf(bytes)), parseTree(projectXmlOf(saved)))).toEqual([]);
     const before = unzipSync(bytes);
     const after = unzipSync(saved);
-    for (const path of Object.keys(before).filter((path) => path.startsWith("audio/"))) expect(after[path], path).toEqual(before[path]);
+    for (const path of Object.keys(before).filter((path) => path.startsWith("audio/"))) expect(sameBytes(after[path], before[path]), path).toBe(true);
     opened.project.dispose();
   }, 60_000);
 
