@@ -1,0 +1,19 @@
+{
+  "name": "@audiorective/no-input-mixer",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5417 --strictPort",
+    "build": "vite build --base ./",
+    "smoke": "node ../sound-atlas/tests/smoke.mjs no-input-mixer"
+  },
+  "dependencies": {
+    "@audiorective/core": "workspace:^",
+    "@audiorective/sound-atlas": "workspace:^",
+    "three": "^0.182.0"
+  },
+  "devDependencies": {
+    "vite": "^8.1.3"
+  }
+}

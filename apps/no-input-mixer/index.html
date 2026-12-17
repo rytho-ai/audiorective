@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en" translate="no">
+  <meta charset="utf-8" />
+  <link rel="icon" href="data:," />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Feedback Keys · No-Input Mixer</title>
+  <link rel="stylesheet" href="console.css" />
+  <link rel="stylesheet" href="hardware.css" />
+  <body>
+    <main>
+      <div id="studio">
+        <section class="desk">
+          <header>
+            <div id="patches" aria-label="Presets"></div>
+            <div class="brand">
+              <div><strong>R–03</strong> <em>RELET</em><small>3 CH FEEDBACK MIXER</small></div>
+              <button id="power">Power on</button>
+            </div>
+          </header>
+          <div class="panel">
+            <div class="tracks"></div>
+            <section class="monitor">
+              <div class="screen" title="Drag sideways for pitch and vertically for feedback">
+                <small>OUTPUT</small>
+                <canvas width="640" height="380"></canvas>
+                <div class="bars" aria-hidden="true"><i></i><i></i><i></i></div>
+                <output id="level">Idle</output>
+              </div>
+              <div class="controls"></div>
+              <button id="push" title="Press and hold or use Space to boost feedback">Boost</button>
+              <button id="cut" disabled title="Esc Cut feedback">Cut</button>
+              <button id="reset">Reset</button>
+            </section>
+          </div>
+        </section>
+        <button id="view">Top ↓</button><output id="reading"></output>
+      </div>
+      <div class="guide">
+        <span id="hint">Start at low volume. Raise the faders for feedback. Loop toggles each channel.</span
+        ><a href="lab.html" target="_blank" rel="noopener">Lab ↗</a>
+      </div>
+      <details id="routing">
+        <summary>Patch bay</summary>
+        <div id="wires">
+          <div>OUT</div>
+          <div>RETURN</div>
+          <svg viewBox="0 0 100 120" aria-hidden="true"></svg>
+        </div>
+        <small>Pick an output, then a return.</small>
+        <button id="ring">Ring</button> <button id="direct">Straight</button>
+      </details>
+    </main>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

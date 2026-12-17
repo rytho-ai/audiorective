@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="en" translate="no">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Glass Trumpet · Audiorective</title
+  ><link rel="icon" href="data:," />
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #0b0e13;
+      color: #eef1f5;
+      font:
+        500 14px system-ui,
+        sans-serif;
+    }
+    main {
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      min-height: 570px;
+    }
+    nav,
+    header,
+    section,
+    footer,
+    label {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    header,
+    footer {
+      justify-content: space-between;
+    }
+    header {
+      padding: 14px 3%;
+      border-bottom: 1px solid #29303c;
+    }
+    h1 {
+      font: italic 29px Georgia;
+      margin: 0;
+    }
+    small {
+      font: 500 14px system-ui;
+      letter-spacing: 3px;
+      margin-left: 14px;
+      color: #c0c7d2;
+    }
+    a,
+    button,
+    select {
+      font: inherit;
+      color: inherit;
+      padding: 9px 14px;
+      cursor: pointer;
+      border: 1px solid #39404c;
+      background: #141920;
+      text-decoration: none;
+      border-radius: 8px;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    button:active {
+      transform: translateY(2px);
+    }
+    button:hover,
+    a:hover {
+      border-color: #f1be85;
+    }
+    .on,
+    #play,
+    button.hit {
+      color: #211a15;
+      background: #f3cb92;
+      border-color: #ffd392;
+    }
+    #play {
+      min-width: 108px;
+      font-weight: 700;
+    }
+    figure {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+      margin: 0;
+      min-height: 250px;
+      background: radial-gradient(ellipse at 80% 52%, #693a222e, transparent 46%), radial-gradient(ellipse at 30% 55%, #133047, #060913 72%);
+    }
+    canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      cursor: pointer;
+    }
+    output {
+      position: absolute;
+      top: 5%;
+      right: 3%;
+      text-shadow: 0 1px 6px #101018;
+      pointer-events: none;
+      color: #fff1c6;
+      line-height: 1.8;
+      font: 600 16px monospace;
+    }
+    #hint {
+      position: absolute;
+      text-align: center;
+      bottom: 0;
+      width: 100%;
+      pointer-events: none;
+      color: #e3e7ef;
+      text-shadow: 0 1px 5px black;
+      padding: 0 12px;
+    }
+    footer {
+      border-top: 1px solid #29303c;
+      padding: 14px 3% 18px;
+      gap: 13px;
+    }
+    #valves button {
+      border-radius: 100%;
+      width: 43px;
+      height: 43px;
+      padding: 0;
+      box-shadow: 0 3px 0 #444951;
+    }
+    #valves button.hit {
+      box-shadow: none;
+      transform: translateY(3px);
+    }
+    input {
+      accent-color: #e6c291;
+      width: 88px;
+    }
+    .clean :is(header, footer, #hint, output) {
+      display: none;
+    }
+    #exit {
+      display: none;
+      position: absolute;
+      right: 12px;
+      bottom: 10px;
+      opacity: 0.12;
+    }
+    .clean #exit {
+      display: block;
+    }
+    #exit:hover {
+      opacity: 1;
+    }
+    @media (max-width: 970px) {
+      header,
+      footer,
+      nav,
+      section {
+        gap: 6px;
+      }
+      header,
+      footer {
+        padding: 8px 2%;
+      }
+      button,
+      select,
+      a {
+        padding: 7px 9px;
+        font-size: 13px;
+      }
+      small {
+        display: none;
+      }
+      #hint {
+        font-size: 12px;
+      }
+      #valves button {
+        width: 32px;
+        height: 32px;
+      }
+      h1 {
+        font-size: 23px;
+      }
+    }
+    @media (max-width: 600px) {
+      main {
+        height: auto;
+        min-height: 0;
+      }
+      figure {
+        height: 70vw;
+        flex: none;
+      }
+      output {
+        font-size: 12px;
+      }
+      nav {
+        width: 100%;
+      }
+      .clean figure {
+        height: 100dvh;
+      }
+    }
+    @media (max-height: 550px) and (orientation: landscape) {
+      main {
+        min-height: 350px;
+      }
+      figure {
+        min-height: 172px;
+      }
+      h1,
+      #hint {
+        display: none;
+      }
+      header,
+      footer {
+        padding: 4px 1%;
+      }
+    }
+    figure:before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      opacity: 0.52;
+      filter: blur(6px);
+      background:
+        radial-gradient(circle at 91% 24%, #ffd98d75 0 0.8%, transparent 1.3%),
+        radial-gradient(circle at 87% 20%, #ff984646 0 1.5%, transparent 2.1%), radial-gradient(circle at 72% 83%, #ff994446 0 1%, transparent 1.6%),
+        radial-gradient(circle at 76% 79%, #ffda8f38 0 1.5%, transparent 2%), radial-gradient(circle at 32% 13%, #6acff849 0 1.1%, transparent 1.6%),
+        radial-gradient(circle at 35% 20%, #75c5f63c 0 1.8%, transparent 2.4%);
+    }
+    #hint {
+      font-size: 13px;
+      color: #d2dae3;
+      bottom: 4px;
+    }
+    output {
+      letter-spacing: 0.07em;
+      font-size: 14px;
+    }
+    .atlas header a,
+    .atlas header h1 {
+      display: none;
+    }
+    .atlas header {
+      padding: 8px 2%;
+      justify-content: flex-end;
+    }
+    .atlas footer {
+      padding: 10px 2%;
+    }
+    footer {
+      gap: 8px;
+    }
+    .airPanel {
+      width: 100%;
+    }
+    .airPanel label {
+      gap: 6px;
+    }
+    #amount {
+      font: 600 14px monospace;
+      color: #f4c68b;
+      min-width: 4ch;
+    }
+    .ladder {
+      flex: 1;
+      min-width: 260px;
+    }
+    #volume {
+      width: 100%;
+      margin: 0;
+      display: block;
+      touch-action: none;
+      cursor: ew-resize;
+    }
+    #steps {
+      display: flex;
+      justify-content: space-between;
+      padding: 3px 0 0;
+    }
+    #steps span {
+      font: 12px/18px monospace;
+      min-width: 18px;
+      text-align: center;
+      color: #9aa9b8;
+      border-top: 2px solid #394653;
+    }
+    #steps span.current {
+      color: #ffda9e;
+      border-color: #ffcc84;
+      background: #ffcf8412;
+    }
+    @media (max-width: 970px) {
+      .ladder {
+        min-width: min(240px, 72vw);
+      }
+      .airPanel {
+        gap: 7px;
+      }
+    }
+    @media (max-width: 640px) {
+      .ladder {
+        min-width: 70%;
+      }
+      .airPanel label {
+        font-size: 12px;
+      }
+      #valves {
+        width: 100%;
+      }
+    }
+  </style>
+  <script>
+    if (new URLSearchParams(location.search).has("embed")) document.documentElement.classList.add("atlas");
+  </script>
+  <main>
+    <header>
+      <h1>Glass Brass<small>Glass Trumpet · B♭</small></h1>
+      <nav>
+        <button id="full" class="on">Wide</button><button id="mouth">Lips</button><button id="hand">Valves</button><button id="bell">Bell</button
+        ><button id="flow" aria-pressed="false">Air path</button><button id="film">Clean view</button>
+      </nav>
+    </header>
+    <figure>
+      <canvas id="stage"></canvas><output id="readout"></output>
+      <p id="hint">Preparing…</p>
+      <button id="exit">Restore</button>
+    </figure>
+    <footer>
+      <section>
+        <button id="play" disabled>▶ Play</button
+        ><select id="song" aria-label="Piece">
+          <option>Harbor Nocturne</option>
+          <option>Morning Call</option></select
+        ><label><input type="range" id="bpm" min="60" max="145" value="94" /><span id="speed">94 BPM</span></label>
+      </section>
+      <section class="airPanel">
+        <label for="volume">Breath <b id="amount">17%</b></label>
+        <div class="ladder">
+          <input type="range" id="volume" min="0" max="100" step="any" value="16.66667" aria-label="Breath" />
+          <div id="steps"></div>
+        </div>
+        <div id="valves"><button>1</button> <button>2</button> <button>3</button></div>
+        <button id="blow">Blow · Space</button><button id="air">Continuous</button><button id="mic">Use mic</button>
+      </section>
+    </footer>
+  </main>
+  <script type="module">
+    try {
+      await import("./src/main.js");
+    } catch (e) {
+      console.error(e);
+      document.getElementById("hint").textContent = "Enable WebGL 2 and reload.";
+    }
+  </script>
+</html>

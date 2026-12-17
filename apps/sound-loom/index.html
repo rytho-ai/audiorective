@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en" translate="no">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+  <link rel="icon" href="data:," />
+  <title>Sound Loom</title>
+  <main>
+    <article style="display: block">
+      <div id="main">
+        <section>
+          <h1 id="title"></h1>
+          <aside><button id="play">▶ Start</button><button id="reset">Reset</button><button id="film">Clean view</button></aside>
+        </section>
+        <div id="frame"><canvas width="2000" height="1000" id="stage"></canvas></div>
+        <footer>
+          <div id="extra"></div>
+          <output id="info"></output>
+        </footer>
+        <p id="tips"></p>
+        <p id="notice" role="status"></p>
+      </div>
+    </article>
+  </main>
+  <script type="module" src="./src/main.js"></script>
+</html>

@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en" translate="no">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <link rel="icon" href="data:," />
+  <title>Music Pinball · Audiorective</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      font:
+        600 15px system-ui,
+        sans-serif;
+    }
+    body {
+      background: #101123;
+      color: #fff6de;
+      --ink: #fff6de;
+      --accent: #61f3d4;
+      --paper: #101123;
+    }
+    main {
+      max-width: 1100px;
+      margin: auto;
+      padding: 0 20px 16px;
+    }
+    header,
+    nav,
+    section {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    header {
+      justify-content: space-between;
+      border-bottom: 1px solid;
+      padding: 16px 0;
+      margin-bottom: 12px;
+    }
+    b {
+      font: 900 17px monospace;
+      letter-spacing: 2px;
+    }
+    button,
+    a {
+      font: inherit;
+      color: inherit;
+      border: 1.5px solid var(--ink);
+      border-radius: 9px;
+      background: var(--paper);
+      padding: 9px 15px;
+      text-decoration: none;
+      touch-action: manipulation;
+      cursor: pointer;
+    }
+    a.on {
+      background: var(--ink);
+      color: var(--paper);
+    }
+    button {
+      box-shadow: 0 3px var(--ink);
+      user-select: none;
+      touch-action: none;
+    }
+    button:active,
+    .held {
+      transform: translateY(3px);
+      box-shadow: none;
+      background: var(--ink);
+      color: var(--paper);
+    }
+    .go {
+      background: var(--accent);
+      color: #191927;
+      min-width: 112px;
+    }
+    section {
+      margin: 12px auto;
+      gap: 14px;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      touch-action: none;
+      cursor: pointer;
+      margin: auto;
+    }
+    #table {
+      width: min(100%, calc((100dvh - 216px) * 0.8));
+      min-width: min(100%, 310px);
+    }
+    [hidden] {
+      display: none !important;
+    }
+    p {
+      text-align: center;
+      font-size: 14px;
+      margin: 10px 0;
+      line-height: 1.6;
+    }
+    @media (max-width: 700px) {
+      header {
+        justify-content: center;
+        padding: 10px 0;
+      }
+      main {
+        padding: 0 7px;
+      }
+      button,
+      a {
+        padding: 8px 10px;
+      }
+      section {
+        gap: 9px;
+      }
+      body {
+        font-size: 14px;
+      }
+      p {
+        font-size: 13px;
+      }
+      b {
+        font-size: 14px;
+      }
+    }
+    .embedded header {
+      display: none;
+    }
+    .embedded main {
+      padding-top: 12px;
+    }
+    .embedded #table {
+      width: min(100%, calc((100dvh - 148px) * 0.8));
+    }
+    body {
+      background: radial-gradient(ellipse at 50% 50%, #4c3020, #1e1511 65%, #100e0c);
+      --accent: #ffd38a;
+      --ink: #ebc991;
+      --paper: #302018;
+    }
+    button {
+      box-shadow: 0 3px 0 #130c08;
+    }
+    button,
+    a {
+      border-color: #966d44;
+    }
+    p {
+      color: #eed3ae;
+    }
+    @media (min-width: 720px) {
+      .embedded #pinball {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 202px;
+        grid-template-rows: 1fr 1fr;
+        gap: 20px;
+        max-width: 840px;
+        margin: auto;
+      }
+      .embedded #table {
+        grid-row: 1/3;
+        width: min(100%, calc((100dvh - 30px) * 0.8));
+        min-width: 0;
+      }
+      .embedded section {
+        align-self: end;
+        display: grid;
+        width: 100%;
+        margin: 0;
+      }
+      .embedded p {
+        text-align: left;
+        margin: 0;
+        line-height: 1.85;
+      }
+      .embedded section:before {
+        content: "Opus VII";
+        font: italic 36px Georgia;
+        color: #f3c081;
+        text-align: center;
+      }
+    }
+    #roll {
+      height: 76px;
+      background: #150f0c;
+      border: 1px solid #976b39;
+      border-radius: 6px;
+      cursor: default;
+    }
+    #loopPanel {
+      display: grid;
+      gap: 9px;
+      width: 100%;
+      max-width: 490px;
+    }
+    #status {
+      display: flex;
+      justify-content: space-between;
+      font: 12px monospace;
+      color: #ffda9b;
+    }
+    #part {
+      background: #28211a;
+      color: #ffda9b;
+      border: 1px solid #976b39;
+      border-radius: 8px;
+    }
+    .keys {
+      display: flex;
+      gap: 6px;
+    }
+    .keys button {
+      flex: 1;
+      font-size: 13px;
+      padding: 9px 4px;
+    }
+    #pinball button:disabled {
+      opacity: 0.56;
+      cursor: default;
+    }
+    #pinball button.on {
+      color: #201a13;
+      background: #9eebd5;
+    }
+    #pinball section {
+      gap: 10px;
+    }
+    @media (min-width: 720px) {
+      .embedded #pinball {
+        grid-template-columns: minmax(0, 1fr) 254px;
+        grid-template-rows: auto auto;
+        align-content: center;
+        max-width: 910px;
+      }
+      .embedded p {
+        font-size: 13px;
+        line-height: 1.45;
+      }
+      .embedded section:before {
+        font-size: 30px;
+      }
+    }
+    @media (max-width: 719px) {
+      .embedded #table {
+        width: min(100%, calc((100dvh - 254px) * 0.8));
+        min-width: 225px;
+      }
+      #pinball section {
+        margin: 7px auto;
+        gap: 6px;
+      }
+      #pinball button {
+        padding: 8px 5px;
+        font-size: 12px;
+        min-width: 0;
+      }
+      #loopPanel {
+        gap: 6px;
+      }
+      #roll {
+        height: 54px;
+      }
+    }
+  </style>
+  <body>
+    <main>
+      <script>
+        if (new URLSearchParams(location.search).has("embed")) document.body.classList.add("embedded");
+      </script>
+      <header><b>Music Pinball</b></header>
+      <div id="pinball">
+        <canvas id="table" width="1120" height="1400" aria-label="Tap to launch. Tap either side to flip."></canvas>
+        <section>
+          <button id="left">◀ Left flipper A</button><button class="go" id="launch">Launch ↑</button><button id="right">Right flipper D ▶</button>
+          <div id="loopPanel">
+            <div id="status"><span id="state">Ready to record</span><span>4 s</span></div>
+            <canvas id="roll" width="640" height="180" aria-label="Four second loop with one lane for each bell"></canvas>
+            <div class="keys">
+              <button id="record" class="on">Record on</button><button id="muteLoop">Mute loop</button><button id="undo">Undo</button>
+            </div>
+            <div class="keys">
+              <button id="build">Edit board</button
+              ><select hidden id="part" aria-label="Place instrument">
+                <option>Key</option>
+                <option>Drum</option>
+                <option>Bell</option>
+                <option>Portal</option>
+                <option>Erase</option></select
+              ><button id="reset">Reset all</button>
+            </div>
+          </div>
+        </section>
+        <p id="hint">
+          Aim and tap to launch. Flip with A / D. The first hit starts a loop. Launch again to layer a take. Light all seven for multiball.
+        </p>
+      </div>
+    </main>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
