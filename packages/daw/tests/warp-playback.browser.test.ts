@@ -95,6 +95,33 @@ describe("warped playback keeps the grid", () => {
     expectOnGrid(run);
   }, 60_000);
 
+  test("a seek made just before an onset of the old position lets that onset sound while it fades out and starts the new one on the grid", async () => {
+    const project = new Project({ bpm: 120 });
+    const track = project.addTrack("Clicks", "audio");
+    addWarped(project, track.id, 6);
+    const run = await play(project, 12, {
+      beats: (beat) => beat < 48 && everyBeat(beat),
+      actions: [
+        {
+          // The onset of the old position 15 to 30 ms ahead sounds as the seek's cut and crossfade let the old audio run on for about 50 ms.
+          at: 5,
+          run: async (workspace) => {
+            const timeline = workspace.transport.timeline;
+            for (;;) {
+              const now = workspace.context.currentTime;
+              const next = timeline.beatToTime(Math.ceil(timeline.timeToBeat(now) - CLICK_BEAT) + CLICK_BEAT) - now;
+              if (next > 0.015 && next < 0.03) break;
+              await sleep(1);
+            }
+            workspace.seek(15.1);
+          },
+        },
+      ],
+    });
+    report("seek before an onset", run);
+    expectOnGrid(run);
+  }, 60_000);
+
   test("the loop of a clip wraps on the grid", async () => {
     const project = new Project({ bpm: 120 });
     const track = project.addTrack("Clicks", "audio");

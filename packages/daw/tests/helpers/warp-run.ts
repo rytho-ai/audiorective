@@ -71,9 +71,13 @@ export async function play(
   // The ideal grid is read again the moment the transport reports a change, not on the next pass of the polling loop below: a stalled main thread would otherwise leave
   // the grid of the old tempo in place for an onset that already sounds at the new one.
   let reread = () => {};
+  const seeks: number[] = [];
   workspace.transport.attach({
     schedule() {},
-    transport: () => reread(),
+    transport: (change) => {
+      if (change.type === "seek") seeks.push(change.when);
+      reread();
+    },
   });
   await workspace.play();
   const horizon = 1.2;
@@ -137,10 +141,25 @@ export async function play(
   const ideal = entries.map(([, t]) => t);
   // Only what sounds while the grid is being checked counts, so an onset cut off by the end of the run is not an extra.
   const heard = detectClicks(data[0]!, first).filter((click) => click.t > ideal[0]! - 0.08 && click.t < ideal.at(-1)! + 0.08);
-  const { matches, extras } = matchClicks(ideal, heard);
+  const matched0 = matchClicks(ideal, heard);
+  const { matches } = matched0;
+  // A seek made while playing lets the old audio run on for about 50 ms (the cut of a live edit, then its 12 ms crossfade), and an onset of the old position that falls inside that
+  // time sounds, though the grid is read again at the seek and no longer lists it. Such a click is real output of the old position, not a second start, so it is reported and not
+  // counted as an extra. A click that is not within 100 ms after a seek still counts.
+  const matchedTimes = new Set(matches.map((m) => m.heard));
+  const tail = heard.filter((click) => !matchedTimes.has(click.t) && seeks.some((at) => click.t >= at - 0.01 && click.t <= at + 0.1));
+  if (tail.length) console.info(`[warp] ${tail.length} click(s) of the old position sound within 100 ms after a seek and are not counted as extras`);
+  const extras = matched0.extras - tail.length;
   const worst = Math.max(...matches.map((m) => Math.abs(m.error ?? 0)));
   // A run that misses the grid says where, so a failure can be told apart from a stall of the test page.
-  if (worst > 5 || matches.some((m) => m.error === null)) {
+  if (extras > 0) {
+    const matched = new Set(matches.map((m) => m.heard));
+    const odd = heard.filter((click) => !matched.has(click.t));
+    console.info(
+      `[heard-extra] ${odd.map((c) => `${(c.t - origin).toFixed(3)} s peak ${c.peak.toFixed(2)} (nearest ideal ${(Math.min(...ideal.map((t) => Math.abs(t - c.t))) * 1000).toFixed(0)} ms away)`).join(", ")}; actions at ${actionTimes.map((t) => t.toFixed(2)).join(", ")} s`,
+    );
+  }
+  if (worst > 5 || extras > 0 || matches.some((m) => m.error === null)) {
     const raw = detectClicks(data[0]!, first, 0.02);
     for (const m of matches.filter((x) => x.error === null || Math.abs(x.error) > 5))
       console.info(
