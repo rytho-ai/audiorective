@@ -1,6 +1,6 @@
 // Audio that follows the tempo (issue 129, daw-studio): a rendered 100 BPM drum loop is analysed (Beat This! in a Worker), the clip becomes warped on the
 // song's bars, a tempo edit from the transport's tempo field keeps it warped on the same beats while the transport plays, the Warp toggle and its mode go off
-// and on (each one undo step), and a marker dragged in the Waveform tab moves that sound in time as one undo step. Run twice, in Traditional Chinese and in
+// and on (each one undo step), and a marker dragged in the Waveform tab moves that sound in time as one undo step. Runs in Traditional Chinese; `node smoke/warp-auto.mjs en` runs it in
 // English. SHOTS_DIR keeps screenshots of the Waveform tab, the toggle and the arrangement in the dark and the light theme.
 // Analysis needs apps/daw-studio/public/models/beat_this_small0.onnx; without it the clip is warped with the toggle and that step is reported as skipped.
 import { existsSync, mkdirSync } from "node:fs";

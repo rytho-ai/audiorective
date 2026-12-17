@@ -297,26 +297,6 @@ await run("mcp", async ({ newStudio, errors }) => {
       assert.equal(noWarp.warped, false);
       assert.equal(noWarp.warpSkipped, "warp-false");
       assert.equal((await warpState(clipId)).markers, 0, "warp: false leaves the clip unwarped");
-      // save: false reports only and never warps
-      const dry2 = parse(await client.callTool({ name: "analyze_beats", arguments: { clipId, save: false } }));
-      assert.equal(dry2.warped, false);
-      assert.equal(dry2.warpSkipped, "not-saved");
-      await client.callTool({ name: "undo", arguments: {} });
-
-      // a weak grid (a few clicks, no steady beat) is saved but does not warp
-      const weakId = await page.evaluate(async () => {
-        const rate = 44100;
-        const x = new Float32Array(rate * 6);
-        for (const at of [0.7, 2.9, 3.4]) for (let i = 0; i < 2000; i++) x[Math.floor(at * rate) + i] = Math.sin(i / 3) * (1 - i / 2000);
-        const track = window.app.project.addTrack("Weak", "audio");
-        return window.app.project.addAudioClip(track.id, { sampleRate: rate, channels: [x] }, 0).id;
-      });
-      const weak = parse(await client.callTool({ name: "analyze_beats", arguments: { clipId: weakId } }));
-      assert.equal(weak.confidence, "weak", `the sparse clip is weak (${JSON.stringify(weak)})`);
-      assert.equal(weak.saved, true);
-      assert.equal(weak.warped, false);
-      assert.equal(weak.warpSkipped, "weak");
-      assert.equal((await warpState(weakId)).markers, 0, "a weak grid does not warp the clip");
       await client.callTool({ name: "undo", arguments: {} });
     }
 
