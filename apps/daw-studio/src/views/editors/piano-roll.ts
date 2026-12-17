@@ -18,6 +18,7 @@ import { trackColor } from "../../colors";
 import { isDrumTrack } from "../../music";
 import { auditionNote, holdNote } from "./audition";
 import { clipAuditionButton } from "./clip-audition";
+import { midiAuditionBeat, watchAudition } from "./audition-cursor";
 import { listenControls } from "./listen";
 import { NOTE_NAMES, PR_SNAPS, SCALES, inScale, nearestInScale, noteName, scaleLabel, scaleName, snapLabel, type ScaleChoice } from "./music-theory";
 import { openPopup } from "./popup";
@@ -222,6 +223,8 @@ function buildRoll(host: HTMLElement, app: App, { clip, track }: Open, prefs: Ro
   const ruler = h("div", { class: "pr-ruler" });
   /** The playhead's triangle on the bar ruler; moved with the audible position every frame. */
   const rulerHead = h("div", { class: "pr-ruler-head", "data-role": "pr-ruler-head" });
+  /** The audition cursor's triangle on the ruler, in the audition accent; hidden unless a clip or range audition passes over this clip. */
+  const rulerAudition = h("div", { class: "pr-ruler-audition", "data-role": "pr-ruler-audition", hidden: true });
   const keys = h("div", { class: "pr-keys-col" });
   const velLabel = h("div", { class: "pr-vel-label" }, t("editors.pr.velocity"));
   const body = h("div", { class: "pr-body" });
@@ -250,7 +253,7 @@ function buildRoll(host: HTMLElement, app: App, { clip, track }: Open, prefs: Ro
         if (x < -40 || x > f.viewport.width + 4) continue;
         nodes.push(h("span", { class: "pr-bar", style: { left: `${x}px` }, text: String(m.bar) }));
       }
-      ruler.replaceChildren(...nodes, rulerHead);
+      ruler.replaceChildren(...nodes, rulerHead, rulerAudition);
     };
     const ro = new ResizeObserver(() => fitHeight());
     ro.observe(wrap);
@@ -287,6 +290,8 @@ function buildRoll(host: HTMLElement, app: App, { clip, track }: Open, prefs: Ro
   const ghostLayer = h("div", { class: "pr-layer pr-ghosts" });
   const notesLayer = h("div", { class: "pr-layer pr-notes" });
   const previewLayer = h("div", { class: "pr-layer pr-preview" });
+  /** The audition cursor: a line at the audible beat of a running clip or range audition (the arrangement playhead does not move for it). */
+  const auditionLine = h("div", { class: "pr-audition-line", "data-role": "pr-audition-line", hidden: true });
   /** Removed notes collapse here, apart from notesLayer, because every redraw replaces the notes layer's children. */
   const leavingLayer = h("div", { class: "pr-layer pr-leaving" });
   let frame: PianoRollRenderFrame | null = null;
@@ -406,7 +411,7 @@ function buildRoll(host: HTMLElement, app: App, { clip, track }: Open, prefs: Ro
 
   const renderer: PianoRollRenderer = (r) => {
     rootEl = r;
-    r.append(rowsLayer, ghostLayer, notesLayer, leavingLayer, previewLayer);
+    r.append(rowsLayer, ghostLayer, notesLayer, leavingLayer, previewLayer, auditionLine);
     return {
       render(f) {
         frame = f;
@@ -626,6 +631,21 @@ function buildRoll(host: HTMLElement, app: App, { clip, track }: Open, prefs: Ro
   };
   raf = requestAnimationFrame(tick);
   d.add(() => cancelAnimationFrame(raf));
+
+  // ---------- audition cursor (only while an audition runs) ----------
+  d.add(
+    watchAudition(app, midiAuditionBeat(app, clip, track.id), (beat) => {
+      const f = frame;
+      const lf = lastLayoutFrame;
+      const on = beat !== null && !!f;
+      auditionLine.hidden = !on;
+      if (on) auditionLine.style.left = `${f.timeToX(beat)}px`;
+      const x = beat !== null && lf ? beat * lf.viewport.pixelsPerUnit - lf.viewport.scrollLeft : -1;
+      const inView = x >= 0 && !!lf && x <= lf.viewport.width;
+      rulerAudition.hidden = !inView;
+      if (inView) rulerAudition.style.transform = `translateX(${x}px)`;
+    }),
+  );
 
   // ---------- header actions ----------
   snapBtn.onclick = () =>

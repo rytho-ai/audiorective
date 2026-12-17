@@ -654,3 +654,37 @@
   min-height: 190px;
   overflow: auto;
 }
+
+/* ---- audition cursor: where a clip / range audition is now (the arrangement playhead stays put); --accent is the audition buttons' colour ---- */
+.pr-audition-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--accent);
+  /* a translucent band around the line keeps it apart from the arrangement playhead where the two share a colour (light theme) */
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+  pointer-events: none;
+  z-index: 3;
+}
+.pr-ruler-audition {
+  position: absolute;
+  left: -6px;
+  bottom: 0;
+  width: 0;
+  height: 0;
+  border: 6px solid transparent;
+  border-top: 9px solid var(--accent);
+  border-bottom: 0;
+  pointer-events: none;
+  will-change: transform;
+}
+.pr-ruler-audition[hidden] {
+  display: none;
+}
+.sg .ar-sg-cell[data-audition="true"] {
+  background: color-mix(in srgb, var(--accent) 28%, var(--ar-step-cell-background, var(--control)));
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
