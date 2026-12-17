@@ -2,6 +2,7 @@
 import { effect, type Cell } from "@audiorective/core";
 import { h } from "../../dom";
 import { t } from "../../i18n";
+import { THEME_IDS } from "../../theme";
 import type { ThemeChoice } from "../../settings";
 
 type Dispose = { add(fn: () => void): void };
@@ -119,7 +120,7 @@ export function slider(
   return h("span", { class: "st-numwrap" }, input, read);
 }
 
-const THEME_CHOICES = ["midnight", "slate", "canvas", "orchid", "system"] as const;
+const THEME_CHOICES = [...THEME_IDS, "system"] as const;
 
 /** The theme choice: one card per theme with a swatch of its own colours (the swatch carries data-theme, so theme.css paints it), plus 跟隨系統. */
 export function themePicker(d: Dispose, cellRef: Cell<ThemeChoice>): HTMLElement {

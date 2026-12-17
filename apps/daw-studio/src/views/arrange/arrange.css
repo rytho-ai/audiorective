@@ -248,6 +248,7 @@
   display: none;
 }
 .arr-clip {
+  background: var(--clip-tone);
   position: absolute;
   top: 4px;
   height: calc(var(--row-h) - 9px);
@@ -755,4 +756,56 @@ body.alt-down .arr-clip.audio .handle.r {
 }
 .arr-head .pf-btn[hidden] {
   display: none;
+}
+
+/* All skins share the same clip and canvas bounds, including during a live switch. */
+:root:not([data-theme="midnight"]) .arr-clip {
+  --clip-signal: color-mix(in srgb, var(--clip-tone) 79%, var(--text));
+  background: color-mix(in srgb, var(--clip-tone) 15%, var(--panel));
+}
+:root:not([data-theme="midnight"]) .arr-clip .title {
+  color: var(--text);
+  font-weight: 600;
+}
+:root:not([data-theme="midnight"]) .arr-clip .thumb {
+  --waveform-accent: var(--clip-signal);
+}
+:root[data-theme="canvas"] .arr-clip:not(.selected) {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--clip-tone) 30%, transparent);
+}
+:root[data-theme="canvas"] .arr-clip.audio .thumb::after {
+  content: "";
+  position: absolute;
+  inset: 50% 0 auto;
+  border-top: 1px solid var(--clip-signal);
+  opacity: 0.26;
+}
+:root[data-theme="slate"] .arr-clip {
+  --clip-signal: color-mix(in srgb, var(--clip-tone) 55%, var(--text));
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--clip-tone) 10%, var(--panel-2));
+}
+:root[data-theme="slate"] .arr-clip:not(.selected) {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--clip-tone) 44%, transparent);
+}
+:root[data-theme="slate"] .arr-clip.midi .title {
+  font: 500 10px var(--font-mono);
+  color: var(--clip-signal);
+}
+:root[data-theme="slate"] .arr-clip.audio .title {
+  background: var(--panel-2);
+  border-radius: var(--radius-pill);
+  padding: 1px 6px;
+  inset: 2px auto auto 4px;
+  max-width: 80%;
+}
+:root[data-theme="orchid"] .arr-clip {
+  --clip-signal: color-mix(in srgb, var(--clip-tone) 56%, var(--text));
+  background: linear-gradient(color-mix(in srgb, var(--clip-tone) 21%, var(--panel)), var(--panel));
+}
+:root[data-theme="orchid"] .arr-clip .title {
+  inset: 0 0 auto;
+  padding: 1px 6px;
+  line-height: 14px;
+  background: color-mix(in srgb, var(--clip-tone) 39%, var(--control));
 }

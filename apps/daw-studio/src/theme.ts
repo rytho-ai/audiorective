@@ -23,6 +23,11 @@ export function resolveTheme(choice: string, light: boolean): ThemeId {
   return (THEME_IDS as readonly string[]).includes(choice) ? (choice as ThemeId) : "midnight";
 }
 
+/** The applied skin, including changes from the OS while following the system. */
+export function activeTheme(): ThemeId {
+  return resolveTheme(settings.theme.value, systemLight.value);
+}
+
 /** Current value of a colour token (for canvas drawing), e.g. `token("--clip-ink")`. */
 export function token(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -34,7 +39,7 @@ export function installTheme(): () => void {
   let first = true;
   let fadeTimer = 0;
   return effect(() => {
-    const id = resolveTheme(settings.theme.value, systemLight.value);
+    const id = activeTheme();
     untracked(() => {
       if (root.dataset.theme === id) return;
       if (!first && !reduced()) {

@@ -37,12 +37,13 @@ export function renderClips(lane: HTMLElement, track: ProjectTrack, view: Arrang
         "data-clip-id": clip.id,
         "data-track-id": track.id,
         "data-kind": clip.kind,
-        style: { left: `${start * pxPerBeat}px`, width: `${Math.max(3, (end - start) * pxPerBeat - 1)}px`, background: color },
+        style: { left: `${start * pxPerBeat}px`, width: `${Math.max(3, (end - start) * pxPerBeat - 1)}px` },
       },
       h("span", { class: "title" }, project.clipName(clip.id) ?? ""),
     );
     // a recorded take (named 錄音…) gets a border so it stands apart from the clips it overwrote
     if (clip.kind === "audio" && isTakeName(project.clipName(clip.id) ?? "")) el.classList.add("take");
+    el.style.setProperty("--clip-tone", color);
     els.set(clip.id, el);
     lane.append(el);
     if (clip.kind === "audio") {
@@ -199,7 +200,7 @@ function midiThumb(el: HTMLElement, clip: MidiClip): () => void {
     const rows = Math.max(hi - lo + 1, 6);
     const rowH = Math.min(canvas.height / rows, Math.max(4, hgt / 8) * dpr); // taller rows get taller notes
     const offY = (canvas.height - rowH * rows) / 2;
-    g.fillStyle = `color-mix(in srgb, ${token("--clip-ink")} 60%, transparent)`; // the note art follows the theme
+    g.fillStyle = getComputedStyle(el).getPropertyValue("--clip-signal").trim() || `color-mix(in srgb, ${token("--clip-ink")} 60%, transparent)`;
     for (const n of inWin) {
       const x = ((n.start - win0) / span) * canvas.width;
       const wd = Math.max(1.5 * dpr, (n.duration / span) * canvas.width - dpr);

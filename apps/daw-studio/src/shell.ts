@@ -5,6 +5,7 @@ import { cell, effect, untracked } from "@audiorective/core";
 import type { App } from "./app";
 import { h, disposer } from "./dom";
 import { attachSlider, crossfade, installPopupMotion, reduced } from "./motion";
+import { activeTheme, THEME_IDS, type ThemeId } from "./theme";
 import "./theme.css";
 import "./shell.css";
 import { mountTransport } from "./views/transport/transport";
@@ -78,6 +79,35 @@ const MIN_MAIN_H = 160;
 const DOCK_TABS_H = 36;
 const DOCK_STEP = 24;
 
+// Fixed icons represent the four peak drawing modes. The settings panel owns the same preference.
+const skinIcons: Record<ThemeId, string> = {
+  midnight: "M1 8h2m2-3v6m3-9v12m3-10v8m3-7v6m3-9v12m3-9v6m3-3h1",
+  canvas: "M1 8l3-2 2-4 3 4 4-2 3 2 3-3 3 4 2 1-4 2-2 3-4-3-4 2-4-1Z",
+  slate: "M2 7v2M6 3v10M10 5v6M14 6v4M18 2v12M22 5v6",
+  orchid: "M1 13l3-6 2 2 3-7 3 6 2-1 3 3 3-6 4 9Z",
+};
+
+function skinBar(d: ReturnType<typeof disposer>): HTMLElement {
+  const bar = h("div", { class: "skin-bar", role: "group" }, h("strong", {}, "Audiorective ", h("span", {}, "Studio")));
+  for (const id of THEME_IDS) {
+    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    icon.setAttribute("viewBox", "0 0 25 16");
+    icon.setAttribute("aria-hidden", "true");
+    icon.innerHTML = `<path d="${skinIcons[id]}"/>`;
+    const name = h("span");
+    const button = h("button", { class: "pill sm", "data-skin": id, onclick: () => (settings.theme.value = id) }, icon, name);
+    bar.append(button);
+    d.add(
+      effect(() => {
+        name.textContent = t(`settings.theme.${id}`);
+        button.setAttribute("aria-pressed", String(activeTheme() === id));
+      }),
+    );
+  }
+  d.add(effect(() => bar.setAttribute("aria-label", t("settings.theme"))));
+  return bar;
+}
+
 export function mountShell(root: HTMLElement, app: App): () => void {
   const d = disposer();
   installPopupMotion();
@@ -98,7 +128,13 @@ export function mountShell(root: HTMLElement, app: App): () => void {
   const dock = h("div", { class: "dock", "data-open": "false" }, resize, dockTabs, dockContent);
   const sideInner = h("div", { class: "side-inner" });
   const side = h("div", { class: "side", "data-open": "false" }, sideInner);
-  const shell = h("div", { class: "shell" }, transport, h("div", { class: "shell-body" }, h("div", { class: "shell-center" }, mainArea, dock), side));
+  const shell = h(
+    "div",
+    { class: "shell" },
+    skinBar(d),
+    transport,
+    h("div", { class: "shell-body" }, h("div", { class: "shell-center" }, mainArea, dock), side),
+  );
   root.append(shell);
 
   let stopTransport = mountTransport(transport, app);

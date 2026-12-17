@@ -59,6 +59,50 @@ await run("themes", async ({ newStudio, errors }) => {
   const page = await newStudio();
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "midnight", "default theme is 午夜");
   assert.equal(await page.evaluate(() => window.app.settings.theme.value), "midnight");
+  // The quick picker must repaint in place. A new canvas has a default backing width
+  // for one frame, even when a screenshot taken after the switch looks correct.
+  assert.equal(await page.locator("[data-skin]").count(), 4);
+  await page.locator('[data-role="play"]').click();
+  await page.waitForFunction(() => document.querySelector('[data-role="play"]').dataset.playing === "true");
+  const report = await page.evaluate(async () => {
+    const scroll = document.querySelector(".arr-scroll");
+    const clip = document.querySelector('.arr-clip.audio[data-track-id="pad"]');
+    const canvas = clip.querySelector("canvas");
+    const frame = () => new Promise(requestAnimationFrame);
+    const geometry = () =>
+      [
+        scroll.scrollLeft,
+        scroll.clientWidth,
+        window.app.ui.pxPerBeat.value,
+        ...[clip, canvas, ...document.querySelectorAll("[data-skin]")].flatMap((el) => {
+          const r = el.getBoundingClientRect();
+          return [r.x, r.y, r.width, r.height];
+        }),
+        canvas.width,
+        canvas.height,
+      ].join(",");
+    const before = geometry();
+    const images = new Set();
+    const startTime = document.querySelector('[data-counter="time"]').textContent;
+    for (const id of ["canvas", "slate", "orchid", "midnight"]) {
+      const button = document.querySelector(`[data-skin="${id}"]`);
+      button.click();
+      for (let i = 0; i < 18; i++) {
+        await frame();
+        if (!canvas.isConnected || geometry() !== before) throw Error(`${id} moved or replaced the waveform: ${before} -> ${geometry()}`);
+      }
+      if (document.documentElement.dataset.theme !== id || button.getAttribute("aria-pressed") !== "true") throw Error(id);
+      // Compare coverage, independent of palette changes.
+      const pixels = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+      let count = 0;
+      for (let i = 3; i < pixels.length; i += 4) if (pixels[i] > 0) count++;
+      if (!count) throw Error(`${id} blank waveform`);
+      images.add(count);
+    }
+    return { shapes: images.size, advanced: startTime !== document.querySelector('[data-counter="time"]').textContent };
+  });
+  assert.deepEqual(report, { shapes: 4, advanced: true });
+  await page.locator('[data-role="stop"]').click();
   await openSettings(page);
   assert.equal(await page.locator(".th-card").count(), 5, "four themes plus 跟隨系統");
   assert.equal(await page.locator('.th-card[data-value="midnight"]').getAttribute("aria-checked"), "true");
