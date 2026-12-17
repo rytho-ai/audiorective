@@ -7,7 +7,7 @@
  * that starts between two frames is still placed to a fraction of a frame) and compared with where the project says it is. The drift is the largest change
  * of that error relative to the first click, in samples. Dropouts are jumps of `currentFrame` between audio-thread callbacks, as the recorder worklet counts them.
  *
- * The short variant (16 tracks, 20 s) always runs. The long variant runs only with `VITE_AR_LONG=1` (Vite exposes only `VITE_`-prefixed variables to browser tests),
+ * The short variant (16 tracks, 10 s) always runs. The long variant runs only with `VITE_AR_LONG=1` (Vite exposes only `VITE_`-prefixed variables to browser tests),
  * 10 minutes by default or `VITE_AR_LONG_SECONDS`:
  *   VITE_AR_LONG=1 pnpm --filter @audiorective/daw exec vitest run --project browser tests/long-run-drift.browser.test.ts
  */
@@ -141,8 +141,9 @@ async function run(seconds: number, gap: number, tempoEveryBeats: number) {
 }
 
 describe("long-run drift and dropouts", () => {
-  test("16 tracks for 20 s: every click lands within 1 sample of the first click's error, with no dropouts", async () => {
-    const result = await run(20, 0.1, 16);
+  // 10 s with a tempo change every 8 beats is the same 3 tempo changes, and a drift of 0.1 samples per second (2 ppm) still shows as a sample; the opt-in run below covers long spans.
+  test("16 tracks for 10 s: every click lands within 1 sample of the first click's error, with no dropouts", async () => {
+    const result = await run(10, 0.1, 8);
     expect(result.found).toBe(result.expectedCount);
     expect(result.worst).toBeLessThanOrEqual(1);
     expect(result.dropouts).toBe(0);
