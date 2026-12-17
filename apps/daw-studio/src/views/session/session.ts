@@ -7,7 +7,7 @@ import { MidiRecorder } from "@audiorective/midi/web";
 import type { App } from "../../app";
 import { h, disposer } from "../../dom";
 import { t as tr, type MsgId } from "../../i18n";
-import { trackColor, withAlpha } from "../../colors";
+import { trackColor } from "../../colors";
 import { barStartBeat } from "../../layout";
 import { toast } from "../record/toast";
 import { attachSlider, spawn } from "../../motion";
@@ -497,7 +497,7 @@ export function mountSession(root: HTMLElement, app: App): () => void {
               "data-scene": sc.id,
               "data-clip": clip.id,
               "data-state": "idle",
-              style: `--c:${color};background:${withAlpha(color, 0.2)}`,
+              style: `--c:${color}`,
               title: tr("session.grid.launchClip", { name: names[si]![ti] || t.name }),
             },
             play,

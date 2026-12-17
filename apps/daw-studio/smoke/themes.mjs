@@ -102,6 +102,40 @@ await run("themes", async ({ newStudio, errors }) => {
     return { shapes: images.size, advanced: startTime !== document.querySelector('[data-counter="time"]').textContent };
   });
   assert.deepEqual(report, { shapes: 4, advanced: true });
+
+  // Skins change the face of each control without moving launch or fader targets during playback.
+  for (const [view, selector] of [
+    ["session", ".track-head, .scene-play, .slot[data-clip], .slot-play"],
+    ["mixer", ".mx-strip, .mx-fader input, .mx-ms, .mx-meter"],
+  ]) {
+    await page.locator(`[data-view="${view}"]`).click();
+    await page.locator(selector).first().waitFor();
+    const shapes = await page.evaluate(async (selector) => {
+      const controls = [...document.querySelectorAll(selector)];
+      // Let the horizontal view transition finish before measuring the first skin.
+      for (let el = controls[0]; el; el = el.parentElement) await Promise.all(el.getAnimations().map((a) => a.finished));
+      const geometry = () =>
+        controls
+          .map((el) => {
+            const { x, y, width, height } = el.getBoundingClientRect();
+            return [x, y, width, height].join(",");
+          })
+          .join(";");
+      const before = geometry();
+      const radii = new Set();
+      for (const id of ["canvas", "slate", "orchid", "midnight"]) {
+        document.querySelector(`[data-skin="${id}"]`).click();
+        for (let i = 0; i < 16; i++) {
+          await new Promise(requestAnimationFrame);
+          if (geometry() !== before) throw Error(`${id} shifted controls in ${selector}`);
+        }
+        radii.add(getComputedStyle(controls[0]).borderRadius);
+      }
+      return radii.size;
+    }, selector);
+    assert.equal(shapes, 4, view);
+  }
+  await page.locator('[data-view="arrange"]').click();
   await page.locator('[data-role="stop"]').click();
   await openSettings(page);
   assert.equal(await page.locator(".th-card").count(), 5, "four themes plus 跟隨系統");

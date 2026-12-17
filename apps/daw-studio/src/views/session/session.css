@@ -270,6 +270,7 @@
 }
 
 .slot {
+  background: color-mix(in srgb, var(--c) 20%, transparent);
   position: relative;
   display: flex;
   align-items: center;
@@ -536,6 +537,7 @@
     display: none;
   }
   .slot {
+    --launch-width: 25px;
     gap: 6px;
     padding: 0 6px 0 6px;
   }
@@ -556,4 +558,61 @@
     width: 8px;
     height: 8px;
   }
+}
+
+/* Keep the grid metrics and hit areas identical across skins. */
+[data-theme="slate"] .session :is(.slot, .track-head, .scene-head, .scene-play, .slot-play, .stop-btn) {
+  border-radius: 3px;
+}
+[data-theme="slate"] .track-head {
+  background-image: linear-gradient(color-mix(in srgb, var(--c) 36%, transparent), color-mix(in srgb, var(--c) 12%, transparent));
+}
+[data-theme="slate"] .slot[data-clip] {
+  background: linear-gradient(90deg, var(--well) var(--launch-width, 32px), color-mix(in srgb, var(--c) 36%, var(--panel)) var(--launch-width, 32px));
+}
+[data-theme="slate"] .slot-progress {
+  height: 5px;
+  mask-image: repeating-linear-gradient(90deg, currentColor 0 4px, transparent 4px 6px);
+}
+
+[data-theme="canvas"] .session :is(.track-head, .scene-head, .slot) {
+  border-radius: 5px;
+}
+[data-theme="canvas"] .track-head {
+  background-image: linear-gradient(var(--c) 3px, transparent 3px);
+}
+[data-theme="canvas"] .slot[data-state="idle"] {
+  border-color: transparent;
+}
+[data-theme="canvas"] .slot[data-clip] {
+  background: color-mix(in srgb, var(--c) 17%, var(--panel));
+}
+[data-theme="canvas"] .slot[data-state="idle"] .slot-play {
+  background: transparent;
+}
+[data-theme="canvas"] .slot-play::after {
+  border-left-color: color-mix(in srgb, var(--c) 68%, var(--text));
+}
+[data-theme="canvas"] .slot-progress {
+  height: 100%;
+  background: color-mix(in srgb, var(--sounding) 12%, transparent);
+  box-shadow: 2px 0 var(--sounding);
+}
+[data-theme="canvas"] .slot:not([data-state="playing"]) .slot-progress {
+  visibility: hidden;
+}
+
+[data-theme="orchid"] .session :is(.slot, .track-head, .scene-head) {
+  border-radius: 20px;
+}
+[data-theme="orchid"] .slot[data-clip] {
+  background: linear-gradient(115deg, color-mix(in srgb, var(--c) 40%, var(--panel)), var(--panel));
+}
+[data-theme="orchid"] .slot[data-state="idle"] .slot-play {
+  box-shadow: 0 0 0 2px var(--c);
+}
+[data-theme="orchid"] .slot-progress {
+  height: 4px;
+  border-radius: var(--radius-pill);
+  box-shadow: 0 -2px 9px var(--sounding);
 }
