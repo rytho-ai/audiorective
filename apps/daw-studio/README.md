@@ -13,6 +13,10 @@ pnpm --filter @audiorective/daw-studio dev
 
 The dev server listens on `127.0.0.1:5380` (`--strictPort`). To use another port, pass it through: `pnpm --filter @audiorective/daw-studio exec vite --host 127.0.0.1 --port 5390`.
 
+## Skins
+
+Use the four buttons above the transport to change the palette and arrangement waveform together. Midnight shows filled waveforms, Canvas traces both edges, Slate groups peaks into bars, and Orchid draws a single peak envelope. Switching keeps the same song, scroll position, track heights and zoom. Settings > General also offers Follow system, which selects Canvas in light mode and Midnight in dark mode. The browser remembers the choice.
+
 ## Smoke checks
 
 ```sh

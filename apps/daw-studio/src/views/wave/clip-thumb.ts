@@ -1,12 +1,13 @@
 import { summarizePeaks, type PeakSummary } from "@audiorective/core/peaks";
 import { warpedSourceAt, type AudioClip, type BeatRange } from "@audiorective/daw/project";
 import { HEADER_W } from "../../layout";
-import { token } from "../../theme";
+import { activeTheme, token } from "../../theme";
 
 /**
- * Zoom-aware arrangement waveform of one audio clip: paints only the part of the clip that is on screen, one column per
+ * Zoom-aware arrangement waveform of one audio clip: paints only the part of the clip that is on screen, one peak pair per
  * pixel. File-backed clips draw from their overview peaks until the zoom outgrows it; then the visible source window is
  * read in tiles and summarised finer. In-memory (PCM) clips are summarised straight from their samples.
+ * All four skins draw from those same peaks into the same canvas without changing its bounds.
  */
 
 type Bins = Pick<PeakSummary, "min" | "max" | "framesPerPeak">;
@@ -180,13 +181,21 @@ export function attachZoomThumb(opts: {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, end - start, boxRect.height);
     g.strokeStyle = getComputedStyle(box).getPropertyValue("--waveform-accent").trim() || token("--clip-ink");
-    g.lineWidth = 1;
+    const theme = activeTheme();
+    g.lineWidth = theme === "slate" ? 2.4 : 1;
+    g.lineCap = theme === "slate" ? "round" : "butt";
     const mid = boxRect.height / 2;
     const scale = (mid * 0.9) / (coarse ? extent(coarse) : 1);
     const pcm = !clip.media ? clip.channels : undefined;
+    // Keep sampling at full resolution. Group the resulting peaks for Slate so warp and
+    // tile boundaries are identical to the other skins, even when scrolled into a bar.
+    const barWidth = 4;
+    const first = theme === "slate" ? start - (start % barWidth) : start;
+    const lower: number[] = [];
+    let peak = 0;
     let largest = 0;
     g.beginPath();
-    for (let x = start; x < end; x++) {
+    for (let x = first; x < end; x++) {
       const a = frameAt(x);
       // a column that falls outside the window (a warp's extrapolation) or on a loop wrap draws nothing
       if (a < 0 || a >= frames) continue;
@@ -223,10 +232,53 @@ export function attachZoomThumb(opts: {
         for (const ch of pcm) for (let i = i0; i < i1; i++) ((lo = Math.min(lo, ch[i]!)), (hi = Math.max(hi, ch[i]!)));
       } else include(coarse, a, b);
       const col = x - start + 0.5;
-      g.moveTo(col, Math.max(1, mid - hi * scale - 0.5));
-      g.lineTo(col, Math.min(boxRect.height - 1, mid - lo * scale + 0.5));
+      const top = Math.max(1, mid - hi * scale - 0.5);
+      const bottom = Math.min(boxRect.height - 1, mid - lo * scale + 0.5);
+      switch (theme) {
+        case "midnight":
+          g.moveTo(col, top);
+          g.lineTo(col, bottom);
+          break;
+        case "canvas":
+          g.lineTo(col, top);
+          lower.push(col, bottom);
+          break;
+        case "slate": {
+          peak = Math.max(peak, hi, -lo);
+          if ((x + 1) % barWidth === 0 || x + 1 === end) {
+            const center = x - (x % barWidth) - start + barWidth / 2;
+            const radius = Math.max(0, peak * scale - g.lineWidth / 2);
+            if (peak > 0) {
+              g.moveTo(center, mid - radius);
+              g.lineTo(center, mid + radius);
+            }
+            peak = 0;
+          }
+          break;
+        }
+        case "orchid":
+          g.lineTo(col, Math.max(1, boxRect.height - 1 - Math.max(hi, -lo) * scale * 2));
+          break;
+      }
+    }
+    if (theme === "canvas") {
+      for (let i = lower.length - 2; i >= 0; i -= 2) g.lineTo(lower[i]!, lower[i + 1]!);
+      g.closePath();
+      g.fillStyle = g.strokeStyle;
+      g.globalAlpha = 0.24;
+      g.fill();
+      g.globalAlpha = 1;
     }
     g.stroke();
+    if (theme === "orchid" && largest > 0) {
+      g.lineTo(end - start, boxRect.height);
+      g.lineTo(0, boxRect.height);
+      const fade = g.createLinearGradient(0, 0, 0, boxRect.height);
+      fade.addColorStop(0, g.strokeStyle as string);
+      fade.addColorStop(1, "transparent");
+      g.fillStyle = fade;
+      g.fill();
+    }
     canvas.dataset.framesPerPeak = String(largest);
   };
 
