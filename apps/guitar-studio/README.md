@@ -1,18 +1,26 @@
-# guitar-rig: a guitar pedalboard and amp in the browser
+# Guitar Studio
+
+Play the six strings with the mouse or keys 1–6, press Space to strum, or choose **Play demo**. Move the pickup and microphone, reorder the six pedals, or select **Follow Sound** to trace the next note.
+
+For live input, open **How to play** and choose **Classic Rig**, or append `?classic` to the studio URL. The agent bridge (`?mcp`) also opens Classic Rig.
+
+## Classic Rig
 
 Plug a guitar or microphone into the page and play through a pedalboard (compressor, overdrive, fuzz, chorus, echo, reverb, tremolo, auto wah, vibrato, bit crusher), a three-stage
 valve-style amp and a 2x12 cabinet with a movable microphone. The page has its own test guitar (a plucked string and a riff loop), a tuner, a noise gate,
 a live latency readout, four presets with scenes, and agent tools over MCP. The sound is the `@audiorective/*` packages; the page is plain DOM.
 
 ```
-pnpm --filter @audiorective/guitar-rig dev     # http://127.0.0.1:5399
+pnpm --filter @audiorective/guitar-studio dev     # http://127.0.0.1:5399/guitar-studio/
 ```
 
+For a static deployment, run `pnpm --filter @audiorective/guitar-studio build` after building the dependencies and serve `dist/` at the site root. On a shared demo host, copy both `dist/guitar-studio/` and `dist/guitar-rig/` as siblings. The old path redirects to the studio with its query and fragment intact.
+
 Build the packages the app imports once first: `pnpm --filter @audiorective/core --filter @audiorective/effects --filter @audiorective/analysis --filter @audiorective/recorder --filter @audiorective/mcp build`.
-Audio starts on the first click or key press (a browser rule). `?mcp` (or `?mcp=<port>`) opens the agent bridge, see below. `?buffer=128` asks the context for a
+Audio starts on the first click or key press (a browser rule). `?mcp` (or `?mcp=<port>`) opens the agent bridge, see below. `?classic&buffer=128` asks the context for a
 128-frame callback (`latencyHint`), to see what a small buffer does to the latency readout.
 
-## Playing
+## Playing Classic Rig
 
 - **Input** (the strip under the top bar): Test tone is the built-in guitar (Pluck or Space plays one note, Loop riff repeats a phrase). Guitar input opens the microphone or an audio
   interface with echo cancellation, noise suppression and auto gain off and says what the browser actually applied. Pick a device, set the input gain (dB) and the noise gate.
@@ -50,7 +58,7 @@ recording of the live output. How to connect and every tool: [MCP.md](MCP.md). `
 
 ## Tests
 
-`pnpm --filter @audiorective/guitar-rig test` runs the browser tests (Chromium via Playwright): each processor's declared latency against its impulse, aliasing at full gain,
+`pnpm --filter @audiorective/guitar-studio test` runs the browser tests (Chromium via Playwright): each processor's declared latency against its impulse, aliasing at full gain,
 the cab against a direct convolution, input gain and gate in dB, no click on a mic move, a bypass, a reorder, a removal or a reverb decay change while the riff plays,
 the fuzz against a native `WaveShaperNode`, and the tuner on each string of the test guitar.
 

@@ -25,6 +25,7 @@ export interface Session {
   rig: PresetData;
 }
 
+// Keep the original keys so existing Classic Rig presets and sessions survive the rename.
 const STORE_KEY = "guitar-rig/v1/presets";
 const SESSION_KEY = "guitar-rig/v1/session";
 
