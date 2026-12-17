@@ -21,11 +21,11 @@ export interface ConsolePanelProps {
 /** Presentational console, one quiet column: no state, no engine. */
 export function ConsolePanel({ items, onVolume, onMute, onPick, onUnmount }: ConsolePanelProps) {
   return (
-    <section aria-label="控制台" className="sg-console">
+    <section aria-label="Mixer" className="sg-console">
       <div className="sg-console-head">
-        <span>控制台</span>
+        <span>Mixer</span>
         <button className="sg-text-btn" onClick={onUnmount}>
-          卸載
+          Hide
         </button>
       </div>
       {items.map((it) => (
@@ -41,17 +41,17 @@ export function ConsolePanel({ items, onVolume, onMute, onPick, onUnmount }: Con
               min={0}
               max={100}
               value={it.volume}
-              aria-label={it.name + " 音量"}
+              aria-label={it.name + " volume"}
               onChange={(e) => onVolume(it.id, Number(e.target.value))}
             />
           </div>
           <button
             className={"sg-text-btn" + (it.muted ? " sg-amber" : "")}
             aria-pressed={it.muted}
-            aria-label={(it.muted ? "取消靜音 " : "靜音 ") + it.name}
+            aria-label={(it.muted ? "Unmute " : "Mute ") + it.name}
             onClick={() => onMute(it.id)}
           >
-            {it.muted ? "已靜音" : "靜音"}
+            {it.muted ? "Muted" : "Mute"}
           </button>
         </div>
       ))}
@@ -61,10 +61,10 @@ export function ConsolePanel({ items, onVolume, onMute, onPick, onUnmount }: Con
 
 export function ConsoleUnmounted({ onMount }: { onMount: () => void }) {
   return (
-    <section aria-label="控制台已卸載" className="sg-console-off">
-      <span>控制台拆掉了，聲音還在。</span>
+    <section aria-label="Mixer hidden" className="sg-console-off">
+      <span>Mixer hidden. Audio is still playing.</span>
       <button className="sg-text-btn sg-amber" onClick={onMount}>
-        重新掛上
+        Show mixer
       </button>
     </section>
   );

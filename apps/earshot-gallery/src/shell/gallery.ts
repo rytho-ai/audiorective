@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import { CSS2DRenderer } from "three/examples/jsm/renderers/CSS2DRenderer.js";
+import { buildRemix } from "./remix-stage";
+import { galleryAmbience, maxNotes, notes, layers } from "../remix";
 import { HudStore } from "./store";
 import { buildBird, buildFountain, buildRadio, buildTable, buildTurntable, buildVisitor, type Exhibit } from "./models";
 import { buildRoom } from "./room";
@@ -64,6 +66,13 @@ export function createGallery(container: HTMLElement): GalleryInternal {
   const { plinth, turntable } = buildTurntable();
   room.add(plinth);
   scene.add(turntable);
+  const recordLight = new THREE.Mesh(
+    new THREE.RingGeometry(0.84, 0.89, 64).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: "#ff6651", toneMapped: false }),
+  );
+  recordLight.position.y = LAYOUT.turntable.platterTop + 0.004;
+  recordLight.visible = false;
+  turntable.add(recordLight);
   const tb = buildTable(aniso);
   scene.add(tb.table);
   const radio = buildRadio();
@@ -94,6 +103,7 @@ export function createGallery(container: HTMLElement): GalleryInternal {
 
   const cameras = {
     firstPerson: new THREE.PerspectiveCamera(62, 1, 0.05, 60),
+    remix: new THREE.PerspectiveCamera(42, 1, 0.1, 80),
     topDown: new THREE.PerspectiveCamera(36, 1, 0.1, 80),
   };
   const blendCam = new THREE.PerspectiveCamera(60, 1, 0.05, 80);
@@ -101,6 +111,12 @@ export function createGallery(container: HTMLElement): GalleryInternal {
 
   /* ── events ── */
   const listeners: Listeners = {
+    remix: new Set(),
+    strike: new Set(),
+    clearNotes: new Set(),
+    birdCall: new Set(),
+    swim: new Set(),
+    ambience: new Set(),
     pick: new Set(),
     drop: new Set(),
     toggle: new Set(),
@@ -118,6 +134,29 @@ export function createGallery(container: HTMLElement): GalleryInternal {
   let view: ViewMode = "firstPerson";
   let blend = 1; // 0..1 transition progress; 1 = settled
   let blendFrom: ViewMode = "firstPerson";
+  const remix = buildRemix(
+    v.visitor,
+    (mix) => {
+      hud.set({ mix });
+      emit("remix", mix);
+    },
+    (index) => {
+      const { recording, noteCount } = hud.get();
+      emit("strike", index, recording);
+      if (recording) hud.set({ noteCount: noteCount + 1, recording: noteCount + 1 < maxNotes });
+    },
+    (swimming) => {
+      hud.set({ swimming });
+      emit("swim", swimming);
+    },
+    () => api.toggleRecording(),
+  );
+  scene.add(remix.stage);
+  const savedPosition = new THREE.Vector3();
+  let radioOnTable = false;
+  const tableRotation = new THREE.Quaternion();
+  let savedYaw = 0,
+    savedPitch = 0;
   let t = 0;
   const removedFrom: Partial<Record<ExhibitId, THREE.Object3D | null>> = {};
 
@@ -130,10 +169,45 @@ export function createGallery(container: HTMLElement): GalleryInternal {
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
     const k = keyName(e);
+    if (!hud.get().playing) return;
+    if (view === "remix") {
+      if (k === "h" && !e.repeat) {
+        api.setGuide(!hud.get().guide);
+        return;
+      }
+      if (hud.get().guide) return;
+      if (!e.repeat && k === "b") {
+        api.callBird();
+        return;
+      }
+      if (!e.repeat && k === "p") {
+        api.visit("pool");
+        return;
+      }
+      if (!e.repeat && k === "t") {
+        api.visit("radio");
+        return;
+      }
+      const n = Number(k) - 5;
+      const key = notes[n] !== undefined ? n : layers[Number(k) - 1];
+      if (k === " " || key !== undefined) {
+        e.preventDefault();
+        if (!e.repeat) remix.jump(key);
+        return;
+      }
+      if (k === "l" && !e.repeat) {
+        api.toggleRecording();
+        return;
+      }
+      if (k === "r" && !e.repeat) {
+        api.resetMix();
+        return;
+      }
+    }
     if (k.startsWith("Arrow")) e.preventDefault();
     if (!e.repeat) {
       if (k === "v") api.setView(view === "firstPerson" ? "topDown" : "firstPerson");
-      else if (k === "b") carryBack();
+      else if (view !== "remix" && k === "b") carryBack();
     }
     down.add(k);
   };
@@ -214,8 +288,23 @@ export function createGallery(container: HTMLElement): GalleryInternal {
     emit("drop", "turntable");
   }
 
+  const remixTarget = (e: PointerEvent) => {
+    const exhibit = hitExhibit(e);
+    if (exhibit === "bird") return exhibit;
+    return remix.hit(raycaster) ?? exhibit ?? (raycaster.intersectObject(turntable, true).length ? "radio" : null);
+  };
   const onPointerDown = (e: PointerEvent) => {
     if (e.button !== 0) return;
+    if (view === "remix") {
+      const target = remixTarget(e);
+      if (target === "bird") api.callBird();
+      else if (target === "fountain") {
+        const water = new THREE.Vector3();
+        if (floorPoint(e, 0.4, water)) remix.swimTo(water.x, water.z);
+      } else if (target === "radio") api.visit("radio");
+      else if (target !== null) remix.jump(target);
+      return;
+    }
     renderer.domElement.setPointerCapture(e.pointerId);
     const id = hitExhibit(e);
     if (!id) {
@@ -240,6 +329,10 @@ export function createGallery(container: HTMLElement): GalleryInternal {
   };
 
   const onPointerMove = (e: PointerEvent) => {
+    if (view === "remix") {
+      renderer.domElement.style.cursor = remixTarget(e) !== null ? "pointer" : "";
+      return;
+    }
     const g = gesture;
     if (g.kind === "none") {
       const id = hitExhibit(e);
@@ -309,13 +402,15 @@ export function createGallery(container: HTMLElement): GalleryInternal {
     const h = Math.max(1, container.clientHeight);
     renderer.setSize(w, h, false);
     labels.setSize(w, h);
-    for (const c of [cameras.firstPerson, cameras.topDown, blendCam]) {
+    for (const c of [cameras.firstPerson, cameras.topDown, cameras.remix, blendCam]) {
       c.aspect = w / h;
       c.updateProjectionMatrix();
     }
     // keep the room framed on narrow screens
     cameras.topDown.zoom = Math.min(1, w / h / 1.4 + 0.15);
     cameras.topDown.updateProjectionMatrix();
+    cameras.remix.zoom = Math.min(1, w / h / 1.32);
+    cameras.remix.updateProjectionMatrix();
   };
   const ro = new ResizeObserver(resize);
   ro.observe(container);
@@ -325,6 +420,8 @@ export function createGallery(container: HTMLElement): GalleryInternal {
   const topTarget = new THREE.Vector3(0.3, 0.6, -0.7);
   cameras.topDown.position.set(6.4, 9.8, 8.4);
   cameras.topDown.lookAt(topTarget);
+  cameras.remix.position.set(0, 5.7, 8.15);
+  cameras.remix.lookAt(0, 0.6, 0.5);
   const poseFirst = () => {
     const c = cameras.firstPerson;
     c.position.set(v.visitor.position.x, LAYOUT.eye, v.visitor.position.z);
@@ -333,6 +430,10 @@ export function createGallery(container: HTMLElement): GalleryInternal {
   };
 
   function updateCamera() {
+    if (view === "remix") {
+      rendered = cameras.remix;
+      return;
+    }
     poseFirst();
     cameras.topDown.updateMatrixWorld();
     if (blend < 1) {
@@ -354,6 +455,7 @@ export function createGallery(container: HTMLElement): GalleryInternal {
    * After the labels are placed, each exhibit placard in turn (fountain, radio, bird) is lifted by CSS `translate` (which stacks on the
    * renderer's own transform) just far enough to clear everything placed before it. The table's own label stops saying "empty" when the radio is on it. */
   const DODGE = [0, -26, -52, 26, 52, -78, 78, -104, 104, -130, 130, -156, 156];
+  const shifts: Partial<Record<ExhibitId, number>> = {};
   const lift: Partial<Record<ExhibitId, number>> = {};
   const overlaps = (a: DOMRect, b: DOMRect) => a.left < b.right + 6 && a.right > b.left - 6 && a.top < b.bottom + 4 && a.bottom > b.top - 4;
   const setLineText = (e: HTMLElement, text: string) => {
@@ -361,21 +463,37 @@ export function createGallery(container: HTMLElement): GalleryInternal {
   };
   function declutterPlacards() {
     const onTable = ex.radio.object.parent === tb.tableSpot;
-    setLineText(tb.sub, onTable ? "收音機在上面" : "空著，可以放東西");
+    setLineText(tb.sub, onTable ? "Radio on table" : "Drop the radio here");
     tb.label.position.x = onTable ? -0.8 : 0; // step aside so the radio's stem does not cross it
     const settled = blend >= 1;
+    const bounds = labels.domElement.getBoundingClientRect();
+    const mixer = container.parentElement?.querySelector<HTMLElement>(".sg-console-slot");
     const placed: DOMRect[] = Array.from(labels.domElement.querySelectorAll<HTMLElement>(".sg-plac-table .sg-card, .sg-plac-you"))
       .filter((el) => el.offsetParent)
       .map((el) => el.getBoundingClientRect());
+    if (mixer && bounds.width < 660) placed.push(mixer.getBoundingClientRect());
     for (const id of ["fountain", "radio", "bird"] as const) {
       const el = ex[id].placard;
       let next = 0;
       if (settled && el.offsetParent) {
-        const r = ex[id].card.getBoundingClientRect();
+        const card = ex[id].card;
+        const r = card.getBoundingClientRect();
+        const left = r.left - (shifts[id] ?? 0);
+        // Keep labels readable near the edge, without pulling off-screen exhibits into view.
+        const shift =
+          left + r.width > bounds.left && left < bounds.right ? THREE.MathUtils.clamp(left, bounds.left + 8, bounds.right - 8 - r.width) - left : 0;
+        if (shift !== (shifts[id] ?? 0)) {
+          shifts[id] = shift;
+          card.style.translate = shift ? shift + "px" : "";
+        }
+        r.x = left + shift;
         const cur = lift[id] ?? 0;
         const at = (d: number) => new DOMRect(r.left, r.top - cur + d, r.width, r.height);
         const base = id === "radio" && onTable ? -34 : 0; // on the table the placard rides higher, clear of the model
-        next = DODGE.map((d) => d + base).find((d) => !placed.some((o) => overlaps(at(d), o))) ?? base;
+        const options = DODGE.map((d) => d + base);
+        if (bounds.width < 660) options.push(182, 208, 234, 260, 286, 312, 338, 364, 390);
+        next =
+          options.find((d) => at(d).top >= bounds.top + 4 && at(d).bottom <= bounds.bottom - 4 && !placed.some((o) => overlaps(at(d), o))) ?? base;
         placed.push(at(next));
       }
       if (next !== (lift[id] ?? 0)) {
@@ -390,20 +508,30 @@ export function createGallery(container: HTMLElement): GalleryInternal {
   const fwd = new THREE.Vector2();
   const right = new THREE.Vector2();
   let birdPhase = L.bird.phase0;
+  const birdTarget = new THREE.Vector3();
+  let companion = 0;
 
   function step(dt: number) {
     t += dt;
     turntable.rotation.y = (t / L.turntable.period) * TAU;
+
     birdPhase = L.bird.phase0 + (t / L.bird.period) * TAU;
     const B = L.bird;
+    const follow = view === "remix" && hud.get().following;
+    companion = view === "remix" ? THREE.MathUtils.damp(companion, follow ? 1 : 0, 4, dt) : 0;
+    birdGuide.visible = hud.get().present.bird && companion < 0.1;
     bird.object.position.set(B.cx + Math.cos(birdPhase) * B.ax, B.y + Math.sin(birdPhase) * B.dy, B.cz + Math.sin(birdPhase) * B.az);
-    bird.object.rotation.y = Math.atan2(-Math.sin(birdPhase) * B.ax, Math.cos(birdPhase) * B.az);
+    const listener = v.visitor.position;
+    birdTarget.set(listener.x + (listener.x > 2.85 ? -0.57 : 0.57), listener.y + 1.04 + Math.sin(t * 4) * 0.07, listener.z - 0.16);
+    bird.object.position.lerp(birdTarget, companion);
+    bird.object.scale.setScalar(1 - 0.42 * companion);
+    bird.object.rotation.y = (1 - companion) * Math.atan2(-Math.sin(birdPhase) * B.ax, Math.cos(birdPhase) * B.az) - companion * 0.56;
 
     // head turn
     const turn = (down.has("ArrowLeft") ? 1 : 0) - (down.has("ArrowRight") ? 1 : 0);
     const tilt = (down.has("ArrowUp") ? 1 : 0) - (down.has("ArrowDown") ? 1 : 0);
-    v.visitor.rotation.y += turn * 1.7 * dt;
-    v.head.rotation.x += tilt * 1.1 * dt;
+    if (view !== "remix") v.visitor.rotation.y += turn * 1.7 * dt;
+    if (view !== "remix") v.head.rotation.x += tilt * 1.1 * dt;
     clampPitch();
 
     // walk
@@ -415,11 +543,14 @@ export function createGallery(container: HTMLElement): GalleryInternal {
     if (down.has("s")) stepDir.sub(fwd);
     if (down.has("d")) stepDir.add(right);
     if (down.has("a")) stepDir.sub(right);
-    if (stepDir.lengthSq() > 0) stepDir.normalize().multiplyScalar(L.walkSpeed);
+    if (stepDir.lengthSq() > 0) stepDir.normalize().multiplyScalar(view === "remix" ? 3.3 : L.walkSpeed);
     vel.lerp(stepDir, 1 - Math.exp(-dt * 14));
-    const lim = L.halfRoom - 0.4;
-    v.visitor.position.x = THREE.MathUtils.clamp(v.visitor.position.x + vel.x * dt, -lim, lim);
-    v.visitor.position.z = THREE.MathUtils.clamp(v.visitor.position.z + vel.y * dt, -lim, lim);
+    if (view === "remix") remix.step(dt, t, vel);
+    else {
+      const lim = L.halfRoom - 0.4;
+      v.visitor.position.x = THREE.MathUtils.clamp(v.visitor.position.x + vel.x * dt, -lim, lim);
+      v.visitor.position.z = THREE.MathUtils.clamp(v.visitor.position.z + vel.y * dt, -lim, lim);
+    }
 
     // radio drag / return
     if (dragging && radio.object.parent) {
@@ -449,16 +580,24 @@ export function createGallery(container: HTMLElement): GalleryInternal {
     if (blend < 1) blend = Math.min(1, blend + dt / 0.75);
     // the two walls between a top-down camera and the room are cut away
     const cut = view === "topDown" ? blend > 0.35 : blend < 0.65 && blendFrom === "topDown";
-    room.getObjectByName("wall1")!.visible = !cut;
+    room.getObjectByName("wall1")!.visible = !cut && view !== "remix";
     room.getObjectByName("wall3")!.visible = !cut;
     roomParts.update(t);
     for (const id of ids) ex[id].update(t, dt);
     updateCamera();
 
     emit("frame", dt);
+    const { recording, noteCount } = hud.get();
+    recordLight.visible = view === "remix" && (recording || noteCount > 0);
+    if (view === "remix") {
+      recordLight.material.color.set(recording ? "#ff4b39" : "#72ffce");
+      remix.updateTape(t, recording, noteCount);
+    }
     renderer.render(scene, rendered);
-    labels.render(scene, rendered);
-    declutterPlacards();
+    if (view !== "remix") {
+      labels.render(scene, rendered);
+      declutterPlacards();
+    }
     emit("afterRender");
   }
 
@@ -492,10 +631,59 @@ export function createGallery(container: HTMLElement): GalleryInternal {
       head: v.head,
     },
     hud,
+    setGuide(guide) {
+      down.clear();
+      vel.set(0, 0);
+      hud.set({ guide });
+    },
+    jumpTo(key) {
+      if (view === "remix") remix.jump(key);
+    },
+    changeSound(id) {
+      const a = hud.get().ambience;
+      api.setAmbience(id === "bird" ? { ...a, owl: !a.owl } : { ...a, surf: !a.surf });
+    },
+    setAmbience(ambience) {
+      bird.setOwl(ambience.owl);
+      fountain.setSurf(ambience.surf);
+      hud.set({ ambience });
+      emit("ambience", ambience);
+    },
+    keyLights: remix.keyLights,
+    loopDisplay: { phase: 0, notes: [] },
+    callBird() {
+      if (view === "remix" && hud.get().present.bird) {
+        hud.set({ following: !hud.get().following });
+        if (hud.get().following) emit("birdCall");
+      }
+    },
+    visit(id) {
+      if (view === "remix") remix.jump(id === "pool" && hud.get().swimming ? "shore" : id);
+    },
+    toggleRecording() {
+      const { noteCount, recording } = hud.get();
+      if (view === "remix" && noteCount < maxNotes) hud.set({ recording: !recording });
+    },
+    clearNotes() {
+      hud.set({ noteCount: 0, recording: false });
+      emit("clearNotes");
+    },
+    resetMix() {
+      if (view === "remix") {
+        vel.set(0, 0);
+        hud.set({ following: false });
+        remix.reset();
+        api.clearNotes();
+        api.setAmbience(galleryAmbience);
+      }
+    },
     emit,
     on(event, cb) {
       (listeners[event] as Set<typeof cb>).add(cb);
       return () => void (listeners[event] as Set<typeof cb>).delete(cb);
+    },
+    setLayerLevel(key, level) {
+      remix.levels[key] = level;
     },
     setSounding: (id, level) => ex[id].setLevel(level),
     setMuted: (id, m) => ex[id].setMuted(m),
@@ -513,12 +701,18 @@ export function createGallery(container: HTMLElement): GalleryInternal {
         removedFrom[id] = o.parent;
         o.parent?.remove(o);
       }
-      if (id === "bird") birdGuide.visible = present;
+      if (id === "bird" && !present) hud.set({ following: false });
       hud.set({ present: { ...hud.get().present, [id]: present } });
     },
     isPresent: (id) => hud.get().present[id],
     setLabel: (id, info) => ex[id].setInfo(info),
     setCompass: (items: CompassItem[]) => hud.set({ compass: items }),
+    setLoadPercent(loadPercent) {
+      hud.set({ loadPercent });
+    },
+    setLoading(status) {
+      hud.set({ loading: status });
+    },
     setPlaying(p) {
       hud.set({ playing: p });
       container.classList.toggle("is-entry", !p);
@@ -527,7 +721,46 @@ export function createGallery(container: HTMLElement): GalleryInternal {
       if (mode === view) return;
       blendFrom = blend < 1 ? (rendered === cameras.topDown ? "topDown" : "firstPerson") : view;
       view = mode;
-      blend = 0;
+      const changingGame = mode === "remix" || blendFrom === "remix";
+      if (changingGame) {
+        down.clear();
+        vel.set(0, 0);
+        onPointerCancel();
+        const game = mode === "remix";
+        labels.domElement.hidden = game;
+        remix.visible(game);
+        radio.object.visible = !game;
+        fountain.setPlayable(game);
+        hud.set({ swimming: false, following: false });
+        if (game) {
+          radioOnTable = radio.object.parent === tb.tableSpot;
+          if (radioOnTable) {
+            tableRotation.copy(radio.object.quaternion);
+            turntable.add(radio.object);
+            radio.object.position.set(L.radioHome.x, L.radioHome.y, L.radioHome.z);
+            radio.object.rotation.set(0, 0, 0);
+          }
+          savedPosition.copy(v.visitor.position);
+          savedYaw = yawOf();
+          savedPitch = v.head.rotation.x;
+          v.head.rotation.x = 0;
+          remix.reset();
+          api.setAmbience(galleryAmbience);
+        } else {
+          if (radioOnTable) {
+            tb.tableSpot.add(radio.object);
+            radio.object.position.set(0, 0, 0);
+            radio.object.quaternion.copy(tableRotation);
+          }
+          v.visitor.position.copy(savedPosition);
+          v.visitor.rotation.y = savedYaw;
+          v.head.rotation.x = savedPitch;
+          emit("remix", null);
+          api.clearNotes();
+          api.setAmbience(galleryAmbience);
+        }
+      }
+      blend = changingGame ? 1 : 0;
       hud.set({ view: mode });
       emit("view", mode);
     },

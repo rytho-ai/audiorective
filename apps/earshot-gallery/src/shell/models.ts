@@ -108,15 +108,15 @@ interface ExhibitOpts {
 
 /** What an exhibit's label says; the app feeds it, the shell only lays it out. */
 export interface ExhibitInfo {
-  /** what it is, before the distance while not picked ("固定不動") */
+  /** what it is, before the distance while not picked ("Stationary") */
   kind: string;
-  /** live distance and direction ("2.0 公尺 · 左前 40°") */
+  /** live distance and direction ("2.0 m · Front left 40°") */
   where: string;
   /** one sentence, shown only while picked */
   detail?: string;
   /** link shown only while picked */
   action?: { text: string; onClick: () => void };
-  /** quiet text after the action link ("或直接拖過去") */
+  /** quiet text after the action link ("or drag the radio") */
   alt?: string;
 }
 
@@ -266,7 +266,7 @@ export function buildRadio(): Exhibit {
     object: g,
     model: m,
     hit,
-    name: "旋轉收音機",
+    name: "Radio",
     placardAt: [0, 0.72, 0],
     ring: [0.28, 1.35, 0.012],
     light: [0, 0.4, 0.2],
@@ -275,7 +275,7 @@ export function buildRadio(): Exhibit {
 
 /* ───────────────────────── bird ───────────────────────── */
 
-export function buildBird(): Exhibit {
+export function buildBird() {
   const g = new THREE.Group();
   g.name = "bird";
   const m = new THREE.Group();
@@ -308,17 +308,31 @@ export function buildBird(): Exhibit {
     wings.push(pivot);
   }
   m.rotation.z = 0.22;
+  const owl = new THREE.Group();
+  const plum = std("#955fb2", { emissive: "#712981", emissiveIntensity: 0.55 });
+  const amber = std("#ffbc47", { emissive: "#ffae22", emissiveIntensity: 0.6 });
+  const iris = std("#181326");
+  const breast = mesh(new THREE.SphereGeometry(0.146, 20, 16), plum);
+  breast.scale.z = 1.35;
+  owl.add(breast, mesh(new THREE.SphereGeometry(0.162, 20, 16), plum, 0, 0.082, 0.14));
+  for (const side of [-1, 1]) {
+    owl.add(mesh(new THREE.ConeGeometry(0.06, 0.125, 8), plum, 0.104 * side, 0.215, 0.13));
+    owl.add(mesh(new THREE.SphereGeometry(0.067, 14, 10), amber, 0.07 * side, 0.11, 0.267));
+    owl.add(mesh(new THREE.SphereGeometry(0.038, 14, 10), iris, 0.07 * side, 0.122, 0.311));
+  }
+  owl.visible = false;
+  m.add(owl);
 
   const hit = new THREE.Mesh(new THREE.SphereGeometry(0.55, 12, 8), new THREE.MeshBasicMaterial());
   hit.visible = false;
   g.add(hit);
 
-  return makeExhibit({
+  const exhibit = makeExhibit({
     id: "bird",
     object: g,
     model: m,
     hit,
-    name: "飛鳥",
+    name: "Bird",
     placardAt: [0, 0.62, 0],
     ring: [0.35, 1.6, 0],
     light: [0, 0.3, 0],
@@ -328,11 +342,20 @@ export function buildBird(): Exhibit {
       wings[1]!.rotation.z = -f;
     },
   });
+  return {
+    ...exhibit,
+    setOwl(on: boolean) {
+      owl.visible = on;
+      body.visible = head.visible = bk.visible = tail.visible = !on;
+      for (const wing of wings)
+        for (const feather of wing.children) (feather as THREE.Mesh).material = on ? plum : feather === wing.children[0] ? deep : teal;
+    },
+  };
 }
 
 /* ───────────────────────── fountain ───────────────────────── */
 
-export function buildFountain(): Exhibit {
+export function buildFountain() {
   const g = new THREE.Group();
   g.name = "fountain";
   const m = new THREE.Group();
@@ -349,9 +372,19 @@ export function buildFountain(): Exhibit {
   rim.rotation.x = Math.PI / 2;
   m.add(rim);
   m.add(mesh(new THREE.CylinderGeometry(0.8, 0.8, 0.02, 48), water, 0, 0.34, 0));
-  m.add(mesh(new THREE.CylinderGeometry(0.07, 0.1, 0.72, 16), stone, 0, 0.7, 0));
-  m.add(mesh(new THREE.CylinderGeometry(0.2, 0.1, 0.08, 24), stone, 0, 1.06, 0));
+  const spout = new THREE.Group();
+  spout.add(
+    mesh(new THREE.CylinderGeometry(0.07, 0.1, 0.72, 16), stone, 0, 0.7, 0),
+    mesh(new THREE.CylinderGeometry(0.2, 0.1, 0.08, 24), stone, 0, 1.06, 0),
+  );
+  m.add(spout);
+  const surface = new THREE.RingGeometry(0.001, 0.81, 64, 24).rotateX(-Math.PI / 2);
+  const waves = mesh(surface, std("#24798c", { emissive: "#104252", emissiveIntensity: 0.48, roughness: 0.2, side: THREE.DoubleSide }), 0, 0.42, 0);
+  waves.visible = false;
+  m.add(waves);
 
+  let playable = false,
+    surf = false;
   const N = 160;
   const pos = new Float32Array(N * 3);
   const geo = new THREE.BufferGeometry();
@@ -375,22 +408,45 @@ export function buildFountain(): Exhibit {
   hit.visible = false;
   g.add(hit);
 
-  return makeExhibit({
+  const exhibit = makeExhibit({
     id: "fountain",
     object: g,
     model: m,
     hit,
-    name: "噴泉",
+    name: "Fountain",
     placardAt: [0, 1.8, 0],
     ring: [1.0, 2.5, 0.015],
     light: [0, 1.4, 0],
     tick(t, _dt, level) {
+      if (waves.visible) {
+        const points = surface.attributes.position!;
+        for (let i = 0; i < points.count; i++) {
+          const phase = points.getZ(i) * 9 + points.getX(i) * 2 - t * 3.1;
+          const edge = 1 - THREE.MathUtils.smoothstep(Math.hypot(points.getX(i), points.getZ(i)), 0.53, 0.81);
+          points.setY(
+            i,
+            edge *
+              (surf
+                ? (0.018 + level * 0.096) * Math.sin(phase)
+                : 0.013 * Math.cos(phase + points.getX(i) * 6) * Math.sin(t * 2 + points.getZ(i) * 10)),
+          );
+        }
+        points.needsUpdate = true;
+        surface.computeVertexNormals();
+        if (surf) return;
+      }
       const arms = 6;
       for (let i = 0; i < N; i++) {
         const jet = i % (arms + 1);
         const s = (t * (0.7 + 0.1 * level) + (i / N) * 7.3 + ((i * 0.618) % 1)) % 1;
         const up = 4 * s * (1 - s);
-        if (jet === 0) {
+        if (playable) {
+          const a = -0.7 + (i % 5) * 0.35;
+          const r = 0.78 - 0.26 * s;
+          pos[i * 3] = Math.sin(a) * r;
+          pos[i * 3 + 1] = 0.41 + up * (0.14 + 0.12 * level);
+          pos[i * 3 + 2] = -Math.cos(a) * r;
+        } else if (jet === 0) {
           pos[i * 3] = Math.sin(i * 12.9) * 0.03;
           pos[i * 3 + 1] = 1.1 + up * (0.85 + 0.2 * level);
           pos[i * 3 + 2] = Math.cos(i * 7.7) * 0.03;
@@ -405,6 +461,24 @@ export function buildFountain(): Exhibit {
       geo.attributes.position!.needsUpdate = true;
     },
   });
+  return {
+    ...exhibit,
+    setPlayable(on: boolean) {
+      playable = on;
+      g.scale.set(on ? 1.34 : 1, 1, on ? 1.34 : 1);
+      hit.position.y = on ? 0.26 : 0.95;
+      hit.scale.y = on ? 0.28 : 1;
+      waves.visible = on || surf;
+      spout.visible = !on && !surf;
+      drops.visible = !surf;
+    },
+    setSurf(on: boolean) {
+      surf = on;
+      waves.visible = playable || on;
+      drops.visible = !on;
+      spout.visible = !on && !playable;
+    },
+  };
 }
 
 /* ───────────────── turntable, table, visitor ───────────────── */
@@ -488,10 +562,10 @@ export function buildTable(aniso: number): {
   line.position.set(0, T.topY + 0.004, 0);
   table.add(line);
 
-  const tp = makePlacard("木桌");
+  const tp = makePlacard("Table");
   tp.root.classList.add("sg-plac-table");
   const sub = tp.card.querySelector<HTMLElement>(".sg-card-line")!;
-  setText(sub, "空著，可以放東西");
+  setText(sub, "Drop the radio here");
   const label = new CSS2DObject(tp.root);
   label.position.set(0, T.topY + 0.3, 0);
   table.add(label);
@@ -551,7 +625,7 @@ export function buildVisitor(): { visitor: THREE.Group; head: THREE.Object3D; fi
 
   const you = document.createElement("div");
   you.className = "sg-plac sg-plac-you";
-  you.textContent = "你";
+  you.textContent = "You";
   const label = new CSS2DObject(you);
   label.position.set(0, 0.42, 0);
   head.add(label);

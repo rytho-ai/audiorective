@@ -4,10 +4,10 @@ import "./shell.css";
 export function LeavePage({ onEnter }: { onEnter: () => void }) {
   return (
     <main className="sg-leave">
-      <h1>展廳關燈了，等你回來</h1>
-      <p>再走進來時你會回到入口；收音機留在你離開時的位置，其他展品照舊。</p>
+      <h1>Until next time</h1>
+      <p>You’ll return to the entrance. The radio will stay where you left it.</p>
       <button className="sg-text-btn sg-amber" onClick={onEnter}>
-        回到展廳
+        Return to gallery
       </button>
     </main>
   );
