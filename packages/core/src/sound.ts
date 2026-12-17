@@ -1,3 +1,4 @@
+import { LiveExpression } from "./live-expression";
 import { cell, readonlyCell, type Cell, type ReadonlyCell } from "./Cell";
 
 /** A note name such as "C4" or "F#3" (C4 is MIDI 60). */
@@ -106,6 +107,19 @@ export interface Voice {
    * Stopping a voice that has not started yet drops it silently (`playing` goes false, `started` stays false). Calling it again after the release does nothing.
    */
   stop(when?: number): void;
+  /** Change one built-in buffer voice. Returns false after release or for a time at or beyond its stop. Supply pitch or one gain field. Omitted lanes keep their schedules. */
+  express?(target: {
+    /** Finite cents added to the scored pitch including detune. Initially 0. */
+    pitchCents?: number;
+    /** Nonnegative multiplier of the scored level, initially 1. Mutually exclusive with gainFactor. */
+    gain?: number;
+    /** Nonnegative factor times the live multiplier at when, instead of gain. Use gain: 1 to restore the score. */
+    gainFactor?: number;
+    /** Absolute audio seconds. Defaults to now, clamped to now and the onset. */
+    when?: number;
+    /** Linear transition in nonnegative seconds from the current gesture at when, replacing later values in that lane. Default 0. */
+    ramp?: number;
+  }): boolean;
 }
 
 const SOUND_ERROR = 'Sound needs a note name like "C4", an AudioBuffer or a sound factory function.';
@@ -237,11 +251,8 @@ function resolveVoice(
       if (region.loop.end !== undefined) source.loopEnd = region.loop.end;
       return { output: shape(source), sources: [source], own: undefined, start: [region.offset, undefined] };
     }
-    const left = Math.max(0, sound.duration - region.offset);
-    const played = region.span === undefined ? left : Math.min(region.span, left);
-    // A pitch curve changes the speed along the way: the source then ends by itself when its buffer does.
-    const own = hit.expression?.pitch?.length ? undefined : played / (rate * 2 ** ((hit.detune ?? 0) / 1200));
-    return { output: shape(source), sources: [source], own, start: [region.offset, region.span] };
+    // Pitch can change mid-note. Let the source exhaust its buffer or span at the actual rate.
+    return { output: shape(source), sources: [source], own: undefined, start: [region.offset, region.span] };
   }
   const made = sound(context, hit) as unknown;
   if (isSourceNode(made)) return { output: made, sources: [made], own: undefined };
@@ -283,6 +294,8 @@ class PlayedVoice implements Voice {
   private explicit: number | null = null;
   private open = 0;
   private done = false;
+  private live?: LiveExpression;
+  readonly express?: Voice["express"];
 
   constructor(context: BaseAudioContext, sound: Sound, destination: AudioNode, hit: SoundHit, release: () => number, options: PlaySoundOptions) {
     const hold = options.hold ?? true;
@@ -303,6 +316,20 @@ class PlayedVoice implements Voice {
     this.gain = new GainNode(context, { gain: hit.velocity });
     output.connect(this.gain);
     this.gain.connect(destination);
+    if (start) {
+      this.express = (target) => {
+        if (this.done || context.state === "closed") return false;
+        const stop = Math.min(this.heldEnd, this.explicit ?? Infinity);
+        if (context.currentTime >= stop) return false;
+        this.live ??= new LiveExpression(
+          sources[0] as AudioBufferSourceNode,
+          output,
+          this.gain,
+          Boolean(hit.detune || hit.expression?.pitch?.length),
+        );
+        return this.live.apply(target, hit.when, stop);
+      };
+    }
     // A voice scheduled ahead has not started until its time; a timer aligned to audio time, like PadBank's cleanup timer, flips the cell.
     if (hit.when > context.currentTime) {
       this.begun.value = false;
@@ -315,7 +342,7 @@ class PlayedVoice implements Voice {
       else source.start(hit.when);
     }
     if (own !== undefined) for (const source of sources) source.stop(hit.when + own);
-    else if (hold && Number.isFinite(hit.duration)) {
+    else if ((!start || options.loop) && hold && Number.isFinite(hit.duration)) {
       this.heldEnd = hit.when + Math.max(0, hit.duration);
       this.fade();
     }
@@ -325,6 +352,7 @@ class PlayedVoice implements Voice {
   private fade(): void {
     const at = Math.min(this.heldEnd, this.explicit ?? Infinity);
     if (!Number.isFinite(at)) return;
+    this.live?.freeze(at);
     const { gain } = this.gain;
     gain.cancelScheduledValues(0);
     gain.setValueAtTime(this.velocity, at);
@@ -384,6 +412,7 @@ class PlayedVoice implements Voice {
     this.gain.disconnect();
     if (this.freed) return;
     this.freed = true;
+    this.live?.dispose();
     this.onFree?.();
   }
 

@@ -15,6 +15,8 @@ predates that API. See the "Version mismatches" note in the skill.
 
 ### Added
 
+- **core:** [Voice.express](docs/core-playback.md#voices) bends and fades individual buffer hits on the audio clock. Live changes preserve the written expression curves.
+
 - **effects:** `Chorus` and `ChorusOptions` provide a modulated short delay with rate in Hz and depth in milliseconds. `Phaser` accepts a schedulable `feedback` control, off by default. See [Chorus and Phaser](docs/effects-builtin.md#chorus-and-phaser).
 
 ### Changed
