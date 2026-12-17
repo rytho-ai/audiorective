@@ -186,7 +186,7 @@ await run("comments", async ({ newStudio, browser, errors }) => {
   await page.locator('[data-task="comment"]').click();
   await page.waitForFunction(() => window.app.project.extension && document.querySelector(".cm-pin.agent"), null, { timeout: 15_000 });
   list = await comments(page);
-  const agent = list.find((c) => c.author === "助理");
+  const agent = list.find((c) => c.author === "Assistant");
   assert.ok(agent, "the assistant's comment is saved under its writer id");
   assert.equal(agent.trackId, undefined);
   assert.ok(agent.end > agent.start, "a range over the stretch it talks about");
@@ -209,7 +209,7 @@ await run("comments", async ({ newStudio, browser, errors }) => {
   await page.locator('[data-act="undo-agent"]').click();
   await page.waitForFunction(() => !document.querySelector(".cm-pin.agent"));
   assert.equal(
-    (await comments(page)).some((c) => c.author === "助理"),
+    (await comments(page)).some((c) => c.author === "Assistant"),
     false,
   );
   assert.equal((await comments(page)).length, 6, "the person's comments stay");
@@ -233,7 +233,7 @@ await run("comments", async ({ newStudio, browser, errors }) => {
   );
   await page.locator('.cm-panel [data-cm-filter="agent"]').click();
   assert.equal(await items().count(), 1);
-  assert.equal(await items().first().getAttribute("data-author"), "助理");
+  assert.equal(await items().first().getAttribute("data-author"), "Assistant");
   await page.locator('.cm-panel [data-cm-filter="me"]').click();
   assert.equal(await items().count(), 6);
   await page.locator('.cm-panel [data-cm-filter="open"]').click();

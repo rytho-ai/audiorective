@@ -54,7 +54,7 @@ export type Lang = "en" | "zh-Hant";
 
 export const settings = {
   // appearance
-  lang: defineSetting<Lang>("lang", "en", oneOf("en", "zh-Hant")),
+  lang: defineSetting<Lang>("language.v2", "en", oneOf("en", "zh-Hant")),
   layout: defineSetting<LayoutId>("layout", "console"),
   skin: defineSetting<SkinId>("skin", "dark", oneOf("dark", "paper")),
   /** Console waveforms: two parallel columns in the centre, or strips stacked above the decks */

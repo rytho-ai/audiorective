@@ -36,7 +36,7 @@ export function missingKeys() {
   const zh = Object.keys(tables["zh-Hant"]);
   return { missingZh: en.filter((k) => !(k in tables["zh-Hant"])), missingEn: zh.filter((k) => !(k in tables.en)) };
 }
-export const languageNames: Record<Lang, string> = { en: "English", "zh-Hant": "繁體中文" };
+export const languageNames: Record<Lang, string> = { en: "English", "zh-Hant": "Traditional Chinese" };
 
 /** English text of a key, whatever the active language: tool names and descriptions stay stable across a language switch. */
 export function tEn(key: string, params?: Record<string, string | number>): string {

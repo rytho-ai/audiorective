@@ -76,7 +76,7 @@ export async function run(name, body, { budget = 150_000 } = {}) {
     const url = `http://127.0.0.1:${port}/`;
     /** A fresh browser context (own storage, so no autosave carries over) with a booted studio page. */
     const newStudio = async (opts = {}) => {
-      const lang = opts.lang ?? "zh-Hant"; // every smoke pins the UI language (a fresh context has none saved); `lang: "en"` for the English pass
+      const lang = opts.lang === undefined ? "zh-Hant" : opts.lang; // null exercises the real first launch
       const context =
         opts.context ??
         (await browser.newContext({ acceptDownloads: true, permissions: ["microphone"], viewport: opts.viewport ?? { width: 1440, height: 900 } }));
@@ -94,7 +94,8 @@ export async function run(name, body, { budget = 150_000 } = {}) {
       // pin the language before the app boots, but only when nothing is saved yet so a reload keeps the user's choice
       await page.addInitScript((language) => {
         try {
-          if (!localStorage.getItem("studio-settings-v1")) localStorage.setItem("studio-settings-v1", JSON.stringify({ language }));
+          if (language && !localStorage.getItem("studio-settings-v1"))
+            localStorage.setItem("studio-settings-v1", JSON.stringify({ language, languageVersion: 1 }));
         } catch {
           /* storage blocked */
         }

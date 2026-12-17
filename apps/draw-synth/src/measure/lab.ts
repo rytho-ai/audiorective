@@ -142,7 +142,7 @@ async function runStudy(src: DrawEngine, spec: StudySpec, phases: number, slots:
     }
   }
   for (const r of Object.values(out)) for (const k of ["worstDRel", "worstMStep", "worstBriefRatio", "worstChange"] as const) r[k] = +r[k].toFixed(4);
-  const need = spec.kind === "linear" ? 0.75 : 0.25; // a spliced 變形 switch is judged on the same samples as the change: a miss means the check is blind
+  const need = spec.kind === "linear" ? 0.75 : 0.25; // a spliced Morph switch is judged on the same samples as the change: a miss means the check is blind
   const valid = out.hardSwitch.flagged >= out.hardSwitch.trials * need && out.noChange.flagged === 0;
   return {
     kind: spec.kind,
@@ -237,7 +237,7 @@ export function controlStudy(src: DrawEngine, c: ControlChange, o: SwapOptions) 
         base: (e) => e.setKnob("morph", from),
         target: (e) => e.setKnob("morph", c.value),
         change: (e) => void e.setKnob("morph", c.value),
-        hardTable: sineWave(), // 變形 at its far end is a sine: switching the table to one in a single frame is the step a blend with no glide would make
+        hardTable: sineWave(), // Morph at its far end is a sine: switching the table to one in a single frame is the step a blend with no glide would make
       },
       o.phases,
       o.slots,

@@ -28,7 +28,7 @@ export class DrawSynthApp {
     sh.on("knob", ({ name, value }) => this.with((e) => e.setKnob(name, value)));
     sh.on("fader", ({ name, value }) => {
       this.with((e) => e.setFader(name, value));
-      if (name === "tempo") sh.setFader("tempo", value, `速度 ${Math.round(bpmOf(value))}`);
+      if (name === "tempo") sh.setFader("tempo", value, `Speed ${Math.round(bpmOf(value))}`);
     });
     sh.on("fmRatio", (d) => this.with((e) => e.stepRatio(d)));
     sh.on("fmDepth", (v) => this.with((e) => e.setDepth(v)));
@@ -68,7 +68,7 @@ export class DrawSynthApp {
       else e.start();
       this.shell.setPlaying(e.playing);
     } catch (err) {
-      this.shell.showNotice("error", `音訊無法啟動：${String(err)}`);
+      this.shell.showNotice("error", `Audio could not start: ${String(err)}`);
       console.error(err);
     }
   }
@@ -79,7 +79,7 @@ export class DrawSynthApp {
     for (const k of ["fuzz", "smooth", "morph"] as const) sh.setKnob(k, e.knobs[k]);
     sh.setFader("drive", e.faders.drive);
     sh.setFader("volume", e.faders.volume);
-    sh.setFader("tempo", e.faders.tempo, `速度 ${Math.round(bpmOf(e.faders.tempo))}`);
+    sh.setFader("tempo", e.faders.tempo, `Speed ${Math.round(bpmOf(e.faders.tempo))}`);
     sh.setFmDepth(e.depth);
   }
   /** The live click readout: the last `n` finished replacements, and how many the output meter flagged. */
@@ -129,6 +129,6 @@ export class DrawSynthApp {
     const done = e.replacements.filter((r) => r.flagged !== undefined).slice(-20);
     const clicks = done.filter((r) => r.flagged).length;
     this.clicks = { perSec, flagged: clicks, of: done.length };
-    this.shell.setStatus(`替換 ${perSec}/秒 · 爆音 ${clicks}/${done.length} · 發聲 ${e.synth.sounding}/建立 ${e.synth.notesOn}`);
+    this.shell.setStatus(`Replace ${perSec}/ s · Clicks ${clicks}/${done.length} · Play ${e.synth.sounding}/Create ${e.synth.notesOn}`);
   }
 }

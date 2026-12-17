@@ -123,13 +123,13 @@ await run("mcp", async ({ newStudio, errors }) => {
     );
     assert.equal(added.status, "applied");
     assert.equal(added.comment.startBeat, 64, "bar 17 of 4/4 is beat 64");
-    assert.equal(added.comment.author, "助理");
+    assert.equal(added.comment.author, "Assistant");
     const song = parse(await client.callTool({ name: "add_comment", arguments: { startBeat: 8, endBeat: 16, text: "a whole-song remark" } }));
     const id = added.comment.id;
     const replied = parse(await client.callTool({ name: "reply_comment", arguments: { id, text: "maybe sidechain it" } }));
     assert.deepEqual(
       replied.comment.replies.map((r) => [r.author, r.text]),
-      [["助理", "maybe sidechain it"]],
+      [["Assistant", "maybe sidechain it"]],
     );
     assert.equal(parse(await client.callTool({ name: "resolve_comment", arguments: { id, resolved: true } })).comment.resolved, true);
     assert.equal(parse(await client.callTool({ name: "list_comments", arguments: { resolved: false } })).count, 1);
@@ -149,11 +149,11 @@ await run("mcp", async ({ newStudio, errors }) => {
       const m = await import("/src/views/comments/model.ts");
       return JSON.parse(JSON.stringify(m.allComments(window.app.project)));
     });
-    const mine = stored.filter((c) => c.author === "助理");
+    const mine = stored.filter((c) => c.author === "Assistant");
     assert.equal(mine.length, 2);
     assert.equal(stored.find((c) => c.id === id).resolved, true);
     await page.locator('[data-role="comment-panel-toggle"]').click();
-    await page.locator('[data-comment-item][data-author="助理"]').first().waitFor();
+    await page.locator('[data-comment-item][data-author="Assistant"]').first().waitFor();
     await page.waitForFunction(() => document.querySelector(".cm-pin.agent"));
     const violet = await page.evaluate(() => {
       const probe = document.createElement("i");
@@ -312,7 +312,7 @@ await run("mcp", async ({ newStudio, errors }) => {
       undone.push(r.content[0].text.slice(0, 60));
       const left = await page.evaluate(async () => {
         const m = await import("/src/views/comments/model.ts");
-        return m.allComments(window.app.project).filter((c) => c.author === "助理").length;
+        return m.allComments(window.app.project).filter((c) => c.author === "Assistant").length;
       });
       if (left === 0 && (await page.evaluate((id) => window.app.project.tracks.find((x) => x.id === id).volume, info.id)) !== 0.5) break;
     }

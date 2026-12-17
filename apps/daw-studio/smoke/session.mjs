@@ -83,7 +83,7 @@ await run("session", async ({ newStudio }) => {
   await page.locator('[data-role="capture-start"]').fill(String(from));
   await page.locator('[data-role="capture-start"]').press("Tab");
   await page.locator('[data-role="capture-run"]').click();
-  await waitToast(page, /已擷取 前奏 → 主歌/);
+  await waitToast(page, /已擷取 Intro → Verse/);
   const clipsAfter = await page.evaluate(() => window.app.project.tracks.reduce((n, t) => n + t.clips.length, 0));
   assert.ok(clipsAfter > clipsBefore, `capture added clips (${clipsBefore} -> ${clipsAfter})`);
   const rendered = await renderRange(page, region);

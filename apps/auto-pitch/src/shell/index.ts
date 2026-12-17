@@ -1,16 +1,16 @@
 // The auto-pitch shell: draws, and emits. No audio, no AudioContext, no detection, no shifting, no measuring.
 // API reference: ../../SHELL.md
 import "./styles.css";
-import { clamp, msToPos, noteName, NAMES, posToMs, SCALE_ZH, scaleMask, signedText } from "./scale";
+import { clamp, msToPos, noteName, NAMES, posToMs, SCALE_LABEL, scaleMask, signedText } from "./scale";
 import { createStage } from "./stage";
 import type { EventName, ErrorStat, Needles, Numbers, Scale, Shell, ShellEvents, ShellState, Source } from "./types";
 
 export type * from "./types";
 
 const SOURCES: [Source, string][] = [
-  ["mic", "麥克風"],
-  ["test", "測試人聲"],
-  ["vox", "人聲錄音"],
+  ["mic", "Microphone"],
+  ["test", "Test voice"],
+  ["vox", "Vocal clip"],
 ];
 const SCALES: Scale[] = ["chromatic", "major", "minor"];
 const WHITE: [number, string][] = [
@@ -30,43 +30,43 @@ const BLACK: [number, string, number][] = [
   [10, "A#", 6],
 ];
 const METER_SEGS = 14;
-const FOOT_BASE = "數字為最近 4 秒的實測（對輸入與輸出各偵測一次）。";
+const FOOT_BASE = "Measured over the last 4 seconds at input and output.";
 
 const TEMPLATE = `
 <main class="booth">
   <header class="top">
     <div class="brand">
-      <span class="onair" data-r="lamp" role="status" aria-label="待機"><i></i>ON AIR</span>
+      <span class="onair" data-r="lamp" role="status" aria-label="Ready"><i></i>ON AIR</span>
       <div class="ttl">
-        <h1>即時修音</h1>
-        <span>戴上耳機開口唱，每個音都會被拉到你選的音階上最近的那一個。</span>
+        <h1>Live Pitch Correction</h1>
+        <span>Sing with headphones on. Each note moves to the nearest pitch in your scale.</span>
       </div>
     </div>
     <div class="tools">
-      <span class="phones" title="請戴耳機，喇叭的聲音會被麥克風收進去">請戴耳機，避免回授</span>
-      <div class="inmeter"><span>輸入</span><div class="segs" data-r="meter" role="meter" aria-label="輸入音量" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">${"<i></i>".repeat(METER_SEGS)}</div></div>
-      <div class="pillseg" data-r="srcSeg" role="group" aria-label="聲源">${SOURCES.map(([v, l]) => `<button data-src="${v}" aria-pressed="false">${l}</button>`).join("")}</div>
+      <span class="phones" title="Use headphones to keep playback out of the mic">Wear headphones to avoid feedback</span>
+      <div class="inmeter"><span>Input</span><div class="segs" data-r="meter" role="meter" aria-label="Input level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">${"<i></i>".repeat(METER_SEGS)}</div></div>
+      <div class="pillseg" data-r="srcSeg" role="group" aria-label="Source">${SOURCES.map(([v, l]) => `<button data-src="${v}" aria-pressed="false">${l}</button>`).join("")}</div>
     </div>
   </header>
 
-  <section class="stage" aria-label="音高軌跡">
+  <section class="stage" aria-label="Pitch trace">
     <canvas data-r="ribbon"></canvas>
     <div class="legend">
-      <span><i class="l1"></i>你唱的音高</span>
-      <span><i class="l2"></i>修正後的目標</span>
-      <button data-r="stopBtn" class="ghost" hidden>停止</button>
+      <span><i class="l1"></i>Your pitch</span>
+      <span><i class="l2"></i>Target pitch</span>
+      <button data-r="stopBtn" class="ghost" hidden>Stop</button>
     </div>
     <div class="start" data-r="start">
-      <p>選右上角的聲源，或直接開始</p>
-      <button class="go" data-src="test">開始：測試人聲<small>合成的、有點走音的一段唱腔</small></button>
-      <div class="go-row"><button class="go-alt" data-src="vox">人聲錄音</button><button class="go-alt" data-src="mic">麥克風</button></div>
+      <p>Choose a source above or start here</p>
+      <button class="go" data-src="test">Start test voice<small>A synthesized vocal slightly off pitch</small></button>
+      <div class="go-row"><button class="go-alt" data-src="vox">Vocal clip</button><button class="go-alt" data-src="mic">Microphone</button></div>
     </div>
-    <div class="note-msg" data-r="msg" role="alert" hidden><span data-r="msgText"></span><button data-r="msgClose" aria-label="關閉訊息">×</button></div>
+    <div class="note-msg" data-r="msg" role="alert" hidden><span data-r="msgText"></span><button data-r="msgClose" aria-label="Dismiss">×</button></div>
   </section>
 
-  <aside class="panel" aria-label="目前音高">
-    <span class="cap">現在這個音</span>
-    <div class="bigrow"><b data-r="noteBig" class="dim">—</b><span data-r="noteSub">等你開口</span></div>
+  <aside class="panel" aria-label="Current pitch">
+    <span class="cap">Current note</span>
+    <div class="bigrow"><b data-r="noteBig" class="dim">—</b><span data-r="noteSub">Sing a note</span></div>
     <svg class="meter" viewBox="0 0 272 170" aria-hidden="true">
       <path d="M 26 150 A 110 110 0 0 1 246 150" fill="none" stroke="#3a2c46" stroke-width="14" stroke-linecap="round"/>
       <path d="M 102 45.4 A 110 110 0 0 1 170 45.4" fill="none" stroke="#ffb347" stroke-width="14" stroke-linecap="round" opacity=".55"/>
@@ -75,48 +75,48 @@ const TEMPLATE = `
       <line data-r="needleFix" class="needle" x1="136" y1="150" x2="136" y2="50" stroke="#ffb347" stroke-width="4" stroke-linecap="round" opacity=".25"/>
       <circle cx="136" cy="150" r="9" fill="#ffb347"/>
     </svg>
-    <div class="mlabels"><span>−50 偏低</span><span>準</span><span>偏高 +50</span></div>
+    <div class="mlabels"><span>−50 Flat</span><span>In tune</span><span>Sharp +50</span></div>
     <div class="legend2">
-      <span><i class="r"></i> 原本 <b data-r="rawTxt">—</b></span>
-      <span class="amb"><i class="f"></i> 修正後 <b data-r="fixTxt">—</b></span>
+      <span><i class="r"></i> Dry <b data-r="rawTxt">—</b></span>
+      <span class="amb"><i class="f"></i> Tuned <b data-r="fixTxt">—</b></span>
     </div>
     <div class="knobrow">
-      <div class="knob" data-r="knob" role="slider" tabindex="0" aria-label="修正速度（機器感到自然）" aria-valuemin="0" aria-valuemax="100" aria-valuenow="20"><div class="hand" data-r="hand"></div></div>
+      <div class="knob" data-r="knob" role="slider" tabindex="0" aria-label="Retune speed, robotic to natural" aria-valuemin="0" aria-valuemax="100" aria-valuenow="20"><div class="hand" data-r="hand"></div></div>
       <div class="kinfo">
-        <span class="cap2">修正速度</span>
+        <span class="cap2">Retune speed</span>
         <output data-r="speedOut">25 ms</output>
-        <span class="cap2">機器感 ←→ 自然</span>
+        <span class="cap2">Robotic ←→ Natural</span>
       </div>
     </div>
   </aside>
 
   <section class="band">
     <div class="kcol">
-      <span class="cap" data-r="scaleCap">音階 · C 大調</span>
-      <div class="kbd" data-r="kbd" role="group" aria-label="主音（點一個琴鍵）"></div>
+      <span class="cap" data-r="scaleCap">Scale · C Major</span>
+      <div class="kbd" data-r="kbd" role="group" aria-label="Root note (select a key)"></div>
     </div>
     <div class="ctrls">
-      <div class="chips" data-r="scaleSeg" role="group" aria-label="音階">${SCALES.map((s) => `<button data-v="${s}">${SCALE_ZH[s]}</button>`).join("")}</div>
-      <button class="bypass" data-r="bypass" aria-pressed="false">略過修正，聽原聲</button>
-      <label class="wet" title="乾濕比：0% 是原聲，100% 是全修正"><span>乾濕</span><input type="range" data-r="wet" min="0" max="100" value="100" aria-label="乾濕比"><output data-r="wetOut">100%</output></label>
+      <div class="chips" data-r="scaleSeg" role="group" aria-label="Scale">${SCALES.map((s) => `<button data-v="${s}">${SCALE_LABEL[s]}</button>`).join("")}</div>
+      <button class="bypass" data-r="bypass" aria-pressed="false">Bypass correction</button>
+      <label class="wet" title="Mix: 0% dry, 100% fully tuned"><span>Mix</span><input type="range" data-r="wet" min="0" max="100" value="100" aria-label="Dry / wet"><output data-r="wetOut">100%</output></label>
     </div>
     <div class="nums">
-      <div><span class="cap2">修正前誤差</span><span class="num"><b data-r="bMed">–</b><small> 音分</small></span><span class="sub" data-r="bSub">取最近 4 秒中位</span></div>
-      <div><span class="cap2">修正後誤差</span><span class="num amb"><b data-r="aMed">–</b><small> 音分</small></span><span class="sub" data-r="aSub">對輸出再偵測一次</span></div>
-      <div><span class="cap2">麥克風到耳機</span><span class="num"><b data-r="latTotal">–</b><small> ms</small></span><span class="sub" data-r="latSub">啟動後量測</span></div>
+      <div><span class="cap2">Input error</span><span class="num"><b data-r="bMed">–</b><small> cents</small></span><span class="sub" data-r="bSub">4 s median</span></div>
+      <div><span class="cap2">Output error</span><span class="num amb"><b data-r="aMed">–</b><small> cents</small></span><span class="sub" data-r="aSub">Measured after correction</span></div>
+      <div><span class="cap2">Mic to headphones</span><span class="num"><b data-r="latTotal">–</b><small> ms</small></span><span class="sub" data-r="latSub">Measured on start</span></div>
     </div>
   </section>
 
   <p class="foot"><span>${FOOT_BASE}</span><span data-r="footExtra"></span></p>
 
   <details class="exam">
-    <summary>延遲與數字怎麼來的</summary>
+    <summary>How we measure</summary>
     <ul>
-      <li><b>延遲是實測的</b>：移調延遲用離線脈衝量到取樣；輸入與輸出延遲來自瀏覽器與裝置的回報。</li>
-      <li><b>前後誤差</b>：偵測輸入與輸出的音高，各自對最近的音階音算音分差，取中位數。</li>
-      <li><b>換目標音時保持乾淨</b>：修正速度越慢越自然，越快越像機器；改音階或主音時監聽不中斷。</li>
+      <li><b>Measured latency</b>: An offline impulse measures pitch shift delay. The browser and device report input and output latency.</li>
+      <li><b>Pitch error</b>: We measure the median distance in cents to the nearest scale note before and after correction.</li>
+      <li><b>Smooth note changes</b>: Slower correction sounds natural. Faster settings sound robotic. Change scale or root without interrupting playback.</li>
     </ul>
-    <p class="fine" data-r="latDetail">延遲啟動後量測。</p>
+    <p class="fine" data-r="latDetail">Latency is measured on start.</p>
   </details>
 </main>`;
 
@@ -148,7 +148,7 @@ export function createShell(host: HTMLElement): Shell {
     b.style.left = x + "px";
     b.textContent = name;
     b.dataset.pc = String(pc);
-    b.setAttribute("aria-label", "主音 " + name);
+    b.setAttribute("aria-label", "Root " + name);
     b.onclick = () => {
       S.key = pc;
       render();
@@ -160,7 +160,7 @@ export function createShell(host: HTMLElement): Shell {
   WHITE.forEach(([pc, n], i) => mkKey(pc, n, "w", i * 68));
   BLACK.forEach(([pc, n, i]) => mkKey(pc, n, "k", i * 68 - 20));
 
-  const speedLabel = () => (S.speedMs <= 0 ? "瞬間" : `${Math.round(S.speedMs)} ms`);
+  const speedLabel = () => (S.speedMs <= 0 ? "Instant" : `${Math.round(S.speedMs)} ms`);
   function render() {
     const mask = scaleMask(S.key, S.scale);
     for (const b of kbBtns) {
@@ -170,21 +170,21 @@ export function createShell(host: HTMLElement): Shell {
       b.setAttribute("aria-pressed", String(pc === S.key));
     }
     R.kbd.classList.toggle("off", S.scale === "chromatic");
-    R.scaleCap.textContent = S.scale === "chromatic" ? "音階 · 半音階" : `音階 · ${NAMES[S.key]} ${SCALE_ZH[S.scale]}`;
+    R.scaleCap.textContent = S.scale === "chromatic" ? "Scale · Chromatic" : `Scale · ${NAMES[S.key]} ${SCALE_LABEL[S.scale]}`;
     for (const b of R.scaleSeg.children) b.classList.toggle("on", (b as HTMLElement).dataset.v === S.scale);
     for (const b of R.srcSeg.children) b.setAttribute("aria-pressed", String((b as HTMLElement).dataset.src === S.source));
     const pos = msToPos(S.speedMs);
     R.speedOut.textContent = speedLabel();
     R.hand.style.transform = `rotate(${-135 + 2.7 * pos}deg)`;
     R.knob.setAttribute("aria-valuenow", String(Math.round(pos)));
-    R.knob.setAttribute("aria-valuetext", S.speedMs <= 0 ? "瞬間（機器感）" : `約 ${Math.round(S.speedMs)} 毫秒`);
+    R.knob.setAttribute("aria-valuetext", S.speedMs <= 0 ? "Instant (robotic)" : `About ${Math.round(S.speedMs)} ms`);
     (R.wet as HTMLInputElement).value = String(Math.round(S.mix * 100));
     R.wetOut.textContent = Math.round(S.mix * 100) + "%";
     R.bypass.setAttribute("aria-pressed", String(S.bypass));
-    R.bypass.textContent = S.bypass ? "已略過：你聽到的是原聲" : "略過修正，聽原聲";
+    R.bypass.textContent = S.bypass ? "Bypassed · Dry signal" : "Bypass correction";
     const lamp = R.lamp;
     lamp.classList.toggle("on", S.running);
-    lamp.setAttribute("aria-label", S.running ? "運轉中" : "待機");
+    lamp.setAttribute("aria-label", S.running ? "Live" : "Ready");
     R.start.classList.toggle("hide", S.running);
     R.stopBtn.hidden = !S.running;
   }
@@ -317,7 +317,7 @@ export function createShell(host: HTMLElement): Shell {
   raf = requestAnimationFrame(frame);
 
   const stat = (v: number | null | undefined) => (v === null || v === undefined || !Number.isFinite(v) ? "–" : v.toFixed(0));
-  const sub = (s: ErrorStat | undefined, idle: string) => (s && s.p90 !== null && Number.isFinite(s.p90) ? `P90 ${stat(s.p90)} 音分` : idle);
+  const sub = (s: ErrorStat | undefined, idle: string) => (s && s.p90 !== null && Number.isFinite(s.p90) ? `P90 ${stat(s.p90)} cents` : idle);
   const ms1 = (v: number | null) => (v === null || !Number.isFinite(v) ? "–" : v.toFixed(1));
 
   const shell: Shell = {
@@ -359,14 +359,16 @@ export function createShell(host: HTMLElement): Shell {
       if (!n) {
         big.textContent = "—";
         big.classList.add("dim");
-        R.noteSub.textContent = S.running ? "沒聽到音高" : "等你開口";
+        R.noteSub.textContent = S.running ? "No pitch detected" : "Sing a note";
         R.rawTxt.textContent = "—";
         return;
       }
       big.textContent = noteName(n.detectedMidi);
       big.classList.remove("dim");
       R.noteSub.textContent =
-        Math.abs(n.cents) < 3 ? "很準" : `${n.cents < 0 ? "偏低" : "偏高"} ${Math.abs(n.cents).toFixed(0)} 音分 · 目標 ${noteName(n.targetMidi)}`;
+        Math.abs(n.cents) < 3
+          ? "On pitch"
+          : `${n.cents < 0 ? "Flat" : "Sharp"} ${Math.abs(n.cents).toFixed(0)} cents · Target ${noteName(n.targetMidi)}`;
       R.rawTxt.textContent = signedText(n.cents);
     },
     setNeedles(n) {
@@ -377,17 +379,17 @@ export function createShell(host: HTMLElement): Shell {
     setNumbers(n: Partial<Numbers>) {
       if (n.before) {
         R.bMed.textContent = stat(n.before.median);
-        R.bSub.textContent = sub(n.before, "取最近 4 秒中位");
+        R.bSub.textContent = sub(n.before, "4 s median");
       }
       if (n.after) {
         R.aMed.textContent = stat(n.after.median);
-        R.aSub.textContent = sub(n.after, "對輸出再偵測一次");
+        R.aSub.textContent = sub(n.after, "Measured after correction");
       }
       if (n.latency) {
         const L = n.latency;
         R.latTotal.textContent = ms1(L.totalMs);
-        R.latSub.textContent = L.parts.length ? L.parts.map((p) => `${p.label} ${ms1(p.ms)} ms`).join(" ＋ ") : "啟動後量測";
-        R.latDetail.textContent = L.detail ?? "延遲啟動後量測。";
+        R.latSub.textContent = L.parts.length ? L.parts.map((p) => `${p.label} ${ms1(p.ms)} ms`).join(" ＋ ") : "Measured on start";
+        R.latDetail.textContent = L.detail ?? "Latency is measured on start.";
       }
     },
     setRunning(b) {
@@ -400,7 +402,7 @@ export function createShell(host: HTMLElement): Shell {
         level = 0;
         R.noteBig.textContent = "—";
         R.noteBig.classList.add("dim");
-        R.noteSub.textContent = "等你開口";
+        R.noteSub.textContent = "Sing a note";
         R.rawTxt.textContent = R.fixTxt.textContent = "—";
       }
       render();

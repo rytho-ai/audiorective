@@ -4,7 +4,7 @@ import { createShell, SKINS, type Shell, type SkinName, type ViewName } from "./
 const shell: Shell = createShell(document.getElementById("stage")!, { skin: "field" });
 
 // ---------- top bar: skins and views ----------
-const VIEW_LABELS: Record<ViewName, string> = { angle: "斜角", top: "俯視", front: "正面", side: "側面", screen: "螢幕" };
+const VIEW_LABELS: Record<ViewName, string> = { angle: "Angle", top: "Top", front: "Front", side: "Side", screen: "Screen" };
 const hex = (n: number) => "#" + n.toString(16).padStart(6, "0");
 const skinBar = document.querySelector<HTMLElement>(".devices")!;
 const viewBar = document.querySelector<HTMLElement>(".views")!;

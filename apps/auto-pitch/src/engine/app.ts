@@ -34,14 +34,17 @@ function micFailure(e: unknown): { kind: MessageKind; text: string } {
   switch (name) {
     case "NotAllowedError":
     case "SecurityError":
-      return { kind: "denied", text: "麥克風權限被拒絕了。請在瀏覽器網址列允許使用麥克風後再按一次，或先改用「測試人聲」或「人聲錄音」。" };
+      return { kind: "denied", text: "Microphone access denied. Allow access in the address bar or try Test voice or Vocal clip." };
     case "NotFoundError":
     case "OverconstrainedError":
-      return { kind: "no-device", text: "找不到麥克風。請接上麥克風後再試，或先改用「測試人聲」或「人聲錄音」。" };
+      return { kind: "no-device", text: "No microphone found. Connect one or try Test voice or Vocal clip." };
     case "NotReadableError":
-      return { kind: "error", text: "麥克風被別的程式佔用，無法開啟。請關掉佔用它的程式，或先改用其他輸入。" };
+      return { kind: "error", text: "Microphone busy. Close other apps using it or choose another source." };
     default:
-      return { kind: "error", text: `無法開啟麥克風（${name || (e instanceof Error ? e.message : String(e))}）。其他輸入仍可使用。` };
+      return {
+        kind: "error",
+        text: `Cannot open microphone (${name || (e instanceof Error ? e.message : String(e))}). Other sources are still available.`,
+      };
   }
 }
 
@@ -154,7 +157,7 @@ export class AutoPitchApp {
       () => undefined,
       (e) => {
         console.error("auto-pitch job failed", e);
-        this.shell.showMessage("error", `發生錯誤：${e instanceof Error ? e.message : String(e)}`);
+        this.shell.showMessage("error", `Error: ${e instanceof Error ? e.message : String(e)}`);
       },
     );
   }
@@ -307,7 +310,7 @@ export class AutoPitchApp {
           this.shell.setRunning(false);
           this.shell.setFootnote(null);
           this.shell.setInputLevel(0);
-          this.shell.showMessage("unplugged", "麥克風已中斷（可能被拔掉了）。請重新接上後再按「麥克風」，或改用「測試人聲」或「人聲錄音」。");
+          this.shell.showMessage("unplugged", "Microphone disconnected. Reconnect it or try Test voice or Vocal clip.");
         });
       });
     });
@@ -315,11 +318,11 @@ export class AutoPitchApp {
   }
 
   private describeMic(r: MicReport): string {
-    const onoff = (v: boolean | undefined) => (v === false ? "關" : v === true ? "開" : "不明");
+    const onoff = (v: boolean | undefined) => (v === false ? "Off" : v === true ? "On" : "Unknown");
     const off3 = r.echoCancellation === false && r.noiseSuppression === false && r.autoGainControl === false;
     return (
-      `麥克風「${r.label || "?"}」：回音消除 ${onoff(r.echoCancellation)} · 降噪 ${onoff(r.noiseSuppression)} · 自動增益 ${onoff(r.autoGainControl)}` +
-      ` · ${r.sampleRate ?? "?"} Hz · ${r.channelCount ?? "?"} ch${off3 ? "" : "（警告：瀏覽器沒有關閉語音處理）"}`
+      `Mic “${r.label || "?"}”: Echo cancellation ${onoff(r.echoCancellation)} · Noise reduction ${onoff(r.noiseSuppression)} · Auto gain ${onoff(r.autoGainControl)}` +
+      ` · ${r.sampleRate ?? "?"} Hz · ${r.channelCount ?? "?"} ch${off3 ? "" : " (Warning: Voice processing is still on)"}`
     );
   }
 
@@ -332,14 +335,14 @@ export class AutoPitchApp {
   /** The latency readout: input and output from the platform, processing from the impulse and the detector's declared window and hop. */
   private latencyParts(audio: AutoPitchAudio) {
     let inputMs: number | null = 0; // test voice and vox.mp3 are generated in the page: no capture device, no input latency
-    let inputNote = "測試人聲與人聲錄音是在頁面內產生的，沒有輸入裝置延遲";
+    let inputNote = "Test voice and Vocal clip have no device input latency";
     if (this.current === "mic" && audio.mic) {
       const r = audio.micReport();
       inputMs = r.latency !== undefined ? r.latency * 1000 : null;
       inputNote =
         r.latency !== undefined
-          ? `麥克風 track 回報輸入延遲 ${(r.latency * 1000).toFixed(1)} ms`
-          : "瀏覽器沒有回報麥克風輸入延遲（track settings 沒有 latency）";
+          ? `Reported microphone latency ${(r.latency * 1000).toFixed(1)} ms`
+          : "No microphone latency reported (no latency in track settings)";
     }
     const ctx = audio.ctx;
     const base = ctx.baseLatency ?? 0;
@@ -350,9 +353,9 @@ export class AutoPitchApp {
     if (this.latencyReads.length > 120) this.latencyReads.shift();
     const heardMedian = median(this.latencyReads);
     const outputNote =
-      `輸出：baseLatency ${(base * 1000).toFixed(1)} ms + outputLatency ${outLat > 0 ? (outLat * 1000).toFixed(1) + " ms" : "未回報"}` +
+      `Output: baseLatency ${(base * 1000).toFixed(1)} ms + outputLatency ${outLat > 0 ? (outLat * 1000).toFixed(1) + " ms" : "Not reported"}` +
       (heardMedian !== null
-        ? `；時間對照（currentTime − heard）中位數 ${heardMedian.toFixed(1)} ms，含 graph 延遲 ${((audio.engine.latency.value / ctx.sampleRate) * 1000).toFixed(1)} ms`
+        ? `. Median clock offset (currentTime − heard)  ${heardMedian.toFixed(1)} ms, including graph latency ${((audio.engine.latency.value / ctx.sampleRate) * 1000).toFixed(1)} ms`
         : "");
     // processing = what the shifter delays every sample (offline impulse, to the sample) + the detector's note-onset lag
     const imp = this.shifterImpulse;
@@ -360,9 +363,9 @@ export class AutoPitchApp {
     const detectMs = audio.tuner.detectionLatency * 1000;
     const processingMs = shiftMs === null ? null : shiftMs + detectMs;
     const procNote = imp
-      ? `處理：${this.settings.bypass ? "略過修正，聲音不經移調（0 ms）" : `移調 ${imp.peakSamples} 個取樣（${shiftMs!.toFixed(1)} ms，離線脈衝量到，宣告值 ${imp.declaredSamples}）`}；偵測 ${detectMs.toFixed(1)} ms（偵測器宣告：視窗 ${(audio.tuner.window * 1000).toFixed(1)} + 間隔 ${(audio.tuner.hop * 1000).toFixed(1)}，最壞情況；修正迴路另外往前預測補償）`
-      : "處理：量測中";
-    return { inputMs, outputMs, processingMs, detail: `${inputNote}。${procNote}。${outputNote}。` };
+      ? `Processing: ${this.settings.bypass ? "Bypassed, no pitch shift (0 ms)" : `Pitch shift ${imp.peakSamples} samples (${shiftMs!.toFixed(1)} ms, measured offline, declared ${imp.declaredSamples})`}. Detection ${detectMs.toFixed(1)} ms (Detector window ${(audio.tuner.window * 1000).toFixed(1)} + hop ${(audio.tuner.hop * 1000).toFixed(1)}, worst case. Prediction compensates for this delay)`
+      : "Measuring latency…";
+    return { inputMs, outputMs, processingMs, detail: `${inputNote}. ${procNote}. ${outputNote}. ` };
   }
 
   /**
@@ -509,9 +512,9 @@ export class AutoPitchApp {
           latency: {
             totalMs: total,
             parts: [
-              { label: "輸入", ms: lat.inputMs },
-              { label: "處理", ms: lat.processingMs },
-              { label: "輸出", ms: lat.outputMs },
+              { label: "Input", ms: lat.inputMs },
+              { label: "Processing", ms: lat.processingMs },
+              { label: "Output", ms: lat.outputMs },
             ],
             detail: lat.detail,
           },

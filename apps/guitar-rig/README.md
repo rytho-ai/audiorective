@@ -14,7 +14,7 @@ Audio starts on the first click or key press (a browser rule). `?mcp` (or `?mcp=
 
 ## Playing
 
-- **Input** (the strip under the top bar): 測試音源 is the built-in guitar (撥一下 or Space plucks, 循環樂句 loops a riff). 吉他輸入 opens the microphone or an audio
+- **Input** (the strip under the top bar): Test tone is the built-in guitar (Pluck or Space plays one note, Loop riff repeats a phrase). Guitar input opens the microphone or an audio
   interface with echo cancellation, noise suppression and auto gain off and says what the browser actually applied. Pick a device, set the input gain (dB) and the noise gate.
   An unplugged device puts you back on the test guitar with a message.
 - **Pedals**: drag a pedal along the floor to reorder it, stomp the switch to bypass, drag a knob up or down, click a pedal for the large editor (move, remove). The library

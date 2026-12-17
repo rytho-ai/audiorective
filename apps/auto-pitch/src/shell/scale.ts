@@ -2,7 +2,7 @@
 import type { Scale } from "./types";
 
 export const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-export const SCALE_ZH: Record<Scale, string> = { major: "大調", minor: "小調", chromatic: "半音階" };
+export const SCALE_LABEL: Record<Scale, string> = { major: "Major", minor: "Minor", chromatic: "Chromatic" };
 const STEPS: Record<Scale, number[]> = {
   chromatic: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
   major: [0, 2, 4, 5, 7, 9, 11],

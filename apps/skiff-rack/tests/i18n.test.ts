@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { en } from "../src/i18n/en";
 import { zhHant } from "../src/i18n/zh-hant";
-import { detectLang, missingKeys, tEn } from "../src/i18n";
+import { lang, missingKeys, tEn } from "../src/i18n";
 
 const SRC = join(__dirname, "..", "src");
 const files = (dir: string): string[] =>
@@ -58,14 +58,4 @@ describe("i18n tables", () => {
   });
 });
 
-describe("default language", () => {
-  it("follows the browser: any zh is Traditional Chinese, everything else English", () => {
-    expect(detectLang(["zh-TW", "en"])).toBe("zh-Hant");
-    expect(detectLang(["zh-CN"])).toBe("zh-Hant");
-    expect(detectLang(["zh"])).toBe("zh-Hant");
-    expect(detectLang(["en-US", "zh-TW"])).toBe("en");
-    expect(detectLang(["ja"])).toBe("en");
-    expect(detectLang([])).toBe("en");
-    expect(detectLang(undefined)).toBe("en");
-  });
-});
+it("defaults to English without a saved choice", () => expect(lang()).toBe("en"));
