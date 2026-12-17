@@ -26,6 +26,8 @@ export interface GalleryEvents {
   toggle: (id: ExhibitId) => void;
   view: (mode: ViewMode) => void;
   start: () => void;
+  strike: (index: number, repeat: boolean) => void;
+  clearNotes: () => void;
   ambience: (settings: Ambience) => void;
   remix: (mix: Mix | null) => void;
   frame: (dt: number) => void;
@@ -63,6 +65,7 @@ export interface Gallery {
 
   on<K extends keyof GalleryEvents>(event: K, cb: GalleryEvents[K]): () => void;
 
+  readonly keyLights: number[];
   setLayerLevel(key: Layer, level: number): void;
   setSounding(id: ExhibitId, level: number): void;
   setMuted(id: ExhibitId, muted: boolean): void;
@@ -88,6 +91,8 @@ export interface GalleryInternal extends Gallery {
   jumpTo: (key: Layer) => void;
   changeSound(id: "bird" | "fountain"): void;
   setAmbience: (settings: Ambience) => void;
+  toggleRecording(): void;
+  clearNotes(): void;
   resetMix: () => void;
   readonly hud: import("./store").HudStore;
   emit<K extends keyof GalleryEvents>(event: K, ...args: Parameters<GalleryEvents[K]>): void;

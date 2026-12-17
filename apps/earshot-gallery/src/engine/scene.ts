@@ -76,6 +76,13 @@ export function bindScene(g: Gallery): SceneBinding {
 
   offs.push(attach(eng, g.renderer));
   offs.push(g.on("remix", eng.setRemix));
+  offs.push(g.on("strike", (index, repeat) => eng.chimes.strike(index, repeat)));
+  offs.push(g.on("clearNotes", () => eng.chimes.clear()));
+  offs.push(
+    g.on("frame", () => {
+      if (g.getView() === "remix") eng.chimes.levels(g.keyLights);
+    }),
+  );
   function ambience({ owl, surf, muted }: Ambience) {
     eng.birdSong.setCall(owl, muted);
     eng.fountainNoise.setWater(surf, muted);
@@ -242,6 +249,7 @@ export function bindScene(g: Gallery): SceneBinding {
     dispose() {
       if (g.getView() === "remix") {
         eng.setRemix(null);
+        eng.chimes.clear();
         ambience(galleryAmbience);
       }
       offs.forEach((off) => off());

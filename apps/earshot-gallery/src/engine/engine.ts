@@ -1,3 +1,4 @@
+import { Chimes } from "./chimes";
 import { BufferPlayer, Cell, Spatial, createEngine } from "@audiorective/core";
 import type { ExhibitId } from "../shell";
 import { AudioRecorder } from "@audiorective/recorder";
@@ -18,6 +19,7 @@ function build() {
   const engine = createEngine((ctx, { defineGraph }) => {
     const radioDeck = new BufferPlayer(ctx, { loop: true });
     const deck = () => new BufferPlayer(ctx, { loop: true, volume: 0 });
+    const chimes = new Chimes(ctx);
     const drums = deck(),
       bass = deck(),
       keys = deck(),
@@ -38,6 +40,7 @@ function build() {
     const capture = new AudioRecorder(ctx, { channels: 2 }); // stereo capture of the master, for the agent's "what do I hear" tool
 
     defineGraph(() => [
+      [chimes, master],
       [drums, master],
       [bass, master],
       [keys, master],
@@ -56,6 +59,7 @@ function build() {
     ]);
 
     return {
+      chimes,
       drums,
       bass,
       keys,

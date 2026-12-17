@@ -13,12 +13,15 @@ Wear headphones: the left/right and front/back cues are binaural. Either entry b
 
 ## Jump remix (跳台混音)
 
-Click a record or its matching button, or press 1–4 to jump directly to drums, bass, synth or vocals. For free movement use WASD and Space.
-Only landing a jump on a record toggles it. Its rim lights up while it plays. R resets the character and restores drums and synth.
+Click a record or its matching button, or press 1–4 to jump directly to drums, bass, keys or vocals. For free movement use WASD and Space.
+Only landing a jump on a record toggles it. Its rim lights up while it plays. R resets the character and restores drums, bass and keys.
 回展廳 returns to the previous listening position. Enter again from the gallery toolbar for a fresh mix.
 
-The four records share the 72–80 second passage of the original song, where the vocal and synth overlap.
-All four loop on one audio clock. Each landing fades a gain without moving playback. The spatial bird and fountain stay audible.
+The records play eight bars from bar 25 at 82 BPM. An electric piano answers the original synth on the keys record.
+
+Click the five ivory bars or press 5–9 to jump to a C minor pentatonic note. Click the radio turntable, press L or use 錄下琴鍵 to arm recording. Landings repeat every four bars with their original timing. Stop recording to play over the loop. Clear removes the recorded notes without changing the records. Recording stops at twelve notes. Reset and leaving remix mode discard the loop.
+
+All four records loop on one audio clock. Each landing fades a gain without moving playback. The spatial bird and fountain stay audible.
 In the top bar, switch between chirps and owl calls or between fountain and surf. 只聽音樂 fades both out. Click the flying bird or basin to switch their sounds directly. Music-only stays active until toggled off. Each record’s inner ring follows its own signal level. These changes preserve gallery volume and mute settings.
 Gallery mode restores the original directional radio (24–32 seconds).
 

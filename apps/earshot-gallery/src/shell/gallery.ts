@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { CSS2DRenderer } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import { buildRemix } from "./remix-stage";
-import { galleryAmbience, layers } from "../remix";
+import { galleryAmbience, maxNotes, notes, layers } from "../remix";
 import { HudStore } from "./store";
 import { buildBird, buildFountain, buildRadio, buildTable, buildTurntable, buildVisitor, type Exhibit } from "./models";
 import { buildRoom } from "./room";
@@ -66,6 +66,13 @@ export function createGallery(container: HTMLElement): GalleryInternal {
   const { plinth, turntable } = buildTurntable();
   room.add(plinth);
   scene.add(turntable);
+  const recordLight = new THREE.Mesh(
+    new THREE.RingGeometry(0.86, 0.89, 64).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: "#ff6651", toneMapped: false }),
+  );
+  recordLight.position.y = LAYOUT.turntable.platterTop + 0.004;
+  recordLight.visible = false;
+  turntable.add(recordLight);
   const tb = buildTable(aniso);
   scene.add(tb.table);
   const radio = buildRadio();
@@ -105,6 +112,8 @@ export function createGallery(container: HTMLElement): GalleryInternal {
   /* ── events ── */
   const listeners: Listeners = {
     remix: new Set(),
+    strike: new Set(),
+    clearNotes: new Set(),
     ambience: new Set(),
     pick: new Set(),
     drop: new Set(),
@@ -123,10 +132,18 @@ export function createGallery(container: HTMLElement): GalleryInternal {
   let view: ViewMode = "firstPerson";
   let blend = 1; // 0..1 transition progress; 1 = settled
   let blendFrom: ViewMode = "firstPerson";
-  const remix = buildRemix(v.visitor, (mix) => {
-    hud.set({ mix });
-    emit("remix", mix);
-  });
+  const remix = buildRemix(
+    v.visitor,
+    (mix) => {
+      hud.set({ mix });
+      emit("remix", mix);
+    },
+    (index) => {
+      const { recording, noteCount } = hud.get();
+      emit("strike", index, recording);
+      if (recording) hud.set({ noteCount: noteCount + 1, recording: noteCount + 1 < maxNotes });
+    },
+  );
   scene.add(remix.stage);
   const savedPosition = new THREE.Vector3();
   let savedYaw = 0,
@@ -145,10 +162,15 @@ export function createGallery(container: HTMLElement): GalleryInternal {
     const k = keyName(e);
     if (!hud.get().playing) return;
     if (view === "remix") {
-      const key = layers[Number(k) - 1];
-      if (k === " " || key) {
+      const n = Number(k) - 5;
+      const key = notes[n] !== undefined ? n : layers[Number(k) - 1];
+      if (k === " " || key !== undefined) {
         e.preventDefault();
         if (!e.repeat) remix.jump(key);
+        return;
+      }
+      if (k === "l" && !e.repeat) {
+        api.toggleRecording();
         return;
       }
       if (k === "r" && !e.repeat) {
@@ -243,14 +265,15 @@ export function createGallery(container: HTMLElement): GalleryInternal {
   const remixTarget = (e: PointerEvent) => {
     const exhibit = hitExhibit(e);
     if (exhibit === "bird") return exhibit;
-    return remix.hit(raycaster) ?? (exhibit === "fountain" ? exhibit : null);
+    return remix.hit(raycaster) ?? exhibit ?? (raycaster.intersectObject(turntable, true).length ? "radio" : null);
   };
   const onPointerDown = (e: PointerEvent) => {
     if (e.button !== 0) return;
     if (view === "remix") {
       const target = remixTarget(e);
       if (target === "bird" || target === "fountain") api.changeSound(target);
-      else if (target) remix.jump(target);
+      else if (target === "radio") api.toggleRecording();
+      else if (target !== null) remix.jump(target);
       return;
     }
     renderer.domElement.setPointerCapture(e.pointerId);
@@ -278,7 +301,7 @@ export function createGallery(container: HTMLElement): GalleryInternal {
 
   const onPointerMove = (e: PointerEvent) => {
     if (view === "remix") {
-      renderer.domElement.style.cursor = remixTarget(e) ? "pointer" : "";
+      renderer.domElement.style.cursor = remixTarget(e) !== null ? "pointer" : "";
       return;
     }
     const g = gesture;
@@ -443,6 +466,7 @@ export function createGallery(container: HTMLElement): GalleryInternal {
   function step(dt: number) {
     t += dt;
     turntable.rotation.y = (t / L.turntable.period) * TAU;
+    recordLight.visible = hud.get().recording;
     birdPhase = L.bird.phase0 + (t / L.bird.period) * TAU;
     const B = L.bird;
     bird.object.position.set(B.cx + Math.cos(birdPhase) * B.ax, B.y + Math.sin(birdPhase) * B.dy, B.cz + Math.sin(birdPhase) * B.az);
@@ -559,10 +583,20 @@ export function createGallery(container: HTMLElement): GalleryInternal {
       hud.set({ ambience });
       emit("ambience", ambience);
     },
+    keyLights: remix.keyLights,
+    toggleRecording() {
+      const { noteCount, recording } = hud.get();
+      if (view === "remix" && noteCount < maxNotes) hud.set({ recording: !recording });
+    },
+    clearNotes() {
+      hud.set({ noteCount: 0, recording: false });
+      emit("clearNotes");
+    },
     resetMix() {
       if (view === "remix") {
         vel.set(0, 0);
         remix.reset();
+        api.clearNotes();
         api.setAmbience(galleryAmbience);
       }
     },
@@ -627,6 +661,7 @@ export function createGallery(container: HTMLElement): GalleryInternal {
           v.visitor.rotation.y = savedYaw;
           v.head.rotation.x = savedPitch;
           emit("remix", null);
+          api.clearNotes();
           api.setAmbience(galleryAmbience);
         }
       }

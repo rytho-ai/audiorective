@@ -652,3 +652,59 @@ button:focus-visible {
     display: none;
   }
 }
+.sg-looper {
+  position: absolute;
+  right: 30px;
+  bottom: 25px;
+  display: flex;
+  gap: 6px;
+}
+.sg-looper button {
+  cursor: pointer;
+  font-size: 13px;
+  background: #160f0ed9;
+  color: var(--sg-soft);
+  padding: 9px 13px;
+  border: 1px solid var(--sg-line);
+  border-radius: 18px;
+}
+.sg-looper button[aria-pressed="true"] {
+  color: #ff9778;
+  border-color: currentColor;
+}
+.sg-looper kbd {
+  margin-left: 6px;
+  opacity: 0.65;
+}
+@media (max-width: 940px) {
+  .sg-looper {
+    top: 68px;
+    bottom: auto;
+    right: 18px;
+  }
+  .sg-remix-keys {
+    display: none;
+  }
+}
+@media (max-width: 820px) {
+  .sg-looper {
+    top: 117px;
+    right: 50%;
+    transform: translateX(50%);
+    white-space: nowrap;
+  }
+}
+@media (max-height: 640px) {
+  .sg-mix {
+    bottom: 6px;
+  }
+  .sg-mix p {
+    display: none;
+  }
+  .sg-layers {
+    padding: 3px;
+  }
+  .sg-layers button {
+    padding-block: 6px;
+  }
+}

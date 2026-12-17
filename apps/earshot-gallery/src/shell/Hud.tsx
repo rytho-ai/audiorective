@@ -1,5 +1,5 @@
 import { useSyncExternalStore, type ReactNode } from "react";
-import { layers } from "../remix";
+import { layers, maxNotes } from "../remix";
 import { pads } from "./remix-stage";
 import { EXHIBIT_COLOR } from "./models";
 import type { GalleryInternal, ViewMode } from "./types";
@@ -61,6 +61,12 @@ export function Hud({ g, onLeave, children }: { g: GalleryInternal; onLeave?: ()
             回展廳 ↗
           </button>
         </div>
+        <section className="sg-looper" aria-label="琴鍵循環">
+          <button aria-pressed={s.recording} disabled={s.noteCount >= maxNotes} onClick={g.toggleRecording}>
+            {s.recording ? "● 停止疊錄" : s.noteCount === 0 ? "○ 錄下琴鍵" : s.noteCount >= maxNotes ? "已錄滿" : "○ 繼續疊錄"} <kbd>L</kbd>
+          </button>
+          {s.noteCount > 0 && <button onClick={g.clearNotes}>清除 {s.noteCount} 音</button>}
+        </section>
         <div className="sg-mix">
           <div className="sg-layers">
             {layers.map((key, i) => (
@@ -72,14 +78,18 @@ export function Hud({ g, onLeave, children }: { g: GalleryInternal; onLeave?: ()
             ))}
           </div>
           <p aria-live="polite">
-            {layers.every((k) => s.mix[k])
-              ? "四軌齊奏，再跳一次可關閉該聲部"
-              : layers.every((k) => !s.mix[k])
-                ? "跳上唱片加回音樂"
-                : "跳上唱片切換聲部　點飛鳥或水池換音色"}
+            {s.recording
+              ? "跳上琴鍵錄音，每四小節循環"
+              : s.noteCount > 0
+                ? "旋律循環中，可以繼續試彈"
+                : layers.every((k) => s.mix[k])
+                  ? "四軌齊奏，再跳一次可關閉該聲部"
+                  : layers.every((k) => !s.mix[k])
+                    ? "跳上唱片加回音樂"
+                    : "跳唱片混音　踩琴鍵彈奏　點收音機錄音"}
           </p>
         </div>
-        <div className="sg-remix-keys">WASD 移動　空白鍵 跳躍　1 – 4 指定落點</div>
+        <div className="sg-remix-keys">WASD 移動　空白鍵 跳躍　1–4 唱片　5–9 琴鍵</div>
       </div>
     );
   return (

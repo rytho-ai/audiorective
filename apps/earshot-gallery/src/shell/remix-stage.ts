@@ -1,13 +1,13 @@
 /** A playable corner of the gallery. Keep the visitor as the listener's parent even during a jump. */
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
-import { initialMix, layers, type Layer, type Mix } from "../remix";
+import { notes, initialMix, layers, type Layer, type Mix } from "../remix";
 import { glowTexture } from "./textures";
 
 export const pads = {
   drums: { name: "鼓組", color: "#ff9161", x: -2.48, z: 1.96, height: 0.26 },
   bass: { name: "貝斯", color: "#a89afe", x: -0.92, z: 0.62, height: 0.44 },
-  keys: { name: "合成器", color: "#68ebcb", x: 0.92, z: 0.62, height: 0.44 },
+  keys: { name: "鍵盤", color: "#68ebcb", x: 0.92, z: 0.62, height: 0.44 },
   voice: { name: "人聲", color: "#ffcf66", x: 2.48, z: 1.96, height: 0.26 },
 };
 const radius = 0.79;
@@ -131,13 +131,46 @@ function record(key: Layer, stage: THREE.Group) {
   };
 }
 
-export function buildRemix(visitor: THREE.Group, change: (mix: Mix) => void) {
+const bars = notes.map((_, i) => ({ x: (i - 2) * 0.68, z: 2.78, height: 0.077 }));
+type Target = Layer | number;
+function point(key: Target) {
+  return typeof key === "number" ? bars[key] : pads[key];
+}
+export function buildRemix(visitor: THREE.Group, change: (mix: Mix) => void, strike: (index: number) => void) {
   const stage = new THREE.Group();
   const { body, pose } = headphones();
   visitor.add(body);
   stage.add(new THREE.HemisphereLight("#fff5ed", "#b499e8", 1.4));
   const levels: Record<Layer, number> = { drums: 0, bass: 0, keys: 0, voice: 0 };
   const discs = layers.map((key) => record(key, stage));
+  const keyLights = notes.map(() => 0);
+  const keys = bars.map(({ x, z }, i) => {
+    const porcelain = enamel("#eed6ab");
+    const base = piece(stage, new RoundedBoxGeometry(0.66, 0.05, 0.555, 3, 0.022), enamel("#502d23"), x, 0.025, z);
+    base.receiveShadow = true;
+    const key = piece(stage, new RoundedBoxGeometry(0.62, 0.072, 0.52, 3, 0.035), porcelain, x, 0.041, z);
+    const lamp = ink("#815232");
+    const glow = new THREE.MeshBasicMaterial({
+      map: glowTexture(),
+      color: "#ffd385",
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    piece(stage, new THREE.PlaneGeometry(1.4, 1.4).rotateX(-Math.PI / 2), glow, x, 0.009, z);
+    piece(key, new RoundedBoxGeometry(0.12 + i * 0.047, 0.008, 0.028, 2, 0.004), lamp, 0, 0.038, 0.161);
+    for (const s of [-1, 1]) piece(key, new THREE.CylinderGeometry(0.017, 0.017, 0.014, 12), ink("#956838"), s * 0.244, 0.038, 0);
+    return {
+      key,
+      update() {
+        const pulse = keyLights[i];
+        glow.opacity = pulse;
+        porcelain.emissiveIntensity = 0.15 + pulse * 1.7;
+        lamp.color.set(pulse > 0.06 ? "#fff9c9" : "#815232");
+        key.position.y = 0.041 - pulse * 0.021;
+      },
+    };
+  });
   const shadow = piece(
     stage,
     new THREE.CircleGeometry(0.2 * characterScale, 32).rotateX(-Math.PI / 2),
@@ -145,12 +178,12 @@ export function buildRemix(visitor: THREE.Group, change: (mix: Mix) => void) {
   );
   let mix = initialMix();
   const pos = visitor.position;
-  let flight: { start: THREE.Vector3; key: Layer; elapsed: number; duration: number } | null = null;
+  let flight: { start: THREE.Vector3; key: Target; elapsed: number; duration: number } | null = null;
   let airborne = false,
     vy = 0,
     impact = 0;
   function reset() {
-    pos.set(0, 0, 2.48);
+    pos.set(0, 0, 2.07);
     visitor.rotation.y = 0;
     body.rotation.y = 0;
     flight = null;
@@ -159,17 +192,19 @@ export function buildRemix(visitor: THREE.Group, change: (mix: Mix) => void) {
     mix = initialMix();
     change(mix);
   }
-  function jump(key?: Layer) {
+  function jump(key?: Target) {
     if (airborne) return;
     airborne = true;
-    if (key) {
-      const dest = pads[key];
+    if (key !== undefined) {
+      const dest = point(key);
       flight = { start: pos.clone(), key, elapsed: 0, duration: 0.6 + Math.hypot(pos.x - dest.x, pos.z - dest.z) * 0.068 };
     } else vy = 5.65;
   }
   function hit(ray: THREE.Raycaster) {
     const index = discs.findIndex((d) => ray.intersectObject(d.top, false).length > 0);
-    return index < 0 ? null : layers[index];
+    if (index >= 0) return layers[index];
+    const bar = keys.findIndex((k) => ray.intersectObject(k.key, false).length > 0);
+    return bar < 0 ? null : bar;
   }
   function step(dt: number, t: number, velocity: THREE.Vector2) {
     const x = pos.x,
@@ -177,7 +212,7 @@ export function buildRemix(visitor: THREE.Group, change: (mix: Mix) => void) {
     let landed = false;
     if (flight) {
       const { key, start, duration } = flight;
-      const dest = pads[key];
+      const dest = point(key);
       const u = Math.min(1, (flight.elapsed += dt) / duration);
       pos.set(
         THREE.MathUtils.lerp(start.x, dest.x, u),
@@ -193,7 +228,8 @@ export function buildRemix(visitor: THREE.Group, change: (mix: Mix) => void) {
       pos.z = THREE.MathUtils.clamp(pos.z + velocity.y * dt, -0.18, 2.95);
     }
     const key = layers.find((k) => Math.hypot(pos.x - pads[k].x, pos.z - pads[k].z) <= radius);
-    const h = key ? pads[key].height : 0;
+    const bar = bars.findIndex((b) => Math.abs(pos.x - b.x) <= 0.31 && Math.abs(pos.z - b.z) <= 0.26);
+    const h = key ? pads[key].height : bar >= 0 ? bars[bar].height : 0;
     if (!flight && !landed) {
       if (airborne) {
         const lastY = pos.y;
@@ -214,17 +250,18 @@ export function buildRemix(visitor: THREE.Group, change: (mix: Mix) => void) {
         mix = { ...mix, [key]: !mix[key] };
         discs[layers.indexOf(key)].hit();
         change(mix);
-      }
+      } else if (bar >= 0 && pos.y > 0) strike(bar);
     }
     shadow.position.set(pos.x, h + 0.014, pos.z);
     shadow.scale.setScalar(1 - Math.max(0, pos.y - h) * 0.23);
     impact *= Math.exp(-dt * 8);
     pose(pos.x - x, pos.z - z, airborne, dt, t, impact);
+    keys.forEach((k) => k.update());
     discs.forEach((d, i) => d.update(dt, mix[layers[i]], levels[layers[i]]));
   }
   function visible(on: boolean) {
     stage.visible = body.visible = on;
   }
   visible(false);
-  return { levels, stage, reset, jump, step, hit, visible };
+  return { keyLights, levels, stage, reset, jump, step, hit, visible };
 }
