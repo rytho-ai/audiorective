@@ -1,6 +1,6 @@
-# Guitar rig shell
+# Guitar Studio — Classic Rig shell
 
-The UI of the guitar rig: an input plate, up to ten pedals joined by cables, a "Duo 50" amp head on a 2x12 cab, a large editor for the selected gear, a library, latency and level displays. It draws the rig, reports input and shows what it is told to show. It **makes no sound, creates no AudioContext and imports no audiorective package**. The sound lives in `src/engine/` (the app), not in `src/shell/`.
+The UI of Classic Rig: an input plate, up to ten pedals joined by cables, a "Duo 50" amp head on a 2x12 cab, a large editor for the selected gear, a library, latency and level displays. It draws the rig, reports input and shows what it is told to show. It **makes no sound, creates no AudioContext and imports no audiorective package**. The sound lives in `src/engine/` (the app), not in `src/shell/`.
 
 ```ts
 import { createRig } from "./shell";

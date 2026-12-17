@@ -25,7 +25,7 @@ $("root").innerHTML = `
 <p><b>Play</b> · Tap strings or press 1–6, low to high. Open ☷ to choose a chord and press Space to strum. Drag along a fret to slide, up to bend. Hold V for vibrato or M to palm mute. X stops playback.</p>
 <p><b>Shape</b> · Select Guitar to move the pickup or change your picking point. Drag knobs vertically, click switches and drag pedal bodies to swap order. In Amp, drag the mic sideways for tone and vertically for distance.</p>
 <p><b>Explore</b> · Press Loop, play, then press again to repeat. Press Rhythm and strum on the beat. Follow Sound tracks your next note. H hides or restores controls. Double-click to return to Studio.</p>
-<button id="back">Play guitar</button><a href="?classic">Classic rig &amp; live input ↗</a></dialog>`;
+<button id="back">Play guitar</button><a href="?classic">Classic Rig &amp; live input ↗</a></dialog>`;
 const canvas = document.querySelector("canvas")!;
 const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: false });
 renderer.transmissionResolutionScale = 0.5;

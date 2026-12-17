@@ -245,7 +245,7 @@ importers:
         specifier: ^8.1.3
         version: 8.1.3(@types/node@24.10.0)(esbuild@0.28.1)(jiti@2.6.1)(yaml@2.8.1)
 
-  apps/guitar-rig:
+  apps/guitar-studio:
     dependencies:
       '@audiorective/analysis':
         specifier: workspace:^

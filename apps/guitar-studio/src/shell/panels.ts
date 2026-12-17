@@ -8,7 +8,7 @@ import type { InputSource } from "./types";
 /** The static page skeleton. Everything dynamic is filled by the render functions. */
 export const SKELETON = `
 <div class="bar">
-  <h1>Guitar Rig</h1>
+  <h1>Classic Rig</h1>
   <div class="preset"><button aria-label="Previous preset">‹</button><div class="name">Preset</div><button aria-label="Next preset">›</button><button>Save</button></div>
   <div class="scenes"><button>S1</button><button class="empty">S2</button><button class="empty">S3</button><button class="empty">S4</button></div>
   <div class="meters"><div class="mlab">Input <div class="meter" id="rig-min"><i></i></div></div><div class="mlab">Output <div class="meter" id="rig-mout"><i></i></div><span id="rig-outdb">—</span></div></div>

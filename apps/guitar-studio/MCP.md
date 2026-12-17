@@ -1,4 +1,4 @@
-# Guitar rig: agent tools (MCP)
+# Guitar Studio — Classic Rig: agent tools (MCP)
 
 An agent can read and set the whole rig, manage presets and scenes, play the test input and check, with numbers, that the sound
 is what it asked for. Built on `@audiorective/mcp` (see `docs/mcp.md`); the tools live in `src/mcp.ts`, the measurements in
@@ -7,15 +7,15 @@ is what it asked for. Built on `@audiorective/mcp` (see `docs/mcp.md`); the tool
 ## Connect
 
 1. Build the MCP server once in a fresh checkout: `pnpm install && pnpm --filter @audiorective/mcp build`.
-2. Start the dev server: `pnpm --filter @audiorective/guitar-rig dev` (port 5399), and open
-   `http://127.0.0.1:5399/?mcp` in a browser (`?mcp=<port>` if the MCP server uses another port than 7777). Click the page once
+2. Start the dev server: `pnpm --filter @audiorective/guitar-studio dev` (port 5399), and open
+   `http://127.0.0.1:5399/guitar-studio/?mcp` in a browser (`?mcp=<port>` if the MCP server uses another port than 7777). Click the page once
    (browsers keep audio paused until a click; `play_test` and `measure_live` tell the agent if that has not happened).
 3. Register the MCP server with the agent. In a checkout (the package is not published), use the built file:
 
    ```sh
-   claude mcp add guitar-rig -- node <checkout>/packages/mcp/dist/cli.js --port 7777
+   claude mcp add guitar-studio -- node <checkout>/packages/mcp/dist/cli.js --port 7777
    # Codex, ~/.codex/config.toml:
-   # [mcp_servers.guitar-rig]
+   # [mcp_servers.guitar-studio]
    # command = "node"
    # args = ["<checkout>/packages/mcp/dist/cli.js", "--port", "7777"]
    ```
@@ -25,7 +25,7 @@ is what it asked for. Built on `@audiorective/mcp` (see `docs/mcp.md`); the tool
 
 4. The agent calls `audiorective_status` first (added by the server: which page, whether audio runs), then `describe_gear` and `read_rig`.
 
-Without an agent: `node apps/guitar-rig/scripts/mcp-steps.mjs --port 7777 steps.json` is a small MCP client (stdio, the same path an
+Without an agent: `node apps/guitar-studio/scripts/mcp-steps.mjs --port 7777 steps.json` is a small MCP client (stdio, the same path an
 agent takes) that lists the tools and runs `[{ "tool": "...", "args": {...} }, ...]`, printing each result.
 
 ## Results are JSON text

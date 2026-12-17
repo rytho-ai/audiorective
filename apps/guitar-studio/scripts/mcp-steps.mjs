@@ -1,6 +1,6 @@
 // An MCP client process for the rig: starts the audiorective MCP server (stdio), lists the page's tools, runs a list of tools/call steps, prints each result.
 // Usage: node scripts/mcp-steps.mjs [--port 7777] [steps.json]   steps.json = [{ "tool": "read_rig", "args": {} }, ...]; without a file it only lists the tools.
-// Open the page first (or right after): http://127.0.0.1:5399/?mcp  (`?mcp=<port>` for another port).
+// Open the page first (or right after): http://127.0.0.1:5399/guitar-studio/?mcp  (`?mcp=<port>` for another port).
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
