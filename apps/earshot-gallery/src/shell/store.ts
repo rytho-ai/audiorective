@@ -6,6 +6,7 @@ export interface HudState {
   playing: boolean;
   recording: boolean;
   noteCount: number;
+  loadPercent: number;
   loading: "idle" | "loading" | "failed";
   mix: Mix;
   ambience: Ambience;
@@ -20,6 +21,7 @@ export class HudStore {
     playing: false,
     recording: false,
     noteCount: 0,
+    loadPercent: 0,
     loading: "idle",
     mix: initialMix(),
     ambience: galleryAmbience,

@@ -1,6 +1,6 @@
 import { addPiano } from "./piano";
 import { loopSeconds } from "../remix";
-import { loadAudioBuffer } from "@audiorective/core";
+
 import bass from "../../../web/public/stems/bass.mp3?url";
 import drums from "../../../web/public/stems/drums.mp3?url";
 import synth1 from "../../../web/public/stems/synth1.mp3?url";
@@ -28,8 +28,44 @@ function loop(ctx: AudioContext, from: number, sources: [AudioBuffer, number][],
   return out;
 }
 
-export async function loadLoops(ctx: AudioContext) {
-  const [beat, low, lead, chords, voice] = await Promise.all([drums, bass, synth1, synth2, vox].map((url) => loadAudioBuffer(ctx, url)));
+/** Track the five equal-length stems, including downloads started before the entry gesture. */
+export async function loadLoops(ctx: AudioContext, progress: (percent: number) => void) {
+  const urls = [drums, bass, synth1, synth2, vox];
+  const fractions = urls.map(() => 0);
+  const controller = new AbortController();
+  const update = (i: number, value: number) => {
+    if (controller.signal.aborted) return;
+    fractions[i] = value;
+    progress(Math.floor((90 * fractions.reduce((sum, f) => sum + f, 0)) / urls.length));
+  };
+  progress(0);
+  async function download(url: string, index: number) {
+    const response = await fetch(url, { signal: controller.signal });
+    if (!response.ok) throw new Error(`Audio request failed: ${response.status}`);
+    const size = Number(response.headers.get("Content-Length"));
+    let received = 0;
+    const data =
+      response.body && size > 0 && !response.headers.has("Content-Encoding")
+        ? await new Response(
+            response.body.pipeThrough(
+              new TransformStream<Uint8Array, Uint8Array>({
+                transform(chunk, stream) {
+                  received += chunk.byteLength;
+                  update(index, Math.min(1, received / size));
+                  stream.enqueue(chunk);
+                },
+              }),
+            ),
+          ).arrayBuffer()
+        : await response.arrayBuffer();
+    update(index, 1);
+    return ctx.decodeAudioData(data);
+  }
+  const [beat, low, lead, chords, voice] = await Promise.all(urls.map(download)).catch((error: unknown) => {
+    controller.abort();
+    throw error;
+  });
+  progress(96);
   // The vocal section starts at bar 25. Use two four-bar phrases, exactly
   // twice the key loop in samples. The stems have a short pickup before the kick.
   const phrase = (source: AudioBuffer, gain: number) =>

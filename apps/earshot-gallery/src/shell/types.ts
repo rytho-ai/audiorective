@@ -75,6 +75,7 @@ export interface Gallery {
   /** The in-scene label of an exhibit: kind and live distance while it is not picked; the grown card (description, action) while it is. */
   setLabel(id: ExhibitId, info: ExhibitInfo): void;
   setCompass(items: CompassItem[]): void;
+  setLoadPercent(percent: number): void;
   setLoading(status: "idle" | "loading" | "failed"): void;
   setPlaying(playing: boolean): void;
   setView(mode: ViewMode): void;

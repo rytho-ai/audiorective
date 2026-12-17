@@ -36,6 +36,8 @@ function Compass({ g }: { g: GalleryInternal }) {
 export function Hud({ g, onLeave, children }: { g: GalleryInternal; onLeave?: () => void; children?: ReactNode }) {
   const s = useSyncExternalStore(g.hud.subscribe, g.hud.get);
   const a = s.ambience;
+  const percent = s.loadPercent;
+  const failed = s.loading === "failed" || percent < 0;
   const setView = (m: ViewMode) => g.setView(m);
   if (s.playing && s.view === "remix")
     return (
@@ -120,9 +122,30 @@ export function Hud({ g, onLeave, children }: { g: GalleryInternal; onLeave?: ()
               開始聆聽
             </button>
           </div>
-          <span className="sg-entry-note" role="status">
-            {s.loading === "loading" ? "正在載入音樂…" : s.loading === "failed" ? "音樂載入失敗，請再點一次。" : "瀏覽器要你先點一下，才會放出聲音。"}
-          </span>
+          <div className="sg-load-slot">
+            {failed ? (
+              <span role="alert">音樂載入失敗，請再點一次重試。</span>
+            ) : percent < 100 || s.loading === "loading" ? (
+              <div className="sg-loading">
+                <div className="sg-load-caption">
+                  <span role="status">{percent < 90 ? "正在載入音樂" : percent < 100 ? "正在準備音軌" : "正在開啟音訊"}</span>
+                  <strong>{percent}%</strong>
+                </div>
+                <div
+                  className="sg-load-track"
+                  role="progressbar"
+                  aria-label="音樂載入進度"
+                  aria-valuenow={percent}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                >
+                  <div style={{ width: percent + "%" }} />
+                </div>
+              </div>
+            ) : (
+              <span role="status">音樂已就緒，選擇上方模式開始。</span>
+            )}
+          </div>
           <span className="sg-entry-brand">Earshot Gallery</span>
         </div>
       )}

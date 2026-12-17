@@ -95,6 +95,7 @@ function build() {
    * distance and bearing. Cells, so React reads them with `useValue` and a non-React caller (an agent tool) writes them directly.
    */
   const ui = {
+    loadPercent: new Cell(0),
     selected: new Cell<ExhibitId | null>("radio"),
     consoleOn: new Cell<boolean>(true),
     inGallery: new Cell<boolean>(true),
@@ -108,13 +109,15 @@ function build() {
 
   /** The decks share one clock. Changing a layer only fades its output. */
   const load = () =>
-    (loaded ??= loadLoops(engine.core.context)
+    (loaded ??= loadLoops(engine.core.context, (percent) => (ui.loadPercent.value = percent))
       .then((buffers) => {
         engine.radioDeck.buffer = buffers.radio;
         for (const key of layers) engine[key].buffer = buffers[key];
+        ui.loadPercent.value = 100;
       })
       .catch((error: unknown) => {
         loaded = null;
+        ui.loadPercent.value = -1;
         throw error;
       }));
 

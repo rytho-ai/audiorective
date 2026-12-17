@@ -75,6 +75,7 @@ export function bindScene(g: Gallery): SceneBinding {
   const offs: (() => void)[] = [];
 
   offs.push(attach(eng, g.renderer));
+  offs.push(effect(() => g.setLoadPercent(eng.ui.loadPercent.value)));
   offs.push(g.on("remix", eng.setRemix));
   offs.push(g.on("strike", (index, repeat) => eng.chimes.strike(index, repeat)));
   offs.push(g.on("clearNotes", () => eng.chimes.clear()));

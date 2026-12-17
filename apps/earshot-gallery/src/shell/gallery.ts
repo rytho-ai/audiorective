@@ -630,6 +630,9 @@ export function createGallery(container: HTMLElement): GalleryInternal {
     isPresent: (id) => hud.get().present[id],
     setLabel: (id, info) => ex[id].setInfo(info),
     setCompass: (items: CompassItem[]) => hud.set({ compass: items }),
+    setLoadPercent(loadPercent) {
+      hud.set({ loadPercent });
+    },
     setLoading(status) {
       hud.set({ loading: status });
     },
