@@ -1,3 +1,4 @@
+import type { Ambience, Layer, Mix } from "../remix";
 import type * as THREE from "three";
 import type { ExhibitInfo } from "./models";
 
@@ -5,7 +6,7 @@ export type { ExhibitInfo };
 
 export type ExhibitId = "radio" | "bird" | "fountain";
 export type DropTarget = "table" | "turntable";
-export type ViewMode = "firstPerson" | "topDown";
+export type ViewMode = "firstPerson" | "topDown" | "remix";
 
 export interface GalleryObjects {
   room: THREE.Group;
@@ -25,6 +26,8 @@ export interface GalleryEvents {
   toggle: (id: ExhibitId) => void;
   view: (mode: ViewMode) => void;
   start: () => void;
+  ambience: (settings: Ambience) => void;
+  remix: (mix: Mix | null) => void;
   frame: (dt: number) => void;
   afterRender: () => void;
 }
@@ -68,6 +71,7 @@ export interface Gallery {
   /** The in-scene label of an exhibit: kind and live distance while it is not picked; the grown card (description, action) while it is. */
   setLabel(id: ExhibitId, info: ExhibitInfo): void;
   setCompass(items: CompassItem[]): void;
+  setLoading(status: "idle" | "loading" | "failed"): void;
   setPlaying(playing: boolean): void;
   setView(mode: ViewMode): void;
   getView(): ViewMode;
@@ -80,6 +84,9 @@ export interface Gallery {
 
 /** What GalleryView holds; apps only ever see `Gallery`. */
 export interface GalleryInternal extends Gallery {
+  jumpTo: (key: Layer) => void;
+  setAmbience: (settings: Ambience) => void;
+  resetMix: () => void;
   readonly hud: import("./store").HudStore;
   emit<K extends keyof GalleryEvents>(event: K, ...args: Parameters<GalleryEvents[K]>): void;
   dispose(): void;

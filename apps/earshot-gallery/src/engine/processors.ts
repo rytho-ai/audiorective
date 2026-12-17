@@ -55,11 +55,24 @@ export class BirdSong extends AudioProcessor<{}, {}> {
   private readonly _out: GainNode;
   private _timer: ReturnType<typeof setInterval> | null = null;
   private _nextPhrase = 0;
+  private _owl = false;
+  private readonly _calls: [GainNode, GainNode];
+
+  setCall(owl: boolean, muted: boolean) {
+    const now = this.context.currentTime;
+    if (owl !== this._owl) this._nextPhrase = now + 0.05;
+    this._owl = owl;
+    this._calls[0].gain.setTargetAtTime(owl ? 0 : 1, now, 0.04);
+    this._calls[1].gain.setTargetAtTime(owl ? 1 : 0, now, 0.04);
+    this._out.gain.setTargetAtTime(muted ? 0 : 0.7, now, 0.025);
+  }
 
   constructor(ctx: AudioContext) {
     const out = new GainNode(ctx, { gain: 0.7 });
     super(ctx, () => ({ latency: 0 }));
     this._out = out;
+    this._calls = [new GainNode(ctx), new GainNode(ctx, { gain: 0 })];
+    for (const call of this._calls) call.connect(out);
   }
 
   get output(): GainNode {
@@ -90,6 +103,12 @@ export class BirdSong extends AudioProcessor<{}, {}> {
   private _schedule(): void {
     const ctx = this.context;
     while (this._nextPhrase < ctx.currentTime + 0.4) {
+      if (this._owl) {
+        this._chirp(this._nextPhrase, 530, 0.32);
+        this._chirp(this._nextPhrase + 0.47, 440, 0.56);
+        this._nextPhrase += 2.45;
+        continue;
+      }
       const n = 3 + Math.floor(Math.random() * 3);
       const base = 2600 + Math.random() * 900;
       let t = this._nextPhrase;
@@ -106,12 +125,12 @@ export class BirdSong extends AudioProcessor<{}, {}> {
     const osc = new OscillatorNode(ctx, { type: "sine", frequency: f0 });
     const env = new GainNode(ctx, { gain: 0 });
     osc.frequency.setValueAtTime(f0, at);
-    osc.frequency.exponentialRampToValueAtTime(f0 * 1.6, at + dur);
+    osc.frequency.exponentialRampToValueAtTime(f0 * (this._owl ? 0.73 : 1.6), at + dur);
     env.gain.setValueAtTime(0, at);
-    env.gain.linearRampToValueAtTime(0.9, at + 0.012);
+    env.gain.linearRampToValueAtTime(0.9, at + (this._owl ? 0.08 : 0.012));
     env.gain.exponentialRampToValueAtTime(0.001, at + dur + 0.02);
     osc.connect(env);
-    env.connect(this._out);
+    env.connect(this._calls[this._owl ? 1 : 0]);
     osc.start(at);
     osc.stop(at + dur + 0.05);
   }
@@ -123,6 +142,18 @@ export class FountainNoise extends AudioProcessor<{}, {}> {
   private readonly _src: AudioBufferSourceNode;
   private readonly _lfo: OscillatorNode;
   private _started = false;
+  private readonly _water: { hp: BiquadFilterNode; lp: BiquadFilterNode; shimmer: GainNode; lfoDepth: GainNode };
+
+  setWater(surf: boolean, muted: boolean) {
+    const now = this.context.currentTime;
+    const { hp, lp, shimmer, lfoDepth } = this._water;
+    hp.frequency.setTargetAtTime(surf ? 85 : 500, now, 0.16);
+    lp.frequency.setTargetAtTime(surf ? 1800 : 6000, now, 0.16);
+    this._lfo.frequency.setTargetAtTime(surf ? 0.15 : 0.37, now, 0.16);
+    shimmer.gain.setTargetAtTime(surf ? 0.75 : 0.45, now, 0.16);
+    lfoDepth.gain.setTargetAtTime(surf ? 0.68 : 0.12, now, 0.16);
+    this._out.gain.setTargetAtTime(muted ? 0 : 1, now, 0.025);
+  }
 
   constructor(ctx: AudioContext) {
     const len = Math.floor(ctx.sampleRate * 3);
@@ -146,6 +177,7 @@ export class FountainNoise extends AudioProcessor<{}, {}> {
     this._out = out;
     this._src = src;
     this._lfo = lfo;
+    this._water = { hp, lp, shimmer, lfoDepth };
   }
 
   get output(): GainNode {

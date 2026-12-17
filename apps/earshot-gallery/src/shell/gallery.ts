@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import { CSS2DRenderer } from "three/examples/jsm/renderers/CSS2DRenderer.js";
+import { buildRemix } from "./remix-stage";
+import { galleryAmbience, layers } from "../remix";
 import { HudStore } from "./store";
 import { buildBird, buildFountain, buildRadio, buildTable, buildTurntable, buildVisitor, type Exhibit } from "./models";
 import { buildRoom } from "./room";
@@ -94,6 +96,7 @@ export function createGallery(container: HTMLElement): GalleryInternal {
 
   const cameras = {
     firstPerson: new THREE.PerspectiveCamera(62, 1, 0.05, 60),
+    remix: new THREE.PerspectiveCamera(42, 1, 0.1, 80),
     topDown: new THREE.PerspectiveCamera(36, 1, 0.1, 80),
   };
   const blendCam = new THREE.PerspectiveCamera(60, 1, 0.05, 80);
@@ -101,6 +104,8 @@ export function createGallery(container: HTMLElement): GalleryInternal {
 
   /* ── events ── */
   const listeners: Listeners = {
+    remix: new Set(),
+    ambience: new Set(),
     pick: new Set(),
     drop: new Set(),
     toggle: new Set(),
@@ -118,6 +123,14 @@ export function createGallery(container: HTMLElement): GalleryInternal {
   let view: ViewMode = "firstPerson";
   let blend = 1; // 0..1 transition progress; 1 = settled
   let blendFrom: ViewMode = "firstPerson";
+  const remix = buildRemix(v.visitor, (mix) => {
+    hud.set({ mix });
+    emit("remix", mix);
+  });
+  scene.add(remix.stage);
+  const savedPosition = new THREE.Vector3();
+  let savedYaw = 0,
+    savedPitch = 0;
   let t = 0;
   const removedFrom: Partial<Record<ExhibitId, THREE.Object3D | null>> = {};
 
@@ -130,10 +143,23 @@ export function createGallery(container: HTMLElement): GalleryInternal {
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
     const k = keyName(e);
+    if (!hud.get().playing) return;
+    if (view === "remix") {
+      const key = layers[Number(k) - 1];
+      if (k === " " || key) {
+        e.preventDefault();
+        if (!e.repeat) remix.jump(key);
+        return;
+      }
+      if (k === "r" && !e.repeat) {
+        api.resetMix();
+        return;
+      }
+    }
     if (k.startsWith("Arrow")) e.preventDefault();
     if (!e.repeat) {
       if (k === "v") api.setView(view === "firstPerson" ? "topDown" : "firstPerson");
-      else if (k === "b") carryBack();
+      else if (view !== "remix" && k === "b") carryBack();
     }
     down.add(k);
   };
@@ -216,6 +242,12 @@ export function createGallery(container: HTMLElement): GalleryInternal {
 
   const onPointerDown = (e: PointerEvent) => {
     if (e.button !== 0) return;
+    if (view === "remix") {
+      setNdc(e);
+      const target = remix.hit(raycaster);
+      if (target) remix.jump(target);
+      return;
+    }
     renderer.domElement.setPointerCapture(e.pointerId);
     const id = hitExhibit(e);
     if (!id) {
@@ -240,6 +272,11 @@ export function createGallery(container: HTMLElement): GalleryInternal {
   };
 
   const onPointerMove = (e: PointerEvent) => {
+    if (view === "remix") {
+      setNdc(e);
+      renderer.domElement.style.cursor = remix.hit(raycaster) ? "pointer" : "";
+      return;
+    }
     const g = gesture;
     if (g.kind === "none") {
       const id = hitExhibit(e);
@@ -309,13 +346,15 @@ export function createGallery(container: HTMLElement): GalleryInternal {
     const h = Math.max(1, container.clientHeight);
     renderer.setSize(w, h, false);
     labels.setSize(w, h);
-    for (const c of [cameras.firstPerson, cameras.topDown, blendCam]) {
+    for (const c of [cameras.firstPerson, cameras.topDown, cameras.remix, blendCam]) {
       c.aspect = w / h;
       c.updateProjectionMatrix();
     }
     // keep the room framed on narrow screens
     cameras.topDown.zoom = Math.min(1, w / h / 1.4 + 0.15);
     cameras.topDown.updateProjectionMatrix();
+    cameras.remix.zoom = Math.min(1, w / h / 1.32);
+    cameras.remix.updateProjectionMatrix();
   };
   const ro = new ResizeObserver(resize);
   ro.observe(container);
@@ -325,6 +364,8 @@ export function createGallery(container: HTMLElement): GalleryInternal {
   const topTarget = new THREE.Vector3(0.3, 0.6, -0.7);
   cameras.topDown.position.set(6.4, 9.8, 8.4);
   cameras.topDown.lookAt(topTarget);
+  cameras.remix.position.set(0, 5.7, 8.15);
+  cameras.remix.lookAt(0, 0.6, 0.5);
   const poseFirst = () => {
     const c = cameras.firstPerson;
     c.position.set(v.visitor.position.x, LAYOUT.eye, v.visitor.position.z);
@@ -333,6 +374,10 @@ export function createGallery(container: HTMLElement): GalleryInternal {
   };
 
   function updateCamera() {
+    if (view === "remix") {
+      rendered = cameras.remix;
+      return;
+    }
     poseFirst();
     cameras.topDown.updateMatrixWorld();
     if (blend < 1) {
@@ -402,8 +447,8 @@ export function createGallery(container: HTMLElement): GalleryInternal {
     // head turn
     const turn = (down.has("ArrowLeft") ? 1 : 0) - (down.has("ArrowRight") ? 1 : 0);
     const tilt = (down.has("ArrowUp") ? 1 : 0) - (down.has("ArrowDown") ? 1 : 0);
-    v.visitor.rotation.y += turn * 1.7 * dt;
-    v.head.rotation.x += tilt * 1.1 * dt;
+    if (view !== "remix") v.visitor.rotation.y += turn * 1.7 * dt;
+    if (view !== "remix") v.head.rotation.x += tilt * 1.1 * dt;
     clampPitch();
 
     // walk
@@ -415,11 +460,14 @@ export function createGallery(container: HTMLElement): GalleryInternal {
     if (down.has("s")) stepDir.sub(fwd);
     if (down.has("d")) stepDir.add(right);
     if (down.has("a")) stepDir.sub(right);
-    if (stepDir.lengthSq() > 0) stepDir.normalize().multiplyScalar(L.walkSpeed);
+    if (stepDir.lengthSq() > 0) stepDir.normalize().multiplyScalar(view === "remix" ? 3.3 : L.walkSpeed);
     vel.lerp(stepDir, 1 - Math.exp(-dt * 14));
-    const lim = L.halfRoom - 0.4;
-    v.visitor.position.x = THREE.MathUtils.clamp(v.visitor.position.x + vel.x * dt, -lim, lim);
-    v.visitor.position.z = THREE.MathUtils.clamp(v.visitor.position.z + vel.y * dt, -lim, lim);
+    if (view === "remix") remix.step(dt, t, vel);
+    else {
+      const lim = L.halfRoom - 0.4;
+      v.visitor.position.x = THREE.MathUtils.clamp(v.visitor.position.x + vel.x * dt, -lim, lim);
+      v.visitor.position.z = THREE.MathUtils.clamp(v.visitor.position.z + vel.y * dt, -lim, lim);
+    }
 
     // radio drag / return
     if (dragging && radio.object.parent) {
@@ -449,7 +497,7 @@ export function createGallery(container: HTMLElement): GalleryInternal {
     if (blend < 1) blend = Math.min(1, blend + dt / 0.75);
     // the two walls between a top-down camera and the room are cut away
     const cut = view === "topDown" ? blend > 0.35 : blend < 0.65 && blendFrom === "topDown";
-    room.getObjectByName("wall1")!.visible = !cut;
+    room.getObjectByName("wall1")!.visible = !cut && view !== "remix";
     room.getObjectByName("wall3")!.visible = !cut;
     roomParts.update(t);
     for (const id of ids) ex[id].update(t, dt);
@@ -457,8 +505,10 @@ export function createGallery(container: HTMLElement): GalleryInternal {
 
     emit("frame", dt);
     renderer.render(scene, rendered);
-    labels.render(scene, rendered);
-    declutterPlacards();
+    if (view !== "remix") {
+      labels.render(scene, rendered);
+      declutterPlacards();
+    }
     emit("afterRender");
   }
 
@@ -492,6 +542,20 @@ export function createGallery(container: HTMLElement): GalleryInternal {
       head: v.head,
     },
     hud,
+    jumpTo(key) {
+      if (view === "remix") remix.jump(key);
+    },
+    setAmbience(ambience) {
+      hud.set({ ambience });
+      emit("ambience", ambience);
+    },
+    resetMix() {
+      if (view === "remix") {
+        vel.set(0, 0);
+        remix.reset();
+        api.setAmbience(galleryAmbience);
+      }
+    },
     emit,
     on(event, cb) {
       (listeners[event] as Set<typeof cb>).add(cb);
@@ -519,6 +583,9 @@ export function createGallery(container: HTMLElement): GalleryInternal {
     isPresent: (id) => hud.get().present[id],
     setLabel: (id, info) => ex[id].setInfo(info),
     setCompass: (items: CompassItem[]) => hud.set({ compass: items }),
+    setLoading(status) {
+      hud.set({ loading: status });
+    },
     setPlaying(p) {
       hud.set({ playing: p });
       container.classList.toggle("is-entry", !p);
@@ -527,7 +594,30 @@ export function createGallery(container: HTMLElement): GalleryInternal {
       if (mode === view) return;
       blendFrom = blend < 1 ? (rendered === cameras.topDown ? "topDown" : "firstPerson") : view;
       view = mode;
-      blend = 0;
+      const changingGame = mode === "remix" || blendFrom === "remix";
+      if (changingGame) {
+        down.clear();
+        vel.set(0, 0);
+        onPointerCancel();
+        const game = mode === "remix";
+        labels.domElement.hidden = game;
+        remix.visible(game);
+        if (game) {
+          savedPosition.copy(v.visitor.position);
+          savedYaw = yawOf();
+          savedPitch = v.head.rotation.x;
+          v.head.rotation.x = 0;
+          remix.reset();
+          api.setAmbience(galleryAmbience);
+        } else {
+          v.visitor.position.copy(savedPosition);
+          v.visitor.rotation.y = savedYaw;
+          v.head.rotation.x = savedPitch;
+          emit("remix", null);
+          api.setAmbience(galleryAmbience);
+        }
+      }
+      blend = changingGame ? 1 : 0;
       hud.set({ view: mode });
       emit("view", mode);
     },

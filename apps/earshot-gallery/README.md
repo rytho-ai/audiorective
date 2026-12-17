@@ -9,9 +9,20 @@ pnpm --filter @audiorective/earshot-gallery dev     # http://127.0.0.1:5398
 ```
 
 Build the packages the app imports once first: `pnpm --filter @audiorective/core --filter @audiorective/react --filter @audiorective/threejs --filter @audiorective/mcp --filter @audiorective/recorder build`.
-Wear headphones: the left/right and front/back cues are binaural. Audio starts when you press 「開始聆聽」 (a browser rule). `?mcp` (or `?mcp=<port>`) opens the agent bridge, see below.
+Wear headphones: the left/right and front/back cues are binaural. Either entry button starts audio. `?mcp` (or `?mcp=<port>`) opens the agent bridge, see below.
 
-## Controls
+## Jump remix (跳台混音)
+
+Click a record or its matching button, or press 1–4 to jump directly to drums, bass, synth or vocals. For free movement use WASD and Space.
+Only landing a jump on a record toggles it. Its rim lights up while it plays. R resets the character and restores drums and synth.
+回展廳 returns to the previous listening position. Enter again from the gallery toolbar for a fresh mix.
+
+The four records share the 72–80 second passage of the original song, where the vocal and synth overlap.
+All four loop on one audio clock. Each landing fades a gain without moving playback. The spatial bird and fountain stay audible.
+In the top bar, switch between chirps and owl calls or between fountain and surf. 只聽音樂 fades both out. Switching a sound brings the ambience back. These changes preserve gallery volume and mute settings.
+Gallery mode restores the original directional radio (24–32 seconds).
+
+## Gallery controls (開始聆聽)
 
 | Input                               | Does                                                                       |
 | ----------------------------------- | -------------------------------------------------------------------------- |
@@ -55,5 +66,5 @@ visitor hears (a stereo capture of the master output, returned as numbers). How 
 ## Layout
 
 - `src/shell/`: the three.js room, models, labels, HUD and input. It draws and reports input and makes no sound; [SHELL.md](SHELL.md) is its contract (coordinates, events, keys).
-- `src/engine/`: the sound. `engine.ts` (graph, `ui` cells, start), `processors.ts` (exhibit strip, bird, fountain, master bus), `stems.ts` (the radio loop), `scene.ts` (the binding).
+- `src/engine/`: the sound. `engine.ts` (graph, `ui` cells, start), `processors.ts` (exhibit strip, bird, fountain, master bus), `stems.ts` (radio and remix loops), `scene.ts` (the binding).
 - `src/console/`: the React console. `src/mcp/`: the agent tools and the numbers behind `measure_hearing`.

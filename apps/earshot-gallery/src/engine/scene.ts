@@ -1,3 +1,4 @@
+import { galleryAmbience, type Ambience } from "../remix";
 import * as THREE from "three";
 import { effect } from "@audiorective/core";
 import { ListenerAnchor, PannerAnchor, attach } from "@audiorective/threejs";
@@ -74,6 +75,12 @@ export function bindScene(g: Gallery): SceneBinding {
   const offs: (() => void)[] = [];
 
   offs.push(attach(eng, g.renderer));
+  offs.push(g.on("remix", eng.setRemix));
+  function ambience({ owl, surf, muted }: Ambience) {
+    eng.birdSong.setCall(owl, muted);
+    eng.fountainNoise.setWater(surf, muted);
+  }
+  offs.push(g.on("ambience", ambience));
 
   const ears = new ListenerAnchor(eng);
   o.head.add(ears);
@@ -138,7 +145,14 @@ export function bindScene(g: Gallery): SceneBinding {
 
   offs.push(
     g.on("start", () => {
-      void eng.startListening().then(() => g.setPlaying(true));
+      g.setLoading("loading");
+      void eng.startListening().then(
+        () => {
+          g.setLoading("idle");
+          g.setPlaying(true);
+        },
+        () => g.setLoading("failed"),
+      );
     }),
   );
   offs.push(
@@ -225,6 +239,10 @@ export function bindScene(g: Gallery): SceneBinding {
     dropRadio,
     setBirdPresent,
     dispose() {
+      if (g.getView() === "remix") {
+        eng.setRemix(null);
+        ambience(galleryAmbience);
+      }
       offs.forEach((off) => off());
       for (const id of EXHIBIT_IDS) anchors[id].removeFromParent();
       ears.removeFromParent();
