@@ -88,7 +88,9 @@ export function stageVariant(variant, src, dest) {
   if (variant === "K" || variant === "L") {
     rmSync(join(dest, "references", "apps"), { recursive: true });
     rmSync(join(dest, "references", "apps.md"));
-    const body = baseline.replace(/^- \*\*Building an interaction\?\*\*.*\n/m, "").replace(/## Interaction examples\n[^]*?(?=## Task guide)/, "");
+    const body = baseline
+      .replace(/^- \*\*Building an interaction\?\*\*.*\n(?:  .*\n)*/m, "")
+      .replace(/## Interaction examples\n[^]*?(?=## Task guide)/, "");
     if (body.includes("references/apps")) throw Error("Unexpected app route in package-only skill");
     writeFileSync(path, body);
     return;

@@ -41,7 +41,7 @@ Find the interaction you want, then open the named guide for the API and its exa
 <!-- prettier-ignore -->
 | Task | Use | Pitfall |
 | --- | --- | --- |
-| A DJ mixer or DJ app: EQ with kill, crossfader curves, timed blend, headphone cue, sends | the DJ mixer recipes in `effects-builtin.md` (three-band isolator with kill; blend by `setTargetAtTime`); `Channel.send()` returns a `Send` | `Equalizer` for a kill, a second `AudioContext` for the cue |
+| A DJ mixer or DJ app: EQ with kill, crossfader curves, timed blend, headphone cue, sends | the DJ mixer recipes in `effects-mixing.md` (three-band isolator with kill; blend by `setTargetAtTime`); `Channel.send()` returns a `Send` | `Equalizer` for a kill, a second `AudioContext` for the cue |
 | A DJ controller or MIDI knobs, faders, jog wheels (CC, 14-bit, relative, soft takeover, MIDI learn) | `midi/web` `MidiInputs.open()` re-emits raw messages; the DJ controller recipes in `midi.md` | `MidiKeyboard`, a hand-rolled `requestMIDIAccess` listener |
 | Transient markers for slicing or chopping a loop | `ddcOnsetsAnalyzer({ ort })` from `analysis/onsets`: `{ times }`, optional `threshold`; markers are suggestions; `analysis-music.md` (Onsets) | `/beats` as an onset detector, a hand-made energy detector |
 | What a track sounds like (instrument, vocal, genre tags) | `efficientAtAnalyzer({ ort })` from `analysis/tags`: scores 0..1, independent; `analysis-music.md` (Tags) | calling a label "the instrument", scores as probabilities |

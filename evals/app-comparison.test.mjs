@@ -139,6 +139,18 @@ test("incomplete grades are counted separately and cannot inflate pass counts", 
   assert.throws(() => summarize([file, file]), /Duplicate/);
 });
 
+test("the skill and capabilities route DJ cueing to the actual mixer recipes", (t) => {
+  const dest = stage(t, "J");
+  const guide = read(join(dest, "references/effects-mixing.md"));
+  assert(anchors(guide).has("dj-mixer-recipes"));
+  assert(anchors(guide).has("headphone-cue-a-second-output-device"));
+  assert(read(join(dest, "SKILL.md")).includes("(references/effects-mixing.md#dj-mixer-recipes)"));
+  const dj = read(join(dest, "references/capabilities.md"))
+    .split("\n")
+    .find((line) => line.includes("DJ mixer recipes"));
+  assert(dj?.includes("effects-mixing.md"));
+});
+
 test("the main skill routes to references without embedding app catalogs", (t) => {
   const dest = stage(t, "J");
   const body = read(join(dest, "SKILL.md"));
