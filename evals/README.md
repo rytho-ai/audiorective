@@ -114,6 +114,8 @@ For Claude, a content search also counts when a numbered, non-heading line match
 
 ## Compare how agents find app implementations
 
+Read the [app reference audit](./app-reference-audit.md) for the behavior each app demonstrates, product-specific choices and candidate package gaps.
+
 The main skill owns task routing, a minimal starting example and rules shared across packages. Keep detailed choices in `docs/capabilities.md`, API contracts in package guides and interactions in `apps/<slug>/README.md`. The app index in `skills/audiorective/references/apps.md` lists pattern headings. Each app directory beside it links to the original README and src. Add both relative links when adding a showroom app. Run the staging tests to catch missing files and stale headings.
 
 Use the same 20 tasks, three runs per task and the same solver and blind grader for six conditions. A has no skill, B uses the historical skill, C keeps a short introduction and document index, D starts with tasks, E adds app guides to B, and F adds the source files behind those guides. E and F both use the same guide index. Measure reference access separately from correctness so A can earn full credit. Compare E with F to isolate source access. Keep five tasks separate for confirmation after selecting the candidate. A failed call is missing data. Retain it in the report.

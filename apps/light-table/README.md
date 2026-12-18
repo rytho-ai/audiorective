@@ -18,7 +18,7 @@ All packages below use the `@audiorective/` scope.
 
 **Module output → cable processing → destination module**
 
-[openAudio](./src/audio.js) supplies the Audiorective engine context. In [patchCable and traceSignal](./src/main.js), the app builds each cable but measures its source module. Cables from one output share a reading. To measure each processed cable separately, branch an analyser off each cable after its effect and disconnect it on removal.
+[openAudio](./src/audio.js) supplies the Audiorective engine context. In [patchCable](./src/main.js), each cable gets its own analyzer after its effect mix and gain. The source module also has a shared probe that drives the glow around the module.
 
 `releaseWire` restores settings on pointer cancellation. For endpoint dragging, keep the original route until drop and use the same rollback on Escape.
 
@@ -32,7 +32,7 @@ A connection can carry its own delay, filter, and mix controls. Keeping those no
 
 ### Draw the signal inside the wire
 
-An analyzer reads the source waveform. The cable renderer reuses its sample buffer to draw the signal along the connection, giving the player a visual clue about what is passing through.
+Mute one of two cables leaving the same module. Only its waveform goes flat. `traceSignal` reads each cable’s `edge.meter` into `edge.samples` and draws that buffer along the wire.
 
 [`traceSignal()`](./src/main.js) · [Live analysis](../../docs/core-processors.md#live-analyser)
 
