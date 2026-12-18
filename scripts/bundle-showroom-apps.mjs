@@ -3,17 +3,8 @@
 import { cpSync, existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
-export const SHOWROOM_APPS = [
-  "daw-studio",
-  "dj-booth",
-  "slab-sampler",
-  "skiff-rack",
-  "guitar-studio",
-  "draw-synth",
-  "auto-pitch",
-  "rhythm-game",
-  "earshot-gallery",
-];
+import catalog from "../apps/web/src/data/apps.json" with { type: "json" };
+export const SHOWROOM_APPS = catalog.map((app) => app.slug);
 
 const root = new URL("..", import.meta.url).pathname;
 const site = join(root, "apps/web/dist");

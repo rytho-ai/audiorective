@@ -1,0 +1,42 @@
+---
+import catalog from "../data/apps.json";
+import DemoCard from "./DemoCard.astro";
+interface Props {
+  featured?: boolean;
+}
+const apps = Astro.props.featured ? catalog.filter((a) => a.featured).sort((a, b) => a.featured! - b.featured!) : catalog;
+const ref = process.env.VERCEL_GIT_COMMIT_SHA || "main";
+---
+
+<div class="app-grid">
+  {apps.map((a) => (
+    <DemoCard
+      href={`/showroom/apps/${a.slug}/${a.query ?? ""}`}
+      source={`https://github.com/rytho-ai/audiorective/tree/${ref}/apps/${a.slug}`}
+      thumb={`/showroom/thumbs/app-${a.slug}.jpg`}
+      title={a.title}
+      blurb={a.blurb}
+      packages={a.packages}
+      category={a.category}
+      open="Open app →"
+    />
+  ))}
+</div>
+<style>
+  .app-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1px;
+    padding: 1px;
+  }
+  @media (max-width: 1000px) {
+    .app-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 700px) {
+    .app-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

@@ -110,6 +110,8 @@ Each option and field is described in the [Reference](#reference).
 const voice = playSound(ctx, zap, bus, { when, velocity: 1, pitch: 0, duration: 0.25 }, { release: 0.01 });
 ```
 
+Hear per-note control in [Glass Piano](/showroom/apps/glass-piano/), which fades individual notes, and [Glass Trumpet](/showroom/apps/glass-trumpet/), which bends a sounding note as breath changes.
+
 For a sampled instrument, keep the returned handle for each finger. Bend only the second note, then soften it relative to its live level. Check the result before scheduling another change.
 
 ```typescript

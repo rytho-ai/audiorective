@@ -14,7 +14,7 @@ title: Widgets
 | Gestures over app-rendered arrangement DOM    | `@audiorective/widgets/arrangement`; [advanced](./widgets-advanced.md#arrangement-gestures) |
 | Timeline clip waveform, edge trim and move    | `@audiorective/widgets/clip`; [advanced](./widgets-advanced.md#timeline-clips)              |
 
-Mount behind a client-only boundary in an app that also renders on the server. These views need the DOM. Try the [waveform showroom](/showroom/waveform) or [piano-roll showroom](/showroom/piano-roll). See [Widgets: advanced](./widgets-advanced.md) for custom renderers, plugins, time projections and interaction details.
+Mount behind a client-only boundary in an app that also renders on the server. These views need the DOM. Try the [waveform example](/showroom/waveform) or [piano-roll example](/showroom/piano-roll). See [Widgets: advanced](./widgets-advanced.md) for custom renderers, plugins, time projections and interaction details.
 
 ## Mount a selector
 

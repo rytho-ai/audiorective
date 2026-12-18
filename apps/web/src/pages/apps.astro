@@ -1,0 +1,137 @@
+---
+import Gallery from "../components/Gallery.astro";
+import AppGrid from "../components/AppGrid.astro";
+import apps from "../data/apps.json";
+const categories = ["All", ...new Set(apps.map((a) => a.category).sort())];
+---
+
+<Gallery
+  title="Apps"
+  count={apps.length}
+  description="Every app runs in your browser. Play an instrument, mix two tracks or build a world that sings."
+>
+  <div class="tools">
+    <div role="group" aria-label="Filter by activity">
+      {categories.map((name) => (
+        <button aria-pressed={name === "All"} data-filter={name}>
+          {name}
+        </button>
+      ))}
+    </div>
+    <input type="search" placeholder="Find an app or package" aria-label="Find an app or package" />
+  </div>
+  <p class="sr" role="status"></p>
+  <div id="empty" hidden>
+    No apps match your filters. <button>Clear filters</button>
+  </div>
+  <AppGrid />
+</Gallery>
+<script>
+  const search = document.querySelector<HTMLInputElement>(".tools input")!;
+  const filters = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-filter]"));
+  const cards = Array.from(document.querySelectorAll<HTMLElement>("[data-category]"));
+  const empty = document.getElementById("empty")!;
+  const params = new URLSearchParams(location.search);
+  let category = filters.find((b) => b.dataset.filter === params.get("category"))?.dataset.filter ?? "All";
+  search.value = params.get("q") ?? "";
+  function update() {
+    const query = search.value
+      .trim()
+      .toLowerCase()
+      .replace(/^@audiorective\//, "");
+    for (const b of filters) b.setAttribute("aria-pressed", String(b.dataset.filter === category));
+    let count = 0;
+    for (const card of cards) {
+      const text = [
+        card.dataset.category,
+        card.querySelector("h3")?.textContent,
+        card.querySelector(".pk")?.textContent,
+        card.querySelector("p")?.textContent,
+      ]
+        .join(" ")
+        .toLowerCase();
+      card.hidden = (category !== "All" && category !== card.dataset.category) || !text.includes(query);
+      if (!card.hidden) count++;
+    }
+    empty.hidden = count > 0;
+    document.querySelector('main [role="status"]')!.textContent = count === 1 ? "1 app" : count + " apps";
+    const url = new URL(location.href);
+    if (category === "All") url.searchParams.delete("category");
+    else url.searchParams.set("category", category);
+    if (query) url.searchParams.set("q", search.value);
+    else url.searchParams.delete("q");
+    history.replaceState(history.state, "", url);
+  }
+  filters.forEach((b) =>
+    b.addEventListener("click", () => {
+      category = b.dataset.filter!;
+      update();
+    }),
+  );
+  search.addEventListener("input", update);
+  empty.querySelector("button")!.addEventListener("click", () => {
+    search.value = "";
+    category = "All";
+    update();
+    search.focus();
+  });
+  update();
+</script>
+<style>
+  .tools,
+  .tools div {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .tools {
+    justify-content: space-between;
+    gap: 12px;
+    padding: 22px 0;
+  }
+  button,
+  input {
+    background: var(--bg);
+    color: var(--fg);
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    padding: 10px 14px;
+    font: 500 14px/1.4 var(--body);
+  }
+  button {
+    cursor: pointer;
+  }
+  button:hover,
+  input:focus {
+    border-color: var(--accent);
+  }
+  button[aria-pressed="true"] {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--bg);
+  }
+  input {
+    width: 260px;
+    max-width: 100%;
+  }
+  .sr {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  #empty {
+    padding: 32px 0;
+    color: var(--fg-dim);
+  }
+  @media (max-width: 940px) {
+    input {
+      width: 100%;
+    }
+    button {
+      padding: 9px 11px;
+    }
+  }
+</style>

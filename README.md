@@ -108,38 +108,46 @@ All packages use the `@audiorective/` scope and are released together under one 
 
 ## Examples
 
-Each one uses only the public packages. The [showroom](https://audiorective-showroom.vercel.app/showroom) features a selection of demos. Each app's README says how to run it.
+[Try the examples](https://audiorective-showroom.vercel.app/examples/) to explore one technique at a time. Each example links to its source.
 
-| Example                                                                                     | What it shows                                                        | Main packages                                |
-| ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | -------------------------------------------- |
-| [Livehouse PA](./apps/web/src/demos/livehouse) (demo)                                       | A 3D club you walk through; mix six spatial sources from a React HUD | core, react, playcanvas                      |
-| [Step sequencer](./apps/web/src/demos/sequencer) (demo)                                     | A 16-step drum machine with latency compensation                     | clock, core, react                           |
-| [FX chain](./apps/web/src/demos/fx-chain) (demo)                                            | Inserts, sends and dynamics; export a WAV offline                    | effects, core, react                         |
-| [Music analysis](./apps/web/src/demos/analysis) (demo)                                      | Onsets, beats, key, chords and tags on one timeline                  | analysis, player                             |
-| [Pixi visualizer](./apps/web/src/demos/pixi) (demo)                                         | A spectrum view with no binding package                              | core, analysis                               |
-| [Waveform](./apps/web/src/demos/waveform) · [Piano roll](./apps/web/src/demos/midi) (demos) | Selection, audition and note editing views                           | widgets, midi                                |
-| [daw-studio](./apps/daw-studio)                                                             | The reference browser DAW                                            | daw, launcher, recorder, rack, host, widgets |
-| [dj-booth](./apps/dj-booth)                                                                 | A two-deck DJ console with beat and key analysis                     | player, analysis, effects                    |
-| [skiff-rack](./apps/skiff-rack)                                                             | A modular synth                                                      | rack, synth, clock                           |
-| [slab-sampler](./apps/slab-sampler)                                                         | A performance sampler with skip-back capture                         | pads, clock, recorder, effects               |
-| [earshot-gallery](./apps/earshot-gallery)                                                   | A walkable gallery with spatial audio                                | core, threejs, react                         |
-| [Draw to Music](./apps/draw-to-music)                                                       | Paint and erase a score                                              | core, effects                                |
-| [Sound Clay](./apps/sound-clay)                                                             | Shape and fire playable pottery                                      | core, effects, threejs                       |
-| [Singing Garden](./apps/singing-garden)                                                     | Arrange a spatial choir                                              | core, effects, threejs                       |
-| [Brass Rain](./apps/brass-rain)                                                             | Conduct a suspended percussion sculpture                             | core, effects, threejs                       |
-| [Music Pinball](./apps/music-pinball)                                                       | Build and play a musical pinball board                               | core                                         |
-| [Light Table](./apps/light-table)                                                           | Patch a tabletop instrument                                          | core                                         |
-| [No-Input Mixer](./apps/no-input-mixer)                                                     | Explore a mixer feedback loop                                        | core                                         |
-| [Tape Decay](./apps/tape-decay)                                                             | Age and compare tape loops                                           | core, effects                                |
-| [Glass Piano](./apps/glass-piano)                                                           | Play a sampled piano with sustain                                    | core, threejs                                |
-| [Glass Trumpet](./apps/glass-trumpet)                                                       | Combine breath and valve fingering                                   | core, threejs, effects                       |
-| [Sound Loom](./apps/sound-loom)                                                             | Scratch a song and knit a pattern                                    | core, effects                                |
-| [Glassblower](./apps/glassblower)                                                           | Shape glass and tune it with water                                   | core, effects, threejs                       |
-| [Sonic Kaleidoscope](./apps/sonic-kaleidoscope)                                             | Compose with mirrored sound fragments                                | core, effects                                |
-| [Guitar Studio](./apps/guitar-studio)                                                       | Playable guitar, pedals, amp, microphone and live input              | effects, recorder, analysis                  |
-| [rhythm-game](./apps/rhythm-game)                                                           | A rhythm game with latency calibration                               | clock, midi, sequencer                       |
-| [auto-pitch](./apps/auto-pitch)                                                             | Live pitch correction of a voice                                     | analysis, effects, recorder                  |
-| [draw-synth](./apps/draw-synth)                                                             | A synth whose wave and harmonics you draw                            | synth, midi, clock                           |
+| Example                                                                                     | What it shows                                                        | Main packages              |
+| ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | -------------------------- |
+| [Clip launcher](./apps/web/src/demos/launcher) (demo)                                       | Launch clips and scenes on the beat                                  | launcher, clock, sequencer |
+| [Livehouse PA](./apps/web/src/demos/livehouse) (demo)                                       | A 3D club you walk through; mix six spatial sources from a React HUD | core, react, playcanvas    |
+| [Step sequencer](./apps/web/src/demos/sequencer) (demo)                                     | A 16-step drum machine with latency compensation                     | clock, core, react         |
+| [FX chain](./apps/web/src/demos/fx-chain) (demo)                                            | Inserts, sends and dynamics; export a WAV offline                    | effects, core, react       |
+| [Music analysis](./apps/web/src/demos/analysis) (demo)                                      | Onsets, beats, key, chords and tags on one timeline                  | analysis, player           |
+| [Pixi visualizer](./apps/web/src/demos/pixi) (demo)                                         | A spectrum view with no binding package                              | core, analysis             |
+| [Waveform](./apps/web/src/demos/waveform) · [Piano roll](./apps/web/src/demos/midi) (demos) | Selection, audition and note editing views                           | widgets, midi              |
+
+## Apps
+
+[Browse playable apps](https://audiorective-showroom.vercel.app/apps/) by activity or search by package. Each project runs independently and uses the public packages.
+
+| App                                             | What to try                                             | Main packages                                |
+| ----------------------------------------------- | ------------------------------------------------------- | -------------------------------------------- |
+| [DAW Studio](./apps/daw-studio)                 | Arrange a demo song or launch clips in Session view     | daw, launcher, recorder, rack, host, widgets |
+| [DJ Booth](./apps/dj-booth)                     | Mix two starter tracks on the ARC-2 controller          | player, analysis, effects                    |
+| [Skiff Rack](./apps/skiff-rack)                 | A modular synth                                         | rack, synth, clock                           |
+| [Slab Sampler](./apps/slab-sampler)             | A performance sampler with skip-back capture            | pads, clock, recorder, effects               |
+| [Earshot Gallery](./apps/earshot-gallery)       | A walkable gallery with spatial audio                   | core, threejs, react                         |
+| [Draw to Music](./apps/draw-to-music)           | Paint and erase a score                                 | core, effects                                |
+| [Sound Clay](./apps/sound-clay)                 | Shape and fire playable pottery                         | core, effects, threejs                       |
+| [Singing Garden](./apps/singing-garden)         | Arrange a spatial choir                                 | core, effects, threejs                       |
+| [Brass Rain](./apps/brass-rain)                 | Conduct a suspended percussion sculpture                | core, effects, threejs                       |
+| [Music Pinball](./apps/music-pinball)           | Build and play a musical pinball board                  | core                                         |
+| [Light Table](./apps/light-table)               | Patch a tabletop instrument                             | core                                         |
+| [No-Input Mixer](./apps/no-input-mixer)         | Explore a mixer feedback loop                           | core                                         |
+| [Tape Decay](./apps/tape-decay)                 | Age and compare tape loops                              | core, effects                                |
+| [Glass Piano](./apps/glass-piano)               | Play a sampled piano with sustain                       | core, threejs                                |
+| [Glass Trumpet](./apps/glass-trumpet)           | Combine breath and valve fingering                      | core, threejs, effects                       |
+| [Sound Loom](./apps/sound-loom)                 | Scratch a song and knit a pattern                       | core, effects                                |
+| [Glassblower](./apps/glassblower)               | Shape glass and tune it with water                      | core, effects, threejs                       |
+| [Sonic Kaleidoscope](./apps/sonic-kaleidoscope) | Compose with mirrored sound fragments                   | core, effects                                |
+| [Guitar Studio](./apps/guitar-studio)           | Playable guitar, pedals, amp, microphone and live input | effects, recorder, analysis                  |
+| [Rhythm Game](./apps/rhythm-game)               | A rhythm game with latency calibration                  | clock, midi, sequencer                       |
+| [Auto Pitch](./apps/auto-pitch)                 | Live pitch correction of a voice                        | analysis, effects, recorder                  |
+| [Draw Synth](./apps/draw-synth)                 | A synth whose wave and harmonics you draw               | synth, midi, clock                           |
 
 ## Agent skills
 
@@ -165,7 +173,7 @@ The skills' `references/` are the same files as [`docs/`](./docs), so the skills
 
 ## Links
 
-- [Documentation and showroom](https://audiorective-showroom.vercel.app)
+- [Documentation, examples and apps](https://audiorective-showroom.vercel.app)
 - [Packages on npm](https://www.npmjs.com/search?q=%40audiorective)
 - [Changelog](./CHANGELOG.md)
 

@@ -8,33 +8,57 @@ interface Props {
   blurb: string;
   packages: string[];
   open: string;
+  category?: string;
 }
 
 const { href, source, thumb, title, blurb, packages, open } = Astro.props;
 ---
 
-<article class="card">
-  <a class="thumb" href={href} tabindex="-1" aria-hidden="true">
+<article class="card" data-category={Astro.props.category}>
+  <div class="thumb">
     <img src={thumb} alt="" loading="lazy" width="800" height="500" />
-  </a>
+  </div>
   <div class="body">
     <span class="pk">{packages.map((p) => p.replace("@audiorective/", "")).join(" · ")}</span>
-    <h3><a href={href}>{title}</a></h3>
+    <h3>
+      <a href={href}>{title}</a>
+    </h3>
     <p>{blurb}</p>
     <div class="links">
-      <a class="open" href={href}>{open}</a>
-      <a class="src" href={source}>Source <span aria-hidden="true">↗</span></a>
+      <span class="open" aria-hidden="true">
+        {open}
+      </span>
+      <a class="src" href={source} aria-label={`Source for ${title}`}>
+        Source <span aria-hidden="true">↗</span>
+      </a>
     </div>
   </div>
 </article>
 
 <style>
+  .card[hidden] {
+    display: none;
+  }
+  .body .links {
+    align-self: end;
+  }
+
   .card {
+    position: relative;
     display: grid;
     grid-template-rows: auto 1fr;
     background: var(--bg);
     box-shadow: 0 0 0 1px var(--line);
     transition: background-color 0.15s;
+  }
+  h3 a::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+  .card:has(h3 a:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
   }
   .card:hover {
     background: #1c1e1e;
@@ -59,7 +83,7 @@ const { href, source, thumb, title, blurb, packages, open } = Astro.props;
   .body {
     display: grid;
     gap: 8px;
-    align-content: start;
+    grid-template-rows: auto auto 1fr auto;
     padding: 18px 20px 20px;
   }
   .pk {
@@ -104,6 +128,7 @@ const { href, source, thumb, title, blurb, packages, open } = Astro.props;
     color: var(--accent);
   }
   .src {
+    position: relative;
     color: var(--fg-dim);
   }
   .src:hover {
