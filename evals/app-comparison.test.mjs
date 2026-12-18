@@ -1,8 +1,8 @@
 import test from "node:test";
-import { anchors } from "../scripts/lib/markdown.mjs";
+import { anchors, slug as headingSlug } from "../scripts/lib/markdown.mjs";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, writeFileSync, readFileSync, readdirSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { comparisonTasks, holdout, stageVariant } from "./app-comparison.mjs";
@@ -72,27 +72,32 @@ test("The installed skill includes each guide and resolves every source link to 
   const reader = createSkillReader({ root: join(dest, "..") });
   const index = read(join(dest, "references/apps.md"));
   assert.deepEqual(readdirSync(join(dest, "references/apps")).sort(), apps.map((a) => a.slug).sort());
-  for (const [, path] of index.matchAll(/\]\(\.\/(apps\/[^)#]+)/g)) {
-    assert(existsSync(join(dest, "references", path)), path);
+  function verifyLinks(dir, markdown) {
+    for (const [, target, anchor] of markdown.matchAll(/\]\(([^)#]+)(?:#([^)]+))?\)/g)) {
+      if (target.startsWith("https://")) continue;
+      const path = posix.join(dir, target);
+      const result = reader.call("read_file", { path });
+      assert(!result.isError, path);
+      if (anchor) assert(anchors(result.content[0].text).has(decodeURIComponent(anchor)), path + "#" + anchor);
+    }
   }
+  verifyLinks("audiorective/references", index);
   for (const { title, slug } of apps) {
-    const guide = read(join(repo, "apps", slug, "README.md"));
-    assert.equal(read(join(dest, "references/apps", slug, "README.md")), guide);
+    const guide = read(join(dest, "references/apps", slug, "README.md"));
+    verifyLinks("audiorective/references/apps/" + slug, guide);
     const row = index.split("\n").find((line) => line.startsWith("- [" + title + "](./apps/" + slug + "/README.md)"));
     assert(row, slug);
     const patterns = guide.split("## Patterns to Explore")[1].split("\n## ")[0].split(/^### /m).slice(1);
     assert(patterns.length, slug);
     for (const pattern of patterns) {
       const heading = pattern.split("\n")[0].trim();
-      assert(row.includes(heading), heading);
-      assert.match(pattern, /\]\(\.\/src\//, slug + " needs an implementation for " + heading);
-      const guides = [...pattern.matchAll(/\]\(\.\.\/\.\.\/docs\/([^#)]+)(?:#([^)]+))?\)/g)];
-      assert(guides.length, slug + " needs a package guide for " + heading);
-      for (const [, file, anchor] of guides) {
-        const installed = join(dest, "references", file);
-        assert(existsSync(installed), slug + " links to missing guide " + file);
-        if (anchor) assert(anchors(read(installed)).has(decodeURIComponent(anchor)), slug + " links to missing heading " + file + "#" + anchor);
-      }
+      assert(row.includes("[" + heading + "](./apps/" + slug + "/README.md#" + headingSlug(heading) + ")"), heading);
+      const links = pattern.trimEnd().split("\n").at(-1);
+      assert.match(
+        links,
+        /^\[[^\]]+\]\(\.\.\/\.\.\/[^/)]*\.md(?:#[^)]*)?\) · .*\]\(\.\/src\//,
+        slug + " needs package then source links for " + heading,
+      );
     }
     const flow = guide.match(/^## How it works\n([\s\S]+?)^## Patterns to Explore$/m)?.[1];
     assert(flow, slug);

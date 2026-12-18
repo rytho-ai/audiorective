@@ -29,13 +29,13 @@ All packages below use the `@audiorective/` scope.
 
 Each string keeps its own phase and amplitude between audio blocks. Changing its target pitch lets a bend continue the existing note without adding another pick attack.
 
-[`StudioStrings`](./src/studio/audio-strings.ts) · [Audio worklets](../../docs/core-processors.md#worklet-backed-processors)
+[Audio worklets](../../docs/core-processors.md#worklet-backed-processors) · [`StudioStrings`](./src/studio/audio-strings.ts)
 
 ### Move a microphone across a speaker
 
 Use two `Convolver` instances with normalization disabled. `Cab` adds a scaled difference between the edge and center responses to the center signal. Smoothing that one gain over 20 ms moves the microphone without rebuilding the graph.
 
-[`Cab`](./src/engine/Cab.ts) · [Built-in effects](../../docs/effects-builtin.md)
+[Built-in effects](../../docs/effects-builtin.md) · [`Cab`](./src/engine/Cab.ts)
 
 ### Save a pedal chain or a complete rig
 
@@ -43,7 +43,7 @@ Use `chain.toJSON()` on an `EffectChain` to save ordered effects and parameters.
 
 Classic Rig also remembers a removed pedal’s knobs so `Board` can recreate it. Follow [PresetData](./src/engine/presets.ts) for amp settings, mic position and scenes, and [the pedal controls](./src/presets-ui.ts) for their on-screen order.
 
-[`Board`](./src/engine/board.ts) · [Effect chains](../../docs/effects-mixing.md#effectchain)
+[Effect chains](../../docs/effects-mixing.md#effectchain) · [`Board`](./src/engine/board.ts)
 
 ## Run locally
 

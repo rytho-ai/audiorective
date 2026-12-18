@@ -29,19 +29,19 @@ All packages below use the `@audiorective/` scope.
 
 A keyboard can feed several voices into a chain of modules. The rack follows voice-carrying connections until the counts settle, leaving independent mono paths at one voice.
 
-[`computeVoices()`](./src/engine/voices.ts) · [Patch structure](../../docs/rack.md#a-patch)
+[Patch structure](../../docs/rack.md#a-patch) · [`computeVoices()`](./src/engine/voices.ts)
 
 ### Undo a knob turn in one step
 
 A single drag can produce many parameter changes. The history groups them into one gesture and restores the previous patch while keeping unchanged parts of the engine running.
 
-[`PatchHistory`](./src/patch/history.ts) · [Patch data](../../docs/rack.md#app-data)
+[Patch data](../../docs/rack.md#app-data) · [`PatchHistory`](./src/patch/history.ts)
 
 ### Validate a patch before connecting it
 
 Use `createRack` to build a live rack. Before connecting anything, Skiff checks the saved module and jack IDs against its own module catalog. This catches dangling cables while the previous patch can still play.
 
-[`checkPatch()`](./src/patch/validate.ts) · [Patch structure](../../docs/rack.md#a-patch)
+[Patch structure](../../docs/rack.md#a-patch) · [`checkPatch()`](./src/patch/validate.ts)
 
 ## Run locally
 

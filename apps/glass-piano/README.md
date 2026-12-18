@@ -27,19 +27,19 @@ All packages below use the `@audiorective/` scope.
 
 Load each root with core’s `loadAudioBuffer`. Glass Piano spaces roots three semitones apart. Its `sampleKey` rounds to that grid and `playSound` receives the difference in semitones. For uneven spacing, search the actual root notes.
 
-[`sampleKey()`](./src/main.js) · [Sample playback](../../docs/core-playback.md#how-a-sound-plays)
+[Sample playback](../../docs/core-playback.md#how-a-sound-plays) · [`sampleKey()`](./src/main.js)
 
 ### Let the pedal outlive a key press
 
 Store the voice returned by `playSound` for each strike. Glass Piano defers releases while the pedal is down, then fades only those voices with `express`. A second strike on the same key can still ring.
 
-[`release()`](./src/main.js) · [Voice control](../../docs/core-playback.md#voices)
+[Voice control](../../docs/core-playback.md#voices) · [`release()`](./src/main.js)
 
 ### Keep a duet in time across slow frames
 
 The scheduler translates score positions into audio times and queues notes up to 2.5 seconds ahead. Both hands can play a chord together even if the next frame arrives late.
 
-[`schedule()`](./src/main.js) · [Audio time](../../docs/core-time.md)
+[Audio time](../../docs/core-time.md) · [`schedule()`](./src/main.js)
 
 ## Run locally
 

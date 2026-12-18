@@ -35,19 +35,19 @@ Use `createEngine` and `defineGraph` from `@audiorective/core` with `Channel` fr
 
 Two tracks can run at the same tempo while the kick drums land a beat apart. In phase sync mode, DJ Booth uses each track’s beat grid to find its position in the bar, then moves the following deck by the shortest distance that aligns them.
 
-[`syncPress()`](./src/core/app.ts) · [`DeckCtl.alignTo()`](./src/state/deckctl.ts) · [Beat grid](../../docs/analysis-music.md#beat-grid)
+[Beat grid](../../docs/analysis-music.md#beat-grid) · [`syncPress()`](./src/core/app.ts) · [`DeckCtl.alignTo()`](./src/state/deckctl.ts)
 
 ### Scratch at the speed of your hand
 
 Use the scratch controls on `LivePlayer` for variable-speed playback. The ARC-2 controller translates the angle traveled between pointer events into a signed speed. Moving backward reverses the sound.
 
-[`jog()`](./src/features/arc/controller.ts) · [LivePlayer scratching](../../docs/player.md#scratch)
+[LivePlayer scratching](../../docs/player.md#scratch) · [`jog()`](./src/features/arc/controller.ts)
 
 ### Show what the EQ controls
 
 In Frequency mode, the blue layer shows the bass that the LOW knob can cut. DJ Booth uses the same three-band filter design to analyze the waveform and to process the live mix.
 
-[`analyseBands()`](./src/engine/bands.ts) · [Frequency-colored waveform](../../docs/effects-builtin.md#frequency-coloured-waveform)
+[Frequency-colored waveform](../../docs/effects-builtin.md#frequency-coloured-waveform) · [`analyseBands()`](./src/engine/bands.ts)
 
 ### Preview the next track privately
 
@@ -55,13 +55,13 @@ For a complete mixer, create a `Channel` from `@audiorective/effects` for each d
 
 If the mixer already supplies that tap, reuse it. DJ Booth connects the cue mix to a browser media stream and switches only the headphone element with `setSinkId`. Disconnect the cue sends, pause the element and release the stream tracks on close.
 
-[`Strip`](./src/engine/strip.ts) · [`createDjEngine()`](./src/engine/engine.ts) · [`createPhones()`](./src/engine/phones.ts) · [Headphone routing](../../docs/effects-mixing.md#headphone-cue-a-second-output-device)
+[Headphone routing](../../docs/effects-mixing.md#headphone-cue-a-second-output-device) · [`Strip`](./src/engine/strip.ts) · [`createDjEngine()`](./src/engine/engine.ts) · [`createPhones()`](./src/engine/phones.ts)
 
 ### Record a long set in chunks
 
 Stream the post-limiter mix with `AudioRecorder.record({ onChunk })`. Encode each chunk with `encodeWavData` and finish with `await recorder.stop({ result: "span" })`. Use the final frame count for one `encodeWavHeader`. DJ Booth stores each encoded chunk’s `ArrayBuffer` and batches those buffers into blobs so it can keep the entire set without holding all the floating-point samples.
 
-[`MixRecorder`](./src/features/record/recorder.ts) · [Long takes](../../docs/recorder.md#long-takes)
+[Long takes](../../docs/recorder.md#long-takes) · [`MixRecorder`](./src/features/record/recorder.ts)
 
 ## Run locally
 

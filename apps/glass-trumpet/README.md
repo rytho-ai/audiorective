@@ -28,19 +28,19 @@ In [the playing controls](./src/main.js), `changeBreath` updates pressure. `sync
 
 Holding an arrow changes pressure according to elapsed time. Capping each time step prevents a long pause between frames from turning a gentle breath into a sudden leap.
 
-[`changeBreath()`](./src/main.js) · [Page and audio time](../../docs/core-time.md)
+[Page and audio time](../../docs/core-time.md) · [`changeBreath()`](./src/main.js)
 
 ### Glide between registers
 
 Load the recorded roots with `loadAudioBuffer`. The trumpet adjusts gain for each recording and interpolates between open notes as breath pressure rises. Those register positions belong to the instrument model.
 
-[`pitch()`](./src/main.js) · [Voice control](../../docs/core-playback.md#voices)
+[Voice control](../../docs/core-playback.md#voices) · [`pitch()`](./src/main.js)
 
 ### Bend a note without a second attack
 
 Use `playSound` to begin a note. The app subtracts valve offsets from the breath pitch and converts the change from the original note to cents. Calling `express` on the same voice bends it over 45 ms without another attack.
 
-[`sync()`](./src/main.js) · [Voice control](../../docs/core-playback.md#voices)
+[Voice control](../../docs/core-playback.md#voices) · [`sync()`](./src/main.js)
 
 ## Run locally
 

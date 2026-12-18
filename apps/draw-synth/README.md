@@ -29,19 +29,19 @@ All packages below use the `@audiorective/` scope.
 
 A hand-drawn cycle can contain very sharp edges. The synth breaks the curve into harmonics and rebuilds it as a fixed-size table with a limited number of partials.
 
-[`toTable()`](./src/engine/wave.ts) · [Synth modules](../../docs/synth.md)
+[Synth modules](../../docs/synth.md) · [`toTable()`](./src/engine/wave.ts)
 
 ### Edit one harmonic without redrawing the wave
 
 Each spoke controls one harmonic. The editor changes its amplitude and reconstructs the cycle while retaining the other harmonics, keeping the drawing and spectrum in agreement.
 
-[`setHarmonic()`](./src/engine/wave.ts) · [Spectrum concepts](../../docs/analysis-signal.md#spectrum)
+[Spectrum concepts](../../docs/analysis-signal.md#spectrum) · [`setHarmonic()`](./src/engine/wave.ts)
 
 ### Change the sound of a held note
 
 Start with the synth package’s oscillators for standard waveforms. For live drawing, follow `DrawnVco`. It crossfades between tables so a held note follows the pencil without a click or a fresh attack.
 
-[`Synth.setWave()`](./src/engine/synth.ts) · [Oscillator controls](../../docs/synth.md)
+[Oscillator controls](../../docs/synth.md) · [`Synth.setWave()`](./src/engine/synth.ts)
 
 ## Run locally
 

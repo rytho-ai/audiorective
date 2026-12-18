@@ -27,19 +27,19 @@ All packages below use the `@audiorective/` scope.
 
 Amplitude decay damages the sections the playhead crosses. Frequency decay lowers a shared cutoff over successive passes. Switching modes keeps the damage already done to the same recording.
 
-[`advanceTape()`](./src/main.js) · [Loop playback](../../docs/core-playback.md)
+[Loop playback](../../docs/core-playback.md) · [`advanceTape()`](./src/main.js)
 
 ### Compare versions without copying the audio
 
 Keep the original audio in one `BufferPlayer`. Tape Decay saves the wear map, pass count, mode, age and hiss separately. Restoring that state lets you compare versions at the same playback position without duplicating the recording.
 
-[`snapshot()`](./src/main.js) · [Application state](../../docs/designing-audio-apps.md)
+[Application state](../../docs/designing-audio-apps.md) · [`snapshot()`](./src/main.js)
 
 ### Show the loss of high frequencies
 
 The display recalculates the waveform envelope as the cutoff falls. Earlier frequency loss stays visible when the player switches back to amplitude decay.
 
-[`filterPeaks()`](./src/main.js) · [Waveform peaks](../../docs/core-pcm.md#pcm-peak-summaries)
+[Waveform peaks](../../docs/core-pcm.md#pcm-peak-summaries) · [`filterPeaks()`](./src/main.js)
 
 ## Run locally
 

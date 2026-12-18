@@ -1,1 +1,37 @@
-../../../../../apps/no-input-mixer/README.md
+# No-Input Mixer
+
+<!-- Generated from apps/no-input-mixer/README.md by pnpm gen:app-index. -->
+
+## Built with Audiorective
+
+All packages below use the `@audiorective/` scope.
+
+| Packages | Role in No-Input Mixer                                                        |
+| -------- | ----------------------------------------------------------------------------- |
+| `core`   | Start the audio engine and load the feedback processor into an audio worklet. |
+
+## How it works
+
+**Channel sends → feedback processor → channel returns**
+
+[connect](./src/main.js) uses core’s `registerWorklet` with the [engine context](./src/audio.js). Open [Returns](./src/feedback.js) to follow the samples around the feedback path. The app controls when the loop receives a pulse and when the gate closes.
+
+## Patterns to Explore
+
+### Start a note without a recording
+
+Use core’s `registerWorklet` to load the feedback processor once per context. A key sends the app’s own `tap` message to a return channel. A brief noise burst starts the feedback even with no external input.
+
+[Audio worklets](../../core-processors.md#worklet-backed-processors) · [`tap()`](./src/main.js)
+
+### Shape a self-sustaining tone
+
+A short delay determines the pitch of each return. Damping softens the high frequencies, a filter removes DC offset, and a saturation curve limits the growing signal.
+
+[Worklet-backed processors](../../core-processors.md#worklet-backed-processors) · [`Returns`](./src/feedback.js)
+
+### Put a cut switch inside the loop
+
+Cut changes the state sent to the processor. The processor fades down the return gains and the output and stops injecting noise, so feedback can die away while the mixer stays open.
+
+[Parameter control](../../core-params.md) · [`gate()`](./src/main.js)

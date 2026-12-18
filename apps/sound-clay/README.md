@@ -28,19 +28,19 @@ In [measure and tap](./src/main.js), the app turns geometry into a sound profile
 
 The app estimates volume from the mesh triangles and measures the proportions of the bounding box. A larger body lowers the fundamental pitch, while a taller shape changes how the overtones line up.
 
-[`measure()`](./src/main.js) · [Three.js integration](../../docs/threejs.md)
+[Three.js integration](../../docs/threejs.md) · [`measure()`](./src/main.js)
 
 ### Make the rim sound different from the center
 
 A single strike schedules several oscillators on the engine context. The app weights higher partials more heavily near the rim. Follow [tone](./src/stage.js) for the envelope and `tap` for the mapping from touch to timbre.
 
-[`tap()`](./src/main.js) · [Voice control](../../docs/core-playback.md#voices)
+[Voice control](../../docs/core-playback.md#voices) · [`tap()`](./src/main.js)
 
 ### Preserve a sound alongside its shape
 
 Each fired piece keeps a mesh and a sound profile in the same shelf slot. Playing that slot recalls the saved profile even after the clay on the wheel has changed.
 
-[`playSlot()`](./src/main.js) · [Application state](../../docs/designing-audio-apps.md)
+[Application state](../../docs/designing-audio-apps.md) · [`playSlot()`](./src/main.js)
 
 ## Run locally
 

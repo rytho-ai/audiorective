@@ -28,19 +28,19 @@ All packages below use the `@audiorective/` scope.
 
 A connection can carry its own delay, filter, and mix controls. Keeping those nodes on the cable lets two routes from the same source sound different.
 
-[`patchCable()`](./src/main.js) · [Wiring processors](../../docs/core-processors.md#wiring-processors)
+[Wiring processors](../../docs/core-processors.md#wiring-processors) · [`patchCable()`](./src/main.js)
 
 ### Draw the signal inside the wire
 
 Use the analyzer after each cable’s gain to draw that connection. The shared source probe drives the module glow. Mute one of two cables from the same module and only its trace should go flat.
 
-[`traceSignal()`](./src/main.js) · [Live analysis](../../docs/core-processors.md#live-analyser)
+[Live analysis](../../docs/core-processors.md#live-analyser) · [`traceSignal()`](./src/main.js)
 
 ### Keep a canceled gesture reversible
 
 A drag changes a live connection as the pointer moves. If the browser cancels the gesture, the table restores the previous bend, split, and stretch settings and releases the temporary mute.
 
-[`releaseWire()`](./src/main.js) · [Interaction and state](../../docs/designing-audio-apps.md)
+[Interaction and state](../../docs/designing-audio-apps.md) · [`releaseWire()`](./src/main.js)
 
 ## Run locally
 

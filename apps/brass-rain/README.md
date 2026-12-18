@@ -28,19 +28,19 @@ In [strike](./src/main.js), the app maps impact speed and material to a set of f
 
 One collision produces two notes with the same impact speed. The app chooses each ball’s partials and decay from its material. [The local voice helper](./src/stage.js) turns those values into oscillators on the engine context.
 
-[`strike()`](./src/main.js) · [Playing sounds](../../docs/core-playback.md#how-a-sound-plays)
+[Playing sounds](../../docs/core-playback.md#how-a-sound-plays) · [`strike()`](./src/main.js)
 
 ### Turn a gesture into a repeating force
 
 The sculpture records the magnet’s position over time. Replaying that path applies the gesture to the current arrangement, so moving a weight can change the rhythm of the next pass.
 
-[`playback()`](./src/main.js) · [Timing models](../../docs/core-time.md)
+[Timing models](../../docs/core-time.md) · [`playback()`](./src/main.js)
 
 ### Make a connection audible
 
 Linking two weights creates a visible coil and a spring with a resting length based on their separation. Pull one weight and the other can move into a new collision.
 
-[`couple()`](./src/main.js) · [Three.js integration](../../docs/threejs.md)
+[Three.js integration](../../docs/threejs.md) · [`couple()`](./src/main.js)
 
 ## Run locally
 

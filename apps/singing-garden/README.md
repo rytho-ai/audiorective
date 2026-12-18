@@ -28,19 +28,19 @@ In [schedule and sing](./src/main.js), the app chooses note times and sends both
 
 For camera-relative 3D sound, use `Spatial`. The garden uses a simpler stereo stage. Each singer keeps the same gain and pan nodes while dragging, so distance changes level without restarting the note or moving its next beat.
 
-[`spatial()`](./src/main.js) · [Spatial audio](../../docs/core-processors.md#spatial)
+[Spatial audio](../../docs/core-processors.md#spatial) · [`spatial()`](./src/main.js)
 
 ### Keep the choir together
 
 The garden schedules a short stretch of music ahead of the animation. When four drummers of the same kind hit together, each plays at half its individual level.
 
-[`schedule()`](./src/main.js) · [Audio time](../../docs/core-time.md)
+[Audio time](../../docs/core-time.md) · [`schedule()`](./src/main.js)
 
 ### Animate a note when it sounds
 
 A note can be queued before it becomes audible. Each creature keeps upcoming hit times so the animation can wait for the audio clock to reach the note.
 
-[`sing()`](./src/main.js) · [Scheduled playback](../../docs/core-playback.md#how-a-sound-plays)
+[Scheduled playback](../../docs/core-playback.md#how-a-sound-plays) · [`sing()`](./src/main.js)
 
 ## Run locally
 

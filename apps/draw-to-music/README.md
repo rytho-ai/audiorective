@@ -27,19 +27,19 @@ In [the drawing loop](./src/main.js), the app keeps stroke points for playback a
 
 The app interpolates stroke height where the scan line crosses a segment. Follow [the local tone helper](./src/stage.js) to see how a brush turns that pitch into an oscillator and gain envelope on the engine’s audio clock.
 
-[`draw()`](./src/main.js) · [Timing models](../../docs/core-time.md)
+[Timing models](../../docs/core-time.md) · [`draw()`](./src/main.js)
 
 ### Erase part of a phrase
 
 The eraser tests points along the path between pointer events. It keeps the surviving pieces as separate strokes, so the scan can skip the erased space.
 
-[`rub()`](./src/main.js) · [Application state](../../docs/designing-audio-apps.md)
+[Application state](../../docs/designing-audio-apps.md) · [`rub()`](./src/main.js)
 
 ### Keep a drawing stable during edits
 
 A textured brush uses randomness to scatter marks. Seeding it from the stroke lets the canvas redraw after an edit without making every untouched crayon mark flicker.
 
-[`paint()`](./src/main.js) · [Application state](../../docs/designing-audio-apps.md)
+[Application state](../../docs/designing-audio-apps.md) · [`paint()`](./src/main.js)
 
 ## Run locally
 

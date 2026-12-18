@@ -28,19 +28,19 @@ All packages below use the `@audiorective/` scope.
 
 A fast ball can jump across a bumper between two frames. The simulation divides each frame into smaller steps, checking the ball along its path.
 
-[`physics()`](./src/main.js) · [Timing models](../../docs/core-time.md)
+[Timing models](../../docs/core-time.md) · [`physics()`](./src/main.js)
 
 ### Make hard hits sound different
 
 Use `playSound` to schedule a voice on the audio clock. The table caps impact strength and gives each target its own attack. A drum sweeps down in pitch while a key combines several tones.
 
-[`voice()`](./src/main.js) · [Playing sounds](../../docs/core-playback.md#how-a-sound-plays)
+[Playing sounds](../../docs/core-playback.md#how-a-sound-plays) · [`voice()`](./src/main.js)
 
 ### Loop the hits independently of the ball
 
 The first impact anchors the loop to the audio clock. Each hit stores its instrument, speed, and position within the loop, so the rhythm can repeat after the ball drains.
 
-[`capture()`](./src/main.js) · [Audio time](../../docs/core-time.md)
+[Audio time](../../docs/core-time.md) · [`capture()`](./src/main.js)
 
 ## Run locally
 

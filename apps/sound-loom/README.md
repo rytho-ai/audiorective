@@ -28,19 +28,19 @@ All packages below use the `@audiorective/` scope.
 
 The loom measures bass, high frequencies, and accents in 20 ms windows. Keeping those measurements indexed by song position lets a backward scratch revisit the same musical details.
 
-[`loomScore()`](./src/main.js) · [Audio samples](../../docs/core-pcm.md)
+[Audio samples](../../docs/core-pcm.md) · [`loomScore()`](./src/main.js)
 
 ### Accelerate independently of the keyboard
 
 For an ordinary jog wheel, start with [LivePlayer](../../docs/player.md#scratch). Sound Loom needs the rendered audio after each needle effect. Its worklet counts held frames and writes the processed signal to [RollingAudioBuffer](../../docs/recorder.md#keep-recent-audio) for 60 seconds of replay. Pausing leaves the take intact.
 
-[`Platter`](./src/platter.js) · [Audio worklets](../../docs/core-processors.md#worklet-backed-processors)
+[Audio worklets](../../docs/core-processors.md#worklet-backed-processors) · [`Platter`](./src/platter.js)
 
 ### Make one material control sound and texture
 
 A wood needle softens the sound while a glass needle adds ringing overtones. The same needle selection changes the width and highlights of the stitches, so a listener can see where the tone changed.
 
-[`pickNeedle()`](./src/main.js) · [`Platter.texture()`](./src/platter.js) · [Sound processing](../../docs/core-processors.md#worklet-backed-processors)
+[Sound processing](../../docs/core-processors.md#worklet-backed-processors) · [`pickNeedle()`](./src/main.js) · [`Platter.texture()`](./src/platter.js)
 
 ## Run locally
 

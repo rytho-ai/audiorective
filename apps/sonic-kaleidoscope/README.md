@@ -27,19 +27,19 @@ All packages below use the `@audiorective/` scope.
 
 The app compares changes between neighboring samples with the energy of the fragment. Bright cuts become Crystal or Opal. Energy distinguishes Amber from Frost in darker cuts.
 
-[`button("Collect", …)`](./src/main.js) · [Working with samples](../../docs/core-pcm.md)
+[Working with samples](../../docs/core-pcm.md) · [`button("Collect", …)`](./src/main.js)
 
 ### Play a reflection backward
 
 Cache both directions of a short cut and pass the selected buffer to `playSound`. The app reverses the selected window once when collecting it, so repeated reflections can reuse the same audio.
 
-[`grains()`](./src/main.js) · [Sample playback](../../docs/core-playback.md#how-a-sound-plays)
+[Sample playback](../../docs/core-playback.md#how-a-sound-plays) · [`grains()`](./src/main.js)
 
 ### Use the collection as a sequencer
 
 Tapping a shard takes it out of the active sequence without deleting the cut. Dragging one shard onto another swaps their order, changing the phrase while preserving both recordings.
 
-[`active()`](./src/main.js) · [Application state](../../docs/designing-audio-apps.md)
+[Application state](../../docs/designing-audio-apps.md) · [`active()`](./src/main.js)
 
 ## Run locally
 

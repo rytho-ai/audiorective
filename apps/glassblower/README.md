@@ -28,19 +28,19 @@ In [strikeCup](./src/main.js), the app derives a pitch for the selected vessel. 
 
 Each cup stores its fill level. Raising the water lowers its pitch on an exponential curve, so equal changes in fill produce equal musical intervals.
 
-[`strikeCup()`](./src/main.js) · [Pitch and playback](../../docs/core-playback.md#how-a-sound-plays)
+[Pitch and playback](../../docs/core-playback.md#how-a-sound-plays) · [`strikeCup()`](./src/main.js)
 
 ### Let shape color the ring
 
 The app maps the vessel’s shape and color to partial levels and decay times. Follow `ring` for the frequency limit and [tone](./src/stage.js) for the oscillator envelope on the engine context.
 
-[`ring()`](./src/main.js) · [Voice control](../../docs/core-playback.md#voices)
+[Voice control](../../docs/core-playback.md#voices) · [`ring()`](./src/main.js)
 
 ### Give a held gesture a physical limit
 
 The same control can come from a button or the keyboard. A shared check lets pressure build only when the piece is ready, heated, and intact.
 
-[`blow()`](./src/main.js) · [Interaction and state](../../docs/designing-audio-apps.md)
+[Interaction and state](../../docs/designing-audio-apps.md) · [`blow()`](./src/main.js)
 
 ## Run locally
 

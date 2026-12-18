@@ -33,31 +33,31 @@ For remote recordings, follow [Play while recordings download](../../docs/daw.md
 
 Read `workspace.cells.latency.value` for the entire mix. DAW Studio adds the device delay and wraps the visual position across loop boundaries. Seeking stays on transport time. For a single strip’s own delay, follow [the mixer](./src/views/mixer/mixer.ts) and `trackProcessingLatency`.
 
-[`renderPlayhead()`](./src/views/arrange/playhead.ts) · [`audiblePosition()`](./src/audible-position.ts) · [Audio and page time](../../docs/core-time.md)
+[Audio and page time](../../docs/core-time.md) · [`renderPlayhead()`](./src/views/arrange/playhead.ts) · [`audiblePosition()`](./src/audible-position.ts)
 
 ### Turn live loops into an editable arrangement
 
 A two-bar drum loop needs four repeats to fill an eight-bar scene. DAW Studio lays out those repeats as editable clips and groups the whole capture into one undo step.
 
-[`captureScenes()`](./src/views/session/capture.ts) · [Scene capture](../../docs/daw-session.md#capture-a-clip-grid-performance-into-the-arrangement)
+[Scene capture](../../docs/daw-session.md#capture-a-clip-grid-performance-into-the-arrangement) · [`captureScenes()`](./src/views/session/capture.ts)
 
 ### Preview timing edits as you drag
 
 In a sample editor, dragging a beat marker can generate hundreds of pointer events. DAW Studio redraws the waveform from temporary marker positions and commits one edit on release. Stretch mode keeps the pitch steady.
 
-[`buildWarp()`](./src/views/wave/warp.ts) · [Warped audio](../../docs/daw-arrange.md#warped-audio)
+[Warped audio](../../docs/daw-arrange.md#warped-audio) · [`buildWarp()`](./src/views/wave/warp.ts)
 
 ### Keep the last good take recoverable
 
 After each take, DAW Studio writes a project checkpoint to browser storage. It keeps the previous copy until the new one closes successfully, so an interrupted save leaves a recovery point.
 
-[`checkpointTake()`](./src/views/record/recovery.ts) · [Project files](../../docs/daw-files.md#save-and-reopen-a-project)
+[Project files](../../docs/daw-files.md#save-and-reopen-a-project) · [`checkpointTake()`](./src/views/record/recovery.ts)
 
 ### Make agent actions visible to the musician
 
 DAW Studio combines built-in editing tools with app-specific tools for comments and beat analysis. One wrapper logs the result of each tool call, so musicians can review what the agent did.
 
-[`externalAgentTools()`](./src/views/mcp/bridge.ts) · [MCP tools](../../docs/mcp-daw.md#tools)
+[MCP tools](../../docs/mcp-daw.md#tools) · [`externalAgentTools()`](./src/views/mcp/bridge.ts)
 
 ## Run locally
 
