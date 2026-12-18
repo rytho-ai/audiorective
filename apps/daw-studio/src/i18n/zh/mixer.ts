@@ -19,7 +19,7 @@ export const mixer = {
   "mixer.feed.none": "無輸入",
   "mixer.feed.chainLatency": "鏈延遲 {n} smp",
   "mixer.feed.audio": "音訊",
-  "mixer.feed.limiterNote": "估計：限制器 5 ms 前瞻",
+  "mixer.feed.processingNote": "僅含此音軌的效果器與外掛，不含路由與延遲補償",
   "mixer.insert.addTitle": "加入插入效果",
   "mixer.insert.add": "＋ 效果",
   "mixer.output": "輸出",

@@ -34,30 +34,30 @@ Open the matching README and follow the signal from its source to the control yo
 
 ## Task guide
 
-| Task                                                     | Start here                                                                                                             |
-| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Choose packages, set up a client-only app                | [Installation](references/installation.md), [Client boundary](references/client-boundary.md)                           |
-| Separate audio from UI, connect multiple views           | [Designing audio apps](references/designing-audio-apps.md), [React](references/react.md)                               |
-| Play hits, sampled instruments, tracks or loops          | [Choosing playback](references/choosing-playback.md), [Voices](references/core-playback.md)                            |
-| Scratch, change tempo or audition a selection            | [LivePlayer and WavePlayer](references/player.md)                                                                      |
-| Sync a playhead, judge input, calibrate latency          | [TimeMap](references/core-time.md), [Beat grid](references/analysis-music.md#beat-grid)                                |
-| Schedule beats, steps, patterns and scenes               | [Clock](references/clock.md), [StepSequencer](references/sequencer.md), [ClipLauncher](references/launcher.md)         |
-| Record on a bar, overdub or capture long takes           | [AudioRecorder](references/recorder.md)                                                                                |
-| Import samples and play pads                             | [Samples](references/samples.md), [Pads](references/pads.md)                                                           |
-| Edit MIDI notes, play a keyboard or map a controller     | [MIDI](references/midi.md)                                                                                             |
-| Identify beats, chords, onsets, key or live pitch        | [Analysis and LivePitch](references/analysis.md)                                                                       |
-| Mix channels, cue headphones or route sends              | [Channel and SendBus](references/effects-mixing.md), [DJ mixer](references/effects-builtin.md)                         |
-| Stretch audio or move a transient while preserving pitch | [TimeStretch](references/effects-pitch.md#timestretch)                                                                 |
-| Edit effect chains, automate parameters or draw curves   | [EffectChain](references/effects.md), [Automation](references/automation.md)                                           |
-| Edit a project, launch Session clips, undo or render     | [Project](references/daw.md), [Workspace](references/daw-workspace.md)                                                 |
-| Route DAW inserts, track effects or shared returns       | [Project mixer](references/daw-mixing.md), [setTrackEffects](references/daw-reference.md)                              |
-| Play before remote recordings finish downloading         | [AudioMedia and pending clips](references/daw.md#play-while-recordings-download)                                       |
-| Open songs, exchange stems or host plug-ins              | [Project files](references/daw-files.md), [WebCLAP](references/host.md)                                                |
-| Make an agent operate a running project                  | [MCP](references/mcp.md), [DAW tools](references/mcp-daw.md)                                                           |
-| Patch synths, draw wavetables or connect modules         | [Modules](references/modules.md), [Synth](references/synth.md), [Rack](references/rack.md)                             |
-| Bind spatial sound to moving objects                     | [Processors](references/core-processors.md), [Three.js](references/threejs.md), [PlayCanvas](references/playcanvas.md) |
-| Display waveforms, meters, piano rolls or an arrangement | [Widgets](references/widgets.md), [Advanced widgets](references/widgets-advanced.md)                                   |
-| Write a custom processor or worklet                      | Use the `audio-processor-authoring` skill and [Processors](references/core-processors.md)                              |
+| Task                                                      | Start here                                                                                                             |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Choose packages, set up a client-only app                 | [Installation](references/installation.md), [Client boundary](references/client-boundary.md)                           |
+| Separate audio from UI, connect multiple views            | [Designing audio apps](references/designing-audio-apps.md), [React](references/react.md)                               |
+| Play hits, sampled instruments, tracks or loops           | [Choosing playback](references/choosing-playback.md), [Voices](references/core-playback.md)                            |
+| Scratch, change tempo or audition a selection             | [LivePlayer and WavePlayer](references/player.md)                                                                      |
+| Sync a playhead, judge input, calibrate latency           | [TimeMap](references/core-time.md), [Beat grid](references/analysis-music.md#beat-grid)                                |
+| Schedule beats, steps, patterns and scenes                | [Clock](references/clock.md), [StepSequencer](references/sequencer.md), [ClipLauncher](references/launcher.md)         |
+| Record on a bar, overdub, skip back or capture long takes | [AudioRecorder](references/recorder.md)                                                                                |
+| Import samples and play pads                              | [Samples](references/samples.md), [Pads](references/pads.md)                                                           |
+| Edit MIDI notes, play a keyboard or map a controller      | [MIDI](references/midi.md)                                                                                             |
+| Identify beats, chords, onsets, key or live pitch         | [Analysis and LivePitch](references/analysis.md)                                                                       |
+| Mix channels, cue headphones or route sends               | [Channel and SendBus](references/effects-mixing.md), [DJ mixer](references/effects-builtin.md)                         |
+| Stretch audio or move a transient while preserving pitch  | [TimeStretch](references/effects-pitch.md#timestretch)                                                                 |
+| Edit effect chains, automate parameters or draw curves    | [EffectChain](references/effects.md), [Automation](references/automation.md)                                           |
+| Edit a project, launch Session clips, undo or render      | [Project](references/daw.md), [Workspace](references/daw-workspace.md)                                                 |
+| Route DAW inserts, track effects or shared returns        | [Project mixer](references/daw-mixing.md), [setTrackEffects](references/daw-reference.md)                              |
+| Play before remote recordings finish downloading          | [AudioMedia and pending clips](references/daw.md#play-while-recordings-download)                                       |
+| Open songs, exchange stems or host plug-ins               | [Project files](references/daw-files.md), [WebCLAP](references/host.md)                                                |
+| Make an agent operate a running project                   | [MCP](references/mcp.md), [DAW tools](references/mcp-daw.md)                                                           |
+| Patch synths, draw wavetables or connect modules          | [Modules](references/modules.md), [Synth](references/synth.md), [Rack](references/rack.md)                             |
+| Bind spatial sound to moving objects                      | [Processors](references/core-processors.md), [Three.js](references/threejs.md), [PlayCanvas](references/playcanvas.md) |
+| Display waveforms, meters, piano rolls or an arrangement  | [Widgets](references/widgets.md), [Advanced widgets](references/widgets-advanced.md)                                   |
+| Write a custom processor or worklet                       | Use the `audio-processor-authoring` skill and [Processors](references/core-processors.md)                              |
 
 ## Quick start
 

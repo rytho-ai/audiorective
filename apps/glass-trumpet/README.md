@@ -12,7 +12,7 @@ All packages below use the `@audiorective/` scope.
 
 | Packages  | Role in Glass Trumpet                                        |
 | --------- | ------------------------------------------------------------ |
-| `core`    | Play trumpet samples and bend a sounding note.               |
+| `core`    | Load and play trumpet samples and bend a sounding note.      |
 | `effects` | Route the instrument through a shared output channel.        |
 | `threejs` | Connect the animated player and trumpet to the audio engine. |
 
