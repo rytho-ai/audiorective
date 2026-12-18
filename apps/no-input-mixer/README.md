@@ -24,7 +24,7 @@ All packages below use the `@audiorective/` scope.
 
 ### Start a note without a recording
 
-Each key sends a short message to a return channel. The processor briefly raises the noise feeding that channel, giving the feedback loop an impulse to amplify.
+Use core’s `registerWorklet` to load the feedback processor once per context. A key sends the app’s own `tap` message to a return channel. A brief noise burst starts the feedback even with no external input.
 
 [`tap()`](./src/main.js) · [Audio worklets](../../docs/core-processors.md#worklet-backed-processors)
 
@@ -32,7 +32,7 @@ Each key sends a short message to a return channel. The processor briefly raises
 
 A short delay determines the pitch of each return. Damping softens the high frequencies, a filter removes DC offset, and a saturation curve limits the growing signal.
 
-[`Returns`](./src/feedback.js) · [Custom processors](../../docs/authoring-processors.md)
+[`Returns`](./src/feedback.js) · [Worklet-backed processors](../../docs/core-processors.md#worklet-backed-processors)
 
 ### Put a cut switch inside the loop
 

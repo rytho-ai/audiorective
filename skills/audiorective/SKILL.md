@@ -19,19 +19,6 @@ Build browser audio with public `@audiorective/*` packages. Use one engine for t
 
 Read only the sections the task needs. A self-contained example can import public Audiorective modules. Respect requests for dependency-free code.
 
-## Interaction examples
-
-Open the matching README and follow the signal from its source to the control you need. App helpers are local examples. Use [all app patterns](references/apps.md) for other interactions.
-
-- [Sample playback and pedal sustain](references/apps/glass-piano/README.md)
-- [Beat judgments and tap calibration](references/apps/rhythm-game/README.md)
-- [Cue routing and scratching](references/apps/dj-booth/README.md)
-- [Moving voices in a scene](references/apps/singing-garden/README.md)
-- [Collision sounds and replay](references/apps/music-pinball/README.md)
-- [Patch cables and live signals](references/apps/light-table/README.md)
-- [Scrubbing a song with gestures](references/apps/sound-loom/README.md)
-- [Session capture and timing edits](references/apps/daw-studio/README.md)
-
 ## Task guide
 
 | Task                                                      | Start here                                                                                                             |

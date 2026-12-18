@@ -26,7 +26,7 @@ In [strike](./src/main.js), the app maps impact speed and material to a set of f
 
 ### Let both sides of a collision ring
 
-When two weights collide, each sounds its own note and material. Both use the same impact speed, so the pair shares an accent while keeping distinct tones.
+One collision produces two notes with the same impact speed. The app chooses each ball’s partials and decay from its material. [The local voice helper](./src/stage.js) turns those values into oscillators on the engine context.
 
 [`strike()`](./src/main.js) · [Playing sounds](../../docs/core-playback.md#how-a-sound-plays)
 

@@ -25,13 +25,13 @@ All packages below use the `@audiorective/` scope.
 
 ### Cover a keyboard with fewer samples
 
-Loading a separate recording for every key adds up quickly. Glass Piano picks a nearby sample on a three-semitone grid and shifts it by the remaining distance to the requested note.
+Load each root with core’s `loadAudioBuffer`. Glass Piano spaces roots three semitones apart. Its `sampleKey` rounds to that grid and `playSound` receives the difference in semitones. For uneven spacing, search the actual root notes.
 
 [`sampleKey()`](./src/main.js) · [Sample playback](../../docs/core-playback.md#how-a-sound-plays)
 
 ### Let the pedal outlive a key press
 
-Lifting a finger while the pedal is down marks that voice as held. Releasing the pedal fades the held voices together while notes still under a finger keep ringing.
+Store the voice returned by `playSound` for each strike. Glass Piano defers releases while the pedal is down, then fades only those voices with `express`. A second strike on the same key can still ring.
 
 [`release()`](./src/main.js) · [Voice control](../../docs/core-playback.md#voices)
 

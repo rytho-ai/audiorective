@@ -33,13 +33,15 @@ Each string keeps its own phase and amplitude between audio blocks. Changing its
 
 ### Move a microphone across a speaker
 
-The cabinet models the sound at the center and the edge of the speaker. A smoothed position control blends those responses so dragging the microphone changes the tone continuously.
+Use two `Convolver` instances with normalization disabled. `Cab` adds a scaled difference between the edge and center responses to the center signal. Smoothing that one gain over 20 ms moves the microphone without rebuilding the graph.
 
 [`Cab`](./src/engine/Cab.ts) · [Built-in effects](../../docs/effects-builtin.md)
 
-### Rebuild a pedal from its settings
+### Save a pedal chain or a complete rig
 
-In Classic Rig, removing a pedal frees its audio processor. The controls remember the knob values so the board can recreate the pedal when the player adds it back.
+Use `chain.toJSON()` on an `EffectChain` to save ordered effects and parameters. To reload the same chain, check the issues returned by `await chain.restore(json, { types })` before showing success.
+
+Classic Rig also remembers a removed pedal’s knobs so `Board` can recreate it. Follow [PresetData](./src/engine/presets.ts) for amp settings, mic position and scenes, and [the pedal controls](./src/presets-ui.ts) for their on-screen order.
 
 [`Board`](./src/engine/board.ts) · [Effect chains](../../docs/effects-mixing.md#effectchain)
 

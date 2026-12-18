@@ -39,7 +39,7 @@ A single drag can produce many parameter changes. The history groups them into o
 
 ### Validate a patch before connecting it
 
-A saved cable can refer to a missing module or jack. Checking the patch as plain data catches invalid connections before they reach the running synth.
+Use `createRack` to build a live rack. Before connecting anything, Skiff checks the saved module and jack IDs against its own module catalog. This catches dangling cables while the previous patch can still play.
 
 [`checkPatch()`](./src/patch/validate.ts) · [Patch structure](../../docs/rack.md#a-patch)
 

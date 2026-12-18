@@ -26,7 +26,7 @@ The [audio graph](./src/engine/audio.ts) uses Audiorective’s `LivePitch` and `
 
 ### Choose a note from a scale
 
-A singer can land between notes. The app converts pitch to a fractional MIDI note and finds the closest target allowed by the current root and scale.
+For a tuner, read `LivePitch` and leave gaps where the voice is unvoiced. For correction, follow `nearestScaleNote` to choose an allowed note from the current root and scale before applying `PitchShift`.
 
 [`nearestScaleNote()`](./src/engine/pitch-math.ts) · [Pitch analysis](../../docs/analysis-signal.md#pitch)
 

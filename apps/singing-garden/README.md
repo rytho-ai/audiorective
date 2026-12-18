@@ -26,7 +26,7 @@ In [schedule and sing](./src/main.js), the app chooses note times and sends both
 
 ### Move a singer without changing the tune
 
-Moving a creature changes its stereo position and level relative to the listener. Keeping those calculations separate from note selection preserves the melody and pulse.
+For camera-relative 3D sound, use `Spatial`. The garden uses a simpler stereo stage. Each singer keeps the same gain and pan nodes while dragging, so distance changes level without restarting the note or moving its next beat.
 
 [`spatial()`](./src/main.js) · [Spatial audio](../../docs/core-processors.md#spatial)
 

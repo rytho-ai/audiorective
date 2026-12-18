@@ -32,7 +32,7 @@ The loom measures bass, high frequencies, and accents in 20 ms windows. Keeping 
 
 ### Accelerate independently of the keyboard
 
-The turntable counts audio frames while an arrow is held. A smooth change in playback speed gives the same gesture a consistent feel across different keyboard repeat settings.
+For an ordinary jog wheel, start with [LivePlayer](../../docs/player.md#scratch). Sound Loom needs the rendered audio after each needle effect. Its worklet counts held frames and writes the processed signal to [RollingAudioBuffer](../../docs/recorder.md#keep-recent-audio) for 60 seconds of replay. Pausing leaves the take intact.
 
 [`Platter`](./src/platter.js) · [Audio worklets](../../docs/core-processors.md#worklet-backed-processors)
 

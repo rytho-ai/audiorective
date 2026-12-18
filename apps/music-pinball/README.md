@@ -32,7 +32,7 @@ A fast ball can jump across a bumper between two frames. The simulation divides 
 
 ### Make hard hits sound different
 
-Impact speed controls the level, with a ceiling for unusually fast hits. Drums sweep down in pitch while keys combine a note with a shorter octave above it.
+Use `playSound` to schedule a voice on the audio clock. The table caps impact strength and gives each target its own attack. A drum sweeps down in pitch while a key combines several tones.
 
 [`voice()`](./src/main.js) · [Playing sounds](../../docs/core-playback.md#how-a-sound-plays)
 

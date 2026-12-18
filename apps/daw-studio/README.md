@@ -31,7 +31,7 @@ For remote recordings, follow [Play while recordings download](../../docs/daw.md
 
 ### Sync the playhead with what listeners hear
 
-When a drum loop repeats, the arrangement playhead should cross the first kick just as you hear it. DAW Studio accounts for processing and output latency when drawing the playhead, even as the loop wraps. Seeking still uses the project clock.
+Read `workspace.cells.latency.value` for the entire mix. DAW Studio adds the device delay and wraps the visual position across loop boundaries. Seeking stays on transport time. For a single strip’s own delay, follow [the mixer](./src/views/mixer/mixer.ts) and `trackProcessingLatency`.
 
 [`renderPlayhead()`](./src/views/arrange/playhead.ts) · [`audiblePosition()`](./src/audible-position.ts) · [Audio and page time](../../docs/core-time.md)
 

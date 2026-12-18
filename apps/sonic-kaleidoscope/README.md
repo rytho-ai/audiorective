@@ -31,7 +31,7 @@ The app compares changes between neighboring samples with the energy of the frag
 
 ### Play a reflection backward
 
-Each collected shard holds a forward and a reversed buffer. The scheduler selects the matching direction as it steps around the mirrors and pans each slice across the stereo field.
+Cache both directions of a short cut and pass the selected buffer to `playSound`. The app reverses the selected window once when collecting it, so repeated reflections can reuse the same audio.
 
 [`grains()`](./src/main.js) · [Sample playback](../../docs/core-playback.md#how-a-sound-plays)
 

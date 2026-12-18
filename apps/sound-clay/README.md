@@ -32,7 +32,7 @@ The app estimates volume from the mesh triangles and measures the proportions of
 
 ### Make the rim sound different from the center
 
-A strike excites several tones. Moving toward the edge gives the higher tones more weight, so the player can change the color of a note without reshaping the piece.
+A single strike schedules several oscillators on the engine context. The app weights higher partials more heavily near the rim. Follow [tone](./src/stage.js) for the envelope and `tap` for the mapping from touch to timbre.
 
 [`tap()`](./src/main.js) · [Voice control](../../docs/core-playback.md#voices)
 

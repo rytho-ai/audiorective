@@ -25,7 +25,7 @@ In [the drawing loop](./src/main.js), the app keeps stroke points for playback a
 
 ### Read a melody from a curve
 
-The scan line finds the height where it crosses a stroke segment. Interpolating between points lets the scan follow a curve even when the pointer leaves widely spaced samples.
+The app interpolates stroke height where the scan line crosses a segment. Follow [the local tone helper](./src/stage.js) to see how a brush turns that pitch into an oscillator and gain envelope on the engine’s audio clock.
 
 [`draw()`](./src/main.js) · [Timing models](../../docs/core-time.md)
 

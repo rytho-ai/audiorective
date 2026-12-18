@@ -39,7 +39,7 @@ Each spoke controls one harmonic. The editor changes its amplitude and reconstru
 
 ### Change the sound of a held note
 
-Replacing a waveform in one instant can introduce a click. The oscillator crossfades between tables so a sustained voice can follow an edit without restarting.
+Start with the synth package’s oscillators for standard waveforms. For live drawing, follow `DrawnVco`. It crossfades between tables so a held note follows the pencil without a click or a fresh attack.
 
 [`Synth.setWave()`](./src/engine/synth.ts) · [Oscillator controls](../../docs/synth.md)
 

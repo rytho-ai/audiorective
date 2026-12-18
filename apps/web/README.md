@@ -14,6 +14,7 @@
 2. Add one entry to [apps.json](src/data/apps.json). Use the workspace directory name for `slug`. Choose a category by what the visitor does and list the main packages so search finds the app.
 3. Use `query` for optional launch settings, including the leading question mark. Set a unique numeric `featured` rank only for homepage picks. The gallery, [bundle script](../../scripts/bundle-showroom-apps.mjs) and screenshot script share this catalog.
 4. The screenshot script starts the first performance with `.first-sound`. If the app opens differently, add an action to `APPS`. Check the result and commit the image with the catalog entry.
+5. Follow the [app guide convention](../../evals/README.md#compare-how-agents-find-app-implementations). Under `skills/audiorective/references/apps/<slug>/`, add relative symlinks named `README.md` and `src` to the app originals. Run `pnpm gen:app-index` and `pnpm check:app-index` from the repository root. Commit the links and generated index.
 
 Update the [repository README](../../README.md) and the app README when adding an entry. For a link from a package guide to repository source, use the full GitHub URL. A relative path such as `../apps/` resolves under `/docs/` on the website.
 

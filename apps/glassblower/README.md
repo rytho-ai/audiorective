@@ -32,7 +32,7 @@ Each cup stores its fill level. Raising the water lowers its pitch on an exponen
 
 ### Let shape color the ring
 
-The glass color selects a set of resonances and a decay time. Pinching or widening the vessel changes the brightness of those tones.
+The app maps the vessel’s shape and color to partial levels and decay times. Follow `ring` for the frequency limit and [tone](./src/stage.js) for the oscillator envelope on the engine context.
 
 [`ring()`](./src/main.js) · [Voice control](../../docs/core-playback.md#voices)
 

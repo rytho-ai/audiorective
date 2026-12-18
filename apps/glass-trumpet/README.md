@@ -32,13 +32,13 @@ Holding an arrow changes pressure according to elapsed time. Capping each time s
 
 ### Glide between registers
 
-A trumpet moves through a series of open notes as pressure rises. Interpolating between neighboring entries in that series lets the player slide through the gaps.
+Load the recorded roots with `loadAudioBuffer`. The trumpet adjusts gain for each recording and interpolates between open notes as breath pressure rises. Those register positions belong to the instrument model.
 
 [`pitch()`](./src/main.js) · [Voice control](../../docs/core-playback.md#voices)
 
 ### Bend a note without a second attack
 
-Pressing a valve lowers the pitch set by the breath. The trumpet converts the difference from the original sample into cents and bends the active voice over 45 ms, keeping the phrase connected.
+Use `playSound` to begin a note. The app subtracts valve offsets from the breath pitch and converts the change from the original note to cents. Calling `express` on the same voice bends it over 45 ms without another attack.
 
 [`sync()`](./src/main.js) · [Voice control](../../docs/core-playback.md#voices)
 

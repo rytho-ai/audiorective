@@ -32,7 +32,7 @@ A connection can carry its own delay, filter, and mix controls. Keeping those no
 
 ### Draw the signal inside the wire
 
-Mute one of two cables leaving the same module. Only its waveform goes flat. `traceSignal` reads each cable’s `edge.meter` into `edge.samples` and draws that buffer along the wire.
+Use the analyzer after each cable’s gain to draw that connection. The shared source probe drives the module glow. Mute one of two cables from the same module and only its trace should go flat.
 
 [`traceSignal()`](./src/main.js) · [Live analysis](../../docs/core-processors.md#live-analyser)
 

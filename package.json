@@ -7,6 +7,8 @@
   "scripts": {
     "dev": "pnpm -r --parallel run dev",
     "build": "pnpm -r run build",
+    "gen:app-index": "node scripts/gen-app-index.mjs --write",
+    "check:app-index": "node scripts/gen-app-index.mjs && node --test scripts/gen-app-index.test.mjs evals/app-comparison.test.mjs",
     "check:layers": "node scripts/check-layers.mjs && node --test scripts/check-layers.test.mjs",
     "check:errors": "node scripts/check-errors.mjs && node --test scripts/check-errors.test.mjs",
     "check:exports": "node scripts/check-exports.mjs && node --test scripts/check-exports.test.mjs",
@@ -19,7 +21,7 @@
     "check:mcp-page": "node --test scripts/check-mcp-page.test.mjs",
     "check:ci-scope": "node --test scripts/ci-test-scope.test.mjs",
     "check:doc-links": "node scripts/check-doc-links.mjs && node --test scripts/check-doc-links.test.mjs",
-    "check": "pnpm check:layers && pnpm check:errors && pnpm check:exports && pnpm check:declarations && pnpm check:jsdoc && pnpm check:single-entry && pnpm check:vocabulary && pnpm check:doc-examples && pnpm check:doc-links && pnpm check:skill-shape && pnpm check:mcp-page && pnpm check:ci-scope && pnpm check:api-docs",
+    "check": "pnpm check:app-index && pnpm check:layers && pnpm check:errors && pnpm check:exports && pnpm check:declarations && pnpm check:jsdoc && pnpm check:single-entry && pnpm check:vocabulary && pnpm check:doc-examples && pnpm check:doc-links && pnpm check:skill-shape && pnpm check:mcp-page && pnpm check:ci-scope && pnpm check:api-docs",
     "test": "pnpm check && pnpm -r run test -- --run",
     "lint": "oxlint --type-aware",
     "lint-fix": "oxlint --type-aware --fix",

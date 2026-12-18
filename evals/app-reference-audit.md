@@ -2,13 +2,13 @@
 
 Use the package guide to choose the public API. Follow an app when the task also needs a specific interaction, device or saved project format. The useful unit of reference is a particular behavior inside an app.
 
-This review covers the 22 entries in the [showroom catalog](../apps/web/src/data/apps.json) at [14364c95](https://github.com/rytho-ai/audiorective/tree/14364c950076b606b58d38ebca0dcf1245241f02). It compares source paths with public package contracts. It does not certify every runtime path or establish that reading an app caused a grading difference.
+The original review covered 22 [showroom apps](../apps/web/src/data/apps.json) at [14364c95](https://github.com/rytho-ai/audiorective/tree/14364c950076b606b58d38ebca0dcf1245241f02). The decisions below reflect the subsequent package integrations. For current implementation patterns, follow the [generated index](../skills/audiorective/references/apps.md).
 
 ## Decisions
 
 - **Fix guidance first.** Show the package call alongside the product-specific choice. Correct the Light Table measurement description. Avoid teaching an entire product preset format, mixer view or animation loop as the default.
-- **Two small refactors are justified.** Glass Piano and Glass Trumpet repeat URL fetching and decoding already provided by core. Keep their individual tuning, fallback and gain rules.
-- **Investigate two package needs.** DAW Studio estimates a value its runtime already computes. Slab Sampler and Sound Loom both retain recent audio. Neither finding warrants a new core primitive yet.
+- **Share sample loading.** Glass Piano and Glass Trumpet use core’s URL loader. Tuning, fallback and gain belong to each instrument.
+- **Keep shared behavior in its package.** Track delay comes from the mixer. Recent audio storage belongs to the recorder.
 
 ## Where a reference can mislead
 
@@ -32,22 +32,20 @@ Light Table has both a module probe for the glow and an analyzer per processed c
 
 ### Track processing latency in @audiorective/daw
 
-[effectsLatencySamples](../apps/daw-studio/src/views/mixer/mixer.ts) estimates five milliseconds per limiter for a strip label. [ownLatency](../packages/daw/src/mixer.ts) already totals the live effects and plug-in hosts. [Workspace](../packages/daw/src/runtime.ts) exposes the overall output latency. A master total cannot answer how many samples a specific strip adds. This affects the information shown to the user. The mixer already handles compensation.
-
-**Probe a read-only track value** before exposing a new API. Distinguish a track's own processing from bus paths and compensation delays. Check an empty track, a limiter, a plug-in that changes latency, track removal and project replacement. Decide how to represent a track with no live runtime. Keep the current label explicitly scoped to limiters until then.
+The [Studio mixer](../apps/daw-studio/src/views/mixer/mixer.ts) reads the live `trackProcessingLatency` map instead of estimating limiter lookahead. The [latency tests](../packages/daw/tests/latency-compensation.browser.test.ts) distinguish the track’s own inserts from compensation and downstream buses.
 
 ### Recent audio in @audiorective/recorder
 
 [SkipBack](../apps/slab-sampler/src/engine/capture.ts) stores 40 seconds of stereo chunks from [AudioRecorder](../packages/recorder/src/AudioRecorder.ts) by absolute frame number. It fills gaps and rejects expired windows. [Platter](../apps/sound-loom/src/platter.js) keeps 60 seconds of mono output inside an audio worklet and copies the latest take on request.
 
-**Probe bounded frame storage** with chronological reads across wraparound, partial fills, gaps, clear and expired ranges. Confirm the worklet can write without allocating per audio block. Leave bar snapping, pad assignment, needle effects and export in the apps. If the two environments require different ownership or timing, keep their implementations separate.
+Both use [RollingAudioBuffer](../docs/recorder.md#keep-recent-audio). Bar snapping and pad assignment stay in Slab Sampler. Needle effects and fabric history stay in Sound Loom.
 
 ### Repetition that does not establish a missing API
 
 - Thirteen apps have identical `openAudio` bodies and nine have identical `channel` wrappers. Compare [Glass Piano](../apps/glass-piano/src/audio.js) and [Glass Trumpet](../apps/glass-trumpet/src/audio.js). These are short page ownership decisions around existing engine and channel APIs. A global shared engine would impose a lifetime choice on library users.
 - Brass Rain, Draw to Music, Glassblower, Singing Garden, Sound Clay and Sound Loom share the same [tone helper](../apps/brass-rain/src/stage.js). It builds an oscillator envelope and gives it to [playSound](../docs/core-playback.md#playsound). Their partial weights, strike rules and envelopes are musical choices. Sound Loom's [delay-line resonator](../apps/sound-loom/src/platter.js) processes a signal differently. Keep one teaching example for a struck sound. These implementations do not establish a common resonator contract.
 - [Slab Sampler](../apps/slab-sampler/src/engine/performer.ts) caches reversed whole buffers. [Sonic Kaleidoscope](../apps/sonic-kaleidoscope/src/main.js) reverses selected windows. Both follow the [buffer reversal recipe](../docs/core-playback.md#recipe-reverse-a-buffer). The copying policy depends on the lifetime and size of the audio.
-- The two URL loaders can call [loadAudioBuffer](../packages/core/src/loadAudioBuffer.ts) inside their existing per-sample failure handlers. [Slab Sampler](../apps/slab-sampler/src/engine/material.ts) already does this for factory material. Keep the [gallery's streamed progress and cancellation](../apps/earshot-gallery/src/engine/stems.ts) and local file decoding separate. Verify a missing sample still permits fallback before switching loaders.
+- Both instruments call [loadAudioBuffer](../packages/core/src/loadAudioBuffer.ts) inside their existing per-sample failure handlers. [Slab Sampler](../apps/slab-sampler/src/engine/material.ts) already does this for factory material. Keep the [gallery's streamed progress and cancellation](../apps/earshot-gallery/src/engine/stems.ts) and local file decoding separate. Keep a missing sample local to that note.
 
 ## Reference map for all 22 apps
 
@@ -82,18 +80,18 @@ Group each app by the first decision a reference author needs to make. Each reco
 
 ### Use an existing helper for the sample loader
 
-| App                                              | Follow this path                                                           | Reuse boundary                                                                                                                                                |
-| ------------------------------------------------ | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [Glass Piano](../apps/glass-piano/README.md)     | [sampleKey, strike, release and setPedal](../apps/glass-piano/src/main.js) | Reuse voice ownership. Refactor URL loading. The three-semitone grid assumes regularly spaced samples. An arbitrary bank needs a search over available roots. |
-| [Glass Trumpet](../apps/glass-trumpet/README.md) | [changeBreath, sync and sound](../apps/glass-trumpet/src/main.js)          | Reuse pitch expression on an existing voice. Refactor URL loading while preserving per-sample normalization, valve logic and the oscillator fallback.         |
+| App                                              | Follow this path                                                           | Reuse boundary                                                                                                                          |
+| ------------------------------------------------ | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| [Glass Piano](../apps/glass-piano/README.md)     | [sampleKey, strike, release and setPedal](../apps/glass-piano/src/main.js) | Reuse voice ownership. The three-semitone grid assumes regularly spaced samples. An arbitrary bank needs a search over available roots. |
+| [Glass Trumpet](../apps/glass-trumpet/README.md) | [changeBreath, sync and sound](../apps/glass-trumpet/src/main.js)          | Reuse pitch expression on an existing voice. Keep per-sample normalization, valve logic and the oscillator fallback.                    |
 
-### Probe a package capability
+### Combine public capabilities with local behavior
 
-| App                                            | Follow this path                                                                                                               | Reuse boundary                                                                                                                                                             |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [DAW Studio](../apps/daw-studio/README.md)     | [captureScenes](../apps/daw-studio/src/views/session/capture.ts) and [warp preview](../apps/daw-studio/src/views/wave/warp.ts) | Reuse a single undoable commit after temporary edits. Probe track latency. For remote recordings use the [package example](../docs/daw.md#play-while-recordings-download). |
-| [Slab Sampler](../apps/slab-sampler/README.md) | [SkipBack](../apps/slab-sampler/src/engine/capture.ts) and [detectOnsets](../apps/slab-sampler/src/engine/chop.ts)             | Probe recent audio retention. The local onset detector uses short energy windows to avoid downloading a model. Keep that tradeoff explicit.                                |
-| [Sound Loom](../apps/sound-loom/README.md)     | [loomScore](../apps/sound-loom/src/main.js) and [Platter](../apps/sound-loom/src/platter.js)                                   | Keep frame-based acceleration, needle processing and stitch history together. Use ordinary player scrubbing for a plain deck. Probe recent audio retention.                |
+| App                                            | Follow this path                                                                                                               | Reuse boundary                                                                                                                                                      |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [DAW Studio](../apps/daw-studio/README.md)     | [captureScenes](../apps/daw-studio/src/views/session/capture.ts) and [warp preview](../apps/daw-studio/src/views/wave/warp.ts) | Reuse a single undoable commit after temporary edits. For remote recordings use the [package example](../docs/daw.md#play-while-recordings-download).               |
+| [Slab Sampler](../apps/slab-sampler/README.md) | [SkipBack](../apps/slab-sampler/src/engine/capture.ts) and [detectOnsets](../apps/slab-sampler/src/engine/chop.ts)             | Use `RollingAudioBuffer` for history. The local onset detector uses short energy windows to avoid downloading a model. Keep that tradeoff explicit.                 |
+| [Sound Loom](../apps/sound-loom/README.md)     | [loomScore](../apps/sound-loom/src/main.js) and [Platter](../apps/sound-loom/src/platter.js)                                   | Keep frame-based acceleration, needle processing and stitch history together. Use ordinary player scrubbing for a plain deck. Use `RollingAudioBuffer` for history. |
 
 ## Verification
 

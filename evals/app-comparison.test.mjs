@@ -1,4 +1,5 @@
 import test from "node:test";
+import { anchors } from "../scripts/lib/markdown.mjs";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, writeFileSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -79,7 +80,20 @@ test("The installed skill includes each guide and resolves every source link to 
     assert.equal(read(join(dest, "references/apps", slug, "README.md")), guide);
     const row = index.split("\n").find((line) => line.startsWith("- [" + title + "](./apps/" + slug + "/README.md)"));
     assert(row, slug);
-    for (const [, heading] of guide.matchAll(/^### (.+)$/gm)) assert(row.includes(heading), heading);
+    const patterns = guide.split("## Patterns to Explore")[1].split("\n## ")[0].split(/^### /m).slice(1);
+    assert(patterns.length, slug);
+    for (const pattern of patterns) {
+      const heading = pattern.split("\n")[0].trim();
+      assert(row.includes(heading), heading);
+      assert.match(pattern, /\]\(\.\/src\//, slug + " needs an implementation for " + heading);
+      const guides = [...pattern.matchAll(/\]\(\.\.\/\.\.\/docs\/([^#)]+)(?:#([^)]+))?\)/g)];
+      assert(guides.length, slug + " needs a package guide for " + heading);
+      for (const [, file, anchor] of guides) {
+        const installed = join(dest, "references", file);
+        assert(existsSync(installed), slug + " links to missing guide " + file);
+        if (anchor) assert(anchors(read(installed)).has(decodeURIComponent(anchor)), slug + " links to missing heading " + file + "#" + anchor);
+      }
+    }
     const flow = guide.match(/^## How it works\n([\s\S]+?)^## Patterns to Explore$/m)?.[1];
     assert(flow, slug);
     const sources = new Set([...flow.matchAll(/\]\(\.\/(src\/[^)#]+)/g)].map((match) => match[1]));
@@ -131,8 +145,7 @@ test("the main skill routes to references without embedding app catalogs", (t) =
   assert.match(body, /references\/apps\.md/);
   assert.match(body, /references\/capabilities\.md/);
   for (const [, target] of body.matchAll(/\]\((references\/[^)#]+)/g)) assert(existsSync(join(dest, target)), target);
-  const routes = body.match(/references\/apps\/[a-z-]+\/README.md/g);
-  assert(routes.length > 0 && routes.length < apps.length);
+  assert.doesNotMatch(body, /references\/apps\/[a-z-]+\/README\.md/);
   assert(!read(join(stage(t, "H"), "SKILL.md")).includes("## Interaction examples"));
   for (const { slug } of apps) assert(!body.includes("references/apps/" + slug + "/src/"), slug);
   assert(checkModules([body])[0].compiled);

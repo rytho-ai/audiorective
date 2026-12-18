@@ -31,7 +31,7 @@ Amplitude decay damages the sections the playhead crosses. Frequency decay lower
 
 ### Compare versions without copying the audio
 
-A snapshot keeps the wear map, pass count, mode, age, and hiss. Restoring these settings changes the sound at the current playback position without loading another recording.
+Keep the original audio in one `BufferPlayer`. Tape Decay saves the wear map, pass count, mode, age and hiss separately. Restoring that state lets you compare versions at the same playback position without duplicating the recording.
 
 [`snapshot()`](./src/main.js) · [Application state](../../docs/designing-audio-apps.md)
 

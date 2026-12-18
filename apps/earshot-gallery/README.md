@@ -27,7 +27,7 @@ All packages below use the `@audiorective/` scope.
 
 ### Move a sound with its object
 
-The listener follows the camera and each exhibit has a sound source in the scene. Carrying the radio changes its position relative to the listener without interrupting the track.
+Use `ListenerAnchor` for the camera and a `PannerAnchor` for each sounding object. The gallery decides which object the visitor carries. Moving the radio updates the existing source’s position while the music continues.
 
 [`bindScene()`](./src/engine/scene.ts) · [Spatial audio in Three.js](../../docs/threejs.md)
 

@@ -32,7 +32,7 @@ The drum chart follows percussion hits while the highway maps lead pitches to la
 
 ### Judge the tap against what the player heard
 
-The game matches a key event to the song on the listener’s clock and applies the calibration offset. This keeps the score independent of how often the screen redraws.
+Convert the input event’s timestamp with `time.heardAt`. The game maps that audio time to the chart, subtracts the player’s calibration offset once and applies its own scoring windows. Measuring when the handler runs would include page delays.
 
 [`createPlay()`](./src/engine/play.ts) · [Audio and page time](../../docs/core-time.md)
 
