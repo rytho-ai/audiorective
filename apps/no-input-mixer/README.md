@@ -14,6 +14,12 @@ All packages below use the `@audiorective/` scope.
 | -------- | ----------------------------------------------------------------------------- |
 | `core`   | Start the audio engine and load the feedback processor into an audio worklet. |
 
+## How it works
+
+**Channel sends → feedback processor → channel returns**
+
+[connect](./src/main.js) uses core’s `registerWorklet` with the [engine context](./src/audio.js). Open [Returns](./src/feedback.js) to follow the samples around the feedback path. The app controls when the loop receives a pulse and when the gate closes.
+
 ## Patterns to Explore
 
 ### Start a note without a recording

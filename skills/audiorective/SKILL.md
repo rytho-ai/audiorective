@@ -14,14 +14,14 @@ Build browser audio with public `@audiorective/*` packages. Use one engine for t
 
 - **Choosing a tool?** Match the task in [Capabilities](references/capabilities.md). Check for an existing player, effect, analyzer or scheduler before building your own.
 - **Using an API?** Open the linked package guide before coding. Check the entry point, signature, units and disposal rules against the installed version.
-- **Building an interaction?** Find the closest pattern in [App implementations](references/apps.md). Read the matching README section and the linked function under `references/apps/<slug>/src/`. Adapt its approach using public packages. App helpers are local to the example.
+- **Building an interaction?** Find the closest pattern in [App implementations](references/apps.md). Start at **How it works** in the app README. Trace the handoff between the linked files under `references/apps/<slug>/src/`. Keep public Audiorective imports for the audio path and use browser APIs where the app crosses into device or UI code.
 - **Debugging?** Look up the message in [Common errors](references/rules-in-depth.md#common-errors) or [Errors by area](references/rules-in-depth.md#errors-by-area-full-prefix-list).
 
 Read only the sections the task needs. A self-contained example can import public Audiorective modules. Respect requests for dependency-free code.
 
 ## Interaction examples
 
-For a matching task, open its README, then follow the relative source link. Inspect the named function for the behavior you need. Use [all app patterns](references/apps.md) for other interactions.
+Open the matching README and follow the signal from its source to the control you need. App helpers are local examples. Use [all app patterns](references/apps.md) for other interactions.
 
 - [Sample playback and pedal sustain](references/apps/glass-piano/README.md)
 - [Beat judgments and tap calibration](references/apps/rhythm-game/README.md)
@@ -51,7 +51,7 @@ For a matching task, open its README, then follow the relative source link. Insp
 | Edit effect chains, automate parameters or draw curves   | [EffectChain](references/effects.md), [Automation](references/automation.md)                                           |
 | Edit a project, launch Session clips, undo or render     | [Project](references/daw.md), [Workspace](references/daw-workspace.md)                                                 |
 | Route DAW inserts, track effects or shared returns       | [Project mixer](references/daw-mixing.md), [setTrackEffects](references/daw-reference.md)                              |
-| Play before remote recordings finish downloading         | [AudioMedia in the DAW guide](references/daw.md#play-while-recordings-download)                                        |
+| Play before remote recordings finish downloading         | [AudioMedia and pending clips](references/daw.md#play-while-recordings-download)                                       |
 | Open songs, exchange stems or host plug-ins              | [Project files](references/daw-files.md), [WebCLAP](references/host.md)                                                |
 | Make an agent operate a running project                  | [MCP](references/mcp.md), [DAW tools](references/mcp-daw.md)                                                           |
 | Patch synths, draw wavetables or connect modules         | [Modules](references/modules.md), [Synth](references/synth.md), [Rack](references/rack.md)                             |

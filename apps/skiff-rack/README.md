@@ -17,6 +17,12 @@ All packages below use the `@audiorective/` scope.
 | `clock`, `midi`    | Run sequences and translate played notes into control signals. |
 | `recorder`, `mcp`  | Record the output and expose patch controls to an agent.       |
 
+## How it works
+
+**Patch data → voice counts → live rack**
+
+[checkPatch](./src/patch/validate.ts) checks saved data. The [rack engine](./src/engine/rack-engine.ts) reads [computeVoices](./src/engine/voices.ts) to determine how many voices each module needs. Audiorective’s `createRack` provides the live rack. The app keeps undoable edits in [PatchHistory](./src/patch/history.ts).
+
 ## Patterns to Explore
 
 ### Let a cable carry a chord

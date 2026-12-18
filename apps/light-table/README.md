@@ -14,6 +14,14 @@ All packages below use the `@audiorective/` scope.
 | -------- | ----------------------------------------------------------- |
 | `core`   | Run the audio graph and register custom worklet processors. |
 
+## How it works
+
+**Module output → cable processing → destination module**
+
+[openAudio](./src/audio.js) supplies the Audiorective engine context. In [patchCable and traceSignal](./src/main.js), the app builds each cable but measures its source module. Cables from one output share a reading. To measure each processed cable separately, branch an analyser off each cable after its effect and disconnect it on removal.
+
+`releaseWire` restores settings on pointer cancellation. For endpoint dragging, keep the original route until drop and use the same rollback on Escape.
+
 ## Patterns to Explore
 
 ### Give each cable its own sound

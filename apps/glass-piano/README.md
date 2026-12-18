@@ -15,6 +15,12 @@ All packages below use the `@audiorective/` scope.
 | `core`    | Play pitched samples and shape the release of each note. |
 | `threejs` | Connect the 3D piano renderer to the audio engine.       |
 
+## How it works
+
+**Key press → nearest sample → individual voice → pedal release**
+
+[openAudio](./src/audio.js) provides the Audiorective engine context. In [strike](./src/main.js), `sampleKey` chooses a root and core’s `playSound` transposes it by the semitone difference. Keep a record per strike, even for repeated notes. `release` marks deferred releases and `setPedal` frees them when the pedal lifts.
+
 ## Patterns to Explore
 
 ### Cover a keyboard with fewer samples

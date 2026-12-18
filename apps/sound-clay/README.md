@@ -16,6 +16,12 @@ All packages below use the `@audiorective/` scope.
 | `effects` | Control the combined output of the ringing tones. |
 | `threejs` | Connect the sculpting view to the audio engine.   |
 
+## How it works
+
+**Shape → measured profile → resonant strike**
+
+In [measure and tap](./src/main.js), the app turns geometry into a sound profile. `playSlot` recalls that profile for a fired piece. Follow the partials into [tone](./src/stage.js) to see how their levels and lifetimes become voices on the [Audiorective engine](./src/audio.js).
+
 ## Patterns to Explore
 
 ### Turn a mesh into an instrument

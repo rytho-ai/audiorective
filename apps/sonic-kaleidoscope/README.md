@@ -15,6 +15,12 @@ All packages below use the `@audiorective/` scope.
 | `core`    | Play short slices of audio with individual gain envelopes. |
 | `effects` | Control the combined level of overlapping slices.          |
 
+## How it works
+
+**Source audio → collected fragments → overlapping grains**
+
+[source](./src/stage.js) supplies audio for the app’s collection. In [grains](./src/main.js), inspect how the active fragments determine playback choices. The app selects the material and pattern while core’s `playSound` starts short voices on the [engine context](./src/audio.js).
+
 ## Patterns to Explore
 
 ### Give a sound fragment a material

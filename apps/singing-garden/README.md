@@ -16,6 +16,12 @@ All packages below use the `@audiorective/` scope.
 | `effects` | Mix the island through a shared channel.         |
 | `threejs` | Connect the island renderer to the audio engine. |
 
+## How it works
+
+**Note or drum → singer gain → stereo pan → garden mix**
+
+In [schedule and sing](./src/main.js), the app chooses note times and sends both [tone](./src/stage.js) and core’s `playSound` through the singer’s volume node. Dragging calls `spatial` to smooth gain and pan on the existing nodes. Keep pitch and the next beat untouched. Disconnect the two nodes when removing the singer.
+
 ## Patterns to Explore
 
 ### Move a singer without changing the tune

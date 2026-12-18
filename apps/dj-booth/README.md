@@ -18,6 +18,17 @@ All packages below use the `@audiorective/` scope.
 | `recorder`       | Capture the master mix as the set plays.                                                    |
 | `midi`, `mcp`    | Map hardware controls to commands and let agents operate the decks.                         |
 
+## How it works
+
+**Deck → EQ and filter → split before the fader**
+
+Read [Strip](./src/engine/strip.ts) first. It connects the same pre-fader node to two paths. Follow both in [createDjEngine](./src/engine/engine.ts) and [createPhones](./src/engine/phones.ts).
+
+    pre ┬→ Channel → crossfader → master Channel → Limiter → speakers
+        └→ cueSend → cue sum → cue level → media stream → headphones
+
+Use `createEngine` and `defineGraph` from `@audiorective/core` with `Channel` from `@audiorective/effects` for the mixer. The app creates the branch upstream of `Channel`. Changing crossfader gain leaves the cue audible. The browser selects the device with `setSinkId` on the headphone element alone.
+
 ## Patterns to Explore
 
 ### Line up the downbeats
@@ -42,7 +53,9 @@ In Frequency mode, the blue layer shows the bass that the LOW knob can cut. DJ B
 
 With deck B faded out, you can still hear it in headphones. DJ Booth takes the cue signal before the channel fader and routes it to a second output device or one side of a stereo splitter.
 
-[`createPhones()`](./src/engine/phones.ts) · [Headphone routing](../../docs/effects-mixing.md#headphone-cue-a-second-output-device)
+When closing a standalone cue, disconnect its sends, pause the headphone element, clear its stream and stop the stream tracks. Leave the shared context and main output running.
+
+[`Strip`](./src/engine/strip.ts) · [`createDjEngine()`](./src/engine/engine.ts) · [`createPhones()`](./src/engine/phones.ts) · [Headphone routing](../../docs/effects-mixing.md#headphone-cue-a-second-output-device)
 
 ### Record a long set in chunks
 

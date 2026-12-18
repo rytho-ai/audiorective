@@ -71,12 +71,19 @@ test("The installed skill includes each guide and resolves every source link to 
   const reader = createSkillReader({ root: join(dest, "..") });
   const index = read(join(dest, "references/apps.md"));
   assert.deepEqual(readdirSync(join(dest, "references/apps")).sort(), apps.map((a) => a.slug).sort());
+  for (const [, path] of index.matchAll(/\]\(\.\/(apps\/[^)#]+)/g)) {
+    assert(existsSync(join(dest, "references", path)), path);
+  }
   for (const { title, slug } of apps) {
     const guide = read(join(repo, "apps", slug, "README.md"));
     assert.equal(read(join(dest, "references/apps", slug, "README.md")), guide);
     const row = index.split("\n").find((line) => line.startsWith("- [" + title + "](./apps/" + slug + "/README.md)"));
     assert(row, slug);
     for (const [, heading] of guide.matchAll(/^### (.+)$/gm)) assert(row.includes(heading), heading);
+    const flow = guide.match(/^## How it works\n([\s\S]+?)^## Patterns to Explore$/m)?.[1];
+    assert(flow, slug);
+    const sources = new Set([...flow.matchAll(/\]\(\.\/(src\/[^)#]+)/g)].map((match) => match[1]));
+    assert(sources.size >= 2, slug + " needs a source and its collaborator");
     const links = [...guide.matchAll(/\]\(\.\/(src\/[^)#]+)(?:#[^)]*)?\)/g)];
     assert(links.length > 0, slug);
     for (const [, file] of links) {

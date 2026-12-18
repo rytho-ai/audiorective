@@ -14,6 +14,14 @@ All packages below use the `@audiorective/` scope.
 | -------- | ------------------------------------------------------- |
 | `core`   | Run the audio engine and trigger the sounds of impacts. |
 
+## How it works
+
+**Ball motion → bumper contact → voice and loop event**
+
+[physics](./src/main.js) caps speed and takes steps of at most 1/240 second. At 1,130 units per second the ball moves under 4.71 units per step. Recalculate that bound for smaller targets. The app turns speed into dynamics and uses core’s `playSound` for synthesis on the [engine context](./src/audio.js).
+
+`capture` stores hits against audio time. `roll` checks them on each frame. For frame-independent replay, schedule voices ahead at absolute audio times using the stored loop offsets.
+
 ## Patterns to Explore
 
 ### Catch collisions between frames

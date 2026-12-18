@@ -16,6 +16,12 @@ All packages below use the `@audiorective/` scope.
 | `effects` | Mix the sculpture through an output channel.      |
 | `threejs` | Connect the moving sculpture to the audio engine. |
 
+## How it works
+
+**Collision speed → partials → stereo output**
+
+In [strike](./src/main.js), the app maps impact speed and material to a set of frequencies, levels and decay times. Follow each partial into [tone](./src/stage.js), which builds the voice on the shared [Audiorective engine](./src/audio.js). Ball position sets the pan.
+
 ## Patterns to Explore
 
 ### Let both sides of a collision ring

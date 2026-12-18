@@ -16,6 +16,12 @@ All packages below use the `@audiorective/` scope.
 | `midi`, `sequencer` | Represent the song as notes and run the calibration click track.   |
 | `mcp`               | Let an agent exercise gameplay and inspect timing.                 |
 
+## How it works
+
+**Key timestamp → audible time → song position → judgment**
+
+[Input handling](./src/engine/engine.ts) maps `event.timeStamp` through Audiorective’s `time.heardAt` before converting to song time. [Calibration](./src/engine/calibration.ts) estimates the median tap offset. [Scoring](./src/engine/play.ts) subtracts that offset once and compares the result with the chart. Handler delay belongs in diagnostics.
+
 ## Patterns to Explore
 
 ### Generate two games from one score

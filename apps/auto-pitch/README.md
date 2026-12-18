@@ -16,6 +16,12 @@ All packages below use the `@audiorective/` scope.
 | `core`, `recorder`    | Connect and capture microphone, test voice, and clip audio.       |
 | `devtools`, `mcp`     | Measure audio artifacts and expose repeatable checks to an agent. |
 
+## How it works
+
+**Input → pitch reading → scale correction → monitor**
+
+The [audio graph](./src/engine/audio.ts) uses Audiorective’s `LivePitch` and `PitchShift`. The [app](./src/engine/app.ts) passes readings through [ShiftGlide](./src/engine/corrector.ts), which uses [nearestScaleNote](./src/engine/pitch-math.ts) to choose a target. Smooth the correction in semitones so vibrato can pass through.
+
 ## Patterns to Explore
 
 ### Choose a note from a scale

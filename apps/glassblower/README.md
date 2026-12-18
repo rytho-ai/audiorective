@@ -16,6 +16,12 @@ All packages below use the `@audiorective/` scope.
 | `effects` | Control the workshop mix through a shared channel.        |
 | `threejs` | Connect the glass model and renderer to the audio engine. |
 
+## How it works
+
+**Cup and water level → tuned strike → ringing partials**
+
+In [strikeCup](./src/main.js), the app derives a pitch for the selected vessel. `ring` distributes its energy across overtones and skips frequencies close to the sample rate limit. [tone](./src/stage.js) plays each partial on the shared [Audiorective engine](./src/audio.js).
+
 ## Patterns to Explore
 
 ### Tune a glass with water

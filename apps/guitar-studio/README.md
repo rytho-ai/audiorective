@@ -17,6 +17,12 @@ All packages below use the `@audiorective/` scope.
 | `analysis`, `recorder` | Analyze the signal, accept live input, and capture performances. |
 | `mcp`                  | Let an agent control and measure the Classic Rig.                |
 
+## How it works
+
+**Pluck or bend → string model → pedal chain → amp and cabinet**
+
+[StudioStrings](./src/studio/audio-strings.ts) uses core’s `registerWorklet` for the app’s string model. A bend updates the target of a ringing string. [StudioAudio](./src/studio/audio.ts) connects the model to an Audiorective `EffectChain` and the app’s [amp](./src/engine/Amp.ts) and [cabinet](./src/engine/Cab.ts).
+
 ## Patterns to Explore
 
 ### Bend a ringing string

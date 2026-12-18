@@ -15,6 +15,12 @@ All packages below use the `@audiorective/` scope.
 | `core`    | Register the turntable audio worklet and encode recorded audio as WAV. |
 | `effects` | Set the output level of the loom’s mix.                                |
 
+## How it works
+
+**Loaded samples → platter motion and woven pattern**
+
+[source](./src/stage.js) supplies the recording. In [loomScore](./src/main.js), the app analyzes the samples for the fabric. A separate [Platter](./src/platter.js) worklet reads audio at the requested speed and applies needle texture. Core’s `registerWorklet` loads the processor and `encodeWavBytes` encodes the recorded output.
+
 ## Patterns to Explore
 
 ### Let the song draw the pattern

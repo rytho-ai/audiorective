@@ -16,6 +16,12 @@ All packages below use the `@audiorective/` scope.
 | `effects` | Route the instrument through a shared output channel.        |
 | `threejs` | Connect the animated player and trumpet to the audio engine. |
 
+## How it works
+
+**Breath and valves → target pitch → sounding voice**
+
+In [the playing controls](./src/main.js), `changeBreath` updates pressure. `sync` combines the register and valve offsets, then bends the current sample through `express`. For a new note, `sound` sends core’s `playSound` through a filter and gain to the `Channel` created by [channel](./src/audio.js). Pressure also changes that channel’s input gain.
+
 ## Patterns to Explore
 
 ### Make breath a continuous control

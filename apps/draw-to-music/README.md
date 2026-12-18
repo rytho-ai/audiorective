@@ -15,6 +15,12 @@ All packages below use the `@audiorective/` scope.
 | `core`    | Play the notes triggered by the moving scan line. |
 | `effects` | Set the drawing’s output level with a channel.    |
 
+## How it works
+
+**Brush stroke → playhead crossing → pitch and timbre**
+
+In [the drawing loop](./src/main.js), the app keeps stroke points for playback and erasing. The playhead reads height for pitch and brush type for the envelope and waveform. [tone](./src/stage.js) plays the resulting partials on the [Audiorective engine](./src/audio.js).
+
 ## Patterns to Explore
 
 ### Read a melody from a curve

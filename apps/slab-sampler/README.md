@@ -18,6 +18,12 @@ All packages below use the `@audiorective/` scope.
 | `recorder`            | Capture the mix for skip-back and resampling.          |
 | `mcp`                 | Let an agent trigger pads and inspect the sampler.     |
 
+## How it works
+
+**Pad trigger → sample bank → effects buses → mix capture**
+
+The [engine](./src/engine/engine.ts) uses Audiorective’s `PadBank` for playback. [Bus routing](./src/engine/buses.ts) combines `Channel`, `SendBus` and `EffectChain`. [SkipBack](./src/engine/capture.ts) uses `AudioRecorder` to keep recent audio available even when the player starts recording late.
+
 ## Patterns to Explore
 
 ### Recover a riff after playing it

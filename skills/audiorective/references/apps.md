@@ -1,8 +1,8 @@
 # App implementation index
 
-Choose one interaction and open its README at the matching heading. Follow the source link relative to that README. Search for the named function and read its callers only as needed. A link to `../../docs/<guide>.md` in a repository README maps to `references/<guide>.md` in an installed skill. Use public package imports in your own app.
+Choose an interaction below. Read **How it works** in that README for the signal path, then open the pattern and follow its source links relative to the README. Check which part the package owns before adapting local code. A link to `../../docs/<guide>.md` in a repository README maps to `references/<guide>.md` in an installed skill. Use public package imports in your own app.
 
-For example, to preview a track privately, open [DJ Booth](./apps/dj-booth/README.md), find “Preview the next track privately” and read [createPhones](./apps/dj-booth/src/engine/phones.ts). Check the public [headphone routing API](./effects-mixing.md#headphone-cue-a-second-output-device) before adapting it.
+For example, to preview a track privately, open [DJ Booth](./apps/dj-booth/README.md), trace the branch in [Strip](./apps/dj-booth/src/engine/strip.ts), the main mix in [createDjEngine](./apps/dj-booth/src/engine/engine.ts) and the device output in [createPhones](./apps/dj-booth/src/engine/phones.ts). Check the [headphone routing example](./effects-mixing.md#headphone-cue-a-second-output-device) before adapting it.
 
 - [DJ Booth](./apps/dj-booth/README.md) — Line up the downbeats · Scratch at the speed of your hand · Show what the EQ controls · Preview the next track privately · Record a long set in chunks
 - [Glass Piano](./apps/glass-piano/README.md) — Cover a keyboard with fewer samples · Let the pedal outlive a key press · Keep a duet in time across slow frames

@@ -15,6 +15,12 @@ All packages below use the `@audiorective/` scope.
 | `core`    | Play the loop and control its playback rate. |
 | `effects` | Set the output level of the tape mix.        |
 
+## How it works
+
+**Original loop → accumulated wear → sound and waveform**
+
+[startLoop](./src/audio.js) uses Audiorective’s `BufferPlayer` for continuous playback. In [advanceTape](./src/main.js), the app updates wear across passes. `snapshot` preserves the current settings and `filterPeaks` estimates how the changed frequency response affects the display.
+
 ## Patterns to Explore
 
 ### Accumulate two kinds of wear

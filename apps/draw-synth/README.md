@@ -17,6 +17,12 @@ All packages below use the `@audiorective/` scope.
 | `effects`         | Add distortion and delay to the synth output.                 |
 | `devtools`, `mcp` | Measure transitions and expose the synth to an agent.         |
 
+## How it works
+
+**Drawn cycle → wavetable → oscillator voices → effects**
+
+[toTable](./src/engine/wave.ts) converts the drawing to samples. The app’s [DrawnVco](./src/engine/voice.ts) plays that table. [Synth](./src/engine/synth.ts) wires Audiorective’s `MidiToCv`, `Env` and `Vca` around it, then mixes the voices before distortion and delay.
+
 ## Patterns to Explore
 
 ### Turn a drawing into a playable waveform

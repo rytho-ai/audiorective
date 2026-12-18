@@ -17,6 +17,12 @@ All packages below use the `@audiorective/` scope.
 | `recorder`        | Capture a performance at the gallery tape recorder.             |
 | `mcp`             | Expose gallery actions and audio measurements to an agent.      |
 
+## How it works
+
+**Exhibit sound → spatial position → camera listener**
+
+[getEngine](./src/engine/engine.ts) keeps the sound graph alive across view changes. [bindScene](./src/engine/scene.ts) uses Audiorective’s `PannerAnchor` and `ListenerAnchor` to follow objects and the camera. The app restores exhibit placement when it rebuilds the scene.
+
 ## Patterns to Explore
 
 ### Move a sound with its object

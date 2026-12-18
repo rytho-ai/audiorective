@@ -19,6 +19,14 @@ All packages below use the `@audiorective/` scope.
 | `analysis`, `widgets`              | Show detected beats and chords on editable waveforms.         |
 | `mcp`                              | Let an agent inspect and edit the open song.                  |
 
+## How it works
+
+**Project edits → workspace playback → audible playhead**
+
+[Startup](./src/main.ts) creates an Audiorective `Project` and opens it with `Workspace.create`. The project owns clips and edit history. The workspace runs playback. [renderPlayhead](./src/views/arrange/playhead.ts) uses [audiblePosition](./src/audible-position.ts) to compensate for latency only when drawing.
+
+For remote recordings, follow [Play while recordings download](../../docs/daw.md#play-while-recordings-download). Pass a promised blob and known layout to `AudioMedia` once. Keep the clip in place as bytes arrive so undo tracks the user’s edits. Observe `project.cells.pendingClipIds` for the loading UI.
+
 ## Patterns to Explore
 
 ### Sync the playhead with what listeners hear
