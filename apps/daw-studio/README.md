@@ -19,15 +19,37 @@ All packages below use the `@audiorective/` scope.
 | `analysis`, `widgets`              | Show detected beats and chords on editable waveforms.         |
 | `mcp`                              | Let an agent inspect and edit the open song.                  |
 
-## Implementation guide
+## Patterns to Explore
 
-| Task                                                           | Start in the app                                     | Audiorective guide                                                                              |
-| -------------------------------------------------------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| Keep the playhead aligned with what reaches the speakers       | [`audiblePosition()`](./src/audible-position.ts)     | [Audio and page time](../../docs/core-time.md)                                                  |
-| Turn a sequence of scenes into timeline clips in one undo step | [`captureScenes()`](./src/views/session/capture.ts)  | [Scene capture](../../docs/daw-session.md#capture-a-clip-grid-performance-into-the-arrangement) |
-| Move a warp marker in Stretch mode without changing pitch      | [`buildWarp()`](./src/views/wave/warp.ts)            | [Warped audio](../../docs/daw-arrange.md#warped-audio)                                          |
-| Save a recoverable project after each recorded take            | [`checkpointTake()`](./src/views/record/recovery.ts) | [Project files](../../docs/daw-files.md#save-and-reopen-a-project)                              |
-| Choose which editing tools to expose to an agent               | [`externalAgentTools()`](./src/views/mcp/bridge.ts)  | [MCP tools](../../docs/mcp-daw.md#tools)                                                        |
+### Sync the playhead with what listeners hear
+
+A DJ deck can show the next beat before it reaches the speakers. DAW Studio subtracts processing and output latency when drawing the playhead, even across loop boundaries. Seeking still uses the project clock.
+
+[`audiblePosition()`](./src/audible-position.ts) · [Audio and page time](../../docs/core-time.md)
+
+### Turn live loops into an editable arrangement
+
+A two-bar drum loop needs four repeats to fill an eight-bar scene. DAW Studio lays out those repeats as editable clips and groups the whole capture into one undo step.
+
+[`captureScenes()`](./src/views/session/capture.ts) · [Scene capture](../../docs/daw-session.md#capture-a-clip-grid-performance-into-the-arrangement)
+
+### Preview timing edits as you drag
+
+In a sample editor, dragging a beat marker can generate hundreds of pointer events. DAW Studio redraws the waveform from temporary marker positions and commits one edit on release. Stretch mode keeps the pitch steady.
+
+[`buildWarp()`](./src/views/wave/warp.ts) · [Warped audio](../../docs/daw-arrange.md#warped-audio)
+
+### Keep the last good take recoverable
+
+After each take, DAW Studio writes a project checkpoint to browser storage. It keeps the previous copy until the new one closes successfully, so an interrupted save leaves a recovery point.
+
+[`checkpointTake()`](./src/views/record/recovery.ts) · [Project files](../../docs/daw-files.md#save-and-reopen-a-project)
+
+### Make agent actions visible to the musician
+
+DAW Studio combines built-in editing tools with app-specific tools for comments and beat analysis. One wrapper logs the result of each tool call, so musicians can review what the agent did.
+
+[`externalAgentTools()`](./src/views/mcp/bridge.ts) · [MCP tools](../../docs/mcp-daw.md#tools)
 
 ## Run locally
 
