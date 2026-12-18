@@ -16,6 +16,7 @@ import {
   type SourceNote,
   type Spelling,
 } from "./notation";
+import { syncExpressions, techniqueOperation } from "./techniques";
 import { measuresPerSystem, renderScore, xAt, type Layout, type RenderPart } from "./render";
 import {
   AGENT,
@@ -42,6 +43,15 @@ let concert = false;
 const spellingCell = project.extension(spellingExt);
 const fretsCell = project.extension(fretsExt);
 const techniquesCell = project.extension(techniquesExt);
+const beatsPerSecond = () => template.bpm / 60;
+/** Keep a guitar part's note expressions (the technique sound) in step with its marks; call inside the edit. */
+function syncSound(part: number) {
+  const p = readParts(project)[part];
+  if (!p || !INSTRUMENTS[p.instrument].staves.some(isTab)) return;
+  const clip = midiClip(project, p.clipId);
+  if (clip) syncExpressions(clip, techniquesCell.value, beatsPerSecond());
+}
+project.operations.register(techniqueOperation((pr) => readParts(pr).flatMap((p) => midiClip(pr, p.clipId) ?? []), beatsPerSecond));
 const partsCell = project.extension(partsExt);
 const mine = selectionFor(project, YOU);
 const others = selectionsOf(project);
@@ -199,19 +209,23 @@ function renderOverlay() {
   // proposals
   const proposal = agent.proposal;
   if (proposal && !showOriginal) {
+    // One box and one ✓ ✕ per measure, covering every part the proposal changes there.
     const ps = parts();
+    const byMeasure = new Map<number, { x: number; width: number; top: number; bottom: number }>();
     for (const [clipId, ms] of proposal.byClip) {
       const part = ps.findIndex((p) => p.clipId === clipId);
       for (const m of ms.keys()) {
         const b = partBox(part, m);
         if (!b) continue;
-        html.push(
-          `<div class="propbox" style="left:${b.x + 2}px;top:${b.top - 22}px;width:${b.width - 4}px;height:${b.bottom - b.top + 36}px"></div>`,
-        );
-        html.push(
-          `<div class="propchip" style="left:${b.x + b.width - 62}px;top:${b.top - 38}px"><button data-accept="${clipId}:${m}" title="接受這一小節">✓</button><button data-drop="${clipId}:${m}" title="拒絕這一小節">✕</button></div>`,
-        );
+        const u = byMeasure.get(m);
+        byMeasure.set(m, u ? { ...u, top: Math.min(u.top, b.top), bottom: Math.max(u.bottom, b.bottom) } : { ...b });
       }
+    }
+    for (const [m, b] of byMeasure) {
+      html.push(`<div class="propbox" style="left:${b.x + 2}px;top:${b.top - 22}px;width:${b.width - 4}px;height:${b.bottom - b.top + 36}px"></div>`);
+      html.push(
+        `<div class="propchip" style="left:${b.x + b.width - 62}px;top:${b.top - 38}px"><button data-accept="${m}" title="接受這一小節">✓</button><button data-drop="${m}" title="拒絕這一小節">✕</button></div>`,
+      );
     }
   }
   // agent pointer
@@ -322,6 +336,7 @@ function insertAt(part: number, staff: number, pos16: number, pitch: number | nu
         const made = clip.midi.notes.value.find((n) => Math.abs(n.start - start) < 1e-9 && n.pitch === pitch);
         if (made) fretsCell.update((d) => void (d[made.id] = fret));
       }
+      syncSound(part);
     },
     { author: YOU },
   );
@@ -373,6 +388,7 @@ function changePitch(delta: number | ((pitch: number) => number), spellAs?: Spel
             else delete d[id];
           }
         });
+      syncSound(sel.part);
     },
     { author: YOU },
   );
@@ -392,12 +408,14 @@ function changeDuration() {
   const length = Math.min(noteLength(), end - start);
   project.edit(
     "改時值",
-    () =>
+    () => {
       clip.midi.edit((draft) => {
         // clear what the longer note now covers, then set every selected note's length
         clearSpan(draft, start + 1e-6, length - 1e-6, (n) => !sel.ids.includes(n.id!) && onStaff(p.instrument, sel.staff, n.pitch));
         for (const n of draft) if (sel.ids.includes(n.id!)) n.duration = length;
-      }),
+      });
+      syncSound(sel.part);
+    },
     { author: YOU },
   );
   afterHumanEdit(sel.part, [start]);
@@ -409,9 +427,14 @@ function deleteSelected() {
   const sel = selection;
   const { clip } = partClip(sel.part);
   const starts = clip.midi.notes.value.filter((n) => sel.ids.includes(n.id!)).map((n) => n.start);
-  project.edit("刪除音符", () => clip.midi.edit((draft) => draft.splice(0, draft.length, ...draft.filter((n) => !sel.ids.includes(n.id!)))), {
-    author: YOU,
-  });
+  project.edit(
+    "刪除音符",
+    () => {
+      clip.midi.edit((draft) => draft.splice(0, draft.length, ...draft.filter((n) => !sel.ids.includes(n.id!))));
+      syncSound(sel.part);
+    },
+    { author: YOU },
+  );
   afterHumanEdit(sel.part, starts);
   selection = starts.length ? { kind: "rest", part: sel.part, staff: sel.staff, start: Math.round(starts[0] * SIXTEENTHS_PER_BEAT) } : null;
   syncMine(null, []);
@@ -570,8 +593,28 @@ function selectHit(h: Layout["hits"][number], keyIndex?: number) {
 
 // ---------------------------------------------------------------- guitar techniques
 const TECH_NAMES: Record<keyof Technique, string> = { bend: "推弦", slide: "滑音", legato: "搥勾弦", pm: "悶音", vibrato: "顫音" };
-const TECHNIQUE_REPLY =
-  "這件事我做不到：音符我能改（走 applyEdits），但推弦、滑音、悶音這些技巧存在這個 app 的 score.techniques extension 裡，而 applyEdits 沒有寫 extension 的操作，所以我寫不進去。要補的是 audiorective 的積木：讓 agent 能寫 app 自訂資料，或讓技巧直接存在音符的 expression 上。";
+/**
+ * The scripted agent marks bar 1 of the first guitar part through the registered operation, the same call
+ * an MCP agent makes with run_operation.
+ */
+function agentTechniques(): string {
+  if (mode !== "live") return "技巧記號我目前只會直接寫入；先切到「直接寫入」再叫我。";
+  const part = parts().findIndex((p) => INSTRUMENTS[p.instrument].staves.some(isTab));
+  if (part < 0) return "譜上沒有吉他或貝斯。";
+  const clip = partClip(part).clip;
+  const bar = clip.midi.notes.value.filter((n) => n.start < BEATS_PER_MEASURE).sort((a, b) => a.start - b.start);
+  if (bar.length < 2) return "第 1 小節的音太少，先寫幾個音再叫我。";
+  const mutes = bar.slice(0, Math.min(4, bar.length - 1)).map((n) => n.id);
+  const bend = bar[bar.length - 1].id;
+  project.operations.call("score.setTechniques", { noteIds: mutes, technique: { pm: true } }, { author: AGENT });
+  project.operations.call("score.setTechniques", { noteIds: [bend], technique: { bend: 1, vibrato: true } }, { author: AGENT });
+  const now = performance.now();
+  [...mutes, bend].forEach((id) => recentAgent.set(id, now));
+  setTimeout(scheduleRender, 2600);
+  scheduleRender();
+  renderPanel();
+  return `第 1 小節前 ${mutes.length} 個音加了悶音，最後一個音加了半音推弦和顫音。我是透過 app 註冊的 score.setTechniques 操作寫的（MCP agent 用 run_operation 呼叫同一個），所以它和音符一樣算「Agent 的一步」，可以單獨撤回。`;
+}
 
 /** Toggle a technique on the selected guitar notes; bend cycles ½ → full → off. One undo step by "you". */
 function toggleTechnique(kind: keyof Technique) {
@@ -581,7 +624,7 @@ function toggleTechnique(kind: keyof Technique) {
   const current = techniquesCell.value[sel.ids[0]] ?? {};
   project.edit(
     `${TECH_NAMES[kind]}`,
-    () =>
+    () => {
       techniquesCell.update((d) => {
         for (const id of sel.ids) {
           const next: Technique = { ...(d[id] ?? {}) };
@@ -599,7 +642,9 @@ function toggleTechnique(kind: keyof Technique) {
           if (Object.keys(next).length) d[id] = next;
           else delete d[id];
         }
-      }),
+      });
+      syncSound(sel.part);
+    },
     { author: YOU },
   );
   scheduleRender();
@@ -658,7 +703,7 @@ function renderPanel() {
   const prop = $("#propCard");
   prop.classList.toggle("on", !!agent.proposal && !agent.busy);
   if (agent.proposal) {
-    const count = [...agent.proposal.byClip.values()].reduce((a, m) => a + m.size, 0);
+    const count = new Set([...agent.proposal.byClip.values()].flatMap((m) => [...m.keys()])).size;
     $("#propText").textContent = `「${agent.proposal.task.label}」· ${count} 個小節`;
   }
   renderHistory();
@@ -796,9 +841,9 @@ wrap.addEventListener("pointerdown", (ev) => {
   const accept = t.closest<HTMLElement>("[data-accept]")?.dataset.accept;
   const drop = t.closest<HTMLElement>("[data-drop]")?.dataset.drop;
   if (accept || drop) {
-    const [clipId, m] = (accept ?? drop)!.split(":");
-    if (accept) agent.accept({ clipId, measure: Number(m) });
-    else agent.drop({ clipId, measure: Number(m) });
+    const measure = Number(accept ?? drop);
+    if (accept) agent.accept({ measure });
+    else agent.drop({ measure });
     ev.preventDefault();
     return;
   }
@@ -1058,7 +1103,7 @@ $("#chatForm").addEventListener("submit", (ev) => {
   if (!mode) messages.push({ who: "agent", text: "先在上面選我要「直接寫入」還是「先提議」。" });
   else {
     if (/推弦|滑音|搥|勾弦|悶音|顫音|技巧|bend|slide|vibrato|palm/i.test(text)) {
-      messages.push({ who: "agent", text: TECHNIQUE_REPLY });
+      messages.push({ who: "agent", text: agentTechniques() });
       renderChat();
       return;
     }
@@ -1103,6 +1148,8 @@ $(".title").textContent = template.title;
 $(".tempo").textContent = `♩ = ${template.bpm}`;
 document.title = `${template.title} · 協作打譜`;
 $("#concertBtn").hidden = !parts().some((p) => INSTRUMENTS[p.instrument].transpose % 12 !== 0);
+const hasGuitar = parts().some((p) => INSTRUMENTS[p.instrument].staves.some(isTab));
+document.querySelectorAll<HTMLElement>(".techgroup").forEach((el) => (el.hidden = !hasGuitar));
 document.querySelectorAll<HTMLButtonElement>(".chips button").forEach((b) => {
   if (b.dataset.ask) {
     b.hidden = !parts().some((p) => INSTRUMENTS[p.instrument].staves.some(isTab));
@@ -1133,6 +1180,7 @@ requestAnimationFrame(frame);
       }),
     );
     ps.forEach((p, i) => project.setTrackSampler(p.trackId, { zones: zones[i] }));
+    ps.forEach((_, i) => syncSound(i));
     project.clearHistory();
     workspace = await Workspace.create(context, project, { destination: context.destination });
     workspace.loop.setRegion({ startBeat: 0, endBeat: measures() * BEATS_PER_MEASURE });
