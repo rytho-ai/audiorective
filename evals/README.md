@@ -134,13 +134,18 @@ for group in pilot holdout; do
 done
 ```
 
-Three follow-ups test navigation separately. G puts the entire app list inside D. H tests the short task guide with the app index in a separate reference. I tests the installed guide, including direct links to selected examples. Compare G and I only on the six shared interaction tasks. Use the same task set, model and settings for direct comparisons.
+Four follow-ups test navigation separately. G puts the entire app list inside D. H tests the short task guide with the app index in a separate reference. I adds direct links to selected examples. J tests the current guide with named API entry points. These follow-ups reuse tasks from the initial comparison. Compare G and I only on the six shared interaction tasks. Use the same task set, model and settings for direct comparisons.
 
 ```sh
 node evals/run_functional_evals.mjs audiorective --comparison G --skill-dir "$baseline" --ids 201,202,203,204,205,206 --runs 3 --json "$out/inline-G.json"
-node evals/run_functional_evals.mjs audiorective --comparison H --runs 3 --json "$out/current-H.json"
-node evals/run_functional_evals.mjs audiorective --comparison I --ids 201,202,203,204,205,206 --runs 3 --json "$out/current-I.json"
-node evals/report-app-comparison.mjs "$out"/{pilot,holdout}-?.json "$out"/{inline-G,current-H,current-I}.json
+interim="$out/interim/audiorective"
+mkdir -p "$interim"
+cp -RL skills/audiorective/references "$interim/"
+git show 9199e566:skills/audiorective/SKILL.md >"$interim/SKILL.md"
+node evals/run_functional_evals.mjs audiorective --comparison H --skill-dir "$interim" --runs 3 --json "$out/current-H.json"
+node evals/run_functional_evals.mjs audiorective --comparison I --skill-dir "$interim" --ids 201,202,203,204,205,206 --runs 3 --json "$out/current-I.json"
+node evals/run_functional_evals.mjs audiorective --comparison J --runs 3 --json "$out/current-J.json"
+node evals/report-app-comparison.mjs "$out"/{pilot,holdout}-?.json "$out"/{inline-G,current-H,current-I,current-J}.json
 ```
 
 Choose the candidate on the pilot tasks before examining the holdout. Compare the mean fraction of expectations met per graded reply, the count of fully correct replies and strict TypeScript checks. Report incomplete calls separately. Compare resource use among similarly accurate variants. Timing covers the solver alone. Token counts include cache writes and reads. The index, guide and source columns count replies with an explicit Read request for that path. They cannot prove comprehension or capture Grep-only access. Check reachability separately with the staging tests.

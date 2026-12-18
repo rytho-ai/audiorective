@@ -54,10 +54,10 @@ export function comparisonTasks(items) {
   }));
 }
 export function stageVariant(variant, src, dest) {
-  if (!/^[A-I]$/.test(variant)) throw new Error("Expected comparison A to I");
+  if (!/^[A-J]$/.test(variant)) throw new Error("Expected comparison A to J");
   if (variant === "A") return;
   copyResolved(src, dest);
-  if (variant === "I") return;
+  if (variant === "I" || variant === "J") return;
   const path = join(dest, "SKILL.md");
   const baseline = readFileSync(path, "utf8");
   if (variant === "H") {

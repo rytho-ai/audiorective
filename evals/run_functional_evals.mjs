@@ -165,7 +165,7 @@ export async function main(args = process.argv.slice(2), { codexCall = callCodex
   const usage = (msg) => {
     if (msg) console.error(`error: ${msg}`);
     console.error(
-      "usage: node evals/run_functional_evals.mjs <skill-name> [--skill-dir d] [--comparison A..I] [--ids a,b] [--limit n] [--runs n] [--concurrency n] [--timeout s] [--model m] [--grader-model m] [--json f] [--backend claude|codex] [--reasoning-effort e] [--grader-reasoning-effort e] [--user-settings]",
+      "usage: node evals/run_functional_evals.mjs <skill-name> [--skill-dir d] [--comparison A..J] [--ids a,b] [--limit n] [--runs n] [--concurrency n] [--timeout s] [--model m] [--grader-model m] [--json f] [--backend claude|codex] [--reasoning-effort e] [--grader-reasoning-effort e] [--user-settings]",
     );
     process.exit(2);
   };
@@ -195,8 +195,8 @@ export async function main(args = process.argv.slice(2), { codexCall = callCodex
   if (backend === "codex" && args.includes("--user-settings")) usage("--user-settings is unavailable for isolated Codex evals");
   const comparison = opt("comparison", null);
   if (args.includes("--comparison") && !comparison) usage("Missing comparison variant");
-  if (comparison && (skillName !== "audiorective" || backend !== "claude" || args.includes("--user-settings") || !/^[A-I]$/.test(comparison)))
-    usage("Comparison requires audiorective, Claude project-only settings and A through I");
+  if (comparison && (skillName !== "audiorective" || backend !== "claude" || args.includes("--user-settings") || !/^[A-J]$/.test(comparison)))
+    usage("Comparison requires audiorective, Claude project-only settings and A through J");
   const jsonOut = opt("json", null);
   // By default only the throwaway project's settings load, so the run measures the skill and not the
   // maintainer's installed plugins, user skills, CLAUDE.md or memory. --user-settings opts back in.

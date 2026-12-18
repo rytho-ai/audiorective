@@ -95,7 +95,7 @@ export function summarize(files) {
   });
   const summary = [];
   for (const split of ["pilot", "holdout"])
-    for (const variant of "ABCDEFGHI") {
+    for (const variant of "ABCDEFGHIJ") {
       const runs = rows.filter((r) => r.split === split && r.variant === variant);
       if (!runs.length) continue;
       const done = runs.filter((r) => r.score !== null);

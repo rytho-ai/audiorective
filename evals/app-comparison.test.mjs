@@ -18,7 +18,7 @@ function stage(t, variant) {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const dest = join(root, "audiorective");
   let input = skill;
-  if (variant !== "H" && variant !== "I") {
+  if (!["H", "I", "J"].includes(variant)) {
     // Exercise the old layout even in a shallow checkout without the baseline commit.
     input = mkdtempSync(join(tmpdir(), "baseline-"));
     t.after(() => rmSync(input, { recursive: true, force: true }));
@@ -67,7 +67,7 @@ test("A has no skill, B through D have distinct guides and E has app guides only
 });
 
 test("The installed skill includes each guide and resolves every source link to the actual implementation", (t) => {
-  const dest = stage(t, "I");
+  const dest = stage(t, "J");
   const reader = createSkillReader({ root: join(dest, "..") });
   const index = read(join(dest, "references/apps.md"));
   assert.deepEqual(readdirSync(join(dest, "references/apps")).sort(), apps.map((a) => a.slug).sort());
@@ -119,7 +119,7 @@ test("incomplete grades are counted separately and cannot inflate pass counts", 
 });
 
 test("the main skill routes to references without embedding app catalogs", (t) => {
-  const dest = stage(t, "I");
+  const dest = stage(t, "J");
   const body = read(join(dest, "SKILL.md"));
   assert.match(body, /references\/apps\.md/);
   assert.match(body, /references\/capabilities\.md/);
