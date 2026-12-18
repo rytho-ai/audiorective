@@ -18,11 +18,24 @@ async function play(page, app) {
   const tap = (selector) => page.locator(selector).tap();
   if (app === "dj-booth") {
     await page.locator(".coach-text").waitFor();
-    assert.match(await page.locator(".coach-text").innerText(), /Drag an audio file/);
+    await page.waitForFunction(() => window.app.decks.every((c) => c.baseGrid.value && c.deck.cells.stretchReady.value));
+    assert.deepEqual(await page.evaluate(() => window.app.decks.map((c) => [Math.round(c.effectiveBpm), c.deck.cells.playing.value])), [
+      [120, false],
+      [126, false],
+    ]);
+    assert.match(await page.locator(".coach-text").innerText(), /start A/i);
     await tap("[data-role=coach-collapse]");
     await tap("[data-role=coach-expand]");
     await tap("[data-role=coach-dismiss]");
     await page.locator(".coach").waitFor({ state: "hidden" });
+    if (page.viewportSize().width > 700) {
+      await tap('[data-cmd="deck.A.play"]');
+      await tap('[data-cmd="deck.B.sync"]');
+      await tap('[data-cmd="deck.B.play"]');
+      await page.waitForFunction(() => window.app.decks.every((c) => c.strip.channel.cells.level.value > -60 && Math.round(c.effectiveBpm) === 120));
+      await page.evaluate(() => window.app.A.setFader(0.4));
+      await page.waitForFunction(() => window.app.A.effectiveBpm > 121 && Math.abs(window.app.A.effectiveBpm - window.app.B.effectiveBpm) < 0.01);
+    }
   } else {
     if (app === "daw-studio") {
       await tap("[data-role=start-guided]");

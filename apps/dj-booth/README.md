@@ -9,6 +9,8 @@ pnpm --filter @audiorective/dj-booth dev     # http://127.0.0.1:5391
 Build the packages the app imports once first: `pnpm --filter @audiorective/core --filter @audiorective/player --filter @audiorective/effects --filter @audiorective/analysis --filter @audiorective/midi --filter @audiorective/recorder --filter @audiorective/mcp build`.
 Audio starts on the first click or key press (a browser rule). `?mcp` (or `?mcp=<port>`, default 7777) opens the agent bridge for that tab only. The dev server sends the cross-origin isolation headers the beat model's wasm threads need, so open it through that server, not from a file.
 
+Two original tracks start cued and paused. Play Low Tide on A, sync Neon Relay on B, then play B and move the crossfader. MT keeps pitch steady as the tempo changes. The starter grids come from the scores. Use `?empty` to leave both decks unloaded. Deleted demos stay deleted until restored from the library.
+
 ## What it shows
 
 - **Decks**: a `LivePlayer` per deck (`@audiorective/player`): seek, scrub, loops and cues without clicks, a rate fader with live keylock, and the playhead read from `LivePlayer.cells.position`.
