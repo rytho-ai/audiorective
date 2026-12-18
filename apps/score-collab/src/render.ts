@@ -1,0 +1,398 @@
+/** Draw the whole score with VexFlow and return the geometry the editor needs for clicks and overlays. */
+import {
+  Accidental,
+  BarlineType,
+  Beam,
+  Dot,
+  Formatter,
+  GhostNote,
+  Renderer,
+  Stave,
+  StaveConnector,
+  StaveNote,
+  StaveTie,
+  TabNote,
+  TabStave,
+  Voice,
+  type StemmableNote,
+  type Tickable,
+} from "vexflow/bravura";
+import { INSTRUMENTS, finger, isTab, writtenKey, type InstrumentId, type StaffSpec } from "./instruments";
+import { KEY_NAMES, MEASURE, layoutStaff, type SourceNote, type Spelling, type WrittenEvent } from "./notation";
+import { onStaff } from "./score";
+
+export type RenderPart = Readonly<{ clipId: string; trackId: string; instrument: InstrumentId; notes: readonly SourceNote[] }>;
+export type Paint = Readonly<{ ink: string; you: string; agent: string; muted: string }>;
+export type RenderInput = Readonly<{
+  parts: readonly RenderPart[];
+  measures: number;
+  width: number;
+  spelling: Readonly<Record<string, Spelling>>;
+  frets: Readonly<Record<string, { string: number; fret: number }>>;
+  /** Piece key in fifths (C = 0). */
+  key: number;
+  /** Show every part at sounding pitch instead of its written transposition. */
+  concert: boolean;
+  selected: ReadonlySet<string>;
+  agentNotes: ReadonlySet<string>;
+  paint: Paint;
+}>;
+
+export type NoteHit = {
+  part: number;
+  staff: number;
+  measure: number;
+  start: number;
+  x: number;
+  ys: number[];
+  noteIds: string[];
+  rest: boolean;
+  tab: boolean;
+};
+export type StaffBox = {
+  part: number;
+  staff: number;
+  measure: number;
+  system: number;
+  x: number;
+  width: number;
+  top: number;
+  bottom: number;
+  tab: boolean;
+};
+export type Column = { start: number; x: number };
+export type SystemBox = { system: number; first: number; last: number; top: number; bottom: number };
+export type Label = { system: number; text: string; y: number };
+export type Layout = {
+  height: number;
+  hits: NoteHit[];
+  staves: StaffBox[];
+  columns: Map<number, Column[]>;
+  systems: SystemBox[];
+  labels: Label[];
+  gutter: number;
+  /** Written = sounding + this, per part, as drawn. */
+  shift: number[];
+  /** String and fret each guitar note was drawn with. */
+  fingering: Map<string, { string: number; fret: number }>;
+};
+
+const SLOT = 86;
+const TAB_SLOT = 100;
+const SYSTEM_PAD = 30;
+
+export function measuresPerSystem(width: number): number {
+  return width >= 1000 ? 4 : width >= 700 ? 3 : 2;
+}
+
+/** One drawn staff: a five-line staff carrying one or two parts as voices, or a tab staff for one part. */
+type Row = { spec: StaffSpec; voices: { part: number; staff: number }[]; height: number; group: number; label: string; short: string };
+
+const ROMAN = ["I", "II", "III", "IV"];
+function rows(parts: readonly RenderPart[]): Row[] {
+  const out: Row[] = [];
+  const total = new Map<InstrumentId, number>();
+  parts.forEach((p) => total.set(p.instrument, (total.get(p.instrument) ?? 0) + 1));
+  const seen = new Map<InstrumentId, number>();
+  parts.forEach((p, part) => {
+    const inst = INSTRUMENTS[p.instrument];
+    const nth = (seen.get(p.instrument) ?? 0) + 1;
+    seen.set(p.instrument, nth);
+    const suffix = (total.get(p.instrument) ?? 1) > 1 ? ` ${ROMAN[nth - 1] ?? nth}` : "";
+    if (inst.sharesStaff && out.length && !isTab(out[out.length - 1].spec) && out[out.length - 1].voices.length === 1) {
+      const row = out[out.length - 1];
+      row.voices.push({ part, staff: 0 });
+      row.label += `<br>${inst.name}`;
+      row.short += ` ${inst.short}`;
+      return;
+    }
+    inst.staves.forEach((spec, staff) =>
+      out.push({
+        spec,
+        voices: [{ part, staff }],
+        height: isTab(spec) ? TAB_SLOT : SLOT,
+        group: part,
+        label: staff === 0 ? inst.name + suffix : "",
+        short: staff === 0 ? inst.short + suffix : "",
+      }),
+    );
+  });
+  return out;
+}
+
+const restKey = (spec: StaffSpec, voice: number, voices: number) => {
+  if (isTab(spec)) return "b/4";
+  const base = spec.clef === "bass" ? ["d/3", "f/3", "b/2"] : spec.clef === "alto" ? ["c/4", "e/4", "a/3"] : ["b/4", "d/5", "g/4"];
+  return voices === 1 ? base[0] : voice === 0 ? base[1] : base[2];
+};
+
+export function renderScore(host: HTMLElement, input: RenderInput): Layout {
+  host.innerHTML = "";
+  const { parts, measures, width, paint } = input;
+  const gutter = width >= 700 ? 72 : 44;
+  const list = rows(parts);
+  const shift = parts.map((p) => {
+    const t = INSTRUMENTS[p.instrument].transpose;
+    return input.concert && t % 12 !== 0 ? 0 : t;
+  });
+  const keyOf = (part: number) => writtenKey(input.key, shift[part] % 12 === 0 ? 0 : shift[part]);
+
+  // Written events for every voice of every row; a tab row lays out the same notes at sounding pitch.
+  const fingering = new Map<string, { string: number; fret: number }>();
+  const written = list.map((row) =>
+    row.voices.map(({ part, staff }) => {
+      const p = parts[part];
+      const notes = p.notes.filter((n) => onStaff(p.instrument, staff, n.pitch));
+      return layoutStaff(notes, measures, input.spelling, isTab(row.spec) ? 0 : keyOf(part), isTab(row.spec) ? 0 : shift[part]);
+    }),
+  );
+
+  const busiest = Math.max(1, ...written.flatMap((r) => r.flatMap((v) => v.map((m) => m.length))));
+  const fit = Math.max(1, Math.floor((width - gutter - 80) / (busiest * 24 + 40)));
+  const perSystem = Math.max(1, Math.min(measuresPerSystem(width), fit));
+  const systems = Math.ceil(measures / perSystem);
+  const systemHeight = list.reduce((a, r) => a + r.height, 0) + SYSTEM_PAD;
+  const height = systems * systemHeight + 24;
+
+  const renderer = new Renderer(host as HTMLDivElement, Renderer.Backends.SVG);
+  renderer.resize(width, height);
+  const ctx = renderer.getContext();
+  ctx.setFillStyle(paint.ink);
+  ctx.setStrokeStyle(paint.ink);
+
+  const layout: Layout = { height, hits: [], staves: [], columns: new Map(), systems: [], labels: [], gutter, shift, fingering };
+  const inkStyle = { fillStyle: paint.ink, strokeStyle: paint.ink };
+  const pendingTies = new Map<string, { note: StaveNote; system: number; pitches: number[] }>();
+  const ties: StaveTie[] = [];
+  const colorFor = (ids: string[], rest: boolean) =>
+    ids.some((id) => input.selected.has(id)) ? paint.you : ids.some((id) => input.agentNotes.has(id)) ? paint.agent : rest ? paint.muted : paint.ink;
+
+  for (let system = 0; system < systems; system++) {
+    const first = system * perSystem;
+    const last = Math.min(measures, first + perSystem) - 1;
+    const top = 12 + system * systemHeight;
+    const rowTop: number[] = [];
+    list.reduce((y, r) => (rowTop.push(y), y + r.height), top);
+    const usable = width - gutter - 2;
+    const extra = system === 0 ? 96 : 56; // clef, key and time signature room in the first measure
+    const unit = (usable - extra) / (last - first + 1);
+    layout.systems.push({ system, first, last, top, bottom: rowTop[rowTop.length - 1] + list[list.length - 1].height - 46 });
+    list.forEach((row, k) => {
+      if (!row.label) return;
+      const span = list.filter((r) => r.group === row.group);
+      const y = rowTop[k] + 60 + (span.length > 1 ? (span.length - 1) * row.height * 0.5 : 0);
+      layout.labels.push({ system, text: system === 0 && width >= 700 ? row.label : row.short, y });
+    });
+
+    let x = gutter;
+    for (let m = first; m <= last; m++) {
+      const w = unit + (m === first ? extra : 0);
+      const staves = list.map((row, k) => {
+        const spec = row.spec;
+        let stave: Stave;
+        if (isTab(spec)) {
+          const tabStave = new TabStave(x, rowTop[k] - 8, w, { numLines: spec.tab.length });
+          if (m === first) tabStave.addTabGlyph();
+          stave = tabStave;
+        } else {
+          stave = new Stave(x, rowTop[k], w);
+          if (m === first) {
+            stave.addClef(spec.clef, "default", spec.octave);
+            const key = keyOf(row.voices[0].part);
+            if (key !== 0) stave.addKeySignature(KEY_NAMES[key]);
+          }
+          if (m === first && system === 0) stave.addTimeSignature("4/4");
+        }
+        if (m === measures - 1) stave.setEndBarType(BarlineType.END);
+        stave.setContext(ctx);
+        return stave;
+      });
+      const startX = Math.max(...staves.map((s) => s.getNoteStartX()));
+      staves.forEach((s) => s.setNoteStartX(startX + (m === first ? 8 : 4)));
+      staves.forEach((s) => s.setStyle(inkStyle).draw());
+
+      const voices: Voice[] = [];
+      const voiceRow: number[] = [];
+      const beams: Beam[] = [];
+      const drawn: { row: number; voice: number; events: WrittenEvent[]; notes: Tickable[] }[] = [];
+      const tabIds = new Map<Tickable, string[]>();
+      list.forEach((row, k) => {
+        row.voices.forEach((_, v) => {
+          const events = written[k][v][m];
+          const two = row.voices.length > 1;
+          let notes: Tickable[];
+          if (isTab(row.spec)) {
+            const tuning = row.spec.tab;
+            notes = events.map((ev) => {
+              if (ev.rest || ev.tiedFrom) return new GhostNote({ duration: ev.duration + (ev.dots ? "d" : "") });
+              const fixed = new Map<number, { string: number; fret: number }>();
+              const order = ev.keys.map((key, i) => ({ key, i })).sort((a, b) => b.key.pitch - a.key.pitch);
+              order.forEach(({ key }, j) => {
+                const f = input.frets[key.noteId];
+                if (f) fixed.set(j, f);
+              });
+              const chosen = finger(
+                order.map((o) => o.key.pitch),
+                tuning,
+                fixed,
+              );
+              const positions = chosen.map((c, j) => {
+                const f = c ?? { string: 1, fret: order[j].key.pitch - tuning[0] };
+                fingering.set(order[j].key.noteId, f);
+                return { str: f.string, fret: c ? f.fret : "?" };
+              });
+              const note = new TabNote({ positions, duration: ev.duration + (ev.dots ? "d" : "") });
+              tabIds.set(
+                note,
+                order.map((o) => o.key.noteId),
+              );
+              const color = colorFor(
+                ev.keys.map((key) => key.noteId),
+                false,
+              );
+              note.setStyle({ fillStyle: color, strokeStyle: color });
+              return note;
+            });
+          } else {
+            const clef = row.spec.clef;
+            notes = events.map((ev) => {
+              const note = new StaveNote({
+                keys: ev.rest ? [restKey(row.spec, v, row.voices.length)] : ev.keys.map((key) => key.key),
+                duration: ev.duration + (ev.rest ? "r" : ""),
+                dots: ev.dots,
+                clef,
+                ...(two ? { stemDirection: v === 0 ? 1 : -1 } : { autoStem: true }),
+                ...(ev.rest && ev.length === MEASURE && !two ? { alignCenter: true } : {}),
+              });
+              if (ev.dots) Dot.buildAndAttach([note], { all: true });
+              ev.keys.forEach((key, i) => {
+                if (key.accidental) note.addModifier(new Accidental(key.accidental), i);
+              });
+              const color = colorFor(
+                ev.keys.map((key) => key.noteId),
+                ev.rest,
+              );
+              note.setStyle({ fillStyle: color, strokeStyle: color });
+              return note;
+            });
+            const stemmed = notes.filter((n) => n instanceof StaveNote && !n.isRest()) as StemmableNote[];
+            beams.push(...Beam.generateBeams(stemmed, two ? { stemDirection: v === 0 ? 1 : -1 } : {}));
+          }
+          const voice = new Voice({ numBeats: 4, beatValue: 4 }).setMode(Voice.Mode.SOFT);
+          voice.addTickables(notes);
+          voices.push(voice);
+          voiceRow.push(k);
+          drawn.push({ row: k, voice: v, events, notes });
+        });
+      });
+      // Voices of one stave share modifier contexts; formatting them all together only aligns beats across staves.
+      const formatter = new Formatter();
+      list.forEach((_, k) => formatter.joinVoices(voices.filter((_, i) => voiceRow[i] === k)));
+      formatter.format(voices, staves[0].getNoteEndX() - staves[0].getNoteStartX() - 12);
+      voices.forEach((voice, i) => voice.draw(ctx, staves[voiceRow[i]]));
+      beams.forEach((b) => b.setStyle(inkStyle).setContext(ctx).draw());
+
+      // Geometry and ties.
+      const columns = new Map<number, number>();
+      list.forEach((row, k) => {
+        const stave = staves[k];
+        const tab = isTab(row.spec);
+        for (const { part, staff } of row.voices) {
+          layout.staves.push({
+            part,
+            staff,
+            measure: m,
+            system,
+            x: stave.getX(),
+            width: stave.getWidth(),
+            top: stave.getYForLine(0),
+            bottom: stave.getYForLine(stave.getNumLines() - 1),
+            tab,
+          });
+        }
+      });
+      for (const { row: k, voice: v, events, notes } of drawn) {
+        const row = list[k];
+        const { part, staff } = row.voices[v];
+        const tab = isTab(row.spec);
+        events.forEach((ev, i) => {
+          const note = notes[i];
+          if (note instanceof GhostNote) return;
+          const nx = note.getAbsoluteX() + (note instanceof StaveNote ? note.getGlyphWidth() / 2 : 6);
+          if (!(ev.rest && ev.length === MEASURE) && (!columns.has(ev.start) || !ev.rest)) columns.set(ev.start, nx);
+          const ys = (note as StaveNote | TabNote).getYs();
+          layout.hits.push({
+            part,
+            staff,
+            measure: m,
+            start: ev.start,
+            x: nx,
+            ys,
+            noteIds: tabIds.get(note) ?? ev.keys.map((key) => key.noteId),
+            rest: ev.rest,
+            tab,
+          });
+          if (!(note instanceof StaveNote)) return;
+          const tieKey = `${k}:${v}`;
+          if (ev.rest) {
+            pendingTies.delete(tieKey);
+            return;
+          }
+          const pending = pendingTies.get(tieKey);
+          if (ev.tiedFrom && pending) {
+            const indexes = ev.keys.map((_, j) => j).filter((j) => pending.pitches.includes(ev.keys[j].pitch));
+            const from = indexes.map((j) => pending.pitches.indexOf(ev.keys[j].pitch));
+            if (pending.system === system)
+              ties.push(new StaveTie({ firstNote: pending.note, lastNote: note, firstIndexes: from, lastIndexes: indexes }));
+            else {
+              ties.push(new StaveTie({ firstNote: pending.note, firstIndexes: from }));
+              ties.push(new StaveTie({ lastNote: note, lastIndexes: indexes }));
+            }
+          }
+          if (ev.tieNext) pendingTies.set(tieKey, { note, system, pitches: ev.keys.map((key) => key.pitch) });
+          else pendingTies.delete(tieKey);
+        });
+      }
+      if (!columns.has(m * MEASURE)) columns.set(m * MEASURE, staves[0].getNoteStartX() + 6);
+      layout.columns.set(
+        m,
+        [...columns].map(([start, cx]) => ({ start, x: cx })).sort((a, b) => a.start - b.start),
+      );
+
+      if (m === first) {
+        new StaveConnector(staves[0], staves[staves.length - 1]).setType("singleLeft").setStyle(inkStyle).setContext(ctx).draw();
+        for (let k = 0; k < list.length; ) {
+          let j = k;
+          while (j + 1 < list.length && list[j + 1].group === list[k].group) j++;
+          if (j > k) {
+            const type = INSTRUMENTS[parts[list[k].group].instrument].split ? "brace" : "bracket";
+            new StaveConnector(staves[k], staves[j]).setType(type).setStyle(inkStyle).setContext(ctx).draw();
+          }
+          k = j + 1;
+        }
+      }
+      x += w;
+    }
+  }
+  ties.forEach((t) => t.setStyle(inkStyle).setContext(ctx).draw());
+  return layout;
+}
+
+/** x of a position (sixteenths from the piece start) on the score, interpolating between note columns. */
+export function xAt(layout: Layout, position: number): { x: number; system: SystemBox } | undefined {
+  const measure = Math.floor(position / MEASURE);
+  const columns = layout.columns.get(measure);
+  const staff = layout.staves.find((s) => s.measure === measure);
+  const system = layout.systems.find((s) => measure >= s.first && measure <= s.last);
+  if (!columns || !staff || !system) return undefined;
+  // Run on to the next bar's first note when it is on the same line, so the line never jumps at a bar line.
+  const next = layout.columns.get(measure + 1);
+  const end = next && measure + 1 <= system.last ? next[0].x : staff.x + staff.width - 6;
+  const points = [...columns, { start: (measure + 1) * MEASURE, x: end }];
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i];
+    const b = points[i + 1];
+    if (position >= a.start && position <= b.start) return { x: a.x + ((position - a.start) / (b.start - a.start || 1)) * (b.x - a.x), system };
+  }
+  return { x: points[0].x, system };
+}

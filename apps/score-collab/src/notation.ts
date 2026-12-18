@@ -1,0 +1,268 @@
+/**
+ * Notation recipe: turn a part's MIDI notes (beats) into measures of written events, and back.
+ * Pure functions, no audio and no VexFlow. Grid: sixteenth notes in 4/4.
+ */
+
+export const SIXTEENTHS_PER_BEAT = 4;
+export const BEATS_PER_MEASURE = 4;
+export const MEASURE = SIXTEENTHS_PER_BEAT * BEATS_PER_MEASURE;
+
+export type Spelling = "sharp" | "flat";
+export type SourceNote = Readonly<{ id: string; pitch: number; start: number; duration: number }>;
+
+export type WrittenKey = Readonly<{
+  noteId: string;
+  pitch: number;
+  /** VexFlow key such as "c#/4". */
+  key: string;
+  /** Accidental to print: "#", "b", "n" or none. */
+  accidental?: "#" | "b" | "n";
+}>;
+
+export type WrittenEvent = Readonly<{
+  /** Stable within one layout: measure, start and kind. */
+  id: string;
+  measure: number;
+  /** Start in sixteenths from the piece start. */
+  start: number;
+  length: number;
+  /** VexFlow duration code without the rest suffix: "w", "h", "q", "8", "16", optionally dotted ("hd"). */
+  duration: string;
+  dots: number;
+  rest: boolean;
+  keys: readonly WrittenKey[];
+  /** This piece continues into the next event (a tie). */
+  tieNext: boolean;
+  /** This piece continues an earlier one (no new attack). */
+  tiedFrom: boolean;
+}>;
+
+const LETTERS = ["c", "d", "e", "f", "g", "a", "b"] as const;
+const LETTER_PC = [0, 2, 4, 5, 7, 9, 11];
+// Default spelling in C major: sharps for C#, F#, G#; flats for Eb, Bb.
+const DEFAULT_SPELL: Record<number, Spelling> = { 1: "sharp", 3: "flat", 6: "sharp", 8: "sharp", 10: "flat" };
+
+const SHARP_ORDER = [3, 0, 4, 1, 5, 2, 6]; // F C G D A E B
+const FLAT_ORDER = [6, 2, 5, 1, 4, 0, 3]; // B E A D G C F
+/** Alteration a key signature gives a letter (0-6): +1, -1 or 0. */
+export function keyAlter(letter: number, key: number): number {
+  if (key > 0) return SHARP_ORDER.slice(0, key).includes(letter) ? 1 : 0;
+  if (key < 0) return FLAT_ORDER.slice(0, -key).includes(letter) ? -1 : 0;
+  return 0;
+}
+export const KEY_NAMES: Record<number, string> = {
+  [-6]: "Gb",
+  [-5]: "Db",
+  [-4]: "Ab",
+  [-3]: "Eb",
+  [-2]: "Bb",
+  [-1]: "F",
+  0: "C",
+  1: "G",
+  2: "D",
+  3: "A",
+  4: "E",
+  5: "B",
+  6: "F#",
+};
+
+export function spell(pitch: number, choice?: Spelling, key = 0): { letter: number; alter: number; octave: number } {
+  const pc = ((pitch % 12) + 12) % 12;
+  const natural = LETTER_PC.indexOf(pc);
+  let octave = Math.floor(pitch / 12) - 1;
+  if (natural >= 0) return { letter: natural, alter: 0, octave };
+  const mode = choice ?? (key > 0 ? "sharp" : key < 0 ? "flat" : DEFAULT_SPELL[pc]);
+  if (mode === "sharp") return { letter: LETTER_PC.indexOf(pc - 1), alter: 1, octave };
+  let letter = LETTER_PC.indexOf(pc + 1);
+  if (pc + 1 === 12) {
+    letter = 0;
+    octave += 1;
+  }
+  return { letter, alter: -1, octave };
+}
+
+export function pitchName(pitch: number, choice?: Spelling, key = 0): string {
+  const s = spell(pitch, choice, key);
+  return LETTERS[s.letter].toUpperCase() + (s.alter > 0 ? "♯" : s.alter < 0 ? "♭" : "") + s.octave;
+}
+
+/** Nearest pitch with this letter (natural) to a reference pitch. */
+export function pitchForLetter(letter: string, reference: number): number {
+  const pc = LETTER_PC[LETTERS.indexOf(letter.toLowerCase() as (typeof LETTERS)[number])];
+  let best = pc;
+  for (let octave = 0; octave <= 10; octave++) {
+    const candidate = octave * 12 + pc;
+    if (Math.abs(candidate - reference) < Math.abs(best - reference)) best = candidate;
+  }
+  return best;
+}
+
+const VALUES: readonly { length: number; code: string; dots: number }[] = [
+  { length: 16, code: "w", dots: 0 },
+  { length: 12, code: "h", dots: 1 },
+  { length: 8, code: "h", dots: 0 },
+  { length: 6, code: "q", dots: 1 },
+  { length: 4, code: "q", dots: 0 },
+  { length: 3, code: "8", dots: 1 },
+  { length: 2, code: "8", dots: 0 },
+  { length: 1, code: "16", dots: 0 },
+];
+
+/**
+ * Split a span inside one measure into written values that respect the beat grid: a value starts on a
+ * multiple of its own (undotted) length; rests never take dots; a dotted note stays inside its half bar
+ * unless it starts the bar.
+ */
+function splitValues(start: number, length: number, rest = false) {
+  const out: { start: number; length: number; code: string; dots: number }[] = [];
+  let pos = start;
+  let left = length;
+  while (left > 0) {
+    const inMeasure = pos % MEASURE;
+    const value =
+      VALUES.find((v) => {
+        if (v.length > left) return false;
+        if (!v.dots) return inMeasure % v.length === 0;
+        if (rest) return false;
+        const base = (v.length / 3) * 2;
+        const half = MEASURE / 2;
+        return inMeasure % base === 0 && (inMeasure === 0 || Math.floor(inMeasure / half) === Math.floor((inMeasure + v.length - 1) / half));
+      }) ?? VALUES[VALUES.length - 1];
+    out.push({ start: pos, length: value.length, code: value.code, dots: value.dots });
+    pos += value.length;
+    left -= value.length;
+  }
+  return out;
+}
+
+const q = (beats: number) => Math.round(beats * SIXTEENTHS_PER_BEAT);
+
+/**
+ * Lay out one staff. Notes are quantized to sixteenths; notes sharing a start form a chord with the
+ * shortest of their lengths; a note is cut at the next onset and split at bar lines with ties.
+ */
+export function layoutStaff(
+  notes: readonly SourceNote[],
+  measures: number,
+  spelling: Readonly<Record<string, Spelling>>,
+  key = 0,
+  transpose = 0,
+): WrittenEvent[][] {
+  const end = measures * MEASURE;
+  const byStart = new Map<number, SourceNote[]>();
+  for (const n of notes) {
+    const s = q(n.start);
+    if (s < 0 || s >= end) continue;
+    const group = byStart.get(s) ?? [];
+    group.push(n);
+    byStart.set(s, group);
+  }
+  const onsets = [...byStart.keys()].sort((a, b) => a - b);
+  type Piece = { start: number; length: number; notes: SourceNote[]; first: boolean; last: boolean };
+  const pieces: Piece[] = [];
+  onsets.forEach((s, i) => {
+    const group = byStart.get(s)!.sort((a, b) => a.pitch - b.pitch);
+    const next = i + 1 < onsets.length ? onsets[i + 1] : end;
+    const length = Math.max(1, Math.min(...group.map((n) => Math.max(1, q(n.duration))), next - s, end - s));
+    // split at bar lines
+    let pos = s;
+    let left = length;
+    while (left > 0) {
+      const room = MEASURE - (pos % MEASURE);
+      const take = Math.min(room, left);
+      pieces.push({ start: pos, length: take, notes: group, first: pos === s, last: take === left });
+      pos += take;
+      left -= take;
+    }
+  });
+
+  const result: WrittenEvent[][] = Array.from({ length: measures }, () => []);
+  let cursor = 0;
+  const emitRest = (from: number, to: number) => {
+    while (from < to) {
+      const m = Math.floor(from / MEASURE);
+      const stop = Math.min(to, (m + 1) * MEASURE);
+      // A whole empty measure is one whole rest.
+      const spans =
+        from % MEASURE === 0 && stop - from === MEASURE
+          ? [{ start: from, length: MEASURE, code: "w", dots: 0 }]
+          : splitValues(from, stop - from, true);
+      for (const v of spans) {
+        result[m].push({
+          id: `r${v.start}`,
+          measure: m,
+          start: v.start,
+          length: v.length,
+          duration: v.code,
+          dots: v.dots,
+          rest: true,
+          keys: [],
+          tieNext: false,
+          tiedFrom: false,
+        });
+      }
+      from = stop;
+    }
+  };
+  for (const p of pieces) {
+    if (p.start > cursor) emitRest(cursor, p.start);
+    const values = splitValues(p.start, p.length);
+    values.forEach((v, k) => {
+      const m = Math.floor(v.start / MEASURE);
+      result[m].push({
+        id: `n${v.start}`,
+        measure: m,
+        start: v.start,
+        length: v.length,
+        duration: v.code,
+        dots: v.dots,
+        rest: false,
+        keys: p.notes.map((n) => ({ noteId: n.id, pitch: n.pitch + transpose, key: "" })),
+        tieNext: k < values.length - 1 || !p.last,
+        tiedFrom: k > 0 || !p.first,
+      });
+    });
+    cursor = p.start + p.length;
+  }
+  if (cursor < end) emitRest(cursor, end);
+
+  // Spell keys and decide which accidentals print: an alteration lasts to the bar line.
+  for (const measure of result) {
+    const state = new Map<string, number>();
+    measure.forEach((ev, i) => {
+      if (ev.rest) return;
+      const keys = ev.keys.map((k) => {
+        const s = spell(k.pitch, spelling[k.noteId], key);
+        const name = LETTERS[s.letter];
+        const slot = `${name}${s.octave}`;
+        const current = state.get(slot) ?? keyAlter(s.letter, key);
+        let accidental: WrittenKey["accidental"];
+        if (!ev.tiedFrom && current !== s.alter) accidental = s.alter > 0 ? "#" : s.alter < 0 ? "b" : "n";
+        state.set(slot, s.alter);
+        return { ...k, key: `${name}${s.alter > 0 ? "#" : s.alter < 0 ? "b" : ""}/${s.octave}`, ...(accidental ? { accidental } : {}) };
+      });
+      measure[i] = { ...ev, keys };
+    });
+  }
+  return result;
+}
+
+/** Remove what a new note or rest at [start, start + length) (beats) would overwrite on one staff. */
+export function clearSpan<T extends { start: number; duration: number }>(
+  draft: T[],
+  start: number,
+  length: number,
+  onStaff: (n: T) => boolean,
+): void {
+  const end = start + length;
+  for (let i = draft.length - 1; i >= 0; i--) {
+    const n = draft[i];
+    if (!onStaff(n)) continue;
+    const nEnd = n.start + n.duration;
+    if (n.start >= start - 1e-9 && n.start < end - 1e-9) draft.splice(i, 1);
+    else if (n.start < start - 1e-9 && nEnd > start + 1e-9) n.duration = start - n.start;
+  }
+}
+
+/** Duration in beats of a palette value. */
+export const DURATIONS: Record<string, number> = { "16": 0.25, "8": 0.5, q: 1, h: 2, w: 4 };

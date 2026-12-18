@@ -1,0 +1,1091 @@
+import "./style.css";
+import { effect } from "@audiorective/core";
+import { Workspace } from "@audiorective/daw/runtime";
+import { selectionFor, selectionsOf } from "@audiorective/daw/selection";
+import { ScriptedAgent, TASKS, matchTask, type AgentMode } from "./agent";
+import { INSTRUMENTS, isTab, loadZones, type InstrumentId } from "./instruments";
+import {
+  BEATS_PER_MEASURE,
+  DURATIONS,
+  MEASURE,
+  SIXTEENTHS_PER_BEAT,
+  clearSpan,
+  pitchForLetter,
+  pitchName,
+  spell,
+  type SourceNote,
+  type Spelling,
+} from "./notation";
+import { measuresPerSystem, renderScore, xAt, type Layout, type RenderPart } from "./render";
+import {
+  AGENT,
+  TEMPLATES,
+  YOU,
+  createScore,
+  fretsExt,
+  measureCount,
+  midiClip,
+  onStaff,
+  partsExt,
+  readParts,
+  spellingExt,
+  staffMiddle,
+} from "./score";
+
+// ---------------------------------------------------------------- model
+const templateId = new URLSearchParams(location.search).get("t") ?? "demo";
+const { project, template } = createScore(templateId);
+const PIECE_KEY = 0;
+let concert = false;
+const spellingCell = project.extension(spellingExt);
+const fretsCell = project.extension(fretsExt);
+const partsCell = project.extension(partsExt);
+const mine = selectionFor(project, YOU);
+const others = selectionsOf(project);
+const context = new AudioContext({ latencyHint: "interactive" });
+let workspace: Workspace | undefined;
+
+type NoteSel = { kind: "notes"; part: number; staff: number; ids: string[] };
+type RestSel = { kind: "rest"; part: number; staff: number; start: number };
+let selection: NoteSel | RestSel | null = null;
+let input: { part: number; staff: number; pos: number; string: number } | null = null;
+let duration = "q";
+let dotted = false;
+let mode: AgentMode | null = null;
+let showOriginal = false;
+const recentAgent = new Map<string, number>();
+const lastPitch = new Map<string, number>();
+let layout: Layout | undefined;
+
+const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector(sel) as T;
+const wrap = $("#wrap");
+const scoreHost = $("#score");
+const overlay = $("#overlay");
+
+const parts = () => readParts(project);
+/** Mirror "you"'s note selection into the Project's per-writer selection (a clip must be open first). */
+function syncMine(part: number | null, ids: readonly string[]) {
+  const clipId = part === null ? null : (parts()[part]?.clipId ?? null);
+  if (clipId) mine.openClip(clipId);
+  mine.selectNotes(clipId ? ids : []);
+}
+const measures = () => measureCount(project, parts());
+/** Written pitch = sounding + shift for this part, as currently drawn. */
+const shiftOf = (part: number) => layout?.shift[part] ?? INSTRUMENTS[parts()[part].instrument].transpose;
+const tabOf = (part: number, staff: number) => {
+  const spec = INSTRUMENTS[parts()[part].instrument].staves[staff];
+  return spec && isTab(spec) ? spec.tab : undefined;
+};
+const noteLength = () => DURATIONS[duration] * (dotted ? 1.5 : 1);
+
+// ---------------------------------------------------------------- agent
+type Message = { who: "you" | "agent"; text: string; actions?: boolean };
+const messages: Message[] = [{ who: "agent", text: "我在這。先在上面選我要「直接寫入」還是「先提議」，再告訴我要做什麼，或點下面的建議。" }];
+const agent = new ScriptedAgent({
+  project,
+  parts,
+  measures,
+  mode: () => mode ?? "propose",
+  say: (text) => {
+    messages.push({ who: "agent", text, actions: !!agent.proposal });
+    renderChat();
+  },
+  changed: (info) => {
+    const now = performance.now();
+    info?.noteIds.forEach((id) => recentAgent.set(id, now));
+    if (info?.noteIds.length) setTimeout(scheduleRender, 2600);
+    scheduleRender();
+    renderPanel();
+  },
+});
+
+// ---------------------------------------------------------------- render
+let renderQueued = false;
+function scheduleRender() {
+  if (renderQueued) return;
+  renderQueued = true;
+  requestAnimationFrame(() => {
+    renderQueued = false;
+    render();
+  });
+}
+
+function paint() {
+  const css = getComputedStyle(document.documentElement);
+  const v = (name: string) => css.getPropertyValue(name).trim();
+  return { ink: v("--ink"), you: v("--you"), agent: v("--agent"), muted: v("--rest") };
+}
+
+function renderParts(): RenderPart[] {
+  const proposal = showOriginal ? undefined : agent.proposal;
+  return parts().map((p) => {
+    const clip = midiClip(project, p.clipId);
+    let notes: SourceNote[] = clip ? clip.midi.notes.value.map((n) => ({ id: n.id, pitch: n.pitch, start: n.start, duration: n.duration })) : [];
+    const proposed = proposal?.byClip.get(p.clipId);
+    if (proposed) {
+      for (const [m, add] of proposed) {
+        const from = m * BEATS_PER_MEASURE;
+        notes = notes.filter((n) => n.start < from - 1e-9 || n.start >= from + BEATS_PER_MEASURE - 1e-9);
+        add.forEach((n, i) => notes.push({ id: `p:${p.clipId}:${m}:${i}`, pitch: n.pitch, start: n.start, duration: n.duration }));
+      }
+    }
+    return { clipId: p.clipId, trackId: p.trackId, instrument: p.instrument, notes };
+  });
+}
+
+function render() {
+  const width = Math.max(320, wrap.clientWidth);
+  const rp = renderParts();
+  const now = performance.now();
+  const agentNotes = new Set<string>();
+  for (const [id, t] of recentAgent) if (now - t < 2500) agentNotes.add(id);
+  for (const p of rp) for (const n of p.notes) if (n.id.startsWith("p:")) agentNotes.add(n.id);
+  layout = renderScore(scoreHost, {
+    parts: rp,
+    measures: measures(),
+    width,
+    spelling: spellingCell.value,
+    frets: fretsCell.value,
+    key: PIECE_KEY,
+    concert,
+    selected: new Set(selection?.kind === "notes" ? selection.ids : []),
+    agentNotes,
+    paint: paint(),
+  });
+  wrap.style.height = `${layout.height}px`;
+  renderOverlay();
+  renderStatus();
+}
+
+function staffBox(part: number, staff: number, measure: number) {
+  return layout?.staves.find((s) => s.part === part && s.staff === staff && s.measure === measure);
+}
+function partBox(part: number, measure: number) {
+  const boxes = layout?.staves.filter((s) => s.part === part && s.measure === measure) ?? [];
+  if (!boxes.length) return undefined;
+  return { x: boxes[0].x, width: boxes[0].width, top: Math.min(...boxes.map((b) => b.top)), bottom: Math.max(...boxes.map((b) => b.bottom)) };
+}
+
+function renderOverlay() {
+  if (!layout) return;
+  const html: string[] = [];
+  for (const label of layout.labels) {
+    html.push(`<div class="plabel" style="top:${label.y}px;width:${layout.gutter - 8}px">${label.text}</div>`);
+  }
+  // rest selection
+  if (selection?.kind === "rest") {
+    const hit = layout.hits.find(
+      (h) => h.part === selection!.part && h.staff === selection!.staff && h.rest && h.start === (selection as RestSel).start,
+    );
+    const box = hit && staffBox(hit.part, hit.staff, hit.measure);
+    if (hit && box)
+      html.push(`<div class="selbox" style="left:${hit.x - 12}px;top:${box.top - 6}px;width:24px;height:${box.bottom - box.top + 12}px"></div>`);
+  }
+  // input cursor
+  if (input) {
+    const at = xAt(layout, input.pos);
+    const box = staffBox(input.part, input.staff, Math.floor(input.pos / MEASURE));
+    if (at && box && box.tab) {
+      const lines = tabOf(input.part, input.staff)?.length ?? 6;
+      const y = box.top + ((box.bottom - box.top) / (lines - 1)) * (input.string - 1);
+      html.push(`<div class="incursor" style="left:${at.x - 10}px;top:${y - 9}px;height:18px;width:20px"></div>`);
+    } else if (at && box)
+      html.push(`<div class="incursor" style="left:${at.x - 9}px;top:${box.top - 14}px;height:${box.bottom - box.top + 28}px"></div>`);
+  }
+  // proposals
+  const proposal = agent.proposal;
+  if (proposal && !showOriginal) {
+    const ps = parts();
+    for (const [clipId, ms] of proposal.byClip) {
+      const part = ps.findIndex((p) => p.clipId === clipId);
+      for (const m of ms.keys()) {
+        const b = partBox(part, m);
+        if (!b) continue;
+        html.push(
+          `<div class="propbox" style="left:${b.x + 2}px;top:${b.top - 22}px;width:${b.width - 4}px;height:${b.bottom - b.top + 36}px"></div>`,
+        );
+        html.push(
+          `<div class="propchip" style="left:${b.x + b.width - 62}px;top:${b.top - 38}px"><button data-accept="${clipId}:${m}" title="接受這一小節">✓</button><button data-drop="${clipId}:${m}" title="拒絕這一小節">✕</button></div>`,
+        );
+      }
+    }
+  }
+  // agent pointer
+  const ap = others.value[AGENT]?.pointer;
+  if (ap && agent.busy) {
+    const part = parts().findIndex((p) => p.trackId === ap.trackId);
+    const b = partBox(part, Math.floor(ap.beat / BEATS_PER_MEASURE));
+    if (b)
+      html.push(
+        `<div class="agentcur" style="left:${b.x + 3}px;top:${b.top - 16}px;width:${b.width - 6}px;height:${b.bottom - b.top + 32}px"><span>Agent</span></div>`,
+      );
+  }
+  html.push(`<div class="playhead" id="playhead"></div>`);
+  overlay.innerHTML = html.join("");
+}
+
+const DUR_NAME: Record<string, string> = { "16": "十六分音符", "8": "八分音符", q: "四分音符", h: "二分音符", w: "全音符" };
+function where(part: number, start16: number) {
+  const m = Math.floor(start16 / MEASURE);
+  const beat = (start16 % MEASURE) / SIXTEENTHS_PER_BEAT + 1;
+  return `${INSTRUMENTS[parts()[part].instrument].name} · 第 ${m + 1} 小節第 ${Number.isInteger(beat) ? beat : beat.toFixed(2).replace(/0$/, "")} 拍`;
+}
+function noteName(part: number, pitch: number, id: string) {
+  const shift = shiftOf(part);
+  const written = pitchName(pitch + shift, spellingCell.value[id]);
+  const f = layout?.fingering.get(id);
+  return `${written}${shift % 12 !== 0 ? `（實際 ${pitchName(pitch, spellingCell.value[id])}）` : ""}${f ? ` · 第 ${f.string} 弦 ${f.fret} 格` : ""}`;
+}
+function renderStatus() {
+  const el = $("#selinfo");
+  const valueName = `${dotted ? "附點" : ""}${DUR_NAME[duration]}`;
+  if (input && tabOf(input.part, input.staff))
+    el.textContent = `輸入模式 · ${where(input.part, input.pos)} · 第 ${input.string} 弦 · ${valueName} · 數字鍵輸入格數，↑↓ 換弦，+ 變短、− 變長`;
+  else if (input) el.textContent = `輸入模式 · ${where(input.part, input.pos)} · ${valueName} · 按 A–G 輸入`;
+  else if (selection?.kind === "notes") {
+    const sel = selection;
+    const clip = midiClip(project, parts()[sel.part]?.clipId ?? "");
+    const notes = clip?.midi.notes.value.filter((n) => sel.ids.includes(n.id!)) ?? [];
+    el.textContent = notes.length
+      ? `${where(sel.part, Math.round(notes[0].start * SIXTEENTHS_PER_BEAT))} · ${notes.map((n) => noteName(sel.part, n.pitch, n.id)).join("、")} · ${notes[0].duration} 拍`
+      : "點一顆音符開始編輯";
+  } else if (selection?.kind === "rest") el.textContent = `${where(selection.part, selection.start)} · 休止符 · 按 A–G 填入音符`;
+  else el.textContent = "點一顆音符或休止符開始編輯，按 N 進入輸入模式";
+  document.querySelectorAll<HTMLButtonElement>("[data-dur]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.dur === duration)));
+  $("#dotBtn").setAttribute("aria-pressed", String(dotted));
+  $("#inputBtn").setAttribute("aria-pressed", String(!!input));
+}
+
+// ---------------------------------------------------------------- toast
+let toastTimer = 0;
+function toast(text: string) {
+  const el = $("#toast");
+  el.textContent = text;
+  el.classList.add("on");
+  clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => el.classList.remove("on"), 3400);
+}
+
+// ---------------------------------------------------------------- edits (author: you)
+function partClip(part: number) {
+  const p = parts()[part];
+  const clip = p && midiClip(project, p.clipId);
+  if (!p || !clip) throw new Error("missing part");
+  return { p, clip };
+}
+function afterHumanEdit(part: number, starts: number[]) {
+  const p = parts()[part];
+  let dropped = false;
+  for (const s of starts) dropped = agent.invalidate(p.clipId, Math.floor(s / BEATS_PER_MEASURE)) || dropped;
+  if (dropped) toast("你改了 Agent 提議中的小節，那一小節的提議作廢了");
+  mine.point(input ? { trackId: p.trackId, beat: input.pos / SIXTEENTHS_PER_BEAT } : null);
+}
+function audition(part: number, pitches: number[]) {
+  if (!workspace) return;
+  void context.resume();
+  const p = parts()[part];
+  for (const pitch of pitches) {
+    try {
+      workspace.playNote(p.trackId, { pitch, velocity: 0.8 }).noteOff(context.currentTime + 0.45);
+    } catch {
+      /* instrument still loading */
+    }
+  }
+}
+
+function insertAt(part: number, staff: number, pos16: number, pitch: number | null, fret?: { string: number; fret: number }) {
+  const { p, clip } = partClip(part);
+  const start = pos16 / SIXTEENTHS_PER_BEAT;
+  const end = measures() * BEATS_PER_MEASURE;
+  const length = Math.min(noteLength(), end - start);
+  if (length <= 0) return;
+  project.edit(
+    pitch == null ? "輸入休止符" : fret ? `輸入 ${fret.string} 弦 ${fret.fret} 格` : `輸入 ${pitchName(pitch + shiftOf(part))}`,
+    () => {
+      clip.midi.edit((draft) => {
+        clearSpan(draft, start, length, (n) => onStaff(p.instrument, staff, n.pitch));
+        if (pitch != null) draft.push({ pitch, velocity: 0.78, start, duration: length });
+      });
+      if (pitch != null && fret) {
+        const made = clip.midi.notes.value.find((n) => Math.abs(n.start - start) < 1e-9 && n.pitch === pitch);
+        if (made) fretsCell.update((d) => void (d[made.id] = fret));
+      }
+    },
+    { author: YOU },
+  );
+  afterHumanEdit(part, [start]);
+  if (pitch != null) {
+    lastPitch.set(`${part}:${staff}`, pitch + shiftOf(part));
+    const created = clip.midi.notes.value.find((n) => Math.abs(n.start - start) < 1e-9 && n.pitch === pitch);
+    selection = created ? { kind: "notes", part, staff, ids: [created.id] } : null;
+    syncMine(part, created ? [created.id] : []);
+    audition(part, [pitch]);
+  }
+  if (input) input = { ...input, pos: Math.min(end * SIXTEENTHS_PER_BEAT - 1, pos16 + Math.round(length * SIXTEENTHS_PER_BEAT)) };
+  scheduleRender();
+}
+
+function changePitch(delta: number | ((pitch: number) => number), spellAs?: Spelling | null, label = "改音高") {
+  if (selection?.kind !== "notes") return;
+  const sel = selection;
+  const { clip } = partClip(sel.part);
+  const changed: number[] = [];
+  const starts: number[] = [];
+  project.edit(
+    label,
+    () => {
+      clip.midi.edit((draft) => {
+        for (const n of draft) {
+          if (!sel.ids.includes(n.id!)) continue;
+          n.pitch = Math.max(21, Math.min(108, typeof delta === "number" ? n.pitch + delta : delta(n.pitch)));
+          changed.push(n.pitch);
+          starts.push(n.start);
+        }
+      });
+      const tuning = INSTRUMENTS[parts()[sel.part].instrument].staves.find(isTab)?.tab;
+      if (tuning)
+        fretsCell.update((d) => {
+          for (const id of sel.ids) {
+            const f = d[id] ?? layout?.fingering.get(id);
+            const note = clip.midi.notes.value.find((n) => n.id === id);
+            if (!f || !note) continue;
+            const fret = note.pitch - tuning[f.string - 1];
+            if (fret >= 0 && fret <= 20) d[id] = { string: f.string, fret };
+            else delete d[id];
+          }
+        });
+      if (spellAs !== undefined)
+        spellingCell.update((d) => {
+          for (const id of sel.ids) {
+            if (spellAs) d[id] = spellAs;
+            else delete d[id];
+          }
+        });
+    },
+    { author: YOU },
+  );
+  afterHumanEdit(sel.part, starts);
+  audition(sel.part, changed);
+  scheduleRender();
+}
+
+function changeDuration() {
+  if (selection?.kind !== "notes") return;
+  const sel = selection;
+  const { p, clip } = partClip(sel.part);
+  const notes = clip.midi.notes.value.filter((n) => sel.ids.includes(n.id!));
+  if (!notes.length) return;
+  const start = notes[0].start;
+  const end = measures() * BEATS_PER_MEASURE;
+  const length = Math.min(noteLength(), end - start);
+  project.edit(
+    "改時值",
+    () =>
+      clip.midi.edit((draft) => {
+        // clear what the longer note now covers, then set every selected note's length
+        clearSpan(draft, start + 1e-6, length - 1e-6, (n) => !sel.ids.includes(n.id!) && onStaff(p.instrument, sel.staff, n.pitch));
+        for (const n of draft) if (sel.ids.includes(n.id!)) n.duration = length;
+      }),
+    { author: YOU },
+  );
+  afterHumanEdit(sel.part, [start]);
+  scheduleRender();
+}
+
+function deleteSelected() {
+  if (selection?.kind !== "notes") return;
+  const sel = selection;
+  const { clip } = partClip(sel.part);
+  const starts = clip.midi.notes.value.filter((n) => sel.ids.includes(n.id!)).map((n) => n.start);
+  project.edit("刪除音符", () => clip.midi.edit((draft) => draft.splice(0, draft.length, ...draft.filter((n) => !sel.ids.includes(n.id!)))), {
+    author: YOU,
+  });
+  afterHumanEdit(sel.part, starts);
+  selection = starts.length ? { kind: "rest", part: sel.part, staff: sel.staff, start: Math.round(starts[0] * SIXTEENTHS_PER_BEAT) } : null;
+  syncMine(null, []);
+  scheduleRender();
+}
+
+function respell() {
+  if (selection?.kind !== "notes") return;
+  const sel = selection;
+  const { clip } = partClip(sel.part);
+  const shift = shiftOf(sel.part);
+  const notes = clip.midi.notes.value.filter((n) => sel.ids.includes(n.id!) && spell(n.pitch + shift).alter !== 0);
+  if (!notes.length) return toast("自然音沒有別的寫法");
+  project.edit(
+    "換寫法",
+    () =>
+      spellingCell.update((d) => {
+        for (const n of notes) d[n.id] = spell(n.pitch + shift, d[n.id]).alter > 0 ? "flat" : "sharp";
+      }),
+    { author: YOU },
+  );
+  scheduleRender();
+}
+
+function setAccidental(alter: -1 | 0 | 1) {
+  if (selection?.kind !== "notes") return;
+  const sel = selection;
+  const { clip } = partClip(sel.part);
+  const spelling = spellingCell.value;
+  const LETTER_PC = [0, 2, 4, 5, 7, 9, 11];
+  const shift = shiftOf(sel.part);
+  changePitch(
+    (pitch) => {
+      const s = spell(pitch + shift, spelling[clip.midi.notes.value.find((n) => n.pitch === pitch && sel.ids.includes(n.id!))?.id ?? ""]);
+      return (s.octave + 1) * 12 + LETTER_PC[s.letter] + alter - shift;
+    },
+    alter > 0 ? "sharp" : alter < 0 ? "flat" : null,
+    alter > 0 ? "加升記號" : alter < 0 ? "加降記號" : "還原記號",
+  );
+}
+
+function enterLetter(letter: string) {
+  if (selection?.kind === "rest" && !input) input = { part: selection.part, staff: selection.staff, pos: selection.start, string: 1 };
+  if (input) {
+    const p = parts()[input.part];
+    const ref = lastPitch.get(`${input.part}:${input.staff}`) ?? staffMiddle(p.instrument, input.staff);
+    insertAt(input.part, input.staff, input.pos, pitchForLetter(letter, ref) - shiftOf(input.part));
+    return;
+  }
+  if (selection?.kind === "notes") {
+    const shift = shiftOf(selection.part);
+    changePitch((pitch) => pitchForLetter(letter, pitch + shift) - shift, null, `改成 ${letter.toUpperCase()}`);
+  }
+}
+
+// Fret numbers typed on a tab staff: a second digit within 0.7 s makes a two-digit fret on the same note.
+let lastFret: { at: number; digit: number; part: number; pos: number } | null = null;
+function enterFret(digit: number) {
+  if (!input) return;
+  const tuning = tabOf(input.part, input.staff);
+  if (!tuning) return;
+  const now = performance.now();
+  let fret = digit;
+  let pos = input.pos;
+  if (lastFret && now - lastFret.at < 700 && lastFret.part === input.part && lastFret.digit > 0 && lastFret.digit * 10 + digit <= 24) {
+    fret = lastFret.digit * 10 + digit;
+    pos = lastFret.pos;
+    lastFret = null;
+    // The first digit was already entered as its own note; take it back so the two digits are one step.
+    project.undo({ author: YOU });
+  } else lastFret = { at: now, digit, part: input.part, pos };
+  input = { ...input, pos };
+  insertAt(input.part, input.staff, pos, tuning[input.string - 1] + fret, { string: input.string, fret });
+}
+
+/** Move the selected guitar notes to the next string up or down, keeping their pitch. */
+function moveString(dir: 1 | -1) {
+  if (selection?.kind !== "notes") return;
+  const sel = selection;
+  const tuning = INSTRUMENTS[parts()[sel.part].instrument].staves.find(isTab)?.tab;
+  if (!tuning) return toast("只有吉他和貝斯有弦可以換");
+  const { clip } = partClip(sel.part);
+  const next: Record<string, { string: number; fret: number }> = {};
+  for (const id of sel.ids) {
+    const f = fretsCell.value[id] ?? layout?.fingering.get(id);
+    const note = clip.midi.notes.value.find((n) => n.id === id);
+    if (!f || !note) continue;
+    const string = f.string + dir;
+    const fret = string >= 1 && string <= tuning.length ? note.pitch - tuning[string - 1] : -1;
+    if (fret < 0 || fret > 20) return toast("那條弦彈不到這個音");
+    next[id] = { string, fret };
+  }
+  project.edit("換弦", () => fretsCell.update((d) => Object.assign(d, next)), { author: YOU });
+  scheduleRender();
+}
+
+function toggleInput() {
+  if (input) {
+    input = null;
+  } else if (selection) {
+    const sel = selection;
+    let pos: number;
+    if (sel.kind === "rest") pos = sel.start;
+    else {
+      const n = partClip(sel.part).clip.midi.notes.value.find((x) => sel.ids.includes(x.id));
+      pos = n ? Math.round(n.start * SIXTEENTHS_PER_BEAT) : 0;
+    }
+    const f = sel.kind === "notes" ? (fretsCell.value[sel.ids[0]] ?? layout?.fingering.get(sel.ids[0])) : undefined;
+    input = { part: sel.part, staff: sel.staff, pos, string: f?.string ?? 1 };
+  } else input = { part: 0, staff: 0, pos: 0, string: 1 };
+  const p = input && parts()[input.part];
+  mine.point(input && p ? { trackId: p.trackId, beat: input.pos / SIXTEENTHS_PER_BEAT } : null);
+  scheduleRender();
+}
+
+function moveSelection(dir: 1 | -1) {
+  if (!layout) return;
+  if (input) {
+    const step = Math.round(noteLength() * SIXTEENTHS_PER_BEAT);
+    const max = measures() * MEASURE - 1;
+    input = { ...input, pos: Math.max(0, Math.min(max, input.pos + dir * step)) };
+    mine.point({ trackId: parts()[input.part].trackId, beat: input.pos / SIXTEENTHS_PER_BEAT });
+    scheduleRender();
+    return;
+  }
+  if (!selection) return;
+  const sel = selection;
+  const list = layout.hits.filter((h) => h.part === sel.part && h.staff === sel.staff).sort((a, b) => a.start - b.start);
+  const at = list.findIndex((h) => (sel.kind === "notes" ? h.noteIds.some((id) => sel.ids.includes(id)) : h.rest && h.start === sel.start));
+  const next = list[at + dir];
+  if (!next) return;
+  selectHit(next);
+}
+
+function selectHit(h: Layout["hits"][number], keyIndex?: number) {
+  if (h.rest) {
+    selection = { kind: "rest", part: h.part, staff: h.staff, start: h.start };
+    syncMine(null, []);
+    mine.point({ trackId: parts()[h.part].trackId, beat: h.start / SIXTEENTHS_PER_BEAT });
+  } else {
+    const ids = keyIndex === undefined ? h.noteIds.filter((id) => !id.startsWith("p:")) : [h.noteIds[keyIndex]].filter((id) => !id.startsWith("p:"));
+    if (!ids.length) {
+      toast("這是 Agent 的提議，還不在譜上：按小節右上角的 ✓ 接受或 ✕ 拒絕，或按 N 直接在這裡輸入蓋過它");
+      return;
+    }
+    selection = { kind: "notes", part: h.part, staff: h.staff, ids };
+    syncMine(h.part, ids);
+    const clip = partClip(h.part).clip;
+    audition(
+      h.part,
+      clip.midi.notes.value.filter((n) => ids.includes(n.id)).map((n) => n.pitch),
+    );
+  }
+  scheduleRender();
+}
+
+// ---------------------------------------------------------------- undo
+function undoMine() {
+  const r = project.undo({ author: YOU });
+  if (r.status === "conflict") toast("撤回被擋住了：Agent 之後改過同一個聲部。先撤回 Agent 那一步，或直接改回來。");
+  else if (r.status === "rejected") toast("你沒有可以撤回的步驟");
+  selection = null;
+  scheduleRender();
+}
+function redoMine() {
+  const r = project.redo({ author: YOU });
+  if (r.status === "conflict") toast("重做被擋住了：之後有人改過同一個聲部");
+  scheduleRender();
+}
+function undoAgentBatch() {
+  const entries = project.cells.historyEntries.value.filter((e) => e.side === "undo" && e.author === AGENT);
+  if (!entries.length) return toast("Agent 沒有可以撤回的步驟");
+  const label = entries[0].label;
+  let undone = 0;
+  let blocked = false;
+  for (const e of entries) {
+    if (e.label !== label) break;
+    const r = project.undo({ author: AGENT });
+    if (r.status !== "applied") {
+      blocked = true;
+      break;
+    }
+    undone++;
+  }
+  toast(
+    blocked ? `撤回了 Agent「${label}」的 ${undone} 步；剩下的被擋住了，因為你之後改過同一個聲部。` : `撤回了 Agent 的「${label}」（${undone} 步）`,
+  );
+  selection = null;
+  scheduleRender();
+}
+
+// ---------------------------------------------------------------- panels
+function renderPanel() {
+  document.querySelectorAll<HTMLButtonElement>("#modeSeg button").forEach((b) => {
+    b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
+    b.disabled = agent.busy || !!agent.proposal;
+  });
+  $("#modeHint").textContent = !mode
+    ? "兩種都試試看。"
+    : mode === "live"
+      ? "Agent 邊寫邊落到譜上。不滿意就撤回它那一批。"
+      : "Agent 先畫紫色草稿，你聽過再接受或拒絕，草稿不會動到譜。";
+  document.querySelectorAll<HTMLButtonElement>(".chips button").forEach((b) => (b.disabled = !mode || agent.busy || !!agent.proposal));
+  ($("#chatInput") as HTMLInputElement).disabled = agent.busy;
+  $("#agentSt").textContent = agent.busy ? "正在寫" : agent.proposal ? "等你看提議" : "閒置";
+  $("#agentChip").classList.toggle("busy", agent.busy);
+  const prop = $("#propCard");
+  prop.classList.toggle("on", !!agent.proposal && !agent.busy);
+  if (agent.proposal) {
+    const count = [...agent.proposal.byClip.values()].reduce((a, m) => a + m.size, 0);
+    $("#propText").textContent = `「${agent.proposal.task.label}」· ${count} 個小節`;
+  }
+  renderHistory();
+  renderMixer();
+}
+
+function renderChat() {
+  $("#chat").innerHTML = messages.map((m) => `<div class="msg ${m.who}"><span class="dot ${m.who}"></span><p>${m.text}</p></div>`).join("");
+  const chat = $("#chat");
+  chat.scrollTop = chat.scrollHeight;
+}
+
+function renderHistory() {
+  const entries = project.cells.historyEntries.value;
+  // Consecutive steps with the same author, label and side read as one line.
+  const groups: { label: string; author?: string; side: string; count: number }[] = [];
+  for (const e of entries) {
+    const g = groups[groups.length - 1];
+    if (g && g.label === e.label && g.author === e.author && g.side === e.side) g.count++;
+    else groups.push({ label: e.label, author: e.author, side: e.side, count: 1 });
+  }
+  $("#history").innerHTML = groups.length
+    ? groups
+        .slice(0, 14)
+        .map(
+          (g) =>
+            `<li class="${g.side}"><span class="dot ${g.author === AGENT ? "agent" : "you"}"></span><span>${g.label}${g.count > 1 ? ` <em>× ${g.count}</em>` : ""}</span><span class="side">${g.side === "redo" ? "已撤回" : ""}</span></li>`,
+        )
+        .join("")
+    : `<li class="empty">還沒有改動</li>`;
+  ($("#undoYou") as HTMLButtonElement).disabled = !entries.some((e) => e.side === "undo" && e.author !== AGENT);
+  ($("#undoAgent") as HTMLButtonElement).disabled = agent.busy || !entries.some((e) => e.side === "undo" && e.author === AGENT);
+}
+
+let openMenu: string | null = null;
+function renderMixer() {
+  const ps = parts();
+  $("#mixer").innerHTML = ps
+    .map((p, i) => {
+      const track = project.tracks.find((t) => t.id === p.trackId)!;
+      const items = (Object.keys(INSTRUMENTS) as InstrumentId[])
+        .map((id) => `<button role="menuitem" data-pick="${i}:${id}" aria-checked="${id === p.instrument}">${INSTRUMENTS[id].name}</button>`)
+        .join("");
+      return `<div class="prow">
+        <div class="pick"><button class="picker" data-menu="${i}" aria-expanded="${openMenu === String(i)}">${INSTRUMENTS[p.instrument].name}<svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></button>
+          <div class="menu ${openMenu === String(i) ? "on" : ""}" role="menu">${items}</div></div>
+        <button class="ms" data-mute="${i}" aria-pressed="${track.muted}" title="靜音">M</button>
+        <button class="ms" data-solo="${i}" aria-pressed="${track.solo}" title="獨奏">S</button>
+        <input class="vol" type="range" min="0" max="1.4" step="0.01" value="${track.volume}" data-vol="${i}" aria-label="${INSTRUMENTS[p.instrument].name} 音量" style="--v:${(track.volume / 1.4) * 100}%">
+      </div>`;
+    })
+    .join("");
+  $("#barCount").textContent = `${measures()} 小節`;
+}
+
+async function changeInstrument(part: number, id: InstrumentId) {
+  const p = parts()[part];
+  if (p.instrument === id) return;
+  toast(`載入${INSTRUMENTS[id].name}音色…`);
+  const zones = await loadZones(context, id);
+  project.edit(
+    `換成${INSTRUMENTS[id].name}`,
+    () => {
+      project.setTrackSampler(p.trackId, { zones });
+      partsCell.update((d) => {
+        d[p.trackId] = id;
+      });
+    },
+    { author: YOU },
+  );
+  if (selection?.part === part) selection = null;
+  if (input?.part === part) input = null;
+  toast(`第 ${part + 1} 聲部換成${INSTRUMENTS[id].name}`);
+  scheduleRender();
+  renderPanel();
+}
+
+function resizePiece(delta: 1 | -1) {
+  const next = measures() + delta;
+  if (next < 1 || next > 32) return;
+  project.edit(
+    delta > 0 ? "加一小節" : "刪最後一小節",
+    () => parts().forEach((p) => project.resizeClip(p.clipId, { end: next * BEATS_PER_MEASURE })),
+    { author: YOU },
+  );
+  workspace?.loop.setRegion({ startBeat: 0, endBeat: next * BEATS_PER_MEASURE });
+  if (input && input.pos >= next * MEASURE) input = null;
+  scheduleRender();
+  renderPanel();
+}
+
+// ---------------------------------------------------------------- transport
+let loopOn = true;
+async function togglePlay() {
+  if (!workspace) return toast("音色還在載入");
+  await context.resume();
+  if (workspace.transport.state.value === "playing") workspace.pause();
+  else {
+    workspace.loop.setRegion({ startBeat: 0, endBeat: measures() * BEATS_PER_MEASURE });
+    workspace.loop.setEnabled(loopOn);
+    await workspace.play();
+  }
+}
+function stopPlay() {
+  workspace?.stop();
+}
+function frame() {
+  const ph = document.getElementById("playhead");
+  const pos = $("#pos");
+  if (workspace && layout) {
+    const beat = project.tempoMap.secondsToBeat(workspace.position);
+    const total = measures() * BEATS_PER_MEASURE;
+    const b = loopOn ? ((beat % total) + total) % total : Math.min(beat, total);
+    pos.textContent = `${Math.floor(b / BEATS_PER_MEASURE) + 1}.${Math.floor(b % BEATS_PER_MEASURE) + 1}`;
+    const playing = workspace.transport.state.value === "playing";
+    $("#playBtn").setAttribute("aria-label", playing ? "暫停" : "播放");
+    $("#playIcon").innerHTML = playing
+      ? '<rect x="2.5" y="2" width="3.4" height="10" rx=".8" fill="currentColor"/><rect x="8.1" y="2" width="3.4" height="10" rx=".8" fill="currentColor"/>'
+      : '<path d="M3 1.5v11l9.5-5.5z" fill="currentColor"/>';
+    if (ph) {
+      const at = playing || b > 0 ? xAt(layout, b * SIXTEENTHS_PER_BEAT) : undefined;
+      if (at) {
+        ph.style.display = "block";
+        ph.style.transform = `translate(${at.x - 1}px, ${at.system.top + 22}px)`;
+        ph.style.height = `${at.system.bottom - at.system.top + 12}px`;
+      } else ph.style.display = "none";
+    }
+  }
+  requestAnimationFrame(frame);
+}
+
+// ---------------------------------------------------------------- events
+wrap.addEventListener("pointerdown", (ev) => {
+  const t = ev.target as HTMLElement;
+  const accept = t.closest<HTMLElement>("[data-accept]")?.dataset.accept;
+  const drop = t.closest<HTMLElement>("[data-drop]")?.dataset.drop;
+  if (accept || drop) {
+    const [clipId, m] = (accept ?? drop)!.split(":");
+    if (accept) agent.accept({ clipId, measure: Number(m) });
+    else agent.drop({ clipId, measure: Number(m) });
+    ev.preventDefault();
+    return;
+  }
+  if (!layout) return;
+  void context.resume();
+  const r = wrap.getBoundingClientRect();
+  const x = ev.clientX - r.left;
+  const y = ev.clientY - r.top;
+  const box = layout.staves.find((s) => x >= s.x && x <= s.x + s.width && y >= s.top - 28 && y <= s.bottom + 28);
+  if (!box) {
+    selection = null;
+    syncMine(null, []);
+    scheduleRender();
+    return;
+  }
+  // A staff can carry two parts (SATB); every voice drawn on the clicked staff is a candidate.
+  const rowTop = box.top;
+  const sameRow = (h: Layout["hits"][number]) => h.measure === box.measure && staffBox(h.part, h.staff, h.measure)?.top === rowTop;
+  const hits = layout.hits.filter(sameRow);
+  const rowParts = layout.staves.filter((s) => s.top === rowTop && s.measure === box.measure);
+  let best: (typeof hits)[number] | undefined;
+  let bestKey = 0;
+  let bestD = Infinity;
+  for (const h of hits) {
+    const dx = Math.abs(h.x - x);
+    if (dx > 14) continue;
+    if (h.rest) {
+      if (dx < bestD) [best, bestD, bestKey] = [h, dx, 0];
+      continue;
+    }
+    h.ys.forEach((yy, k) => {
+      const d = dx + Math.abs(yy - y) * 0.6;
+      if (Math.abs(yy - y) < 12 && d < bestD) [best, bestD, bestKey] = [h, d, k];
+    });
+  }
+  if (input) {
+    // In input mode a click moves the cursor to the nearest column at or before the click.
+    const cols = layout.columns.get(box.measure) ?? [];
+    const col = [...cols].reverse().find((c) => c.x <= x + 8) ?? cols[0];
+    // Upper half of a shared staff types into its first voice, lower half into the second.
+    const target = rowParts.length > 1 && y > (box.top + box.bottom) / 2 ? rowParts[1] : rowParts[0];
+    const tuning = tabOf(target.part, target.staff);
+    const string = tuning ? Math.max(1, Math.min(tuning.length, Math.round(((y - box.top) / (box.bottom - box.top)) * (tuning.length - 1)) + 1)) : 1;
+    input = { part: target.part, staff: target.staff, pos: col ? col.start : box.measure * MEASURE, string };
+    mine.point({ trackId: parts()[target.part].trackId, beat: input.pos / SIXTEENTHS_PER_BEAT });
+    scheduleRender();
+    return;
+  }
+  if (best) selectHit(best, best.rest ? undefined : bestKey);
+  else {
+    const rest = hits.filter((h) => h.rest).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
+    if (rest && Math.abs(rest.x - x) < 40) selectHit(rest);
+    else {
+      selection = null;
+      syncMine(null, []);
+      scheduleRender();
+    }
+  }
+});
+
+document.addEventListener("keydown", (ev) => {
+  const target = ev.target as HTMLElement;
+  if (target.closest("input[type=text], textarea")) return;
+  const k = ev.key;
+  const mod = ev.ctrlKey || ev.metaKey;
+  if (k === " ") {
+    ev.preventDefault();
+    void togglePlay();
+    return;
+  }
+  if (mod && k.toLowerCase() === "z") {
+    ev.preventDefault();
+    if (ev.shiftKey) redoMine();
+    else undoMine();
+    return;
+  }
+  if (mod && k.toLowerCase() === "y") {
+    ev.preventDefault();
+    redoMine();
+    return;
+  }
+  if (k === "ArrowUp" || k === "ArrowDown") {
+    ev.preventDefault();
+    const up = k === "ArrowUp";
+    const tuning = input && tabOf(input.part, input.staff);
+    if (input && tuning) {
+      // On a tab staff the arrows move the input cursor between strings.
+      input = { ...input, string: Math.max(1, Math.min(tuning.length, input.string + (up ? -1 : 1))) };
+      scheduleRender();
+      return;
+    }
+    if (ev.altKey) return moveString(up ? -1 : 1);
+    if (mod) changePitch(up ? 12 : -12, undefined, up ? "升八度" : "降八度");
+    else changePitch(up ? 1 : -1, up ? "sharp" : "flat", up ? "升半音" : "降半音");
+    return;
+  }
+  if (mod || ev.altKey) return;
+  if (k === "ArrowLeft" || k === "ArrowRight") {
+    ev.preventDefault();
+    moveSelection(k === "ArrowRight" ? 1 : -1);
+  } else if (k === "n" || k === "N") toggleInput();
+  else if (k === "Escape") {
+    if (input) input = null;
+    else selection = null;
+    mine.point(null);
+    scheduleRender();
+  } else if (input && tabOf(input.part, input.staff) && /^[0-9]$/.test(k)) enterFret(Number(k));
+  else if (input && tabOf(input.part, input.staff) && (k === "+" || k === "=" || k === "-")) stepDuration(k === "-" ? 1 : -1);
+  else if (/^[a-gA-G]$/.test(k)) enterLetter(k);
+  else if (k === "0" && input) insertAt(input.part, input.staff, input.pos, null);
+  else if (k >= "3" && k <= "7") setDuration({ "3": "16", "4": "8", "5": "q", "6": "h", "7": "w" }[k]!);
+  else if (k === ".") toggleDot();
+  else if (k === "j" || k === "J") respell();
+  else if (k === "Delete" || k === "Backspace") {
+    ev.preventDefault();
+    deleteSelected();
+  } else return;
+});
+
+const ORDER = ["16", "8", "q", "h", "w"];
+/** Shorter (-1) or longer (+1) palette value, for tab input where digits are frets. */
+function stepDuration(dir: 1 | -1) {
+  const i = Math.max(0, Math.min(ORDER.length - 1, ORDER.indexOf(duration) + dir));
+  setDuration(ORDER[i]);
+}
+function setDuration(code: string) {
+  duration = code;
+  if (code === "w" || code === "16") dotted = false;
+  if (!input && selection?.kind === "notes") changeDuration();
+  renderStatus();
+}
+function toggleDot() {
+  if (duration === "w" || duration === "16") return;
+  dotted = !dotted;
+  if (!input && selection?.kind === "notes") changeDuration();
+  renderStatus();
+}
+
+document.addEventListener("click", (ev) => {
+  const t = ev.target as HTMLElement;
+  const btn = t.closest<HTMLElement>("button, [data-pick]");
+  if (!t.closest(".tplwrap")) {
+    $("#tplMenu").classList.remove("on");
+    $("#newBtn").setAttribute("aria-expanded", "false");
+  }
+  if (!t.closest(".pick")) {
+    if (openMenu !== null) {
+      openMenu = null;
+      renderMixer();
+    }
+  }
+  if (!btn) return;
+  const d = btn.dataset;
+  if (d.dur) setDuration(d.dur);
+  else if (btn.id === "dotBtn") toggleDot();
+  else if (btn.id === "newBtn") {
+    const menu = $("#tplMenu");
+    menu.classList.toggle("on");
+    btn.setAttribute("aria-expanded", String(menu.classList.contains("on")));
+  } else if (d.tpl) location.search = `?t=${d.tpl}`;
+  else if (btn.id === "concertBtn") {
+    concert = !concert;
+    btn.setAttribute("aria-pressed", String(concert));
+    scheduleRender();
+  } else if (btn.id === "inputBtn") toggleInput();
+  else if (btn.id === "restBtn") {
+    if (input) insertAt(input.part, input.staff, input.pos, null);
+    else deleteSelected();
+  } else if (d.acc) setAccidental(Number(d.acc) as -1 | 0 | 1);
+  else if (btn.id === "respellBtn") respell();
+  else if (btn.id === "undoYou" || btn.id === "undoMineTool") undoMine();
+  else if (btn.id === "redoMineTool") redoMine();
+  else if (btn.id === "undoAgent") undoAgentBatch();
+  else if (btn.id === "playBtn") void togglePlay();
+  else if (btn.id === "stopBtn") stopPlay();
+  else if (btn.id === "loopBtn") {
+    loopOn = !loopOn;
+    btn.setAttribute("aria-pressed", String(loopOn));
+    workspace?.loop.setEnabled(loopOn);
+  } else if (btn.id === "themeBtn") {
+    const root = document.documentElement;
+    const dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+    root.dataset.theme = dark ? "light" : "dark";
+    scheduleRender();
+  } else if (d.mode && !btn.hasAttribute("disabled")) {
+    mode = d.mode as AgentMode;
+    messages.push({ who: "you", text: mode === "live" ? "直接寫入吧。" : "先給我提議。" });
+    renderChat();
+    renderPanel();
+  } else if (d.task) runTask(d.task);
+  else if (btn.id === "acceptAll") agent.accept();
+  else if (btn.id === "dropAll") agent.drop();
+  else if (d.menu !== undefined) {
+    openMenu = openMenu === d.menu ? null : d.menu;
+    renderMixer();
+  } else if (d.pick) {
+    const [i, id] = d.pick.split(":");
+    openMenu = null;
+    void changeInstrument(Number(i), id as InstrumentId);
+  } else if (d.mute) {
+    const p = parts()[Number(d.mute)];
+    project.setTrackMuted(p.trackId, !project.tracks.find((x) => x.id === p.trackId)!.muted);
+    renderMixer();
+  } else if (d.solo) {
+    const p = parts()[Number(d.solo)];
+    project.setTrackSolo(p.trackId, !project.tracks.find((x) => x.id === p.trackId)!.solo);
+    renderMixer();
+  } else if (btn.id === "addBar") resizePiece(1);
+  else if (btn.id === "removeBar") resizePiece(-1);
+});
+
+document.addEventListener("input", (ev) => {
+  const t = ev.target as HTMLInputElement;
+  if (t.dataset.vol) {
+    const p = parts()[Number(t.dataset.vol)];
+    project.setTrackVolume(p.trackId, Number(t.value));
+    t.style.setProperty("--v", `${(Number(t.value) / 1.4) * 100}%`);
+  }
+});
+
+// Hold to hear and see the original instead of the proposal.
+const peek = $("#peekBtn");
+const setPeek = (on: boolean) => {
+  if (showOriginal === on) return;
+  showOriginal = on;
+  scheduleRender();
+};
+peek.addEventListener("pointerdown", () => setPeek(true));
+["pointerup", "pointerleave", "pointercancel"].forEach((e) => peek.addEventListener(e, () => setPeek(false)));
+
+function runTask(id: string) {
+  const task = TASKS.find((t) => t.id === id);
+  if (!task || !mode) return;
+  messages.push({ who: "you", text: task.label === "長笛第 5–6 小節裝飾" ? "幫長笛第 5–6 小節加一點裝飾。" : `幫我寫${task.label}。` });
+  renderChat();
+  void agent.run(task).then(renderPanel);
+  renderPanel();
+}
+
+$("#chatForm").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const field = $("#chatInput") as HTMLInputElement;
+  const text = field.value.trim();
+  if (!text) return;
+  field.value = "";
+  messages.push({ who: "you", text });
+  if (!mode) messages.push({ who: "agent", text: "先在上面選我要「直接寫入」還是「先提議」。" });
+  else {
+    const task = matchTask(text);
+    if (task && !agent.busy && !agent.proposal) {
+      renderChat();
+      void agent.run(task).then(renderPanel);
+      renderPanel();
+      return;
+    }
+    messages.push({
+      who: "agent",
+      text: agent.proposal
+        ? "先處理上一個提議，再給我新的事。"
+        : "我是寫好劇本的模擬 agent，現在會：寫大提琴低音線、小提琴對位、鋼琴和弦，或潤飾長笛第 5–6 小節。",
+    });
+  }
+  renderChat();
+});
+
+// ---------------------------------------------------------------- boot
+effect(() => {
+  void project.cells.content.value;
+  void spellingCell.value;
+  void partsCell.value;
+  void others.value;
+  scheduleRender();
+});
+effect(() => {
+  void project.cells.historyEntries.value;
+  renderHistory();
+});
+new ResizeObserver(() => scheduleRender()).observe(wrap);
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", scheduleRender);
+$("#tplMenu").innerHTML =
+  TEMPLATES.map(
+    (t) => `<button role="menuitem" data-tpl="${t.id}" aria-checked="${t.id === template.id}"><b>${t.name}</b><span>${t.hint}</span></button>`,
+  ).join("") + `<p class="menunote">換範本會開一份新的樂譜，目前的改動不會保留。</p>`;
+$(".title").textContent = template.title;
+$(".tempo").textContent = `♩ = ${template.bpm}`;
+document.title = `${template.title} · 協作打譜`;
+$("#concertBtn").hidden = !parts().some((p) => INSTRUMENTS[p.instrument].transpose % 12 !== 0);
+document.querySelectorAll<HTMLButtonElement>(".chips button").forEach((b) => {
+  const task = TASKS.find((t) => t.id === b.dataset.task);
+  b.hidden = !task || !parts().some((p) => p.instrument === task.instrument);
+});
+if (![...document.querySelectorAll<HTMLButtonElement>(".chips button")].some((b) => !b.hidden))
+  messages.push({ who: "agent", text: "這個範本還沒有寫好的劇本；你可以先自己寫，或回到「小練習曲」看我怎麼一起編。" });
+renderChat();
+renderPanel();
+requestAnimationFrame(frame);
+
+(async () => {
+  await document.fonts.ready;
+  scheduleRender();
+  const status = $("#loadSt");
+  try {
+    const ps = parts();
+    let done = 0;
+    const zones = await Promise.all(
+      ps.map(async (p) => {
+        const z = await loadZones(context, p.instrument);
+        done++;
+        status.textContent = `載入音色 ${done}/${ps.length}`;
+        return z;
+      }),
+    );
+    ps.forEach((p, i) => project.setTrackSampler(p.trackId, { zones: zones[i] }));
+    project.clearHistory();
+    workspace = await Workspace.create(context, project, { destination: context.destination });
+    workspace.loop.setRegion({ startBeat: 0, endBeat: measures() * BEATS_PER_MEASURE });
+    workspace.loop.setEnabled(true);
+    status.textContent = "";
+    status.hidden = true;
+  } catch (error) {
+    status.textContent = `音色載入失敗：${(error as Error).message}`;
+  }
+  renderPanel();
+})();
+
+Object.assign(window, {
+  __score: {
+    project,
+    parts,
+    agent,
+    get layout() {
+      return layout;
+    },
+    get selection() {
+      return selection;
+    },
+    measuresPerSystem,
+  },
+});
