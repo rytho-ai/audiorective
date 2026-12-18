@@ -4,6 +4,8 @@ title: "DAW: Session and Clip Launcher"
 
 A session view: scenes of clip slots that launch on the beat, and a way to record a performance into the arrangement.
 
+When you copy a [warped audio clip](./daw-arrange.md#warped-audio) into a slot, it follows the song tempo at one steady speed. Use `stretch` to preserve pitch or `repitch` to change pitch with speed. Uneven warp markers apply only in Arrangement. An unwarped slot plays at its original speed.
+
 ## Step Sequencer
 
 `workspace.transport` is the Workspace's Clock. Attach your own `StepSequencer` with `workspace.transport.attach(seq)`, and it follows the Workspace's beats and tempo. Route each lane's `output` (or your `onHit` voices) to a mix path of your choice. Call the returned detach function, or `seq.dispose()`, to remove only this sequencer. An attached pattern lives in the app session and is not saved. Clips in the Arrangement belong to the Project and are saved.

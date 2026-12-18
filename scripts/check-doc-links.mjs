@@ -30,6 +30,7 @@ export function linksIn(text) {
 /** Problems found in `files` (absolute paths): `{ file, line, target, problem }`. */
 export function checkLinks(files, base = root) {
   const cache = new Map();
+  let appSlugs;
   const anchorsOf = (file) => {
     if (!cache.has(file)) cache.set(file, anchors(read(file)));
     return cache.get(file);
@@ -41,11 +42,19 @@ export function checkLinks(files, base = root) {
       let local = null;
       if (path.startsWith("/") && !path.startsWith("//")) {
         // A site route: /docs/<page> is docs/<page>.md, /showroom[/<demo>] is an Astro page.
-        const route = path.split("#")[0].replace(/\/+$/, "");
+        const route = path.split(/[?#]/)[0].replace(/\/+$/, "");
         const hash = path.includes("#") ? path.slice(path.indexOf("#")) : "";
         const page = /^\/docs\/([\w-]+)$/.exec(route);
         if (page) path = join(base, "docs", `${page[1]}.md`) + hash;
-        else if (route === "/showroom" || route.startsWith("/showroom/")) {
+        else if (route === "/apps" || route === "/examples") {
+          local = join(base, "apps/web/src/pages", route.slice(1) + ".astro");
+          if (!existsSync(local)) problems.push({ file: rel(file, base), line, target, problem: "no gallery page" });
+          continue;
+        } else if (route.startsWith("/showroom/apps/")) {
+          appSlugs ??= new Set(JSON.parse(read(join(base, "apps/web/src/data/apps.json"))).map((app) => app.slug));
+          if (!appSlugs.has(route.slice("/showroom/apps/".length))) problems.push({ file: rel(file, base), line, target, problem: "no bundled app" });
+          continue;
+        } else if (route === "/showroom" || route.startsWith("/showroom/")) {
           const demo = route.slice("/showroom/".length);
           const dir = join(base, "apps/web/src/pages/showroom");
           const ok = demo === "" || existsSync(join(dir, `${demo}.astro`)) || existsSync(join(dir, demo, "index.astro"));

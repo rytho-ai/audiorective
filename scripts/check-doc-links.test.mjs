@@ -48,3 +48,12 @@ test("site routes and github blob links are checked against the tree", () => {
   };
   assert.deepEqual(problems(files), ["2:/docs/nope", "4:https://github.com/audiorective/audiorective/blob/main/docs/b.md#gone"]);
 });
+
+test("gallery pages and app launches must exist, including launches with query strings", () => {
+  const files = {
+    "docs/a.md": "[app](/showroom/apps/test/?controller)\n[missing](/showroom/apps/gone/)\n[apps](/apps/?q=test)\n[examples](/examples/)",
+    "apps/web/src/data/apps.json": JSON.stringify([{ slug: "test" }]),
+    "apps/web/src/pages/apps.astro": "",
+  };
+  assert.deepEqual(problems(files), ["2:/showroom/apps/gone/", "4:/examples/"]);
+});

@@ -1,0 +1,79 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+interface Props {
+  title: "Apps" | "Examples";
+  description: string;
+  count: number;
+}
+const { title, description, count } = Astro.props;
+---
+
+<BaseLayout title={title} description={description}>
+  <main>
+    <header>
+      <div>
+        <p class="label">
+          Audiorective / {String(count).padStart(2, "0")} {title}
+        </p>
+        <h1>{title === "Apps" ? "Play the collection." : "Explore the parts."}</h1>
+      </div>
+      <div>
+        <p>{description}</p>
+        {title === "Apps" ? <a href="/examples/">Explore code examples →</a> : <a href="/apps/">Browse complete apps →</a>}
+      </div>
+    </header>
+    <slot />
+  </main>
+</BaseLayout>
+<style>
+  main {
+    max-width: 1200px;
+    margin: auto;
+    padding: 0 40px 96px;
+  }
+  header {
+    display: grid;
+    grid-template-columns: 3fr 2fr;
+    align-items: end;
+    gap: 32px;
+    padding: 60px 0 36px;
+    border-bottom: 1px solid var(--line);
+  }
+  p {
+    margin: 0;
+    color: var(--fg-dim);
+    line-height: 1.55;
+  }
+  .label,
+  a {
+    font: 12px/1.5 var(--mono);
+    color: var(--accent);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  a {
+    display: inline-block;
+    margin-top: 12px;
+    text-decoration: none;
+    color: var(--accent-2);
+  }
+  a:hover {
+    text-decoration: underline;
+  }
+  h1 {
+    margin: 12px 0 0;
+    font: 600 clamp(42px, 5.2vw, 74px)/1 var(--display);
+    letter-spacing: -0.02em;
+    text-transform: uppercase;
+  }
+  @media (max-width: 760px) {
+    main {
+      padding: 0 16px 60px;
+    }
+    header {
+      grid-template-columns: 1fr;
+      gap: 16px;
+      padding: 32px 0 24px;
+    }
+  }
+</style>

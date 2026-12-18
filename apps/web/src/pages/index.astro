@@ -38,17 +38,8 @@ const packageGroups = [
     ["devtools", "Devtools", "Measure latency, levels and clicks in tests.", "/docs/devtools"],
   ]],
 ];
-const apps = [
-  ["daw-studio", "A browser DAW", "Arrangement, clip launcher, recording, rack and plug-in inserts, automation.", ["daw", "launcher", "recorder", "rack", "host"]],
-  ["dj-booth", "Two-deck DJ console", "Beat and key analysis, isolator EQ, crossfader, headphone cue.", ["player", "analysis", "effects"]],
-  ["guitar-studio", "Pedalboard, amp and cab", "Live input, effect pedals, a cabinet convolver and a tuner.", ["recorder", "effects", "analysis"]],
-  ["slab-sampler", "Performance sampler", "Pads, a step sequencer, sidechain ducking and skip-back capture.", ["pads", "clock", "recorder"]],
-  ["skiff-rack", "Modular synth", "Patch modules with cables; a sequencer drives the voices.", ["rack", "synth", "clock"]],
-  ["draw-synth", "Draw your own wave", "Draw the waveform and harmonics, then play them.", ["synth", "midi", "clock"]],
-  ["rhythm-game", "Rhythm game", "Notes on a highway, judged against what you hear.", ["clock", "midi", "sequencer"]],
-  ["auto-pitch", "Live pitch correction", "Track a voice and pull it to the nearest note.", ["analysis", "effects", "recorder"]],
-  ["earshot-gallery", "Walkable sound gallery", "Spatial audio in a 3D room, with a React HUD.", ["threejs", "react"]],
-];
+import apps from "../data/apps.json";
+import AppGrid from "../components/AppGrid.astro";
 ---
 
 <BaseLayout
@@ -71,12 +62,12 @@ const apps = [
           <a class="cta cta--primary" href="/docs/overview">
             Get started <span aria-hidden="true">↗</span>
           </a>
-          <a class="cta" href="#packages">
-            Explore the primitives
+          <a class="cta" href="/apps/">
+            Explore the apps
           </a>
         </div>
         <div class="hero-caption">
-          <span class="status-dot"></span> 21 packages · 9 example apps · Agent skills
+          <span class="status-dot"></span> 21 packages · {apps.length} apps · Agent skills
         </div>
       </div>
       <div class="hero-demo">
@@ -326,43 +317,13 @@ const { tonic, mode } = await key(pcm);`}</code></pre>
             to a full app.
           </h2>
         </div>
-        <p>Nine apps in the repository use only the public packages. Each one is a worked example of how the pieces fit. Open any of them here, or read its source.</p>
+        <p>Scratch a song to knit a scarf, play a glass piano or build a musical pinball machine. Open a project to play it, then follow the source to see how it works.</p>
       </div>
-      <div class="package-grid">
-        {apps.map(([name, title, description, uses]) => (
-          <article class="package-card app-card">
-            <div class="package-id">
-              <code>{name}</code>
-            </div>
-            <h3>
-              <a class="app-open" href={`/showroom/apps/${name}/${name === "daw-studio" ? "?project=demo" : ""}`}>
-                {title}
-              </a>
-            </h3>
-            <p>{description}</p>
-            <p class="app-uses">{uses.join(" · ")}</p>
-            <div class="app-links">
-              <span class="app-open-label" aria-hidden="true">
-                <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M4 2.5v11l9-5.5z" fill="currentColor" /></svg>
-                Open app
-              </span>
-              <a class="app-source" href={`https://github.com/audiorective/audiorective/tree/${sourceRef}/apps/${name}`} aria-label={`Source of ${title} on GitHub`}>
-                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-                  <path
-                    fill="currentColor"
-                    d="M8 0C3.58 0 0 3.58 0 8a8 8 0 0 0 5.47 7.59c.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.93-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.72 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.78-.2-3.65-.89-3.65-3.96 0-.87.31-1.59.83-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.28.82 2.15 0 3.08-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8Z"
-                  />
-                </svg>
-                Source
-              </a>
-            </div>
-          </article>
-        ))}
-      </div>
+      <AppGrid featured />
       <div class="section-footer">
-        <span class="muted">Each app runs in your browser; the DAW opens on its demo song.</span>
-        <a href="/showroom#apps">
-          See them all in the Showroom <span aria-hidden="true">↗</span>
+        <span class="muted">Runs in your browser. Source included.</span>
+        <a href="/apps/">
+          Browse all {apps.length} apps <span aria-hidden="true">↗</span>
         </a>
       </div>
     </section>
@@ -384,7 +345,7 @@ Then read .agents/skills/audiorective/SKILL.md and follow it.
 Build: a 16-step drum machine with a React UI.`}</code></pre>
         <h3>From a primitive to an application</h3>
         <p>The app-building skill covers playback, timing, and integration. The processor-authoring skill covers parameters, graph wiring, and cleanup for custom instruments and effects.</p>
-        <a href={`https://github.com/audiorective/audiorective/tree/${sourceRef}/skills`}>Read the skills ↗</a>
+        <a href={`https://github.com/rytho-ai/audiorective/tree/${sourceRef}/skills`}>Read the skills ↗</a>
       </div>
     </section>
     <section class="feature-section start-section" id="start">
@@ -396,7 +357,7 @@ Build: a 16-step drum machine with a React UI.`}</code></pre>
           <a class="cta cta--primary" href="/docs/overview">
             Play your first tone ↗
           </a>
-          <a class="cta" href="/showroom">
+          <a class="cta" href="/examples/">
             More working examples
           </a>
         </div>
@@ -405,7 +366,7 @@ Build: a 16-step drum machine with a React UI.`}</code></pre>
         <span class="tool-label">START WITH CORE</span>
         <pre><code>npm install @audiorective/core</code></pre>
         <p>The groovebox also uses clock, effects, and React bindings.</p>
-        <a href={`https://github.com/audiorective/audiorective/tree/${sourceRef}/apps/web/src/components/landing`}>Read the demo source ↗</a>
+        <a href={`https://github.com/rytho-ai/audiorective/tree/${sourceRef}/apps/web/src/components/landing`}>Read the demo source ↗</a>
       </div>
     </section>
   </main>

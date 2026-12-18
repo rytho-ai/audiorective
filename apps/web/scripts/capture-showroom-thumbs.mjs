@@ -11,6 +11,8 @@ import { createServer } from "node:http";
 import { extname, join, normalize } from "node:path";
 import { chromium } from "playwright";
 
+import catalog from "../src/data/apps.json" with { type: "json" };
+
 const here = new URL(".", import.meta.url).pathname;
 const site = join(here, "../dist");
 const out = join(here, "../public/showroom/thumbs");
@@ -52,10 +54,7 @@ const APPS = {
   "dj-booth": async () => wait(6000), // both starter tracks load
   "slab-sampler": async () => wait(4000),
   "skiff-rack": async () => wait(2000),
-  "guitar-studio": async (page) => {
-    await page.locator(".first-sound").click();
-    await wait(2000);
-  },
+
   "draw-synth": async () => wait(2000),
   "auto-pitch": async () => wait(2000),
   "rhythm-game": async () => wait(2000),
@@ -91,7 +90,7 @@ if (!existsSync(join(site, "showroom/apps"))) throw new Error("Build the site an
 const only = process.argv.slice(2);
 const server = await serve();
 const base = `http://127.0.0.1:${server.address().port}`;
-const browser = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"] });
+const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader", "--autoplay-policy=no-user-gesture-required"] });
 const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "en-US" });
 
 for (const [name, act] of Object.entries(DEMOS)) {
@@ -111,11 +110,15 @@ for (const [name, act] of Object.entries(DEMOS)) {
   await page.close();
   console.log(`demo-${name}.jpg`);
 }
-for (const [name, act] of Object.entries(APPS)) {
+for (const { slug: name, query = "" } of catalog) {
   if (only.length && !only.includes(name)) continue;
   const page = await context.newPage();
-  await page.goto(`${base}/showroom/apps/${name}/${name === "daw-studio" ? "?project=demo" : ""}`, { waitUntil: "load" });
-  await act(page);
+  await page.goto(`${base}/showroom/apps/${name}/${query}`, { waitUntil: "load" });
+  if (APPS[name]) await APPS[name](page);
+  else {
+    await page.locator(".first-sound").click({ timeout: 10000 });
+    await wait(2200);
+  }
   await page.screenshot({ path: join(out, `app-${name}.jpg`), clip: { x: 0, y: 0, width: 1280, height: 800 }, type: "jpeg", quality: 82 });
   await page.close();
   console.log(`app-${name}.jpg`);

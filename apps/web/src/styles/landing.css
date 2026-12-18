@@ -656,11 +656,6 @@
   color: var(--fg-dim);
   margin: 0 0 10px;
 }
-.app-uses {
-  margin-top: 16px;
-  font: 11px/1.5 var(--mono);
-  color: var(--accent-2) !important;
-}
 /* A group's grid draws its own cell borders, so a row it does not fill stays empty. */
 .package-group .package-grid {
   background: none;
@@ -740,83 +735,5 @@
   }
   .meter-label {
     grid-column: 1 / -1;
-  }
-}
-
-/* An app card opens the app (its title link stretches over the card); the Source link sits above that. */
-.app-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-}
-.app-card h3 a {
-  color: inherit;
-  text-decoration: none;
-}
-.app-card h3 a::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-}
-.app-card h3 a:focus-visible {
-  outline: none;
-}
-.app-card:has(h3 a:focus-visible) {
-  outline: 2px solid var(--accent-2);
-  outline-offset: -2px;
-}
-.app-links {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: auto;
-  padding-top: 16px;
-  border-top: 1px solid var(--line);
-}
-.app-card .app-uses {
-  margin-bottom: 20px;
-}
-.app-open-label,
-.landing a.app-source {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 34px;
-  padding: 0 12px;
-  border-radius: 2px;
-  font: 500 12px/1 var(--body);
-  transition:
-    background-color 0.15s,
-    border-color 0.15s,
-    color 0.15s;
-}
-.app-open-label {
-  background: var(--accent);
-  border: 1px solid var(--accent);
-  color: var(--bg);
-}
-.app-card:hover .app-open-label {
-  background: #f8c27a;
-  border-color: #f8c27a;
-}
-.landing a.app-source {
-  position: relative;
-  z-index: 1;
-  border: 1px solid #626963;
-  color: var(--fg-dim);
-  text-decoration: none;
-}
-.landing a.app-source:hover {
-  border-color: var(--fg);
-  color: var(--fg);
-}
-.landing a.app-source:focus-visible {
-  outline: 2px solid var(--accent-2);
-  outline-offset: 2px;
-}
-@media (prefers-reduced-motion: reduce) {
-  .app-open-label,
-  .landing a.app-source {
-    transition: none;
   }
 }

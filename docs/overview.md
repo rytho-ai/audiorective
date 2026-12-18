@@ -82,7 +82,7 @@ Start with `core`. The table below points to the page for each job.
 | Let an AI agent drive my page                      | [MCP](./mcp.md)                                                                                                                             |
 | Plan a whole app with several sources and UIs      | [Designing Audio Apps](./designing-audio-apps.md)                                                                                           |
 
-[Installation](./installation.md) lists every package by layer, with its peer dependencies and environment requirements. The [showroom](/showroom) has working examples with source links.
+[Installation](./installation.md) lists every package by layer, with its peer dependencies and environment requirements. Try a technique in [Examples](/examples/) or find a complete project in [Apps](/apps/). Both link to source code.
 
 ## Use the agent skills
 

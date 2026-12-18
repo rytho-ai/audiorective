@@ -188,6 +188,10 @@ When no package or widget matches, build on core with your own `AudioProcessor`;
 
 ## What to read next
 
+For runnable source, use [Examples](https://audiorective-showroom.vercel.app/examples/) for a single technique or [Apps](https://audiorective-showroom.vercel.app/apps/) for a whole project. Search Apps by package.
+
+For per-voice expression, see `apps/glass-piano/src/main.js` (gain) and `apps/glass-trumpet/src/main.js` (pitch). For Session tempo changes, see `daw-session.md` and the warped audio section in `daw-arrange.md`.
+
 Open the one page the task needs; read the section, not the whole file.
 
 | If you're doing…                                                                                                                                                              | Read                                                         |

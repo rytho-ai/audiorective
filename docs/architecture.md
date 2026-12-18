@@ -55,7 +55,7 @@ A class that only holds structured state must **not** extend `AudioProcessor`. U
 Packages sit in four layers. An import points down, never up, and never sideways inside a layer.
 
 ```
-Layer 4  Apps          apps/daw-studio, apps/skiff-rack, apps/slab-sampler, apps/earshot-gallery, apps/guitar-studio, apps/rhythm-game, apps/auto-pitch, apps/draw-synth, apps/dj-booth, a drum machine, a project-file tool, your app
+Layer 4  Apps          DAW Studio, Glass Piano, Music Pinball, your app
 Layer 3  Project and   widgets  ∥  daw (daw/runtime, daw/dawproject, daw/project)
          interaction
 Layer 2  Capabilities  clock, midi, effects, host, player, recorder,
@@ -78,6 +78,8 @@ Side     (core only)   react, threejs, playcanvas, devtools
 | `core`              | nothing                                                                                         | everything                                                   |
 
 `pnpm check:layers` enforces these edges over the real import graph. A new edge between capability modules needs a written reason.
+
+Browse the [apps](/apps/) by package to see how a complete project combines these layers. For a single technique, start with the [examples](/examples/).
 
 ### Three kinds of capability module
 

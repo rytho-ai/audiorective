@@ -1,8 +1,9 @@
 ---
 const links = [
   { label: "Docs", href: "/docs/overview" },
-  { label: "Showroom", href: "/showroom" },
-  { label: "GitHub ↗", href: "https://github.com/audiorective/audiorective" },
+  { label: "Examples", href: "/examples" },
+  { label: "Apps", href: "/apps" },
+  { label: "GitHub ↗", href: "https://github.com/rytho-ai/audiorective" },
 ];
 ---
 
@@ -14,7 +15,7 @@ const links = [
   <ul>
     {links.map((link) => (
       <li>
-        <a href={link.href} aria-current={Astro.url.pathname.startsWith(link.href) ? "page" : undefined}>
+        <a href={link.href} aria-current={(Astro.url.pathname.startsWith(link.href) || (link.href === "/examples" && Astro.url.pathname.startsWith("/showroom/"))) ? "page" : undefined}>
           {link.label}
         </a>
       </li>
@@ -69,7 +70,7 @@ const links = [
   li a[aria-current] {
     color: var(--accent);
   }
-  @media (max-width: 440px) {
+  @media (max-width: 560px) {
     .site-nav {
       padding: 18px 20px;
       gap: 12px;
