@@ -43,6 +43,8 @@ const reopened = await openWorkspace(context, bytes, {
 // Inspect reopened.cells.warnings.value and reopened.project before playing.
 ```
 
+For a song built from remote recordings, [play while recordings download](./daw.md#play-while-recordings-download). Create the Workspace from the Project and let ready tracks play. If the first beat needs a particular recording, await its `media.loaded` before calling `workspace.play()`.
+
 A file from another application may hold compressed audio. `openWorkspace` and `workspace.open` decode it before the song starts (see `openWorkspace` in the Reference). With `openDawProject` alone (Node, no decoder), such clips have `clip.media.pending` set to `true`. You can move, trim and save them but not play them, and `Workspace.create` cannot play them either, so open the file with `openWorkspace`.
 
 To put a plug-in on a track from a bundle URL alone, use `workspace.addWebClapDevice(trackId, bundleUrl)`. It loads the bundle once to read its identity, so you copy no descriptor field by hand.

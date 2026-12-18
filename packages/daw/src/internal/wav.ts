@@ -46,9 +46,10 @@ export function wavMediaEntry(path: string, media: AudioMedia, startFrame: numbe
     path,
     size: header.length + frameCount * stride,
     async *chunks() {
+      const blob = await media.loaded;
       yield header;
       for (let at = start; at < end; at += 1024 * 1024) {
-        const bytes = new Uint8Array(await media.blob.slice(at, Math.min(end, at + 1024 * 1024)).arrayBuffer());
+        const bytes = new Uint8Array(await blob.slice(at, Math.min(end, at + 1024 * 1024)).arrayBuffer());
         if (!bytes.length) throw new Error("Project media asset ended before its declared frame count.");
         yield bytes;
       }
@@ -75,11 +76,12 @@ export function wavMediaStereoPairEntry(path: string, media: AudioMedia, startFr
     path,
     size: header.length + frameCount * 8,
     async *chunks() {
+      const blob = await media.loaded;
       yield header;
       for (let frame = 0; frame < frameCount; frame += 16384) {
         const count = Math.min(16384, frameCount - frame);
         const start = media.byteOffset + (startFrame + frame) * stride;
-        const source = new Uint8Array(await media.blob.slice(start, start + count * stride).arrayBuffer());
+        const source = new Uint8Array(await blob.slice(start, start + count * stride).arrayBuffer());
         if (source.length !== count * stride) throw new Error("Project media asset ended before its declared frame count.");
         const output = new Uint8Array(count * 8);
         for (let i = 0; i < count; i++) output.set(source.subarray(i * stride + pairIndex * 8, i * stride + pairIndex * 8 + 8), i * 8);

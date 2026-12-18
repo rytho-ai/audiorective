@@ -19,6 +19,7 @@ Headless project content. AudioContext and UI state are not part of the file.
 class Project {
   readonly cells: Readonly<{
     revision: ReadonlyCell<number>;
+    pendingClipIds: ReadonlyCell<readonly string[]>;
     version: ReadonlyCell<ProjectVersion>;
     history: ReadonlyCell<
       Readonly<{

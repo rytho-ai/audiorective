@@ -32,6 +32,7 @@ Most edits are methods on `Project`. Playback, live notes and rendering live on 
 
 | Job                                                    | Where                                                                                 | Read                                                                                                                                                                                                                                          |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Start playback before remote recordings arrive         | `AudioMedia`, `Workspace.create`                                                      | [Progressive loading](#play-while-recordings-download)                                                                                                                                                                                        |
 | Add, name, color and order tracks; add plug-in devices | `Project`                                                                             | [Live browser workspace](./daw-workspace.md#live-browser-workspace), [Page-made instruments](./daw-workspace.md#page-made-instruments)                                                                                                        |
 | Add, move, split, loop and link clips                  | `Project`                                                                             | [Arrange clips](./daw-arrange.md#arrange-clips-and-mix-tracks), [Linked clips](./daw-arrange.md#linked-clips), [Loop a clip](./daw-arrange.md#loop-a-clip)                                                                                    |
 | Clip volume, fades, stretch and audition               | `Project`, `Workspace`                                                                | [Clip volume and fades](./daw-arrange.md#clip-volume-and-fades), [Pitch-preserving clip stretch](./daw-arrange.md#pitch-preserving-clip-stretch)                                                                                              |
@@ -46,6 +47,39 @@ Most edits are methods on `Project`. Playback, live notes and rendering live on 
 | Play, seek, loop, live notes, pitch mute and solo      | `Workspace`                                                                           | [Live browser workspace](./daw-workspace.md#live-browser-workspace), [Apply Project edits to the live graph](./daw-workspace.md#apply-project-edits-to-the-live-graph), [Mount playback controls](./daw-workspace.md#mount-playback-controls) |
 | Save, open, render, export stems and MIDI              | `openWorkspace`, `saveWorkspace`, `renderSession`, `renderStems`, `importMidiFile`, … | [Save and reopen a project](./daw-files.md#save-and-reopen-a-project), [Render a session, export WAV](./daw-files.md#render-a-session-export-wav), [Exchange with other DAWs](./daw-files.md#exchange-with-other-daws)                        |
 | Shared selection, extensions, custom operations        | `selectionFor`, `defineExtension`, `defineOperation`                                  | [Share what is selected](./daw-editing.md#share-what-is-selected), [Extensions](./daw-editing.md#extensions)                                                                                                                                  |
+
+## Play while recordings download
+
+When your server knows each recording’s sample rate, channel count and frame count, start the downloads and build the timeline immediately. Pass the promises directly to `AudioMedia`. Call `Workspace.create` and `workspace.play()` without awaiting the downloads. Each clip keeps the same media object through delivery, undo and redo.
+
+```typescript
+import { AudioMedia, Project, Workspace } from "@audiorective/daw";
+
+const project = new Project();
+const track = project.addTrack("Vocals", "audio");
+const bytes = fetch("/takes/vocals.f32").then((response) => {
+  if (!response.ok) throw new Error("Could not download vocals");
+  return response.blob();
+});
+// Two channels, ten seconds at 48 kHz, interleaved little-endian float32 PCM.
+const vocals = new AudioMedia(bytes, 48000, 2, 480000);
+const clip = project.addAudioMediaClip(track.id, vocals, 0);
+const workspace = await Workspace.create(context, project, { destination: context.destination });
+const waiting = project.cells.pendingClipIds;
+console.log(waiting.value);
+const unsubscribe = waiting.subscribe((ids) => console.log("Waiting for audio", ids));
+await workspace.play();
+// Call unsubscribe() when the view closes.
+
+// Call on drop, even while vocals are downloading.
+function moveVocals(seconds: number) {
+  project.edit("Move vocals", () => project.moveClip(clip.id, track.id, seconds));
+}
+```
+
+The Arrangement plays ready tracks immediately. A late recording joins at the current song position, even after a seek or loop. Session slots become launchable once their audio has been read. Only the move adds an undo step. Calling `project.undo()` after delivery restores the earlier position with the recording still available. Offline mixes and streamed saves wait for the audio they need.
+
+To wait for just the vocals before pressing Play, await `vocals.loaded` first. Handle a rejected download there, too. For compressed files, decode to PCM before delivery. Opening a compressed entry inside a `.dawproject` still uses [the file loader](./daw-files.md).
 
 ## Exports
 
@@ -368,6 +402,7 @@ types: McpTool, McpToolCategory, McpToolResult, McpToolsOptions, OpSpec
 | `Project media clip needs a valid frame window and time.` / `AudioMedia needs a valid PCM frame window.` / `AudioMedia read needs a valid frame window.`                                                                  | Use integer frames inside the borrowed media and a finite project position.                                                                                                                                                                                                                                                                                                                                                                  |
 | `Project media clip needs an AudioMedia asset.`                                                                                                                                                                           | Pass an `AudioMedia` returned by a writer or constructed over a valid interleaved float32 Blob.                                                                                                                                                                                                                                                                                                                                              |
 | `AudioMediaWriter needs browser OPFS storage.` / `AudioMediaWriter lost captured frames.` / `AudioMediaWriter take does not match captured frames.`                                                                       | Use OPFS on a compatible secure origin, keep ordered recorder chunks and pass its matching `record({ onChunk })` span.                                                                                                                                                                                                                                                                                                                       |
+| `AudioMedia bytes unavailable. Await media.loaded first.`                                                                                                                                                                 | The app read `media.blob` before the download succeeded.                                                                                                                                                                                                                                                                                                                                                                                     | Await `media.loaded` and handle download or frame-window errors before reading the bytes.                                                                |
 | `AudioMedia is not decoded yet: open the project with openWorkspace so the browser decodes "…".`                                                                                                                          | The project came from `openDawProject`, which does not decode compressed audio (Ogg, MP3, FLAC, ...), and a read or a Workspace reached its clip.                                                                                                                                                                                                                                                                                            | Open the file with `openWorkspace` or `workspace.open`, which decode it with the browser before the song starts.                                         |
 | `AudioMediaWriter is closed.` / `AudioMedia is disposed.` / `AudioMedia asset ended before its declared frame count.` / `Project media asset ended before its declared frame count.`                                      | Keep the writer/media alive until saving and playback finish; verify the backing file was not truncated.                                                                                                                                                                                                                                                                                                                                     |
 | `AudioMediaWriter needs finite PCM samples.` / `AudioMedia asset has non-finite PCM samples.`                                                                                                                             | Repair invalid sample values in the source take or imported media.                                                                                                                                                                                                                                                                                                                                                                           |

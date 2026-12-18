@@ -313,7 +313,7 @@ export class ClipScheduler {
     const reads: Promise<void>[] = [];
     for (const runtime of tracks)
       for (const clip of runtime.clips)
-        if (clip.kind === "audio" && clip.warp) {
+        if (clip.kind === "audio" && clip.warp && !clip.media?.pending) {
           const start = map.beatToSeconds(clip.time);
           if (start < position + 0.5 && map.beatToSeconds(clip.time + clip.duration) > position)
             reads.push(this.warps.prepare(`track:${runtime.id}`, runtime.session?.arrangementInput ?? runtime.input, clip));
@@ -586,7 +586,14 @@ export class ClipScheduler {
     for (const track of tracks) {
       for (const stored of track.clips) {
         const clip = stored.kind === "audio" ? this.unwarped(stored, map) : stored;
-        if (clip.kind !== "audio" || !clip.media || this.isSkipped(clip) || clip.time >= position + 0.5 || position >= clip.time + clip.duration)
+        if (
+          clip.kind !== "audio" ||
+          !clip.media ||
+          clip.media.pending ||
+          this.isSkipped(clip) ||
+          clip.time >= position + 0.5 ||
+          position >= clip.time + clip.duration
+        )
           continue;
         if (clip.loop) {
           const plan = audioLoopFrames(clip as AudioClip & { loop: SecondsRange });
