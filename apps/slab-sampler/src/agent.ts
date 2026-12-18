@@ -544,7 +544,7 @@ export function agentTools(p: AgentParts): McpTool[] {
       () => {
         const bar = sb.barFrames();
         const end0 = sb.endFrame();
-        const avail = Math.max(0, Math.floor((end0 - Math.max(sb.first, sb.head - sb.cap)) / bar));
+        const avail = Math.max(0, Math.floor((end0 - sb.startFrame) / bar));
         const bars = Array.from({ length: Math.min(avail, 16) }, (_, i) => {
           const m = measure(sb.extract(end0 - (i + 1) * bar, end0 - i * bar), sr);
           return { endBack: i, peakDbFS: m.peakDbFS, rmsDbFS: m.rmsDbFS, onsets: m.onsetsSeconds.length, silent: m.silent };

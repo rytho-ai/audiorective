@@ -245,6 +245,7 @@ export class Workspace {
   private readonly warningMessages = cell<readonly string[]>(Object.freeze([]));
   private readonly warningStore = cell<readonly WorkspaceWarning[]>(Object.freeze([]));
   private readonly latencyCell = cell(0);
+  private readonly trackProcessingLatency = cell<ReadonlyMap<string, number>>(new Map());
   private readonly pitchFilterCell: Cell<PitchFilters>;
   /** The notes `playNote` started and still holds. */
   private readonly liveNotes: LiveNotes;
@@ -271,6 +272,8 @@ export class Workspace {
      * A track that needs no latency compensation gets no delay node, so a project with no latent processing builds the same graph, and renders the same samples, as one without compensation.
      */
     latency: ReadonlyCell<number>;
+    /** Own effect and plug-in delay in samples by live track ID, excluding routing and compensation. Missing after removal from the graph. */
+    trackProcessingLatency: ReadonlyCell<ReadonlyMap<string, number>>;
     /**
      * The muted and soloed pitches of each MIDI track that has any, by track ID: `{ [trackId]: { muted: [38], solo: [] } }`, pitches ascending. Set with `setPitchMute` and `setPitchSolo`;
      * not saved in the song, and replaced by `{}` when `open()` brings in another song. A new object each time a row changes.
@@ -442,8 +445,11 @@ export class Workspace {
     this.output = context.createGain();
     this.mixer = new Mixer(context, this.output, this.tracks, () => this.project, {
       warn: (message, code) => this.warn(message, code),
-      latency: (samples) => {
-        this.latencyCell.value = samples;
+      latency: (samples, own) => {
+        batch(() => {
+          this.latencyCell.value = samples;
+          this.trackProcessingLatency.value = own;
+        });
       },
     });
     this.levelMeters = new LevelMeters(context, this.output, () => [...this.tracks].map(([id, runtime]) => [id, runtime.channel] as const));
@@ -490,6 +496,7 @@ export class Workspace {
       warnings: readonlyCell(this.warningMessages),
       warningEntries: readonlyCell(this.warningStore),
       latency: readonlyCell(this.latencyCell),
+      trackProcessingLatency: readonlyCell(this.trackProcessingLatency),
       pitchFilters: readonlyCell(this.pitchFilterCell),
       session: this.sessionCell,
       auditioningClip: this.audition.cells.clip,

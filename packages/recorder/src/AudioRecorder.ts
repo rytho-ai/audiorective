@@ -11,8 +11,10 @@ import {
   type ReadonlyCell,
 } from "@audiorective/core";
 import { AUDIO_RECORDER_WORKLET, AUDIO_RECORDER_WORKLET_NAME } from "./recording/audio-recorder.worklet";
+import type { RecordedAudioChunk } from "./recording/RollingAudioBuffer";
 export * from "./MicrophoneInput";
 export * from "./placement";
+export * from "./recording/RollingAudioBuffer";
 
 /** "none" starts at once; otherwise the next boundary of an attached playing clock: "1m" a bar of its meter (4 beats in 4/4), "2m" two bars, "4n" a beat, "8n" half a beat. A call exactly on a boundary starts there, not on the next one. */
 export type Quantize = "none" | `${number}m` | `${number}n`;
@@ -132,12 +134,6 @@ export interface RecordedAudioSpan {
     /** Exclusive missing-frame boundary on the absolute AudioContext frame clock, per channel. */
     endFrame: number;
   }>[];
-}
-export interface RecordedAudioChunk {
-  /** First captured sample frame per channel on the absolute AudioContext clock. */
-  readonly startFrame: number;
-  /** Planar linear PCM, one Float32Array per channel; arrays cover equal frame counts. */
-  readonly channels: readonly Float32Array[];
 }
 
 type RecorderMessage =
