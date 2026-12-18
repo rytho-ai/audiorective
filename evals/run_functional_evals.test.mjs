@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { main, runCodexFunctional, parseGrades } from "./run_functional_evals.mjs";
+import { main, runCodexFunctional, parseGrades, trackGuideSearches } from "./run_functional_evals.mjs";
 import { createSkillReader } from "./codex-reader.mjs";
 const usage = (n = 1) => ({
   backend: "codex",
@@ -535,4 +535,30 @@ test("a mixed eval keeps routing failures in its mean while reporting a separate
   assert.match(output, /evals fully met:\s+0\/1/);
   assert.match(output, /routing failures:.*1 eval.*1 run/);
   assert.match(output, /incomplete calls:.*1 eval.*1 run/);
+});
+
+test("Claude routing accepts verified guide content from the same search only", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "guide-search-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const name = "audiorective/references/daw.md";
+  const relative = ".claude/skills/" + name;
+  const path = join(dir, relative);
+  mkdirSync(join(path, ".."), { recursive: true });
+  writeFileSync(path, "# Title\nconst clip = load()\n");
+  function search(content, { target = path, mode = "content", error = false, id = "q" } = {}) {
+    const { feed, found } = trackGuideSearches(dir, [name]);
+    feed({ type: "assistant", message: { content: [{ type: "tool_use", id: "q", name: "Grep", input: { path: target, output_mode: mode } }] } });
+    feed({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content, is_error: error }] } });
+    return [...found];
+  }
+  const line = "2-const clip = load()";
+  assert.deepEqual(search(line), [name]);
+  assert.deepEqual(search(relative + ":2:const clip = load()", { target: dir }), [name]);
+  assert.deepEqual(search(path + "-" + line, { target: dir }), [name]);
+  assert.deepEqual(search(line, { target: dir }), []);
+  assert.deepEqual(search("1:# Title"), []);
+  assert.deepEqual(search("2:unverified"), []);
+  assert.deepEqual(search(relative, { mode: "files_with_matches" }), []);
+  assert.deepEqual(search(line, { error: true }), []);
+  assert.deepEqual(search(line, { id: "unrelated" }), []);
 });

@@ -78,6 +78,41 @@ const readerConfig = (staged) => ({
   args: [join(here, "codex-reader.mjs"), "--root", staged],
   allowedTools: ["open_skill", "read_file", "list_files", "search"],
 });
+// A targeted search can return a guide's example without a separate Read.
+// Match numbered content against the staged guide, never a filename or a query.
+export function trackGuideSearches(project, required) {
+  const pending = new Map();
+  const found = new Set();
+  const guides = required.map((name) => {
+    const relative = ".claude/skills/" + name;
+    const path = join(project, relative);
+    const lines = existsSync(path) ? readFileSync(path, "utf8").split(/\r?\n/) : [];
+    return { name, relative, path, lines };
+  });
+  function feed(event) {
+    if (!guides.length || !Array.isArray(event.message?.content)) return;
+    for (const block of event.message.content) {
+      if (event.type === "assistant" && block.type === "tool_use" && block.name === "Grep" && block.input?.output_mode === "content" && block.id) {
+        pending.set(block.id, resolve(project, block.input.path || "."));
+      }
+      if (event.type !== "user" || block.type !== "tool_result") continue;
+      const target = pending.get(block.tool_use_id);
+      pending.delete(block.tool_use_id);
+      if (!target || block.is_error || typeof block.content !== "string") continue;
+      for (const line of block.content.split("\n")) {
+        for (const { name, relative, path, lines } of guides) {
+          if (found.has(name)) continue;
+          const prefix = [relative, path].find((p) => line.startsWith(p + ":") || line.startsWith(p + "-"));
+          if (!prefix && target !== path) continue;
+          const match = /^(\d+)[:-](.+)$/.exec(prefix ? line.slice(prefix.length + 1) : line);
+          if (match && lines[Number(match[1]) - 1] === match[2] && /[a-z0-9]/i.test(match[2]) && !/^\s*#/.test(match[2])) found.add(name);
+        }
+      }
+    }
+  }
+  return { feed, found };
+}
+
 function referenceRouting(item, references) {
   const required = item.required_references ?? [];
   if (!Array.isArray(required) || required.some((path) => typeof path !== "string" || !/^[^/]+\/references\/[^/]+\.md$/.test(path)))
@@ -247,7 +282,7 @@ export async function main(args = process.argv.slice(2), { codexCall = callCodex
 
   // One `claude -p` run. Resolves to { text, skills, references, turns, costUsd, usage } when the
   // run completed, and { error } when it did not (timeout, CLI failure, no result event).
-  function claude(prompt, { cwd, tools, maxTurns, useModel }) {
+  function claude(prompt, { cwd, tools, maxTurns, useModel, required = [] }) {
     return new Promise((done) => {
       const argv = [
         "-p",
@@ -272,6 +307,7 @@ export async function main(args = process.argv.slice(2), { codexCall = callCodex
       const tracker = createUsageTracker();
       const skills = new Set();
       const references = new Set();
+      const searches = trackGuideSearches(cwd, required);
       const timer = setTimeout(() => {
         timedOut = true;
         child.kill("SIGKILL");
@@ -291,6 +327,7 @@ export async function main(args = process.argv.slice(2), { codexCall = callCodex
           }
           if (event.type === "result") result = event;
           tracker.feed(event);
+          searches.feed(event);
           const blocks = event?.message?.content;
           if (event.type !== "assistant" || !Array.isArray(blocks)) continue;
           for (const b of blocks) {
@@ -314,6 +351,7 @@ export async function main(args = process.argv.slice(2), { codexCall = callCodex
           text: String(result.result ?? ""),
           skills: [...skills],
           references: [...references].sort(),
+          searched: [...searches.found],
           turns: result.num_turns,
           costUsd: result.total_cost_usd,
           usage: tracker.finish(result),
@@ -327,10 +365,18 @@ export async function main(args = process.argv.slice(2), { codexCall = callCodex
     if (backend === "codex")
       return runCodexFunctional(item, { skillName, staged, model, graderModel, reasoningEffort, graderReasoningEffort, timeoutMs, call: codexCall });
     const start = Date.now();
-    const solved = await claude(item.prompt + SOLVER_NOTE, { cwd: project, tools: "Skill,Read,Glob,Grep", maxTurns: 40, useModel: model });
+    referenceRouting(item, []);
+    const solved = await claude(item.prompt + SOLVER_NOTE, {
+      cwd: project,
+      required: item.required_references,
+      tools: "Skill,Read,Glob,Grep",
+      maxTurns: 40,
+      useModel: model,
+    });
     const elapsedMs = Date.now() - start;
     if (solved.error) return { error: `solver: ${solved.error}` };
-    const routing = referenceRouting(item, solved.references);
+    const routing = referenceRouting(item, [...new Set([...solved.references, ...solved.searched])]);
+    if (solved.searched.length) routing.searchedReferences = solved.searched;
     const solverUsage = solved.usage;
     if (!solved.text.trim()) return { error: "solver: empty answer", solverUsage };
     if (!routing.passed) return { answer: solved.text, solverUsage, references: solved.references, routing, costUsd: solved.costUsd };

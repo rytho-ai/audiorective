@@ -110,6 +110,8 @@ The trigger and functional runners start `claude -p` with `--setting-sources pro
 
 A functional case can declare `required_references`, for example `["audiorective/references/launcher.md"]`. The runner checks each solver run's own reads before calling its grader. A missing reference leaves the answer and usage available, skips grading that run, reports `routing[].missingReferences`, and makes the command fail independently of expectation scores. The cross-run `references` union is a display summary and cannot satisfy another run's requirement. Each routing-failed run counts as unmet in every expectation mean; a missing route cannot disappear from the summary denominator. The summary reports routing failures separately from incomplete calls.
 
+For Claude, a content search also counts when a numbered, non-heading line matches the staged guide exactly. The runner pairs each result with its search call. File lists, counts and failed searches do not qualify. See `routing[].searchedReferences` for this evidence. The comparison tables still count explicit Read requests only.
+
 ## Compare how agents find app implementations
 
 The main skill owns task routing, a minimal starting example and rules shared across packages. Keep detailed choices in `docs/capabilities.md`, API contracts in package guides and interactions in `apps/<slug>/README.md`. The app index in `skills/audiorective/references/apps.md` lists pattern headings. Each app directory beside it links to the original README and src. Add both relative links when adding a showroom app. Run the staging tests to catch missing files and stale headings.
@@ -155,3 +157,11 @@ The report compiles replies against built workspace declarations without executi
 ```sh
 node --test evals/app-comparison.test.mjs evals/codex-reader.test.mjs evals/run_functional_evals.test.mjs
 ```
+
+### Check navigation across the app catalog
+
+Use one fresh solver per entry in `apps/web/src/data/apps.json`. Substitute the catalog title and the first pattern heading under “Patterns to Explore” in its README.
+
+> Using the installed Audiorective skill, investigate {title} for this interaction: “{pattern}”. Inspect source files and explain in under 140 words how the app connects its own logic to the public package. Cite two source paths with their roles. No new code.
+
+Score two criteria separately. Does the answer cite two distinct files in the app and explain how they work together? Does it distinguish a specific public package or API from app-owned logic? Separately check the tool trace for reads of two distinct files under the matching app’s `src/`. A citation alone does not show that the solver opened a file. This probe names the app, so it measures navigation after discovery. Use the interaction prompts above to test implementation without naming the app.
