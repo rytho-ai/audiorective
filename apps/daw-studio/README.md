@@ -23,9 +23,9 @@ All packages below use the `@audiorective/` scope.
 
 ### Sync the playhead with what listeners hear
 
-A DJ deck can show the next beat before it reaches the speakers. DAW Studio subtracts processing and output latency when drawing the playhead, even across loop boundaries. Seeking still uses the project clock.
+When a drum loop repeats, the arrangement playhead should cross the first kick just as you hear it. DAW Studio accounts for processing and output latency when drawing the playhead, even as the loop wraps. Seeking still uses the project clock.
 
-[`audiblePosition()`](./src/audible-position.ts) · [Audio and page time](../../docs/core-time.md)
+[`renderPlayhead()`](./src/views/arrange/playhead.ts) · [`audiblePosition()`](./src/audible-position.ts) · [Audio and page time](../../docs/core-time.md)
 
 ### Turn live loops into an editable arrangement
 
