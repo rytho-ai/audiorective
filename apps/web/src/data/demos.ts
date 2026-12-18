@@ -123,8 +123,8 @@ export const apps: App[] = [
     packages: ["rack", "synth", "clock"],
   },
   {
-    slug: "guitar-rig",
-    title: "Guitar Rig",
+    slug: "guitar-studio",
+    title: "Guitar Studio",
     blurb: "Plug in and play through pedals, an amp, a cabinet and a tuner.",
     packages: ["recorder", "effects", "analysis"],
   },

@@ -115,7 +115,7 @@ const CAPABILITIES = {
     helpers: { "StepSequencer.ts": ["notation.ts", "sounds.ts"], "sounds.ts": ["notation.ts"] },
     private: ["notation.ts", "sounds.ts"],
   },
-  launcher: { entry: "ClipLauncher.ts", helpers: { "ClipLauncher.ts": ["types.ts"] }, private: ["types.ts"] },
+  launcher: { entry: "ClipLauncher.ts", helpers: { "ClipLauncher.ts": ["types.ts", "stretch.ts"] }, private: ["types.ts", "stretch.ts"] },
 };
 
 /** Packages that may import `@audiorective/core*` and nothing else of ours. */
@@ -132,6 +132,9 @@ const DAW_PROJECT = [
   "modulation.ts",
   "media.ts",
   "clip-time-map.ts",
+  "clip-warp.ts",
+  "warp-from-beats.ts",
+  "varispeed.ts",
   "clip-loop.ts",
   "tempo-map.ts",
   "tuning.ts",
@@ -175,6 +178,7 @@ const DAW_RUNTIME = [
   "mixer.ts",
   "audition.ts",
   "clip-stretch.ts",
+  "warp-playback.ts",
   "take-placement.ts",
   "track-reconcile.ts",
   "track-effects.ts",

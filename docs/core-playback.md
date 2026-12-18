@@ -110,6 +110,22 @@ Each option and field is described in the [Reference](#reference).
 const voice = playSound(ctx, zap, bus, { when, velocity: 1, pitch: 0, duration: 0.25 }, { release: 0.01 });
 ```
 
+For a sampled instrument, keep the returned handle for each finger. Bend only the second note, then soften it relative to its live level. Check the result before scheduling another change.
+
+```typescript
+import type { Sampler } from "@audiorective/core";
+
+function duet(sampler: Sampler, start: number) {
+  const left = sampler.noteOn(60, { when: start, loop: true });
+  const right = sampler.noteOn(60, { when: start + 0.2, loop: true });
+  function bend(when: number) {
+    if (!right?.express?.({ pitchCents: 200, gainFactor: 0.5, when, ramp: 0.05 })) return false;
+    return right.express({ pitchCents: 0, gain: 1, when: when + 0.3, ramp: 0.05 });
+  }
+  return { left, right, bend };
+}
+```
+
 ## BufferPlayer and its `rate`
 
 `BufferPlayer` keeps one source alive for the whole play session, so its `rate` is a real schedulable `AudioParam`. Ramp it for tempo and pitch moves such as a vinyl spin-down.
@@ -402,16 +418,18 @@ interface Voice {
   readonly playing: ReadonlyCell<boolean>;
   readonly started: ReadonlyCell<boolean>;
   stop(when?: number): void;
+  express?(target: { pitchCents?: number; gain?: number; gainFactor?: number; when?: number; ramp?: number }): boolean;
 }
 ```
 
-| Member    | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `note`    | MIDI note it plays, or null when made by `trigger`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `when`    | Audio-context seconds it starts.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `playing` | True until it has ended (stopped, stolen, choked, or ran out), including while it is still scheduled ahead.                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `started` | False while the voice is scheduled ahead, true once the context clock has reached `when` (a timer aligned to audio time flips it); a voice stopped before it starts stays false.                                                                                                                                                                                                                                                                                                                                            |
-| `stop()`  | Fades out over the player's `release` from `when` (default now), then ends. With no time or a past time the voice ends for its callers at once (`playing` is false and the player's voice count drops) while the nodes ring out over `release` and then disconnect. A later `stop(when)` replaces an earlier pending one, like `AudioScheduledSourceNode.stop`. Stopping a voice that has not started yet drops it silently (`playing` goes false, `started` stays false). Calling it again after the release does nothing. |
+| Member      | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `note`      | MIDI note it plays, or null when made by `trigger`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `when`      | Audio-context seconds it starts.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `playing`   | True until it has ended (stopped, stolen, choked, or ran out), including while it is still scheduled ahead.                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `started`   | False while the voice is scheduled ahead, true once the context clock has reached `when` (a timer aligned to audio time flips it); a voice stopped before it starts stays false.                                                                                                                                                                                                                                                                                                                                            |
+| `stop()`    | Fades out over the player's `release` from `when` (default now), then ends. With no time or a past time the voice ends for its callers at once (`playing` is false and the player's voice count drops) while the nodes ring out over `release` and then disconnect. A later `stop(when)` replaces an earlier pending one, like `AudioScheduledSourceNode.stop`. Stopping a voice that has not started yet drops it silently (`playing` goes false, `started` stays false). Calling it again after the release does nothing. |
+| `express()` | Change one built-in buffer voice. Returns false after release or for a time at or beyond its stop. Supply pitch or one gain field. Omitted lanes keep their schedules.                                                                                                                                                                                                                                                                                                                                                      |
 
 <!-- /api -->
 

@@ -187,6 +187,7 @@ export interface Shell {
   on(ev: "bank", fn: (bank: BankLetter) => void): () => void;
   on(ev: "knob", fn: (id: KnobId, value: number) => void): () => void;
   on(ev: "encoder", fn: (delta: number) => void): () => void;
+  controlBounds(id: ControlId): DOMRect | null;
   screen: Screen;
   /** `level` (0..1) is used with state "level". */
   light(id: ControlId, state: LightState, color?: string, level?: number): void;

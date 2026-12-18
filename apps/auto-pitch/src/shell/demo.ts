@@ -97,10 +97,10 @@ export function startDemo(shell: Shell) {
           { label: "Processing", ms: 10.7 },
           { label: "Output", ms: 10.7 },
         ],
-        detail: "(Demo data, not measured) The browser cannot report input latency, so it shows as —.",
+        detail: "Simulated data. Input latency is unavailable.",
       },
     });
-    shell.setFootnote("(Demo data)");
+    shell.setFootnote(" (Simulated data)");
   };
   const stop = () => {
     clearInterval(timer);
@@ -110,10 +110,7 @@ export function startDemo(shell: Shell) {
   shell.on("source", (s) => {
     if (s === "mic") {
       stop();
-      shell.showMessage(
-        "denied",
-        "Microphone permission was denied. Allow the microphone in the address bar and try again, or use the test voice first.",
-      );
+      shell.showMessage("denied", "Microphone blocked. Allow access or use Test voice.");
     } else {
       shell.clearMessage();
       start();

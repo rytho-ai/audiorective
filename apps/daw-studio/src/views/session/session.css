@@ -270,6 +270,7 @@
 }
 
 .slot {
+  background: color-mix(in srgb, var(--c) 20%, transparent);
   position: relative;
   display: flex;
   align-items: center;
@@ -298,6 +299,22 @@
   font-size: 12px;
   font-weight: 500;
 }
+/* a warped clip follows the song tempo here too: the same mark as on a timeline clip, at the right end of the slot */
+.slot .warp-badge {
+  flex: none;
+  margin-left: auto;
+  display: grid;
+  place-items: center;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--clip-ink) 55%, transparent);
+  color: var(--on-clip);
+  font-size: 11px;
+  line-height: 1;
+  pointer-events: none;
+}
 .slot-play {
   flex: none;
   width: 20px;
@@ -320,7 +337,7 @@
   left: 0;
   bottom: 0;
   height: 3px;
-  width: 0;
+  width: var(--played, 0%);
   background: var(--sounding);
 }
 /* playing = "sounding" colour (never track colour, never orange) */
@@ -520,6 +537,7 @@
     display: none;
   }
   .slot {
+    --launch-width: 25px;
     gap: 6px;
     padding: 0 6px 0 6px;
   }
@@ -540,4 +558,78 @@
     width: 8px;
     height: 8px;
   }
+}
+
+/* Keep the grid metrics and hit areas identical across skins. */
+[data-theme="slate"] .session :is(.slot, .track-head, .scene-head, .scene-play, .slot-play, .stop-btn) {
+  border-radius: 3px;
+}
+[data-theme="slate"] .track-head {
+  background-image: linear-gradient(color-mix(in srgb, var(--c) 36%, transparent), color-mix(in srgb, var(--c) 12%, transparent));
+}
+[data-theme="slate"] .slot[data-clip] {
+  background: linear-gradient(90deg, var(--well) var(--launch-width, 32px), color-mix(in srgb, var(--c) 36%, var(--panel)) var(--launch-width, 32px));
+}
+[data-theme="slate"] .slot-progress {
+  height: 6px;
+  width: 100%;
+  background: linear-gradient(to right, var(--sounding) var(--played, 0%), var(--well) 0);
+  mask: linear-gradient(to right, transparent 1px, currentColor 1px calc(100% - 1px), transparent 0) 0 0 / var(--beat-width, 100%) 100%;
+}
+[data-theme="slate"] .slot[data-clip] {
+  box-shadow:
+    inset 0 1px color-mix(in srgb, var(--text) 26%, transparent),
+    inset 0 -2px var(--well);
+}
+[data-theme="slate"] .slot[data-clip] .slot-name {
+  font-weight: 600;
+  transform: translateY(-2px);
+}
+
+[data-theme="canvas"] .session :is(.track-head, .scene-head, .slot) {
+  border-radius: 5px;
+}
+[data-theme="canvas"] .track-head {
+  background-image: linear-gradient(var(--c) 3px, transparent 3px);
+}
+[data-theme="canvas"] .slot[data-state="idle"] {
+  border-color: transparent;
+}
+[data-theme="canvas"] .slot[data-clip] {
+  background: color-mix(in srgb, var(--c) 17%, var(--panel));
+}
+[data-theme="canvas"] .slot[data-state="idle"] .slot-play {
+  background: transparent;
+}
+[data-theme="canvas"] .slot-play::after {
+  border-left-color: color-mix(in srgb, var(--c) 68%, var(--text));
+}
+[data-theme="canvas"] .slot-progress {
+  height: 100%;
+  background: color-mix(in srgb, var(--sounding) 12%, transparent);
+  box-shadow: 2px 0 var(--sounding);
+}
+[data-theme="canvas"] .slot:not([data-state="playing"]) .slot-progress {
+  visibility: hidden;
+}
+
+[data-theme="orchid"] .session :is(.slot, .track-head, .scene-head) {
+  border-radius: 20px;
+}
+[data-theme="orchid"] .slot[data-clip] {
+  background: linear-gradient(115deg, color-mix(in srgb, var(--c) 40%, var(--panel)), var(--panel));
+}
+[data-theme="orchid"] .slot-progress {
+  display: none;
+}
+[data-theme="orchid"] .slot-play::before {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+  background: conic-gradient(var(--sounding) var(--played, 0%), color-mix(in srgb, var(--c) 80%, var(--text)) 0);
+  mask: radial-gradient(closest-side, transparent calc(100% - 3px), currentColor calc(100% - 2px));
+}
+[data-theme="orchid"] .slot[data-state="playing"] .slot-play::before {
+  background: conic-gradient(var(--sounding) var(--played, 0%), var(--well) 0);
 }

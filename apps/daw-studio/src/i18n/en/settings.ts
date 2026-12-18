@@ -29,7 +29,7 @@ export const settings: Messages<typeof zh> = {
   "settings.theme.orchid": "Orchid",
   "settings.theme.system": "Follow system",
   "settings.theme.note":
-    "Colour scheme of the whole interface; applies at once and is remembered in this browser. Follow system uses Canvas in light mode and Midnight in dark mode.",
+    "Each skin pairs a palette with a waveform style. This browser remembers your choice. Follow system uses Canvas in light mode and Midnight in dark mode.",
   "settings.reduceMotion": "Reduce motion",
   "settings.reduceMotion.system": "Follow system",
   "settings.reduceMotion.note": '"On" finishes every transition at once; "Follow system" uses the operating system\'s reduce-motion setting.',

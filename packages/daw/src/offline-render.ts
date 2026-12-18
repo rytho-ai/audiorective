@@ -1,4 +1,5 @@
 import { ManualTickSource } from "@audiorective/clock";
+import { warpStartLead } from "./clip-scheduler";
 import { isEffectInsertWarning } from "./internal/effect-warning";
 import type { Project } from "./model";
 import { Workspace } from "./runtime";
@@ -6,6 +7,15 @@ import type { WorkspaceWarning } from "./workspace-warning";
 
 const RENDER_QUANTUM = 128;
 const TICK_INTERVAL = 0.025;
+
+/**
+ * Frames an offline render of `project` may start after frame 0: a warped `"stretch"` clip needs a lead of its own before it sounds, as live (`warpStartLead`), so a render that holds one
+ * runs that many frames more and drops them from the front. Zero for a project without one.
+ */
+export function warpLeadFrames(project: Project, sampleRate: number): number {
+  const stretches = project.tracks.some((track) => track.clips.some((clip) => clip.kind === "audio" && clip.warp?.mode === "stretch"));
+  return stretches ? Math.ceil(warpStartLead * sampleRate) + RENDER_QUANTUM : 0;
+}
 
 /** Abort handling shared by the offline mix renders: `hold` makes any wait reject the moment the signal aborts. */
 export class RenderControl {
@@ -70,7 +80,8 @@ export async function renderSnapshotFrames(
   const sampleRate = workspace.context.sampleRate;
   // The audible output lags the timeline by the workspace's latency: render that many frames more, then drop the lag.
   const allowed = Math.ceil(workspace.cells.latency.value);
-  const length = frameCount + allowed;
+  const lead = warpLeadFrames(snapshot, sampleRate);
+  const length = frameCount + allowed + lead;
   const context = new OfflineAudioContext(2, length, sampleRate);
   const ticks = new ManualTickSource();
   let render: Workspace | undefined;
@@ -96,8 +107,12 @@ export async function renderSnapshotFrames(
       throw new Error(
         `${name} needs ${lag} frames of latency compensation but the workspace reported ${allowed}; call sync() so the workspace is current, then render again.`,
       );
+    // Before the first window is scheduled, so a stretch node holds a change before rendering starts.
+    await hold(render.prepareRender());
     render.seek(from / sampleRate);
     await hold(render.play());
+    // The frame the timeline frame `from` starts at: a warped stretch clip at the start moves it by its lead.
+    const start = Math.round(render.transport.timeline.beatToTime(render.project.tempoMap.secondsToBeat(from / sampleRate)) * sampleRate);
     ticks.tick();
     await hold(render.renderSettled());
     let tickIndex = 1;
@@ -126,10 +141,13 @@ export async function renderSnapshotFrames(
     const buffer = await hold(rendering);
     checkAbort();
     const channels = [buffer.getChannelData(0), buffer.getChannelData(1)];
+    // What the render workspace says about how it played a warped clip (a stretch clip that played by repitch) is reported with the dry inserts.
+    const reported = (message: string, code: string) => isEffectInsertWarning(message) || code.startsWith("warp.");
     return {
-      channels: lag === 0 && allowed === 0 ? channels : channels.map((channel) => channel.slice(lag, lag + frameCount)),
-      warnings: render.cells.warnings.value.filter(isEffectInsertWarning),
-      warningEntries: render.cells.warningEntries.value.filter((entry) => isEffectInsertWarning(entry.message)),
+      channels:
+        lag === 0 && allowed === 0 && start === 0 ? channels : channels.map((channel) => channel.slice(start + lag, start + lag + frameCount)),
+      warnings: render.cells.warningEntries.value.filter((entry) => reported(entry.message, entry.code)).map((entry) => entry.message),
+      warningEntries: render.cells.warningEntries.value.filter((entry) => reported(entry.message, entry.code)),
     };
   } finally {
     render?.dispose();

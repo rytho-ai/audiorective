@@ -8,7 +8,7 @@ export const SHOWROOM_APPS = [
   "dj-booth",
   "slab-sampler",
   "skiff-rack",
-  "guitar-rig",
+  "guitar-studio",
   "draw-synth",
   "auto-pitch",
   "rhythm-game",

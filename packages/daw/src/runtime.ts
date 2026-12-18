@@ -1,5 +1,5 @@
 import { importedBundles } from "./project-persistence";
-import { chainFadeSeconds, chainLead, holdSeconds, playbackLead, smoothGain } from "./internal/playback-gain";
+import { chainFadeSeconds, chainLead, holdSeconds, smoothGain } from "./internal/playback-gain";
 import { WidthPath } from "./width-path";
 import { probeWidth } from "./internal/width-probe";
 import { Clock, Timeline, createSongClock } from "@audiorective/clock";
@@ -29,7 +29,7 @@ import { AutomationBinding, AutomationCurve, audioParamTarget, type AutomationPo
 import { windowPoints } from "@audiorective/core/internal";
 import { WebClapHost } from "@audiorective/host/webclap";
 import { ClipLauncher, type Clip as SessionClip, type ClipSpec } from "@audiorective/launcher";
-import type { WaveStretchAnchor, WaveStretchProcessor } from "@audiorective/player";
+import type { StretchFactory, WaveStretchAnchor, WaveStretchProcessor } from "@audiorective/player";
 import { effectInsertWarning } from "./internal/effect-warning";
 import { makeWarning, type WarnFn, type WorkspaceWarning, type WorkspaceWarningCode } from "./workspace-warning";
 import { automatedKey, effectsNeedPrepare, TrackEffects, type CustomSlotHost, type ModulationHost } from "./track-effects";
@@ -40,7 +40,7 @@ import { AudioTrackSession } from "./audio-track-session";
 import { Audition, type AuditionPosition, type RangeAuditionState } from "./audition";
 import { ClipStretch, renderOpenedStretches, type PreparedClipStretch } from "./clip-stretch";
 import { createWorkspaceLoop, LoopFold, type WorkspaceLoop } from "./arrangement-loop";
-import { ClipScheduler } from "./clip-scheduler";
+import { ClipScheduler, warpStartLead } from "./clip-scheduler";
 import { Mixer, ownLatency, type MixerStrip, type SidechainProblem } from "./mixer";
 import { LevelMeters, type WorkspaceLevels } from "./level-meters";
 import { audioChannelCount, captureDeviceParameters, captureDeviceState, MidiClip, Project } from "./model";
@@ -66,6 +66,8 @@ import type { TempoMap } from "./tempo-map";
 import type { AudioClipGainAutomation, MediaAudioClip, PcmAudioClip, ProjectClip, ProjectTrack, WebClapDevice } from "./model";
 import type { BeatRange, ProjectVersion, SecondsRange } from "./project-edits";
 import { audioLoopFrames } from "./clip-loop";
+import type { AudioClipWarp } from "./clip-warp";
+import { sessionWarp } from "./internal/session-warp";
 import { sessionFor } from "./session";
 import { sessionNotes } from "./session-notes";
 import { sessionWindow } from "./session-state";
@@ -81,6 +83,10 @@ import { assertTakeAudioTime, placeTake, type TakeAnchor } from "./take-placemen
 import type { LaneRuntime, TrackRuntime } from "./track-runtime";
 
 const noPoints: readonly AutomationPoint[] = Object.freeze([]);
+/** A stretch node degrades when it is changed twice within about 100 ms, so tempo edits of a playing song (a dragged slider) are applied at most this often, the latest map winning. */
+const tempoCoalesceSeconds = 0.11;
+/** A tempo edit of a playing song takes effect this long after it is made, so the stretch nodes have their change before the audio clock reaches it. */
+const tempoLeadSeconds = 0.12;
 
 export type PlaybackEditStatus = "applied" | "needs-sync" | "failed" | "superseded";
 
@@ -134,6 +140,12 @@ export type WorkspaceOptions = {
    * changed pitch) and `warnings` says so once. A render that fails leaves that clip on varispeed with a warning. `prepareAudioClipStretch` takes its own processor.
    */
   stretch?: WaveStretchProcessor;
+  /**
+   * The Signalsmith Stretch factory that plays warped audio clips in real time (the default export of the optional `signalsmith-stretch` package). Default: the Workspace imports that package itself
+   * the first time a warped `"stretch"` clip plays. Pass `false` to skip it: warped `"stretch"` clips then play by repitch (the pitch moves with the speed) and `warnings` says so once per clip, as when the package is not installed.
+   * Offline renders follow it too (`deviceOptions`), so a render plays a warped clip the way playback does.
+   */
+  warpStretch?: StretchFactory | false;
   /**
    * App-defined effects, from `defineEffect`: a track's `custom` insert names one by `effect` ID and this Workspace builds it with the definition's `create`. Passed on to every offline render
    * (`deviceOptions`), and not saved in the file: pass it again when opening. A slot whose ID is not listed passes dry audio and adds a warning to `cells.warnings`. IDs must be unique.
@@ -201,6 +213,7 @@ export type { TakeAnchor } from "./take-placement";
  * `sync()` rebuilds routing after changing tracks or devices (`cells.needsSync` reports when), preserving the playhead and stopping playback. MIDI note edits refresh Clock while playing.
  * `pause`, `stop` and `seek` fade out active arrangement sources and release hosted instruments. Playback schedules a live start ahead on the audio clock. Play and seek wait for file-backed chunks at the target and request later chunks ahead of the playback window.
  * A seek made while playing keeps `clock.state` and `player.isPlaying` at `playing` during that wait: the playhead holds at the target, nothing sounds, and audio resumes from the exact requested frame (a `play()` during the wait resolves when it has).
+ * A tempo edit while paused or stopped keeps the playhead's beat too: `position` moves to the same beat under the new tempo map. A tempo edit while playing (`setTempoChanges`, a tempo step, `setClipWarp`, a marker edit) does not stop or seek the transport: the playhead keeps its beat and `position` is recomputed from the new tempo map, and the clock reports the edit as a tempo change only. Content in beats (warped clips, MIDI clips with `timeBase: "beats"`, a generator) plays on without a restart and is re-timed from the next tick; notes that sound end at their new beat time. Content placed in seconds has moved against the playhead, so an unwarped audio clip is crossfaded and starts again at its new offset, the sounding notes of a MIDI clip in seconds end, and automation follows the new playhead second. The new tempo takes effect about 120 ms after the edit, so each stretch node has its change before the audio clock reaches it. A burst of edits (a dragged tempo control) is applied at most about nine times a second, each time with the latest tempo map, because a stretch node degrades when it is changed twice within 100 ms.
  * A media read that fails is reported once in `cells.error` and its clip is skipped for the rest of that playback run; the next `play()` or `seek()` reads it again, and a successful read clears the error (a replaced or removed clip never inherits it).
  * A missing or mismatched bundle yields a warning and leaves that track's device silent.
  * Light edits apply without clicks. Mixer, send and effect changes ramp over about 10 ms. These crossfade over 12 ms from a shared cut time: a clip edit under the playhead (move, trim, split, source range), a clip trimmed to the playhead, and a seek while playing.
@@ -313,13 +326,17 @@ export class Workspace {
    * What another workspace needs to load the same devices and instruments: a render workspace, or this project saved and opened again.
    * Its `resolveBundle` asks this workspace's own `resolveBundle` first, then approves a bundle URL this workspace has loaded for the same CLAP ID.
    */
-  get deviceOptions(): Pick<WorkspaceOptions, "workletUrl" | "resolveBundle" | "instruments" | "stretch" | "effects" | "modules" | "generators"> {
+  get deviceOptions(): Pick<
+    WorkspaceOptions,
+    "workletUrl" | "resolveBundle" | "instruments" | "stretch" | "warpStretch" | "effects" | "modules" | "generators"
+  > {
     const resolve = this.options.resolveBundle;
     const loaded = this.loadedBundles;
     return {
       workletUrl: this.options.workletUrl,
       instruments: this.options.instruments,
       stretch: this.options.stretch,
+      warpStretch: this.options.warpStretch,
       effects: this.options.effects,
       modules: this.options.modules,
       generators: this.options.generators,
@@ -393,6 +410,9 @@ export class Workspace {
   private playRequest = 0;
   /** A seek into file-backed media is waiting for its chunks; the transport is held `playing` at the target until they arrive. */
   private resumingSeek = false;
+  /** The context time of the last tempo edit applied to a playing transport, and the timer that applies the next one when it came sooner than `tempoCoalesceSeconds`. */
+  private lastTempoRebase = -Infinity;
+  private tempoTimer: ReturnType<typeof setTimeout> | undefined;
   private seekResume?: Promise<void>;
   private readonly heldAnchors = new WeakSet<TakeAnchor>();
   private disposed = false;
@@ -417,6 +437,7 @@ export class Workspace {
         this.mediaError.value = error?.message ?? null;
       },
       (trackId, pitch) => this.pitchAudible(trackId, pitch),
+      { factory: options.warpStretch, warn: (message, code) => this.warn(message, code) },
     );
     this.output = context.createGain();
     this.mixer = new Mixer(context, this.output, this.tracks, () => this.project, {
@@ -703,17 +724,84 @@ export class Workspace {
   /** The loop changed while playing: keep the audible position and refill from it under the new fold. */
   private applyLoop(): void {
     if (this.disposed || this.resumingSeek || this.clock.state.value !== "playing") return;
+    this.rebaseLive();
+  }
+
+  /**
+   * Re-time the song from now, under the Project's current tempo map and the active loop, while the transport keeps playing: the playhead keeps its beat, the tempo curve is
+   * programmed again, and the look-ahead is refilled. Content in beats (warped clips, MIDI clips in beats, a generator) plays on and is placed by the new curve; what sounds now keeps
+   * sounding and ends at its new beat time. Content in seconds has moved relative to the playhead and starts again at its new offset: an unwarped audio clip is crossfaded, notes of a MIDI clip
+   * in seconds end, and automation follows the new playhead second.
+   *
+   * A tempo edit takes effect `lead` seconds ahead of now (the tempo curve changes then, and every stretch node gets its change before that time): a stretch node follows the audio clock by
+   * the time its messages take to arrive, which a busy page makes longer, and a change applied at the very moment it is sent would let the node run at the old speed for that long.
+   */
+  private rebaseLive(lead = 0): void {
     const now = this.context.currentTime;
     const transport = this.timeline.timeToBeat(now);
     const beat = this.fold.toBeat(transport);
-    const anchor = Math.max(now, this.timeline.beatToTime(transport));
+    const anchor = Math.max(now + lead, this.timeline.beatToTime(transport));
+    const anchorBeat = lead ? this.fold.toBeat(this.timeline.timeToBeat(anchor)) : beat;
+    const before = this.activeTempoMap;
+    const after = untracked(() => this.project.tempoMap);
+    if (before !== after) {
+      this.activeTempoMap = after;
+      this.lastTempoRebase = now;
+      this.scheduler.cancelSecondsAudio(anchor);
+      if (lead) this.scheduler.noteTempoEdit(anchorBeat, anchor);
+      this.endSecondsNotes(before, after, beat);
+    }
     this.fold = new LoopFold(transport, beat, this.activeLoopRegion());
-    this.programTempo(beat, anchor, true);
-    // The refresh revokes everything not yet sounding; what is sounding plays on under the new stop time.
-    const refilled = this.clock.refresh();
+    this.programTempo(anchorBeat, anchor, true);
+    // The refresh revokes everything not yet sounding from the moment the new tempo applies (what comes sooner is unchanged and stays); what is sounding plays on under the new stop time.
+    const refilled = this.clock.refresh(lead ? anchor : undefined);
     this.scheduler.refold(this.fold.wrapTransport === null ? null : this.timeline.beatToTime(this.fold.wrapTransport));
-    this.positionAutomation(this.activeTempoMap.beatToSeconds(beat), true, anchor);
+    this.positionAutomation(this.activeTempoMap.beatToSeconds(anchorBeat), true, anchor);
     void refilled;
+  }
+
+  /** A tempo edit moves a MIDI clip in seconds against the playhead, so a note of it that sounds may never get the note-off the new placement would send: such a track's notes end. */
+  private endSecondsNotes(before: TempoMap, after: TempoMap, beat: number): void {
+    const was = before.beatToSeconds(beat);
+    const is = after.beatToSeconds(beat);
+    for (const runtime of this.tracks.values())
+      if (
+        runtime.midi &&
+        runtime.clips.some(
+          (clip) =>
+            clip.kind === "midi" &&
+            clip.timeBase === "seconds" &&
+            (clip.time - 1e-6 <= was || clip.time - 1e-6 <= is) &&
+            Math.max(was, is) <= clip.time + clip.duration + 1e-6,
+        )
+      )
+        runtime.midi.allNotesOff();
+  }
+
+  /** The project second that holds the beat `seconds` is at under the tempo map playback last used, under the Project's current tempo map: a paused or stopped playhead keeps its beat across a tempo edit. */
+  private keepBeat(seconds: number): number {
+    return untracked(() => this.project.tempoMap).beatToSeconds(this.activeTempoMap.secondsToBeat(seconds));
+  }
+
+  /** A tempo edit came within `tempoCoalesceSeconds` of the last one: it is applied once that time has passed, with the Project's latest tempo map. */
+  private deferTempo(): void {
+    if (this.tempoTimer !== undefined) return;
+    const wait = Math.max(0, tempoCoalesceSeconds - (this.context.currentTime - this.lastTempoRebase));
+    this.tempoTimer = setTimeout(
+      () => {
+        this.tempoTimer = undefined;
+        if (this.disposed) return;
+        void this.serialize(async () => {
+          if (this.disposed || this.activeTempoMap === untracked(() => this.project.tempoMap)) return;
+          if (this.clock.state.value === "playing" && !this.resumingSeek) {
+            if (this.context.currentTime - this.lastTempoRebase < tempoCoalesceSeconds) return this.deferTempo();
+            this.rebaseLive(tempoLeadSeconds);
+            this.bindNotes();
+          } else this.seek(this.keepBeat(this.position));
+        });
+      },
+      wait * 1000 + 5,
+    );
   }
 
   /** Volume automation and parameter lanes (effects, plug-ins, the mixer) restart from the region's start at a wrap. */
@@ -1765,16 +1853,22 @@ export class Workspace {
     }
     // Session slots change without touching the timeline.
     this.reconcileSession();
-    // A loop region is in beats, so while looping the playhead keeps its beat across a tempo edit and stays in the region.
-    if (tempoChanged)
-      this.seek(this.fold.region && this.activeLoopRegion() ? project.tempoMap.beatToSeconds(this.activeTempoMap.secondsToBeat(position)) : position);
-    else if (refreshClips) {
+    // While playing, a tempo edit keeps the playhead's beat and re-times what is scheduled from the next tick, without a stop or a seek; a burst of edits is applied at most once per `tempoCoalesceSeconds`.
+    const live = tempoChanged && this.clock.state.value === "playing" && !this.resumingSeek;
+    const deferred = live && this.context.currentTime - this.lastTempoRebase < tempoCoalesceSeconds;
+    if (deferred) this.deferTempo();
+    if (tempoChanged && !live) this.seek(this.keepBeat(position));
+    else if (live && !deferred) {
+      if (invalidatedAudio.size) this.scheduler.cancelAudio(invalidatedAudio);
+      this.rebaseLive(tempoLeadSeconds);
+      this.bindNotes();
+    } else if (refreshClips) {
       this.scheduler.cancelAudio(invalidatedAudio);
       this.bindNotes();
       void this.clock.refresh();
     }
     if (gainEdits.size) this.scheduler.setGainAutomation(gainEdits);
-    if (tempoChanged && refreshClips) this.bindNotes();
+    if (tempoChanged && !live && refreshClips) this.bindNotes();
     this.topologyPending.value = false;
   }
 
@@ -1950,7 +2044,7 @@ export class Workspace {
 
   /**
    * The launcher clip of a Session slot clip, found by its id: `session.value.tracks[trackId].clips[i]` for the clip's scene, or null when the
-   * clip is not a slot clip of that track, file-backed audio, or MIDI on a track without a device or instrument (a timeline clip has none). Audio Session clips loop at their original sample rate and length and keep their recorded speed (`warp: false`); `clip.configure({ loop: false })` makes one a one-shot that returns the track to Arrangement at its exact audio end.
+   * clip is not a slot clip of that track, file-backed audio, or MIDI on a track without a device or instrument (a timeline clip has none). Audio Session clips loop at their original sample rate and length and keep their recorded speed (`warp: false`), except a warped clip, which follows the song tempo with its warp mode (`warp` is `"stretch"` or `"repitch"`, `bpm` its overall source tempo); `clip.configure({ loop: false })` makes one a one-shot that returns the track to Arrangement at its exact audio end.
    * A MIDI Session clip loops over its length through the track's first device or its instrument; notes still sounding are released when the track changes clip, stops or returns to Arrangement, and that track's Arrangement MIDI is not sent while a Session clip holds it. Non-note MIDI events in a clip are not sent from Session.
    * It sends its controllers, pitch bend, program changes and pressure as the Arrangement does for the same content: the values before the clip's window (its loop, for a looped clip) are carried to the start of every pass, and a pedal still down at a pass end is released there.
    * When the clip stops, is replaced, or the transport stops or pauses, each performance controller it moved goes back to rest (pedal up, bend centre), unless a later clip took it over; a seek chases the new position instead, so a pedal held on both sides is not lifted.
@@ -1979,6 +2073,8 @@ export class Workspace {
     const launcher = new ClipLauncher(specs, {
       context: this.context,
       scenes: grid.scenes.map(({ name }) => ({ name })),
+      stretch: this.options.warpStretch,
+      warn: (message, code) => this.warn(message, code),
       // A scene launch stops the tracks whose slot in that scene is empty, as a Session view does.
       emptySlots: "stop",
       onSchedule: ({ track, clip, when, endsAt }) => {
@@ -2033,15 +2129,17 @@ export class Workspace {
     const pcm = clip.media ? this.sessionPcm(clip) : (clip as PcmAudioClip);
     if (!pcm) return null;
     clip = pcm;
-    if (clip.loop) {
+    if (clip.warp) return this.warpedSessionSpec(clip as PcmAudioClip & { warp: AudioClipWarp });
+    const loop = clip.loop as SecondsRange | undefined;
+    if (loop) {
       // The launcher counts a buffer's material in beats at `bpm`; 60 makes a beat one second of the recording, so the loop and the entry point are the clip's seconds.
       const plan = audioLoopFrames(clip as PcmAudioClip & { loop: SecondsRange });
       const reach = plan.entry / clip.sampleRate + clip.duration;
-      const sessionLoopEnd = reach > clip.loop.startSeconds && reach < clip.loop.endSeconds ? reach : clip.loop.endSeconds;
+      const sessionLoopEnd = reach > loop.startSeconds && reach < loop.endSeconds ? reach : loop.endSeconds;
       return {
         buffer: this.scheduler.sessionLoopBufferFor(clip as PcmAudioClip),
         // A clip shorter than its first pass never reaches the loop end, so the Session stops the loop where the Arrangement does.
-        loop: { startBeat: clip.loop.startSeconds, endBeat: sessionLoopEnd },
+        loop: { startBeat: loop.startSeconds, endBeat: sessionLoopEnd },
         offsetBeats: plan.entry / clip.sampleRate,
         bpm: 60,
         warp: false,
@@ -2052,6 +2150,24 @@ export class Workspace {
   }
 
   /**
+   * A warped slot clip follows the tempo as one launcher buffer clip: it plays its window on repeat at one steady speed, the clip's overall source seconds per beat, with the clip's warp mode (`"stretch"` or `"repitch"`),
+   * so its markers' own shape and its loop are not played in the Session. A pass is the clip's `duration` in beats, and `bpm` is the tempo the recording has at that speed.
+   */
+  private warpedSessionSpec(clip: PcmAudioClip & { warp: AudioClipWarp }): ClipSpec | null {
+    const { mode, bpm, from, to } = sessionWarp(clip);
+    const seconds = clip.channels[0].length / clip.sampleRate;
+    return {
+      buffer: this.scheduler.sessionWarpedBufferFor(clip),
+      loop: true,
+      bpm,
+      // A window longer than the clip's span is cut at the span, as the Arrangement cuts it.
+      ...(to - from < seconds - 1e-9 ? { length: to - from } : {}),
+      warp: mode,
+      name: clip.id,
+    };
+  }
+
+  /**
    * The in-memory audio of a file-backed Session clip: its window, or its whole recording when it loops (the loop can play any part of it). Reading is
    * asynchronous; the Session clip is replaced as soon as it is done.
    */
@@ -2059,7 +2175,7 @@ export class Workspace {
     const ready = this.sessionMedia.get(clip);
     if (ready || this.sessionMediaLoading.has(clip)) return ready ?? null;
     this.sessionMediaLoading.add(clip);
-    const [first, count] = clip.loop ? [0, clip.media.frameCount] : [clip.startFrame, clip.frameCount];
+    const [first, count] = clip.loop && !clip.warp ? [0, clip.media.frameCount] : [clip.startFrame, clip.frameCount];
     void clip.media.readFrames(first, count).then(
       (channels) => {
         if (this.disposed) return;
@@ -2153,6 +2269,8 @@ export class Workspace {
     const position = this.position;
     this.scheduler.retryFailures();
     await this.prefetchMediaAt(position);
+    // A Session clip that waits for the start plays through a stretch node, which has its audio before the transport starts.
+    await this.sessionLauncher?.prepare();
     if (request !== this.playRequest) return;
     this.resumingSeek = false;
     if (fresh) this.levelMeters.resetLoudness();
@@ -2168,12 +2286,23 @@ export class Workspace {
     this.activeTempoMap = untracked(() => this.project.tempoMap);
     const beat = this.activeTempoMap.secondsToBeat(position);
     const now = this.context.currentTime;
-    const when = isOfflineContext(this.context) ? now : Math.ceil((now + playbackLead) * this.context.sampleRate) / this.context.sampleRate;
+    // An offline render starts at once, unless a warped stretch clip sounds at the start: its node needs a lead of its own, as live.
+    const arrangementLead = isOfflineContext(this.context)
+      ? this.scheduler.warpLead(this.tracks.values(), position, this.activeTempoMap)
+      : this.scheduler.startLead(this.tracks.values(), position, this.activeTempoMap);
+    // A Session launch that waits for the start and plays through a stretch node needs that lead as well.
+    const lead = isOfflineContext(this.context) ? arrangementLead : Math.max(arrangementLead, this.sessionStretchLead());
+    const when = isOfflineContext(this.context) ? now : Math.ceil((now + lead) * this.context.sampleRate) / this.context.sampleRate;
     this.rebaseTempo(beat, when);
     this.scheduler.armSeekFade(when);
     this.clock.start(when, beat);
     this.positionAutomation(position, true, when);
     return this.clock.refresh();
+  }
+  /** The lead a transport start needs for the Session clips waiting for it: that of a stretch node, or 0 when none of them is a stretch clip. */
+  private sessionStretchLead(): number {
+    const queued = this.sessionLauncher ? untracked(() => this.sessionLauncher!.queued.value) : [];
+    return queued.some((change) => change.clip && untracked(() => change.clip!.options.value.warp) === "stretch") ? warpStartLead : 0;
   }
   /** Stop the sound and keep `position` where it is, so `play()` continues from there. */
   pause(): void {
@@ -2673,13 +2802,22 @@ export class Workspace {
     return this.project;
   }
 
+  /** @internal Makes the stretch nodes warped clips need before an offline render starts. Await it after `play()` and before `startRendering()`. */
+  prepareRender(): Promise<void> {
+    return this.scheduler.warmWarps(this.tracks.values());
+  }
+
   /** @internal Resolves when the audio and device messages scheduled by the transport so far are in place. An offline render awaits it while suspended. */
   renderSettled(): Promise<void> {
     return this.scheduler.settled();
   }
 
   private prefetchMediaAt(position: number): Promise<void> | undefined {
-    return this.scheduler.prefetchMediaAt(this.tracks.values(), position);
+    return this.scheduler.prefetchMediaAt(
+      this.tracks.values(),
+      position,
+      untracked(() => this.project.tempoMap),
+    );
   }
 
   private async captureStates(): Promise<void> {
@@ -2796,10 +2934,12 @@ export class Workspace {
     this.disposing = true;
     this.stop();
     this.disposed = true;
+    if (this.tempoTimer !== undefined) clearTimeout(this.tempoTimer);
     for (const run of [...this.pending]) run();
     this.audition.stop();
     this.stretch.abortAll();
     this.clock.dispose();
+    this.scheduler.disposeWarps();
     this.levelMeters.dispose();
     this.disposeTracks();
     this.output.disconnect();

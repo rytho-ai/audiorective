@@ -4,8 +4,8 @@ import { EXHIBIT_IDS } from "../engine";
 import { useEngine } from "./context";
 
 const BASE: Record<ExhibitId, Omit<ConsoleItem, "volume" | "muted" | "selected">> = {
-  radio: { id: "radio", name: "Spinning Radio", color: "#ff6a3d" },
-  bird: { id: "bird", name: "Flying Bird", color: "#5fd4c0" },
+  radio: { id: "radio", name: "Radio", color: "#ff6a3d" },
+  bird: { id: "bird", name: "Bird", color: "#5fd4c0" },
   fountain: { id: "fountain", name: "Fountain", color: "#8fa2ff" },
 };
 

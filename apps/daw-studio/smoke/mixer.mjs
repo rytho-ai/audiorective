@@ -1,4 +1,4 @@
-// (e) Mixer: a send knob into the Reverb return bus and an output route into the Drum bus group, both changed with the real
+// (e) Mixer: a send knob into the Reverb return bus and an output route into the Drum Bus group, both changed with the real
 // mouse, then offline renders (library renderMixRange, Keys alone) prove the send adds wet signal and the bus level
 // scales the track. Undo restores each change as one step.
 import { assert, renderRange, run, settledBox } from "./lib.mjs";
@@ -14,6 +14,26 @@ await run("mixer", async ({ newStudio }) => {
   await page.locator('[data-view="mixer"]').click();
   const strip = (id) => page.locator(`.mx-strip[data-track-id="${id}"]`);
   await strip("keys").waitFor();
+  // Drag the actual fader, then verify the gain column, skin switches and undo all agree.
+  const fader = strip("keys").locator(".mx-fader");
+  const original = (await track(page, "keys")).volume;
+  await page.locator('[data-skin="orchid"]').click();
+  const box = await settledBox(page, fader.locator("input"));
+  await page.mouse.move(box.x + box.width / 2, box.y + 6 + (1 - original / 1.5) * (box.height - 12));
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 4, { steps: 8 });
+  await page.mouse.up();
+  const changed = (await track(page, "keys")).volume;
+  assert.ok(changed > 1 && changed < 1.2);
+  for (const skin of ["canvas", "slate", "midnight", "orchid"]) {
+    await page.locator(`[data-skin="${skin}"]`).click();
+    assert.equal((await track(page, "keys")).volume, changed);
+    assert.equal(await fader.evaluate((el) => Number(el.style.getPropertyValue("--gain"))), changed / 1.5);
+  }
+  await page.locator('[data-role="undo"]').click();
+  assert.equal((await track(page, "keys")).volume, original);
+  assert.equal(await fader.evaluate((el) => Number(el.style.getPropertyValue("--gain"))), original / 1.5);
+  await page.locator('[data-skin="midnight"]').click();
   const region = { startBeat: 0, endBeat: 16 }; // Keys plays bars 1-8
   const base = await renderRange(page, region, ["keys"]);
   assert.ok(base.rms > 0.001, `Keys alone must be audible (rms ${base.rms})`);
@@ -42,13 +62,13 @@ await run("mixer", async ({ newStudio }) => {
     () => window.app.project.tracks.find((t) => t.id === "keys").routing.sends.find((s) => s.busId === "bus-reverb").gain > 0.9,
   );
 
-  // ---- bus: turn the Drum bus group almost off, then route Keys into it; the dry signal now passes the quiet bus
+  // ---- bus: turn the Drum Bus group almost off, then route Keys into it; the dry signal now passes the quiet bus
   const groupFader = strip("bus-drums").locator('[data-role="volume"] input[type="range"]');
   await groupFader.scrollIntoViewIfNeeded(); // the group strip sits past the right edge of the strip row
   const gb = await settledBox(page, groupFader);
   await page.mouse.click(gb.x + gb.width / 2, gb.y + gb.height * 0.95); // bottom of the fader
   await page.waitForFunction(() => window.app.project.tracks.find((t) => t.id === "bus-drums").volume < 0.2);
-  await strip("keys").locator("select.mx-out").selectOption({ label: "Drum bus" });
+  await strip("keys").locator("select.mx-out").selectOption({ label: "Drum Bus" });
   await page.waitForFunction(() => window.app.project.tracks.find((t) => t.id === "keys").routing.outputBusId === "bus-drums");
   const routed = await renderRange(page, region, ["keys"]);
   console.log(`keys into the quiet group: rms ${routed.rms.toFixed(4)} (was ${sent.rms.toFixed(4)})`);

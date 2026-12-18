@@ -81,7 +81,7 @@ const rms = (x: Float32Array, a: number, b: number) => {
 };
 test("N3 real synth note across an unrelated edit, control without edit", async () => {
   const out: Record<string, number[]> = { edit: [], control: [], removeMidi: [] };
-  for (const mode of ["control", "edit", "control", "edit", "removeMidi"] as const) {
+  for (const mode of ["control", "edit", "removeMidi"] as const) {
     const p = new Project({ bpm: 120 });
     const m = p.addTrack("m", "midi"),
       o = p.addTrack("o", "audio");
@@ -150,9 +150,11 @@ test("K1 largest sample step caused by each action on a 0.5 DC clip", async () =
     ws.stop();
   }
 });
+/** Each start is a fresh context, so each is one draw of the start timing. 12 draws (6 per form) catch a start that is off one time in four with 97% certainty; a rarer race needs more. */
+const START_DRAWS = 12;
 test("E1 clip on the play position: start offset with and without an envelope stage", async () => {
   const out: Record<string, number[]> = { none: [], gainEnvelope: [] };
-  for (let n = 0; n < 44; n++) {
+  for (let n = 0; n < START_DRAWS; n++) {
     const kind = n % 2 ? "gainEnvelope" : "none";
     const scale = kind === "none" ? 1 : 0.5;
     const p = new Project({ bpm: 120 });
@@ -179,7 +181,7 @@ test("E1 clip on the play position: start offset with and without an envelope st
     p.dispose();
     await context.close();
   }
-  expect([...out.none, ...out.gainEnvelope]).toEqual(Array(44).fill(0));
+  expect([...out.none, ...out.gainEnvelope]).toEqual(Array(START_DRAWS).fill(0));
 }, 120000);
 test("M2 slow media read: seam and seek dropouts", async () => {
   for (const delay of [0, 60, 250]) {

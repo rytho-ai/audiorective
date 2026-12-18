@@ -1,7 +1,7 @@
 # rhythm-game (Downbeat): a two-layout rhythm game on the library's clock
 
 Play a 50-second practice song in the browser on a drum line (notes roll from the right onto a drum; F / J centre, D / K rim, big notes need both keys) or on a
-five-lane highway (D F J K L, long notes are holds), each in two themes (Night Road, Papercraft). The song, both charts, the hit sounds, a latency
+five-lane highway (D F J K L, long notes are holds), each in two themes (Night drive, Paper cut). The song, both charts, the hit sounds, a latency
 calibration and agent tools over MCP are `@audiorective/*`; the page is plain DOM and canvas. The UI is in English.
 
 ```
@@ -14,13 +14,13 @@ Audio starts on the first click or key press anywhere on the page, not only Star
 
 ## Playing
 
-- **Start** starts a run: a 2 s count-in, then the song. **Esc** or Pause pauses (music and chart stop where they are), Resume goes on; hiding the tab pauses too. **T** toggles the theme,
+- **Start** starts a run: a 2 s count-in, then the song. **Esc** or Pause stops playback (music and chart stop where they are), Resume goes on; hiding the tab pauses too. **T** toggles the theme,
   the Layout button switches layout, also in the middle of a song.
 - **Judging**: a press is compared with the note at the moment the key went down (`event.timeStamp`, not when the frame ran). Within 40 ms is Perfect (300), within 90 ms Good (100),
   a note not hit 140 ms after its time is a Miss. A big drum note scores double for a Perfect with both keys; one key alone is a Good. A hold must stay down to its tail (+100).
-- **Calibrate latency** (calibration): the audio tab plays a click track and you tap Space eight times after four count-in clicks; the median offset is taken off every press from then on (saved
+- **Calibrate** (calibration): the audio tab plays a click track and you tap Space eight times after four count-in clicks; the median offset is taken off every press from then on (saved
   in the browser). The visual tab does the same with a flash and only moves where notes are drawn. If the platform clock moved while you tapped, the card says why and offers only Retry;
-  Apply anyway applies it anyway.
+  Apply anyway saves the result despite the warning.
 
 ### Judging rules
 

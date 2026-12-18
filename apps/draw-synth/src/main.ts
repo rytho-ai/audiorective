@@ -1,3 +1,4 @@
+import { firstPlay } from "../../first-play";
 // Entry point: mounts the shell and wires the engine (src/engine/) to it.
 // ?demo        runs the shell on fake data (src/shell/demo.ts), no engine.
 // ?debug       logs every shell event to the console.
@@ -36,6 +37,38 @@ if (params.has("demo")) {
   void import("./shell/demo").then((m) => m.startDemo(shell));
 } else {
   const app = new DrawSynthApp(shell);
+
+  let drawn = false;
+  shell.on("stroke", (s) => {
+    if (s.phase === "end") drawn = true;
+  });
+  shell.on("harmStroke", (s) => {
+    if (s.phase === "end") drawn = true;
+  });
+  const playing = () => shell.getState().playing;
+  firstPlay("draw", "#ffc570", [
+    {
+      target: "[data-r=play]",
+      title: "Start the loop",
+      hint: "Tap play in the middle. The gold line around it is the shape of the sound.",
+      done: playing,
+    },
+    {
+      target: "[data-r=dish]",
+      title: "Draw a new sound",
+      hint: "Drag a curve across the gold line, then lift. Listen to the tone change as you draw.",
+      enter: () => {
+        drawn = false;
+      },
+      done: () => drawn || !playing(),
+    },
+    {
+      target: "[data-r=play]",
+      title: "Keep your shape",
+      hint: "Tap the square to stop. Your drawing stays ready for the next loop.",
+      done: () => !playing(),
+    },
+  ]);
   const mcpUrl = mcpUrlFromSearch(location.search);
   if (mcpUrl) connectMcp(app, mcpUrl, params.get("mcptoken") ?? undefined);
 }

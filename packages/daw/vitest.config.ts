@@ -25,6 +25,8 @@ export default defineConfig({
         },
       },
       {
+        // The Emscripten bundle builds its worklet module from its own script location; pre-bundling breaks that.
+        optimizeDeps: { exclude: ["signalsmith-stretch"] },
         test: {
           name: "browser",
           include: ["tests/**/*.browser.test.ts"],

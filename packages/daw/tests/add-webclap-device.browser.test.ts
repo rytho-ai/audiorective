@@ -81,7 +81,7 @@ test("a bad bundle URL rejects and leaves the project unchanged", async () => {
   expect(workspace.cells.needsSync.value).toBe(false);
 });
 
-/** The largest sample a post-fader tap shows within `ms`. */
+/** The largest sample a post-fader tap shows within `ms`. A note starts on every beat (500 ms), so 800 ms always holds one. */
 async function heard(workspace: Workspace, trackId: string, ms: number): Promise<number> {
   const analyser = new AnalyserNode(workspace.context, { fftSize: 2048 });
   workspace.trackMixerOutput(trackId)!.connect(analyser);
@@ -128,10 +128,10 @@ test("a device added, removed and re-added during playback never stops the trans
   expect(workspace.position).toBeGreaterThan(before);
   expect(project.cells.history.value.undo).toMatch(/^Add /);
   expect(workspace.host(device.id)).toBeDefined();
-  expect(await heard(workspace, synth.id, 1500)).toBeGreaterThan(0.001);
+  expect(await heard(workspace, synth.id, 800)).toBeGreaterThan(0.001);
   // The other track kept its own graph and keeps sounding.
   expect(workspace.trackMixerOutput(drums.id)).toBe(drumsOutput);
-  expect(await heard(workspace, drums.id, 1200)).toBeGreaterThan(0.001);
+  expect(await heard(workspace, drums.id, 800)).toBeGreaterThan(0.001);
 
   // Tweak the running plug-in so its state differs from the saved one, then take it away with Undo.
   const host = workspace.host(device.id)!;
@@ -156,7 +156,7 @@ test("a device added, removed and re-added during playback never stops the trans
   expect(again).toBeDefined();
   expect(project.tracks[0].devices[0].id).toBe(device.id);
   expect([...(await again!.saveState())]).toEqual([...tweaked]);
-  expect(await heard(workspace, synth.id, 1500)).toBeGreaterThan(0.001);
+  expect(await heard(workspace, synth.id, 800)).toBeGreaterThan(0.001);
   expect(workspace.player.isPlaying.value).toBe(true);
   expect(stops).toEqual([]);
 
@@ -182,7 +182,7 @@ test("a track's sampler comes back when its last device goes, and devices can be
   expect(await heard(workspace, keys.id, 800)).toBeGreaterThan(0.001);
   const first = await workspace.addWebClapDevice(keys.id, bundle);
   // The synth takes the track over from its sampler.
-  expect(await heard(workspace, keys.id, 1500)).toBeGreaterThan(0.001);
+  expect(await heard(workspace, keys.id, 800)).toBeGreaterThan(0.001);
   const second = await workspace.addWebClapDevice(keys.id, bundle);
   expect(project.tracks[0].devices.map((device) => device.id)).toEqual([first.id, second.id]);
   const hosts = [workspace.host(first.id), workspace.host(second.id)];
@@ -204,7 +204,7 @@ test("a track's sampler comes back when its last device goes, and devices can be
   await workspace.flush();
   expect(workspace.host(second.id)).toBeUndefined();
   expect(workspace.host(first.id)).toBe(hosts[0]);
-  expect(await heard(workspace, keys.id, 1500)).toBeGreaterThan(0.001);
+  expect(await heard(workspace, keys.id, 800)).toBeGreaterThan(0.001);
 
   // Undo the first addition too: the track plays its instrument again.
   project.undo();
@@ -212,5 +212,5 @@ test("a track's sampler comes back when its last device goes, and devices can be
   expect(project.tracks[0].devices).toEqual([]);
   expect(workspace.host(first.id)).toBeUndefined();
   expect(workspace.player.isPlaying.value).toBe(true);
-  expect(await heard(workspace, keys.id, 1500)).toBeGreaterThan(0.001);
+  expect(await heard(workspace, keys.id, 800)).toBeGreaterThan(0.001);
 }, 60_000);

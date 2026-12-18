@@ -78,7 +78,7 @@ export function createGameEngine() {
     return { ...samplers };
   });
   const ctx = audio.core.context;
-  // The first gesture anywhere on the page resumes the audio (not only the Start button), so a person or an agent that
+  // The first gesture anywhere on the page resumes the audio (not only the 開始 button), so a person or an agent that
   // clicks the page once has working sound. The library re-arms it if the context suspends again.
   const stopAutoStart = audio.core.autoStart(window, { events: GESTURE_EVENTS });
   const samplers = { kick: audio.kick, snare: audio.snare, hat: audio.hat, crash: audio.crash, clap: audio.clap, bass: audio.bass, lead: audio.lead };
@@ -185,11 +185,11 @@ export function createGameEngine() {
   }
   function readoutRows() {
     const p = platform();
-    const nr = "not reported";
+    const nr = "Unavailable";
     const rows = [
       { label: "Sample rate", value: `${p.sampleRate} Hz · ${p.state}` },
       { label: "Base latency", value: p.baseLatency === null ? nr : ms(p.baseLatency) },
-      { label: "Output latency", value: p.outputLatency === null ? nr : p.outputLatency === 0 ? "0.0 ms (platform reports 0)" : ms(p.outputLatency) },
+      { label: "Output latency", value: p.outputLatency === null ? nr : p.outputLatency === 0 ? "0.0 ms (Reported 0)" : ms(p.outputLatency) },
       {
         label: "Output timestamp",
         value: p.outputTimestamp
@@ -197,15 +197,15 @@ export function createGameEngine() {
           : nr,
       },
       {
-        label: "Heard time (time map − (currentTime − output latency))",
+        label: "Audible time (clock mapping − (currentTime − Output latency))",
         value: p.outputLatency === null ? nr : `${((p.heard - (p.currentTime - p.outputLatency)) * 1000).toFixed(1)} ms`,
       },
       { label: "Graph latency", value: `${((p.graphLatencySamples / p.sampleRate) * 1000).toFixed(1)} ms` },
-      { label: "Scheduling margin", value: margin.count ? `min ${ms(margin.min)} · mean ${ms(margin.mean)} (${margin.count})` : "none yet" },
-      { label: "Scheduling misses", value: `${clock.misses.value}` },
-      { label: "Heard position", value: `${heardSongTime().toFixed(3)} s` },
+      { label: "Schedule margin", value: margin.count ? `Min ${ms(margin.min)} · Avg ${ms(margin.mean)} (${margin.count})` : "None" },
+      { label: "Late events", value: `${clock.misses.value} ` },
+      { label: "Audible position", value: `${heardSongTime().toFixed(3)} s` },
       {
-        label: "Calibration (audio / visual)",
+        label: "Audio / visual offset",
         value: `${offsets.audioMs >= 0 ? "+" : ""}${offsets.audioMs.toFixed(1)} / ${offsets.visualMs >= 0 ? "+" : ""}${offsets.visualMs.toFixed(1)} ms`,
       },
     ];
@@ -224,7 +224,7 @@ export function createGameEngine() {
   /** click track on its own Clock + StepSequencer: 4 beats per bar, first one accented, 120 BPM */
   async function startAudioCalibration(sink: CalSink) {
     stopCalibration();
-    sink.status("Getting ready…");
+    sink.status("Loading…");
     await audio.core.resume();
     const times: number[] = [];
     const seen = new Set<number>();
@@ -258,7 +258,7 @@ export function createGameEngine() {
         seq.dispose();
       },
     });
-    sink.status(`Listen to ${COUNT_IN} clicks, then tap Space along`);
+    sink.status(`Listen for ${COUNT_IN} clicks, then tap Space in time.`);
   }
 
   /** a flash every 0.5 s, on the same axis and path as the notes; each next flash is armed when the last one is heard to end */
@@ -285,7 +285,7 @@ export function createGameEngine() {
     cal = c;
     sink.flashAt?.(first);
     armNext(first);
-    sink.status(`Watch ${COUNT_IN} flashes, then tap Space along`);
+    sink.status(`Preview ${COUNT_IN}  clicks, then tap Space in time.`);
   }
 
   function applyCalibration(kind: "audio" | "visual", medianMs: number) {

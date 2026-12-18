@@ -15,14 +15,13 @@ export interface Ctl {
   setPhase(p: Phase): void;
 }
 
-export const THEME_NAME: Record<Theme, string> = { night: "Night Road", paper: "Papercraft" };
-export const LAYOUT_NAME: Record<Layout, string> = { drum: "Drum line", highway: "Highway" };
-const LAYOUT_BLURB: Record<Layout, string> = { drum: "Notes roll in from the right", highway: "Five-lane road · hold notes" };
-const THEME_BLURB: Record<Theme, string> = { night: "Orange streetlights · road studs", paper: "Layered paper hills · paper notes" };
+export const THEME_NAME: Record<Theme, string> = { night: "Night drive", paper: "Paper cut" };
+export const LAYOUT_NAME: Record<Layout, string> = { drum: "Drum", highway: "Road" };
+const LAYOUT_BLURB: Record<Layout, string> = { drum: "Notes roll toward the drum", highway: "Five lanes · Hold notes" };
+const THEME_BLURB: Record<Theme, string> = { night: "Amber lights · Reflectors", paper: "Paper hills · Paper notes" };
 const SENTENCE: Record<Layout, string> = {
-  drum: "Press when a note reaches the drum: center with F / J, rim with D / K, and both keys for a big note.",
-  highway:
-    "Notes drive toward you down the road. Press the matching key the instant a note hits the bottom line, and hold long notes until they end.",
+  drum: "Center F / J · Rim D / K. Press both keys for big notes.",
+  highway: "Press the matching key as a note reaches the line.. Hold long notes to the end.",
 };
 const KEYS: Record<Layout, string[]> = { drum: ["D", "F", "J", "K"], highway: ["D", "F", "J", "K", "L"] };
 const DOT = ["#e5735c", "#3f8f86", "#e3b23c", "#3f8f86", "#e5735c"];
@@ -30,7 +29,7 @@ const LABELS: Record<Layout, { perfect: string; good: string; miss: string }> = 
   drum: { perfect: "Perfect", good: "Good", miss: "Miss" },
   highway: { perfect: "Perfect", good: "Good", miss: "Miss" },
 };
-const END_TITLE: Record<Theme, string> = { night: "Journey complete", paper: "Performance complete" };
+const END_TITLE: Record<Theme, string> = { night: "Finish", paper: "Song complete" };
 const sgn = (v: number, d = 0) => (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(d);
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
@@ -62,7 +61,7 @@ export function createScreens(host: HTMLElement, S: State, ctl: Ctl): Screens {
   root.classList.add("rg");
   root.innerHTML = `<canvas class="rg-scene"></canvas>
     <div class="rg-ctl"><button type="button" data-act="theme"></button><button type="button" data-act="layout"></button><button type="button" data-act="pause" hidden><b>Pause</b><kbd>Esc</kbd></button></div>
-    <details class="rg-readout" hidden><summary>Timing readout</summary><dl></dl></details>
+    <details class="rg-readout" hidden><summary>Timing</summary><dl></dl></details>
     <div class="rg-veil" hidden><div class="rg-card"></div></div>`;
   const scene = root.querySelector<HTMLCanvasElement>(".rg-scene")!;
   const veil = root.querySelector<HTMLElement>(".rg-veil")!;
@@ -91,24 +90,24 @@ export function createScreens(host: HTMLElement, S: State, ctl: Ctl): Screens {
       )
       .join("");
     const keys = KEYS[L].map((l, i) => `<i style="--c:${DOT[L === "drum" ? [0, 1, 2, 3][i]! : i]}"><u></u>${l}</i>`).join("");
-    const energy = S.energyEnabled ? `Once the energy bar is past half, press Space for a bonus (score ×2). ` : "";
-    return `<h1>Downbeat</h1><div class="sub2">ETUDE NO.1 · 120 BPM</div>
+    const energy = S.energyEnabled ? `Press Space above half power for double points. ` : "";
+    return `<h1>Downbeat</h1><div class="sub2">Etude NO.1 · 120 BPM</div>
       <div class="lab">Layout</div><div class="picker" role="group" aria-label="Layout">${lp}</div>
       <div class="lab">Theme</div><div class="picker" role="group" aria-label="Theme">${tp}</div>
       <p>${SENTENCE[L]}</p><div class="keys">${keys}</div>
-      <div class="hintl">${energy}Press T any time to switch theme.</div>
-      <div class="btns">${btn("start", "Start")}${btn("calibrate", "Calibrate latency", true)}</div>`;
+      <div class="hintl">${energy}Press T to switch themes.</div>
+      <div class="btns">${btn("start", "Start")}${btn("calibrate", "Calibrate", true)}</div>`;
   }
   function pauseCard() {
-    return `<h3>Paused</h3><p>The music and chart are stopped where they were. Press Resume to carry on from here.</p><div class="btns">${btn("resume", "Resume")}${btn("restart", "Restart", true)}${btn("menu", "Main menu", true)}</div>`;
+    return `<h3>Pause</h3><p>Your song is paused. Resume to keep playing.</p><div class="btns">${btn("resume", "Resume")}${btn("restart", "Restart", true)}${btn("menu", "Home", true)}</div>`;
   }
   function calCard() {
     const running = cal.state === "running",
       a = cal.mode === "audio";
     const tabs = `<div class="tabs"><button type="button" class="tab ${a ? "on" : ""}" data-mode="audio" ${running ? "disabled" : ""}>Audio calibration</button><button type="button" class="tab ${!a ? "on" : ""}" data-mode="visual" ${running ? "disabled" : ""}>Visual calibration (optional)</button></div>`;
     const intro = a
-      ? "Tap Space along with the clicks, 8 times. The result adjusts judging: whether you tend to be early or late, plus your device latency, is taken into account."
-      : "The disc at the top of the screen will flash. Tap Space when you see it, 8 times. This only changes where notes are drawn, not how they are judged.";
+      ? "Tap Space in time with 8 clicks. This adjusts hit timing for your response and device latency."
+      : "Tap Space on each of 8 flashes. This changes the display only.";
     const taps = cal.taps
       .map((v, i) => `<div class="tap ${v != null ? "on" : ""}"><small>${i + 1}</small><b>${v != null ? sgn(v) : "·"}</b></div>`)
       .join("");
@@ -117,18 +116,18 @@ export function createScreens(host: HTMLElement, S: State, ctl: Ctl): Screens {
       cal.state === "result" && cal.result
         ? `<div class="calres"><div><span>Median</span><b>${sgn(cal.result.medianMs, 1)} ms</b></div><div><span>Spread</span><b>±${cal.result.spreadMs.toFixed(1)} ms</b></div></div>${
             unstable
-              ? `<div class="warn" role="alert"><b>The platform clock was unstable, so this result is unreliable. Please retry.</b><span>${esc(cal.result.reason ?? "")}</span></div>`
-              : `<p class="hint sub">A positive value means you tapped later than you heard / saw the cue.</p>`
+              ? `<div class="warn" role="alert"><b>Unstable clock. Try again.</b><span>${esc(cal.result.reason ?? "")}</span></div>`
+              : `<p class="hint sub">Positive means late.</p>`
           }`
         : "";
     const done = cal.applied[cal.mode];
     const applied =
       cal.state === "idle" && done
-        ? `<div class="applied">Applied: median ${sgn(done.medianMs, 1)} ms${done.stable === false ? " (unstable, forced)" : ""}</div>`
+        ? `<div class="applied">Applied offset:  ${sgn(done.medianMs, 1)} ms${done.stable === false ? " (Unstable, applied anyway)" : ""}</div>`
         : "";
     const buttons =
       cal.state === "idle"
-        ? btn(a ? "cal-start" : "vcal-start", a ? "Start calibration" : "Start visual calibration") + btn("cal-back", "Back", true)
+        ? btn(a ? "cal-start" : "vcal-start", a ? "Calibrate" : "Calibrate display") + btn("cal-back", "Back", true)
         : running
           ? btn("cal-cancel", "Cancel", true)
           : unstable
@@ -144,11 +143,11 @@ export function createScreens(host: HTMLElement, S: State, ctl: Ctl): Screens {
       mean = o.length ? o.reduce((a, b) => a + b, 0) / o.length : 0;
     const sd = o.length ? Math.sqrt(o.reduce((a, b) => a + (b - mean) ** 2, 0) / o.length) : 0;
     return `<h3>${END_TITLE[S.theme]}</h3>
-      <div class="stats"><div class="p"><b>${r.perfect}</b><span>${lab.perfect}</span></div><div class="g"><b>${r.good}</b><span>${lab.good}</span></div><div class="m"><b>${r.miss}</b><span>${lab.miss}</span></div><div class="c"><b>${r.maxCombo}</b><span>Max combo</span></div></div>
+      <div class="stats"><div class="p"><b>${r.perfect}</b><span>${lab.perfect}</span></div><div class="g"><b>${r.good}</b><span>${lab.good}</span></div><div class="m"><b>${r.miss}</b><span>${lab.miss}</span></div><div class="c"><b>${r.maxCombo}</b><span>Best combo</span></div></div>
       ${r.score != null ? `<div class="final">Score<b>${r.score}</b></div>` : ""}
       <canvas class="hist"></canvas>
-      <div class="sub">Hit offsets (left early ← → right late), 10 ms per bin, dashed lines at ±40 ms. ${o.length ? `Mean ${sgn(mean, 1)} ms, σ ${sd.toFixed(1)} ms.` : "No hits."}</div>
-      <div class="btns">${btn("restart", "Play again")}${btn("menu", "Main menu", true)}</div>`;
+      <div class="sub">Early ← Timing → Late · 10 ms per bin · Dashed lines at ±40 ms. ${o.length ? `Avg ${sgn(mean, 1)} ms, σ ${sd.toFixed(1)} ms. ` : "No hits."}</div>
+      <div class="btns">${btn("restart", "Play again")}${btn("menu", "Home", true)}</div>`;
   }
 
   function drawHist(c: HTMLCanvasElement, offs: number[]) {
@@ -200,9 +199,9 @@ export function createScreens(host: HTMLElement, S: State, ctl: Ctl): Screens {
     x.fillStyle = col.dim;
     (
       [
-        [-100, "−100 early"],
+        [-100, "−100 Early"],
         [0, "0"],
-        [100, "late +100"],
+        [100, "Late +100"],
       ] as const
     ).forEach(([v, t]) => {
       x.textAlign = v < 0 ? "left" : v > 0 ? "right" : "center";
@@ -305,7 +304,7 @@ export function createScreens(host: HTMLElement, S: State, ctl: Ctl): Screens {
       case "vcal-start":
         cal.state = "running";
         cal.taps.fill(null);
-        cal.status = "Getting ready…";
+        cal.status = "Loading…";
         finishCal(null);
         render();
         ctl.emit(`${pre}:start` as EventName, {} as never);
@@ -319,14 +318,14 @@ export function createScreens(host: HTMLElement, S: State, ctl: Ctl): Screens {
       case "cal-retry":
         cal.state = "running";
         cal.taps.fill(null);
-        cal.status = "One more time…";
+        cal.status = "Again…";
         finishCal(null);
         render();
         ctl.emit(`${pre}:retry` as EventName, {} as never);
         break;
       case "cal-apply":
       case "cal-force":
-        // an unstable result is applied only through Apply anyway (cal-force); the card does not offer Apply for it
+        // an unstable result is applied only through 仍要套用 (cal-force); the card does not offer 套用 for it
         if (cal.result && (b.dataset.act === "cal-force" || cal.result.stable !== false)) {
           cal.applied[cal.mode] = cal.result;
           const r = cal.result;
@@ -387,7 +386,7 @@ export function createScreens(host: HTMLElement, S: State, ctl: Ctl): Screens {
     calResult(r) {
       cal.result = r;
       cal.state = "result";
-      cal.status = r.stable === false ? "Unstable, retry recommended" : "Done";
+      cal.status = r.stable === false ? "Unstable. Retry recommended" : "Done";
       if (S.phase === "calibrate") render();
     },
     destroy() {

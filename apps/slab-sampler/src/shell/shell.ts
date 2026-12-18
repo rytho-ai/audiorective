@@ -527,6 +527,16 @@ export function createShell(container: HTMLElement, opts: ShellOptions = {}): Sh
 
   return {
     on,
+    controlBounds(id) {
+      const node = byId.get(id);
+      if (!node) return null;
+      const point = node.group.getWorldPosition(new THREE.Vector3()).project(camera);
+      if (Math.abs(point.z) > 1) return null;
+      const rect = canvas.getBoundingClientRect();
+      const x = rect.left + ((1 + point.x) * rect.width) / 2;
+      const y = rect.top + ((1 - point.y) * rect.height) / 2;
+      return new DOMRect(x - 13, y - 13, 26, 26);
+    },
     screen: oled.api,
     light(id, state, color, level = 1) {
       if (state === "off") lights.delete(id);

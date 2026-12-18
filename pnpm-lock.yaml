@@ -20,12 +20,18 @@ importers:
       oxlint-tsgolint:
         specifier: ^0.4.0
         version: 0.4.0
+      playwright:
+        specifier: ^1.58.2
+        version: 1.58.2
       prettier:
         specifier: 3.6.2
         version: 3.6.2
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
+      vite:
+        specifier: ^8.1.3
+        version: 8.1.3(@types/node@24.10.0)(esbuild@0.28.1)(jiti@2.6.1)(yaml@2.8.1)
 
   apps/auto-pitch:
     dependencies:
@@ -60,6 +66,25 @@ importers:
       vitest:
         specifier: ^4.0.18
         version: 4.0.18(@types/node@24.10.0)(@vitest/browser-playwright@4.0.18)(jiti@2.6.1)(jsdom@28.1.0(canvas@3.2.1))(lightningcss@1.32.0)(yaml@2.8.1)
+
+  apps/brass-rain:
+    dependencies:
+      '@audiorective/core':
+        specifier: workspace:^
+        version: link:../../packages/core
+      '@audiorective/effects':
+        specifier: workspace:^
+        version: link:../../packages/effects
+      '@audiorective/threejs':
+        specifier: workspace:^
+        version: link:../../packages/threejs
+      three:
+        specifier: ^0.182.0
+        version: 0.182.0
+    devDependencies:
+      vite:
+        specifier: ^8.1.3
+        version: 8.1.3(@types/node@24.10.0)(esbuild@0.28.1)(jiti@2.6.1)(yaml@2.8.1)
 
   apps/daw-studio:
     dependencies:
@@ -202,6 +227,19 @@ importers:
         specifier: ^4.0.18
         version: 4.0.18(@types/node@24.10.0)(@vitest/browser-playwright@4.0.18)(jiti@2.6.1)(jsdom@28.1.0(canvas@3.2.1))(lightningcss@1.32.0)(yaml@2.8.1)
 
+  apps/draw-to-music:
+    dependencies:
+      '@audiorective/core':
+        specifier: workspace:^
+        version: link:../../packages/core
+      '@audiorective/effects':
+        specifier: workspace:^
+        version: link:../../packages/effects
+    devDependencies:
+      vite:
+        specifier: ^8.1.3
+        version: 8.1.3(@types/node@24.10.0)(esbuild@0.28.1)(jiti@2.6.1)(yaml@2.8.1)
+
   apps/earshot-gallery:
     dependencies:
       '@audiorective/core':
@@ -245,7 +283,61 @@ importers:
         specifier: ^8.1.3
         version: 8.1.3(@types/node@24.10.0)(esbuild@0.28.1)(jiti@2.6.1)(yaml@2.8.1)
 
-  apps/guitar-rig:
+  apps/glass-piano:
+    dependencies:
+      '@audiorective/core':
+        specifier: workspace:^
+        version: link:../../packages/core
+      '@audiorective/threejs':
+        specifier: workspace:^
+        version: link:../../packages/threejs
+      three:
+        specifier: ^0.182.0
+        version: 0.182.0
+    devDependencies:
+      vite:
+        specifier: ^8.1.3
+        version: 8.1.3(@types/node@24.10.0)(esbuild@0.28.1)(jiti@2.6.1)(yaml@2.8.1)
+
+  apps/glass-trumpet:
+    dependencies:
+      '@audiorective/core':
+        specifier: workspace:^
+        version: link:../../packages/core
+      '@audiorective/effects':
+        specifier: workspace:^
+        version: link:../../packages/effects
+      '@audiorective/threejs':
+        specifier: workspace:^
+        version: link:../../packages/threejs
+      three:
+        specifier: ^0.182.0
+        version: 0.182.0
+    devDependencies:
+      vite:
+        specifier: ^8.1.3
+        version: 8.1.3(@types/node@24.10.0)(esbuild@0.28.1)(jiti@2.6.1)(yaml@2.8.1)
+
+  apps/glassblower:
+    dependencies:
+      '@audiorective/core':
+        specifier: workspace:^
+        version: link:../../packages/core
+      '@audiorective/effects':
+        specifier: workspace:^
+        version: link:../../packages/effects
+      '@audiorective/threejs':
+        specifier: workspace:^
+        version: link:../../packages/threejs
+      three:
+        specifier: ^0.182.0
+        version: 0.182.0
+    devDependencies:
+      vite:
+        specifier: ^8.1.3
+        version: 8.1.3(@types/node@24.10.0)(esbuild@0.28.1)(jiti@2.6.1)(yaml@2.8.1)
+
+  apps/guitar-studio:
     dependencies:
       '@audiorective/analysis':
         specifier: workspace:^
@@ -262,10 +354,16 @@ importers:
       '@audiorective/recorder':
         specifier: workspace:^
         version: link:../../packages/recorder
+      three:
+        specifier: ^0.182.0
+        version: 0.182.0
     devDependencies:
       '@audiorective/devtools':
         specifier: workspace:^
         version: link:../../packages/devtools
+      '@types/three':
+        specifier: ^0.182.0
+        version: 0.182.0
       '@vitest/browser':
         specifier: ^4.0.18
         version: 4.0.18(vite@8.1.3(@types/node@24.10.0)(esbuild@0.28.1)(jiti@2.6.1)(yaml@2.8.1))(vitest@4.0.18)
@@ -284,6 +382,45 @@ importers:
       vitest:
         specifier: ^4.0.18
         version: 4.0.18(@types/node@24.10.0)(@vitest/browser-playwright@4.0.18)(jiti@2.6.1)(jsdom@28.1.0(canvas@3.2.1))(lightningcss@1.32.0)(yaml@2.8.1)
+
+  apps/light-table:
+    dependencies:
+      '@audiorective/core':
+        specifier: workspace:^
+        version: link:../../packages/core
+      three:
+        specifier: ^0.182.0
+        version: 0.182.0
+    devDependencies:
+      vite:
+        specifier: ^8.1.3
+        version: 8.1.3(@types/node@24.10.0)(esbuild@0.28.1)(jiti@2.6.1)(yaml@2.8.1)
+
+  apps/music-pinball:
+    dependencies:
+      '@audiorective/core':
+        specifier: workspace:^
+        version: link:../../packages/core
+      three:
+        specifier: ^0.182.0
+        version: 0.182.0
+    devDependencies:
+      vite:
+        specifier: ^8.1.3
+        version: 8.1.3(@types/node@24.10.0)(esbuild@0.28.1)(jiti@2.6.1)(yaml@2.8.1)
+
+  apps/no-input-mixer:
+    dependencies:
+      '@audiorective/core':
+        specifier: workspace:^
+        version: link:../../packages/core
+      three:
+        specifier: ^0.182.0
+        version: 0.182.0
+    devDependencies:
+      vite:
+        specifier: ^8.1.3
+        version: 8.1.3(@types/node@24.10.0)(esbuild@0.28.1)(jiti@2.6.1)(yaml@2.8.1)
 
   apps/rhythm-game:
     dependencies:
@@ -324,6 +461,25 @@ importers:
       vitest:
         specifier: ^4.0.18
         version: 4.0.18(@types/node@24.10.0)(@vitest/browser-playwright@4.0.18)(jiti@2.6.1)(jsdom@28.1.0(canvas@3.2.1))(lightningcss@1.32.0)(yaml@2.8.1)
+
+  apps/singing-garden:
+    dependencies:
+      '@audiorective/core':
+        specifier: workspace:^
+        version: link:../../packages/core
+      '@audiorective/effects':
+        specifier: workspace:^
+        version: link:../../packages/effects
+      '@audiorective/threejs':
+        specifier: workspace:^
+        version: link:../../packages/threejs
+      three:
+        specifier: ^0.182.0
+        version: 0.182.0
+    devDependencies:
+      vite:
+        specifier: ^8.1.3
+        version: 8.1.3(@types/node@24.10.0)(esbuild@0.28.1)(jiti@2.6.1)(yaml@2.8.1)
 
   apps/skiff-rack:
     dependencies:
@@ -410,6 +566,64 @@ importers:
       vitest:
         specifier: ^4.0.18
         version: 4.0.18(@types/node@24.10.0)(@vitest/browser-playwright@4.0.18)(jiti@2.6.1)(jsdom@28.1.0(canvas@3.2.1))(lightningcss@1.32.0)(yaml@2.8.1)
+
+  apps/sonic-kaleidoscope:
+    dependencies:
+      '@audiorective/core':
+        specifier: workspace:^
+        version: link:../../packages/core
+      '@audiorective/effects':
+        specifier: workspace:^
+        version: link:../../packages/effects
+    devDependencies:
+      vite:
+        specifier: ^8.1.3
+        version: 8.1.3(@types/node@24.10.0)(esbuild@0.28.1)(jiti@2.6.1)(yaml@2.8.1)
+
+  apps/sound-clay:
+    dependencies:
+      '@audiorective/core':
+        specifier: workspace:^
+        version: link:../../packages/core
+      '@audiorective/effects':
+        specifier: workspace:^
+        version: link:../../packages/effects
+      '@audiorective/threejs':
+        specifier: workspace:^
+        version: link:../../packages/threejs
+      three:
+        specifier: ^0.182.0
+        version: 0.182.0
+    devDependencies:
+      vite:
+        specifier: ^8.1.3
+        version: 8.1.3(@types/node@24.10.0)(esbuild@0.28.1)(jiti@2.6.1)(yaml@2.8.1)
+
+  apps/sound-loom:
+    dependencies:
+      '@audiorective/core':
+        specifier: workspace:^
+        version: link:../../packages/core
+      '@audiorective/effects':
+        specifier: workspace:^
+        version: link:../../packages/effects
+    devDependencies:
+      vite:
+        specifier: ^8.1.3
+        version: 8.1.3(@types/node@24.10.0)(esbuild@0.28.1)(jiti@2.6.1)(yaml@2.8.1)
+
+  apps/tape-decay:
+    dependencies:
+      '@audiorective/core':
+        specifier: workspace:^
+        version: link:../../packages/core
+      '@audiorective/effects':
+        specifier: workspace:^
+        version: link:../../packages/effects
+    devDependencies:
+      vite:
+        specifier: ^8.1.3
+        version: 8.1.3(@types/node@24.10.0)(esbuild@0.28.1)(jiti@2.6.1)(yaml@2.8.1)
 
   apps/web:
     dependencies:
@@ -688,6 +902,9 @@ importers:
       playwright:
         specifier: ^1.58.2
         version: 1.58.2
+      signalsmith-stretch:
+        specifier: ^1.3.2
+        version: 1.3.2
       tsdown:
         specifier: ^0.15.9
         version: 0.15.12(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.2)(typescript@5.9.3)
@@ -806,6 +1023,9 @@ importers:
       playwright:
         specifier: ^1.58.2
         version: 1.58.2
+      signalsmith-stretch:
+        specifier: ^1.3.2
+        version: 1.3.2
       tsdown:
         specifier: ^0.15.9
         version: 0.15.12(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.2)(typescript@5.9.3)

@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en" translate="no">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+  <link rel="icon" href="data:," />
+  <title>Sonic Kaleidoscope</title>
+  <main>
+    <article>
+      <div id="main">
+        <section>
+          <div class="identity">
+            <svg viewBox="0 0 36 36" width="29" height="29" aria-hidden="true">
+              <path
+                d="M18 2 L32 10 V26 L18 34 L4 26 V10 Z M4 10 L32 26 M4 26 L32 10 M18 2 V34 M18 10 L25 22 H11 Z"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+            <h1 id="title">Sonic Kaleidoscope</h1>
+          </div>
+          <aside>
+            <button type="button" id="how" aria-haspopup="dialog" aria-controls="instructions">How to play</button>
+            <button id="film" title="Clean view" aria-label="Clean view">
+              <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                <path d="M3 8V3H8M12 3H17V8M17 12V17H12M8 17H3V12" />
+              </svg>
+            </button>
+            <button id="play">▶ Start</button>
+          </aside>
+        </section>
+        <div id="frame">
+          <canvas width="2000" height="1000" id="stage"></canvas><button id="leave" aria-label="Exit clean view">Exit view</button>
+        </div>
+        <p id="tips" aria-live="polite"></p>
+        <footer>
+          <div id="extra"></div>
+          <details id="settings">
+            <summary>Mirrors & editing</summary>
+            <div id="options"></div>
+            <button id="reset">Reset session</button>
+          </details>
+          <div class="readout"><output id="info"></output></div>
+        </footer>
+
+        <p id="notice" role="status"></p>
+      </div>
+    </article>
+  </main>
+  <dialog id="instructions" aria-labelledby="instrument-name">
+    <div class="intro">
+      <svg viewBox="0 0 36 36" width="38" height="38" aria-hidden="true">
+        <path
+          d="M18 2 L32 10 V26 L18 34 L4 26 V10 Z M4 10 L32 26 M4 26 L32 10 M18 2 V34 M18 10 L25 22 H11 Z"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </svg>
+      <div>
+        <span>How to play</span>
+        <h2 id="instrument-name">Sonic Kaleidoscope</h2>
+      </div>
+    </div>
+    <p>Turn a recording into a pattern of tiny repeating sounds.</p>
+    <svg class="gesture" viewBox="0 0 320 68" aria-hidden="true">
+      <g opacity=".36">
+        <path transform="rotate(0 160 34)" d="M160 34L148 13H172Z" />
+        <path transform="rotate(60 160 34)" d="M160 34L148 13H172Z" />
+        <path transform="rotate(120 160 34)" d="M160 34L148 13H172Z" />
+        <path transform="rotate(180 160 34)" d="M160 34L148 13H172Z" />
+        <path transform="rotate(240 160 34)" d="M160 34L148 13H172Z" />
+        <path transform="rotate(300 160 34)" d="M160 34L148 13H172Z" />
+      </g>
+      <path d="M123 51Q108 29 129 11L120 12M129 11L129 20 M197 17Q212 39 191 57L200 56M191 57L191 48" />
+      <circle cx="160" cy="34" r="24" />
+      <g opacity=".36"><circle cx="177" cy="17" r="11" /></g>
+      <circle cx="177" cy="17" r="7" />
+      <g class="touch"><circle cx="177" cy="17" r="3" /></g>
+    </svg>
+    <dl>
+      <div>
+        <dt>Turn</dt>
+        <dd>Drag the glass in a circle to move through the recording.</dd>
+      </div>
+      <div>
+        <dt>Find</dt>
+        <dd>Drag the waveform to jump to a different part of the sound.</dd>
+      </div>
+      <div>
+        <dt>Keep</dt>
+        <dd>Choose Collect to save a fragment. Tap its gem to mute or unmute it.</dd>
+      </div>
+    </dl>
+    <form method="dialog">
+      <span>Press <kbd>H</kbd> for help</span><button autofocus>Got it</button>
+    </form>
+  </dialog>
+  <script type="module" src="./src/guide.js"></script>
+  <script type="module" src="./src/main.js"></script>
+</html>

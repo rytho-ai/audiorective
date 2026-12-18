@@ -63,8 +63,8 @@ export function createTapRun(o: TapRunOptions) {
       const t = o.heardAt(pageTime);
       let best = -1;
       for (let i = 0; i < o.times.length; i++) if (best < 0 || Math.abs(o.times[i]! - t) < Math.abs(o.times[best]! - t)) best = i;
-      if (best < 0 || Math.abs(o.times[best]! - t) > MAX_TAP_DISTANCE_S) return o.sink.status("Too far from the beat, try again");
-      if (best < COUNT_IN) return o.sink.status(`Listen to ${COUNT_IN} clicks, then tap Space along`);
+      if (best < 0 || Math.abs(o.times[best]! - t) > MAX_TAP_DISTANCE_S) return o.sink.status("Too far off beat. Try again.");
+      if (best < COUNT_IN) return o.sink.status(`Listen for ${COUNT_IN} clicks, then tap Space in time.`);
       const off = (t - o.times[best]!) * 1000;
       firstTapAt ??= pageTime;
       offsets.push(off);

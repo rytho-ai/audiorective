@@ -337,6 +337,10 @@ WORKSPACE_WARNING_CODES: {
   readonly "sidechain.input-missing": "warning";
   readonly "stretch.varispeed": "warning";
   readonly "stretch.render-failed": "warning";
+  readonly "warp.stretch-unavailable": "warning";
+  readonly "warp.too-long": "warning";
+  readonly "warp.voices": "warning";
+  readonly "warp.load-failed": "warning";
   readonly "stem.muted": "warning";
   readonly "stem.no-instrument": "warning";
   readonly "file.read": "warning";

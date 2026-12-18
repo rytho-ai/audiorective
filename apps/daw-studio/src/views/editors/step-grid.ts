@@ -9,6 +9,7 @@ import { trackColor } from "../../colors";
 import { isDrumTrack } from "../../music";
 import { auditionNote } from "./audition";
 import { clipAuditionButton } from "./clip-audition";
+import { midiAuditionBeat, watchAudition } from "./audition-cursor";
 import { listenControls } from "./listen";
 import { noteName } from "./music-theory";
 import { openPopup } from "./popup";
@@ -178,6 +179,18 @@ export function buildGrid(host: HTMLElement, app: App, { clip, track }: Open): (
   };
   raf = requestAnimationFrame(tick);
   d.add(() => cancelAnimationFrame(raf));
+
+  // audition cursor: the column of the step a clip or range audition is on (data-audition); the arrangement playhead does not move for it
+  let auditionStep = -1;
+  d.add(
+    watchAudition(app, midiAuditionBeat(app, clip, track.id), (beat) => {
+      const step = beat === null ? -1 : Math.floor(beat * 4);
+      if (step === auditionStep) return;
+      auditionStep = step;
+      gridHost.querySelectorAll<HTMLElement>(".ar-sg-cell[data-audition]").forEach((el) => el.removeAttribute("data-audition"));
+      if (step >= 0) gridHost.querySelectorAll<HTMLElement>(`.ar-sg-cell[data-step="${step}"]`).forEach((el) => (el.dataset.audition = "true"));
+    }),
+  );
 
   const model = stepGridModel(clip.midi, {
     lanes: Object.fromEntries(lanes.map((l) => [l.name, l.key])),

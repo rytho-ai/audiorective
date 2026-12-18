@@ -95,17 +95,11 @@ export const TEXT = {
   fonts: [
     ['800 30px "Barlow Condensed"', "0123456789"],
     ['600 18px "Barlow Condensed"', "NO.1 BPM ms"],
-    [
-      '900 44px "Noto Sans TC"',
-      "Downbeat Etude No.1 Perfect Good Miss Wrong Combo Ready Set Early Late Score HIGH BEAMS Press Space CONFETTI BURST Rim Center",
-    ],
-    ['500 16px "Noto Sans TC"', "Amber studs are the center; press F / J. White rings are the rim; press D / K. Big notes take both keys. Use"],
+    ['900 44px "Noto Sans TC"', "DownbeatEtudePerfectGoodMissComboReadySetEarlyLateScoreHighBeamSpaceBloomCenterRim"],
+    ['500 16px "Noto Sans TC"', "AmberWhiteBigNotes"],
     ["700 30px Fredoka", "DFJKL0123456789"],
     ["500 16px Fredoka", "No.1 BPM ms"],
-    ['700 52px "LXGW WenKai TC"', "Downbeat Etude No.1 Perfect Good Miss Wrong Combo Ready Set Early Late Score CONFETTI BURST Rim Center"],
-    [
-      '400 16px "LXGW WenKai TC"',
-      "Coral paper chips are the center; press F / J. Teal rings are the rim; press D / K. Big notes take both keys. Use",
-    ],
+    ['700 52px "LXGW WenKai TC"', "DownbeatEtudePerfectGoodMissComboReadySetEarlyLateScoreBloomCenterRim"],
+    ['400 16px "LXGW WenKai TC"', "CoralTealBigNotes"],
   ] as const,
 };

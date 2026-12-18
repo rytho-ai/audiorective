@@ -1,8 +1,8 @@
-# draw-synth (DRAWN · a synth you draw): draw the wave, hear it
+# draw-synth (DRAWN · Draw your own synth): draw the wave, hear it
 
 Draw one cycle of a wave on a glass dish (or the strip under it), or pull the spokes of its harmonics, and 12 plucked voices play it from a 16-step ring with a kick and a hat. The wave is replaced while notes
-sound, with no click. Four knobs (Fuzz, Smooth, Morph toward a sine across the bar, Release), three faders (Drive, Volume, Tempo), phase-modulation FM (ratio and depth) and an
-undo history. The UI is English; the shell is plain DOM and canvas.
+sound, with no click. Four knobs (Rough, Smooth, Morph toward a sine across the bar, Release), three faders (Warp, Volume, Speed), phase-modulation FM (ratio and depth) and an
+undo history. The UI is in English; the shell is plain DOM and canvas.
 
 ```
 pnpm --filter @audiorective/draw-synth dev     # http://127.0.0.1:5406
@@ -14,11 +14,11 @@ Audio starts on the first press of the centre ▶ (a browser rule). `?mcp` (or `
 
 ## Using it
 
-- **Draw**: the dish (one turn = one cycle, farther from the centre = louder) or the strip. Tools: Pencil, Fuzz, Smooth brush, Eraser (pulls the wave back to a sine). Undo / Redo; the arrows pick a preset.
+- **Draw**: the dish (one turn = one cycle, farther from the centre = louder) or the strip. Tools: Pencil, Rough, Smooth, Eraser (pulls the wave back to a sine). Undo and Redo step through your edits; the arrows pick a preset.
 - **Harmonics mode**: every spoke is a harmonic (1 to 32); drag outward to make it louder. The other harmonics keep their amplitude and phase.
 - **Steps**: tap a step on the ring to cycle off, C D E G A Ċ (C3 upward); right click clears. While playing, a dashed step is an edit waiting for the bar line. An edit made up to the bar line (even a few ms before it) is heard on it.
 - **FM**: ×N is the modulator frequency over the note frequency; the depth slider is the modulation index (up to 8 radians). The white thin line on the strip is the played wave; in Harmonics mode the thin white spokes are the sidebands.
-- The line under the chassis reads `swaps N/s · clicks k/n · sounding s/started n`: wave replacements per second, how many of the last n the output meter flagged as a click, voices sounding, notes started.
+- The line under the chassis reads `Replace N/s · Clicks k/n · Play s/Create n`: wave replacements per second, how many of the last n the output meter flagged as a click, voices sounding, notes started.
 
 ## How it works
 
@@ -27,7 +27,7 @@ MidiToCv -> DrawnVco -> Vca (Env) -> VoiceProbe -> VoiceMix -> Distortion -> Fee
 ```
 
 - **The wave is a `dsp` table.** `DrawnVco` is a `defineModule` with a `dsp` kernel (the library generates the worklet) and one 2048-point table, `tables.wave`. Drawing sends the cycle (band-limited to 64 harmonics,
-  so notes do not alias) through `vco.tables.wave.set(...)`: the library crossfades it in over 5 ms on a chosen frame, for every sounding voice at once. FM (phase modulation, per-voice modulator) and the Morph run in the kernel.
+  so notes do not alias) through `vco.tables.wave.set(...)`: the library crossfades it in over 5 ms on a chosen frame, for every sounding voice at once. FM (phase modulation, per-voice modulator) and the Morph morph run in the kernel.
 - **Notes.** Each step is `MidiToCv.noteOn(note, { when })` plus a `noteOff`; the voice is allocated for the time the note starts, so overlapping plucks get their own voices. The 16-step ring runs on a `Clock` with a `CycleBarRuler`
   (4/4, one bar), scheduled ahead on the audio clock.
 - **Bar-line edits.** `Pattern` (`src/engine/pattern.ts`) holds `pending` (what the ring shows) and `heard` (what plays). The bar line latches pending into heard when it is given to the audio thread. An edit made after that but

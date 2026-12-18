@@ -266,7 +266,7 @@ export function gameTools(engine: GameEngine, shell: Shell, play: Play, player: 
         } else if (a === "menu") {
           if (sp !== "paused" && sp !== "results") return fail(`'menu' needs the pause or results card; the screen is '${sp}'`, state());
           player.stop();
-          click("Main menu");
+          click("Home");
           await until(() => engine.phase === "idle", 2000);
         } else return fail("action must be start, pause, resume, restart or menu");
         return ok(state());

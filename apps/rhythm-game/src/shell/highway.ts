@@ -16,8 +16,8 @@ const FN = {
 };
 const PC = ["#e5735c", "#3f8f86", "#e3b23c", "#3f8f86", "#e5735c"]; // paper lane colours
 const TH = {
-  night: { YS: 760, keyY: 821, bloom: "HIGH BEAMS", bloomOn: "HIGH BEAMS ON" },
-  paper: { YS: 774, keyY: 847, bloom: "CONFETTI", bloomOn: "CONFETTI BURST" },
+  night: { YS: 760, keyY: 821, bloom: "High beam", bloomOn: "Full beam" },
+  paper: { YS: 774, keyY: 847, bloom: "Bloom", bloomOn: "Full bloom" },
 };
 const JN = { perfect: "Perfect", good: "Good", miss: "Miss", wrong: "Wrong" };
 const PSH = "rgba(90,58,40,.28)";
@@ -202,7 +202,7 @@ export function createHighway(cv: HTMLCanvasElement, g: CanvasRenderingContext2D
     dt: number;
   }
 
-  // ================= Night Road =================
+  // ================= 深夜道路 =================
   function sceneNight(V: V) {
     const { pulse, bl, perf } = V,
       { L, R, Y0, YS, top } = G,
@@ -308,7 +308,7 @@ export function createHighway(cv: HTMLCanvasElement, g: CanvasRenderingContext2D
     }
   }
 
-  // ================= Papercraft =================
+  // ================= 紙雕立體 =================
   const lift = (x: CanvasRenderingContext2D, k: number) => {
     x.shadowColor = PSH;
     x.shadowBlur = 10 * k;
@@ -704,7 +704,7 @@ export function createHighway(cv: HTMLCanvasElement, g: CanvasRenderingContext2D
   }
 
   // ================= HUD =================
-  const jOff = (L: Judgment) => (L.offsetMs == null ? "" : `${L.offsetMs < 0 ? "early" : "late"} ${Math.abs(Math.round(L.offsetMs))} ms`);
+  const jOff = (L: Judgment) => (L.offsetMs == null ? "" : `${L.offsetMs < 0 ? "Early" : "Late"} ${Math.abs(Math.round(L.offsetMs))} ms`);
   function countdown(font: string, col: string, bg: boolean) {
     if (!S.countdown) return;
     g.save();
@@ -757,8 +757,8 @@ export function createHighway(cv: HTMLCanvasElement, g: CanvasRenderingContext2D
     const { perf, pulse, bl } = V,
       { L, R } = G,
       lx = L + 48;
-    txt("Downbeat", lx, 68, `900 56px ${FN.nz}`, "#f2efe6", "left", 3.4);
-    txt("ETUDE NO.1 · 120 BPM", lx, 112, `600 18px ${FN.n}`, "#ff9a2e", "left", 2.5);
+    txt("Downbeat", lx, 68, `900 32px ${FN.nz}`, "#f2efe6", "left", 3.4);
+    txt("Etude NO.1 · 120 BPM", lx, 112, `600 18px ${FN.n}`, "#ff9a2e", "left", 2.5);
     const str = String(Math.min(999999, S.score)).padStart(6, "0");
     str.split("").forEach((ch, i) => {
       const o = odo[i]!;
@@ -884,7 +884,7 @@ export function createHighway(cv: HTMLCanvasElement, g: CanvasRenderingContext2D
     const { perf, pulse, bl } = V,
       { L, R } = G,
       lx = L + 56;
-    txt("Downbeat", lx, 76, `700 64px ${FN.pz}`, "#3b2a22", "left");
+    txt("Downbeat", lx, 76, `700 38px ${FN.pz}`, "#3b2a22", "left");
     txt("Etude No.1 · 120 BPM", lx, 123, `500 17px ${FN.p}`, "#3b2a22", "left", 1);
     const sc2 = String(Math.min(999999, S.score)).padStart(6, "0"),
       sp = clamp(1 - (perf - (S.live?.at ?? -9e9)) / 140, 0, 1);

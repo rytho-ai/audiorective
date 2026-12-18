@@ -21,11 +21,11 @@ export interface ConsolePanelProps {
 /** Presentational console, one quiet column: no state, no engine. */
 export function ConsolePanel({ items, onVolume, onMute, onPick, onUnmount }: ConsolePanelProps) {
   return (
-    <section aria-label="Console" className="sg-console">
+    <section aria-label="Mixer" className="sg-console">
       <div className="sg-console-head">
-        <span>Console</span>
+        <span>Mixer</span>
         <button className="sg-text-btn" onClick={onUnmount}>
-          Unmount
+          Hide
         </button>
       </div>
       {items.map((it) => (
@@ -61,10 +61,10 @@ export function ConsolePanel({ items, onVolume, onMute, onPick, onUnmount }: Con
 
 export function ConsoleUnmounted({ onMount }: { onMount: () => void }) {
   return (
-    <section aria-label="Console unmounted" className="sg-console-off">
-      <span>The console is gone, but the sound stays.</span>
+    <section aria-label="Mixer hidden" className="sg-console-off">
+      <span>Mixer hidden. Audio is still playing.</span>
       <button className="sg-text-btn sg-amber" onClick={onMount}>
-        Mount again
+        Show mixer
       </button>
     </section>
   );

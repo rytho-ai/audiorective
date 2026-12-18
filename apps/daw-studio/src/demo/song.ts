@@ -202,7 +202,7 @@ export function buildDemoSong(sampleRate: number): Project {
   const SR_PAD = 16000;
   const SR_SUB = 8000;
   const SR_VOX = 24000;
-  const project = new Project({ title: "Demo song · C minor", bpm: 120, signature: [4, 4] });
+  const project = new Project({ title: "Demo Song · C minor", bpm: 120, signature: [4, 4] });
   // One tempo change: 118 BPM from bar 25 (beat 96). Set first so audio clip seconds are exact.
   project.setTempoChanges([{ beat: 96, bpm: 118 }]);
   const sec = (beat: number) => project.tempoMap.beatToSeconds(beat);
@@ -335,7 +335,7 @@ export function buildDemoSong(sampleRate: number): Project {
   ]);
 
   // --- buses: group + two effect returns (added last so lanes stay 1-12)
-  const group = project.addTrack("Drum bus", "bus", { id: "bus-drums", volume: 0.9 });
+  const group = project.addTrack("Drum Bus", "bus", { id: "bus-drums", volume: 0.9 });
   setTrackColor(project, group.id, PALETTE.blue);
   project.setTrackEffects(group.id, [
     { id: "comp", type: "compressor", enabled: true, wet: 1, threshold: -18, ratio: 3, knee: 6, attack: 0.012, release: 0.15 },

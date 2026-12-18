@@ -1,7 +1,5 @@
 # Earshot Gallery
 
-_A sound gallery that moves with you._
-
 Walk a small night gallery with headphones on. Three exhibits make sound (a radio on a turntable, a bird circling overhead, a fountain) and each sound comes from
 where the exhibit is, relative to where you are and which way you face. Pick the radio up and carry it to the table, and its sound moves with it. A React console
 (volume, mute, pick) can be unmounted and remounted without the sound noticing, and an agent can drive and measure the whole thing over MCP.
@@ -11,19 +9,37 @@ pnpm --filter @audiorective/earshot-gallery dev     # http://127.0.0.1:5398
 ```
 
 Build the packages the app imports once first: `pnpm --filter @audiorective/core --filter @audiorective/react --filter @audiorective/threejs --filter @audiorective/mcp --filter @audiorective/recorder build`.
-Wear headphones: the left/right and front/back cues are binaural. Audio starts when you press 「Start listening」 (a browser rule). `?mcp` (or `?mcp=<port>`) opens the agent bridge, see below.
+Wear headphones: the left/right and front/back cues are binaural. Either entry button starts audio. `?mcp` (or `?mcp=<port>`) opens the agent bridge, see below.
 
-## Controls
+## Jump Remix
+
+The first visit opens How to play. Press H or select How to play to reopen it. Escape dismisses the guide without changing the mix.
+
+Click a record or its matching button, or press 1–4 to jump directly to drums, bass, keys or vocals. For free movement use WASD and Space.
+Only landing a jump on a record toggles it. Its rim lights up while it plays. R resets the character and restores drums, bass and keys.
+Gallery returns to the previous listening position. Enter again from the gallery toolbar for a fresh mix.
+
+The records play eight bars from bar 25 at 82 BPM. An electric piano answers the original synth on the keys record.
+
+Click the five ivory bars or press 5–9 to jump to a C minor pentatonic note. Jump onto the tape recorder (click it or press T) to start or stop recording on landing. L and Record keys switch recording immediately. The recorder shows each note by pitch and timing. The playhead and key lights follow the audio. Only ivory key landings repeat every four bars with their original timing. Stop recording to play over the loop. Clear removes the recorded notes without changing the records. Recording stops at twelve notes. Reset and leaving remix mode discard the loop.
+
+All four records loop on one audio clock. Each landing fades a gain without moving playback. The spatial bird and fountain stay audible.
+In the top bar, switch between chirps and owl calls or between fountain and surf. Music only fades both out.
+Click the pool or press P to dive in. The records and keys sound muffled with a short echo underwater. Swim with WASD or tap a point on the water. Space or P jumps back to shore. You can also jump from the water straight to a record or the recorder.
+Click the bird or press B to call it over. It follows you with its spatial sound until you release it. Music-only stays active until toggled off. Each record’s inner ring follows its own signal level. These changes preserve gallery volume and mute settings.
+Gallery mode restores the original directional radio (24–32 seconds).
+
+## Explore Gallery
 
 | Input                                       | Does                                                                       |
 | ------------------------------------------- | -------------------------------------------------------------------------- |
 | `W A S D`                                   | walk                                                                       |
 | `← → ↑ ↓`, or drag the background           | turn and look                                                              |
-| `V`, or the First person / Top-down buttons | switch between first person and the top-down view                          |
+| `V`, or the First person / Overhead buttons | switch between first person and the top-down view                          |
 | click an exhibit                            | pick it (its label grows, the console row follows)                         |
 | drag the radio onto the table               | carry it there; `B` carries it back to the turntable                       |
-| Recall the bird / Release the bird          | take the bird out of the scene (it goes silent) or back                    |
-| Leave gallery                               | leave; coming back puts you at the door, the radio stays where you left it |
+| Hide bird / Show bird                       | take the bird out of the scene (it goes silent) or back                    |
+| Leave                                       | leave; coming back puts you at the door, the radio stays where you left it |
 | console sliders                             | volume; with a slider focused the arrows change it and walking keys pause  |
 
 ## How it uses the library
@@ -57,5 +73,5 @@ visitor hears (a stereo capture of the master output, returned as numbers). How 
 ## Layout
 
 - `src/shell/`: the three.js room, models, labels, HUD and input. It draws and reports input and makes no sound; [SHELL.md](SHELL.md) is its contract (coordinates, events, keys).
-- `src/engine/`: the sound. `engine.ts` (graph, `ui` cells, start), `processors.ts` (exhibit strip, bird, fountain, master bus), `stems.ts` (the radio loop), `scene.ts` (the binding).
+- `src/engine/`: the sound. `engine.ts` (graph, `ui` cells, start), `processors.ts` (exhibit strip, bird, fountain, master bus), `stems.ts` (radio and remix loops), `scene.ts` (the binding).
 - `src/console/`: the React console. `src/mcp/`: the agent tools and the numbers behind `measure_hearing`.

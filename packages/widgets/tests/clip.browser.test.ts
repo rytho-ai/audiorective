@@ -53,6 +53,40 @@ test("clip waveform draws only its window and fills the element", async () => {
   await vi.waitFor(() => expect(element.querySelector(".ar-peaks")!.getAttribute("d")).toBe(""));
 });
 
+test("clip waveform draws a warped clip's audio through its markers", async () => {
+  const element = clipElement();
+  // The quiet two seconds are stretched over the first three quarters of the width, the loud two seconds squeezed into the last quarter.
+  const source: ClipWaveformSource = {
+    data: halves(),
+    sourceOffset: 0,
+    duration: 4,
+    warp: {
+      length: 8,
+      markers: [
+        { at: 0, source: 0 },
+        { at: 6, source: 2 },
+        { at: 8, source: 4 },
+      ],
+    },
+  };
+  const handle = attachClipWaveform(element, { clip: () => source });
+  own(() => handle.dispose());
+  const ratio = devicePixelRatio;
+  const width = Math.round(200 * ratio);
+  const height = Math.round(40 * ratio);
+  await vi.waitFor(() => expect(element.querySelector(".ar-peaks")!.getAttribute("d")).not.toBe(""));
+  const columns = [
+    ...element
+      .querySelector(".ar-peaks")!
+      .getAttribute("d")!
+      .matchAll(/M([\d.]+),([\d.]+)V/g),
+  ].map((m) => ({ x: Number(m[1]), top: Number(m[2]) }));
+  const topAt = (from: number, to: number) => Math.min(...columns.filter((c) => c.x >= from * width && c.x < to * width).map((c) => c.top));
+  // Quiet (peak 0.2) up to three quarters of the width, loud (peak 1) after it.
+  expect(topAt(0.05, 0.7)).toBeGreaterThan(height * 0.3);
+  expect(topAt(0.8, 1)).toBeLessThan(height * 0.1);
+});
+
 test("clip waveform redraws on resize and takes precomputed peaks", async () => {
   const element = clipElement(100, 40);
   const handle = attachClipWaveform(element, {

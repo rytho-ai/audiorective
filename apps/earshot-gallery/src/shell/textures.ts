@@ -18,36 +18,145 @@ function canvasTexture(c: HTMLCanvasElement, aniso: number): THREE.CanvasTexture
   return t;
 }
 
-/** 4x4 tiles of 0.5 m; repeat it 4x over the 8 m floor. */
-export function floorTexture(aniso: number): THREE.CanvasTexture {
-  const S = 1024;
+/** Quarter-matched oak. Each pair of planks meets at the same height on the seam. */
+export function floorTexture(aniso: number) {
   const c = document.createElement("canvas");
-  c.width = c.height = S;
-  const g = c.getContext("2d")!;
-  const r = rng(7);
-  const n = 4;
-  const tile = S / n;
-  g.fillStyle = "#070605";
-  g.fillRect(0, 0, S, S);
-  for (let y = 0; y < n; y++) {
-    for (let x = 0; x < n; x++) {
-      const l = 0.82 + r() * 0.3;
-      const base = [82, 72, 60].map((v) => Math.round(v * l));
-      g.fillStyle = `rgb(${base[0]},${base[1]},${base[2]})`;
-      g.fillRect(x * tile + 3, y * tile + 3, tile - 6, tile - 6);
-      // faint veining
-      g.strokeStyle = "rgba(237,230,214,0.035)";
-      g.lineWidth = 1;
-      for (let i = 0; i < 6; i++) {
+  c.width = c.height = 1024;
+  const g = c.getContext("2d")!,
+    r = rng(47);
+  g.fillStyle = "#55372e";
+  g.fillRect(0, 0, 1024, 1024);
+  for (let col = 0; col < 4; col++) {
+    g.save();
+    g.translate(col * 256, 0);
+    g.transform(1, col % 2 ? -0.5 : 0.5, 0, 1, 0, col % 2 ? 128 : 0);
+    for (let row = -2; row < 16; row++) {
+      g.save();
+      g.translate(0, row * 64);
+      const l = 0.93 + r() * 0.14;
+      g.fillStyle = `rgb(${155 * l},${108 * l},${81 * l})`;
+      g.fillRect(1, 1, 254, 62.5);
+      g.fillStyle = "rgba(255,226,188,.24)";
+      g.fillRect(1, 1, 254, 1);
+      for (let i = 0; i < 54; i++) {
+        const y = 4 + r() * 55;
+        g.strokeStyle = r() > 0.5 ? "rgba(255,219,164,.09)" : "rgba(51,21,12,.1)";
+        g.lineWidth = r() * 1.6;
         g.beginPath();
-        const sx = x * tile + r() * tile;
-        const sy = y * tile + r() * tile;
-        g.moveTo(sx, sy);
-        g.bezierCurveTo(sx + r() * 90 - 45, sy + r() * 90 - 45, sx + r() * 120 - 60, sy + r() * 120 - 60, sx + r() * 160 - 80, sy + r() * 160 - 80);
+        g.moveTo(1, y);
+        g.bezierCurveTo(84, y + r() * 7 - 3, 182, y + r() * 7 - 3, 255, y);
         g.stroke();
       }
+      g.restore();
     }
+    g.restore();
   }
+  return canvasTexture(c, aniso);
+}
+
+/** Bake the picture lights and the warm wash above the dado into the plaster. */
+export function plasterTexture(aniso: number, centres: number[]) {
+  const c = document.createElement("canvas");
+  c.width = 1536;
+  c.height = 672;
+  const g = c.getContext("2d")!,
+    r = rng(29);
+  const paint = g.createLinearGradient(0, 0, 0, 490);
+  paint.addColorStop(0, "#14252c");
+  paint.addColorStop(0.45, "#315055");
+  paint.addColorStop(0.83, "#223940");
+  paint.addColorStop(1, "#896146");
+  g.fillStyle = paint;
+  g.fillRect(0, 0, c.width, c.height);
+  for (const x of centres) {
+    g.save();
+    g.translate((4 + x) * 192, 258);
+    g.scale(0.72, 1);
+    const wash = g.createRadialGradient(0, 0, 0, 0, 0, 287);
+    wash.addColorStop(0, "rgba(255,220,159,.45)");
+    wash.addColorStop(1, "rgba(255,229,185,0)");
+    g.fillStyle = wash;
+    g.fillRect(-288, -288, 576, 576);
+    g.restore();
+  }
+  for (let i = 0; i < 90000; i++) {
+    g.fillStyle = r() < 0.5 ? "#fff1" : "#0001";
+    g.fillRect(r() * 1536, r() * 490, 1.5, 1.5);
+  }
+  return canvasTexture(c, aniso);
+}
+
+/** Screen prints inspired by the grooves, label and tonearm of a record. */
+export function sleeveTexture(aniso: number, index: number, aspect: number) {
+  const c = document.createElement("canvas");
+  c.height = 512;
+  c.width = Math.round(512 * aspect);
+  const g = c.getContext("2d")!;
+  const [paper, disc, accent] = [
+    ["#dbc09a", "#263f42", "#ce6041"],
+    ["#1d3039", "#cb7047", "#f7ce86"],
+    ["#709c95", "#233643", "#e9af6a"],
+  ][index % 3]!;
+  g.fillStyle = paper;
+  g.fillRect(0, 0, c.width, 512);
+  g.translate(c.width * 0.5, 256);
+  const size = Math.min(512, c.width);
+  g.scale(size, size);
+
+  const circle = (radius: number, color: string) => {
+    g.beginPath();
+    g.arc(0, 0, radius, 0, Math.PI * 2);
+    g.fillStyle = color;
+    g.fill();
+  };
+  if (index === 1 || index === 3 || index === 6) {
+    g.translate(0.16, -0.12);
+    circle(0.21, accent);
+    g.lineWidth = 0.027;
+    for (let j = 0; j < 9; j++) {
+      const y = 0.025 + j * 0.05;
+      g.strokeStyle = disc;
+      g.beginPath();
+      g.moveTo(-1.2, y);
+      g.bezierCurveTo(-0.53, y - 0.7, -0.22, y + 0.38, 1, y - 0.34);
+      g.stroke();
+    }
+    return canvasTexture(c, aniso);
+  }
+  if (index === 2 || index === 4 || index === 7) {
+    g.translate(0, 0.12);
+    for (let j = 0; j < 7; j++) {
+      const r = 0.415 - j * 0.054;
+      g.lineWidth = 0.035;
+      g.strokeStyle = j < 4 ? disc : accent;
+      g.beginPath();
+      g.moveTo(-r, 0.7);
+      g.lineTo(-r, 0);
+      g.arc(0, 0, r, Math.PI, 2 * Math.PI);
+      g.lineTo(r, 0.7);
+      g.stroke();
+    }
+    circle(0.079, disc);
+    return canvasTexture(c, aniso);
+  }
+  g.rotate(index % 2 ? -0.36 : 0.36);
+  circle(0.397, disc);
+  g.lineWidth = 0.008;
+  g.strokeStyle = paper;
+  for (let j = 0; j < 8; j++) {
+    g.beginPath();
+    g.arc(0, 0, 0.174 + j * 0.028, 0.08, Math.PI * 1.47);
+    g.stroke();
+  }
+  circle(0.125, accent);
+  circle(0.026, paper);
+  g.strokeStyle = accent;
+  g.lineWidth = 0.022;
+  g.beginPath();
+  g.moveTo(0.34, -0.65);
+  g.lineTo(0.34, -0.26);
+  g.lineTo(0.177, -0.055);
+  g.stroke();
   return canvasTexture(c, aniso);
 }
 

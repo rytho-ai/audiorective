@@ -7,7 +7,7 @@ import "./shell.css";
 export interface GalleryViewProps {
   /** Called once per mount with the gallery handle. The cleanup you return runs on unmount, before the gallery is disposed. */
   onReady?: (g: Gallery) => (() => void) | void;
-  /** The HUD "Leave gallery" button. The app decides whether to unmount GalleryView. Without it the button is hidden. */
+  /** The HUD "Leave" button. The app decides whether to unmount GalleryView. Without it the button is hidden. */
   onLeave?: () => void;
   /** Rendered in the bottom-right console slot. */
   children?: ReactNode;

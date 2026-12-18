@@ -7,7 +7,7 @@ import { MidiRecorder } from "@audiorective/midi/web";
 import type { App } from "../../app";
 import { h, disposer } from "../../dom";
 import { t as tr, type MsgId } from "../../i18n";
-import { trackColor, withAlpha } from "../../colors";
+import { trackColor } from "../../colors";
 import { barStartBeat } from "../../layout";
 import { toast } from "../record/toast";
 import { attachSlider, spawn } from "../../motion";
@@ -352,7 +352,7 @@ export function mountSession(root: HTMLElement, app: App): () => void {
   /** ids drawn last time, so only genuinely new clips / scenes spawn (null = first draw: nothing spawns). */
   let prevSlots: Set<string> | null = null;
   let prevScenes: Set<string> | null = null;
-  const bars: Array<{ slot: HTMLElement; el: HTMLElement; trackId: string; index: number; beats: number }> = [];
+  const bars: Array<{ slot: HTMLElement; trackId: string; index: number; beats: number }> = [];
 
   function renderGrid() {
     stateStops.forEach((s) => s());
@@ -497,17 +497,37 @@ export function mountSession(root: HTMLElement, app: App): () => void {
               "data-scene": sc.id,
               "data-clip": clip.id,
               "data-state": "idle",
-              style: `--c:${color};background:${withAlpha(color, 0.2)}`,
+              style: `--c:${color}`,
               title: tr("session.grid.launchClip", { name: names[si]![ti] || t.name }),
             },
             play,
             h("span", { class: "slot-name" }, names[si]![ti] || `${t.name} ${si + 1}`),
             bar,
           );
+          if (clip.kind === "audio" && clip.warp) {
+            // a warped clip follows the song tempo in the Session too: the same mark as on the timeline, and the mode for scripts and tests
+            slot.dataset.warp = clip.warp.mode;
+            slot.insertBefore(
+              h(
+                "span",
+                {
+                  class: "warp-badge",
+                  title: tr(clip.warp.mode === "stretch" ? "arrange.clip.warpBadge.stretch" : "arrange.clip.warpBadge.repitch"),
+                },
+                "≋",
+              ),
+              bar,
+            );
+          }
           slot.addEventListener("click", () => void launchClip(t.id, si));
           // state and progress are read per frame from the live launcher clip (audio and MIDI alike), so a rebuilt launcher clip never leaves a stale cell
-          const beats = clip.kind === "midi" ? clip.duration : project.tempoMap.secondsToBeat(clip.duration);
-          bars.push({ slot, el: bar, trackId: t.id, index: si, beats });
+          const beats = clip.kind === "midi" || clip.warp ? clip.duration : project.tempoMap.secondsToBeat(clip.duration);
+          // Group long loops in powers of two so beat divisions stay legible in narrow cells.
+          if (beats > 0) {
+            const step = 2 ** Math.max(0, Math.ceil(Math.log2(beats / 16)));
+            slot.style.setProperty("--beat-width", (100 * step) / beats + "%");
+          }
+          bars.push({ slot, trackId: t.id, index: si, beats });
           grid.append(slot);
         });
       });
@@ -570,7 +590,7 @@ export function mountSession(root: HTMLElement, app: App): () => void {
           pct = ((((heard % b.beats) + b.beats) % b.beats) / b.beats) * 100;
         }
       }
-      b.el.style.width = `${pct}%`;
+      b.slot.style.setProperty("--played", `${pct}%`);
     }
     raf = requestAnimationFrame(tick);
   };

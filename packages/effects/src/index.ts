@@ -34,6 +34,8 @@ export { Convolver } from "./Convolver";
 export type { ConvolverOptions } from "./Convolver";
 export { Reverb, reverbImpulse } from "./Reverb";
 export type { ReverbOptions } from "./Reverb";
+export { Chorus } from "./Chorus";
+export type { ChorusOptions } from "./Chorus";
 export { Phaser } from "./Phaser";
 export type { PhaserOptions } from "./Phaser";
 export { FrequencyShifter } from "./FrequencyShifter";

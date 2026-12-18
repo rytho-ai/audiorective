@@ -65,6 +65,44 @@ wobble.dispose(); // stops the LFO and disconnects every node the callback passe
 
 The same class can be a track insert in a DAW `Project`: see [custom effects](./daw-mixing.md#custom-effects).
 
+### Filter only the reverb tail
+
+To darken the reverb while keeping the attack clear, put a low-pass filter after a fully wet `Reverb` inside one outer `Effect`. The outer mix adds the dry signal exactly once. Putting the filter after the outer output would darken the attack too.
+
+```typescript
+import type { SchedulableParam } from "@audiorective/core";
+import { Effect, Reverb } from "@audiorective/effects";
+
+class DarkRoom extends Effect<{ cutoff: SchedulableParam }> {
+  static override readonly type = "DarkRoom";
+
+  constructor(ctx: BaseAudioContext) {
+    super(
+      ctx,
+      ({ own, param }) => {
+        const room = own(new Reverb(ctx, { wet: 1, decay: 1.4 }));
+        const tone = own(new BiquadFilterNode(ctx, { type: "lowpass" }));
+        room.output.connect(tone);
+        return {
+          input: room.input,
+          output: tone,
+          params: {
+            cutoff: param({ default: 3500, bind: tone.frequency, min: 200, max: 18000, smoothing: 0.01 }),
+          },
+          latency: 0,
+        };
+      },
+      { wet: 0.25 },
+    );
+  }
+}
+
+const room = new DarkRoom(ctx);
+room.params.cutoff.value = 1800;
+```
+
+Use `room.input` and `room.output` like any other effect. Set `room.params.wet.value = 0` to hear the dry attack alone. Calling `room.dispose()` releases both owned objects. This reverb is ready synchronously. If a replacement loads asynchronously, return `loading: true` and pass its readiness promise to `this.track` after `super` returns.
+
 ### An effect that runs on the audio thread
 
 When the sound needs per-sample code that no built-in node provides, put it in an AudioWorklet. The built-in `BitCrusher`, `FeedbackDelay`, `AutoWah` and `Vibrato` are written this way. This bit crusher has `bits` (1 to 16) and `rate` (Hz, sample-and-hold) params. The pieces:

@@ -30,7 +30,7 @@ describe("calibration taps", () => {
     const { log, tapClick } = setup(STEADY);
     for (let i = 0; i < COUNT_IN; i++) tapClick(i, 30); // taps during the count-in are not counted
     expect(log.taps).toEqual([]);
-    expect(log.status.at(-1)).toContain("Listen");
+    expect(log.status.at(-1)).toContain("Listen for");
     for (let i = COUNT_IN; i < COUNT_IN + TAPS; i++) tapClick(i, 30);
     expect(log.taps).toHaveLength(TAPS);
     expect(log.result).toHaveLength(1);

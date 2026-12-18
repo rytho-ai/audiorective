@@ -4,6 +4,7 @@ import { AGENT } from "../assistant/agent";
 import { t } from "../../i18n";
 import { beatGridsExtension, bpmOf } from "../wave/beat-grid";
 import { detectClipBeats } from "../wave/clip-beats";
+import { planAutoWarp, putWarp } from "../wave/warp-edit";
 import { addComment, allComments, barLabel, replyTo, setResolved, type Comment } from "../comments/model";
 
 /** The comment tools an external agent gets next to the library's tools: they edit `studio.comments` as the assistant, one Undo step each. */
@@ -191,14 +192,15 @@ const round = (v: number, digits: number) => Number(v.toFixed(digits));
 
 /**
  * `analyze_beats`: the Waveform tab's "Analyze beats" for an external agent. It runs the same detection (Beat This! in the Worker, the same cache and the same
- * snapping and extending), reports what it found and, unless told not to, saves the grid with the song the way the tab does.
+ * snapping and extending), reports what it found and, unless told not to, saves the grid with the song the way the tab does. A confident grid that is saved
+ * also warps the clip in the same undo step (`planAutoWarp` + `putWarp`, as the tab does) unless `warp` is false.
  */
 export function beatTools(app: App): McpTool[] {
   const analyzeBeats: McpTool = {
     name: "analyze_beats",
     category: "edit",
     description:
-      "Find the beats of an audio clip with the studio's beat detector (Beat This!, the same one as the Waveform tab's Analyze beats; the first run of a clip takes a few seconds, repeats are cached). Returns `bpm`, `tempoCandidates` (other readings such as double or half time, most likely first), `beatCount`, `downbeatCount`, `beatsPerBar`, `confidence` (`confident`, or `weak` with a `weakness` of `few` beats, `short` span or `irregular` spacing: then the tempo is a guess, read it as one), `firstBeats` (the first 8 beat times in seconds of the clip's recording) and `saved`. `save` (optional): omitted saves the grid only when the clip has no saved grid yet (`existingGrid` says so), `true` replaces an existing grid, `false` only reports. A save is one undoable step by the assistant and shows as the beat ruler in the Waveform tab; it does not change the song's tempo or warp the clip. Errors: the id is not a clip, the clip is not audio, or the model file is missing.",
+      "Find the beats of an audio clip with the studio's beat detector (Beat This!, the same one as the Waveform tab's Analyze beats; the first run of a clip takes a few seconds, repeats are cached). Returns `bpm`, `tempoCandidates` (other readings such as double or half time, most likely first), `beatCount`, `downbeatCount`, `beatsPerBar`, `confidence` (`confident`, or `weak` with a `weakness` of `few` beats, `short` span or `irregular` spacing: then the tempo is a guess, read it as one), `firstBeats` (the first 8 beat times in seconds of the clip's recording) and `saved`. `save` (optional): omitted saves the grid only when the clip has no saved grid yet (`existingGrid` says so), `true` replaces an existing grid, `false` only reports. A save is one undoable step by the assistant and shows as the beat ruler in the Waveform tab. Like the tab, a save of a confident grid also warps the clip onto the song's bars in the same undo step (the song's tempo is not changed; the clip follows it from then on, the clip's warp mode is kept). `warp` (optional): omitted follows the tab, `false` saves the grid without warping. The result has `warped` and, when false, `warpSkipped`: `weak` (a weak grid never warps), `not-saved` (nothing was saved, so nothing is warped), `warp-false`, or the refusal code of warpFromBeats. Errors: the id is not a clip, the clip is not audio, or the model file is missing.",
     inputSchema: {
       type: "object",
       properties: {
@@ -207,15 +209,21 @@ export function beatTools(app: App): McpTool[] {
           type: "boolean",
           description: "Save the grid with the song: omitted = only when the clip has none yet, true = replace, false = report only.",
         },
+        warp: {
+          type: "boolean",
+          description:
+            "Warp the clip from a saved confident grid in the same undo step: omitted = like the Waveform tab (warp), false = save the grid only.",
+        },
       },
       required: ["clipId"],
     },
     async call(raw) {
       if (!isRecord(raw)) return fail("Arguments must be an object.");
-      const extra = unknownFields(raw, ["clipId", "save"]);
+      const extra = unknownFields(raw, ["clipId", "save", "warp"]);
       if (extra) return fail(extra);
       if (typeof raw.clipId !== "string" || !raw.clipId) return fail(`"clipId" must be a clip id string.`);
       if (raw.save !== undefined && typeof raw.save !== "boolean") return fail(`"save" must be true or false.`);
+      if (raw.warp !== undefined && typeof raw.warp !== "boolean") return fail(`"warp" must be true or false.`);
       const clip = app.project.tracks.flatMap((track) => track.clips).find((c) => c.id === raw.clipId);
       if (!clip) return fail(`No clip "${raw.clipId}". Call read_project for the clip ids.`);
       if (clip.kind !== "audio") return fail(`Clip "${raw.clipId}" is a ${clip.kind} clip; analyze_beats needs an audio clip.`);
@@ -239,16 +247,30 @@ export function beatTools(app: App): McpTool[] {
       const grids = app.project.extension(beatGridsExtension);
       const existing = !!grids.value.clips[clip.id];
       const save = raw.save ?? !existing;
-      if (save)
+      const track = app.project.tracks.find((tr) => tr.clips.some((c) => c.id === clip.id));
+      let warpSkipped: string | undefined;
+      let plan: Extract<ReturnType<typeof planAutoWarp>, { warp: unknown }> | undefined;
+      if (!save) warpSkipped = "not-saved";
+      else if (raw.warp === false) warpSkipped = "warp-false";
+      else if (found.weakness) warpSkipped = "weak";
+      else if (track) {
+        const planned = planAutoWarp(app.project, clip, found.grid, clip.warp?.mode ?? "stretch");
+        if ("refused" in planned) warpSkipped = planned.refused;
+        else plan = planned;
+      }
+      if (save) {
         app.project.edit(
           t("wave.beats.edit.analyze"),
-          () =>
+          () => {
             grids.update((draft) => {
               draft.clips[clip.id] = found.grid;
-            }),
+            });
+            if (plan && track) putWarp(app.project, clip, track.id, plan.warp);
+          },
           { author: AGENT },
         );
-      if (save) await app.ws.flush();
+        await app.ws.flush();
+      }
       const { grid } = found;
       return ok({
         status: "analyzed",
@@ -264,6 +286,8 @@ export function beatTools(app: App): McpTool[] {
         cached: found.cached,
         existingGrid: existing,
         saved: save,
+        warped: !!plan,
+        ...(warpSkipped ? { warpSkipped } : {}),
       });
     },
   };

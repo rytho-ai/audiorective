@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="en" translate="no">
+  <head>
+    <link rel="icon" href="data:," />
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>No-Input Mixer</title>
+
+    <style>
+      :root {
+        --bench: #c3c8c1;
+        --panel: #e4e6e0;
+        --ink: #1c2321;
+        --soft: #5d6763;
+        --line: #a7aea8;
+        --red: #dc4528;
+        --teal: #25645f;
+        --cap: #20262a;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: var(--bench);
+        color: var(--ink);
+        font:
+          15px/1.6 "Noto Sans TC",
+          system-ui,
+          sans-serif;
+      }
+      .room {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 380px;
+        height: 100vh;
+      }
+      .stage {
+        position: relative;
+        padding: 26px 30px;
+        overflow: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+      h1 {
+        margin: 0;
+        font: 900 32px/1.1 "Noto Sans TC";
+        letter-spacing: 0.02em;
+      }
+      .lead {
+        margin: 4px 0 0;
+        color: var(--soft);
+        max-width: 640px;
+      }
+      .loop {
+        display: flex;
+        align-items: stretch;
+        gap: 0;
+        border: 2px solid var(--red);
+        border-radius: 10px;
+        background: var(--panel);
+        padding: 10px 12px;
+      }
+      .loop .node {
+        flex: 1;
+        padding: 2px 10px;
+        border-right: 1px dashed var(--line);
+        font-size: 13px;
+      }
+      .loop .node:last-child {
+        border: 0;
+      }
+      .loop b {
+        display: block;
+        font: 700 11px "Space Mono";
+        letter-spacing: 0.08em;
+        color: var(--red);
+      }
+      .loop .v {
+        font: 700 15px "Space Mono";
+      }
+      .loop .arrow {
+        align-self: center;
+        color: var(--red);
+        font-weight: 700;
+        padding: 0 2px;
+      }
+      .board {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr) 130px;
+        gap: 12px;
+        flex: 1;
+        min-height: 360px;
+      }
+      .strip {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 10px 8px 12px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+      }
+      .strip h3 {
+        margin: 0 0 8px;
+        font: 700 13px "Space Mono";
+        letter-spacing: 0.1em;
+      }
+      .strip.master {
+        background: #d6dad3;
+      }
+      .faders {
+        display: flex;
+        gap: 6px;
+        flex: 1;
+        width: 100%;
+        justify-content: space-around;
+      }
+      .fd {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+        color: var(--soft);
+      }
+      .fd output {
+        font: 11px "Space Mono";
+        color: var(--ink);
+        min-height: 16px;
+      }
+      .fd.send {
+        color: var(--red);
+        font-weight: 700;
+      }
+      input[type="range"] {
+        -webkit-appearance: none;
+        appearance: none;
+        writing-mode: vertical-lr;
+        direction: rtl;
+        width: 22px;
+        flex: 1;
+        min-height: 150px;
+        background: transparent;
+        margin: 0;
+        cursor: pointer;
+      }
+      input[type="range"]::-webkit-slider-runnable-track {
+        width: 4px;
+        background: #8e968f;
+        border-radius: 2px;
+        margin: 0 auto;
+      }
+      input[type="range"]::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        width: 22px;
+        height: 30px;
+        border-radius: 3px;
+        background: var(--cap);
+        border: 0;
+        margin-left: -9px;
+        box-shadow:
+          inset 0 0 0 2px #3a4247,
+          inset 0 -13px 0 -11px #e4e6e0;
+      }
+      .send input::-webkit-slider-thumb {
+        background: var(--red);
+        box-shadow: inset 0 0 0 2px #f08a70;
+      }
+      aside {
+        border-left: 1px solid var(--line);
+        background: #d9ddd6;
+        padding: 22px;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+      }
+      h2 {
+        margin: 0 0 8px;
+        font: 700 12px "Noto Sans TC";
+        letter-spacing: 0.16em;
+        color: var(--soft);
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .btn {
+        font: 500 13px "Noto Sans TC";
+        padding: 6px 12px;
+        border: 1.5px solid var(--ink);
+        background: transparent;
+        color: var(--ink);
+        border-radius: 4px;
+        cursor: pointer;
+      }
+      .btn:hover {
+        background: var(--ink);
+        color: var(--panel);
+      }
+      .btn.red {
+        border-color: var(--red);
+        color: var(--red);
+        font-weight: 700;
+      }
+      .btn.red:hover {
+        background: var(--red);
+        color: #fff;
+      }
+      .btn:disabled {
+        opacity: 0.35;
+        cursor: default;
+      }
+      .hint {
+        margin: 8px 0 0;
+        color: var(--soft);
+        font-size: 13px;
+      }
+      canvas.scope,
+      canvas.plot {
+        width: 100%;
+        height: 64px;
+        display: block;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 4px;
+      }
+      canvas.plot {
+        height: 90px;
+        margin-top: 8px;
+      }
+      ol {
+        margin: 0;
+        padding-left: 20px;
+      }
+      ol li {
+        margin-bottom: 6px;
+      }
+      .mono {
+        font:
+          12.5px/1.7 "Space Mono",
+          monospace;
+      }
+      .meter {
+        height: 10px;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 2px;
+        overflow: hidden;
+        margin: 2px 0 6px;
+      }
+      .meter i {
+        display: block;
+        height: 100%;
+        width: 0;
+        background: var(--teal);
+      }
+      .tag {
+        display: inline-block;
+        font-size: 11px;
+        padding: 1px 8px;
+        border-radius: 999px;
+        border: 1px solid var(--soft);
+        color: var(--soft);
+      }
+      .start {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        background: rgba(195, 200, 193, 0.88);
+        z-index: 5;
+      }
+      .start .card {
+        max-width: 420px;
+        background: var(--panel);
+        border: 2px solid var(--red);
+        border-radius: 10px;
+        padding: 22px 24px;
+      }
+      .start p {
+        margin: 0 0 14px;
+      }
+      .start .warn {
+        color: var(--red);
+        font-weight: 700;
+      }
+      .start button {
+        font: 700 17px "Noto Sans TC";
+        padding: 11px 26px;
+        border: 0;
+        background: var(--ink);
+        color: var(--panel);
+        border-radius: 4px;
+        cursor: pointer;
+      }
+      .ok {
+        color: var(--teal);
+        font-weight: 700;
+      }
+      .bad {
+        color: var(--red);
+        font-weight: 700;
+      }
+      @media (max-width: 820px) {
+        .room {
+          grid-template-columns: 1fr;
+          height: auto;
+        }
+        .board {
+          grid-template-columns: repeat(2, 1fr);
+        }
+        aside {
+          border-left: 0;
+          border-top: 1px solid var(--line);
+        }
+      }
+      @media (max-width: 1200px) {
+        .room {
+          grid-template-columns: 1fr;
+          height: auto;
+        }
+        .board {
+          grid-template-columns: repeat(2, 1fr);
+        }
+      }
+      @media (max-width: 640px) {
+        .stage {
+          padding: 14px;
+        }
+        .board {
+          grid-template-columns: 1fr;
+        }
+        .loop {
+          flex-wrap: wrap;
+          gap: 8px;
+        }
+        .loop .node {
+          min-width: 85px;
+        }
+        .start {
+          position: fixed;
+        }
+        .room {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="room">
+      <div class="stage">
+        <div>
+          <h1>No-Input Mixer</h1>
+          <p class="lead">
+            This mixer feeds its own output back into its inputs. Raise the red Send faders to build feedback, then use EQ to shape the tone.
+          </p>
+        </div>
+        <div class="loop" id="loop">
+          <div class="node"><b>BUS</b>Send sum</div>
+          <span class="arrow">→</span>
+          <div class="node"><b>CLIP</b>Soft clip</div>
+          <span class="arrow">→</span>
+          <div class="node"><b>DELAY</b><span class="v" id="vDelay">—</span></div>
+          <span class="arrow">→</span>
+          <div class="node"><b>GATE</b><span class="v" id="vGate">Connected</span></div>
+          <span class="arrow">↻</span>
+          <div class="node"><b>INPUTS</b>Return</div>
+        </div>
+        <div class="board" id="board"></div>
+        <div class="start" id="start">
+          <div class="card">
+            <p><b>Turn down your headphones or speakers first.</b> Feedback can get loud quickly, even with the limiter.</p>
+            <p class="warn">Starting muted. Sends are at 0, with master at 20%.</p>
+            <button id="startBtn">Listen</button>
+          </div>
+        </div>
+      </div>
+      <aside>
+        <section>
+          <h2>Play</h2>
+          <div class="row">
+            <button class="btn" data-pre="drone">Drone</button><button class="btn" data-pre="squeal">Squeal</button
+            ><button class="btn" data-pre="calm">Clear</button><button class="btn" id="poke">Pulse</button>
+          </div>
+          <p class="hint">
+            Pulse sends a tiny impulse into the loop. Raise the sends to sustain it. Higher settings push the signal into distortion.
+          </p>
+        </section>
+        <section>
+          <h2>Live signal</h2>
+          <canvas class="scope" id="scope"></canvas>
+        </section>
+        <section>
+          <h2>Inside the feedback loop</h2>
+          <ol>
+            <li>
+              A Web Audio feedback loop needs a <b>DelayNode</b>. Compare the requested delay with the measured delay below. A block of 128 samples at
+              48 kHz takes about 2.7 ms.
+            </li>
+            <li>Gain and routing changes should produce <b>no invalid samples or sustained clipping</b>. The limiter keeps the output bounded.</li>
+            <li>After cutting feedback, <b>the tail should fade</b> without lingering noise.</li>
+          </ol>
+        </section>
+        <section>
+          <h2>Loop delay and decay</h2>
+          <div class="mono" id="probe">Select Listen to measure the loop.</div>
+          <div class="meter"><i id="lvl"></i></div>
+          <div class="mono" id="lvlTxt"></div>
+          <div class="row" style="margin-top: 10px"><button class="btn red" id="cut" disabled>Cut feedback</button></div>
+          <canvas class="plot" id="plot"></canvas>
+          <div class="mono" id="tail" style="margin-top: 6px">Build up feedback and cut it to plot the decay.</div>
+        </section>
+        <p class="hint">The circuit uses simulated noise and soft clipping.</p>
+      </aside>
+    </div>
+    <script type="module" src="./src/lab.js"></script>
+  </body>
+</html>

@@ -16,8 +16,7 @@ export function coverOf(project: Project): CoverSummary {
     if (track.kind === "bus") continue;
     const clips: Array<[number, number]> = [];
     for (const clip of track.clips) {
-      const start = clip.kind === "midi" ? tm.beatToSeconds(clip.time) : clip.time;
-      const end = clip.kind === "midi" ? tm.beatToSeconds(clip.time + clip.duration) : clip.time + clip.duration;
+      const { start, end } = project.clipSpanSeconds(clip);
       clips.push([r3(start), r3(Math.max(0, end - start))]);
       len = Math.max(len, end);
     }

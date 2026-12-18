@@ -49,20 +49,18 @@ const DEMOS = {
 };
 const APPS = {
   "daw-studio": async () => wait(5000), // opened on its demo song
-  "dj-booth": async () => wait(6000), // the bundled track loads on deck A
+  "dj-booth": async () => wait(6000), // both starter tracks load
   "slab-sampler": async () => wait(4000),
   "skiff-rack": async () => wait(2000),
-  "guitar-rig": async () => wait(2000),
+  "guitar-studio": async (page) => {
+    await page.locator(".first-sound").click();
+    await wait(2000);
+  },
   "draw-synth": async () => wait(2000),
   "auto-pitch": async () => wait(2000),
   "rhythm-game": async () => wait(2000),
   "earshot-gallery": async (page) => {
-    // Enter the gallery if the entry page shows, then start the sound so the scene is lit.
-    for (const name of [/enter/i, /start listening/i]) {
-      const button = page.getByRole("button", { name });
-      if (await button.count()) await button.first().click();
-      await wait(1500);
-    }
+    await page.getByRole("button", { name: "Explore Gallery" }).click();
     await wait(2500);
   },
 };

@@ -25,7 +25,7 @@ export const settings = {
   "settings.theme.canvas": "畫布",
   "settings.theme.orchid": "蘭紫",
   "settings.theme.system": "跟隨系統",
-  "settings.theme.note": "整個介面的配色，立即生效並記在這個瀏覽器；「跟隨系統」在淺色時用畫布、深色時用午夜。",
+  "settings.theme.note": "每款外觀都有固定的配色與波形樣式，選擇會記在這個瀏覽器。「跟隨系統」在淺色時用畫布、深色時用午夜。",
   "settings.reduceMotion": "減少動態",
   "settings.reduceMotion.system": "跟隨系統",
   "settings.reduceMotion.note": "「開」讓所有轉場立即完成；「跟隨系統」使用作業系統的減少動態設定。",

@@ -1,0 +1,20 @@
+{
+  "name": "@audiorective/glass-trumpet",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5420 --strictPort",
+    "build": "vite build --base ./",
+    "smoke": "node ../../scripts/smoke-instrument.mjs"
+  },
+  "dependencies": {
+    "@audiorective/core": "workspace:^",
+    "three": "^0.182.0",
+    "@audiorective/threejs": "workspace:^",
+    "@audiorective/effects": "workspace:^"
+  },
+  "devDependencies": {
+    "vite": "^8.1.3"
+  }
+}

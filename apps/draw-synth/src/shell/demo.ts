@@ -10,7 +10,7 @@ const PRESETS: [string, (p: number) => number][] = [
   ["Saw", (p) => 1 - 2 * ((p + 0.5) % 1)],
   ["Square", (p) => (p < 0.5 ? 0.8 : -0.8)],
   [
-    "Hand-drawn No.12",
+    "Drawn No.12",
     (p) =>
       0.72 * sine(p) +
       0.24 * Math.sin(2 * TAU * p + 0.6) +
@@ -130,7 +130,7 @@ export function startDemo(shell: Shell): () => void {
     shell.on("fader", (e) => {
       if (e.name !== "tempo") return;
       tempo = e.value;
-      shell.setStatus(`${Math.round(70 + tempo * 90)} BPM · fake data, no sound`);
+      shell.setStatus(`${Math.round(70 + tempo * 90)} BPM · Preview only · No audio`);
     }),
     shell.on("fmRatio", (d) => {
       ratio = (ratio + d + RATIOS.length) % RATIOS.length;
@@ -146,7 +146,7 @@ export function startDemo(shell: Shell): () => void {
   load(preset);
   shell.setFmRatio("×" + RATIOS[ratio]);
   shell.setPlaying(true);
-  shell.setStatus(`${Math.round(70 + tempo * 90)} BPM · fake data, no sound`);
+  shell.setStatus(`${Math.round(70 + tempo * 90)} BPM · Preview only · No audio`);
   syncUndo();
 
   // Playhead and the bar line: pending edits are "heard" when the head wraps to step 0.

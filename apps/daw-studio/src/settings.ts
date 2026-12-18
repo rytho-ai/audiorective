@@ -140,6 +140,8 @@ function readStored(): Record<string, unknown> {
 
 function build(): Settings {
   const stored = readStored();
+  // Older builds persisted the Chinese default even when no language was selected.
+  if (!stored.languageVersion) delete stored.language;
   const cells: Record<string, Cell<unknown>> = {};
   for (const [name, [def, validate]] of Object.entries(SCHEMA) as Array<[string, readonly [unknown, (v: unknown) => unknown]]>) {
     const v = validate(stored[name]);
@@ -150,7 +152,7 @@ function build(): Settings {
     for (const [name, [def]] of Object.entries(SCHEMA)) cells[name]!.value = Array.isArray(def) ? [...def] : def;
   };
   effect(() => {
-    const out: Record<string, unknown> = {};
+    const out: Record<string, unknown> = { languageVersion: 1 };
     for (const name of Object.keys(SCHEMA)) out[name] = cells[name]!.value;
     untracked(() => {
       try {

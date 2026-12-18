@@ -78,7 +78,7 @@ export function startDemo(shell: Shell) {
           offs.push(o);
           if (visual) shell.visualFlashAt(wall());
           shell.calibrationTap(i, o);
-          shell.setCalibrationStatus(`Tap ${i + 1} / 8`);
+          shell.setCalibrationStatus(`Tap  ${i + 1} / 8 `);
           if (i === 7) {
             const s = [...offs].sort((a, b) => a - b),
               med = (s[3]! + s[4]!) / 2,
@@ -96,14 +96,14 @@ export function startDemo(shell: Shell) {
   shell.on("visual-calibrate:retry", () => fakeCal(true));
 
   shell.setReadout([
-    { label: "demo", value: "fake data (no engine)" },
+    { label: "demo", value: "Simulated data" },
     { label: "Output latency", value: "— ms" },
-    { label: "Min scheduling margin", value: "— ms" },
+    { label: "Min margin", value: "— ms" },
     { label: "Key to sound", value: "— ms" },
   ]);
   const tag = document.createElement("div");
   tag.className = "rg-demo-tag";
-  tag.textContent = "Demo mode · no engine · fake time";
+  tag.textContent = "Demo mode · Simulated · Simulated clock";
   tag.style.cssText =
     "position:fixed;left:50%;top:50px;transform:translateX(-50%);z-index:9;pointer-events:none;font:700 11px monospace;letter-spacing:.12em;padding:2px 8px;border:1px dashed #888;color:#888";
   document.body.append(tag);

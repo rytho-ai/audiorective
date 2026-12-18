@@ -122,7 +122,7 @@ function general(d: Disposer): HTMLElement {
         d,
         settings.language,
         [
-          ["zh-Hant", "繁體中文"],
+          ["zh-Hant", "Traditional Chinese"],
           ["en", "English"],
         ],
         "language",

@@ -46,7 +46,7 @@ Return the request, change `quantize` for another boundary or `beat` for an exac
 
 ## Tempo, scenes and warp
 
-A scene's `tempo` (a cell on `launcher.scenes[i].tempo`) becomes the clock tempo at the scene's boundary. Buffer clips follow it, and `clock.bpm` ramps, because `warp` defaults to `"repitch"`. Use `warp: false` for a clip that keeps its own speed; its `bpm` then only describes its beat grid. A pre-stretched buffer is the app's job, because there is no real-time stretch (see `ClipWarp`).
+A scene's `tempo` (a cell on `launcher.scenes[i].tempo`) becomes the clock tempo at the scene's boundary. Buffer clips follow it, and `clock.bpm` ramps, because `warp` defaults to `"repitch"`, which moves the pitch with the speed. Use `warp: "stretch"` to keep the pitch, or `warp: false` for a clip that keeps its own speed; its `bpm` then only describes its beat grid (see `ClipWarp`).
 
 A waiting boundary is fixed in beats, so when the tempo changes its `when` moves with it and the `queued` cells show the new time. A `scene` boundary is one beat for every track. A buffer's material beats are its seconds x `bpm` / 60; a `sound` factory or scheduler clip's beats are transport beats. `clip.duration` is one pass in seconds at the current tempo.
 

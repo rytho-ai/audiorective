@@ -11,6 +11,7 @@ Ready-made effects: filters and equalizers, delays, distortion, modulation, reve
 | `Filter`           | Low-pass, high-pass, band-pass, shelf and notch |
 | `Equalizer`        | A bank of peaking bands                         |
 | `Distortion`       | Waveshaping, with optional oversampling         |
+| `Chorus`           | Blend in a gently moving copy of the signal     |
 | `Phaser`           | A sweeping notch filter                         |
 | `FrequencyShifter` | Single-sideband shift by a number of hertz      |
 | `FeedbackDelay`    | An echo with a tone filter in the loop          |
@@ -153,7 +154,7 @@ eq.output.connect(context.destination);
 
 ### Notes on individual effects
 
-Each effect's behavior is on its entry in the [Reference](./effects-reference.md#reference). The sections below cover the effects that need more than that: [Delays](#delays-feedbackdelay-and-pingpongdelay), [BitCrusher](#bitcrusher), [AutoWah](#autowah), [Vibrato](#vibrato), [Distortion](#distortion-curve-and-oversampling), [PitchShift](./effects-pitch.md#pitchshift-engines), [Reverb](#reverb), [Compressor and Limiter](#compressor-and-limiter) and [Ducker](#ducker).
+Each effect's behavior is on its entry in the [Reference](./effects-reference.md#reference). The sections below cover the effects that need more than that: [Delays](#delays-feedbackdelay-and-pingpongdelay), [BitCrusher](#bitcrusher), [AutoWah](#autowah), [Chorus and Phaser](#chorus-and-phaser), [Vibrato](#vibrato), [Distortion](#distortion-curve-and-oversampling), [PitchShift](./effects-pitch.md#pitchshift-engines), [Reverb](#reverb), [Compressor and Limiter](#compressor-and-limiter) and [Ducker](#ducker).
 
 ## Delays: FeedbackDelay and PingPongDelay
 
@@ -201,6 +202,23 @@ await wah.ready;
 wah.params.sensitivity.value = 0.8; // plays harder, opens further
 wah.params.release.value = 0.5; // half a second to close
 ```
+
+## Chorus and Phaser
+
+Use `Chorus` to thicken a voice or guitar. Keep some dry signal so the two copies play together. Use `Phaser` to sweep notches through the spectrum. Raise its feedback for a more pronounced sweep. Start with a low listening level because feedback can increase the output.
+
+```typescript
+import { Chorus, Phaser } from "@audiorective/effects";
+
+const chorus = new Chorus(ctx, { rate: 1.5, depth: 3, wet: 0.35 });
+const phaser = new Phaser(ctx, { frequency: 0.6, feedback: 0.25, wet: 0.5 });
+chorus.output.connect(phaser.input);
+phaser.output.connect(ctx.destination);
+chorus.params.depth.linearRampToValueAtTime(5, ctx.currentTime + 2);
+phaser.params.feedback.value = 0; // keep the moving notches, remove the return
+```
+
+Connect your source to `chorus.input`. Call `dispose()` on both effects when the instrument closes. To let an editable board own their connections and cleanup, put them in an `EffectChain` instead.
 
 ## Vibrato
 

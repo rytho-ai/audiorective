@@ -17,13 +17,21 @@ interface Section {
   end: number;
 }
 
+// Existing projects can still contain the original demo markers. Never rename saved song data.
+const originalSections = new Map([
+  ["前奏", "Intro"],
+  ["主歌", "Verse"],
+  ["副歌", "Chorus"],
+  ["尾奏", "Outro"],
+]);
+
 function sections(app: App): Section[] {
   const o = app.project.overview();
   const map = app.project.tempoMap;
   const end = Math.max(0, ...o.tracks.flatMap((t) => t.clips.map((c) => c.startBeat + c.durationBeats)));
   const ms = [...o.markers].sort((a, b) => a.time - b.time);
   return ms.map((m, i) => ({
-    name: m.name,
+    name: originalSections.get(m.name) ?? m.name,
     start: map.secondsToBeat(m.time),
     end: i + 1 < ms.length ? map.secondsToBeat(ms[i + 1]!.time) : Math.ceil(end / 4) * 4,
   }));

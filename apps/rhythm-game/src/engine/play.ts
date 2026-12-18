@@ -397,18 +397,18 @@ export function createPlay(engine: GameEngine, shell: Shell) {
   engine.on("ended", finish);
 
   function readoutRows() {
-    const f = (x: number) => (Number.isFinite(x) ? `${x.toFixed(1)} ms` : "none yet");
+    const f = (x: number) => (Number.isFinite(x) ? `${x.toFixed(1)} ms` : "None");
     const r = stats();
     const judged = r.perfect + r.good;
     return [
       {
         label: "Key to sound (est.)",
         value: lat.n
-          ? `${f(lat.meanTotal)}(event→handler ${f(lat.handlerMs.reduce((a, b) => a + b, 0) / lat.handlerMs.length)} + graph ahead of heard ${f(lat.aheadMs.reduce((a, b) => a + b, 0) / lat.aheadMs.length)})`
-          : "none yet",
+          ? `${f(lat.meanTotal)} (Event to input ${f(lat.handlerMs.reduce((a, b) => a + b, 0) / lat.handlerMs.length)} + Graph lead ${f(lat.aheadMs.reduce((a, b) => a + b, 0) / lat.aheadMs.length)})`
+          : "None",
       },
-      { label: "Judging (perfect / good / miss)", value: `${r.perfect} / ${r.good} / ${r.miss}` },
-      { label: "Offset mean · σ", value: judged ? `${f(r.meanMs)} · ${f(r.spreadMs)}` : "none yet" },
+      { label: "Perfect / Good / Miss", value: `${r.perfect} / ${r.good} / ${r.miss}` },
+      { label: "Mean offset · σ", value: judged ? `${f(r.meanMs)} · ${f(r.spreadMs)}` : "None" },
     ];
   }
 

@@ -7,7 +7,7 @@ body {
   height: 100%;
   background: #141518;
   overflow: hidden;
-  font-family: "Noto Sans", system-ui, sans-serif;
+  font-family: "Noto Sans TC", system-ui, sans-serif;
   user-select: none;
   -webkit-user-select: none;
 }
@@ -190,13 +190,15 @@ svg.hw {
 }
 .klabel {
   position: absolute;
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 700;
   color: #50535a;
   text-shadow: 0 1px 0 rgba(255, 255, 255, 0.7);
   pointer-events: none;
 }
 .kval {
+  display: block;
+  text-align: center;
   font-family: "Saira Condensed", sans-serif;
   font-size: 13px;
   font-weight: 500;
@@ -269,7 +271,7 @@ svg.hw {
   width: 640px;
   top: 806px;
   text-align: center;
-  font-family: "Saira Condensed", "Noto Sans", sans-serif;
+  font-family: "Saira Condensed", "Noto Sans TC", sans-serif;
   font-size: 13px;
   letter-spacing: 0.1em;
   color: #686b72;
@@ -291,9 +293,9 @@ svg.hw {
   border: 0;
   border-radius: 14px;
   background: transparent;
-  padding: 0 8px;
+  padding: 0 7px;
   font:
-    700 13px "Noto Sans",
+    700 13px "Noto Sans TC",
     sans-serif;
   color: #50535a;
   cursor: pointer;
@@ -378,7 +380,7 @@ svg.hw {
   position: fixed;
   left: 16px;
   bottom: 12px;
-  right: 16px;
+  right: 58px;
   color: #8a8d94;
   font-size: 13px;
   line-height: 1.6;

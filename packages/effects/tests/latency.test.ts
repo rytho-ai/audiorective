@@ -4,6 +4,7 @@ import {
   AutoWah,
   BitCrusher,
   Channel,
+  Chorus,
   Compressor,
   Convolver,
   Distortion,
@@ -24,6 +25,7 @@ describe("declared latency matches measured", () => {
     await assertLatency((ctx) => new Filter(ctx), rates);
     // Measured at the default oversample "none"; "2x" and "4x" run a worklet and are checked in distortion-oversample.test.ts.
     await assertLatency((ctx) => new Distortion(ctx), rates);
+    await assertLatency((ctx) => new Chorus(ctx), rates);
     await assertLatency((ctx) => new Phaser(ctx, { frequency: 0 }), rates);
     await assertLatency((ctx) => new FrequencyShifter(ctx), rates);
     await assertLatency((ctx) => new Channel(ctx), rates);

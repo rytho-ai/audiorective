@@ -1,8 +1,10 @@
+import { Chimes } from "./chimes";
 import { BufferPlayer, Cell, Spatial, createEngine } from "@audiorective/core";
 import type { ExhibitId } from "../shell";
 import { AudioRecorder } from "@audiorective/recorder";
-import { BirdSong, Exhibit, FountainNoise, MasterBus } from "./processors";
-import { loadRadioLoop } from "./stems";
+import { BirdSong, Exhibit, FountainNoise, MasterBus, PoolAcoustics } from "./processors";
+import { layers, type Mix } from "../remix";
+import { loadLoops } from "./stems";
 
 /** The picked exhibit seen from the visitor: metres and degrees from the facing direction (clockwise, 0 ahead). */
 export interface Readout {
@@ -16,6 +18,12 @@ export const EXHIBIT_IDS = ["radio", "bird", "fountain"] as const satisfies read
 function build() {
   const engine = createEngine((ctx, { defineGraph }) => {
     const radioDeck = new BufferPlayer(ctx, { loop: true });
+    const deck = () => new BufferPlayer(ctx, { loop: true, volume: 0 });
+    const chimes = new Chimes(ctx);
+    const drums = deck(),
+      bass = deck(),
+      keys = deck(),
+      voice = deck();
     const birdSong = new BirdSong(ctx);
     const fountainNoise = new FountainNoise(ctx);
 
@@ -28,10 +36,17 @@ function build() {
     const birdSpatial = new Spatial(ctx, { distanceModel: "inverse", refDistance: 1 });
     const fountainSpatial = new Spatial(ctx, { distanceModel: "inverse", refDistance: 1 });
 
+    const pool = new PoolAcoustics(ctx);
     const master = new MasterBus(ctx);
     const capture = new AudioRecorder(ctx, { channels: 2 }); // stereo capture of the master, for the agent's "what do I hear" tool
 
     defineGraph(() => [
+      [chimes, pool],
+      [drums, pool],
+      [bass, pool],
+      [keys, pool],
+      [voice, pool],
+      [pool, master],
       [radioDeck, radioStrip],
       [radioStrip, radioSpatial],
       [radioSpatial, master],
@@ -45,12 +60,34 @@ function build() {
       [master, capture],
     ]);
 
-    return { master, capture, radioDeck, birdSong, fountainNoise, radioStrip, birdStrip, fountainStrip, radioSpatial, birdSpatial, fountainSpatial };
+    return {
+      chimes,
+      drums,
+      bass,
+      keys,
+      voice,
+      pool,
+      master,
+      capture,
+      radioDeck,
+      birdSong,
+      fountainNoise,
+      radioStrip,
+      birdStrip,
+      fountainStrip,
+      radioSpatial,
+      birdSpatial,
+      fountainSpatial,
+    };
   });
 
   const strips = { radio: engine.radioStrip, bird: engine.birdStrip, fountain: engine.fountainStrip };
   const spatials = { radio: engine.radioSpatial, bird: engine.birdSpatial, fountain: engine.fountainSpatial };
   const meters = {
+    drums: engine.core.meter(engine.drums.output),
+    bass: engine.core.meter(engine.bass.output),
+    keys: engine.core.meter(engine.keys.output),
+    voice: engine.core.meter(engine.voice.output),
     radio: engine.core.meter(engine.radioStrip.output),
     bird: engine.core.meter(engine.birdStrip.output),
     fountain: engine.core.meter(engine.fountainStrip.output),
@@ -61,6 +98,7 @@ function build() {
    * distance and bearing. Cells, so React reads them with `useValue` and a non-React caller (an agent tool) writes them directly.
    */
   const ui = {
+    loadPercent: new Cell(0),
     selected: new Cell<ExhibitId | null>("radio"),
     consoleOn: new Cell<boolean>(true),
     inGallery: new Cell<boolean>(true),
@@ -72,14 +110,21 @@ function build() {
   let loaded: Promise<void> | null = null;
   let started = false;
 
-  /** Loads the radio loop once (idempotent). */
+  /** The decks share one clock. Changing a layer only fades its output. */
   const load = () =>
-    (loaded ??= loadRadioLoop(engine.core.context).then((buf) => {
-      engine.radioDeck.buffer = buf;
-      engine.radioDeck.loopEnd = buf.duration;
-    }));
+    (loaded ??= loadLoops(engine.core.context, (percent) => (ui.loadPercent.value = percent))
+      .then((buffers) => {
+        engine.radioDeck.buffer = buffers.radio;
+        for (const key of layers) engine[key].buffer = buffers[key];
+        ui.loadPercent.value = 100;
+      })
+      .catch((error: unknown) => {
+        loaded = null;
+        ui.loadPercent.value = -1;
+        throw error;
+      }));
 
-  /** Call from the Start listening gesture: resumes the context and starts the three sources. */
+  /** Either entry gesture resumes the context and starts the sources. */
   const startListening = async () => {
     await engine.core.resume();
     await load();
@@ -87,6 +132,7 @@ function build() {
     started = true;
     const now = engine.core.context.currentTime;
     engine.radioDeck.start(now + 0.05);
+    for (const key of layers) engine[key].start(now + 0.05);
     engine.birdSong.start();
     engine.fountainNoise.start();
   };
@@ -97,6 +143,12 @@ function build() {
     spatials,
     meters,
     ui,
+    setRemix(mix: Mix | null) {
+      if (!mix) engine.pool.params.submerged.value = false;
+      const now = engine.core.context.currentTime;
+      engine.radioDeck.params.volume.setTargetAtTime(mix ? 0 : 1, now, 0.018);
+      for (const key of layers) engine[key].params.volume.setTargetAtTime(mix?.[key] ? 1 : 0, now, 0.018);
+    },
     load,
     startListening,
     get started() {
@@ -119,7 +171,9 @@ let instance: GalleryEngine | null = null;
 export function getEngine(): GalleryEngine {
   if (!instance) {
     instance = build();
-    void instance.load();
+    void instance.load().catch(() => {
+      /* Retry on the entry gesture. */
+    });
   }
   return instance;
 }

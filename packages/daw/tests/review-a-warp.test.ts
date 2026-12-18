@@ -6,11 +6,14 @@ import { Project, openDawProject, saveDawProject } from "../src";
 import type { AudioClip } from "../src";
 import { archiveReaders } from "../src/internal/decoded-audio";
 import { warpVerdict, warpTolerance } from "../src/internal/nested-audio";
+import { secondsLane } from "./helpers/seconds-lane";
 
 const dir = new URL("./fixtures/dawproject/", import.meta.url);
 const file = (name: string, folder = "dawproject") =>
   new Uint8Array(readFileSync(fileURLToPath(new URL(`./fixtures/${folder}/${name}`, import.meta.url))));
-const B = file("b-bitwig-native.dawproject");
+const BEATS = file("b-bitwig-native.dawproject");
+/** The same clip on a lane in seconds: a fixed stretch, where the file's own beats lane is a warped clip. */
+const B = secondsLane(BEATS);
 const A = file("a-bitwig-export.dawproject");
 void dir;
 
@@ -76,7 +79,7 @@ describe("a stretched clip keeps its ratio through every save and reopen", () =>
     const clip = audioClips(project).find((item) => item.stretch)!;
     project.moveClip(clip.id, project.tracks.find((track) => track.clips.some((other) => other.id === clip.id))!.id, clip.time + 1);
     const warps = strFromU8(unzipSync(saveDawProject(project))["project.xml"]).match(/<Warp [^>]*\/>/g);
-    expect(warps).toEqual(['<Warp time="0.0" contentTime="0.0"/>', '<Warp time="8.0" contentTime="4.0"/>']);
+    expect(warps).toEqual(['<Warp time="0.0" contentTime="0.0"/>', '<Warp time="4.8" contentTime="4.0"/>']);
     project.dispose();
   });
 });

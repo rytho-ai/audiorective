@@ -61,7 +61,7 @@ interface StudySpec {
   seconds: number;
   /** wide score window (seconds) for changes that take effect over several steps */
   win?: number;
-  /** when the change is made (seconds; default AT); morph needs a moment where the blend differs, which is mid-bar */
+  /** when the change is made (seconds; default AT); 變形 needs a moment where the blend differs, which is mid-bar */
   at0?: number;
   loop?: boolean;
   base: (e: DrawEngine) => void;
@@ -107,8 +107,8 @@ async function runStudy(src: DrawEngine, spec: StudySpec, phases: number, slots:
       const at = (spec.at0 ?? AT) + j * STEP;
       for (const mode of ["change", "hardSwitch", "noChange"] as Mode[]) {
         let frame = Math.round(at * SR) - 128;
-        // morph is judged as a blend of two renders of the same notes, so its hard-switch control is the same splice with no render of its own:
-        // O up to the frame, N from it. (A table switch, the wave controls' control, is a different change that morph at 1 would not even hear.)
+        // 變形 is judged as a blend of two renders of the same notes, so its hard-switch control is the same splice with no render of its own:
+        // O up to the frame, N from it. (A table switch, the wave controls' control, is a different change that 變形 at 1 would not even hear.)
         const splice = spec.kind === "linear" && mode === "hardSwitch";
         if (splice) frame = readableFrame(O.y, Nn.y, frame, Math.round((spec.win ?? 0.15) * SR));
         const A = splice
@@ -142,7 +142,7 @@ async function runStudy(src: DrawEngine, spec: StudySpec, phases: number, slots:
     }
   }
   for (const r of Object.values(out)) for (const k of ["worstDRel", "worstMStep", "worstBriefRatio", "worstChange"] as const) r[k] = +r[k].toFixed(4);
-  const need = spec.kind === "linear" ? 0.75 : 0.25; // a spliced morph switch is judged on the same samples as the change: a miss means the check is blind
+  const need = spec.kind === "linear" ? 0.75 : 0.25; // a spliced Morph switch is judged on the same samples as the change: a miss means the check is blind
   const valid = out.hardSwitch.flagged >= out.hardSwitch.trials * need && out.noChange.flagged === 0;
   return {
     kind: spec.kind,
@@ -191,7 +191,7 @@ export type ControlChange =
 const sinePlus2 = () => Float32Array.from({ length: N }, (_, i) => Math.sin((2 * Math.PI * i) / N) + 0.4 * Math.sin((4 * Math.PI * i) / N));
 
 /**
- * A control change while notes sound. smooth swaps the table (judged like a wave change). morph rides the loop's per-step ramps (judged on the blend fraction).
+ * A control change while notes sound. 抹平 swaps the table (judged like a wave change). 變形 rides the loop's per-step ramps (judged on the blend fraction).
  * FM depth and ratio act on a pure sine carrier (the click metric is only valid on a smooth carrier).
  */
 export function controlStudy(src: DrawEngine, c: ControlChange, o: SwapOptions) {
@@ -237,7 +237,7 @@ export function controlStudy(src: DrawEngine, c: ControlChange, o: SwapOptions) 
         base: (e) => e.setKnob("morph", from),
         target: (e) => e.setKnob("morph", c.value),
         change: (e) => void e.setKnob("morph", c.value),
-        hardTable: sineWave(), // morph at its far end is a sine: switching the table to one in a single frame is the step a blend with no glide would make
+        hardTable: sineWave(), // Morph at its far end is a sine: switching the table to one in a single frame is the step a blend with no glide would make
       },
       o.phases,
       o.slots,
@@ -277,7 +277,7 @@ export interface HarmonicRow {
   diffDb: number | null;
 }
 /**
- * Render one sustained note of the current sound (no morph, drive or delay) and read harmonics 1..H off the samples (Hann-windowed projection at exactly
+ * Render one sustained note of the current sound (no 變形, drive or delay) and read harmonics 1..H off the samples (Hann-windowed projection at exactly
  * k x f0). Expected is the app's own view of the same cycle: the drawn spokes (FM off) or the FM sideband view (FM on).
  */
 export async function analyzeNote(src: DrawEngine, o: { slot: number; harmonics: number; seconds: number; withFm: boolean }) {

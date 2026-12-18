@@ -160,12 +160,12 @@ export function createDrum(cv: HTMLCanvasElement, g: CanvasRenderingContext2D, S
   function wrap(text: string, x: number, y: number, maxW: number, lh: number) {
     let line = "",
       yy = y;
-    for (const word of text.split(" ")) {
-      const next = line ? `${line} ${word}` : word;
+    for (const word of text.split(/\s+/)) {
+      const next = line ? line + " " + word : word;
       if (line && g.measureText(next).width > maxW) {
         g.fillText(line, x, yy);
-        line = word;
         yy += lh;
+        line = word;
       } else line = next;
     }
     g.fillText(line, x, yy);
@@ -346,7 +346,7 @@ export function createDrum(cv: HTMLCanvasElement, g: CanvasRenderingContext2D, S
   }
   const JL = { perfect: "Perfect", good: "Good", miss: "Miss", wrong: "Wrong key" };
   const subText = (j: { offsetMs?: number | null }) =>
-    j.offsetMs == null ? "" : `${j.offsetMs < 0 ? "early" : "late"} ${Math.abs(j.offsetMs).toFixed(0)} ms`;
+    j.offsetMs == null ? "" : `${j.offsetMs < 0 ? "Early" : "Late"} ${Math.abs(j.offsetMs).toFixed(0)} ms`;
   function judgeNight(perf: number) {
     const j = S.live;
     if (!j) return;
@@ -394,13 +394,12 @@ export function createDrum(cv: HTMLCanvasElement, g: CanvasRenderingContext2D, S
     g.fillStyle = "#f2efe6";
     g.font = `900 56px ${TXTF()},sans-serif`;
     g.letterSpacing = "3px";
-    g.fillText("Downbeat", 420, 96);
-    const titleW = g.measureText("Downbeat").width + 8 * 3;
+    g.fillText("Downbeat", 420, 96, 300);
     g.letterSpacing = "0px";
     g.fillStyle = "#ff9a2e";
     g.font = '600 18px "Barlow Condensed",sans-serif';
     g.letterSpacing = "2.5px";
-    g.fillText("ETUDE NO.1 · 120 BPM", 420 + titleW + 28, 96);
+    g.fillText("Etude NO.1 · 120 BPM", 742, 96);
     g.letterSpacing = "0px";
     const sc = String(Math.min(999999, Math.floor(st.disp))).padStart(6, "0");
     for (let i = 0; i < 6; i++) {
@@ -448,7 +447,7 @@ export function createDrum(cv: HTMLCanvasElement, g: CanvasRenderingContext2D, S
     g.font = `500 14px ${TXTF()},sans-serif`;
     g.textAlign = "left";
     g.textBaseline = "alphabetic";
-    wrap("Amber studs are the center: press F / J. White rings are the rim: press D / K. Big notes take both keys.", 1060, 706, 300, 24);
+    wrap("Amber center F/J · White rim D/K. Hit both keys for big notes.", 1060, 706, 300, 24);
   }
   function keysNight() {
     (
@@ -749,7 +748,7 @@ export function createDrum(cv: HTMLCanvasElement, g: CanvasRenderingContext2D, S
     g.fillStyle = "#fff";
     g.font = `400 16px ${TXTF()},serif`;
     g.textAlign = "left";
-    wrap("Coral paper chips are the center: F / J. Teal rings are the rim: D / K. Big notes take both keys.", 1010, 806, 320, 26);
+    wrap("Coral center F/J · Teal rim D/K. Hit both keys for big notes.", 1010, 806, 320, 26);
   }
   function keysPaper() {
     (

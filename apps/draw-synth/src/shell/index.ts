@@ -23,37 +23,37 @@ const SVGNS = "http://www.w3.org/2000/svg";
 
 const TOOLS: [Tool, string, string][] = [
   ["pencil", "Pencil", "M 4 14 C 16 4, 28 4, 52 10"],
-  ["fuzz", "Fuzz", "M 4 12 L 8 6 L 11 15 L 15 5 L 18 16 L 22 6 L 25 15 L 29 5 L 32 16 L 36 6 L 39 14 L 44 8 L 52 11"],
+  ["fuzz", "Rough", "M 4 12 L 8 6 L 11 15 L 15 5 L 18 16 L 22 6 L 25 15 L 29 5 L 32 16 L 36 6 L 39 14 L 44 8 L 52 11"],
   ["smooth", "Smooth", "M 4 15 C 18 15, 22 5, 28 5 S 40 15, 52 15"],
-  ["eraser", "Eraser (pulls back to a sine)", "M 4 10 L 52 10 M 20 4 L 36 4 L 36 16 L 20 16 Z"],
+  ["eraser", "Sine eraser", "M 4 10 L 52 10 M 20 4 L 36 4 L 36 16 L 20 16 Z"],
 ];
 const ACTIONS: [string, string, string][] = [
   ["undo", "Undo", "M 20 4 L 8 10 L 20 16 M 8 10 L 40 10 C 50 10, 50 18, 44 18"],
   ["redo", "Redo", "M 36 4 L 48 10 L 36 16 M 48 10 L 16 10 C 6 10, 6 18, 12 18"],
 ];
 const KNOBS: { k: KnobName; name: string; a0: number; a1: number; side: "l" | "r"; fmt: (v: number) => string }[] = [
-  { k: "fuzz", name: "Fuzz", a0: 292, a1: 342, side: "l", fmt: (v) => String(Math.round(v * 100)) },
+  { k: "fuzz", name: "Rough", a0: 292, a1: 342, side: "l", fmt: (v) => String(Math.round(v * 100)) },
   { k: "smooth", name: "Smooth", a0: 18, a1: 68, side: "r", fmt: (v) => String(Math.round(v * 100)) },
   { k: "morph", name: "Morph", a0: 198, a1: 248, side: "l", fmt: (v) => String(Math.round(v * 100)) },
   { k: "release", name: "Release", a0: 112, a1: 162, side: "r", fmt: (v) => Math.round((0.06 + v * 1.1) * 1000) + "ms" },
 ];
 // Default labels reproduce the mockup's texts; the engine can override them with setKnob/setFader labels.
 const FADERS: { k: FaderName; fmt: (v: number) => string }[] = [
-  { k: "drive", fmt: () => "Drive" },
+  { k: "drive", fmt: () => "Warp" },
   { k: "volume", fmt: () => "Volume" },
-  { k: "tempo", fmt: (v) => "Tempo " + Math.round(70 + v * 90) },
+  { k: "tempo", fmt: (v) => "Speed " + Math.round(70 + v * 90) },
 ];
-const IDLE_STATUS = "Press ▶ in the centre to start · draw on the glass dish or the strip below";
+const IDLE_STATUS = "Press ▶ to play · Draw on the disc or the strip below";
 
 const TEMPLATE = `
 <div class="stage" data-r="stage">
   <div class="chassis"></div>
-  <div class="title">DRAWN · <b>a synth you draw</b></div>
+  <div class="title">DRAWN · <b>Draw your own synth</b></div>
   <div class="notice" data-r="notice" role="alert" hidden><span data-r="noticeText"></span><button data-r="noticeX" aria-label="Close">×</button></div>
   <div class="tools">
     ${TOOLS.map(([t, l, d]) => `<button class="tool" data-tool="${t}" aria-label="${l}" title="${l}"><svg viewBox="0 0 56 20"><path d="${d}" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`).join("")}
     ${ACTIONS.map(([a, l, d]) => `<button class="tool" data-act="${a}" aria-label="${l}" title="${l}" disabled><svg viewBox="0 0 56 20"><path d="${d}" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`).join("")}
-    <div class="preset"><button data-act="pprev" aria-label="Previous sound">◀</button><span class="pname" data-r="pname">Hand-drawn No.12</span><button data-act="pnext" aria-label="Next sound">▶</button></div>
+    <div class="preset"><button data-act="pprev" aria-label="Previous sound">◀</button><span class="pname" data-r="pname">Drawn No.12</span><button data-act="pnext" aria-label="Next sound">▶</button></div>
   </div>
   <svg class="hw" width="640" height="834" viewBox="0 0 640 834">
     <defs>
@@ -73,13 +73,13 @@ const TEMPLATE = `
   <canvas class="dish" data-r="dish"></canvas>
   <button class="play" data-r="play" aria-label="Start">▶</button>
   <canvas class="strip" data-r="strip"></canvas>
-  <div class="modes" role="group" aria-label="Dish view"><button class="sel" data-mode="wave">Wave</button><button data-mode="harm">Harmonics</button></div>
-  <div class="fm"><span class="fl">FM</span><button class="fmr" data-r="fmr" title="Modulator ratio (right-click to step back)">×1</button><div class="fmtrack" data-r="fmtrack" title="Modulation depth"><span class="fmval" data-r="fmval">0</span><div class="fmthumb" data-r="fmthumb"></div></div></div>
+  <div class="modes" role="group" aria-label="Disc"><button class="sel" data-mode="wave">Wave</button><button data-mode="harm">Harmonics</button></div>
+  <div class="fm"><span class="fl">FM</span><button class="fmr" data-r="fmr" title="Modulation ratio (right-click to reverse)">×1</button><div class="fmtrack" data-r="fmtrack" title="Modulation depth"><span class="fmval" data-r="fmval">0</span><div class="fmthumb" data-r="fmthumb"></div></div></div>
   <div data-r="klabels"></div>
   <div class="faders" data-r="faders"></div>
   <div class="status" data-r="status">${IDLE_STATUS}</div>
 </div>
-<div class="help">Dish: one turn = one cycle, farther out = louder. Ring: click a step to cycle its note (off, C D E G A Ċ), right-click to clear; edits land next bar (dashed). Drag knobs along their arcs. Harmonics: pull a spoke outward to boost it. FM: ×N is the modulator ratio; depth grows white sidebands.</div>
+<div class="help">One turn equals one waveform cycle. Draw farther from the center for more volume. Click a step to cycle notes (Off → C D E G A Ċ → Off). Right-click to clear. Edits start next bar. Drag the knobs along their arcs. In Harmonics mode, drag a ray outward to raise that harmonic. FM: ×N sets the modulation ratio. More depth adds white sidebands.</div>
 `;
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -167,9 +167,9 @@ export function createShell(root: HTMLElement): Shell {
     return [(e.clientX - r.left) / scale, (e.clientY - r.top) / scale];
   };
   const resize = () => {
-    scale = Math.min(innerWidth / 680, (innerHeight - 40) / 874, 1.25);
+    scale = Math.min(document.documentElement.clientWidth / 680, (document.documentElement.clientHeight - 40) / 874, 1.25);
     stageEl.style.transform = `translate(-50%, -50%) translateY(-14px) scale(${scale})`;
-    help.style.display = innerHeight < 640 ? "none" : "";
+    help.style.display = document.documentElement.clientHeight < 640 || document.documentElement.clientWidth < 680 ? "none" : "";
   };
   listen(window, "resize", resize);
   resize();
@@ -213,7 +213,7 @@ export function createShell(root: HTMLElement): Shell {
   // ---- step ring ----
   const segs: { g: Element; p: Element; t: Element; st: string }[] = [];
   for (let i = 0; i < NSTEPS; i++) {
-    const g = svgEl("g", { class: "seg", role: "button", "aria-label": "Step " + (i + 1) }, R_("segs"));
+    const g = svgEl("g", { class: "seg", role: "button", "aria-label": "Beat " + (i + 1) }, R_("segs"));
     const p = svgEl("path", { d: segD(i) }, g);
     const [lx, ly] = pt(221, i * 22.5 + 11.25);
     const t = svgEl(

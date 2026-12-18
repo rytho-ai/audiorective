@@ -56,6 +56,15 @@
         "1 beat / 1 bar / 2 bars map to 1 / 4 / 8 beats at 4/4 and the launch waits for that boundary.",
         "The displayed start time is the audio-context time returned or exposed by the launch, not a separately recomputed estimate."
       ]
+    },
+    {
+      "id": "L7-keep-pitch-at-song-tempo",
+      "prompt": "A session view has a Drums track with a looping audio clip recorded at 90 BPM (an AudioBuffer you already have) and the song runs at 120 BPM, with some scenes changing the tempo. The clip must stay on the beat grid through every tempo change, and the drums must keep their original pitch, not sound sped up.",
+      "expectations": [
+        "Marks the clip as following the transport tempo with its pitch kept (the stretch option of its warp setting), not the default repitch or no warp.",
+        "Gives the clip the tempo it was recorded at (90) so its beat grid is right.",
+        "Takes the scene tempo from the scene's own tempo field or the clock's tempo, and does not time-stretch or re-render the buffer by hand."
+      ]
     }
   ]
 }

@@ -3,6 +3,7 @@ import { ManualTickSource } from "@audiorective/clock";
 import { AudioRecorder, type RecordedAudioSpan } from "@audiorective/recorder";
 import type { AudioMedia } from "./media";
 import type { Project } from "./model";
+import { warpLeadFrames } from "./offline-render";
 import { createOpfsAudioMediaWriter } from "./opfs-media";
 import { Workspace } from "./runtime";
 import { writeStoredZip } from "./internal/stored-zip";
@@ -76,7 +77,8 @@ export async function exportAudioFallbackTo(
     const frameCount = Math.ceil(duration * sampleRate);
     // The audible output lags the timeline by the workspace's latency: record that many frames more and start every file after the lag.
     const allowed = Math.ceil(workspace.cells.latency.value);
-    const recordedFrames = frameCount + allowed;
+    const lead = warpLeadFrames(renderProject, sampleRate);
+    const recordedFrames = frameCount + allowed + lead;
     // The destination only has to exist: stems stream through the recorder. One more quantum lets the recorder see the frame after its last.
     const refused = (error: unknown) =>
       new Error(`Workspace audio fallback could not start an offline render of ${duration.toFixed(1)} seconds: ${String(error)}`);
@@ -135,7 +137,11 @@ export async function exportAudioFallbackTo(
     const until = async (done: () => boolean) => {
       while (!done()) await hold(new Promise<void>((resolve) => (wake = resolve)));
     };
+    // Before the first window is scheduled, so a stretch node holds a change before rendering starts.
+    await hold(render.prepareRender());
     await render.play();
+    // A warped stretch clip at the start moves the first frame of the song by its lead; the files start there.
+    const start = Math.round(render.transport.timeline.beatToTime(0) * sampleRate);
     ticks.tick();
     await hold(render.renderSettled());
     let tickIndex = 1;
@@ -180,7 +186,7 @@ export async function exportAudioFallbackTo(
     media = await mediaWriter.finish(span);
     if (span.startFrame !== 0 || span.endFrame < recordedFrames || media.frameCount < recordedFrames)
       throw new Error("Workspace audio fallback missed the project start or end.");
-    const files: StoredZipEntry[] = buses.map((bus, index) => wavMediaStereoPairEntry(bus.path, media!, lag, frameCount, index));
+    const files: StoredZipEntry[] = buses.map((bus, index) => wavMediaStereoPairEntry(bus.path, media!, start + lag, frameCount, index));
     const manifest = new TextEncoder().encode(
       JSON.stringify(
         {

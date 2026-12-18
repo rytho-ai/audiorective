@@ -1,0 +1,203 @@
+/* The menu follows the instrument's accent, including when rendered in the top layer. */
+:root {
+  --menu-accent: var(--accent, var(--gold, #f2cb92));
+  --menu-paper: #1c1d23;
+  --menu-edge: #ffffff26;
+}
+:where(button, select, summary, input):focus-visible {
+  outline: 2px solid var(--menu-accent);
+  outline-offset: 3px;
+}
+:where(input[type="range"], input[type="checkbox"]) {
+  accent-color: var(--menu-accent);
+}
+:where(select) {
+  color-scheme: dark;
+  cursor: pointer;
+  max-width: 100%;
+  min-width: 0;
+}
+:where(option) {
+  background: var(--menu-paper);
+  color: #f6f5f3;
+}
+#settings {
+  margin-top: 8px;
+}
+#settings summary {
+  width: fit-content;
+  padding: 10px 3px;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--menu-accent);
+}
+#settings summary:hover {
+  color: white;
+}
+#settings #options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  align-items: stretch;
+}
+#settings #reset {
+  margin: 8px 0;
+}
+#tips {
+  max-width: 80ch;
+}
+.view-options,
+.instrument-menu {
+  position: fixed;
+  margin: 0;
+  padding: 6px;
+  color: #f6f5f3;
+  background: var(--menu-paper);
+  border: 1px solid var(--menu-edge);
+  border-radius: 13px;
+  box-shadow: 0 12px 40px #0008;
+  font: 550 14px/1.4 system-ui;
+  max-height: min(60dvh, 24rem);
+  max-width: calc(100vw - 16px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.view-options {
+  inset: 4rem 1rem auto auto;
+}
+.view-options:popover-open {
+  display: grid;
+  gap: 6px;
+}
+.view-options strong,
+.instrument-menu small {
+  display: block;
+  padding: 6px 10px;
+  color: var(--menu-accent);
+  font-size: 12px;
+}
+.instrument-menu button {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  align-items: center;
+  gap: 15px;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  border-radius: 8px;
+  padding: 9px 12px;
+  min-height: 40px;
+  cursor: pointer;
+  text-align: left;
+}
+.instrument-menu button[aria-selected="true"] {
+  color: var(--menu-accent);
+  background: #ffffff0c;
+}
+.instrument-menu button[aria-selected="true"]::after {
+  content: "✓";
+}
+.instrument-menu button:is(:hover, :focus-visible) {
+  background: #ffffff1c;
+  outline: none;
+}
+.instrument-menu button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+select:not([multiple]):not([size]) {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg width='12' height='8' viewBox='0 0 12 8' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='m2 2 4 4 4-4' fill='none' stroke='%23d9d7d2' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-position: right 10px center;
+  background-repeat: no-repeat;
+  padding-right: 30px;
+}
+select:not([multiple]):not([size]):hover {
+  border-color: var(--menu-accent);
+}
+.instrument-menu {
+  width: max-content;
+  scrollbar-width: thin;
+  scrollbar-color: #ffffff44 transparent;
+}
+.instrument-menu button {
+  white-space: normal;
+}
+.instrument-menu button:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--menu-accent);
+}
+#extra > select {
+  align-self: center;
+}
+#tips {
+  line-height: 1.55;
+}
+@media (pointer: coarse) {
+  .instrument-menu button {
+    min-height: 44px;
+  }
+}
+
+#settings summary {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  list-style: none;
+}
+#settings summary::-webkit-details-marker {
+  display: none;
+}
+#settings summary::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+}
+#settings[open] summary::before {
+  transform: rotate(45deg) translateY(-2px);
+}
+
+:where(main, footer, aside) input[type="range"]:not(.desk *) {
+  appearance: none;
+  cursor: pointer;
+  height: 24px;
+  background: linear-gradient(#ffffff38, #ffffff38) center/100% 4px no-repeat;
+}
+:where(main, footer, aside) input[type="range"]:not(.desk *)::-webkit-slider-thumb {
+  appearance: none;
+  height: 15px;
+  width: 15px;
+  border: 1px solid #ffffff38;
+  background: var(--menu-accent);
+  box-shadow: 0 1px 4px #0006;
+  border-radius: 50%;
+}
+:where(main, footer, aside) input[type="range"]:not(.desk *)::-moz-range-thumb {
+  height: 15px;
+  width: 15px;
+  border: 1px solid #ffffff38;
+  background: var(--menu-accent);
+  box-shadow: 0 1px 4px #0006;
+  border-radius: 50%;
+}
+@media (forced-colors: active) {
+  select:not([multiple]):not([size]),
+  :where(main, footer, aside) input[type="range"]:not(.desk *) {
+    appearance: auto;
+  }
+}
+.file .audio-file {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+}
+.file:focus-within {
+  outline: 2px solid var(--menu-accent);
+  outline-offset: 3px;
+}

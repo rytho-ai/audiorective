@@ -71,14 +71,23 @@ export function plan(app: App, j: Journey): Step {
   const I = app[inn];
   const p = inn === "B" ? pos : 1 - pos;
   const base = { out, in: inn };
-  const loadKey = `library.loadSelected.${inn}`;
+  // A shortcut can only load the selected library entry. Avoid suggesting the on-air track again.
+  const load = (deck: Side, id: "loadOut" | "pick" | "failed"): Step => {
+    const selected = app.selected.value;
+    const needAnother = deck === inn && selected === O.track.value?.id;
+    if (!selected || needAnother) {
+      const more = app.library.value.length > (needAnother ? 1 : 0);
+      return { id, key: more ? "coach.step.select" : "coach.step.import", params: { deck } };
+    }
+    return { id, key: "coach.step." + id, cmd: "library.loadSelected." + deck, params: base };
+  };
 
   if (j.arrived) return { id: "done", key: "coach.step.done", cmd: `deck.${j.arrived}.play`, params: { out: j.arrived } };
-  if (!O.track.value) return { id: "loadOut", key: "coach.step.loadOut", cmd: `library.loadSelected.${out}`, params: base };
+  if (!O.track.value) return load(out, "loadOut");
   if (!playing(O)) return { id: "playOut", key: "coach.step.playOut", cmd: `deck.${out}.play`, params: base };
-  if (!I.track.value || j.spent[inn] === I.track.value.id) return { id: "pick", key: "coach.step.pick", cmd: loadKey, params: base };
+  if (!I.track.value || j.spent[inn] === I.track.value.id) return load(inn, "pick");
   const a = I.analysis.value;
-  if (a.kind === "failed") return { id: "failed", key: "coach.step.failed", cmd: loadKey, params: base };
+  if (a.kind === "failed") return load(inn, "failed");
   if (!I.baseGrid.value) {
     const f = a.kind === "running" ? a.fraction : 0;
     return {
@@ -182,7 +191,14 @@ export function installCoach(app: App): () => void {
         text.animate({ opacity: [0, 1], transform: ["translateY(3px)", "none"] }, { duration: ms, easing: "cubic-bezier(0.2, 0, 0, 1)" });
       }
       text.replaceChildren(...renderText(app, step));
-      title.textContent = t("coach.title");
+      const stage = ["loadOut", "playOut"].includes(step.id)
+        ? 1
+        : ["pick", "failed", "analysing"].includes(step.id)
+          ? 2
+          : ["sync", "side", "start"].includes(step.id)
+            ? 3
+            : 4;
+      title.textContent = t("coach.title") + " · " + stage + " / 4";
       fold.title = fold.ariaLabel = t("coach.collapse");
       close.title = close.ariaLabel = t("coach.dismiss");
       dot.title = dot.ariaLabel = t("coach.expand");

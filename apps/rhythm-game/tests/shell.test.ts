@@ -22,8 +22,8 @@ const click = (label: string) => {
 };
 /** the calibration card with eight taps in, the result handed over by the engine */
 function resultCard(r: CalibrationResult) {
-  click("Calibrate latency");
-  click("Start calibration");
+  click("Calibrate");
+  click("Calibrate");
   for (let i = 0; i < 8; i++) shell.calibrationTap(i, 30);
   shell.calibrationResult(r);
 }
@@ -54,7 +54,7 @@ describe("calibration card", () => {
     const apply = events.filter((e) => e.name === "calibrate:apply");
     expect(apply).toHaveLength(1);
     expect(apply[0]!.payload).toMatchObject({ medianMs: 31.5, stable: false, forced: true });
-    expect(host.querySelector(".applied")!.textContent).toContain("unstable");
+    expect(host.querySelector(".applied")!.textContent).toContain("Unstable");
   });
 
   test("Retry on an unstable result starts a new run and clears the warning", () => {

@@ -2,12 +2,18 @@
 
 A browser DJ console: two decks, a mixer with a crossfader, a library of analysed tracks, beat FX and a headphone cue. One engine and one app state sit under several layouts (console, simple and platter) and skins, so switching layout, skin or language never interrupts the music. The sound is the `@audiorective/*` packages; the page is plain DOM and canvas, with an English and a Traditional Chinese UI.
 
+Open **ARC-2** in the top bar (or append `?controller` to the app URL) for a hardware controller with two jog wheels. Start A, sync and start B, then drag the bottom crossfader toward B. Drag a wheel to scratch, drag a knob vertically to adjust it, or double-click to reset it. Choose Hot Cue, Loop, Jump or Pitch above the pads. Right-click a Hot Cue pad to clear its cue. Switch to Library to load music or Perform for the regular layout. Playback continues across views.
+
+The controller display shows the effective key, tempo change, remaining time, beat grid, bar numbers, hot cues and a whole-track overview. In Frequency mode, blue, orange and ivory represent low, mid and high energy. The display falls back to deck colours while analysis runs. The two fixed camera views are rendered offline with Cycles. See `tools/arc.py` for the bake command.
+
 ```
 pnpm --filter @audiorective/dj-booth dev     # http://127.0.0.1:5391
 ```
 
 Build the packages the app imports once first: `pnpm --filter @audiorective/core --filter @audiorective/player --filter @audiorective/effects --filter @audiorective/analysis --filter @audiorective/midi --filter @audiorective/recorder --filter @audiorective/mcp build`.
 Audio starts on the first click or key press (a browser rule). `?mcp` (or `?mcp=<port>`, default 7777) opens the agent bridge for that tab only. The dev server sends the cross-origin isolation headers the beat model's wasm threads need, so open it through that server, not from a file.
+
+Two original tracks start cued and paused. Play Low Tide on A, sync Neon Relay on B, then play B and move the crossfader. MT keeps pitch steady as the tempo changes. The starter grids come from the scores. Use `?empty` to leave both decks unloaded. Deleted demos stay deleted until restored from the library.
 
 ## What it shows
 

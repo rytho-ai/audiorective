@@ -10,7 +10,7 @@ export type * from "./types";
 const SOURCES: [Source, string][] = [
   ["mic", "Microphone"],
   ["test", "Test voice"],
-  ["vox", "Vocal recording"],
+  ["vox", "Vocal clip"],
 ];
 const SCALES: Scale[] = ["chromatic", "major", "minor"];
 const WHITE: [number, string][] = [
@@ -30,20 +30,20 @@ const BLACK: [number, string, number][] = [
   [10, "A#", 6],
 ];
 const METER_SEGS = 14;
-const FOOT_BASE = "Numbers are measured over the last 4 seconds (pitch is detected once on the input and once on the output).";
+const FOOT_BASE = "Measured over the last 4 seconds at input and output.";
 
 const TEMPLATE = `
 <main class="booth">
   <header class="top">
     <div class="brand">
-      <span class="onair" data-r="lamp" role="status" aria-label="Standby"><i></i>ON AIR</span>
+      <span class="onair" data-r="lamp" role="status" aria-label="Ready"><i></i>ON AIR</span>
       <div class="ttl">
-        <h1>Auto Pitch</h1>
-        <span>Sing with headphones on. Every note snaps to your scale.</span>
+        <h1>Live Pitch Correction</h1>
+        <span>Sing with headphones on. Each note moves to the nearest pitch in your scale.</span>
       </div>
     </div>
     <div class="tools">
-      <span class="phones" title="Use headphones: speaker sound gets picked up by the microphone">Headphones prevent feedback</span>
+      <span class="phones" title="Use headphones to keep playback out of the mic">Wear headphones to avoid feedback</span>
       <div class="inmeter"><span>Input</span><div class="segs" data-r="meter" role="meter" aria-label="Input level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">${"<i></i>".repeat(METER_SEGS)}</div></div>
       <div class="pillseg" data-r="srcSeg" role="group" aria-label="Source">${SOURCES.map(([v, l]) => `<button data-src="${v}" aria-pressed="false">${l}</button>`).join("")}</div>
     </div>
@@ -53,20 +53,20 @@ const TEMPLATE = `
     <canvas data-r="ribbon"></canvas>
     <div class="legend">
       <span><i class="l1"></i>Your pitch</span>
-      <span><i class="l2"></i>Corrected target</span>
+      <span><i class="l2"></i>Target pitch</span>
       <button data-r="stopBtn" class="ghost" hidden>Stop</button>
     </div>
     <div class="start" data-r="start">
-      <p>Pick a source at the top right, or just start</p>
-      <button class="go" data-src="test">Start: test voice<small>A synthetic, slightly out-of-tune vocal phrase</small></button>
-      <div class="go-row"><button class="go-alt" data-src="vox">Vocal recording</button><button class="go-alt" data-src="mic">Microphone</button></div>
+      <p>Choose a source above or start here</p>
+      <button class="go" data-src="test">Start test voice<small>A synthesized vocal slightly off pitch</small></button>
+      <div class="go-row"><button class="go-alt" data-src="vox">Vocal clip</button><button class="go-alt" data-src="mic">Microphone</button></div>
     </div>
-    <div class="note-msg" data-r="msg" role="alert" hidden><span data-r="msgText"></span><button data-r="msgClose" aria-label="Dismiss message">×</button></div>
+    <div class="note-msg" data-r="msg" role="alert" hidden><span data-r="msgText"></span><button data-r="msgClose" aria-label="Dismiss">×</button></div>
   </section>
 
   <aside class="panel" aria-label="Current pitch">
     <span class="cap">Current note</span>
-    <div class="bigrow"><b data-r="noteBig" class="dim">—</b><span data-r="noteSub">Waiting for you to sing</span></div>
+    <div class="bigrow"><b data-r="noteBig" class="dim">—</b><span data-r="noteSub">Sing a note</span></div>
     <svg class="meter" viewBox="0 0 272 170" aria-hidden="true">
       <path d="M 26 150 A 110 110 0 0 1 246 150" fill="none" stroke="#3a2c46" stroke-width="14" stroke-linecap="round"/>
       <path d="M 102 45.4 A 110 110 0 0 1 170 45.4" fill="none" stroke="#ffb347" stroke-width="14" stroke-linecap="round" opacity=".55"/>
@@ -77,13 +77,13 @@ const TEMPLATE = `
     </svg>
     <div class="mlabels"><span>−50 Flat</span><span>In tune</span><span>Sharp +50</span></div>
     <div class="legend2">
-      <span><i class="r"></i> Raw <b data-r="rawTxt">—</b></span>
-      <span class="amb"><i class="f"></i> Corrected <b data-r="fixTxt">—</b></span>
+      <span><i class="r"></i> Dry <b data-r="rawTxt">—</b></span>
+      <span class="amb"><i class="f"></i> Tuned <b data-r="fixTxt">—</b></span>
     </div>
     <div class="knobrow">
-      <div class="knob" data-r="knob" role="slider" tabindex="0" aria-label="Correction speed (robotic to natural)" aria-valuemin="0" aria-valuemax="100" aria-valuenow="20"><div class="hand" data-r="hand"></div></div>
+      <div class="knob" data-r="knob" role="slider" tabindex="0" aria-label="Retune speed, robotic to natural" aria-valuemin="0" aria-valuemax="100" aria-valuenow="20"><div class="hand" data-r="hand"></div></div>
       <div class="kinfo">
-        <span class="cap2">Correction speed</span>
+        <span class="cap2">Retune speed</span>
         <output data-r="speedOut">25 ms</output>
         <span class="cap2">Robotic ←→ Natural</span>
       </div>
@@ -92,31 +92,31 @@ const TEMPLATE = `
 
   <section class="band">
     <div class="kcol">
-      <span class="cap" data-r="scaleCap">Scale · C major</span>
-      <div class="kbd" data-r="kbd" role="group" aria-label="Key (click a piano key)"></div>
+      <span class="cap" data-r="scaleCap">Scale · C Major</span>
+      <div class="kbd" data-r="kbd" role="group" aria-label="Root note (select a key)"></div>
     </div>
     <div class="ctrls">
       <div class="chips" data-r="scaleSeg" role="group" aria-label="Scale">${SCALES.map((s) => `<button data-v="${s}">${SCALE_LABEL[s]}</button>`).join("")}</div>
       <button class="bypass" data-r="bypass" aria-pressed="false">Bypass correction</button>
-      <label class="wet" title="Dry/wet: 0% is the dry voice, 100% is fully corrected"><span>Dry/Wet</span><input type="range" data-r="wet" min="0" max="100" value="100" aria-label="Dry/wet mix"><output data-r="wetOut">100%</output></label>
+      <label class="wet" title="Mix: 0% dry, 100% fully tuned"><span>Mix</span><input type="range" data-r="wet" min="0" max="100" value="100" aria-label="Dry / wet"><output data-r="wetOut">100%</output></label>
     </div>
     <div class="nums">
-      <div><span class="cap2">Error before</span><span class="num"><b data-r="bMed">–</b><small> cents</small></span><span class="sub" data-r="bSub">Median of last 4 s</span></div>
-      <div><span class="cap2">Error after</span><span class="num amb"><b data-r="aMed">–</b><small> cents</small></span><span class="sub" data-r="aSub">Detected again on the output</span></div>
-      <div><span class="cap2">Mic to headphones</span><span class="num"><b data-r="latTotal">–</b><small> ms</small></span><span class="sub" data-r="latSub">Measured after start</span></div>
+      <div><span class="cap2">Input error</span><span class="num"><b data-r="bMed">–</b><small> cents</small></span><span class="sub" data-r="bSub">4 s median</span></div>
+      <div><span class="cap2">Output error</span><span class="num amb"><b data-r="aMed">–</b><small> cents</small></span><span class="sub" data-r="aSub">Measured after correction</span></div>
+      <div><span class="cap2">Mic to headphones</span><span class="num"><b data-r="latTotal">–</b><small> ms</small></span><span class="sub" data-r="latSub">Measured on start</span></div>
     </div>
   </section>
 
   <p class="foot"><span>${FOOT_BASE}</span><span data-r="footExtra"></span></p>
 
   <details class="exam">
-    <summary>How latency and the numbers are measured</summary>
+    <summary>How we measure</summary>
     <ul>
-      <li><b>Latency is measured</b>: pitch-shift latency is read in samples from an offline impulse test; input and output latency come from what the browser and device report.</li>
-      <li><b>Error before and after</b>: pitch is detected on the input and on the output, each is compared with the nearest scale note in cents, and the median is shown.</li>
-      <li><b>Clean target changes</b>: slower correction sounds more natural, faster sounds more robotic; changing the scale or key never interrupts monitoring.</li>
+      <li><b>Measured latency</b>: An offline impulse measures pitch shift delay. The browser and device report input and output latency.</li>
+      <li><b>Pitch error</b>: We measure the median distance in cents to the nearest scale note before and after correction.</li>
+      <li><b>Smooth note changes</b>: Slower correction sounds natural. Faster settings sound robotic. Change scale or root without interrupting playback.</li>
     </ul>
-    <p class="fine" data-r="latDetail">Latency is measured after start.</p>
+    <p class="fine" data-r="latDetail">Latency is measured on start.</p>
   </details>
 </main>`;
 
@@ -145,10 +145,10 @@ export function createShell(host: HTMLElement): Shell {
   const mkKey = (pc: number, name: string, cls: "w" | "k", x: number) => {
     const b = document.createElement("button");
     b.className = cls;
-    b.style.left = x + "px";
+    b.style.left = (100 * x) / 476 + "%";
     b.textContent = name;
     b.dataset.pc = String(pc);
-    b.setAttribute("aria-label", "Key " + name);
+    b.setAttribute("aria-label", "Root " + name);
     b.onclick = () => {
       S.key = pc;
       render();
@@ -177,14 +177,14 @@ export function createShell(host: HTMLElement): Shell {
     R.speedOut.textContent = speedLabel();
     R.hand.style.transform = `rotate(${-135 + 2.7 * pos}deg)`;
     R.knob.setAttribute("aria-valuenow", String(Math.round(pos)));
-    R.knob.setAttribute("aria-valuetext", S.speedMs <= 0 ? "Instant (robotic)" : `about ${Math.round(S.speedMs)} ms`);
+    R.knob.setAttribute("aria-valuetext", S.speedMs <= 0 ? "Instant (robotic)" : `About ${Math.round(S.speedMs)} ms`);
     (R.wet as HTMLInputElement).value = String(Math.round(S.mix * 100));
     R.wetOut.textContent = Math.round(S.mix * 100) + "%";
     R.bypass.setAttribute("aria-pressed", String(S.bypass));
-    R.bypass.textContent = S.bypass ? "Bypassed: dry voice" : "Bypass correction";
+    R.bypass.textContent = S.bypass ? "Bypassed · Dry signal" : "Bypass correction";
     const lamp = R.lamp;
     lamp.classList.toggle("on", S.running);
-    lamp.setAttribute("aria-label", S.running ? "Live" : "Standby");
+    lamp.setAttribute("aria-label", S.running ? "Live" : "Ready");
     R.start.classList.toggle("hide", S.running);
     R.stopBtn.hidden = !S.running;
   }
@@ -359,7 +359,7 @@ export function createShell(host: HTMLElement): Shell {
       if (!n) {
         big.textContent = "—";
         big.classList.add("dim");
-        R.noteSub.textContent = S.running ? "No pitch detected" : "Waiting for you to sing";
+        R.noteSub.textContent = S.running ? "No pitch detected" : "Sing a note";
         R.rawTxt.textContent = "—";
         return;
       }
@@ -367,8 +367,8 @@ export function createShell(host: HTMLElement): Shell {
       big.classList.remove("dim");
       R.noteSub.textContent =
         Math.abs(n.cents) < 3
-          ? "Spot on"
-          : `${n.cents < 0 ? "Flat" : "Sharp"} ${Math.abs(n.cents).toFixed(0)} cents · target ${noteName(n.targetMidi)}`;
+          ? "On pitch"
+          : `${n.cents < 0 ? "Flat" : "Sharp"} ${Math.abs(n.cents).toFixed(0)} cents · Target ${noteName(n.targetMidi)}`;
       R.rawTxt.textContent = signedText(n.cents);
     },
     setNeedles(n) {
@@ -379,17 +379,17 @@ export function createShell(host: HTMLElement): Shell {
     setNumbers(n: Partial<Numbers>) {
       if (n.before) {
         R.bMed.textContent = stat(n.before.median);
-        R.bSub.textContent = sub(n.before, "Median of last 4 s");
+        R.bSub.textContent = sub(n.before, "4 s median");
       }
       if (n.after) {
         R.aMed.textContent = stat(n.after.median);
-        R.aSub.textContent = sub(n.after, "Detected again on the output");
+        R.aSub.textContent = sub(n.after, "Measured after correction");
       }
       if (n.latency) {
         const L = n.latency;
         R.latTotal.textContent = ms1(L.totalMs);
-        R.latSub.textContent = L.parts.length ? L.parts.map((p) => `${p.label} ${ms1(p.ms)} ms`).join(" + ") : "Measured after start";
-        R.latDetail.textContent = L.detail ?? "Latency is measured after start.";
+        R.latSub.textContent = L.parts.length ? L.parts.map((p) => `${p.label} ${ms1(p.ms)} ms`).join(" ＋ ") : "Measured on start";
+        R.latDetail.textContent = L.detail ?? "Latency is measured on start.";
       }
     },
     setRunning(b) {
@@ -402,7 +402,7 @@ export function createShell(host: HTMLElement): Shell {
         level = 0;
         R.noteBig.textContent = "—";
         R.noteBig.classList.add("dim");
-        R.noteSub.textContent = "Waiting for you to sing";
+        R.noteSub.textContent = "Sing a note";
         R.rawTxt.textContent = R.fixTxt.textContent = "—";
       }
       render();

@@ -67,7 +67,7 @@ export function captureArrange(scroll: HTMLElement, project: unknown, pxPerBeat:
         w: el.offsetWidth,
         h: el.offsetHeight,
         trackId: lane.dataset.trackId ?? "",
-        color: el.style.background,
+        color: el.style.getPropertyValue("--clip-tone"),
         title: el.querySelector(".title")?.textContent ?? "",
       });
     }
@@ -147,10 +147,11 @@ export function playArrangeMotion(before: ArrangeSnapshot | null, scroll: HTMLEl
       "div",
       {
         class: "arr-clip arr-clip-ghost",
-        style: { left: `${old.x}px`, top: `${old.y}px`, width: `${old.w}px`, height: `${old.h}px`, background: old.color },
+        style: { left: `${old.x}px`, top: `${old.y}px`, width: `${old.w}px`, height: `${old.h}px` },
       },
       h("span", { class: "title" }, old.title),
     );
+    ghost.style.setProperty("--clip-tone", old.color);
     inner.append(ghost);
     collapse(ghost, DUR.spawn);
   }

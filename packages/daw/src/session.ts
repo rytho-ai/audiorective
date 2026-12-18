@@ -75,7 +75,7 @@ export class ProjectSession {
    * How long a scene lasts, in beats: its longest slot clip, or one bar of the song's meter when no slot has a clip. This is the rule `renderSession` and the live
    * `playChain` share, so scenes played back to back sit on bar lines when their clips are whole bars. A MIDI clip counts one pass of its content (its window, or
    * its loop alone: see `sessionWindow` in the MIDI clip windows section); an audio clip counts its duration in seconds read through the tempo map from `atBeat`,
-   * the beat the scene starts at (default 0, which matters only when the tempo changes). A clip with no length does not count. Throws when the scene does not exist. Tracked.
+   * the beat the scene starts at (default 0, which matters only when the tempo changes), and a warped audio clip its duration in beats. A clip with no length does not count. Throws when the scene does not exist. Tracked.
    */
   sceneBeats(sceneId: string, options: { atBeat?: number } = {}): number {
     const state = this.bridge.state();
@@ -87,7 +87,8 @@ export class ProjectSession {
     let longest = 0;
     for (const [key, clip] of state.slots) {
       if (splitSlotKey(key).sceneId !== sceneId || !(clip.duration > 0)) continue;
-      const beats = clip.kind === "midi" ? sessionWindow(clip).length : tempo.secondsToBeat(start + clip.duration) - atBeat;
+      const beats =
+        clip.kind === "midi" ? sessionWindow(clip).length : clip.warp ? clip.duration : tempo.secondsToBeat(start + clip.duration) - atBeat;
       longest = Math.max(longest, beats);
     }
     const [numerator, denominator] = this.project.signature;
@@ -275,6 +276,8 @@ export class ProjectSession {
    * The copy has its own ID. With `linked: true` a MIDI copy shares the source's notes and events, as `duplicateClip(..., { linked: true })` does:
    * an edit through any member (slot or timeline) changes all, live, as one Undo step, and `makeClipUnique` leaves the group. Only MIDI clips link. `clearSlot` and `removeScene` leave the rest of a group linked.
    * Slot clips of a group on different tracks each play into their own track's instrument.
+   * A warped audio clip keeps its warp (the copy sits at beat 0 with the same markers). In the Session it follows the song tempo as one launcher clip at the clip's overall speed, its source seconds per beat from start to end,
+   * with the clip's own mode: `"stretch"` keeps the pitch, `"repitch"` moves it. The markers' uneven speed and the clip's loop are not played there; both stay in the file and in the Arrangement.
    */
   copyToSlot(clipId: string, slot: SessionSlot, options: { linked?: boolean } = {}): ProjectClip {
     assertProjectActive(this.project);
@@ -309,8 +312,9 @@ export class ProjectSession {
       if ((options.atBeat === undefined) === (options.atSeconds === undefined))
         throw new RangeError("Project session copyToArrangement needs exactly one of atBeat and atSeconds.");
       const tempo = this.bridge.tempoMap();
+      // A MIDI clip in beats and a warped audio clip are placed in beats; any other clip in seconds.
       const time =
-        clip.kind === "midi" && clip.timeBase === "beats"
+        (clip.kind === "midi" && clip.timeBase === "beats") || (clip.kind === "audio" && clip.warp)
           ? (options.atBeat ?? tempo.secondsToBeat(options.atSeconds!))
           : (options.atSeconds ?? tempo.beatToSeconds(options.atBeat!));
       if (!Number.isFinite(time) || time < 0) throw new RangeError("Project clip time must be finite and non-negative.");

@@ -318,13 +318,15 @@ function strip(app: App, trackId: string, index: number | null, returns: Project
 
   // fader + meter
   const dbRead = h("div", { class: "mx-db", "data-role": "db" });
-  const faderHost = h("div", { class: "mx-fader", "data-role": "volume" });
+  const faderHost = volumeFader();
   const meterHost = h("div", { class: "mx-meter" });
   const peak = h("div", { class: "mx-peak", title: t("mixer.peak") });
   root.append(dbRead, h("div", { class: "mx-faderrow" }, faderHost, meterHost), peak);
   d.add(
     effect(() => {
-      dbRead.textContent = `${dbText(trackById(project, trackId)?.volume ?? 0)} dB`;
+      const gain = trackById(project, trackId)?.volume ?? 0;
+      dbRead.textContent = `${dbText(gain)} dB`;
+      faderHost.style.setProperty("--gain", String(Math.min(1, gain / MAX_VOLUME)));
     }),
   );
   d.add(
@@ -332,7 +334,7 @@ function strip(app: App, trackId: string, index: number | null, returns: Project
       label: t("mixer.volume"),
       orientation: "vertical",
       min: 0,
-      max: 1.5,
+      max: MAX_VOLUME,
       step: 0.005,
       get: () => trackById(project, trackId)?.volume ?? 0,
       set: (v) => project.setTrackVolume(trackId, v),
@@ -421,6 +423,18 @@ function toggleSolo(app: App, id: string) {
     app.project.edit(tr.solo ? t("mixer.unsolo.undo") : t("mixer.solo.undo"), () => app.project.setTrackSolo(id, !tr.solo), { author: app.author });
 }
 
+const MAX_VOLUME = 1.5;
+
+// The input travels linearly in gain. Position dB marks on the same scale as the thumb centre.
+function volumeFader() {
+  const scale = h("div", { class: "mx-scale", "aria-hidden": "true" });
+  for (const db of [3, 0, -3, -6, -12, -24]) {
+    const position = 10 ** (db / 20) / MAX_VOLUME;
+    scale.append(h("span", { text: db > 0 ? "+" + db : String(db), style: { bottom: position * 100 + "%" } }));
+  }
+  return h("div", { class: "mx-fader", "data-role": "volume" }, scale);
+}
+
 /** Master strip: the main bus's limiter, the master volume, the master meter and the latency read-outs. */
 function masterStrip(app: App, mainBusId: string | null): Built {
   const d = disposer();
@@ -463,13 +477,15 @@ function masterStrip(app: App, mainBusId: string | null): Built {
   root.append(h("div", { class: "mx-feed" }, t("mixer.output.main")));
 
   const dbRead = h("div", { class: "mx-db", "data-role": "db" });
-  const faderHost = h("div", { class: "mx-fader", "data-role": "volume" });
+  const faderHost = volumeFader();
   const meterHost = h("div", { class: "mx-meter" });
   const peak = h("div", { class: "mx-peak", title: t("mixer.peak") });
   root.append(dbRead, h("div", { class: "mx-faderrow" }, faderHost, meterHost), peak);
   d.add(
     effect(() => {
-      dbRead.textContent = `${dbText(project.masterVolume)} dB`;
+      const gain = project.masterVolume;
+      dbRead.textContent = `${dbText(gain)} dB`;
+      faderHost.style.setProperty("--gain", String(Math.min(1, gain / MAX_VOLUME)));
     }),
   );
   d.add(
@@ -477,7 +493,7 @@ function masterStrip(app: App, mainBusId: string | null): Built {
       label: t("mixer.masterVolume"),
       orientation: "vertical",
       min: 0,
-      max: 1.5,
+      max: MAX_VOLUME,
       step: 0.005,
       get: () => project.masterVolume,
       set: (v) => project.setMasterVolume(v),

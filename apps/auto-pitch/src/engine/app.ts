@@ -34,19 +34,16 @@ function micFailure(e: unknown): { kind: MessageKind; text: string } {
   switch (name) {
     case "NotAllowedError":
     case "SecurityError":
-      return {
-        kind: "denied",
-        text: "Microphone permission was denied. Allow microphone access in the browser address bar and try again, or switch to Test voice or Vocal recording.",
-      };
+      return { kind: "denied", text: "Microphone access denied. Allow access in the address bar or try Test voice or Vocal clip." };
     case "NotFoundError":
     case "OverconstrainedError":
-      return { kind: "no-device", text: "No microphone found. Plug one in and try again, or switch to Test voice or Vocal recording." };
+      return { kind: "no-device", text: "No microphone found. Connect one or try Test voice or Vocal clip." };
     case "NotReadableError":
-      return { kind: "error", text: "The microphone is in use by another app and could not be opened. Close that app, or switch to another source." };
+      return { kind: "error", text: "Microphone busy. Close other apps using it or choose another source." };
     default:
       return {
         kind: "error",
-        text: `Could not open the microphone (${name || (e instanceof Error ? e.message : String(e))}). Other sources still work.`,
+        text: `Cannot open microphone (${name || (e instanceof Error ? e.message : String(e))}). Other sources are still available.`,
       };
   }
 }
@@ -188,7 +185,7 @@ export class AutoPitchApp {
     );
   }
 
-  /** Press Stop from code. */
+  /** Press 停止 from code. */
   requestStop(): Promise<void> {
     return this.enqueueResult(
       () => this.stop(),
@@ -313,10 +310,7 @@ export class AutoPitchApp {
           this.shell.setRunning(false);
           this.shell.setFootnote(null);
           this.shell.setInputLevel(0);
-          this.shell.showMessage(
-            "unplugged",
-            "The microphone was disconnected (it may have been unplugged). Reconnect it and press Microphone, or switch to Test voice or Vocal recording.",
-          );
+          this.shell.showMessage("unplugged", "Microphone disconnected. Reconnect it or try Test voice or Vocal clip.");
         });
       });
     });
@@ -324,11 +318,11 @@ export class AutoPitchApp {
   }
 
   private describeMic(r: MicReport): string {
-    const onoff = (v: boolean | undefined) => (v === false ? "off" : v === true ? "on" : "unknown");
+    const onoff = (v: boolean | undefined) => (v === false ? "Off" : v === true ? "On" : "Unknown");
     const off3 = r.echoCancellation === false && r.noiseSuppression === false && r.autoGainControl === false;
     return (
-      `Microphone "${r.label || "?"}": echo cancellation ${onoff(r.echoCancellation)} · noise suppression ${onoff(r.noiseSuppression)} · auto gain ${onoff(r.autoGainControl)}` +
-      ` · ${r.sampleRate ?? "?"} Hz · ${r.channelCount ?? "?"} ch${off3 ? "" : " (warning: the browser did not turn off voice processing)"}`
+      `Mic “${r.label || "?"}”: Echo cancellation ${onoff(r.echoCancellation)} · Noise reduction ${onoff(r.noiseSuppression)} · Auto gain ${onoff(r.autoGainControl)}` +
+      ` · ${r.sampleRate ?? "?"} Hz · ${r.channelCount ?? "?"} ch${off3 ? "" : " (Warning: Voice processing is still on)"}`
     );
   }
 
@@ -341,14 +335,14 @@ export class AutoPitchApp {
   /** The latency readout: input and output from the platform, processing from the impulse and the detector's declared window and hop. */
   private latencyParts(audio: AutoPitchAudio) {
     let inputMs: number | null = 0; // test voice and vox.mp3 are generated in the page: no capture device, no input latency
-    let inputNote = "Test voice and vocal recording are generated in the page, so there is no input device latency";
+    let inputNote = "Test voice and Vocal clip have no device input latency";
     if (this.current === "mic" && audio.mic) {
       const r = audio.micReport();
       inputMs = r.latency !== undefined ? r.latency * 1000 : null;
       inputNote =
         r.latency !== undefined
-          ? `Microphone track reports input latency ${(r.latency * 1000).toFixed(1)} ms`
-          : "The browser did not report microphone input latency (no latency in track settings)";
+          ? `Reported microphone latency ${(r.latency * 1000).toFixed(1)} ms`
+          : "No microphone latency reported (no latency in track settings)";
     }
     const ctx = audio.ctx;
     const base = ctx.baseLatency ?? 0;
@@ -359,9 +353,9 @@ export class AutoPitchApp {
     if (this.latencyReads.length > 120) this.latencyReads.shift();
     const heardMedian = median(this.latencyReads);
     const outputNote =
-      `Output: baseLatency ${(base * 1000).toFixed(1)} ms + outputLatency ${outLat > 0 ? (outLat * 1000).toFixed(1) + " ms" : "not reported"}` +
+      `Output: baseLatency ${(base * 1000).toFixed(1)} ms + outputLatency ${outLat > 0 ? (outLat * 1000).toFixed(1) + " ms" : "Not reported"}` +
       (heardMedian !== null
-        ? `; time comparison (currentTime − heard) median ${heardMedian.toFixed(1)} ms, including graph latency ${((audio.engine.latency.value / ctx.sampleRate) * 1000).toFixed(1)} ms`
+        ? `. Median clock offset (currentTime − heard)  ${heardMedian.toFixed(1)} ms, including graph latency ${((audio.engine.latency.value / ctx.sampleRate) * 1000).toFixed(1)} ms`
         : "");
     // processing = what the shifter delays every sample (offline impulse, to the sample) + the detector's note-onset lag
     const imp = this.shifterImpulse;
@@ -369,9 +363,9 @@ export class AutoPitchApp {
     const detectMs = audio.tuner.detectionLatency * 1000;
     const processingMs = shiftMs === null ? null : shiftMs + detectMs;
     const procNote = imp
-      ? `Processing: ${this.settings.bypass ? "bypassed, audio is not pitch-shifted (0 ms)" : `pitch shift ${imp.peakSamples} samples (${shiftMs!.toFixed(1)} ms, measured with an offline impulse, declared ${imp.declaredSamples})`}; detection ${detectMs.toFixed(1)} ms (detector declares: window ${(audio.tuner.window * 1000).toFixed(1)} + hop ${(audio.tuner.hop * 1000).toFixed(1)}, worst case; the correction loop also compensates by predicting ahead)`
-      : "Processing: measuring";
-    return { inputMs, outputMs, processingMs, detail: `${inputNote}. ${procNote}. ${outputNote}.` };
+      ? `Processing: ${this.settings.bypass ? "Bypassed, no pitch shift (0 ms)" : `Pitch shift ${imp.peakSamples} samples (${shiftMs!.toFixed(1)} ms, measured offline, declared ${imp.declaredSamples})`}. Detection ${detectMs.toFixed(1)} ms (Detector window ${(audio.tuner.window * 1000).toFixed(1)} + hop ${(audio.tuner.hop * 1000).toFixed(1)}, worst case. Prediction compensates for this delay)`
+      : "Measuring latency…";
+    return { inputMs, outputMs, processingMs, detail: `${inputNote}. ${procNote}. ${outputNote}. ` };
   }
 
   /**
@@ -496,7 +490,7 @@ export class AutoPitchApp {
         this.shell.pushPitch({ time: t, detectedMidi: null, targetMidi: null });
         this.shell.setNote(null);
       }
-      // the corrected needle and the "Error after" numbers come from the pitch detected on the output
+      // the corrected needle and the 修正後 numbers come from the pitch detected on the output
       const o = audio.outTuner.cells.reading.value;
       const outCents = o.voiced ? centsOffScale(o.hz) : null;
       this.shell.setNeedles({

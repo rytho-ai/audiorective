@@ -119,7 +119,8 @@ function dcProject(seconds = 4) {
   return { p, a };
 }
 const trueProjectTime = (ws: Workspace, t: number) => (ws.transport.timeline.timeToBeat(t) * 60) / 120;
-const frameError = (placed: number, truth: number) => Math.round((placed - truth) * RATE);
+// `+ 0` turns -0 into 0: a sub-frame float difference below truth rounds to -0, which is still 0 frames of error.
+const frameError = (placed: number, truth: number) => Math.round((placed - truth) * RATE) + 0;
 
 test("a default anchor taken right after play() places a later take with 0 frames of error", async () => {
   for (let run = 0; run < 3; run++) {

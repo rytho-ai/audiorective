@@ -1,8 +1,8 @@
-# auto-pitch (Auto Pitch): live pitch correction on the library's analysis and effects
+# auto-pitch (Live Pitch Correction): live pitch correction on the library's analysis and effects
 
 Sing, play the built-in test voice or the `vox.mp3` recording, and hear it pulled to the nearest note of a key and scale in real time. `LivePitch` (`@audiorective/analysis/live`)
 detects the pitch, a correction loop turns it into a semitone shift, and `PitchShift` (`@audiorective/effects`) applies it. The page shows the raw and the corrected pitch, the error
-before and after in cents, and the latency (input, shifter, output) with where each number comes from. The UI is English; the shell is plain DOM and canvas.
+before and after in cents, and the latency (input, shifter, output) with where each number comes from. The UI is in English; the shell is plain DOM and canvas.
 
 ```
 pnpm --filter @audiorective/auto-pitch dev     # http://127.0.0.1:5404
@@ -14,8 +14,8 @@ with no audio ([SHELL.md](SHELL.md)). `?shifter=stretch&block=40` picks the stre
 
 ## Using it
 
-- **Input**: Microphone (use headphones), Test voice (a synthetic, slightly out-of-tune phrase) or Vocal recording (`vox.mp3` from `apps/web`).
-- **Controls**: the piano keys and Chromatic / Major / Minor pick the notes; Correction speed is how fast the pitch moves to the note (left = instant and robotic, right = slow and natural); Dry/Wet mixes the
+- **Input**: Microphone (use headphones), Test voice (a synthetic, slightly out-of-tune phrase) or Vocal clip (`vox.mp3` from `apps/web`).
+- **Controls**: Root and Chromatic / Major / Minor pick the notes; Retune speed is how fast the pitch moves to the note (left = instant and robotic, right = slow and natural); Mix blends the
   corrected voice with the dry one; Bypass correction takes the shifter out of the path.
 
 ## How the correction works
