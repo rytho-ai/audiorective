@@ -419,7 +419,7 @@ h1 {
 }
 .kbd .w {
   top: 0;
-  width: 64px;
+  width: calc(100% * 64 / 476);
   height: 120px;
   border-radius: 0 0 10px 10px;
   padding-bottom: 10px;
@@ -433,7 +433,7 @@ h1 {
 }
 .kbd .k {
   top: 0;
-  width: 40px;
+  width: calc(100% * 40 / 476);
   height: 72px;
   border-radius: 0 0 8px 8px;
   background: #0b0710;
@@ -615,8 +615,7 @@ code {
     height: 420px;
   }
   .top,
-  .tools,
-  .band {
+  .tools {
     flex-wrap: wrap;
   }
   .band {
@@ -633,6 +632,33 @@ code {
   }
   .foot {
     margin: 0;
+  }
+}
+@media (max-width: 600px) {
+  .band {
+    padding: 16px;
+    gap: 20px;
+  }
+  .chips button {
+    padding: 0 8px;
+    flex: 1;
+    font-size: 13px;
+  }
+  .nums {
+    gap: 8px;
+  }
+  .nums > div {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .num b {
+    font-size: 22px;
+  }
+  .num small {
+    font-size: 12px;
+  }
+  .kbd .k {
+    font-size: 10px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

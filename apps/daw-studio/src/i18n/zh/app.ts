@@ -34,6 +34,7 @@ export const app = {
   "start.subtitle": "新專案、食譜和最近的專案都在這裡。",
   "start.action.new": "新專案（空白）",
   "start.action.new.sub": "從零開始",
+  "start.action.guided": "示範導覽",
   "start.action.demo": "示範歌曲",
   "start.action.file": "開啟檔案…",
   "start.filter": "篩選",

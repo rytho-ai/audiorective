@@ -167,9 +167,9 @@ export function createShell(root: HTMLElement): Shell {
     return [(e.clientX - r.left) / scale, (e.clientY - r.top) / scale];
   };
   const resize = () => {
-    scale = Math.min(innerWidth / 680, (innerHeight - 40) / 874, 1.25);
+    scale = Math.min(document.documentElement.clientWidth / 680, (document.documentElement.clientHeight - 40) / 874, 1.25);
     stageEl.style.transform = `translate(-50%, -50%) translateY(-14px) scale(${scale})`;
-    help.style.display = innerHeight < 640 ? "none" : "";
+    help.style.display = document.documentElement.clientHeight < 640 || document.documentElement.clientWidth < 680 ? "none" : "";
   };
   listen(window, "resize", resize);
   resize();

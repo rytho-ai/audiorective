@@ -1,3 +1,4 @@
+import { firstPlay } from "../../first-play";
 import { cell, effect } from "@audiorective/core";
 import type { ControlId, KnobId, Shell } from "./shell";
 import { createSlab } from "./engine/engine";
@@ -17,6 +18,22 @@ const MODE3 = { oneshot: "1SH", gate: "GAT", loop: "LOP" } as const;
 export function startApp(shell: Shell) {
   const gb = createSlab();
   const perf = new Performer(gb);
+
+  let lastHit: ControlId | null = null;
+  const hit = (id: ControlId, title: string, hint: string) => ({
+    title,
+    hint,
+    target: () => shell.controlBounds(id),
+    enter: () => {
+      lastHit = null;
+    },
+    done: () => lastHit === id,
+  });
+  firstPlay("slab", "#ffd07f", [
+    hit("pad1", "Play a sample", "Tap the first pad or press 1. Listen to the sound before reversing it."),
+    hit("reverse", "Reverse the sample", "Tap Reverse or press B to flip the selected sample."),
+    hit("pad1", "Hear the difference", "Play pad 1 again. Press B to return to the original direction."),
+  ]);
   const player = new PatternPlayer(gb, perf);
   const capture = createCaptureUi(shell, gb, perf, player);
   const cursor = cell(0); // the step the step screen edits (0-based across the pattern's bars)
@@ -76,7 +93,10 @@ export function startApp(shell: Shell) {
       downAt.set(n, performance.now());
       if (gb.core.state.value !== "running") await gb.core.resume(); // the first gesture starts the context; schedule after it runs
       const voice = perf.press(n, info.velocity);
-      if (voice) player.recordHit(perf.current.id, info.velocity);
+      if (voice) {
+        lastHit = id;
+        player.recordHit(perf.current.id, info.velocity);
+      }
       if (!down.has(n)) perf.release(n);
       return;
     }
@@ -110,6 +130,7 @@ export function startApp(shell: Shell) {
       case "latch":
         return perf.toggleLatch(p);
       case "reverse":
+        if (perf.sel.value === 1) lastHit = id;
         return perf.toggleReverse(p);
       case "subpad":
         return perf.toggleLevel16();
