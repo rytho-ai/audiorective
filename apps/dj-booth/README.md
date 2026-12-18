@@ -1,40 +1,62 @@
 # DJ Booth
 
-[Open DJ Booth in ARC-2](https://audiorective-showroom.vercel.app/showroom/apps/dj-booth/?controller) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
+Mix two tracks in your browser with the ARC-2 controller. Start **Low Tide** on deck A (120 BPM). Press **Sync** on deck B, start **Neon Relay** (126 BPM), then slide the crossfader toward B to hear the transition.
 
-A browser DJ console: two decks, a mixer with a crossfader, a library of analysed tracks, beat FX and a headphone cue. One engine and one app state sit under several layouts (console, simple and platter) and skins, so switching layout, skin or language never interrupts the music. The sound is the `@audiorective/*` packages; the page is plain DOM and canvas, with an English and a Traditional Chinese UI.
+[Open ARC-2](https://audiorective-showroom.vercel.app/showroom/apps/dj-booth/?controller) · [Open the mixer](https://audiorective-showroom.vercel.app/showroom/apps/dj-booth/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
 
-Open **ARC-2** in the top bar (or append `?controller` to the app URL) for a hardware controller with two jog wheels. Start A, sync and start B, then drag the bottom crossfader toward B. Drag a wheel to scratch, drag a knob vertically to adjust it, or double-click to reset it. Choose Hot Cue, Loop, Jump or Pitch above the pads. Right-click a Hot Cue pad to clear its cue. Switch to Library to load music or Perform for the regular layout. Playback continues across views.
+![ARC-2 with two jog wheels, stacked waveforms and a central mixer](../web/public/showroom/thumbs/app-dj-booth.jpg)
 
-The controller display shows the effective key, tempo change, remaining time, beat grid, bar numbers, hot cues and a whole-track overview. In Frequency mode, blue, orange and ivory represent low, mid and high energy. The display falls back to deck colours while analysis runs. The two fixed camera views are rendered offline with Cycles. See `tools/arc.py` for the bake command.
+## Built with Audiorective
 
+All packages below use the `@audiorective/` scope.
+
+| Packages         | Role in DJ Booth                                                                            |
+| ---------------- | ------------------------------------------------------------------------------------------- |
+| `core`, `player` | Run both decks on one audio clock and control playback speed, pitch, loops, and scratching. |
+| `analysis`       | Find beats, key, chords, and loudness in imported tracks.                                   |
+| `effects`        | Shape each deck with EQ and filters, mix in delay and reverb, and limit the master output.  |
+| `recorder`       | Capture the master mix as the set plays.                                                    |
+| `midi`, `mcp`    | Map hardware controls to commands and let agents operate the decks.                         |
+
+## Patterns to Explore
+
+### Line up the downbeats
+
+Two tracks can run at the same tempo while the kick drums land a beat apart. In phase sync mode, DJ Booth uses each track’s beat grid to find its position in the bar, then moves the following deck by the shortest distance that aligns them.
+
+[`syncPress()`](./src/core/app.ts) · [`DeckCtl.alignTo()`](./src/state/deckctl.ts) · [Beat grid](../../docs/analysis-music.md#beat-grid)
+
+### Scratch at the speed of your hand
+
+Drag a jog wheel backward to reverse the sound. ARC-2 calculates playback speed from the angle traveled and the time between pointer events. Using event timestamps keeps the wheel responsive when events arrive in batches. Scratch speed tops out at 3.5× in either direction.
+
+[`jog()`](./src/features/arc/controller.ts) · [LivePlayer scratching](../../docs/player.md#scratch)
+
+### Show what the EQ controls
+
+In Frequency mode, the blue layer shows the bass that the LOW knob can cut. DJ Booth uses the same three-band filter design to analyze the waveform and to process the live mix.
+
+[`analyseBands()`](./src/engine/bands.ts) · [Frequency-colored waveform](../../docs/effects-builtin.md#frequency-coloured-waveform)
+
+### Preview the next track privately
+
+With deck B faded out, you can still hear it in headphones. DJ Booth takes the cue signal before the channel fader and routes it to a second output device or one side of a stereo splitter.
+
+[`createPhones()`](./src/engine/phones.ts) · [Headphone routing](../../docs/effects-mixing.md#headphone-cue-a-second-output-device)
+
+### Record a long set in chunks
+
+DJ Booth records the master after the limiter so the file captures what the audience hears. It converts each incoming chunk to 16-bit samples and adds the WAV header when recording stops, keeping memory use down during long sets.
+
+[`MixRecorder`](./src/features/record/recorder.ts) · [Long takes](../../docs/recorder.md#long-takes)
+
+## Run locally
+
+From the repository root after installing dependencies, run the following commands.
+
+```sh
+pnpm -r build
+pnpm --filter @audiorective/dj-booth dev
 ```
-pnpm --filter @audiorective/dj-booth dev     # http://127.0.0.1:5391
-```
 
-Build the packages the app imports once first: `pnpm --filter @audiorective/core --filter @audiorective/player --filter @audiorective/effects --filter @audiorective/analysis --filter @audiorective/midi --filter @audiorective/recorder --filter @audiorective/mcp build`.
-Audio starts on the first click or key press (a browser rule). `?mcp` (or `?mcp=<port>`, default 7777) opens the agent bridge for that tab only. The dev server sends the cross-origin isolation headers the beat model's wasm threads need, so open it through that server, not from a file.
-
-Two original tracks start cued and paused. Play Low Tide on A, sync Neon Relay on B, then play B and move the crossfader. MT keeps pitch steady as the tempo changes. The starter grids come from the scores. Use `?empty` to leave both decks unloaded. Deleted demos stay deleted until restored from the library.
-
-## What it shows
-
-- **Decks**: a `LivePlayer` per deck (`@audiorective/player`): seek, scrub, loops and cues without clicks, a rate fader with live keylock, and the playhead read from `LivePlayer.cells.position`.
-- **Time bases**: anchors and sync maths stay in context time; the drawn waveforms and playheads follow `engine.core.time.heard` (output-latency compensated), so the picture matches a Bluetooth speaker.
-- **Analysis in a Worker**: `createAnalyzer` from the catalog gives beats (Beat This!), key (S-KEY), tags (EfficientAT) and chords (LV-Chordia) on `onnxruntime-web`; `fitBeatGrid` (`@audiorective/analysis/beats`) fits a constant-tempo grid and its confidence; `measureLoudness` (`/loudness`) measures each track. Results are kept per track and analyzer variant in IndexedDB.
-- **Mixer**: each channel is an `@audiorective/effects` `Channel` behind a trim, a three-band isolator built from `Filter` crossovers and a colour filter; a crossfader, a `SendBus` with `PingPongDelay` and `Reverb` for beat FX, and a `Limiter` on the master.
-- **Headphone cue**: a pre-fader cue tap and a second output device, split in `engine/phones.ts`.
-- **Recording**: `AudioRecorder` streams the mix in chunks and `encodeWavData` and `encodeWavHeader` (`@audiorective/core`) write a long set to a WAV without holding it in memory.
-- **MIDI**: `MidiInputs` from `@audiorective/midi/web` maps a controller to commands.
-- **Agent tools**: `connectMcpBridge` and `paramTools` (`@audiorective/mcp/page`) expose the commands and the parameters over MCP.
-
-## Where things live
-
-[`src/README.md`](src/README.md) is the source map and the guide to adding a layout, route, Settings section, command or string through a `src/features/<name>/index.ts` file. Models are committed copies under `public/models/` (see `NOTICES.md` there); fonts have their own notices.
-
-## Checks
-
-```
-pnpm --filter @audiorective/dj-booth typecheck
-pnpm --filter @audiorective/dj-booth smoke:variants     # the IndexedDB variant store, in Chromium
-```
+[Open ARC-2 locally](http://127.0.0.1:5391/?controller) · [Development and testing](./DEVELOPMENT.md) · [Source map](./src/README.md)
