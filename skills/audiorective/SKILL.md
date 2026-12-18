@@ -143,6 +143,7 @@ When no package or widget matches, build on core with your own `AudioProcessor`;
 | Automate a waveform selection in source seconds | `WavePlayer.attachSourceAutomation(binding)`; `player.md` | an app-owned play token and time mapping |
 | A waveform picture from peaks, no audio | `widgets/waveform`; `widgets.md` | the complete selector |
 | MIDI file notes: parse, edit, select, piano roll | `midi` `parseMidi` → `MidiClip` + `widgets/piano-roll` (`pianoRollModel(clip)`, `onNoteAdd`, `velocityLane`); `midi.md` | a second note store beside the clip |
+| Start a song while remote recordings download (progressive loading) | `AudioMedia` with a promised PCM blob, `Workspace.create`, `project.cells.pendingClipIds`; `daw.md` (Play while recordings download) | silent placeholder clips, rewriting undo history |
 | Play, edit and save a DAWproject with WebCLAP devices | `daw` + `host/webclap`; `workspace.player` to `mountPlayer`; `daw.md`, `host.md` | separate project or player state |
 | Faders, mute, solo, pan, routing, effects, macros on a playing song; load another song | `project.setTrackVolume` and the `Project` mixer methods, `workspace.open(file or project)`; `daw.md` | mixer methods on `Workspace`, a second Workspace per song |
 | Undoable or agent-driven edits, version conflicts, checking an edit by rendering | `Project.applyEdits` / `edit` / `undo`, `renderMixRange`, `workspace.editStatus`; `daw.md` | hand-written history, `snapshot()` swaps |

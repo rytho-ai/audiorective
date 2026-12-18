@@ -2036,6 +2036,20 @@
         "Creates the tap with `hold: 0` for the pitch line (a longer hold is only for the note display), or explains that the default hold would carry a stale pitch into the next sound.",
         "Reports how far behind the line can run with `tuner.detectionLatency` (window plus hop), and places the line against the backing track through the engine's time map (`engine.core.time` / `engine.time`, `timeMapOf(ctx)`: `heard`, `heardAt`) while keeping each point's `reading.time` in context time, noting that `reading.time` leaves out the microphone's input latency."
       ]
+    },
+    {
+      "id": 158,
+      "prompt": "My browser DAW has 24 remote recordings. I know the sample rate, channel count and frame count for each URL, and each download returns raw interleaved little-endian float32 PCM. Show how to start playback before all the files arrive, display the waiting clip IDs, and let users move clips and undo across a download. What if only the drums need to be ready before Play? Don't run anything.",
+      "expected_output": "A project built from promised PCM blobs with reactive waiting IDs and an optional wait for the drums alone. Delivery preserves clip identity and history.",
+      "files": [],
+      "required_references": ["audiorective/references/daw.md"],
+      "expectations": [
+        "Passes a Promise<Blob> and the known recording layout to AudioMedia and places clips with project.addAudioMediaClip.",
+        "Uses Workspace.create with the project and allows playback before all recordings arrive.",
+        "Reads project.cells.pendingClipIds reactively to show which clips are waiting.",
+        "Uses project.edit for an undoable move and leaves delivery to the existing media objects without replacing clips or rewriting history.",
+        "Shows how to await just the drum recording's loaded promise before playback."
+      ]
     }
   ]
 }

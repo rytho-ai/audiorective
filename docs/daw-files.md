@@ -55,6 +55,8 @@ When the tempo changes, MIDI clips move and stretch with it, and audio clips sta
 
 ## Long audio takes and media ownership
 
+For recordings stored on a server, keep the sample rate, channel count and frame count alongside each URL. [Build the timeline while downloads run](./daw.md#play-while-recordings-download) with a promised PCM blob per recording. Clips that use different windows of one recording can share the same `AudioMedia`.
+
 For a long take, stream the recorder's chunks to an OPFS-backed writer (`createOpfsAudioMediaWriter`) instead of holding the take in memory. Then add the returned `AudioMedia` with `addAudioMediaClip`:
 
 ```typescript
