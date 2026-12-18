@@ -1,11 +1,48 @@
 # Brass Rain
 
+Play a suspended percussion sculpture. Choose **Start swinging**, pull a weight aside, and let it collide with its neighbors. Try **Orbit magnet** to keep the sculpture moving.
+
 [Open Brass Rain](https://audiorective-showroom.vercel.app/showroom/apps/brass-rain/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
 
-On your first visit, start playing from the guide or choose Explore first to enter silently. Press `H` to reopen it and `Esc` to close it.
+![Suspended weights linked by springs](../web/public/showroom/thumbs/app-brass-rain.jpg)
 
-Pull a suspended weight and release it. Try Orbit magnet to drive further collisions. Use the Play menu to switch to Weights, Forces or Loop. Each panel explains its gesture below the stage.
+## Built with Audiorective
 
-Run `pnpm --filter @audiorective/brass-rain dev` and open http://127.0.0.1:5414/ after building dependencies with `pnpm --filter "@audiorective/brass-rain^..." run build`.
+All packages below use the `@audiorective/` scope.
 
-Build with `pnpm --filter @audiorective/brass-rain build`. Serve `dist/` directly or run `pnpm --filter @audiorective/brass-rain smoke` to exercise it in Chromium. Install the browser once with `pnpm exec playwright install chromium` from the repository root.
+| Packages  | Role in Brass Rain                                |
+| --------- | ------------------------------------------------- |
+| `core`    | Play short tones and run background loops.        |
+| `effects` | Mix the sculpture through an output channel.      |
+| `threejs` | Connect the moving sculpture to the audio engine. |
+
+## Patterns to Explore
+
+### Let both sides of a collision ring
+
+When two weights collide, each sounds its own note and material. Both use the same impact speed, so the pair shares an accent while keeping distinct tones.
+
+[`strike()`](./src/main.js) · [Playing sounds](../../docs/core-playback.md#how-a-sound-plays)
+
+### Turn a gesture into a repeating force
+
+The sculpture records the magnet’s position over time. Replaying that path applies the gesture to the current arrangement, so moving a weight can change the rhythm of the next pass.
+
+[`playback()`](./src/main.js) · [Timing models](../../docs/core-time.md)
+
+### Make a connection audible
+
+Linking two weights creates a visible coil and a spring with a resting length based on their separation. Pull one weight and the other can move into a new collision.
+
+[`couple()`](./src/main.js) · [Three.js integration](../../docs/threejs.md)
+
+## Run locally
+
+After installing dependencies, run these commands from the repository root.
+
+```sh
+pnpm -r build
+pnpm --filter @audiorective/brass-rain dev
+```
+
+[Open locally](http://127.0.0.1:5414/) · [Development and testing](./DEVELOPMENT.md)

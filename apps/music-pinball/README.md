@@ -1,11 +1,46 @@
 # Music Pinball
 
+Turn a pinball table into a looping instrument. Choose **Launch ball**, then use **A / D** to flip. The first hit starts a loop. Launch again to layer another take or return the ball and choose **Edit board** to place your own instruments.
+
 [Open Music Pinball](https://audiorective-showroom.vercel.app/showroom/apps/music-pinball/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
 
-On your first visit, start playing from the guide or choose Explore first to enter silently. Press `H` to reopen it and `Esc` to close it.
+![Pinball board with musical bumpers and flippers](../web/public/showroom/thumbs/app-music-pinball.jpg)
 
-Launch a ball, use the flippers and edit the board to change the sounds triggered by collisions. Mute and Undo appear when a take exists. Return the ball and choose Edit board to place parts or reset.
+## Built with Audiorective
 
-Run `pnpm --filter @audiorective/music-pinball dev` and open http://127.0.0.1:5415/ after building dependencies with `pnpm --filter "@audiorective/music-pinball^..." run build`.
+All packages below use the `@audiorective/` scope.
 
-Build with `pnpm --filter @audiorective/music-pinball build`. Serve `dist/` directly or run `pnpm --filter @audiorective/music-pinball smoke` to exercise it in Chromium. Install the browser once with `pnpm exec playwright install chromium` from the repository root.
+| Packages | Role in Music Pinball                                   |
+| -------- | ------------------------------------------------------- |
+| `core`   | Run the audio engine and trigger the sounds of impacts. |
+
+## Patterns to Explore
+
+### Catch collisions between frames
+
+A fast ball can jump across a bumper between two frames. The simulation divides each frame into smaller steps, checking the ball along its path.
+
+[`physics()`](./src/main.js) · [Timing models](../../docs/core-time.md)
+
+### Make hard hits sound different
+
+Impact speed controls the level, with a ceiling for unusually fast hits. Drums sweep down in pitch while keys combine a note with a shorter octave above it.
+
+[`voice()`](./src/main.js) · [Playing sounds](../../docs/core-playback.md#how-a-sound-plays)
+
+### Loop the hits independently of the ball
+
+The first impact anchors the loop to the audio clock. Each hit stores its instrument, speed, and position within the loop, so the rhythm can repeat after the ball drains.
+
+[`capture()`](./src/main.js) · [Audio time](../../docs/core-time.md)
+
+## Run locally
+
+After installing dependencies, run these commands from the repository root.
+
+```sh
+pnpm -r build
+pnpm --filter @audiorective/music-pinball dev
+```
+
+[Open locally](http://127.0.0.1:5415/) · [Development and testing](./DEVELOPMENT.md)

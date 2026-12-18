@@ -1,11 +1,47 @@
 # Sonic Kaleidoscope
 
+Turn fragments of a loop into a stained-glass pattern. Choose **Play loop**, then **Freeze scan** and **Collect**. Move to another part of the loop and collect again. Tap a shard to hear how the combination changes.
+
 [Open Sonic Kaleidoscope](https://audiorective-showroom.vercel.app/showroom/apps/sonic-kaleidoscope/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
 
-On your first visit, start playing from the guide or choose Explore first to enter silently. Press `H` to reopen it and `Esc` to close it.
+![Colored glass fragments mirrored around the center](../web/public/showroom/thumbs/app-sonic-kaleidoscope.jpg)
 
-Freeze the scan, collect colored fragments and play combinations of the captured sounds.
+## Built with Audiorective
 
-Run `pnpm --filter @audiorective/sonic-kaleidoscope dev` and open http://127.0.0.1:5424/ after building dependencies with `pnpm --filter "@audiorective/sonic-kaleidoscope^..." run build`.
+All packages below use the `@audiorective/` scope.
 
-Build with `pnpm --filter @audiorective/sonic-kaleidoscope build`. Serve `dist/` directly or run `pnpm --filter @audiorective/sonic-kaleidoscope smoke` to exercise it in Chromium. Install the browser once with `pnpm exec playwright install chromium` from the repository root.
+| Packages  | Role in Sonic Kaleidoscope                                 |
+| --------- | ---------------------------------------------------------- |
+| `core`    | Play short slices of audio with individual gain envelopes. |
+| `effects` | Control the combined level of overlapping slices.          |
+
+## Patterns to Explore
+
+### Give a sound fragment a material
+
+The app compares changes between neighboring samples with the energy of the fragment. Bright cuts become Crystal or Opal. Energy distinguishes Amber from Frost in darker cuts.
+
+[`button("Collect", …)`](./src/main.js) · [Working with samples](../../docs/core-pcm.md)
+
+### Play a reflection backward
+
+Each collected shard holds a forward and a reversed buffer. The scheduler selects the matching direction as it steps around the mirrors and pans each slice across the stereo field.
+
+[`grains()`](./src/main.js) · [Sample playback](../../docs/core-playback.md#how-a-sound-plays)
+
+### Use the collection as a sequencer
+
+Tapping a shard takes it out of the active sequence without deleting the cut. Dragging one shard onto another swaps their order, changing the phrase while preserving both recordings.
+
+[`active()`](./src/main.js) · [Application state](../../docs/designing-audio-apps.md)
+
+## Run locally
+
+After installing dependencies, run these commands from the repository root.
+
+```sh
+pnpm -r build
+pnpm --filter @audiorective/sonic-kaleidoscope dev
+```
+
+[Open locally](http://127.0.0.1:5424/) · [Development and testing](./DEVELOPMENT.md)

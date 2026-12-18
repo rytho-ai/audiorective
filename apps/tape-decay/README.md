@@ -1,11 +1,47 @@
 # Tape Decay
 
+Wear out a loop one pass at a time. Choose **Play tape**, let the volume fade, then switch to frequency decay. Open **Tape versions & texture** to save a version and compare it with the original.
+
 [Open Tape Decay](https://audiorective-showroom.vercel.app/showroom/apps/tape-decay/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
 
-On your first visit, start playing from the guide or choose Explore first to enter silently. Press `H` to reopen it and `Esc` to close it.
+![A reel-to-reel tape deck beside the decay display](../web/public/showroom/thumbs/app-tape-decay.jpg)
 
-Play a loop, switch between amplitude and frequency decay, then compare the snapshots at the same playback position. Open Tape versions & texture to save a snapshot or compare it with the original.
+## Built with Audiorective
 
-Run `pnpm --filter @audiorective/tape-decay dev` and open http://127.0.0.1:5418/ after building dependencies with `pnpm --filter "@audiorective/tape-decay^..." run build`.
+All packages below use the `@audiorective/` scope.
 
-Build with `pnpm --filter @audiorective/tape-decay build`. Serve `dist/` directly or run `pnpm --filter @audiorective/tape-decay smoke` to exercise it in Chromium. Install the browser once with `pnpm exec playwright install chromium` from the repository root.
+| Packages  | Role in Tape Decay                           |
+| --------- | -------------------------------------------- |
+| `core`    | Play the loop and control its playback rate. |
+| `effects` | Set the output level of the tape mix.        |
+
+## Patterns to Explore
+
+### Accumulate two kinds of wear
+
+Amplitude decay damages the sections the playhead crosses. Frequency decay lowers a shared cutoff over successive passes. Switching modes keeps the damage already done to the same recording.
+
+[`advanceTape()`](./src/main.js) · [Loop playback](../../docs/core-playback.md)
+
+### Compare versions without copying the audio
+
+A snapshot keeps the wear map, pass count, mode, age, and hiss. Restoring these settings changes the sound at the current playback position without loading another recording.
+
+[`snapshot()`](./src/main.js) · [Application state](../../docs/designing-audio-apps.md)
+
+### Show the loss of high frequencies
+
+The display recalculates the waveform envelope as the cutoff falls. Earlier frequency loss stays visible when the player switches back to amplitude decay.
+
+[`filterPeaks()`](./src/main.js) · [Waveform peaks](../../docs/core-pcm.md#pcm-peak-summaries)
+
+## Run locally
+
+After installing dependencies, run these commands from the repository root.
+
+```sh
+pnpm -r build
+pnpm --filter @audiorective/tape-decay dev
+```
+
+[Open locally](http://127.0.0.1:5418/) · [Development and testing](./DEVELOPMENT.md)

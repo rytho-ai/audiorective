@@ -1,11 +1,47 @@
 # Sound Loom
 
+Scratch a song to knit a patterned scarf. Choose **Play song** or drop in an audio file. Press **Space** to toggle playback and hold **← / →** to scratch faster. Change the yarn or needle, then open **Take & textile** to replay the result.
+
 [Open Sound Loom](https://audiorective-showroom.vercel.app/showroom/apps/sound-loom/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
 
-On your first visit, start playing from the guide or choose Explore first to enter silently. Press `H` to reopen it and `Esc` to close it.
+![A woven pattern beside the turntable](../web/public/showroom/thumbs/app-sound-loom.jpg)
 
-Drop a song, use Space for playback and hold either arrow to scratch faster. Change yarn and needle, then replay the take or save the WAV and cloth. Open Take & textile to replay or export. Change the needle with the menu or Q, W, E, R and T.
+## Built with Audiorective
 
-Run `pnpm --filter @audiorective/sound-loom dev` and open http://127.0.0.1:5422/ after building dependencies with `pnpm --filter "@audiorective/sound-loom^..." run build`.
+All packages below use the `@audiorective/` scope.
 
-Build with `pnpm --filter @audiorective/sound-loom build`. Serve `dist/` directly or run `pnpm --filter @audiorective/sound-loom smoke` to exercise it in Chromium. Install the browser once with `pnpm exec playwright install chromium` from the repository root.
+| Packages  | Role in Sound Loom                                                     |
+| --------- | ---------------------------------------------------------------------- |
+| `core`    | Register the turntable audio worklet and encode recorded audio as WAV. |
+| `effects` | Set the output level of the loom’s mix.                                |
+
+## Patterns to Explore
+
+### Let the song draw the pattern
+
+The loom measures bass, high frequencies, and accents in 20 ms windows. Keeping those measurements indexed by song position lets a backward scratch revisit the same musical details.
+
+[`loomScore()`](./src/main.js) · [Audio samples](../../docs/core-pcm.md)
+
+### Accelerate independently of the keyboard
+
+The turntable counts audio frames while an arrow is held. A smooth change in playback speed gives the same gesture a consistent feel across different keyboard repeat settings.
+
+[`Platter`](./src/platter.js) · [Audio worklets](../../docs/core-processors.md#worklet-backed-processors)
+
+### Make one material control sound and texture
+
+A wood needle softens the sound while a glass needle adds ringing overtones. The same needle selection changes the width and highlights of the stitches, so a listener can see where the tone changed.
+
+[`pickNeedle()`](./src/main.js) · [`Platter.texture()`](./src/platter.js) · [Sound processing](../../docs/core-processors.md#worklet-backed-processors)
+
+## Run locally
+
+After installing dependencies, run these commands from the repository root.
+
+```sh
+pnpm -r build
+pnpm --filter @audiorective/sound-loom dev
+```
+
+[Open locally](http://127.0.0.1:5422/) · [Development and testing](./DEVELOPMENT.md)
