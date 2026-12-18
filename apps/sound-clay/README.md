@@ -1,11 +1,48 @@
 # Sound Clay
 
+Sculpt a piece of clay into a percussion instrument. Choose **Start wheel**, drag the clay to reshape it, and tap to hear the result. Choose **Fire clay** to keep a piece on the shelf while you make the next one.
+
 [Open Sound Clay](https://audiorective-showroom.vercel.app/showroom/apps/sound-clay/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
 
-On your first visit, start playing from the guide or choose Explore first to enter silently. Press `H` to reopen it and `Esc` to close it.
+![A piece of marbled clay on the wheel](../web/public/showroom/thumbs/app-sound-clay.jpg)
 
-Drag to shape the body, tap to strike, then slice and join it. Fire a shape and play it from the shelf.
+## Built with Audiorective
 
-Run `pnpm --filter @audiorective/sound-clay dev` and open http://127.0.0.1:5412/ after building dependencies with `pnpm --filter "@audiorective/sound-clay^..." run build`.
+All packages below use the `@audiorective/` scope.
 
-Build with `pnpm --filter @audiorective/sound-clay build`. Serve `dist/` directly or run `pnpm --filter @audiorective/sound-clay smoke` to exercise it in Chromium. Install the browser once with `pnpm exec playwright install chromium` from the repository root.
+| Packages  | Role in Sound Clay                                |
+| --------- | ------------------------------------------------- |
+| `core`    | Play the tones that make up each strike.          |
+| `effects` | Control the combined output of the ringing tones. |
+| `threejs` | Connect the sculpting view to the audio engine.   |
+
+## Patterns to Explore
+
+### Turn a mesh into an instrument
+
+The app estimates volume from the mesh triangles and measures the proportions of the bounding box. A larger body lowers the fundamental pitch, while a taller shape changes how the overtones line up.
+
+[`measure()`](./src/main.js) · [Three.js integration](../../docs/threejs.md)
+
+### Make the rim sound different from the center
+
+A strike excites several tones. Moving toward the edge gives the higher tones more weight, so the player can change the color of a note without reshaping the piece.
+
+[`tap()`](./src/main.js) · [Voice control](../../docs/core-playback.md#voices)
+
+### Preserve a sound alongside its shape
+
+Each fired piece keeps a mesh and a sound profile in the same shelf slot. Playing that slot recalls the saved profile even after the clay on the wheel has changed.
+
+[`playSlot()`](./src/main.js) · [Application state](../../docs/designing-audio-apps.md)
+
+## Run locally
+
+After installing dependencies, run these commands from the repository root.
+
+```sh
+pnpm -r build
+pnpm --filter @audiorective/sound-clay dev
+```
+
+[Open locally](http://127.0.0.1:5412/) · [Development and testing](./DEVELOPMENT.md)

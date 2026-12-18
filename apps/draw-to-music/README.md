@@ -1,11 +1,47 @@
 # Draw to Music
 
+Draw a score in crayon or ink. Choose **Play drawing** and watch the scan line cross each stroke. Draw a second line higher on the page, then erase part of it to hear a gap.
+
 [Open Draw to Music](https://audiorective-showroom.vercel.app/showroom/apps/draw-to-music/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
 
-On your first visit, start playing from the guide or choose Explore first to enter silently. Press `H` to reopen it and `Esc` to close it.
+![Painted mountains and a red sun on the musical canvas](../web/public/showroom/thumbs/app-draw-to-music.jpg)
 
-Switch between crayon and ink, draw a stroke, then erase part of it. The scan converts marks into notes. Open Paper & editing to move a shape or start a new sheet.
+## Built with Audiorective
 
-Run `pnpm --filter @audiorective/draw-to-music dev` and open http://127.0.0.1:5411/ after building dependencies with `pnpm --filter "@audiorective/draw-to-music^..." run build`.
+All packages below use the `@audiorective/` scope.
 
-Build with `pnpm --filter @audiorective/draw-to-music build`. Serve `dist/` directly or run `pnpm --filter @audiorective/draw-to-music smoke` to exercise it in Chromium. Install the browser once with `pnpm exec playwright install chromium` from the repository root.
+| Packages  | Role in Draw to Music                             |
+| --------- | ------------------------------------------------- |
+| `core`    | Play the notes triggered by the moving scan line. |
+| `effects` | Set the drawing’s output level with a channel.    |
+
+## Patterns to Explore
+
+### Read a melody from a curve
+
+The scan line finds the height where it crosses a stroke segment. Interpolating between points lets the scan follow a curve even when the pointer leaves widely spaced samples.
+
+[`draw()`](./src/main.js) · [Timing models](../../docs/core-time.md)
+
+### Erase part of a phrase
+
+The eraser tests points along the path between pointer events. It keeps the surviving pieces as separate strokes, so the scan can skip the erased space.
+
+[`rub()`](./src/main.js) · [Application state](../../docs/designing-audio-apps.md)
+
+### Keep a drawing stable during edits
+
+A textured brush uses randomness to scatter marks. Seeding it from the stroke lets the canvas redraw after an edit without making every untouched crayon mark flicker.
+
+[`paint()`](./src/main.js) · [Application state](../../docs/designing-audio-apps.md)
+
+## Run locally
+
+After installing dependencies, run these commands from the repository root.
+
+```sh
+pnpm -r build
+pnpm --filter @audiorective/draw-to-music dev
+```
+
+[Open locally](http://127.0.0.1:5411/) · [Development and testing](./DEVELOPMENT.md)

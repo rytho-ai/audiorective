@@ -1,11 +1,46 @@
 # Light Table
 
+Patch an instrument on a glowing tabletop. Choose **Play table**, try **Play trio**, then move a puck. Touch a cable to interrupt the sound or use **Refract** to bend its path.
+
 [Open Light Table](https://audiorective-showroom.vercel.app/showroom/apps/light-table/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
 
-On your first visit, start playing from the guide or choose Explore first to enter silently. Press `H` to reopen it and `Esc` to close it.
+![Glowing pucks connected by signal paths on the tabletop](../web/public/showroom/thumbs/app-light-table.jpg)
 
-Start the table and try Play trio. Move a puck and change connections to hear the routed signal.
+## Built with Audiorective
 
-Run `pnpm --filter @audiorective/light-table dev` and open http://127.0.0.1:5416/ after building dependencies with `pnpm --filter "@audiorective/light-table^..." run build`.
+All packages below use the `@audiorective/` scope.
 
-Build with `pnpm --filter @audiorective/light-table build`. Serve `dist/` directly or run `pnpm --filter @audiorective/light-table smoke` to exercise it in Chromium. Install the browser once with `pnpm exec playwright install chromium` from the repository root.
+| Packages | Role in Light Table                                         |
+| -------- | ----------------------------------------------------------- |
+| `core`   | Run the audio graph and register custom worklet processors. |
+
+## Patterns to Explore
+
+### Give each cable its own sound
+
+A connection can carry its own delay, filter, and mix controls. Keeping those nodes on the cable lets two routes from the same source sound different.
+
+[`patchCable()`](./src/main.js) · [Wiring processors](../../docs/core-processors.md#wiring-processors)
+
+### Draw the signal inside the wire
+
+An analyzer reads the source waveform. The cable renderer reuses its sample buffer to draw the signal along the connection, giving the player a visual clue about what is passing through.
+
+[`traceSignal()`](./src/main.js) · [Live analysis](../../docs/core-processors.md#live-analyser)
+
+### Keep a canceled gesture reversible
+
+A drag changes a live connection as the pointer moves. If the browser cancels the gesture, the table restores the previous bend, split, and stretch settings and releases the temporary mute.
+
+[`releaseWire()`](./src/main.js) · [Interaction and state](../../docs/designing-audio-apps.md)
+
+## Run locally
+
+After installing dependencies, run these commands from the repository root.
+
+```sh
+pnpm -r build
+pnpm --filter @audiorective/light-table dev
+```
+
+[Open locally](http://127.0.0.1:5416/) · [Development and testing](./DEVELOPMENT.md)

@@ -1,11 +1,48 @@
 # Glassblower
 
+Blow a glass vessel and tune a set of water glasses. Choose **Start furnace**, hold **B** to blow, and pinch the hot glass. Switch to **Water glasses**, press **1–8** to strike a glass, then change its fill level and play it again.
+
 [Open Glassblower](https://audiorective-showroom.vercel.app/showroom/apps/glassblower/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
 
-On your first visit, start playing from the guide or choose Explore first to enter silently. Press `H` to reopen it and `Esc` to close it.
+![A glowing glass vessel on the end of a blowpipe](../web/public/showroom/thumbs/app-glassblower.jpg)
 
-Hold B to blow and pinch the shape. Switch to Water glasses and adjust the tuning. Cool your piece, then open Glass & session to shatter it into playable shards.
+## Built with Audiorective
 
-Run `pnpm --filter @audiorective/glassblower dev` and open http://127.0.0.1:5423/ after building dependencies with `pnpm --filter "@audiorective/glassblower^..." run build`.
+All packages below use the `@audiorective/` scope.
 
-Build with `pnpm --filter @audiorective/glassblower build`. Serve `dist/` directly or run `pnpm --filter @audiorective/glassblower smoke` to exercise it in Chromium. Install the browser once with `pnpm exec playwright install chromium` from the repository root.
+| Packages  | Role in Glassblower                                       |
+| --------- | --------------------------------------------------------- |
+| `core`    | Play the ringing tones and sustain the workshop ambience. |
+| `effects` | Control the workshop mix through a shared channel.        |
+| `threejs` | Connect the glass model and renderer to the audio engine. |
+
+## Patterns to Explore
+
+### Tune a glass with water
+
+Each cup stores its fill level. Raising the water lowers its pitch on an exponential curve, so equal changes in fill produce equal musical intervals.
+
+[`strikeCup()`](./src/main.js) · [Pitch and playback](../../docs/core-playback.md#how-a-sound-plays)
+
+### Let shape color the ring
+
+The glass color selects a set of resonances and a decay time. Pinching or widening the vessel changes the brightness of those tones.
+
+[`ring()`](./src/main.js) · [Voice control](../../docs/core-playback.md#voices)
+
+### Give a held gesture a physical limit
+
+The same control can come from a button or the keyboard. A shared check lets pressure build only when the piece is ready, heated, and intact.
+
+[`blow()`](./src/main.js) · [Interaction and state](../../docs/designing-audio-apps.md)
+
+## Run locally
+
+After installing dependencies, run these commands from the repository root.
+
+```sh
+pnpm -r build
+pnpm --filter @audiorective/glassblower dev
+```
+
+[Open locally](http://127.0.0.1:5423/) · [Development and testing](./DEVELOPMENT.md)

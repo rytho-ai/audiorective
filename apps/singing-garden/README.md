@@ -1,11 +1,48 @@
 # Singing Garden
 
+Conduct an island choir by moving its singers. Choose **Hear the island**, select a creature under **Plant**, and tap the grass. Add percussion, then drag a singer across the island to hear its position change.
+
 [Open Singing Garden](https://audiorective-showroom.vercel.app/showroom/apps/singing-garden/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
 
-On your first visit, start playing from the guide or choose Explore first to enter silently. Press `H` to reopen it and `Esc` to close it.
+![A choir of colorful creatures on a floating island](../web/public/showroom/thumbs/app-singing-garden.jpg)
 
-Add singers and percussion, drag them to change position and distance, and switch to night. Choose a creature under Plant and tap the grass. Open Island & weather to change the time of day.
+## Built with Audiorective
 
-Run `pnpm --filter @audiorective/singing-garden dev` and open http://127.0.0.1:5413/ after building dependencies with `pnpm --filter "@audiorective/singing-garden^..." run build`.
+All packages below use the `@audiorective/` scope.
 
-Build with `pnpm --filter @audiorective/singing-garden build`. Serve `dist/` directly or run `pnpm --filter @audiorective/singing-garden smoke` to exercise it in Chromium. Install the browser once with `pnpm exec playwright install chromium` from the repository root.
+| Packages  | Role in Singing Garden                           |
+| --------- | ------------------------------------------------ |
+| `core`    | Schedule pitched voices and percussion samples.  |
+| `effects` | Mix the island through a shared channel.         |
+| `threejs` | Connect the island renderer to the audio engine. |
+
+## Patterns to Explore
+
+### Move a singer without changing the tune
+
+Moving a creature changes its stereo position and level relative to the listener. Keeping those calculations separate from note selection preserves the melody and pulse.
+
+[`spatial()`](./src/main.js) · [Spatial audio](../../docs/core-processors.md#spatial)
+
+### Keep the choir together
+
+The garden schedules a short stretch of music ahead of the animation. When four drummers of the same kind hit together, each plays at half its individual level.
+
+[`schedule()`](./src/main.js) · [Audio time](../../docs/core-time.md)
+
+### Animate a note when it sounds
+
+A note can be queued before it becomes audible. Each creature keeps upcoming hit times so the animation can wait for the audio clock to reach the note.
+
+[`sing()`](./src/main.js) · [Scheduled playback](../../docs/core-playback.md#how-a-sound-plays)
+
+## Run locally
+
+After installing dependencies, run these commands from the repository root.
+
+```sh
+pnpm -r build
+pnpm --filter @audiorective/singing-garden dev
+```
+
+[Open locally](http://127.0.0.1:5413/) · [Development and testing](./DEVELOPMENT.md)
