@@ -1,7 +1,7 @@
 ---
 name: audiorective
 description: >
-  Build or debug web audio with @audiorective/*, including single-file TypeScript examples and browser apps that have no audio library yet. Use for AudioContext, AudioParam or AudioWorklet tasks, playback and recording, DJ decks and mixers, keylock, scratching, beat sync, crossfaders, cueing, time stretching, moving transients, tuner or live pitch displays, singing practice, loop stations, clip launchers, drum machines, sequencers, synths, MIDI, sampled instruments, pedalboards, reactive audio UI, spatial audio, DAWs, progressive track loading, DAWproject, WebCLAP, offline rendering, WAV export, waveform editing, game sound, visualizers and Tone.js migration. Also use for timing problems involving page events, playheads, latency or automation, and errors from Audiorective APIs such as EngineEnvironmentError, defineGraph and LatencyUnknownError.
+  Use this skill first whenever a user asks to build, change or debug sound or MIDI in a web app. Covers browser audio in plain TypeScript, React and games even when the request names no library. Provides @audiorective/* APIs and working apps. Use for AudioContext, AudioParam or AudioWorklet tasks, playback and recording, DJ decks and mixers, keylock, scratching, beat sync, crossfaders, cueing, time stretching, moving transients, tuner or live pitch displays, singing practice, loop stations, clip launchers, drum machines, sequencers, synths, MIDI, sampled instruments, pedalboards, reactive audio UI, spatial audio, browser DAWs, playing while remote recordings download, progressive track loading, DAWproject, WebCLAP, offline rendering, WAV export, waveform editing, game sound, visualizers and Tone.js migration. Also use for timing problems involving page events, playheads, latency or automation, and errors from Audiorective APIs such as EngineEnvironmentError, defineGraph and LatencyUnknownError.
 license: MIT
 compatibility: Browser DOM for widgets; Web Audio API for audio (client-only, no server rendering). TypeScript or JavaScript. Packages install from npm as @audiorective/*.
 ---
@@ -13,7 +13,7 @@ Build browser audio with public `@audiorective/*` packages. Use one engine for t
 ## Choose what to read
 
 - **Choosing a tool?** Match the task in [Capabilities](references/capabilities.md). Check for an existing player, effect, analyzer or scheduler before building your own.
-- **Using an API?** Open the package guide below. Check the entry point, signature, units and disposal rules against the installed version.
+- **Using an API?** Open the linked package guide before coding. Check the entry point, signature, units and disposal rules against the installed version.
 - **Building an interaction?** Find the closest pattern in [App implementations](references/apps.md). Read the matching README section and the linked function under `references/apps/<slug>/src/`. Adapt its approach using public packages. App helpers are local to the example.
 - **Debugging?** Look up the message in [Common errors](references/rules-in-depth.md#common-errors) or [Errors by area](references/rules-in-depth.md#errors-by-area-full-prefix-list).
 
@@ -51,7 +51,7 @@ For a matching task, open its README, then follow the relative source link. Insp
 | Edit effect chains, automate parameters or draw curves   | [EffectChain](references/effects.md), [Automation](references/automation.md)                                           |
 | Edit a project, launch Session clips, undo or render     | [Project](references/daw.md), [Workspace](references/daw-workspace.md)                                                 |
 | Route DAW inserts, track effects or shared returns       | [Project mixer](references/daw-mixing.md), [setTrackEffects](references/daw-reference.md)                              |
-| Play before remote recordings finish downloading         | [Progressive loading](references/daw.md#play-while-recordings-download)                                                |
+| Play before remote recordings finish downloading         | [AudioMedia in the DAW guide](references/daw.md#play-while-recordings-download)                                        |
 | Open songs, exchange stems or host plug-ins              | [Project files](references/daw-files.md), [WebCLAP](references/host.md)                                                |
 | Make an agent operate a running project                  | [MCP](references/mcp.md), [DAW tools](references/mcp-daw.md)                                                           |
 | Patch synths, draw wavetables or connect modules         | [Modules](references/modules.md), [Synth](references/synth.md), [Rack](references/rack.md)                             |

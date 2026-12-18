@@ -134,7 +134,7 @@ for group in pilot holdout; do
 done
 ```
 
-Four follow-ups test navigation separately. G puts the entire app list inside D. H tests the short task guide with the app index in a separate reference. I adds direct links to selected examples. J tests the current guide with named API entry points. These follow-ups reuse tasks from the initial comparison. Compare G and I only on the six shared interaction tasks. Use the same task set, model and settings for direct comparisons.
+Four follow-ups test navigation separately. G puts the entire app list inside D. H tests the short task guide with the app index in a separate reference. I adds direct links to selected examples. J tests named API entry points. To repeat J with the original description, use the interim directory again with SKILL.md from 8977cff2. Omit --skill-dir to check the latest wording. These follow-ups reuse tasks from the initial comparison. Compare G and I only on the six shared interaction tasks. Use the same task set, model and settings for direct comparisons.
 
 ```sh
 node evals/run_functional_evals.mjs audiorective --comparison G --skill-dir "$baseline" --ids 201,202,203,204,205,206 --runs 3 --json "$out/inline-G.json"
