@@ -507,6 +507,7 @@ class Workspace {
     warnings: ReadonlyCell<readonly string[]>;
     warningEntries: ReadonlyCell<readonly WorkspaceWarning[]>;
     latency: ReadonlyCell<number>;
+    trackProcessingLatency: ReadonlyCell<ReadonlyMap<string, number>>;
     pitchFilters: ReadonlyCell<PitchFilters>;
     session: ReadonlyCell<ClipLauncher>;
     auditioningClip: ReadonlyCell<string | null>;

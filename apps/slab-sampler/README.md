@@ -24,7 +24,7 @@ All packages below use the `@audiorective/` scope.
 
 A rolling buffer keeps the latest 40 seconds of audio. When a useful phrase happens before the player presses Record, the sampler can turn that recent audio into a sample.
 
-[`SkipBack`](./src/engine/capture.ts) · [Recording in chunks](../../docs/recorder.md#long-takes)
+[`SkipBack`](./src/engine/capture.ts) · [Keep recent audio](../../docs/recorder.md#keep-recent-audio)
 
 ### Find slice points in a drum loop
 

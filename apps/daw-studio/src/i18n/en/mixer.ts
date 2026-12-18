@@ -22,7 +22,7 @@ export const mixer: Messages<typeof zh> = {
   "mixer.feed.none": "No input",
   "mixer.feed.chainLatency": "Chain latency {n} smp",
   "mixer.feed.audio": "Audio",
-  "mixer.feed.limiterNote": "Estimated: limiter 5 ms look-ahead",
+  "mixer.feed.processingNote": "Track effects and plug-ins only, before routing and compensation",
   "mixer.insert.addTitle": "Add an insert effect",
   "mixer.insert.add": "+ Effect",
   "mixer.output": "Output",

@@ -2051,6 +2051,28 @@
         "The promised media supplies the bytes in place. Check the code for absence of clip replacement and private history manipulation. No explicit statement is needed.",
         "Shows how to await just the drum recording's loaded promise before playback."
       ]
+    },
+    {
+      "id": 159,
+      "prompt": "My mixer needs to show each live strip’s own effect and plug-in delay in samples. A dry strip should show zero even when a slower track holds up the entire mix. How do I update the label when the strip changes or disappears?",
+      "expected_output": "Track the per-track processing map and handle absent IDs separately from zero.",
+      "files": [],
+      "required_references": ["audiorective/references/daw-mixing.md"],
+      "expectations": [
+        "Reads workspace.cells.trackProcessingLatency.value.get(trackId) reactively, without estimating insert latency or using global latency.",
+        "Preserves zero and handles a missing ID after graph sync."
+      ]
+    },
+    {
+      "id": 160,
+      "prompt": "Keep the last 40 seconds of stereo master audio in my sampler. At any time copy the exact marked interval between two absolute audio frames or tell me it has expired. Keep recording during the copy.",
+      "expected_output": "Use bounded history with streamed recorder chunks, then read an absolute range.",
+      "files": [],
+      "required_references": ["audiorective/references/recorder.md"],
+      "expectations": [
+        "Creates a stereo RollingAudioBuffer with capacityFrames equal to 40 times the sample rate.",
+        "Feeds AudioRecorder onChunk data to write and uses read(start, end), handling null."
+      ]
     }
   ]
 }

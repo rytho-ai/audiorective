@@ -1,6 +1,6 @@
 import { attach as attachThree } from "@audiorective/threejs";
 import { attachRenderer, openAudio } from "./audio.js";
-import { playSound } from "@audiorective/core";
+import { loadAudioBuffer, playSound } from "@audiorective/core";
 import { buildHand, glassMaterial } from "./glass.js";
 const T = await import("three");
 const $ = (id) => document.getElementById(id),
@@ -375,9 +375,7 @@ async function preload() {
     Array.from({ length: 21 }, async (_, i) => {
       let n = i * 3 + 33;
       try {
-        const res = await fetch("./samples/" + n + ".mp3");
-        if (!res.ok) return;
-        samples.set(n, await ac.decodeAudioData(await res.arrayBuffer()));
+        samples.set(n, await loadAudioBuffer(ac, "./samples/" + n + ".mp3"));
       } catch {}
     }),
   ));

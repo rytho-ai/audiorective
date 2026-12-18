@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { AudioRecorder } from "../src/AudioRecorder";
+import { AudioRecorder, RollingAudioBuffer } from "../src/AudioRecorder";
 
 const disposers: Array<() => void | Promise<void>> = [];
 afterEach(async () => {
@@ -51,9 +51,11 @@ test("streams ordered PCM chunks without returning a full in-memory take", async
   source.start(0);
   source.stop(0.4);
   const chunks: Array<{ startFrame: number; size: number; peak: number }> = [];
+  const history = new RollingAudioBuffer({ channels: 1, capacityFrames: 4800 });
   const recording = recorder.record({
     when: 0.1,
     onChunk: async (chunk) => {
+      history.write(chunk);
       await Promise.resolve();
       chunks.push({
         startFrame: chunk.startFrame,
@@ -70,6 +72,10 @@ test("streams ordered PCM chunks without returning a full in-memory take", async
   expect(await recording).toBe(span);
   expect(span).toEqual({ channelCount: 1, sampleRate, startFrame: 4800, endFrame: 14400, startTime: 0.1, endTime: 0.3 });
   expect(chunks.length).toBeGreaterThan(1);
+  expect(history.startFrame).toBe(9600);
+  expect(history.endFrame).toBe(span.endFrame);
+  expect(history.read(9599, 9601)).toBeNull();
+  expect(history.read(9600, 14400)?.[0]?.every((value) => value === 0.25)).toBe(true);
   expect(
     chunks.reduce((cursor, chunk) => {
       expect(chunk.startFrame).toBe(cursor);

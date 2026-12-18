@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@audiorective/core": "workspace:^",
+    "@audiorective/recorder": "workspace:^",
     "@audiorective/effects": "workspace:^"
   },
   "devDependencies": {

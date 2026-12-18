@@ -1,3 +1,4 @@
+import { effect } from "@audiorective/core";
 import { Effect, type EffectOptions } from "@audiorective/effects";
 import { unzipSync } from "fflate";
 import { afterEach, describe, expect, test } from "vitest";
@@ -73,6 +74,34 @@ function twoTracks(project: Project) {
 }
 
 describe("latency compensation in a Workspace", () => {
+  test("reports only own processing when the compensated output stays fixed", async () => {
+    let id = "";
+    const { workspace, project } = await start((p) => {
+      const { a, b } = twoTracks(p);
+      id = b.id;
+      p.setTrackEffects(a.id, [late.slot({ id: "one" }), late.slot({ id: "two" })]);
+    });
+    const seen: (number | undefined)[] = [];
+    cleanups.push(
+      effect(() => {
+        seen.push(workspace.cells.trackProcessingLatency.value.get(id));
+      }),
+    );
+    expect(seen.at(-1)).toBe(0);
+    project.setTrackEffects(id, [late.slot({ id: "short" })]);
+    await workspace.flush();
+    expect(seen.at(-1)).toBe(LATE);
+    expect(workspace.cells.latency.value).toBe(2 * LATE);
+    project.removeTrack(id);
+    await workspace.sync();
+    expect(seen.at(-1)).toBeUndefined();
+    expect(workspace.cells.latency.value).toBe(2 * LATE);
+    const replacement = new Project({ bpm: 120 });
+    cleanups.unshift(() => replacement.dispose());
+    const fresh = replacement.addTrack("Fresh", "audio");
+    await workspace.open(replacement);
+    expect([...workspace.cells.trackProcessingLatency.value]).toEqual([[fresh.id, 0]]);
+  });
   test("aligns a latent track with a direct one, enabled and bypassed", async () => {
     let a!: { id: string };
     const { workspace, project } = await start((p) => {
@@ -88,13 +117,19 @@ describe("latency compensation in a Workspace", () => {
   });
 
   test("a latent effect on a bus aligns the track routed through it with a direct one", async () => {
+    let routed = "";
+    let group = "";
     const { workspace } = await start((p) => {
       const { a } = twoTracks(p);
       const bus = p.addTrack("Bus", "bus");
+      routed = a.id;
+      group = bus.id;
       p.setTrackEffects(bus.id, [late.slot({ id: "l" })]);
       p.setTrackRouting(a.id, { outputBusId: bus.id, sends: [] });
     });
     expect(workspace.cells.latency.value).toBe(LATE);
+    expect(workspace.cells.trackProcessingLatency.value.get(routed)).toBe(0);
+    expect(workspace.cells.trackProcessingLatency.value.get(group)).toBe(LATE);
     expect(onsets((await render(workspace))[0])).toEqual([EXPECTED]);
   });
 

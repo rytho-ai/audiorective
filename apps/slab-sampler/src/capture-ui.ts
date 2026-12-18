@@ -45,7 +45,7 @@ export function createCaptureUi(shell: Shell, gb: Slab, perf: Performer, player:
     const bar = sb.barFrames();
     if (sb.held < bar) return { error: "NOTHING CAPTURED" } as const;
     const end = sb.endFrame() - (opts.endBack ?? 0) * bar;
-    const avail = Math.floor((end - Math.max(sb.first, sb.head - sb.cap)) / bar);
+    const avail = Math.floor((end - sb.startFrame) / bar);
     const bars = Math.min(avail, opts.bars ?? sb.bars(end));
     if (bars < 1) return { error: "NOT ENOUGH HISTORY" } as const;
     const channels = sb.extract(end - bars * bar, end);

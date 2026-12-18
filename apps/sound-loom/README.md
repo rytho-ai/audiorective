@@ -10,10 +10,11 @@ Scratch a song to knit a patterned scarf. Choose **Play song** or drop in an aud
 
 All packages below use the `@audiorective/` scope.
 
-| Packages  | Role in Sound Loom                                                     |
-| --------- | ---------------------------------------------------------------------- |
-| `core`    | Register the turntable audio worklet and encode recorded audio as WAV. |
-| `effects` | Set the output level of the loom’s mix.                                |
+| Packages   | Role in Sound Loom                                                     |
+| ---------- | ---------------------------------------------------------------------- |
+| `core`     | Register the turntable audio worklet and encode recorded audio as WAV. |
+| `recorder` | Keep the last 60 seconds of processed audio for replay and export.     |
+| `effects`  | Set the output level of the loom’s mix.                                |
 
 ## Patterns to Explore
 

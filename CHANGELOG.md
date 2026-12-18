@@ -17,6 +17,10 @@ predates that API. See the "Version mismatches" note in the skill.
 
 - **daw:** [Play while recordings download](docs/daw.md#play-while-recordings-download) with a promised PCM blob in `AudioMedia`. Track waiting Arrangement and Session clips through `project.cells.pendingClipIds`. Late recordings join playback without an undo step.
 
+- **daw:** `workspace.cells.trackProcessingLatency` reports each live track’s own processing delay in samples, independently of output compensation.
+
+- **recorder:** [RollingAudioBuffer](docs/recorder.md#keep-recent-audio) keeps bounded PCM history for skip-back recording and mono render loops.
+
 - **core:** [Voice.express](docs/core-playback.md#voices) bends and fades individual buffer hits on the audio clock. Live changes preserve the written expression curves.
 
 - **effects:** `Chorus` and `ChorusOptions` provide a modulated short delay with rate in Hz and depth in milliseconds. `Phaser` accepts a schedulable `feedback` control, off by default. See [Chorus and Phaser](docs/effects-builtin.md#chorus-and-phaser).
