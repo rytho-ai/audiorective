@@ -1,18 +1,25 @@
 import { cell, createEngine, loadAudioBuffer } from "@audiorective/core";
 import type { PitchShiftEngine } from "@audiorective/effects";
+import type { InsertKey } from "./FxChain";
 import { createEngineContext } from "@audiorective/react";
 import { createDrumKit } from "../../sequencer/audio/drumKit";
 import { FxChain } from "./FxChain";
+import { FX, type FxKey } from "./fxParams";
 import { applySettings, readSettings } from "./exportBars";
+
+/** The pedals that start on the board, and on. */
+export const INITIAL_BOARD: readonly FxKey[] = ["filter", "delay", "reverb"];
 
 export const engine = createEngine((ctx) => {
   const kit = createDrumKit(ctx);
-  const build = (pitchEngine: PitchShiftEngine, loop: AudioBuffer | null) => {
-    const r = new FxChain(ctx, { kit, loop, pitchEngine });
+  const build = (pitchEngine: PitchShiftEngine, loop: AudioBuffer | null, order?: readonly InsertKey[]) => {
+    const r = new FxChain(ctx, { kit, loop, pitchEngine, order });
     r.output.connect(ctx.destination);
     return r;
   };
-  const chain = cell(build("granular", null));
+  const first = build("granular", null);
+  for (const k of INITIAL_BOARD) FX[k].wet(first).value = FX[k].on;
+  const chain = cell(first);
   // Held outside the chain: a swap in flight builds its replacement from this, and a load that
   // lands mid-swap would otherwise be written to the chain about to be disposed.
   let loop: AudioBuffer | null = null;
@@ -25,16 +32,17 @@ export const engine = createEngine((ctx) => {
       console.warn("fx-chain: drum loop failed to load", err);
     });
 
-  /** Rebuilds the chain on the other pitch engine, carrying every setting across. */
-  const switchTo = async (pitchEngine: PitchShiftEngine): Promise<void> => {
+  /** Rebuilds the chain on another pitch engine and/or insert order, carrying every setting across. */
+  const rebuild = async (pitchEngine: PitchShiftEngine, order?: readonly InsertKey[]): Promise<void> => {
     const old = chain.value;
-    if (old.inserts.pitchShift.engine === pitchEngine) return;
+    const nextOrder = order ?? old.order;
+    if (old.inserts.pitchShift.engine === pitchEngine && nextOrder.every((k, i) => k === old.order[i])) return;
     const settings = readSettings(old);
     const wasPlaying = old.deck.cells.isPlaying.value;
     old.stop();
     let next: FxChain | undefined;
     try {
-      next = build(pitchEngine, loop);
+      next = build(pitchEngine, loop, nextOrder);
       await next.ready;
     } catch (err) {
       next?.dispose();
@@ -49,16 +57,19 @@ export const engine = createEngine((ctx) => {
   };
 
   // Queued so two calls in flight don't both read the same `chain.value` and
-  // race to dispose it; each waits for the previous switch to finish first.
+  // race to dispose it; each waits for the previous rebuild to finish first.
   // The chain itself never rejects — a failed switch would otherwise wedge
   // every later call — but the promise returned to the caller still does.
   let pending: Promise<void> = Promise.resolve();
-  const setEngine = (pitchEngine: PitchShiftEngine): Promise<void> => {
-    const result = pending.then(() => switchTo(pitchEngine));
+  const queue = (job: () => Promise<void>): Promise<void> => {
+    const result = pending.then(job);
     pending = result.catch(() => {});
     return result;
   };
+  const setEngine = (pitchEngine: PitchShiftEngine): Promise<void> => queue(() => rebuild(pitchEngine));
+  /** Reorders the inserts; the chain is rebuilt in that order with every setting kept. */
+  const setOrder = (order: readonly InsertKey[]): Promise<void> => queue(() => rebuild(chain.value.inserts.pitchShift.engine, order));
 
-  return { chain, loopLoaded, setEngine };
+  return { chain, loopLoaded, setEngine, setOrder };
 });
 export const { EngineProvider, useEngine } = createEngineContext(engine);

@@ -68,7 +68,7 @@ describe("click scorer, with controls", () => {
   });
 });
 
-describe("blend jump (the 變形 check), with controls", () => {
+describe("blend jump (the morph check), with controls", () => {
   const n = SR / 2;
   const f = 130.81;
   const O = tone(f, 0.5, n); // the notes with the blend at its old setting

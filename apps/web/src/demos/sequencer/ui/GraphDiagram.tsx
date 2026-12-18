@@ -99,8 +99,7 @@ export function GraphDiagram() {
   return (
     <div className="diagram">
       <div className="diagram__header">
-        engine.latency: {latency} samples ({latencyMs.toFixed(1)} ms) · output: {outputLatencyMs.toFixed(1)} ms · the ear is{" "}
-        {(latencyMs + outputLatencyMs).toFixed(1)} ms behind the render clock · PDC {pdcEnabled ? "on" : "off"}
+        latency {latencyMs.toFixed(1)} ms + output {outputLatencyMs.toFixed(1)} ms · PDC {pdcEnabled ? "on" : "off"}
       </div>
       <svg className="diagram__svg" viewBox="0 0 760 240" role="img" aria-label="Audio graph diagram">
         <defs>
@@ -147,7 +146,7 @@ export function GraphDiagram() {
                 y={box.y}
                 width={box.w}
                 height={box.h}
-                rx={6}
+                rx={2}
                 className={`diagram__node${isProcessor ? " diagram__node--processor" : ""}`}
               />
               <text

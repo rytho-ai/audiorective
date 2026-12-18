@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/branding/audiorective-banner.png" alt="audiorective: highly reactive web audio" width="100%"></p>
+
 # Audiorective
 
 The wholestack audio primitives for the web.

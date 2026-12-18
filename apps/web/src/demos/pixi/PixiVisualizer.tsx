@@ -16,5 +16,5 @@ export default function PixiVisualizer() {
       dispose();
     };
   }, []);
-  return <div ref={ref} style={{ width: "100%", height: "100dvh" }} />;
+  return <div ref={ref} style={{ width: "100%", height: "100%" }} />;
 }

@@ -10,10 +10,16 @@ const SECONDS_PER_BEAT = 60 / DEMO_BPM;
 export type Note = MidiNote;
 export type Range = MidiRange;
 export type State = MidiData & Readonly<{ selection: MidiRange | null; source?: MidiPlaybackSource | null }>;
+type Pass = { time: number; offset: number; end: number };
+
 class DemoMidiAuditioner extends AudioProcessor<{ volume: SchedulableParam }, {}> {
   private voices = new Set<{ osc: OscillatorNode; gain: GainNode }>();
   private command = 0;
-  private anchor: { time: number; offset: number; end: number } | null = null;
+  private anchor: Pass | null = null;
+  private next: Pass | null = null;
+  private timer = 0;
+  private looping = false;
+  private readonly live = new Map<number, { osc: OscillatorNode; gain: GainNode }>();
   private held = 0;
   private dead = false;
   private readonly gain: GainNode;
@@ -28,13 +34,28 @@ class DemoMidiAuditioner extends AudioProcessor<{ volume: SchedulableParam }, {}
   get output(): GainNode {
     return this.gain;
   }
+  /** The pass being heard: a looped pass is queued a moment ahead and takes over when its start time arrives. */
+  private current(): Pass | null {
+    if (this.next && this.context.currentTime >= this.next.time) {
+      this.anchor = this.next;
+      this.next = null;
+    }
+    return this.anchor;
+  }
   get position(): number {
-    return this.anchor
-      ? Math.min(this.anchor.end, this.anchor.offset + Math.max(0, this.context.currentTime - this.anchor.time) / SECONDS_PER_BEAT)
-      : this.held;
+    const pass = this.current();
+    return pass ? Math.min(pass.end, pass.offset + Math.max(0, this.context.currentTime - pass.time) / SECONDS_PER_BEAT) : this.held;
   }
   get isPlaying(): boolean {
-    return !!this.anchor && this.context.currentTime < this.anchor.time + (this.anchor.end - this.anchor.offset) * SECONDS_PER_BEAT;
+    const pass = this.current();
+    return !!pass && (this.looping || this.context.currentTime < pass.time + (pass.end - pass.offset) * SECONDS_PER_BEAT);
+  }
+  /** While true, playback repeats the playing range, reading the notes again for every pass (so a recording is heard on the next lap). */
+  get loop(): boolean {
+    return this.looping;
+  }
+  set loop(on: boolean) {
+    this.looping = on;
   }
   get activeVoices(): number {
     return this.voices.size;
@@ -43,6 +64,8 @@ class DemoMidiAuditioner extends AudioProcessor<{ volume: SchedulableParam }, {}
     ++this.command;
     this.held = this.position;
     this.anchor = null;
+    this.next = null;
+    clearInterval(this.timer);
     for (const voice of this.voices) {
       voice.osc.onended = null;
       try {
@@ -59,20 +82,41 @@ class DemoMidiAuditioner extends AudioProcessor<{ volume: SchedulableParam }, {}
     const token = this.command;
     await this.liveContext.resume();
     if (this.dead || token !== this.command) return;
+    const range = this.range();
+    if (!range) return;
+    const offset = this.held >= range.start && this.held < range.end ? this.held : range.start;
+    const time = this.context.currentTime + 0.03;
+    this.anchor = { time, offset, end: range.end };
+    this.schedule(this.anchor);
+    clearInterval(this.timer);
+    this.timer = window.setInterval(() => this.queue(), 20);
+  }
+  private range(): MidiRange | null {
     const state = this.read(),
       range = state.selection ?? { start: 0, end: state.duration };
-    if (range.end <= range.start) return;
-    const offset = this.held >= range.start && this.held < range.end ? this.held : range.start,
-      time = this.context.currentTime + 0.03;
+    return range.end > range.start ? range : null;
+  }
+  /** Queue the next lap shortly before the current one ends. */
+  private queue(): void {
+    const pass = this.current();
+    if (!pass || !this.looping || this.next || this.dead) return;
+    const end = pass.time + (pass.end - pass.offset) * SECONDS_PER_BEAT;
+    if (this.context.currentTime + 0.12 < end) return;
+    const range = this.range();
+    if (!range) return;
+    this.next = { time: end, offset: range.start, end: range.end };
+    this.schedule(this.next);
+  }
+  private schedule({ time, offset, end }: Pass): void {
+    const state = this.read();
     const messages = compileMidiPlaybackEvents(state.source ?? { events: [] }, state);
     const planned = planMidiVoices(messages, state.duration);
-    this.anchor = { time, offset, end: range.end };
     for (const note of planned) {
       const start = Math.max(note.start, offset),
-        end = Math.min(note.end, range.end);
-      if (end <= start) continue;
+        stop = Math.min(note.end, end);
+      if (stop <= start) continue;
       const when = time + (start - offset) * SECONDS_PER_BEAT,
-        length = (end - start) * SECONDS_PER_BEAT,
+        length = (stop - start) * SECONDS_PER_BEAT,
         osc = new OscillatorNode(this.context, { type: "sine", frequency: 440 * 2 ** ((note.pitch - 69) / 12) }),
         gain = new GainNode(this.context),
         voice = { osc, gain };
@@ -94,6 +138,35 @@ class DemoMidiAuditioner extends AudioProcessor<{ volume: SchedulableParam }, {}
       osc.stop(when + length);
     }
   }
+  /** A key pressed now: the same sine voice as playback, held until `noteOff`. */
+  noteOn(pitch: number, velocity = 0.8): void {
+    if (this.dead) return;
+    this.noteOff(pitch);
+    void this.liveContext.resume();
+    const now = this.context.currentTime,
+      osc = new OscillatorNode(this.context, { type: "sine", frequency: 440 * 2 ** ((pitch - 69) / 12) }),
+      gain = new GainNode(this.context);
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(velocity * 0.15, now + 0.003);
+    osc.connect(gain);
+    gain.connect(this.gain);
+    osc.start(now);
+    this.live.set(pitch, { osc, gain });
+  }
+  noteOff(pitch: number): void {
+    const voice = this.live.get(pitch);
+    if (!voice) return;
+    this.live.delete(pitch);
+    const now = this.context.currentTime;
+    voice.gain.gain.cancelScheduledValues(now);
+    voice.gain.gain.setValueAtTime(voice.gain.gain.value, now);
+    voice.gain.gain.linearRampToValueAtTime(0, now + 0.06);
+    voice.osc.onended = () => {
+      voice.osc.disconnect();
+      voice.gain.disconnect();
+    };
+    voice.osc.stop(now + 0.07);
+  }
   seek(beat: number): void {
     const active = this.isPlaying;
     this.pause();
@@ -104,6 +177,7 @@ class DemoMidiAuditioner extends AudioProcessor<{ volume: SchedulableParam }, {}
     if (this.dead) return;
     this.dead = true;
     this.pause();
+    for (const pitch of [...this.live.keys()]) this.noteOff(pitch);
     this.gain.disconnect();
     super.dispose();
   }
@@ -114,6 +188,11 @@ export function createAuditioner(context: AudioContext, output: AudioNode, read:
   return player;
 }
 export interface Auditioner {
+  /** Repeat the playing range while true. */
+  loop: boolean;
+  /** Sound a key now, apart from playback. */
+  noteOn(pitch: number, velocity?: number): void;
+  noteOff(pitch: number): void;
   play(): Promise<void>;
   pause(): void;
   seek(beat: number): void;
@@ -132,6 +211,5 @@ export type MidiApp = {
   seek(beat: number): void;
   readonly position: number;
   readonly isPlaying: boolean;
-  removeSecondView(): void;
   dispose(): void;
 };

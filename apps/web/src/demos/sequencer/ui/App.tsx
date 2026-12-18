@@ -1,17 +1,12 @@
 import { useEffect, useState } from "react";
 import { useValue } from "@audiorective/react";
-import { EngineProvider, engine } from "../audio/engine";
+import { EngineProvider, engine, useEngine } from "../audio/engine";
 import { StepGrid } from "./StepGrid";
 import { TransportBar } from "./TransportBar";
 import { GraphDiagram } from "./GraphDiagram";
 import { LatencyControls } from "./LatencyControls";
+import { PATTERN_PRESETS } from "../audio/presets";
 import "./styles.css";
-
-function Hint() {
-  const state = useValue<AudioContextState>(engine.core.state);
-  if (state === "running") return null;
-  return <p className="app__hint">Press Play to enable audio</p>;
-}
 
 /**
  * The latency lab renders only once the limiter's worklet has loaded and been
@@ -38,22 +33,72 @@ function LatencyLab() {
   }, []);
 
   return (
-    <section className="lab">
-      <h2 className="lab__title">Latency lab</h2>
-      <p className="lab__subtitle">
-        The machine&rsquo;s output is split into a lookahead-limited path and a dry path, mixed back together — watch <code>defineGraph</code> rewire
-        live and PDC snap the two into sample alignment.
+    <div className="demo-block lab">
+      <p className="demo-hint">
+        The output splits into a limited path and a dry path; delay compensation (PDC) keeps them in sync as the graph rewires.
       </p>
       {error ? (
-        <p className="app__hint">Limiter failed to load: {error}</p>
+        <p className="demo-hint">Limiter failed to load: {error}</p>
       ) : !ready ? (
-        <p className="app__hint">Loading limiter…</p>
+        <p className="demo-hint">Loading limiter…</p>
       ) : (
         <>
           <GraphDiagram />
           <LatencyControls />
         </>
       )}
+    </div>
+  );
+}
+
+function Presets() {
+  const { machine } = useEngine();
+  // re-derive whenever any track's hits change, so the pressed state drops on edit
+  for (const track of machine.tracks) {
+    useValue(track.pattern);
+    useValue(track.velocity);
+  }
+  const current = machine.currentPresetId;
+  return (
+    <div className="demo-row presets" role="group" aria-label="Pattern presets">
+      {PATTERN_PRESETS.map((preset) => (
+        <button key={preset.id} type="button" aria-pressed={current === preset.id} onClick={() => machine.loadPreset(preset)}>
+          {preset.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Panel() {
+  const { machine } = useEngine();
+  const state = useValue(machine.state);
+  const bar = useValue(machine.currentBar);
+  const bpm = useValue(machine.bpm);
+  const [labOpen, setLabOpen] = useState(false);
+
+  return (
+    <section className="demo-panel demo-panel--lead seq">
+      <div className="demo-panel-header">
+        <span>Step sequencer</span>
+        <span className="demo-tool">Clock</span>
+      </div>
+      <TransportBar />
+      <StepGrid />
+      <Presets />
+      <p className="demo-hint">Click a cell to add a hit; click again for soft, again to remove. M mutes a track.</p>
+      <div className="demo-row">
+        <button type="button" aria-expanded={labOpen} onClick={() => setLabOpen((open) => !open)}>
+          {labOpen ? "Hide latency lab" : "Show latency lab"}
+        </button>
+      </div>
+      {labOpen && <LatencyLab />}
+      <div className="demo-readout">
+        <span>{state}</span>
+        <span>
+          Bar {bar.bar + 1} : {Math.floor(bar.beatInBar) + 1} · {Math.round(bpm)} BPM
+        </span>
+      </div>
     </section>
   );
 }
@@ -61,25 +106,7 @@ function LatencyLab() {
 export function App() {
   return (
     <EngineProvider>
-      <main className="app">
-        <header className="app__header">
-          <h1 className="app__title">Step Sequencer</h1>
-          <p className="app__subtitle">
-            <code>@audiorective/clock</code> driving a 4-track drum machine, routed through a <code>defineGraph</code> with delay compensation
-          </p>
-        </header>
-
-        <Hint />
-        <TransportBar />
-        <StepGrid />
-        <LatencyLab />
-
-        <footer className="app__footer">
-          Every hit is scheduled by one <code>grid(16)</code> loop over a cycle ruler. The playhead re-reads the same ruler at the time the listener
-          is hearing — the render clock minus <code>engine.latency</code> and the output latency — so the highlight lands with the sound, however long
-          the limiter&rsquo;s lookahead.
-        </footer>
-      </main>
+      <Panel />
     </EngineProvider>
   );
 }

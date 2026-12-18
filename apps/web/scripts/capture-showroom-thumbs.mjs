@@ -1,0 +1,124 @@
+// Re-take the showroom card screenshots (public/showroom/thumbs/*.jpg) from the built site, so a card shows the page as it is now.
+//
+//   pnpm -r build && node scripts/bundle-showroom-apps.mjs      # from the repository root: the site plus /showroom/apps/<name>/
+//   node apps/web/scripts/capture-showroom-thumbs.mjs           # every card
+//   node apps/web/scripts/capture-showroom-thumbs.mjs fx-chain daw-studio   # only these
+//
+// Each target is opened in headless Chromium, put into a telling state (playing, analysed, a pad hit) and captured at 16:10:
+// a demo page from its `.demo-panel`, an app from its first screen. Run it by hand after changing a page; it is not part of the build.
+import { createReadStream, existsSync, statSync } from "node:fs";
+import { createServer } from "node:http";
+import { extname, join, normalize } from "node:path";
+import { chromium } from "playwright";
+
+const here = new URL(".", import.meta.url).pathname;
+const site = join(here, "../dist");
+const out = join(here, "../public/showroom/thumbs");
+
+const press = (page) => page.locator(".demo-panel button.is-primary").first().click();
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** name → [url, what to do before the shot]. Demos are shot from their panel, apps (`app-` files) from the viewport. */
+const DEMOS = {
+  "piano-roll": async () => {},
+  waveform: async (page) => {
+    await page.waitForFunction(() => /slices/i.test(document.querySelector(".demo-readout")?.textContent ?? ""), null, { timeout: 30000 });
+    await wait(500);
+    await page.keyboard.press("3");
+    await wait(120);
+  },
+  sequencer: async (page) => (await press(page), wait(2000)),
+  launcher: async (page) => (await press(page), wait(2500)),
+  "fx-chain": async (page) => (await press(page), wait(2000)),
+  analysis: async (page) => {
+    await page.waitForFunction(() => !document.querySelector("#play")?.disabled, null, { timeout: 30000 });
+    await page.click("#play");
+    await page.waitForFunction(() => /done/i.test(document.querySelector(".demo-readout")?.textContent ?? ""), null, { timeout: 180000 });
+    await page.click("#play"); // the piece ended while analysing: play it again so the chord follows
+    await wait(300);
+    if (/play/i.test((await page.textContent("#play")) ?? "")) await page.click("#play");
+    await wait(4000);
+  },
+  pixi: async (page) => {
+    const box = await page.locator(".demo-panel canvas").first().boundingBox();
+    await page.mouse.move(box.x + box.width * 0.45, box.y + box.height * 0.35);
+    await page.mouse.down();
+    await wait(1500);
+  },
+  livehouse: async () => wait(3000),
+};
+const APPS = {
+  "daw-studio": async () => wait(5000), // opened on its demo song
+  "dj-booth": async () => wait(6000), // both starter tracks load
+  "slab-sampler": async () => wait(4000),
+  "skiff-rack": async () => wait(2000),
+  "guitar-studio": async (page) => {
+    await page.locator(".first-sound").click();
+    await wait(2000);
+  },
+  "draw-synth": async () => wait(2000),
+  "auto-pitch": async () => wait(2000),
+  "rhythm-game": async () => wait(2000),
+  "earshot-gallery": async (page) => {
+    await page.getByRole("button", { name: "Explore Gallery" }).click();
+    await wait(2500);
+  },
+};
+
+/** A static server for dist/, answering /x/ with /x/index.html. */
+function serve() {
+  const types = {
+    ".html": "text/html",
+    ".js": "text/javascript",
+    ".mjs": "text/javascript",
+    ".css": "text/css",
+    ".json": "application/json",
+    ".svg": "image/svg+xml",
+    ".wasm": "application/wasm",
+  };
+  const server = createServer((req, res) => {
+    let path = normalize(decodeURIComponent(new URL(req.url, "http://x").pathname)).replace(/^(\.\.[/\\])+/, "");
+    let file = join(site, path);
+    if (existsSync(file) && statSync(file).isDirectory()) file = join(file, "index.html");
+    if (!existsSync(file)) return res.writeHead(404).end();
+    res.writeHead(200, { "content-type": types[extname(file)] ?? "application/octet-stream" });
+    createReadStream(file).pipe(res);
+  });
+  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
+}
+
+if (!existsSync(join(site, "showroom/apps"))) throw new Error("Build the site and bundle the apps first (see the top of this file).");
+const only = process.argv.slice(2);
+const server = await serve();
+const base = `http://127.0.0.1:${server.address().port}`;
+const browser = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"] });
+const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "en-US" });
+
+for (const [name, act] of Object.entries(DEMOS)) {
+  if (only.length && !only.includes(name)) continue;
+  const page = await context.newPage();
+  await page.goto(`${base}/showroom/${name}/`, { waitUntil: "load" });
+  await act(page);
+  const panel = name === "livehouse" ? null : await page.locator(".demo-panel").first().boundingBox();
+  // Below the panel's header row, as wide as fits the panel's height at 16:10.
+  let clip = { x: 0, y: 0, width: 1280, height: 800 };
+  if (panel) {
+    const top = panel.y + 50;
+    const height = Math.min(panel.width * 0.625, panel.height - 50);
+    clip = { x: panel.x, y: top, width: height * 1.6, height };
+  }
+  await page.screenshot({ path: join(out, `demo-${name}.jpg`), clip, type: "jpeg", quality: 82, fullPage: true });
+  await page.close();
+  console.log(`demo-${name}.jpg`);
+}
+for (const [name, act] of Object.entries(APPS)) {
+  if (only.length && !only.includes(name)) continue;
+  const page = await context.newPage();
+  await page.goto(`${base}/showroom/apps/${name}/${name === "daw-studio" ? "?project=demo" : ""}`, { waitUntil: "load" });
+  await act(page);
+  await page.screenshot({ path: join(out, `app-${name}.jpg`), clip: { x: 0, y: 0, width: 1280, height: 800 }, type: "jpeg", quality: 82 });
+  await page.close();
+  console.log(`app-${name}.jpg`);
+}
+await browser.close();
+server.close();

@@ -20,7 +20,7 @@ const statusLabel = (status: string): string =>
   (STATUSES as readonly string[]).includes(status) ? t(`assistant.status.${status as (typeof STATUSES)[number]}`) : status;
 
 /**
- * Agent edits panel. The "agent" is the in-page MCP tool layer (`mcpTools(ws, { author: "助理" })`) driven by canned
+ * Agent edits panel. The "agent" is the in-page MCP tool layer (`mcpTools(ws, { author: "Assistant" })`) driven by canned
  * tasks or a pasted JSON request; it edits the same song as the person, under its own writer name, with its own undo.
  */
 export function mountAssistant(root: HTMLElement, app: App): () => void {

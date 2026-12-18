@@ -26,6 +26,7 @@ function useHeardStep(): number | null {
 function TrackRow({ track, steps, playhead }: { track: DrumTrack; steps: number[]; playhead: number | null }) {
   const { machine } = useEngine();
   const pattern = useValue(track.pattern);
+  const velocity = useValue(track.velocity);
   const muted = useValue(track.muted);
 
   return (
@@ -45,11 +46,17 @@ function TrackRow({ track, steps, playhead }: { track: DrumTrack; steps: number[
         {steps.map((step) => (
           <button
             key={step}
-            className={["step", pattern[step] ? "step--on" : "", step === playhead ? "step--playhead" : "", step % 4 === 0 ? "step--downbeat" : ""]
+            className={[
+              "step",
+              pattern[step] ? "step--on" : "",
+              pattern[step] && (velocity[step] ?? 1) < 1 ? "step--soft" : "",
+              step === playhead ? "step--playhead" : "",
+              step % 4 === 0 ? "step--downbeat" : "",
+            ]
               .filter(Boolean)
               .join(" ")}
-            onClick={() => machine.toggleStep(track.id, step)}
-            aria-label={`${track.label} step ${step + 1}`}
+            onClick={() => machine.cycleStep(track.id, step)}
+            aria-label={`${track.label} step ${step + 1}, ${!pattern[step] ? "off" : (velocity[step] ?? 1) < 1 ? "soft" : "full"}`}
             aria-pressed={pattern[step]}
           />
         ))}

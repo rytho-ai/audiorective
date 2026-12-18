@@ -31,4 +31,20 @@ describe("fx-chain engine.setEngine", () => {
 
     expect(engine.chain.value.deck.buffer).toBe(loop);
   });
+
+  it("setOrder rebuilds the chain in the new order with settings and the loop kept", async () => {
+    await engine.core.resume();
+    await engine.loopLoaded;
+    const before = engine.chain.value;
+    before.inserts.filter.params.frequency.value = 777;
+    before.inserts.filter.params.wet.value = 1;
+    const order = [...before.order].reverse();
+    await engine.setOrder(order);
+    const after = engine.chain.value;
+    expect(after).not.toBe(before);
+    expect(after.order).toEqual(order);
+    expect(after.inserts.filter.params.frequency.value).toBe(777);
+    expect(after.inserts.filter.params.wet.value).toBe(1);
+    expect(after.deck.buffer).toBe(before.deck.buffer);
+  });
 });

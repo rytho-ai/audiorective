@@ -642,9 +642,15 @@ importers:
       '@audiorective/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@audiorective/daw':
+        specifier: workspace:*
+        version: link:../../packages/daw
       '@audiorective/effects':
         specifier: workspace:*
         version: link:../../packages/effects
+      '@audiorective/launcher':
+        specifier: workspace:*
+        version: link:../../packages/launcher
       '@audiorective/midi':
         specifier: workspace:*
         version: link:../../packages/midi
@@ -660,6 +666,9 @@ importers:
       '@audiorective/react':
         specifier: workspace:*
         version: link:../../packages/react
+      '@audiorective/sequencer':
+        specifier: workspace:*
+        version: link:../../packages/sequencer
       '@audiorective/widgets':
         specifier: workspace:*
         version: link:../../packages/widgets

@@ -15,12 +15,12 @@ The container gets class `rig` and is filled with the whole page. The shell's CS
 
 ## What the user can do
 
-- **Input** (strip under the top bar): source switch 測試音源 (`test`, default) / 吉他輸入 (`live`); device picker (enabled only for `live`); input gain and noise gate knobs; a status line. The input meter and the output meter are in the top bar.
+- **Input** (strip under the top bar): source switch Test source (`test`, default) / Guitar input (`live`); device picker (enabled only for `live`); input gain and noise gate knobs; a status line. The input meter and the output meter are in the top bar.
 - **Pedals**: ten types, each at most once (id = type). Drag a knob vertically (160 px = full range; double-click = default; arrow keys nudge, Shift x10). Stomp the metal switch to bypass; the LED follows. Click a pedal or the amp to select it; the editor shows it large with the readout, move earlier/later, and remove.
 - **Reorder**: drag a pedal along the floor; it lands where you drop it. Drop it off the floor (more than 30 px above or below) or press Escape to cancel: nothing is emitted.
-- **Add / remove**: the library lists the types that are not on the floor; the editor has 從鏈上移除.
+- **Add / remove**: the library lists the types that are not on the floor; the editor has Remove from chain.
 - **Amp**: gain, bass, middle, treble, master. **Cab mic**: select the amp; drag the orange mic over the grille (editor only).
-- **Test input**: 撥一下 (pluck, Space) and 循環樂句 (loop riff, toggle). Both are disabled while the source is `live`. Space plucks only when it is enabled, and never while typing in an input, select or textarea, or with Ctrl/Cmd/Alt held. A mouse click blurs the button it hit, so Space after a click still plucks.
+- **Test input**: Pluck (Space) and Loop riff (toggle). Both are disabled while the source is `live`. Space plucks only when it is enabled, and never while typing in an input, select or textarea, or with Ctrl/Cmd/Alt held. A mouse click blurs the button it hit, so Space after a click still plucks.
 - **Top bar and tuner card**: presets (prev / next / save), scenes S1..S4 and the tuner card. The shell draws them and has no events for them: the app wires the preset and scene buttons, and feeds the tuner with `setTuner`.
 
 ## Events
@@ -36,8 +36,8 @@ rig.on(event, (payload) => void | boolean | Promise<void | boolean>): () => void
 | `knob`   | a pedal or amp knob moved (every change while dragging) | `{ target, name, value, norm, unit }`; `target` is a pedal id or `"amp"`; `value` in the knob's unit, `norm` 0..1                                     |
 | `mic`    | the cab mic moved (every change while dragging)         | `{ position, x, y }`; `position` 0 = at a cone centre .. 1 = grille edge (the tone cue); `x`,`y` 0..1 on the grille                                   |
 | `input`  | source, device, gain or gate changed                    | `{ source: "live"\|"test", deviceId: string\|null, gain /* dB */, gate /* dBFS, -90 = off */, changed: "source"\|"device"\|"gain"\|"gate" }`          |
-| `pluck`  | 撥一下 or Space                                         | `{ note: string \| null }` (always `null` in v0: the app picks the chord)                                                                             |
-| `riff`   | 循環樂句 toggled                                        | `{ on }`                                                                                                                                              |
+| `pluck`  | Pluck or Space                                          | `{ note: string \| null }` (always `null` in v0: the app picks the chord)                                                                             |
+| `riff`   | Loop riff toggled                                       | `{ on }`                                                                                                                                              |
 | `select` | a different gear became selected by the user            | `{ id }` (pedal id or `"amp"`)                                                                                                                        |
 
 There is no mic distance in v0: position only.
@@ -50,8 +50,8 @@ Emitting is optimistic: the UI changes first, then handlers run. A handler **ref
 
 ```ts
 rig.setMeter("in" | "out", level, { unit?: "dbfs" | "linear" })   // default dBFS; -Infinity = silent; out > -1 dBFS turns red, and its dB text updates
-rig.setLatency({ input, processing, output, total })              // ms; null or missing = "未回報" (not reported); total is summed when all three parts are known and total is not given
-rig.setInputDevices([{ id, label }])                              // the picker list; first row is always "系統預設" (deviceId null)
+rig.setLatency({ input, processing, output, total })              // ms; null or missing = "not reported"; total is summed when all three parts are known and total is not given
+rig.setInputDevices([{ id, label }])                              // the picker list; first row is always "System default" (deviceId null)
 rig.setInputStatus(text, kind)                                    // kind: "info" | "ok" | "warn" | "error", e.g. the permission-denied message
 rig.setLed(id, on | null)                                         // override a pedal LED (or the amp pilot, id "amp"); null returns to following bypass
 rig.setTuner({ note, hz, cents } | null)
@@ -118,7 +118,7 @@ Unit-less 0..10 knobs are the pedal's own scale (no physical unit); the engine d
 
 ## Look
 
-The page is a port of the approved mockup (`workspace/audiorective/mockups/guitar-rig/page.html`): CSS-only pedals with one typeface per pedal, English legends fitted to 82 % of the pedal width (`fitLabels`), Chinese only in UI and descriptions, a dark floor with a cable that follows the chain, 1440 px and 400 px layouts without page scroll.
+The page is a port of the approved mockup (`workspace/audiorective/mockups/guitar-rig/page.html`): CSS-only pedals with one typeface per pedal, English legends fitted to 82 % of the pedal width (`fitLabels`), English throughout (UI text and descriptions), a dark floor with a cable that follows the chain, 1440 px and 400 px layouts without page scroll.
 
 ## Files
 

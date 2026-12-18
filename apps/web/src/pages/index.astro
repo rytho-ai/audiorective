@@ -3,14 +3,51 @@ import BaseLayout from "../layouts/BaseLayout.astro";
 import LandingDemo from "../components/landing/LandingDemo";
 import "../styles/landing.css";
 const sourceRef = process.env.VERCEL_GIT_COMMIT_SHA || "main";
-const packages = [
-  ["core", "Audio / Playback and state", "Reactive parameters, samplers, loop and file players, analysis, spatial audio, and graph routing.", "/docs/core"],
-  ["clock", "Timing / Transport and tempo", "Transport, tempo automation, scheduling windows, and rulers for beats, bars, and seconds.", "/docs/clock"],
-  ["effects", "Audio / Effects and routing", "Filters, delays, distortion, pitch shifting, dynamics, channel strips, and send buses.", "/docs/effects"],
-  ["react", "Interfaces / React", "Observe audio state with hooks. Read and change the engine directly from your components.", "/docs/react"],
-  ["threejs", "Interfaces / Three.js", "Share the audio context and let spatial sound follow your Three.js objects.", "/docs/threejs"],
-  ["playcanvas", "Interfaces / PlayCanvas", "Connect a PlayCanvas application to the engine and bind sound to entity transforms.", "/docs/playcanvas"],
-  ["devtools", "Testing / Processor latency", "Measure processor latency and assert it in browser-based audio tests.", "/docs/devtools"],
+const packageGroups = [
+  ["Foundation", [
+    ["core", "Playback and state", "Reactive parameters, processors, players, graph routing, offline rendering.", "/docs/core"],
+  ]],
+  ["Time and notes", [
+    ["clock", "Transport and tempo", "Look-ahead scheduling, tempo, bars and beats.", "/docs/clock"],
+    ["sequencer", "Step sequencer", "Lanes of steps from one-line patterns.", "/docs/sequencer"],
+    ["launcher", "Clip launcher", "Scenes and clips launched on the beat.", "/docs/launcher"],
+    ["midi", "MIDI", "Note clips, MIDI files, live keyboards and recording.", "/docs/midi"],
+  ]],
+  ["Sound", [
+    ["effects", "Effects and mixing", "Filters, delays, dynamics, pitch shift, channel strips, sends.", "/docs/effects"],
+    ["synth", "Synth modules", "Oscillator, LFO, envelope, VCA and noise.", "/docs/synth"],
+    ["pads", "Pad bank", "One-shot pads with choke groups.", "/docs/pads"],
+    ["rack", "Modular rack", "A patch as plain JSON, kept live as a graph.", "/docs/rack"],
+    ["host", "WebCLAP host", "Run third-party plug-ins in the browser.", "/docs/host"],
+  ]],
+  ["Media and analysis", [
+    ["player", "Player", "Range playback, loops and time-stretch.", "/docs/player"],
+    ["recorder", "Recorder", "Microphone input and sample-accurate takes.", "/docs/recorder"],
+    ["samples", "Sample library", "Import, decode and share user audio.", "/docs/samples"],
+    ["analysis", "Analysis", "Beats, key, chords, tags, loudness and pitch.", "/docs/analysis"],
+  ]],
+  ["App layer", [
+    ["widgets", "Widgets", "Waveform, piano roll, mixer and step-grid views.", "/docs/widgets"],
+    ["daw", "DAW", "Projects, the DAWproject format, browser playback.", "/docs/daw"],
+    ["mcp", "MCP", "Let an AI agent drive your audio page.", "/docs/mcp"],
+  ]],
+  ["Beside core", [
+    ["react", "React", "Hooks and an engine context.", "/docs/react"],
+    ["threejs", "Three.js", "Spatial sound that follows scene objects.", "/docs/threejs"],
+    ["playcanvas", "PlayCanvas", "Spatial sound bound to entities.", "/docs/playcanvas"],
+    ["devtools", "Devtools", "Measure latency, levels and clicks in tests.", "/docs/devtools"],
+  ]],
+];
+const apps = [
+  ["daw-studio", "A browser DAW", "Arrangement, clip launcher, recording, rack and plug-in inserts, automation.", ["daw", "launcher", "recorder", "rack", "host"]],
+  ["dj-booth", "Two-deck DJ console", "Beat and key analysis, isolator EQ, crossfader, headphone cue.", ["player", "analysis", "effects"]],
+  ["guitar-studio", "Pedalboard, amp and cab", "Live input, effect pedals, a cabinet convolver and a tuner.", ["recorder", "effects", "analysis"]],
+  ["slab-sampler", "Performance sampler", "Pads, a step sequencer, sidechain ducking and skip-back capture.", ["pads", "clock", "recorder"]],
+  ["skiff-rack", "Modular synth", "Patch modules with cables; a sequencer drives the voices.", ["rack", "synth", "clock"]],
+  ["draw-synth", "Draw your own wave", "Draw the waveform and harmonics, then play them.", ["synth", "midi", "clock"]],
+  ["rhythm-game", "Rhythm game", "Notes on a highway, judged against what you hear.", ["clock", "midi", "sequencer"]],
+  ["auto-pitch", "Live pitch correction", "Track a voice and pull it to the nearest note.", ["analysis", "effects", "recorder"]],
+  ["earshot-gallery", "Walkable sound gallery", "Spatial audio in a 3D room, with a React HUD.", ["threejs", "react"]],
 ];
 ---
 
@@ -39,13 +76,13 @@ const packages = [
           </a>
         </div>
         <div class="hero-caption">
-          <span class="status-dot"></span> TypeScript APIs · Agent skills · Working examples
+          <span class="status-dot"></span> 21 packages · 9 example apps · Agent skills
         </div>
       </div>
       <div class="hero-demo">
         <div class="instrument-label">
           <span>THE LANDING PAGE IS AN INSTRUMENT</span>
-          <span>01—04</span>
+          <span>01—07</span>
         </div>
         <div id="hero-console" class="demo-host hero-console">
           <div class="console-placeholder">
@@ -63,6 +100,8 @@ const packages = [
       <span>Scheduling</span>
       <span>DSP effects</span>
       <span>Spatial audio</span>
+      <span>Analysis</span>
+      <span>DAW projects</span>
     </div>
     <section class="feature-section" id="interfaces">
       <div class="section-heading">
@@ -124,15 +163,78 @@ const packages = [
       </div>
       <div class="section-footer">
         <span class="muted">For parallel paths, defineGraph also compensates declared processing latency. This filter and echo demo shows routing and parameter control.</span>
-        <a href="/docs/core#latency-pdc">
+        <a href="/docs/core-processors#latency-pdc">
           How delay compensation works <span aria-hidden="true">↗</span>
+        </a>
+      </div>
+    </section>
+    <section class="feature-section" id="measure">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">04 / Analysis</p>
+          <h2>
+            Measure it.
+            <br />Hear the numbers.
+          </h2>
+        </div>
+        <p>A meter taps the master output and reads loudness while the beat plays. Press play and watch the bars move.</p>
+      </div>
+      <div id="measure-console" class="demo-host">
+        <div class="console-placeholder">Loading the loudness meter…</div>
+      </div>
+      <div class="section-footer">
+        <span class="muted">The meter is a pass-through tap. It does not change the sound.</span>
+        <a href="/docs/analysis-signal">
+          How loudness metering works <span aria-hidden="true">↗</span>
+        </a>
+      </div>
+    </section>
+    <section class="feature-section" id="bounce">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">05 / Rendering</p>
+          <h2>
+            Bounce it.
+            <br />Faster than real time.
+          </h2>
+        </div>
+        <p>Render four bars of your pattern offline, with your tempo, filter and echo. Then look at the waveform and keep the WAV.</p>
+      </div>
+      <div id="bounce-console" class="demo-host">
+        <div class="console-placeholder">Loading the bounce console…</div>
+      </div>
+      <div class="section-footer">
+        <span class="muted">The same classes run live and on an offline context.</span>
+        <a href="/docs/core-pcm">
+          Rendering and WAV export <span aria-hidden="true">↗</span>
+        </a>
+      </div>
+    </section>
+    <section class="feature-section" id="daw">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">06 / Files</p>
+          <h2>
+            Open it
+            <br />in a DAW.
+          </h2>
+        </div>
+        <p>Turn the pattern into a project file. Drop it into Bitwig or another DAW and keep working there.</p>
+      </div>
+      <div id="daw-console" class="demo-host">
+        <div class="console-placeholder">Loading the export console…</div>
+      </div>
+      <div class="section-footer">
+        <span class="muted">The file is a standard .dawproject archive.</span>
+        <a href="/docs/daw-files">
+          Save and exchange DAW files <span aria-hidden="true">↗</span>
         </a>
       </div>
     </section>
     <section class="feature-section packages-section" id="packages">
       <div class="section-heading">
         <div>
-          <p class="eyebrow">04 / The toolkit</p>
+          <p class="eyebrow">07 / The toolkit</p>
           <h2>
             Pick the pieces
             <br />
@@ -140,7 +242,7 @@ const packages = [
           </h2>
         </div>
         <p>
-          Wrap one native audio parameter, add a player, or compose an engine like the groovebox above. Start with core and add packages when you need them.
+          Wrap one native audio parameter, add a player, or compose an engine like the groovebox above. Start with core and add packages when you need them: most work on their own with core.
         </p>
       </div>
       <div class="adoption-example start-section">
@@ -148,7 +250,7 @@ const packages = [
           <h3>One parameter. Your existing graph.</h3>
           <p>A standalone SchedulableParam wraps a native AudioParam. Keep your AudioContext and nodes, schedule changes with the Web Audio API, and expose a reactive value to your interface.</p>
           <p>This example uses only @audiorective/core and its installed dependencies. It needs no engine, processor subclass, or UI binding.</p>
-          <a href="/docs/core#schedulableparam">Explore SchedulableParam ↗</a>
+          <a href="/docs/core-params#schedulableparam">Explore SchedulableParam ↗</a>
         </div>
         <div class="install-block">
           <span class="tool-label">IN YOUR EXISTING BROWSER AUDIO CODE</span>
@@ -165,18 +267,23 @@ volume.linearRampToValueAtTime(0, ctx.currentTime + 1);`}</code></pre>
           <p>Here, ctx is your AudioContext and gain is a connected GainNode. Read volume.value in your UI; call volume.dispose() when you remove the wrapper.</p>
         </div>
       </div>
-      <div class="package-grid">
-        {packages.map(([name, title, description, href]) => (
-          <a class="package-card" href={href}>
-            <div class="package-id">
-              <code>@audiorective/{name}</code>
-              <span aria-hidden="true">↗</span>
-            </div>
-            <h3>{title}</h3>
-            <p>{description}</p>
-          </a>
-        ))}
-      </div>
+      {packageGroups.map(([group, items]) => (
+        <div class="package-group">
+          <p class="package-group-label">{group}</p>
+          <div class="package-grid">
+            {items.map(([name, title, description, href]) => (
+              <a class="package-card" href={href}>
+                <div class="package-id">
+                  <code>@audiorective/{name}</code>
+                  <span aria-hidden="true">↗</span>
+                </div>
+                <h3>{title}</h3>
+                <p>{description}</p>
+              </a>
+            ))}
+          </div>
+        </div>
+      ))}
       <div class="toolkit-notes">
         <div>
           <h3>More than live playback</h3>
@@ -190,16 +297,91 @@ volume.linearRampToValueAtTime(0, ctx.currentTime + 1);`}</code></pre>
         </div>
       </div>
     </section>
+    <section class="feature-section start-section" id="analysis">
+      <div>
+        <p class="eyebrow">08 / Listen to the music</p>
+        <h2>Beats, key and chords.</h2>
+        <p>Analyze a piece of audio for its onsets, beat grid, key, chords, tags, loudness and pitch. Every analyzer of a kind returns the same shape, so you can swap a built-in model for your own or a server.</p>
+        <div class="cta-row">
+          <a class="cta" href="/showroom/analysis">Try the analysis demo ↗</a>
+        </div>
+      </div>
+      <div class="install-block">
+        <span class="tool-label">FIND THE KEY, NO MODEL DOWNLOAD</span>
+        <pre><code>{`import { createAnalyzer } from "@audiorective/analysis";
+
+const key = await createAnalyzer("key/dsp");
+const { tonic, mode } = await key(pcm);`}</code></pre>
+        <a href="/docs/analysis">Read the analysis guide ↗</a>
+      </div>
+    </section>
+
+    <section class="feature-section" id="apps">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">09 / Built with it</p>
+          <h2>
+            From a primitive
+            <br />
+            to a full app.
+          </h2>
+        </div>
+        <p>Nine apps in the repository use only the public packages. Each one is a worked example of how the pieces fit. Open any of them here, or read its source.</p>
+      </div>
+      <div class="package-grid">
+        {apps.map(([name, title, description, uses]) => (
+          <article class="package-card app-card">
+            <div class="package-id">
+              <code>{name}</code>
+            </div>
+            <h3>
+              <a class="app-open" href={`/showroom/apps/${name}/${name === "daw-studio" ? "?project=demo" : ""}`}>
+                {title}
+              </a>
+            </h3>
+            <p>{description}</p>
+            <p class="app-uses">{uses.join(" · ")}</p>
+            <div class="app-links">
+              <span class="app-open-label" aria-hidden="true">
+                <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M4 2.5v11l9-5.5z" fill="currentColor" /></svg>
+                Open app
+              </span>
+              <a class="app-source" href={`https://github.com/audiorective/audiorective/tree/${sourceRef}/apps/${name}`} aria-label={`Source of ${title} on GitHub`}>
+                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                  <path
+                    fill="currentColor"
+                    d="M8 0C3.58 0 0 3.58 0 8a8 8 0 0 0 5.47 7.59c.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.93-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.72 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.78-.2-3.65-.89-3.65-3.96 0-.87.31-1.59.83-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.28.82 2.15 0 3.08-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8Z"
+                  />
+                </svg>
+                Source
+              </a>
+            </div>
+          </article>
+        ))}
+      </div>
+      <div class="section-footer">
+        <span class="muted">Each app runs in your browser; the DAW opens on its demo song.</span>
+        <a href="/showroom#apps">
+          See them all in the Showroom <span aria-hidden="true">↗</span>
+        </a>
+      </div>
+    </section>
+
     <section class="feature-section start-section" id="agents">
       <div>
-        <p class="eyebrow">05 / Build with agents</p>
+        <p class="eyebrow">10 / Build with agents</p>
         <h2>The patterns behind the API.</h2>
         <p>Agent skills guide your coding assistant through choosing primitives, scheduling audio, managing processor lifecycles, and connecting UI frameworks.</p>
         <p>The skills link to the API documentation and explain how the pieces work together. You can read the same guidance and inspect the code your agent produces.</p>
+        <p>An agent can also drive a running app. <code>@audiorective/mcp</code> lets it read the song, edit it and listen to the result, in the same page you are using.</p>
+        <a href="/docs/mcp">Connect an agent with MCP ↗</a>
       </div>
       <div class="install-block">
-        <span class="tool-label">INSTALL THE AGENT SKILLS</span>
-        <pre><code>npx skills add audiorective/audiorective</code></pre>
+        <span class="tool-label">PASTE THIS INTO YOUR CODING AGENT</span>
+        <pre><code>{`Install the audiorective agent skills by running:
+npx skills add audiorective/audiorective --skill '*' -y
+Then read .agents/skills/audiorective/SKILL.md and follow it.
+Build: a 16-step drum machine with a React UI.`}</code></pre>
         <h3>From a primitive to an application</h3>
         <p>The app-building skill covers playback, timing, and integration. The processor-authoring skill covers parameters, graph wiring, and cleanup for custom instruments and effects.</p>
         <a href={`https://github.com/audiorective/audiorective/tree/${sourceRef}/skills`}>Read the skills ↗</a>
@@ -226,13 +408,6 @@ volume.linearRampToValueAtTime(0, ctx.currentTime + 1);`}</code></pre>
         <a href={`https://github.com/audiorective/audiorective/tree/${sourceRef}/apps/web/src/components/landing`}>Read the demo source ↗</a>
       </div>
     </section>
-    <footer class="landing-footer">
-      <a href="/" class="footer-brand">
-        audiorective
-      </a>
-      <span>Built on the Web Audio API.</span>
-      <a href="https://github.com/audiorective/audiorective">GitHub ↗</a>
-    </footer>
   </main>
   <LandingDemo client:only="react" />
   <noscript>

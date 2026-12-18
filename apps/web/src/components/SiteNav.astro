@@ -8,7 +8,8 @@ const links = [
 
 <nav class="site-nav" aria-label="Main navigation">
   <a class="brand" href="/">
-    audiorective<span aria-hidden="true"> /</span>
+    <img src="/logo.svg" alt="" width="32" height="32" />
+    <span class="wordmark">audiorective<span aria-hidden="true">/</span></span>
   </a>
   <ul>
     {links.map((link) => (
@@ -30,12 +31,25 @@ const links = [
     border-bottom: 1px solid var(--line);
   }
   .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
     font: 600 28px/1 var(--display);
     letter-spacing: -0.02em;
     color: var(--fg);
     text-decoration: none;
   }
-  .brand span {
+  .brand img {
+    display: block;
+    width: 32px;
+    height: 32px;
+  }
+  .wordmark {
+    /* Centre the visible Barlow glyphs against the tile, keeping the slash on the same baseline. */
+    transform: translateY(-1px);
+  }
+  .wordmark span {
+    margin-inline-start: 10px;
     color: var(--accent);
   }
   ul {

@@ -1,7 +1,7 @@
 // External agent over MCP: the 設定 toggle opens the bridge to the local @audiorective/mcp relay; a real MCP client (the official SDK, over
 // stdio, exactly how Claude Code / Codex talk to the relay) lists and calls the studio's tools; the page changes under the assistant's id.
 //  - UI: 設定 > 外部 agent（MCP）: toggle, port, status (未連線 / 連線中… / 已連線 / 連線失敗), copyable commands, top-bar chip
-//  - tools: the library's tools + add_comment / reply_comment / resolve_comment / list_comments; edits are one Undo step each, authored 助理
+//  - tools: the library's tools + add_comment / reply_comment / resolve_comment / list_comments; edits are one Undo step each, authored Assistant
 //  - listen reports truePeakDbTP; analyze_beats finds the tempo of a rendered drum loop (needs the small model, else that step is skipped)
 //  - turning the toggle off disconnects
 import { existsSync } from "node:fs";
@@ -117,7 +117,7 @@ await run("mcp", async ({ newStudio, errors }) => {
     assert.equal(after, 0.5, "the page changed");
     assert.match(await page.evaluate(() => window.app.project.cells.history.value.undo), /Bass a little quieter/);
 
-    // ---- comments: add (bar), reply, resolve, list; one undo step each, authored 助理, violet
+    // ---- comments: add (bar), reply, resolve, list; one undo step each, authored Assistant, violet
     const added = parse(
       await client.callTool({ name: "add_comment", arguments: { bar: 17, trackId: info.id, text: "the bass and the kick clash here" } }),
     );

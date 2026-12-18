@@ -2,6 +2,18 @@
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import LivehouseApp from '../../demos/livehouse/LivehouseApp.tsx';
 ---
-<BaseLayout title="Livehouse PA Simulator">
+<BaseLayout title="Livehouse PA Simulator" footer={false}>
+  <a class="back" href="/showroom">← Showroom</a>
   <LivehouseApp client:only="react" />
 </BaseLayout>
+
+<style>
+  .back {
+    position: fixed; top: 12px; left: 12px; z-index: 40;
+    padding: 8px 12px; border: 1px solid var(--line); border-radius: 2px;
+    background: rgba(21, 22, 22, 0.85); color: var(--fg);
+    font: 11px/1.5 var(--mono); text-transform: uppercase; letter-spacing: 0.08em; text-decoration: none;
+    transition: border-color 0.15s;
+  }
+  .back:hover { border-color: var(--fg); }
+</style>

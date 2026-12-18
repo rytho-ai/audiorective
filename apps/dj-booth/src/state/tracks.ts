@@ -47,7 +47,7 @@ interface DemoIndexRow {
 }
 
 /**
- * The demo library: two built-in scores, optional Creative Commons tracks (public/tracks/index.json rows whose title reads "Artist - Title") and the
+ * The demo library: two built-in scores, the site demo mix, optional Creative Commons tracks (public/tracks/index.json rows whose title reads "Artist - Title") and the
  * GiantSteps previews, which are test data and sit in their own "test" crate. Nothing is stored: the list is rebuilt on every start.
  */
 export async function loadDemoTracks(): Promise<TrackEntry[]> {
@@ -61,6 +61,16 @@ export async function loadDemoTracks(): Promise<TrackEntry[]> {
   const day = 86_400_000;
   const now = Date.now();
   return starterEntries(now).concat(
+    {
+      id: "builtin:stems-groove",
+      title: "Stems Groove",
+      artist: "audiorective",
+      added: now,
+      url: "demo/stems-groove.mp3",
+      crates: [],
+      truthBpm: null,
+      credit: { source: "the audiorective site's demo stems", license: "bundled with the repository" },
+    },
     rows.map((r, i) => {
       const cc = r.title.includes(" - ");
       const [artist, title] = cc ? r.title.split(" - ", 2) : ["GiantSteps preview", r.title];

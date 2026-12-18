@@ -1,130 +1,103 @@
-import { EngineProvider } from "../audio/engine";
-import type { FxChain } from "../audio/FxChain";
-import { GraphReadout } from "./GraphReadout";
-import { Meter } from "./Meter";
-import { Module, type ModuleSpec } from "./Module";
+import { Fragment, useState } from "react";
+import { useValue } from "@audiorective/react";
+import { EngineProvider, INITIAL_BOARD, useEngine } from "../audio/engine";
+import type { InsertKey } from "../audio/FxChain";
+import { FX, FX_KEYS, type FxKey } from "../audio/fxParams";
+import { AddMenu } from "./AddMenu";
+import { Pedal } from "./Pedal";
+import { PEDALS } from "./pedals";
 import { Transport } from "./Transport";
 import "./styles.css";
 
-const insertSpecs: { key: string; title: string; pick: (chain: FxChain) => ModuleSpec }[] = [
-  {
-    key: "pitchShift",
-    title: "Pitch shift",
-    pick: (chain) => ({
-      fader: { label: "Wet", param: chain.inserts.pitchShift.params.wet, min: 0, max: 1, step: 0.01 },
-      knob: { label: "Pitch", param: chain.inserts.pitchShift.params.pitch, min: -24, max: 24, step: 1, format: (v) => `${v > 0 ? "+" : ""}${v} st` },
-      latency: chain.inserts.pitchShift.latency,
-      engine: chain.inserts.pitchShift.engine,
-    }),
-  },
-  {
-    key: "filter",
-    title: "Filter",
-    pick: (chain) => ({
-      fader: { label: "Wet", param: chain.inserts.filter.params.wet, min: 0, max: 1, step: 0.01 },
-      knob: { label: "Frequency", param: chain.inserts.filter.params.frequency, min: 20, max: 20000, step: 10, format: (v) => `${Math.round(v)} Hz` },
-      latency: chain.inserts.filter.latency,
-    }),
-  },
-  {
-    key: "frequencyShifter",
-    title: "Frequency shift",
-    pick: (chain) => ({
-      fader: { label: "Wet", param: chain.inserts.frequencyShifter.params.wet, min: 0, max: 1, step: 0.01 },
-      knob: { label: "Shift", param: chain.inserts.frequencyShifter.params.frequency, min: -2000, max: 2000, step: 10, format: (v) => `${v} Hz` },
-      latency: chain.inserts.frequencyShifter.latency,
-    }),
-  },
-  {
-    key: "distortion",
-    title: "Distortion",
-    pick: (chain) => ({
-      fader: { label: "Wet", param: chain.inserts.distortion.params.wet, min: 0, max: 1, step: 0.01 },
-      knob: { label: "Drive", param: chain.inserts.distortion.params.distortion, min: 0, max: 1, step: 0.01, format: (v) => v.toFixed(2) },
-      latency: chain.inserts.distortion.latency,
-    }),
-  },
-  {
-    key: "phaser",
-    title: "Phaser",
-    pick: (chain) => ({
-      fader: { label: "Wet", param: chain.inserts.phaser.params.wet, min: 0, max: 1, step: 0.01 },
-      knob: { label: "Rate", param: chain.inserts.phaser.params.frequency, min: 0, max: 20, step: 0.1, format: (v) => `${v.toFixed(1)} Hz` },
-      latency: chain.inserts.phaser.latency,
-    }),
-  },
-];
+/** The chain's order with the on-board inserts replaced, in sequence, by `shown`; off-board inserts keep their slots. */
+function mergeOrder(order: readonly InsertKey[], board: ReadonlySet<FxKey>, shown: InsertKey[]): InsertKey[] {
+  let i = 0;
+  return order.map((k) => (board.has(k) ? shown[i++]! : k));
+}
 
-const sendSpecs: { key: string; title: string; pick: (chain: FxChain) => ModuleSpec }[] = [
-  {
-    key: "delay",
-    title: "Delay send",
-    pick: (chain) => ({
-      fader: { label: "Send", param: chain.sends.delay.send.params.gain, min: 0, max: 1, step: 0.01 },
-      knob: {
-        label: "Time",
-        param: chain.sends.delay.effect.params.delayTime,
-        min: 0,
-        max: 1,
-        step: 0.01,
-        format: (v) => `${(v * 1000).toFixed(0)} ms`,
-      },
-      latency: chain.sends.delay.effect.latency,
-    }),
-  },
-  {
-    key: "reverb",
-    title: "Reverb send",
-    pick: (chain) => ({
-      fader: { label: "Send", param: chain.sends.reverb.send.params.gain, min: 0, max: 1, step: 0.01 },
-      latency: chain.sends.reverb.effect.latency,
-    }),
-  },
-];
+function Board() {
+  const { chain: chainCell, setOrder } = useEngine();
+  const chain = useValue(chainCell);
+  const [board, setBoard] = useState<ReadonlySet<FxKey>>(() => new Set(INITIAL_BOARD));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // wet / send level of every effect, so the readout and LEDs follow the chain
+  const levels = FX_KEYS.map((k) => useValue(FX[k].wet(chain)));
+  const isOn = (k: FxKey) => levels[FX_KEYS.indexOf(k)]! > 0;
+
+  const inserts = chain.order.filter((k) => board.has(k));
+  const fixed = FX_KEYS.filter((k) => FX[k].kind !== "insert" && board.has(k));
+  const onCount = [...inserts, ...fixed].filter(isOn).length;
+  const flow = inserts.filter(isOn).map((k) => PEDALS[k].name);
+
+  async function move(k: InsertKey, dir: -1 | 1) {
+    const i = inserts.indexOf(k);
+    const j = i + dir;
+    if (busy || j < 0 || j >= inserts.length) return;
+    const shown = [...inserts];
+    [shown[i], shown[j]] = [shown[j]!, shown[i]!];
+    setBusy(true);
+    setError(null);
+    try {
+      await setOrder(mergeOrder(chain.order, board, shown));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Reorder failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+  const remove = (k: FxKey) => {
+    FX[k].wet(chain).value = 0;
+    setBoard((b) => new Set([...b].filter((x) => x !== k)));
+  };
+  const add = (k: FxKey) => {
+    FX[k].wet(chain).value = FX[k].on;
+    setBoard((b) => new Set([...b, k]));
+  };
+
+  return (
+    <>
+      <div className="fx-board" role="group" aria-label="Pedalboard, signal flows left to right" aria-busy={busy}>
+        {inserts.map((k, i) => (
+          <Fragment key={k}>
+            <Pedal id={k} chain={chain} onMove={(dir) => void move(k, dir)} onRemove={() => remove(k)} />
+            {i < inserts.length - 1 && (
+              <span className="fx-arrow" aria-hidden="true">
+                →
+              </span>
+            )}
+          </Fragment>
+        ))}
+        {fixed.length > 0 && (
+          <span className="fx-sep" title="Sends run in parallel and rejoin before the compressor, so their position does not matter">
+            Sends · master
+          </span>
+        )}
+        {fixed.map((k) => (
+          <Pedal key={k} id={k} chain={chain} onRemove={() => remove(k)} />
+        ))}
+        <AddMenu available={FX_KEYS.filter((k) => !board.has(k))} onAdd={add} />
+      </div>
+      <div className="demo-readout">
+        <output aria-live="polite">{error ?? (busy ? "Reordering" : `${onCount} of ${inserts.length + fixed.length} on`)}</output>
+        <output>{`in → ${flow.length ? `${flow.join(" → ")} → ` : ""}out`}</output>
+      </div>
+    </>
+  );
+}
 
 export function App() {
   return (
     <EngineProvider>
-      <main className="app">
-        <header className="app__header">
-          <h1 className="app__title">FX Chain</h1>
-          <p className="app__subtitle">
-            <code>@audiorective/effects</code> — five inserts, two sends, and a compensated signal graph
-          </p>
-        </header>
-
-        <Transport />
-
-        <div className="chain">
-          {insertSpecs.map((spec) => (
-            <Module key={spec.key} title={spec.title} pick={spec.pick} />
-          ))}
-          {sendSpecs.map((spec) => (
-            <Module key={spec.key} title={spec.title} pick={spec.pick} />
-          ))}
-          <Meter
-            title="Compressor"
-            pick={(chain) => ({
-              reduction: chain.compressor.cells.reduction,
-              threshold: { param: chain.compressor.params.threshold, min: -100, max: 0 },
-            })}
-          />
-          <Meter
-            title="Limiter"
-            pick={(chain) => ({
-              reduction: chain.limiter.cells.reduction,
-              threshold: { param: chain.limiter.params.threshold, min: -100, max: 0 },
-            })}
-          />
+      <section className="demo-panel demo-panel--lead">
+        <div className="demo-panel-header">
+          <span>Pedalboard</span>
+          <span className="demo-tool">FxChain · @audiorective/effects</span>
         </div>
-
-        <GraphReadout />
-
-        <footer className="app__footer">
-          Every insert's wet fader crossfades a compensated dry arm against the effect — the graph solver delays the dry path to match, so 0 and 1
-          never phase against each other, only the mix in between changes.
-        </footer>
-      </main>
+        <Transport />
+        <Board />
+      </section>
     </EngineProvider>
   );
 }

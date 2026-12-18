@@ -1,0 +1,409 @@
+/* Shared shell and controls for every showroom demo, in the landing page's language: an orange mono eyebrow, a display
+   heading beside its lede, raised console panels with an uppercase header and a status readout, square controls and an
+   orange data accent. Scoped under `.demo` so the landing page and the docs are untouched. */
+.demo {
+  --control-line: #626963;
+  --cell: #444845;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 40px 96px;
+  min-width: 0;
+}
+.demo p {
+  line-height: 1.65;
+}
+.demo a {
+  color: inherit;
+}
+
+/* Head: eyebrow and title on the left, lede, packages and links on the right (the landing section heading). */
+.demo-head {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 64px;
+  align-items: end;
+  padding: 72px 0 36px;
+}
+.demo-eyebrow {
+  font: 12px/1.5 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--accent);
+  margin: 0 0 16px;
+}
+.demo-eyebrow a {
+  text-decoration: none;
+}
+.demo-eyebrow a:hover {
+  color: var(--fg);
+}
+.demo-head h1 {
+  font: 600 clamp(38px, 4.5vw, 56px) / 1.03 var(--display);
+  letter-spacing: -0.01em;
+  margin: 0;
+  color: var(--fg);
+}
+.demo-lede {
+  margin: 0;
+  color: var(--fg-dim);
+  max-width: 48ch;
+}
+.demo-packages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+  font: 12px var(--mono);
+  color: var(--fg-dim);
+}
+.demo-packages::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  background: var(--accent-2);
+}
+.demo-packages li + li::before {
+  content: "·";
+  margin-right: 10px;
+}
+
+/* Console panel: raised, with an uppercase header row and a readout row (the landing consoles). */
+.demo-panel {
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  padding: 24px;
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+}
+.demo-panel--lead {
+  border-top: 3px solid var(--accent);
+}
+.demo-panel-header,
+.demo-readout {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 12px;
+  font: 11px/1.5 var(--mono);
+  min-width: 0;
+}
+.demo-panel-header {
+  text-transform: uppercase;
+  color: var(--fg);
+}
+.demo-readout {
+  color: var(--fg-dim);
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.demo-readout > :first-child {
+  color: var(--accent-2);
+  text-transform: uppercase;
+}
+.demo-tool {
+  font: 10px/1.5 var(--mono);
+  color: var(--fg-dim);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* A row of controls, and a titled block of them separated by a rule. */
+.demo-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  min-width: 0;
+}
+.demo-spacer {
+  flex: 1;
+}
+.demo-block {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 0;
+  padding: 14px 0 0;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+.demo-block > legend {
+  float: left;
+  width: 100%;
+  margin-bottom: 2px;
+  padding: 0;
+  font: 10px/1.5 var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-dim);
+}
+.demo output {
+  font: 11px var(--mono);
+  color: var(--fg-dim);
+  font-variant-numeric: tabular-nums;
+}
+.demo label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: 12px var(--body);
+  color: var(--fg-dim);
+  min-width: 0;
+}
+
+.demo-hint {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--fg-dim);
+}
+.demo [hidden] {
+  display: none !important;
+}
+
+/* Footer under a panel: a note on the left, a link on the right (the landing section footer). */
+.demo-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px 24px;
+  margin-top: 20px;
+  font-size: 13px;
+  color: var(--fg-dim);
+}
+.demo-footer a {
+  color: var(--fg);
+  text-underline-offset: 4px;
+}
+
+/* Buttons: the landing console button; `.is-primary` for the one main action of a row. */
+.demo button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 10px 14px;
+  border: 1px solid var(--control-line);
+  background: transparent;
+  color: var(--fg);
+  border-radius: 2px;
+  font: 500 12px var(--body);
+  transition:
+    border-color 0.15s,
+    background-color 0.15s,
+    color 0.15s,
+    opacity 0.15s;
+}
+.demo button:hover:not(:disabled) {
+  border-color: var(--fg);
+}
+.demo button.is-primary,
+.demo button[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg);
+}
+.demo button.is-primary:hover:not(:disabled) {
+  background: #f8c27a;
+  border-color: #f8c27a;
+}
+.demo button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Fields: a dark well inside the raised panel, like the landing meter tracks. */
+.demo input[type="text"],
+.demo input[type="url"],
+.demo input[type="number"],
+.demo select {
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--control-line);
+  border-radius: 2px;
+  background: var(--bg);
+  color: var(--fg);
+  font: 12px var(--mono);
+  transition: border-color 0.15s;
+}
+.demo input[type="number"] {
+  width: 5.5rem;
+}
+.demo input:hover:not(:disabled),
+.demo select:hover:not(:disabled) {
+  border-color: var(--fg-dim);
+}
+.demo input:focus-visible,
+.demo select:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+}
+.demo input:disabled,
+.demo select:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.demo select {
+  appearance: none;
+  padding-right: 30px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--fg-dim) 50%), linear-gradient(135deg, var(--fg-dim) 50%, transparent 50%);
+  background-position:
+    calc(100% - 16px) 50%,
+    calc(100% - 11px) 50%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+.demo select option {
+  background: var(--bg);
+  color: var(--fg);
+}
+
+/* A file input shows a console button and the chosen name. */
+.demo input[type="file"] {
+  font: 11px var(--mono);
+  color: var(--fg-dim);
+  max-width: 100%;
+}
+.demo input[type="file"]::file-selector-button {
+  min-height: 40px;
+  margin-right: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--control-line);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--fg);
+  font: 500 12px var(--body);
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+.demo input[type="file"]:hover::file-selector-button {
+  border-color: var(--fg);
+}
+
+/* Range: the landing console's thin track and bar thumb. */
+.demo input[type="range"] {
+  appearance: none;
+  background: transparent;
+  height: 28px;
+  margin: 0;
+  min-width: 120px;
+}
+.demo input[type="range"]::-webkit-slider-runnable-track {
+  height: 3px;
+  background: var(--control-line);
+}
+.demo input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 8px;
+  height: 18px;
+  margin-top: -7.5px;
+  background: var(--accent);
+  border: 0;
+  border-radius: 0;
+}
+.demo input[type="range"]::-moz-range-track {
+  height: 3px;
+  background: var(--control-line);
+}
+.demo input[type="range"]::-moz-range-thumb {
+  width: 8px;
+  height: 18px;
+  background: var(--accent);
+  border: 0;
+  border-radius: 0;
+}
+
+/* Checkbox: a square cell that fills with the accent, like a landing step. */
+.demo input[type="checkbox"] {
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--cell);
+  display: inline-grid;
+  place-content: center;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+.demo input[type="checkbox"]::after {
+  content: "";
+  width: 8px;
+  height: 4px;
+  border: solid var(--bg);
+  border-width: 0 0 2px 2px;
+  transform: translateY(-1px) rotate(-45deg);
+  opacity: 0;
+}
+.demo input[type="checkbox"]:checked {
+  background: var(--accent);
+}
+.demo input[type="checkbox"]:checked::after {
+  opacity: 1;
+}
+
+/* @audiorective/widgets theme variables: the widget sits as a dark well in the panel, with the orange data accent.
+   A demo may set --waveform-accent on one view to tell two views apart. */
+.demo {
+  --waveform-accent: var(--accent);
+  --waveform-font: 11px/1.45 var(--mono);
+  --waveform-foreground: var(--fg);
+  --waveform-muted: var(--fg-dim);
+  --waveform-background: var(--bg);
+  --waveform-surface: var(--bg);
+  --waveform-border: var(--line);
+  --waveform-control-background: transparent;
+  --waveform-control-border: var(--control-line);
+  --waveform-playhead: var(--fg);
+}
+/* The widgets hard-code a rounded corner; square them like the rest of the site. */
+.demo .ar-widget,
+.demo .ar-viewport,
+.demo .ar-widget button,
+.demo .ar-widget input,
+.demo .ar-widget select {
+  border-radius: 2px;
+}
+.demo .ar-widget button {
+  min-height: 32px;
+  font: 500 12px var(--body);
+}
+.demo .ar-widget button:hover:not(:disabled) {
+  border-color: var(--fg);
+}
+
+@media (max-width: 900px) {
+  .demo {
+    padding: 0 20px 72px;
+  }
+  .demo-head {
+    grid-template-columns: 1fr;
+    gap: 20px;
+    padding-top: 48px;
+  }
+  .demo-panel {
+    padding: 16px;
+  }
+}
+@media (max-width: 480px) {
+  .demo {
+    padding: 0 16px 64px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .demo *,
+  .demo input::file-selector-button {
+    transition: none !important;
+  }
+}

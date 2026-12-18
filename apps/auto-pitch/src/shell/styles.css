@@ -1,4 +1,4 @@
-/* auto-pitch shell styles (深夜錄音間). Plain global CSS, as in the other shells. */
+/* auto-pitch shell styles (late-night recording booth). Plain global CSS, as in the other shells. */
 :root {
   --bg: #140d1a;
   --card: #1b1222;
@@ -60,6 +60,8 @@ button {
 }
 .onair {
   position: relative;
+  flex: none;
+  white-space: nowrap;
   padding: 8px 16px;
   border-radius: 8px;
   border: 2px solid #4a3a58;

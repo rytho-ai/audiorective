@@ -5,7 +5,9 @@ import { padToParams, paramsToPad } from "./padCoordinates";
 
 export async function mountPad(host: HTMLElement, engine: LandingEngine) {
   const app = new Application();
-  await app.init({ backgroundAlpha: 0, resizeTo: host, antialias: true, preference: "webgl" });
+  const resolution = Math.min(window.devicePixelRatio || 1, 2);
+  await app.init({ backgroundAlpha: 0, resizeTo: host, autoDensity: true, resolution, antialias: true, preference: "webgl" });
+  const accent = 0xf4af53;
   host.appendChild(app.canvas);
   app.canvas.setAttribute("aria-hidden", "true");
   const graph = new Graphics();
@@ -34,21 +36,30 @@ export async function mountPad(host: HTMLElement, engine: LandingEngine) {
     }
     if (!reducedMotion.matches) {
       engine.analyser.readFrequencies(spectrum);
-      spectrum.forEach((v, i) =>
-        graph
-          .rect((i * w) / spectrum.length, h - (v / 255) * h * 0.6, Math.max(1, w / spectrum.length - 2), (v / 255) * h * 0.6)
-          .fill({ color: 0x8dbda8, alpha: 0.45 }),
-      );
+      // Snap both edges to device pixels to keep narrow bars crisp on small screens.
+      const step = (w * resolution) / spectrum.length;
+      const gap = Math.round(resolution);
+      spectrum.forEach((v, i) => {
+        if (!v) return;
+        const left = Math.round(i * step);
+        const width = Math.max(1, Math.round((i + 1) * step) - left - gap);
+        const height = (v / 255) * h * 0.6;
+        graph.rect(left / resolution, h - height, width / resolution, height);
+      });
+      graph.fill({ color: accent, alpha: 0.78 });
     }
     graph
       .moveTo(x * (w - 16) + 8, 0)
       .lineTo(x * (w - 16) + 8, h)
-      .stroke({ color: 0xf4af53, alpha: 0.5, width: 1 });
+      .stroke({ color: accent, alpha: 0.5, width: 1 });
     graph
       .moveTo(0, y * (h - 16) + 8)
       .lineTo(w, y * (h - 16) + 8)
-      .stroke({ color: 0xf4af53, alpha: 0.5, width: 1 });
-    graph.circle(x * (w - 16) + 8, y * (h - 16) + 8, 7).fill(0xf4af53);
+      .stroke({ color: accent, alpha: 0.5, width: 1 });
+    graph
+      .circle(x * (w - 16) + 8, y * (h - 16) + 8, 7)
+      .fill(accent)
+      .stroke({ color: 0x212522, width: 2 });
   };
   app.ticker.add(draw);
   let pointer: number | null = null;

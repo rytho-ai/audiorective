@@ -2,7 +2,7 @@
 // (reply, resolve / reopen, jump, delete with a confirmation), the list panel (filters, click-to-reveal), undo / redo, the
 // assistant's own comment in the agent colour, track deletion, and save / reopen through a .dawproject.
 //  - UI: comment mode (C), composer (Ctrl+Enter / Escape), badges, ruler pins, header count, panel, thread
-//  - data: comments live in the song's studio.comments extension, authored by the writer's id (the person / 助理)
+//  - data: comments live in the song's studio.comments extension, authored by the writer's id (the person / Assistant)
 import { readFile } from "node:fs/promises";
 import { assert, fileMenu, run, waitToast, zipEntries } from "./lib.mjs";
 
