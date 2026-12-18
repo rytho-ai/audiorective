@@ -2,6 +2,8 @@
 
 A browser DJ console: two decks, a mixer with a crossfader, a library of analysed tracks, beat FX and a headphone cue. One engine and one app state sit under several layouts (console, simple and platter) and skins, so switching layout, skin or language never interrupts the music. The sound is the `@audiorective/*` packages; the page is plain DOM and canvas, with an English and a Traditional Chinese UI.
 
+Open **ARC-2** in the top bar (or append `?controller` to the app URL) for a hardware controller with two jog wheels. Start A, sync and start B, then drag the bottom crossfader toward B. Drag a wheel to scratch, drag a knob vertically to adjust it, or double-click to reset it. Choose Hot Cue, Loop, Jump or Pitch above the pads. Right-click a Hot Cue pad to clear its cue. Switch to Library to load music or Perform for the regular layout. Playback continues across views.
+
 ```
 pnpm --filter @audiorective/dj-booth dev     # http://127.0.0.1:5391
 ```
