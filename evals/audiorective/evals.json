@@ -2045,9 +2045,10 @@
       "required_references": ["audiorective/references/daw.md"],
       "expectations": [
         "Passes a Promise<Blob> and the known recording layout to AudioMedia and places clips with project.addAudioMediaClip.",
-        "Uses Workspace.create with the project and allows playback before all recordings arrive.",
+        "Creates the workspace via Workspace.create and provides a way to play without awaiting all downloads. Starting all fetches first or waiting for drums alone is fine.",
         "Reads project.cells.pendingClipIds reactively to show which clips are waiting.",
-        "Uses project.edit for an undoable move and leaves delivery to the existing media objects without replacing clips or rewriting history.",
+        "Wraps project.moveClip in project.edit for an undoable move.",
+        "The promised media supplies the bytes in place. Check the code for absence of clip replacement and private history manipulation. No explicit statement is needed.",
         "Shows how to await just the drum recording's loaded promise before playback."
       ]
     }

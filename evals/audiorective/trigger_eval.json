@@ -202,5 +202,9 @@
   {
     "query": "Karaoke-style practice page for our choir app: a backing track plays while the singer's mic draws a live pitch line over the timeline, with the note and cents off showing large. The line has to sit where the singer actually heard the beat, and we need to tell them how far behind it can run. Gaps where they aren't singing a clear note.",
     "should_trigger": true
+  },
+  {
+    "query": "Our browser DAW waits for every remote recording to download before Play works. I want the ready tracks to play immediately, with the others joining at the right position as they arrive, even if someone moved a clip.",
+    "should_trigger": true
   }
 ]
