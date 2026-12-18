@@ -43,10 +43,10 @@ test("a link to a heading in another file resolves; a heading that lives elsewhe
 test("site routes and github blob links are checked against the tree", () => {
   const files = {
     "docs/a.md":
-      "[a](/docs/b)\n[b](/docs/nope)\n[c](https://github.com/audiorective/audiorective/blob/main/docs/b.md#own)\n[d](https://github.com/audiorective/audiorective/blob/main/docs/b.md#gone)\n[e](https://example.com/x)",
+      "[a](/docs/b)\n[b](/docs/nope)\n[c](https://github.com/audiorective/audiorective/blob/main/docs/b.md#own)\n[d](https://github.com/rytho-ai/audiorective/blob/main/docs/b.md#gone)\n[e](https://example.com/x)",
     "docs/b.md": "# Own\n",
   };
-  assert.deepEqual(problems(files), ["2:/docs/nope", "4:https://github.com/audiorective/audiorective/blob/main/docs/b.md#gone"]);
+  assert.deepEqual(problems(files), ["2:/docs/nope", "4:https://github.com/rytho-ai/audiorective/blob/main/docs/b.md#gone"]);
 });
 
 test("gallery pages and app launches must exist, including launches with query strings", () => {
@@ -56,4 +56,23 @@ test("gallery pages and app launches must exist, including launches with query s
     "apps/web/src/pages/apps.astro": "",
   };
   assert.deepEqual(problems(files), ["2:/showroom/apps/gone/", "4:/examples/"]);
+});
+
+test("published docs cannot reach repository files through parent paths", () => {
+  const files = {
+    "docs/a.md": "[bad](../CHANGELOG.md)\n[ok](https://github.com/rytho-ai/audiorective/blob/main/CHANGELOG.md)",
+    "CHANGELOG.md": "",
+    "apps/web/README.md": "[ok](../../CHANGELOG.md)",
+  };
+  assert.deepEqual(problems(files), ["1:../CHANGELOG.md"]);
+  assert.deepEqual(problems(files, "apps/web/README.md"), []);
+});
+
+test("hosted app links in READMEs resolve against the same catalog as site links", () => {
+  const files = {
+    "apps/test/README.md":
+      "[ok](https://audiorective-showroom.vercel.app/showroom/apps/test/?controller)\n[missing](https://audiorective-showroom.vercel.app/showroom/apps/missing/)",
+    "apps/web/src/data/apps.json": JSON.stringify([{ slug: "test" }]),
+  };
+  assert.deepEqual(problems(files, "apps/test/README.md"), ["2:https://audiorective-showroom.vercel.app/showroom/apps/missing/"]);
 });

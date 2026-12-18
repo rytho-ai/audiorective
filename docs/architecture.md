@@ -303,4 +303,4 @@ function TrackMatrix() {
 }
 ```
 
-The scene class is plain TypeScript, so you can test and mount it without React. See `apps/sequencer-poc/src/scene/SpatialScene.ts`.
+The scene class is plain TypeScript, so you can test and mount it without React. In [Earshot Gallery](/showroom/apps/earshot-gallery/), the [React view](https://github.com/rytho-ai/audiorective/blob/main/apps/earshot-gallery/src/App.tsx) calls [bindScene](https://github.com/rytho-ai/audiorective/blob/main/apps/earshot-gallery/src/engine/scene.ts) on mount and disposes the binding on unmount.

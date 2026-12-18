@@ -1,5 +1,7 @@
 # Draw to Music
 
+[Open Draw to Music](https://audiorective-showroom.vercel.app/showroom/apps/draw-to-music/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
+
 On your first visit, start playing from the guide or choose Explore first to enter silently. Press `H` to reopen it and `Esc` to close it.
 
 Switch between crayon and ink, draw a stroke, then erase part of it. The scan converts marks into notes. Open Paper & editing to move a shape or start a new sheet.

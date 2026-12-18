@@ -1,4 +1,6 @@
-# draw-synth (DRAWN · Draw your own synth): draw the wave, hear it
+# Draw Synth (DRAWN)
+
+[Open Draw Synth](https://audiorective-showroom.vercel.app/showroom/apps/draw-synth/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
 
 Draw one cycle of a wave on a glass dish (or the strip under it), or pull the spokes of its harmonics, and 12 plucked voices play it from a 16-step ring with a kick and a hat. The wave is replaced while notes
 sound, with no click. Four knobs (Rough, Smooth, Morph toward a sine across the bar, Release), three faders (Warp, Volume, Speed), phase-modulation FM (ratio and depth) and an

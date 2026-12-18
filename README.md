@@ -18,7 +18,7 @@ Paste this into Claude Code, Codex, Cursor or another coding agent, and replace 
 
 ```text
 Install the audiorective agent skills by running:
-npx skills add audiorective/audiorective --skill '*' -y
+npx skills add rytho-ai/audiorective --skill '*' -y
 Then read .agents/skills/audiorective/SKILL.md and follow it while you work.
 Build: a 16-step drum machine with a React UI.
 ```
@@ -110,19 +110,20 @@ All packages use the `@audiorective/` scope and are released together under one 
 
 [Try the examples](https://audiorective-showroom.vercel.app/examples/) to explore one technique at a time. Each example links to its source.
 
-| Example                                                                                     | What it shows                                                        | Main packages              |
-| ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | -------------------------- |
-| [Clip launcher](./apps/web/src/demos/launcher) (demo)                                       | Launch clips and scenes on the beat                                  | launcher, clock, sequencer |
-| [Livehouse PA](./apps/web/src/demos/livehouse) (demo)                                       | A 3D club you walk through; mix six spatial sources from a React HUD | core, react, playcanvas    |
-| [Step sequencer](./apps/web/src/demos/sequencer) (demo)                                     | A 16-step drum machine with latency compensation                     | clock, core, react         |
-| [FX chain](./apps/web/src/demos/fx-chain) (demo)                                            | Inserts, sends and dynamics; export a WAV offline                    | effects, core, react       |
-| [Music analysis](./apps/web/src/demos/analysis) (demo)                                      | Onsets, beats, key, chords and tags on one timeline                  | analysis, player           |
-| [Pixi visualizer](./apps/web/src/demos/pixi) (demo)                                         | A spectrum view with no binding package                              | core, analysis             |
-| [Waveform](./apps/web/src/demos/waveform) · [Piano roll](./apps/web/src/demos/midi) (demos) | Selection, audition and note editing views                           | widgets, midi              |
+| Example                                                  | What it shows                                          | Main packages                    |
+| -------------------------------------------------------- | ------------------------------------------------------ | -------------------------------- |
+| [MIDI Piano Roll](./apps/web/src/demos/midi)             | Record and edit a looping MIDI performance             | midi, widgets                    |
+| [Chop Sampler](./apps/web/src/demos/waveform)            | Slice a loop and play the pieces on pads               | widgets, player, pads            |
+| [Step Sequencer](./apps/web/src/demos/sequencer)         | Program a 16-step beat and test latency compensation   | clock, core, react               |
+| [Clip Launcher](./apps/web/src/demos/launcher)           | Launch clips and scenes on the beat                    | launcher, clock, sequencer, core |
+| [FX Pedalboard](./apps/web/src/demos/fx-chain)           | Reorder effects and export a WAV offline               | effects, core, react             |
+| [Music Analysis](./apps/web/src/demos/analysis)          | Follow beats, chords and a spectrogram during playback | analysis, player, core           |
+| [XY Synth](./apps/web/src/demos/pixi)                    | Play a polyphonic synth over a live spectrum in PixiJS | core, analysis                   |
+| [Livehouse PA Simulator](./apps/web/src/demos/livehouse) | Walk through a 3D club and mix six spatial sources     | core, react, playcanvas          |
 
 ## Apps
 
-[Browse playable apps](https://audiorective-showroom.vercel.app/apps/) by activity or search by package. Each project runs independently and uses the public packages.
+[Browse playable apps](https://audiorective-showroom.vercel.app/apps/) by activity (Instruments, Studio, Sound Art or Games & Worlds) or search by package. Each project runs independently and uses the public packages.
 
 | App                                             | What to try                                             | Main packages                                |
 | ----------------------------------------------- | ------------------------------------------------------- | -------------------------------------------- |
@@ -159,13 +160,13 @@ Two skills follow the [Agent Skills specification](https://agentskills.io/specif
 Install them into any compatible agent (Claude Code, Cursor, OpenCode, Cline, …) with the [skills CLI](https://github.com/vercel-labs/skills):
 
 ```sh
-npx skills add audiorective/audiorective
+npx skills add rytho-ai/audiorective
 ```
 
 Or as a [Claude Code plugin](https://code.claude.com/docs/en/discover-plugins):
 
 ```sh
-/plugin marketplace add audiorective/audiorective
+/plugin marketplace add rytho-ai/audiorective
 /plugin install audiorective@audiorective
 ```
 

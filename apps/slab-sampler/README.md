@@ -1,4 +1,6 @@
-# slab-sampler: a portrait performance sampler on audiorective
+# Slab Sampler
+
+[Open Slab Sampler](https://audiorective-showroom.vercel.app/showroom/apps/slab-sampler/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
 
 A browser sampler in the shape of a hand-held box (the device prints its name as SLAB): sixteen pads in ten banks, two effect buses, a step
 sequencer with sixteen patterns, always-on skip-back capture, resample, chop and project files. The box is a three.js scene; the sound is the

@@ -1,4 +1,6 @@
-# rhythm-game (Downbeat): a two-layout rhythm game on the library's clock
+# Rhythm Game (Downbeat)
+
+[Open Rhythm Game](https://audiorective-showroom.vercel.app/showroom/apps/rhythm-game/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
 
 Play a 50-second practice song in the browser on a drum line (notes roll from the right onto a drum; F / J centre, D / K rim, big notes need both keys) or on a
 five-lane highway (D F J K L, long notes are holds), each in two themes (Night drive, Paper cut). The song, both charts, the hit sounds, a latency

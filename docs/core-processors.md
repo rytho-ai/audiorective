@@ -107,7 +107,7 @@ Three engine members answer latency questions; see [`AudioEngine`](./core-engine
 - `engine.getPathLatency(proc)` gives the samples from `proc`'s output to the destination. It throws `LatencyUnknownError` for a processor that is in no graph.
 - `engine.time.heard` is the schedule time the listener is hearing now. Compare it, not `ctx.currentTime`, when you draw a playhead or quantize a recording. See [Time](./core-time.md).
 
-The [Step Sequencer demo](../apps/web/src/demos/sequencer) has a latency lab with compensation, bypass, a worklet latency you can adjust and a playhead that reads the clock's ruler at `time.heard`.
+The [Step Sequencer demo](https://github.com/rytho-ai/audiorective/tree/main/apps/web/src/demos/sequencer) has a latency lab with compensation, bypass, a worklet latency you can adjust and a playhead that reads the clock's ruler at `time.heard`.
 
 ## Spatial
 
