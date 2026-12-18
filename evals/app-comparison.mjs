@@ -41,25 +41,58 @@ const tasks = [
   ],
 ].map(([prompt, ...expectations], i) => ({ id: 201 + i, prompt, expectations }));
 export const holdout = [49, 80, 114, 205, 206];
-export function comparisonTasks(items) {
+// Keep the user task identical. Only L and M explicitly request the toolkit.
+function panelPrompt(prompt, variant) {
+  const task = prompt
+    .replace("In an Audiorective browser DAW", "In a browser DAW")
+    .replace("In an Audiorective DAW", "In a DAW")
+    .replace("my Audiorective Workspace", "my browser DAW project")
+    .replace("Use the audiorective packages from the repository; do not", "Do not")
+    .replace(" Use the audiorective packages from the repository.", "")
+    .replace(" I'm using @audiorective/effects.", "")
+    .replace(" with @audiorective/core", "")
+    .replace(" with Audiorective", "")
+    .replace(" using Audiorective", "")
+    .replace("an Audiorective island choir", "an island choir")
+    .replace("Use Audiorective to play", "Play")
+    .replace("Use Audiorective to build", "Build");
+  if (/audiorective/i.test(task)) throw Error("Named toolkit in discovery prompt");
+  const instruction = variant === "K" ? "" : " Use public @audiorective/* packages for the audio implementation.";
+  return (
+    task +
+    instruction +
+    " Package imports are allowed. Give one strict TypeScript module in a single ts code fence, using exported functions with typed parameters for inputs. Keep the answer concise. Do not run code."
+  );
+}
+
+export function comparisonTasks(items, variant) {
   const ids = [39, 44, 49, 60, 70, 76, 78, 80, 111, 113, 114, 120, 136, 157];
   const selected = ids.map((id) => items.find((x) => x.id === id));
   if (selected.some((x) => !x)) throw new Error("Missing comparison prompt");
   return [...selected, ...tasks].map(({ id, prompt, expectations }) => ({
     id,
     expectations,
-    prompt:
-      prompt +
-      " Give one self-contained strict TypeScript module in a single ts code fence, using exported functions with typed parameters for inputs. Keep the answer concise. Do not run code.",
+    prompt: ["K", "L", "M"].includes(variant)
+      ? panelPrompt(prompt, variant)
+      : prompt +
+        " Give one self-contained strict TypeScript module in a single ts code fence, using exported functions with typed parameters for inputs. Keep the answer concise. Do not run code.",
   }));
 }
 export function stageVariant(variant, src, dest) {
-  if (!/^[A-J]$/.test(variant)) throw new Error("Expected comparison A to J");
+  if (!/^[A-M]$/.test(variant)) throw new Error("Expected comparison A to M");
   if (variant === "A") return;
   copyResolved(src, dest);
-  if (variant === "I" || variant === "J") return;
+  if (["I", "J", "M"].includes(variant)) return;
   const path = join(dest, "SKILL.md");
   const baseline = readFileSync(path, "utf8");
+  if (variant === "K" || variant === "L") {
+    rmSync(join(dest, "references", "apps"), { recursive: true });
+    rmSync(join(dest, "references", "apps.md"));
+    const body = baseline.replace(/^- \*\*Building an interaction\?\*\*.*\n/m, "").replace(/## Interaction examples\n[^]*?(?=## Task guide)/, "");
+    if (body.includes("references/apps")) throw Error("Unexpected app route in package-only skill");
+    writeFileSync(path, body);
+    return;
+  }
   if (variant === "H") {
     writeFileSync(path, baseline.replace(/## Interaction examples\n[^]*?(?=## Task guide)/, ""));
     return;

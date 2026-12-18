@@ -152,6 +152,29 @@ node evals/report-app-comparison.mjs "$out"/{pilot,holdout}-?.json "$out"/{inlin
 
 Choose the candidate on the pilot tasks before examining the holdout. Compare the mean fraction of expectations met per graded reply, the count of fully correct replies and strict TypeScript checks. Report incomplete calls separately. Compare resource use among similarly accurate variants. Timing covers the solver alone. Token counts include cache writes and reads. The index, guide and source columns count replies with an explicit Read request for that path. They cannot prove comprehension or capture Grep-only access. Check reachability separately with the staging tests.
 
+### Separate discovery, API use and app examples
+
+Use a built checkout. These conditions share 20 user tasks, the same rubric and an explicit allowance for package imports. The historical A–J prompts include different instructions. Run their reports separately.
+
+| Condition          | User prompt                                        | Installed skill                                        |
+| ------------------ | -------------------------------------------------- | ------------------------------------------------------ |
+| K · Discovery      | Describes the job without naming Audiorective      | Package guides and task routes                         |
+| L · API affordance | Adds a request to use public Audiorective packages | Same as K                                              |
+| M · App reference  | Identical to L                                     | Also includes app links, the index, READMEs and source |
+
+```sh
+out=$(mktemp -d)
+for arm in K L M; do
+  node evals/run_functional_evals.mjs audiorective --comparison "$arm" \
+    --runs 3 --concurrency 6 --timeout 360 --json "$out/$arm.json"
+done
+node evals/report-app-comparison.mjs "$out"/{K,L,M}.json > "$out/report.json"
+```
+
+For K, report skill invocations and first-module toolkit imports separately. A solver can open the skill and still choose native audio. A valid native answer may also miss package-specific grading criteria. Compare K with L to measure sensitivity to the explicit request. Compare L with M to measure the effect of offering app references, including navigation. This comparison cannot isolate source code from the README or guarantee that a solver used either one.
+
+Use the same solver and grader settings across conditions. Count incomplete trials separately. Inspect the six interaction tasks (201–206) as a group alongside the full panel. Only two of those six have toolkit-specific rubric items, so use the full behavioral score for the subset. The task panel has been reused during skill development.
+
 ### Interpret the three scores
 
 Use `totals` for each variant, `summary` for pilot and holdout splits and `rows` to inspect individual replies. Run the report separately for snapshots with the same variant and task IDs. Incomplete calls stay outside all three aggregates.

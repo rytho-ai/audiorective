@@ -200,7 +200,7 @@ export async function main(args = process.argv.slice(2), { codexCall = callCodex
   const usage = (msg) => {
     if (msg) console.error(`error: ${msg}`);
     console.error(
-      "usage: node evals/run_functional_evals.mjs <skill-name> [--skill-dir d] [--comparison A..J] [--ids a,b] [--limit n] [--runs n] [--concurrency n] [--timeout s] [--model m] [--grader-model m] [--json f] [--backend claude|codex] [--reasoning-effort e] [--grader-reasoning-effort e] [--user-settings]",
+      "usage: node evals/run_functional_evals.mjs <skill-name> [--skill-dir d] [--comparison A..M] [--ids a,b] [--limit n] [--runs n] [--concurrency n] [--timeout s] [--model m] [--grader-model m] [--json f] [--backend claude|codex] [--reasoning-effort e] [--grader-reasoning-effort e] [--user-settings]",
     );
     process.exit(2);
   };
@@ -230,8 +230,8 @@ export async function main(args = process.argv.slice(2), { codexCall = callCodex
   if (backend === "codex" && args.includes("--user-settings")) usage("--user-settings is unavailable for isolated Codex evals");
   const comparison = opt("comparison", null);
   if (args.includes("--comparison") && !comparison) usage("Missing comparison variant");
-  if (comparison && (skillName !== "audiorective" || backend !== "claude" || args.includes("--user-settings") || !/^[A-J]$/.test(comparison)))
-    usage("Comparison requires audiorective, Claude project-only settings and A through J");
+  if (comparison && (skillName !== "audiorective" || backend !== "claude" || args.includes("--user-settings") || !/^[A-M]$/.test(comparison)))
+    usage("Comparison requires audiorective, Claude project-only settings and A through M");
   const jsonOut = opt("json", null);
   // By default only the throwaway project's settings load, so the run measures the skill and not the
   // maintainer's installed plugins, user skills, CLAUDE.md or memory. --user-settings opts back in.
@@ -252,7 +252,7 @@ export async function main(args = process.argv.slice(2), { codexCall = callCodex
 
   if (!existsSync(join(skillDir, "SKILL.md"))) usage(`no SKILL.md in ${skillDir}`);
   let evalSet = JSON.parse(readFileSync(join(here, skillName, "evals.json"), "utf8")).evals;
-  if (comparison) evalSet = comparisonTasks(evalSet);
+  if (comparison) evalSet = comparisonTasks(evalSet, comparison);
   if (ids) evalSet = evalSet.filter((e) => ids.includes(e.id));
   evalSet = evalSet.slice(0, limit);
   if (evalSet.length === 0) usage(`no matching evals in evals/${skillName}/evals.json`);

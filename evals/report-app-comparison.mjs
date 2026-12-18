@@ -26,7 +26,8 @@ const apiCriteria = new Map([
   [201, [1]],
   [203, [3]],
 ]);
-const panel = comparisonTasks(JSON.parse(readFileSync(new URL("./audiorective/evals.json", import.meta.url), "utf8")).evals);
+const cases = JSON.parse(readFileSync(new URL("./audiorective/evals.json", import.meta.url), "utf8")).evals;
+const panel = comparisonTasks(cases);
 function apiChecks(item) {
   const numbers = apiCriteria.get(item.id);
   if (!numbers || !item.expectations) return [];
@@ -95,10 +96,23 @@ export function summarize(files) {
   const keys = new Set();
   const prompts = new Map();
   for (const { comparison, results } of files) {
-    if (!comparison) throw Error("Expected --comparison output");
+    if (!/^[A-M]$/.test(comparison)) throw Error("Expected --comparison output");
+    const controlled = ["K", "L", "M"].includes(comparison);
+    const expected = controlled ? comparisonTasks(cases, comparison) : [];
     for (const item of results) {
-      if (prompts.has(item.id) && prompts.get(item.id) !== item.prompt) throw Error("Mismatched task " + item.id);
-      prompts.set(item.id, item.prompt);
+      // K omits the package request. Verify each exact prompt before matching by task.
+      const canonical = expected.find((t) => t.id === item.id);
+      if (
+        controlled &&
+        (!canonical ||
+          canonical.prompt !== item.prompt ||
+          canonical.expectations.some((text, i) => item.expectations?.[i]?.text !== text) ||
+          item.total !== canonical.expectations.length)
+      )
+        throw Error("Mismatched controlled task " + item.id);
+      const prompt = controlled ? "controlled:" + item.id : item.prompt;
+      if (prompts.has(item.id) && prompts.get(item.id) !== prompt) throw Error("Mismatched task " + item.id);
+      prompts.set(item.id, prompt);
       const key = comparison + "-" + item.id;
       if (keys.has(key)) throw Error("Duplicate task " + key);
       keys.add(key);
@@ -137,7 +151,7 @@ export function summarize(files) {
   const summary = [];
   const totals = [];
   for (const split of ["pilot", "holdout", "all"])
-    for (const variant of "ABCDEFGHIJ") {
+    for (const variant of "ABCDEFGHIJKLM") {
       const runs = rows.filter((r) => (split === "all" || r.split === split) && r.variant === variant);
       if (!runs.length) continue;
       const done = runs.filter((r) => r.score !== null);

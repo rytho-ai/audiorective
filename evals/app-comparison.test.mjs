@@ -18,7 +18,7 @@ function stage(t, variant) {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const dest = join(root, "audiorective");
   let input = skill;
-  if (!["H", "I", "J"].includes(variant)) {
+  if (!["H", "I", "J", "K", "L", "M"].includes(variant)) {
     // Exercise the old layout even in a shallow checkout without the baseline commit.
     input = mkdtempSync(join(tmpdir(), "baseline-"));
     t.after(() => rmSync(input, { recursive: true, force: true }));
@@ -201,4 +201,56 @@ test("API scores use explicit toolkit criteria, never import presence or unrelat
   assert.equal(rows.find((r) => r.id === 203 && r.run === 2).apiScore, null);
   results.find((r) => r.id === 203).expectations[2].text = "New criterion";
   assert.throws(() => summarize(input), /API rubric changed/);
+});
+
+test("discovery varies only the package request and app access varies only the references and their routes", (t) => {
+  const cases = JSON.parse(read(join(repo, "evals/audiorective/evals.json"))).evals;
+  const [k, l, m] = ["K", "L", "M"].map((v) => comparisonTasks(cases, v));
+  assert.deepEqual(l, m);
+  assert.equal(k.length, 20);
+  for (const [i, task] of k.entries()) {
+    assert.doesNotMatch(task.prompt, /audiorective|self-contained/i);
+    assert.match(task.prompt, /Package imports are allowed/);
+    assert.equal(
+      l[i].prompt,
+      task.prompt.replace(
+        " Package imports are allowed.",
+        " Use public @audiorective/* packages for the audio implementation. Package imports are allowed.",
+      ),
+    );
+    assert.deepEqual(task.expectations, l[i].expectations);
+  }
+  const [discovery, api, full] = ["K", "L", "M"].map((v) => stage(t, v));
+  assert.equal(read(join(discovery, "SKILL.md")), read(join(api, "SKILL.md")));
+  assert.equal(read(join(full, "SKILL.md")), read(join(skill, "SKILL.md")));
+  for (const dir of [discovery, api]) {
+    assert.doesNotMatch(read(join(dir, "SKILL.md")), /references\/apps/);
+    for (const name of ["apps", "apps.md"]) assert(!existsSync(join(dir, "references", name)));
+    for (const name of readdirSync(join(full, "references"))) {
+      if (name === "apps.md" || name === "apps") continue;
+      assert.equal(read(join(dir, "references", name)), read(join(full, "references", name)), name);
+    }
+  }
+  const files = ["K", "L", "M"].map((comparison, i) => {
+    const { id, prompt, expectations } = [k, l, m][i][0];
+    return {
+      comparison,
+      results: [
+        {
+          id,
+          prompt,
+          total: expectations.length,
+          expectations: expectations.map((text) => ({ text })),
+          trials: [{ error: "timeout" }],
+          answers: [null],
+        },
+      ],
+    };
+  });
+  assert.deepEqual(
+    summarize(files).totals.map((s) => s.variant),
+    ["K", "L", "M"],
+  );
+  files[2].results[0].prompt = k[0].prompt;
+  assert.throws(() => summarize(files), /Mismatched controlled task/);
 });
