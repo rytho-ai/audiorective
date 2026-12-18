@@ -169,3 +169,35 @@ describe("file-backed audio", () => {
     await expect(media.readFrames(0, 1)).rejects.toThrow("non-finite PCM samples");
   });
 });
+
+test("deferred PCM validates the window and reports rejected downloads to readers", async () => {
+  const short = new AudioMedia(Promise.resolve(new Blob([new Uint8Array(7)])), 48000, 1, 2);
+  expect(short.pending).toBe(true);
+  await expect(short.readFrames(0, 1)).rejects.toThrow("valid PCM frame window");
+  expect(short.pending).toBe(false);
+  const failed = new AudioMedia(Promise.reject(new Error("offline")), 48000, 1, 2);
+  await expect(failed.loaded).rejects.toThrow("offline");
+  await expect(failed.peaks()).rejects.toThrow("offline");
+  expect(failed.pending).toBe(false);
+});
+
+test("a streamed save waits for the same deferred recording as its clips", async () => {
+  let deliver!: (blob: Blob) => void;
+  const media = new AudioMedia(
+    new Promise<Blob>((resolve) => {
+      deliver = resolve;
+    }),
+    4,
+    1,
+    4,
+  );
+  const project = new Project();
+  const track = project.addTrack("Take", "audio");
+  project.addAudioMediaClip(track.id, media, 0);
+  const saving = archive(project);
+  deliver(new Blob([new Float32Array([0, 0.25, 0.5, 0.75]).buffer]));
+  const reopened = await openDawProjectBlob(await saving);
+  const clip = reopened.project.tracks[0].clips[0];
+  if (clip.kind !== "audio" || !clip.media) throw new Error("Expected media clip");
+  expect((await clip.media.readFrames(0, 4))[0]).toEqual(new Float32Array([0, 0.25, 0.5, 0.75]));
+});

@@ -47,6 +47,34 @@ Most edits are methods on `Project`. Playback, live notes and rendering live on 
 | Save, open, render, export stems and MIDI              | `openWorkspace`, `saveWorkspace`, `renderSession`, `renderStems`, `importMidiFile`, … | [Save and reopen a project](./daw-files.md#save-and-reopen-a-project), [Render a session, export WAV](./daw-files.md#render-a-session-export-wav), [Exchange with other DAWs](./daw-files.md#exchange-with-other-daws)                        |
 | Shared selection, extensions, custom operations        | `selectionFor`, `defineExtension`, `defineOperation`                                  | [Share what is selected](./daw-editing.md#share-what-is-selected), [Extensions](./daw-editing.md#extensions)                                                                                                                                  |
 
+## Play while recordings download
+
+When your server knows each recording’s sample rate, channel count and frame count, start the downloads and build the timeline immediately. Pass each download to `AudioMedia` and use `Workspace.create` to play the project.
+
+```typescript
+import { AudioMedia, Project, Workspace } from "@audiorective/daw";
+
+const project = new Project();
+const track = project.addTrack("Vocals", "audio");
+const bytes = fetch("/takes/vocals.f32").then((response) => {
+  if (!response.ok) throw new Error("Could not download vocals");
+  return response.blob();
+});
+// Two channels, ten seconds at 48 kHz, interleaved little-endian float32 PCM.
+const vocals = new AudioMedia(bytes, 48000, 2, 480000);
+project.addAudioMediaClip(track.id, vocals, 0);
+const workspace = await Workspace.create(context, project, { destination: context.destination });
+const waiting = project.cells.pendingClipIds;
+console.log(waiting.value);
+const unsubscribe = waiting.subscribe((ids) => console.log("Waiting for audio", ids));
+await workspace.play();
+// Call unsubscribe() when the view closes.
+```
+
+The Arrangement plays ready tracks immediately. A late recording joins at the current song position, even after a seek or loop. Session slots become launchable once their audio has been read. Delivery leaves edits and undo history intact. Offline mixes and streamed saves wait for the audio they need.
+
+To wait for just the vocals before pressing Play, await `vocals.loaded` first. Handle a rejected download there, too. For compressed files, decode to PCM before delivery. Opening a compressed entry inside a `.dawproject` still uses [the file loader](./daw-files.md).
+
 ## Exports
 
 Every name below is exported by the entry named in its heading, and nothing else is. `pnpm check:exports` fails when a list and the package's built declarations differ; `node scripts/check-exports.mjs --write` regenerates it.

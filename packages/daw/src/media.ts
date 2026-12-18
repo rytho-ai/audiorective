@@ -1,3 +1,5 @@
+import { Cell } from "@audiorective/core";
+
 /** The fields of a recorder chunk that media storage reads; a recorder's output satisfies it. */
 export type AudioMediaChunk = Readonly<{
   /** Absolute capture frame index per channel; successive chunks must be consecutive. */
@@ -50,9 +52,14 @@ export const encodedFileOf = (media: AudioMedia): Readonly<{ blob: Blob; path: s
  */
 export class AudioMedia {
   private disposed = false;
+  private source?: Blob;
+  private readonly waiting?: Cell<boolean>;
+  /** Resolves to the backing bytes. Rejects on download failure or if the declared PCM window does not fit. */
+  readonly loaded: Promise<Blob>;
+
+  /** Pass a promise for interleaved little-endian float32 PCM to open a project before a recording arrives. The frame layout must be known up front. */
   constructor(
-    /** The bytes: interleaved little-endian float32 frames starting at `byteOffset` (a compressed file for pending media). */
-    readonly blob: Blob,
+    blob: Blob | Promise<Blob>,
     /** Hertz; a positive integer. */
     readonly sampleRate: number,
     /** Channels per frame, an integer from 1 to 32. */
@@ -74,17 +81,34 @@ export class AudioMedia {
       frameCount < 1 ||
       !Number.isSafeInteger(byteOffset) ||
       byteOffset < 0 ||
-      (!creatingEncoded && byteOffset + frameCount * channelCount * 4 > blob.size)
+      !Number.isSafeInteger(byteOffset + frameCount * channelCount * 4)
     )
       throw new RangeError("AudioMedia needs a valid PCM frame window.");
+    const encoded = creatingEncoded;
+    const accept = (bytes: Blob) => {
+      if (!encoded && byteOffset + frameCount * channelCount * 4 > bytes.size) throw new RangeError("AudioMedia needs a valid PCM frame window.");
+      this.source = bytes;
+      return bytes;
+    };
+    if ("then" in blob) {
+      const waiting = (this.waiting = new Cell(true));
+      this.loaded = blob.then(accept).finally(() => {
+        waiting.value = false;
+      });
+      // A download can fail before the first clip is scheduled. Readers still receive the rejection.
+      void this.loaded.catch(() => undefined);
+    } else this.loaded = Promise.resolve(accept(blob));
   }
 
-  /**
-   * True for audio an opened DAWproject file stores compressed that the browser has not decoded yet: its clips exist and can be moved, trimmed and saved,
-   * but cannot be read or played. `openWorkspace`, `openWorkspace` and `workspace.open` decode it before the song starts, so a Workspace never holds a pending clip.
-   */
+  /** The backing file. Await `loaded` before synchronous access to a deferred recording. */
+  get blob(): Blob {
+    if (!this.source) throw new Error("AudioMedia bytes unavailable. Await media.loaded first.");
+    return this.source;
+  }
+
+  /** True while awaiting PCM bytes or for a compressed archive entry awaiting browser decoding by `openWorkspace`. */
   get pending(): boolean {
-    return encodedFiles.has(this);
+    return this.waiting?.value ?? encodedFiles.has(this);
   }
 
   /** Release caller-owned temporary storage after no clips or undo states refer to it. */
@@ -108,7 +132,9 @@ export class AudioMedia {
     )
       throw new RangeError("AudioMedia read needs a valid frame window.");
     const stride = this.channelCount * 4;
-    const bytes = await this.blob.slice(this.byteOffset + startFrame * stride, this.byteOffset + (startFrame + frameCount) * stride).arrayBuffer();
+    const blob = this.source ?? (await this.loaded);
+    if (this.disposed) throw new Error("AudioMedia is disposed.");
+    const bytes = await blob.slice(this.byteOffset + startFrame * stride, this.byteOffset + (startFrame + frameCount) * stride).arrayBuffer();
     if (bytes.byteLength !== frameCount * stride) throw new Error("AudioMedia asset ended before its declared frame count.");
     const view = new DataView(bytes);
     const channels = Array.from({ length: this.channelCount }, () => new Float32Array(frameCount));
@@ -121,7 +147,7 @@ export class AudioMedia {
     return channels;
   }
 
-  /** Reduce a frame window to display peaks without decoding the whole asset at once. The frame range of a clip is its retained window: `clip.startFrame` and `clip.frameCount`. Rejects for pending media. */
+  /** Reduce a frame window to display peaks without decoding the whole asset at once. The frame range of a clip is its retained window: `clip.startFrame` and `clip.frameCount`. Waits for deferred PCM. Rejects for undecoded archive entries. */
   async peaks(startFrame = 0, frameCount = this.frameCount): Promise<{ min: Float32Array; max: Float32Array; duration: number }> {
     if (
       !Number.isInteger(startFrame) ||

@@ -1516,6 +1516,8 @@ export class Project {
   readonly cells: Readonly<{
     /** Counts structural commits. A note edit belongs to `MidiClip.midi` and does not advance it; read `content` to notice every saved change. */
     revision: ReadonlyCell<number>;
+    /** Arrangement and Session clip IDs waiting for media. Delivery changes this list without creating an edit or advancing the version. */
+    pendingClipIds: ReadonlyCell<readonly string[]>;
     /** One version across structure and individual note edits, and every mixer change made inside an edit. Pass it to `applyEdits` as `expectedVersion`. A mixer value written directly (a fader, pan, mute, solo, macro, device parameter or master level moved outside `edit` and `applyEdits`) and a live plug-in state capture during a save do not advance it, so a continuous fader sweep does not make another writer's `expectedVersion` stale. */
     version: ReadonlyCell<ProjectVersion>;
     /** The labels of the next undo and redo, when there is one. */
@@ -1601,6 +1603,16 @@ export class Project {
     const instance = `${(nextProjectInstance++).toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
     this.cells = Object.freeze({
       revision: readonlyCell(() => store.value.revision),
+      pendingClipIds: readonlyCell(() => {
+        const state = store.value;
+        const ids: string[] = [];
+        const collect = (clip: ProjectClip) => {
+          if (clip.kind === "audio" && clip.media?.pending) ids.push(clip.id);
+        };
+        for (const track of state.tracks) track.clips.forEach(collect);
+        state.session.slots.forEach(collect);
+        return Object.freeze(ids);
+      }),
       version: readonlyCell(() => {
         const state = store.value;
         return `${instance}:${state.edits}:${this.noteRevisions(state) - this.spentNoteRevisions}` as ProjectVersion;
