@@ -1,3 +1,4 @@
+import { clock, drawDeck } from "./display";
 import type { Mount } from "../../core/features";
 import type { DeckCtl } from "../../state/deckctl";
 import angleImage from "./angle.webp";
@@ -160,13 +161,13 @@ export const mount: Mount = (root, app) => {
         g.save();
         g.translate(x + (vertical ? 0 : pos), z + (vertical ? pos : 0));
         if (!vertical) g.rotate(Math.PI / 2);
-        rect(0, 2, 41, 22, 3, "#090a0c");
+        rect(1, 4, 42, 22, 2, "#050506aa");
+        rect(0, 1, 40, 21, 2, "#090a0c");
         const grad = g.createLinearGradient(0, -10, 0, 10);
-        grad.addColorStop(0, "#777a80");
-        grad.addColorStop(0.15, "#404247");
-        grad.addColorStop(1, "#191b20");
-        rect(0, 0, 39, 19, 2, grad);
-        rect(0, 0, 37, 2, 0, "#ececea");
+        ["#a2a2a4", "#444549", "#222328", "#101115", "#202124", "#070809"].forEach((c, i) => grad.addColorStop(i / 5, c));
+        rect(0, 0, 38, 19, 2, grad);
+        rect(0, -1, 37, 2, 0.25, "#f6f6f4");
+        rect(0, 7, 35, 0.8, 0.3, "#67686a");
         g.restore();
       }),
     );
@@ -176,7 +177,6 @@ export const mount: Mount = (root, app) => {
   const setMix = (v: number) => {
     app.commands.run("xfader.set", "down", { position: v });
   };
-  const clock = (t: number) => String(Math.floor(t / 60)).padStart(2, "0") + ":" + String(Math.floor(t % 60)).padStart(2, "0");
   const modes = ["HOT CUE", "LOOP", "JUMP", "PITCH"],
     padColors = ["#278cff", "#ffad22", "#3fe6b8", "#c684ff"];
   const labelColor = "#e3e4e6",
@@ -226,12 +226,15 @@ export const mount: Mount = (root, app) => {
     overlays.push(() =>
       layer(height + 9.5, () => {
         const on = lit();
-        if (on) illuminate(x, z, w - 2, h - 2, color, 0.88);
-        else {
-          rect(x, z, w - 1, h - 2, 3, "#212327");
-          rect(x, z - h / 2 + 1, w - 5, 1, 0.4, "#73777a");
-        }
-        text(g, typeof title === "function" ? title() : title, x, z, Math.min(11, h * 0.5), on ? "#0d1117" : labelColor);
+        rect(x, z + 2, w + 3, h + 4, 3, "#050507");
+        const edge = g.createLinearGradient(x, z - h / 2, x, z + h / 2);
+        edge.addColorStop(0, "#65666b");
+        edge.addColorStop(0.17, "#303236");
+        edge.addColorStop(1, "#141518");
+        rect(x, z, w, h, 2, edge);
+        if (on) illuminate(x, z + h / 2 - 1.5, w - 2, 3, color, 1);
+        else rect(x, z + h / 2 - 1.5, w - 3, 1, 0.3, "#4b4c4f");
+        text(g, typeof title === "function" ? title() : title, x, z - 0.65, Math.min(10, h * 0.51), on ? color : labelColor);
       }),
     );
     return b;
@@ -252,24 +255,53 @@ export const mount: Mount = (root, app) => {
         }
         g.stroke();
         g.restore();
-        {
-          g.beginPath();
-          g.arc(x, z, r - 4, 0, 2 * PI);
-          g.fillStyle = on ? color : r < 18 ? "#191b20" : "#36383d";
-          g.fill();
-        }
-        text(g, title, x, z, r < 18 ? 10 : 15, on ? "#151515" : r < 18 ? color : "#fff");
+        g.save();
+        g.beginPath();
+        g.arc(x, z, r - 4, 0, PI * 2);
+        g.clip();
+        const metal = g.createConicGradient(0.43, x, z);
+        ["#47484b", "#e5e6e8", "#858689", "#f8f9fc", "#53545a", "#dedfe1", "#87888a", "#eff0f2", "#47484b"].forEach((c, j) =>
+          metal.addColorStop(j / 8, c),
+        );
+        rect(x, z, 2 * r, 2 * r, 0, metal);
+        text(g, title, x, z, r < 18 ? 9 : 13, "#0a0b0e");
+        g.restore();
       }),
     );
   }
   function jog(x: number, z: number, i: number, ctl: () => DeckCtl) {
     const side = sides[i];
+    // Cache the radial machining lines and reflected strip lights in world space.
+    const finish = document.createElement("canvas");
+    finish.width = finish.height = 640;
+    const brush = finish.getContext("2d")!;
+    brush.translate(320, 320);
+    const shine = brush.createConicGradient(i ? 0.24 : 0.47, 0, 0);
+    ["#040408ab", "#ccd9ed40", "#05050770", "#060709b5", "#f0f6ff49", "#03040994", "#040408ab"].forEach((c, j) =>
+      shine.addColorStop([0, 0.155, 0.26, 0.48, 0.68, 0.81, 1][j], c),
+    );
+    brush.beginPath();
+    brush.arc(0, 0, 319, 0, 2 * PI);
+    brush.fillStyle = shine;
+    brush.fill();
+    for (let r = 155; r < 320; r += 2.1) {
+      brush.beginPath();
+      brush.strokeStyle = "rgba(0,0,0," + (0.12 + 0.09 * Math.sin(r * 12)) + ")";
+      brush.arc(0, 0, r, 0, PI * 2);
+      brush.stroke();
+    }
     overlays.push(() =>
       layer(34, () => {
         const t = ctl().deck.positionAt(),
           a = (t * 2 * PI) / 1.8;
         g.save();
         g.translate(x, z);
+        g.drawImage(finish, -108, -108, 216, 216);
+        g.beginPath();
+        g.arc(0, 0, 109, 0, 2 * PI);
+        g.lineWidth = 1.4;
+        g.strokeStyle = colors[i];
+        g.stroke();
         for (const [r, c] of [
           [53, "#16171a"],
           [50, "#05070b"],
@@ -287,6 +319,7 @@ export const mount: Mount = (root, app) => {
           g.fillRect(-1, -45, 2, j % 5 ? 7 : 11);
         }
         g.rotate(a);
+        rect(0, -101, 2, 10, 0.4, "#eaf5ff");
         illuminate(0, -39, 6, 16, colors[i]);
         g.rotate(-a);
         text(g, side, 0, -7, 18, colors[i]);
@@ -533,25 +566,32 @@ export const mount: Mount = (root, app) => {
       overlays.push(() =>
         layer(12, () => {
           const active = [c().hotcues.value[j] != null, c().loopBeats.value === value(), false, c().keyShift.value === value()][mode[i]];
-          illuminate(px, 284, 50, 32, padColors[mode[i]], active ? 1 : 0.65);
-          rect(px, 274, 46, 10, 2, "#ffffff23");
-          text(g, String(value()), px, 284, 14, active ? "#101419" : "white");
+          const tint = padColors[mode[i]];
+          const light = g.createRadialGradient(px - 2, 281, 1, px, 287, 30);
+          light.addColorStop(0, active ? "#fffffb" : "#e0f5ff");
+          light.addColorStop(0.65, tint);
+          light.addColorStop(1, tint + "70");
+          rect(px, 285, 51, 33, 3, tint + "85");
+          rect(px, 282, 50, 31, 3, light);
+          rect(px, 267.5, 45, 1, 0.3, "#ffffff88");
+          if (active) illuminate(px, 299, 45, 2, "#ffffff");
+          text(g, String(value()), px, 282, 13, "#121d30");
         }),
       );
     });
     overlays.push(() =>
       layer(1, () => {
-        const sx = x - 57;
-        rect(sx, -190, 196, 53, 4, "#07090d");
+        const sx = x - 63;
+        rect(sx, -190, 184, 53, 4, "#07090d");
         g.save();
         g.beginPath();
-        g.rect(sx - 93, -214, 186, 46);
+        g.rect(sx - 88, -214, 176, 46);
         g.clip();
-        text(g, c().track.value?.title || "Load in Library", sx - 89, -199, 15, "white", "left");
+        text(g, c().track.value?.title || "Load in Library", sx - 84, -199, 15, "white", "left");
         text(
           g,
-          (c().effectiveBpm || 0).toFixed(1) + " BPM    " + clock(c().deck.positionAt()) + "    KEY " + c().keyShift.value,
-          sx - 89,
+          (c().effectiveBpm || 0).toFixed(1) + " BPM    " + clock(c().deck.positionAt()) + "    SHIFT " + c().keyShift.value,
+          sx - 84,
           -180,
           11,
           colors[i],
@@ -760,47 +800,12 @@ export const mount: Mount = (root, app) => {
       text(g, "A U D I O R E C T I V E", 0, -312, 12, "#f9fafc");
       text(g, "ZOOM", -192, -275, 10);
       rect(0, -221, 331, 158, 4, "#04060a");
-      app.decks.forEach((c, i) => {
-        const t = c.deck.positionAt(),
-          p = c.peaks?.fine,
-          s = (324 * zoom) / (6 * c.tempo),
-          y = -258 + i * 76,
-          mid = y + 9;
-        text(g, sides[i] + "   " + (c.track.value?.title || "Empty").slice(0, 20), -156, y - 25, 13, colors[i], "left");
-        text(g, (c.effectiveBpm || 0).toFixed(1) + " BPM     " + clock(t), 155, y - 25, 12, "#ffffff", "right");
-        g.save();
-        g.beginPath();
-        g.rect(-162, y - 15, 324, 49);
-        g.clip();
-        rect(0, mid, 324, 49, 0, "#101620");
-        if (c.grid && c.grid.period > 0) {
-          const step = c.grid.period;
-          for (let j = Math.floor((t - 92 / s - c.grid.t0) / step); j < (t + 232 / s - c.grid.t0) / step; j++) {
-            const bx = -70 + (c.grid.t0 + j * step - t) * s;
-            rect(bx, mid, 1, 48, 0, j % 4 ? "#344152" : "#8092a4");
-          }
-        }
-        const loop = c.deck.cells.loop.value;
-        if (loop) {
-          g.fillStyle = "#ffcd4244";
-          g.fillRect(-70 + (loop.start - t) * s, y - 15, (loop.end - loop.start) * s, 49);
-        }
-        if (p) {
-          const rate = p.sampleRate / p.framesPerPeak;
-          for (let x = -162; x < 162; x++) {
-            const k = Math.floor((t + (x + 70) / s) * rate);
-            let a = 0;
-            for (let n = Math.max(0, k); n < Math.min(k + rate / s, p.max.length); n++) a = Math.max(a, p.max[n] - p.min[n]);
-            const h = Math.min(23, Math.sqrt(a) * 16);
-            g.fillStyle = colors[i];
-            g.fillRect(x, mid - h, 1, 2 * h);
-            g.fillStyle = "#ffffff70";
-            g.fillRect(x, mid - h * 0.3, 1, h * 0.6);
-          }
-        }
-        rect(-70, mid, 2, 49, 0, "#fff");
-        g.restore();
-      });
+      app.decks.forEach((c, i) => drawDeck(g, c, i, zoom, colors[i]));
+      const glare = g.createLinearGradient(-165, -295, 110, -152);
+      glare.addColorStop(0, "#bddcff24");
+      glare.addColorStop(0.41, "#b7dcff09");
+      glare.addColorStop(0.412, "#ffffff00");
+      rect(0, -221, 331, 158, 4, glare);
     }),
   );
   function guide() {

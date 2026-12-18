@@ -17,6 +17,20 @@ try {
   const key = (name) => page.getByTitle(name, { exact: true });
   const route = (id) => page.locator('[data-route="' + id + '"][role=tab]');
   await page.waitForFunction(() => window.app.decks.every((c) => c.track.value && !c.loading.value && c.deck.cells.stretchReady.value));
+  await page.waitForFunction(() => window.app.decks.every((c) => c.bands !== null));
+  const checkView = async (name) => {
+    await page.waitForFunction((name) => {
+      const image = document.querySelector(".arc img");
+      return image?.currentSrc.includes(name) && image.naturalWidth === 2560;
+    }, name);
+  };
+  await checkView("angle");
+  await page.getByRole("button", { name: "Top view" }).click();
+  await checkView("top");
+  await page.getByRole("button", { name: "Angle view" }).click();
+  await checkView("angle");
+  await key("Zoom 1").click();
+  await key("Zoom -1").click();
   await key("A play").click();
   await key("B sync").click();
   await key("B play").click();
