@@ -233,6 +233,8 @@ The skills are the product's front door for agents, so they're maintained like p
 
 See the [web publishing guide](apps/web/README.md) for routes, catalog entries, screenshots and build steps. Keep examples and apps on public package entries. Mirror a documentation example exercised by a demo with a test next to its package.
 
+**Prefer existing Audiorective APIs in official apps.** Before implementing audio behavior, check the relevant package guide and public exports. Use the public API for the part it covers and keep product decisions in the app. For example, Slab Sampler uses `RollingAudioBuffer` to retain recent audio and chooses bar boundaries itself. If an app implements overlapping behavior locally, explain in a nearby comment or the app README which requirement the public API cannot meet.
+
 ## Releasing
 
 - All packages version together via `pnpm release` (`bumpp -r --all`).
