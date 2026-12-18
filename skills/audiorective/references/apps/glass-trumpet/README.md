@@ -1,0 +1,39 @@
+# Glass Trumpet
+
+<!-- Generated from apps/glass-trumpet/README.md by pnpm gen:app-index. -->
+
+## Built with Audiorective
+
+All packages below use the `@audiorective/` scope.
+
+| Packages  | Role in Glass Trumpet                                        |
+| --------- | ------------------------------------------------------------ |
+| `core`    | Load and play trumpet samples and bend a sounding note.      |
+| `effects` | Route the instrument through a shared output channel.        |
+| `threejs` | Connect the animated player and trumpet to the audio engine. |
+
+## How it works
+
+**Breath and valves → target pitch → sounding voice**
+
+In [the playing controls](./src/main.js), `changeBreath` updates pressure. `sync` combines the register and valve offsets, then bends the current sample through `express`. For a new note, `sound` sends core’s `playSound` through a filter and gain to the `Channel` created by [channel](./src/audio.js). Pressure also changes that channel’s input gain.
+
+## Patterns to Explore
+
+### Make breath a continuous control
+
+Holding an arrow changes pressure according to elapsed time. Capping each time step prevents a long pause between frames from turning a gentle breath into a sudden leap.
+
+[Page and audio time](../../core-time.md) · [`changeBreath()`](./src/main.js)
+
+### Glide between registers
+
+Load the recorded roots with `loadAudioBuffer`. The trumpet adjusts gain for each recording and interpolates between open notes as breath pressure rises. Those register positions belong to the instrument model.
+
+[Voice control](../../core-playback.md#voices) · [`pitch()`](./src/main.js)
+
+### Bend a note without a second attack
+
+Use `playSound` to begin a note. The app subtracts valve offsets from the breath pitch and converts the change from the original note to cents. Calling `express` on the same voice bends it over 45 ms without another attack.
+
+[Voice control](../../core-playback.md#voices) · [`sync()`](./src/main.js)

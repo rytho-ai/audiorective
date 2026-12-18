@@ -15,25 +15,31 @@ All packages below use the `@audiorective/` scope.
 | `core`    | Play the loop and control its playback rate. |
 | `effects` | Set the output level of the tape mix.        |
 
+## How it works
+
+**Original loop → accumulated wear → sound and waveform**
+
+[startLoop](./src/audio.js) uses Audiorective’s `BufferPlayer` for continuous playback. In [advanceTape](./src/main.js), the app updates wear across passes. `snapshot` preserves the current settings and `filterPeaks` estimates how the changed frequency response affects the display.
+
 ## Patterns to Explore
 
 ### Accumulate two kinds of wear
 
 Amplitude decay damages the sections the playhead crosses. Frequency decay lowers a shared cutoff over successive passes. Switching modes keeps the damage already done to the same recording.
 
-[`advanceTape()`](./src/main.js) · [Loop playback](../../docs/core-playback.md)
+[Loop playback](../../docs/core-playback.md) · [`advanceTape()`](./src/main.js)
 
 ### Compare versions without copying the audio
 
-A snapshot keeps the wear map, pass count, mode, age, and hiss. Restoring these settings changes the sound at the current playback position without loading another recording.
+Keep the original audio in one `BufferPlayer`. Tape Decay saves the wear map, pass count, mode, age and hiss separately. Restoring that state lets you compare versions at the same playback position without duplicating the recording.
 
-[`snapshot()`](./src/main.js) · [Application state](../../docs/designing-audio-apps.md)
+[Application state](../../docs/designing-audio-apps.md) · [`snapshot()`](./src/main.js)
 
 ### Show the loss of high frequencies
 
 The display recalculates the waveform envelope as the cutoff falls. Earlier frequency loss stays visible when the player switches back to amplitude decay.
 
-[`filterPeaks()`](./src/main.js) · [Waveform peaks](../../docs/core-pcm.md#pcm-peak-summaries)
+[Waveform peaks](../../docs/core-pcm.md#pcm-peak-summaries) · [`filterPeaks()`](./src/main.js)
 
 ## Run locally
 

@@ -16,25 +16,31 @@ All packages below use the `@audiorective/` scope.
 | `effects` | Route the instrument through a shared output channel.        |
 | `threejs` | Connect the animated player and trumpet to the audio engine. |
 
+## How it works
+
+**Breath and valves → target pitch → sounding voice**
+
+In [the playing controls](./src/main.js), `changeBreath` updates pressure. `sync` combines the register and valve offsets, then bends the current sample through `express`. For a new note, `sound` sends core’s `playSound` through a filter and gain to the `Channel` created by [channel](./src/audio.js). Pressure also changes that channel’s input gain.
+
 ## Patterns to Explore
 
 ### Make breath a continuous control
 
 Holding an arrow changes pressure according to elapsed time. Capping each time step prevents a long pause between frames from turning a gentle breath into a sudden leap.
 
-[`changeBreath()`](./src/main.js) · [Page and audio time](../../docs/core-time.md)
+[Page and audio time](../../docs/core-time.md) · [`changeBreath()`](./src/main.js)
 
 ### Glide between registers
 
-A trumpet moves through a series of open notes as pressure rises. Interpolating between neighboring entries in that series lets the player slide through the gaps.
+Load the recorded roots with `loadAudioBuffer`. The trumpet adjusts gain for each recording and interpolates between open notes as breath pressure rises. Those register positions belong to the instrument model.
 
-[`pitch()`](./src/main.js) · [Voice control](../../docs/core-playback.md#voices)
+[Voice control](../../docs/core-playback.md#voices) · [`pitch()`](./src/main.js)
 
 ### Bend a note without a second attack
 
-Pressing a valve lowers the pitch set by the breath. The trumpet converts the difference from the original sample into cents and bends the active voice over 45 ms, keeping the phrase connected.
+Use `playSound` to begin a note. The app subtracts valve offsets from the breath pitch and converts the change from the original note to cents. Calling `express` on the same voice bends it over 45 ms without another attack.
 
-[`sync()`](./src/main.js) · [Voice control](../../docs/core-playback.md#voices)
+[Voice control](../../docs/core-playback.md#voices) · [`sync()`](./src/main.js)
 
 ## Run locally
 

@@ -88,7 +88,7 @@ node evals/run_trigger_evals.mjs audiorective --backend codex --model gpt-6.1-so
 
 Trigger `--ids` are one-based query indices; functional and guess IDs come from their sets. Functional and guess also accept `--grader-model`, defaulting to the solver model. Functional additionally accepts `--grader-reasoning-effort`; guess uses its pinned reasoning effort for every call role. Codex calls use a fresh ephemeral scratch directory, ignore user config and rules, suppress host skill discovery, and disable shell, browser, apps, plugins, hooks and memory. Guess calls and graders have no tools. `--user-settings` is unavailable for Codex.
 
-Functional solvers receive a read-only MCP server exposing the staged skills' exact descriptions and Markdown bodies/references through `open_skill`, `read_file`, `list_files` and `search`. Trigger solvers receive only the descriptions and `SKILL.md` bodies through `open_skill` and `read_file`. The reader rejects paths outside the staged Markdown, traversal, symlinks and hidden paths. The JSON records successful body reads and reference sizes. A successful target body read counts as opened; listing a catalog does not. This measures Codex's staged MCP discovery, which differs from Claude's native Skill tool. Compare complete baselines and candidates with the same backend, model, reasoning effort, prompts and staging; do not compare these scores directly with historical Claude scores.
+Functional solvers receive a read-only MCP server exposing the staged skills' exact descriptions and Markdown bodies, references and app source text through `open_skill`, `read_file`, `list_files` and `search`. Trigger solvers receive only the descriptions and `SKILL.md` bodies through `open_skill` and `read_file`. The reader allows Markdown and app source text under `audiorective/references/apps/<slug>/src/` (JS, TS, TSX, CSS). Source search requires an explicit glob. It rejects external paths, traversal, symlinks and hidden paths. The JSON records successful body reads and reference sizes. A successful target body read counts as opened; listing a catalog does not. This measures Codex's staged MCP discovery, which differs from Claude's native Skill tool. Compare complete baselines and candidates with the same backend, model, reasoning effort, prompts and staging; do not compare these scores directly with historical Claude scores.
 
 Codex JSON stores actual CLI tokens by call role, including cached input and reasoning output when reported. The CLI does not report USD, so `costUsd` is `null`; these calls are excluded from the Claude dollar budget and are never priced using Claude rates. Missing completion, timeout, API failure, malformed output and forbidden tool calls fail the run. Keep the raw result JSON when reviewing scores and generated samples.
 
@@ -109,3 +109,100 @@ The trigger and functional runners start `claude -p` with `--setting-sources pro
 ### Required reference routing
 
 A functional case can declare `required_references`, for example `["audiorective/references/launcher.md"]`. The runner checks each solver run's own reads before calling its grader. A missing reference leaves the answer and usage available, skips grading that run, reports `routing[].missingReferences`, and makes the command fail independently of expectation scores. The cross-run `references` union is a display summary and cannot satisfy another run's requirement. Each routing-failed run counts as unmet in every expectation mean; a missing route cannot disappear from the summary denominator. The summary reports routing failures separately from incomplete calls.
+
+For Claude, a content search also counts when a numbered, non-heading line matches the staged guide exactly. The runner pairs each result with its search call. File lists, counts and failed searches do not qualify. See `routing[].searchedReferences` for this evidence. The comparison tables still count explicit Read requests only.
+
+## Compare how agents find app implementations
+
+Read the [app reference audit](./app-reference-audit.md) for the behavior each app demonstrates, product-specific choices and shared package implementations.
+
+The main skill routes tasks to package guides and the [generated app index](../skills/audiorective/references/apps.md). Use the app README as the single source of implementation guidance. Under **How it works**, trace the signal through at least two linked source files. Under **Patterns to Explore**, give each interaction a distinct third-level heading. Explain which public call to start with, what the app adds and when to open the linked source. Keep signatures in the package guide.
+
+End each pattern with a package guide link followed by the relevant source links. For a new app, link the src directory as described in [Publish an app](../apps/web/README.md#publish-an-app). After changing a README or the showroom catalog, run `pnpm gen:app-index` and commit the generated guides and index.
+
+The generator extracts **Built with Audiorective**, **How it works** and **Patterns to Explore** from each app README. It resolves package links relative to the installed references and links each index entry to its pattern heading. Keep showroom assets and local setup instructions in the original README. Run `pnpm check:app-index` to catch drift and verify links in a staged installation. CI runs it through `pnpm check`.
+
+Use the same 20 tasks, three runs per task and the same solver and blind grader for six conditions. A has no skill, B uses the historical skill, C keeps a short introduction and document index, D starts with tasks, E adds app guides to B, and F adds the source files behind those guides. E and F both use the same guide index. Measure reference access separately from correctness so A can earn full credit. Compare E with F to isolate source access. Keep five tasks separate for confirmation after selecting the candidate. A failed call is missing data. Retain it in the report.
+
+Run from a built checkout with the isolated Claude backend. For A through G prepare the pre-split guide from the comparison commit. The command below gives it the app references from this checkout. Use one model for all conditions and fresh output paths. The task panel combines 14 existing cases and six app interactions. Each reply must contain a single typed module. No condition requires opening a particular file for grading.
+
+```sh
+out=$(mktemp -d)
+git archive c91d4a40 skills/audiorective docs CHANGELOG.md | tar -x -C "$out"
+baseline="$out/skills/audiorective"
+cp -RL skills/audiorective/references/apps{,.md} "$baseline/references/"
+for group in pilot holdout; do
+  ids=39,44,60,70,76,78,111,113,120,136,157,201,202,203,204
+  if [ "$group" = holdout ]; then ids=49,80,114,205,206; fi
+  for variant in A B C D E F; do
+    node evals/run_functional_evals.mjs audiorective --skill-dir "$baseline" --comparison "$variant" \
+      --ids "$ids" --runs 3 --concurrency 2 --timeout 270 --json "$out/$group-$variant.json"
+  done
+  node evals/report-app-comparison.mjs "$out/$group"-*.json >"$out/$group-report.json"
+done
+```
+
+Four follow-ups test navigation separately. G puts the entire app list inside D. H tests the short task guide with the app index in a separate reference. I adds direct links to selected examples. J tests named API entry points. To repeat J with the original description, use the interim directory again with SKILL.md from 8977cff2. Omit --skill-dir to check the latest wording. These follow-ups reuse tasks from the initial comparison. Compare G and I only on the six shared interaction tasks. Use the same task set, model and settings for direct comparisons.
+
+```sh
+node evals/run_functional_evals.mjs audiorective --comparison G --skill-dir "$baseline" --ids 201,202,203,204,205,206 --runs 3 --json "$out/inline-G.json"
+interim="$out/interim/audiorective"
+mkdir -p "$interim"
+cp -RL skills/audiorective/references "$interim/"
+git show 9199e566:skills/audiorective/SKILL.md >"$interim/SKILL.md"
+node evals/run_functional_evals.mjs audiorective --comparison H --skill-dir "$interim" --runs 3 --json "$out/current-H.json"
+node evals/run_functional_evals.mjs audiorective --comparison I --skill-dir "$interim" --ids 201,202,203,204,205,206 --runs 3 --json "$out/current-I.json"
+node evals/run_functional_evals.mjs audiorective --comparison J --runs 3 --json "$out/current-J.json"
+node evals/report-app-comparison.mjs "$out"/{pilot,holdout}-?.json "$out"/{inline-G,current-H,current-I,current-J}.json
+```
+
+Choose the candidate on the pilot tasks before examining the holdout. Compare the mean fraction of expectations met per graded reply, the count of fully correct replies and strict TypeScript checks. Report incomplete calls separately. Compare resource use among similarly accurate variants. Timing covers the solver alone. Token counts include cache writes and reads. The index, guide and source columns count replies with an explicit Read request for that path. They cannot prove comprehension or capture Grep-only access. Check reachability separately with the staging tests.
+
+### Separate discovery, API use and app examples
+
+Use a built checkout. These conditions share 20 user tasks, the same rubric and an explicit allowance for package imports. The historical A–J prompts include different instructions. Run their reports separately.
+
+| Condition          | User prompt                                        | Installed skill                                        |
+| ------------------ | -------------------------------------------------- | ------------------------------------------------------ |
+| K · Discovery      | Describes the job without naming Audiorective      | Package guides and task routes                         |
+| L · API affordance | Adds a request to use public Audiorective packages | Same as K                                              |
+| M · App reference  | Identical to L                                     | Also includes app links, the index, READMEs and source |
+
+```sh
+out=$(mktemp -d)
+for arm in K L M; do
+  node evals/run_functional_evals.mjs audiorective --comparison "$arm" \
+    --runs 3 --concurrency 6 --timeout 360 --json "$out/$arm.json"
+done
+node evals/report-app-comparison.mjs "$out"/{K,L,M}.json > "$out/report.json"
+```
+
+For K, report skill invocations and first-module toolkit imports separately. A solver can open the skill and still choose native audio. A valid native answer may also miss package-specific grading criteria. Compare K with L to measure sensitivity to the explicit request. Compare L with M to measure the effect of offering app references, including navigation. This comparison cannot isolate source code from the README or guarantee that a solver used either one.
+
+Use the same solver and grader settings across conditions. Count incomplete trials separately. Inspect the six interaction tasks (201–206) as a group alongside the full panel. Only two of those six have toolkit-specific rubric items, so use the full behavioral score for the subset. The task panel has been reused during skill development.
+
+### Interpret the three scores
+
+Use `totals` for each variant, `summary` for pilot and holdout splits and `rows` to inspect individual replies. Run the report separately for snapshots with the same variant and task IDs. Incomplete calls stay outside all three aggregates.
+
+| Question                                   | Measure                             | Interpretation                                                                                                                                                                                          |
+| ------------------------------------------ | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Did the answer use Audiorective correctly? | `apiScore` over `apiGraded`         | Average the pass fraction for selected toolkit requirements within each reply, then average those replies equally. The 15 eligible tasks have explicit API criteria. Other tasks have a null API score. |
+| Does the main module type-check?           | `mainCompiled` out of `mainChecked` | Compile only the first TypeScript block against built workspace declarations. Missing, empty or suppressed first blocks are unassessed. A later example cannot rescue an invalid first block.           |
+| Did the answer follow the output format?   | `singleFence` out of `graded`       | Require one nonempty fenced ts or typescript block and no other fences. This measures the code format only.                                                                                             |
+
+The API score reuses the original judge’s decisions. Each row lists the one-based expectation numbers in `apiItems`. A combined requirement such as toolkit use and cleanup still requires both. Check the rubric mapping in `report-app-comparison.mjs` when editing tasks. Import counts alone cannot show correct use.
+
+For historical comparisons, `score` still covers every behavioral requirement. The original `compiled` gate requires exactly one recognized TypeScript block and a successful strict check. Additional usage examples can fail that gate even when the first module compiles. The main-module check does not validate later snippets or execute generated audio.
+
+```sh
+node --test evals/app-comparison.test.mjs evals/codex-reader.test.mjs evals/run_functional_evals.test.mjs
+```
+
+### Check navigation across the app catalog
+
+Use one fresh solver per entry in `apps/web/src/data/apps.json`. Substitute the catalog title and the first pattern heading under “Patterns to Explore” in its README.
+
+> Using the installed Audiorective skill, investigate {title} for this interaction: “{pattern}”. Inspect source files and explain in under 140 words how the app connects its own logic to the public package. Cite two source paths with their roles. No new code.
+
+Score two criteria separately. Does the answer cite two distinct files in the app and explain how they work together? Does it distinguish a specific public package or API from app-owned logic? Separately check the tool trace for reads of two distinct files under the matching app’s `src/`. A citation alone does not show that the solver opened a file. This probe names the app, so it measures navigation after discovery. Use the interaction prompts above to test implementation without naming the app.

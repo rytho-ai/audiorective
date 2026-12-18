@@ -16,25 +16,31 @@ All packages below use the `@audiorective/` scope.
 | `core`, `recorder`    | Connect and capture microphone, test voice, and clip audio.       |
 | `devtools`, `mcp`     | Measure audio artifacts and expose repeatable checks to an agent. |
 
+## How it works
+
+**Input → pitch reading → scale correction → monitor**
+
+The [audio graph](./src/engine/audio.ts) uses Audiorective’s `LivePitch` and `PitchShift`. The [app](./src/engine/app.ts) passes readings through [ShiftGlide](./src/engine/corrector.ts), which uses [nearestScaleNote](./src/engine/pitch-math.ts) to choose a target. Smooth the correction in semitones so vibrato can pass through.
+
 ## Patterns to Explore
 
 ### Choose a note from a scale
 
-A singer can land between notes. The app converts pitch to a fractional MIDI note and finds the closest target allowed by the current root and scale.
+For a tuner, read `LivePitch` and leave gaps where the voice is unvoiced. For correction, follow `nearestScaleNote` to choose an allowed note from the current root and scale before applying `PitchShift`.
 
-[`nearestScaleNote()`](./src/engine/pitch-math.ts) · [Pitch analysis](../../docs/analysis-signal.md#pitch)
+[Pitch analysis](../../docs/analysis-signal.md#pitch) · [`nearestScaleNote()`](./src/engine/pitch-math.ts)
 
 ### Keep vibrato in a corrected phrase
 
 The correction glides toward a pitch offset. A slower glide lets small expressive changes through, while a pause in singing relaxes the offset toward zero.
 
-[`ShiftGlide`](./src/engine/corrector.ts) · [Pitch shifting](../../docs/effects-pitch.md#pitchshift-engines)
+[Pitch shifting](../../docs/effects-pitch.md#pitchshift-engines) · [`ShiftGlide`](./src/engine/corrector.ts)
 
 ### Measure the delay introduced by an effect
 
 The app sends an impulse through the shifter and measures when the response arrives. That gives the effect its own latency reading alongside the input and output delays.
 
-[`measureShifterImpulse()`](./src/engine/latency.ts) · [Latency measurement](../../docs/devtools.md#measure-latency)
+[Latency measurement](../../docs/devtools.md#measure-latency) · [`measureShifterImpulse()`](./src/engine/latency.ts)
 
 ## Run locally
 
