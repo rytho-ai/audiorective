@@ -1,7 +1,10 @@
 /** Draw the whole score with VexFlow and return the geometry the editor needs for clicks and overlays. */
 import {
   Accidental,
+  Annotation,
   BarlineType,
+  Bend,
+  Curve,
   Beam,
   Dot,
   Formatter,
@@ -10,16 +13,21 @@ import {
   Stave,
   StaveConnector,
   StaveNote,
+  StaveLine,
   StaveTie,
   TabNote,
+  TabSlide,
   TabStave,
+  TabTie,
+  TextBracket,
+  Vibrato,
   Voice,
   type StemmableNote,
   type Tickable,
 } from "vexflow/bravura";
 import { INSTRUMENTS, finger, isTab, writtenKey, type InstrumentId, type StaffSpec } from "./instruments";
 import { KEY_NAMES, MEASURE, layoutStaff, type SourceNote, type Spelling, type WrittenEvent } from "./notation";
-import { onStaff } from "./score";
+import { onStaff, type Technique } from "./score";
 
 export type RenderPart = Readonly<{ clipId: string; trackId: string; instrument: InstrumentId; notes: readonly SourceNote[] }>;
 export type Paint = Readonly<{ ink: string; you: string; agent: string; muted: string }>;
@@ -29,6 +37,7 @@ export type RenderInput = Readonly<{
   width: number;
   spelling: Readonly<Record<string, Spelling>>;
   frets: Readonly<Record<string, { string: number; fret: number }>>;
+  techniques: Readonly<Record<string, Technique>>;
   /** Piece key in fifths (C = 0). */
   key: number;
   /** Show every part at sounding pitch instead of its written transposition. */
@@ -164,6 +173,19 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
   const inkStyle = { fillStyle: paint.ink, strokeStyle: paint.ink };
   const pendingTies = new Map<string, { note: StaveNote; system: number; pitches: number[] }>();
   const ties: StaveTie[] = [];
+  // Technique marks that join two notes (slides, hammer-ons) or span a run (palm mute) are drawn last.
+  const extras: { setContext(c: typeof ctx): { draw(): void } }[] = [];
+  const links = new Map<
+    string,
+    { note: StaveNote | TabNote; source: string; kind: "slide" | "legato"; pitch: number; system: number; tab: boolean }
+  >();
+  const pmRuns = new Map<string, { first: StaveNote; last: StaveNote; system: number }>();
+  const techOf = (ids: readonly string[]) => ids.map((id) => input.techniques[id]).find(Boolean);
+  const flushPm = (key: string) => {
+    const run = pmRuns.get(key);
+    if (run) extras.push(new TextBracket({ start: run.first, stop: run.last, text: "P.M.", position: 1 }));
+    pmRuns.delete(key);
+  };
   const colorFor = (ids: string[], rest: boolean) =>
     ids.some((id) => input.selected.has(id)) ? paint.you : ids.some((id) => input.agentNotes.has(id)) ? paint.agent : rest ? paint.muted : paint.ink;
 
@@ -242,6 +264,9 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
                 return { str: f.string, fret: c ? f.fret : "?" };
               });
               const note = new TabNote({ positions, duration: ev.duration + (ev.dots ? "d" : "") });
+              const tech = techOf(ev.keys.map((key) => key.noteId));
+              if (tech?.bend) note.addModifier(new Bend([{ type: Bend.UP, text: tech.bend === 1 ? "1/2" : "full" }]), 0);
+              if (tech?.vibrato) note.addModifier(new Vibrato(), 0);
               tabIds.set(
                 note,
                 order.map((o) => o.key.noteId),
@@ -268,6 +293,10 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
               ev.keys.forEach((key, i) => {
                 if (key.accidental) note.addModifier(new Accidental(key.accidental), i);
               });
+              const tech = ev.rest || ev.tiedFrom ? undefined : techOf(ev.keys.map((key) => key.noteId));
+              if (tech?.bend)
+                note.addModifier(new Annotation(tech.bend === 1 ? "↗ ½" : "↗ full").setFont("Inter", 10).setVerticalJustification(1), 0);
+              if (tech?.vibrato) note.addModifier(new Vibrato(), 0);
               const color = colorFor(
                 ev.keys.map((key) => key.noteId),
                 ev.rest,
@@ -332,6 +361,46 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
             rest: ev.rest,
             tab,
           });
+          const linkKey = `${k}:${v}`;
+          if (!ev.rest) {
+            const ids = ev.keys.map((key) => key.noteId);
+            const pending = links.get(linkKey);
+            if (pending && ev.tiedFrom && ids.includes(pending.source)) pending.note = note as StaveNote | TabNote;
+            else if (pending && !ev.tiedFrom) {
+              links.delete(linkKey);
+              if (pending.system === system) {
+                const pair = { firstNote: pending.note, lastNote: note as StaveNote | TabNote, firstIndexes: [0], lastIndexes: [0] };
+                const up = ev.keys[0].pitch >= pending.pitch;
+                if (pending.tab && pending.kind === "slide") extras.push(up ? TabSlide.createSlideUp(pair) : TabSlide.createSlideDown(pair));
+                else if (pending.tab) extras.push(up ? TabTie.createHammeron(pair) : TabTie.createPulloff(pair));
+                else if (pending.kind === "slide")
+                  extras.push(new StaveLine(pair as { firstNote: StaveNote; lastNote: StaveNote; firstIndexes: number[]; lastIndexes: number[] }));
+                else extras.push(new Curve(pending.note, note as StaveNote, {}));
+              }
+            }
+            const tech = ev.tiedFrom ? undefined : techOf(ids);
+            if (tech && (tech.slide || tech.legato)) {
+              const key = ev.keys.reduce((a, b) => (b.pitch > a.pitch ? b : a));
+              links.set(linkKey, {
+                note: note as StaveNote | TabNote,
+                source: key.noteId,
+                kind: tech.slide ? "slide" : "legato",
+                pitch: key.pitch,
+                system,
+                tab,
+              });
+            }
+            if (!tab && note instanceof StaveNote && !ev.tiedFrom) {
+              const run = pmRuns.get(linkKey);
+              if (tech?.pm) {
+                if (run && run.system === system) run.last = note;
+                else {
+                  flushPm(linkKey);
+                  pmRuns.set(linkKey, { first: note, last: note, system });
+                }
+              } else flushPm(linkKey);
+            }
+          } else flushPm(linkKey);
           if (!(note instanceof StaveNote)) return;
           const tieKey = `${k}:${v}`;
           if (ev.rest) {
@@ -375,6 +444,10 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
     }
   }
   ties.forEach((t) => t.setStyle(inkStyle).setContext(ctx).draw());
+  for (const key of [...pmRuns.keys()]) flushPm(key);
+  ctx.setFillStyle(paint.ink);
+  ctx.setStrokeStyle(paint.ink);
+  extras.forEach((e) => e.setContext(ctx).draw());
   return layout;
 }
 

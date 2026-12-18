@@ -28,6 +28,14 @@ export const fretsExt = defineExtension({
   defaultValue: (): Record<string, { string: number; fret: number }> => ({}),
 });
 
+/** Guitar technique on one note: a bend of a half (1) or whole (2) tone, a slide or hammer-on/pull-off into the next note, palm mute, vibrato. */
+export type Technique = { bend?: 1 | 2; slide?: boolean; legato?: boolean; pm?: boolean; vibrato?: boolean };
+export const techniquesExt = defineExtension({
+  id: "score.techniques",
+  version: 1,
+  defaultValue: (): Record<string, Technique> => ({}),
+});
+
 export type Part = Readonly<{ trackId: string; clipId: string; instrument: InstrumentId }>;
 
 const n = (name: string): number => {
@@ -101,9 +109,33 @@ const RIFF: [number, number][] = [
   [5, 0],
   [4, 3],
 ];
-const OPEN = [40, 45, 50, 55, 59, 64];
 
-type Seed = { instrument: InstrumentId; notes?: NoteInit[]; frets?: (NoteInit & { string: number; fret: number })[] };
+type FretNote = NoteInit & { string: number; fret: number; tech?: Technique };
+/** `techAt` marks every note of the part that starts at that beat. */
+type Seed = { instrument: InstrumentId; notes?: NoteInit[]; frets?: FretNote[]; techAt?: { start: number; tech: Technique }[] };
+/** A note on a guitar string (1 = high E) at a fret, from a start beat. */
+const g = (string: number, fret: number, start: number, duration: number, tech?: Technique): FretNote => ({
+  pitch: [64, 59, 55, 50, 45, 40][string - 1] + fret,
+  velocity: 0.8,
+  start,
+  duration,
+  string,
+  fret,
+  ...(tech ? { tech } : {}),
+});
+// Bars 5-6 of the guitar template: one example of every technique mark.
+const LICK: FretNote[] = [
+  g(3, 7, 16, 1, { bend: 2 }),
+  g(3, 5, 17, 0.5, { legato: true }),
+  g(3, 7, 17.5, 0.5),
+  g(2, 5, 18, 1, { slide: true }),
+  g(2, 8, 19, 1),
+  g(4, 5, 20, 0.5, { pm: true }),
+  g(4, 5, 20.5, 0.5, { pm: true }),
+  g(4, 7, 21, 0.5, { pm: true }),
+  g(4, 5, 21.5, 0.5, { pm: true }),
+  g(3, 7, 22, 2, { vibrato: true }),
+];
 export type Template = { id: string; name: string; hint: string; title: string; bpm: number; parts: Seed[] };
 
 export const TEMPLATES: Template[] = [
@@ -170,7 +202,7 @@ export const TEMPLATES: Template[] = [
     parts: [
       {
         instrument: "guitar",
-        frets: RIFF.map(([s, f], i) => ({ pitch: OPEN[s] + f, velocity: 0.8, start: i * 0.5, duration: 0.5, string: 6 - s, fret: f })),
+        frets: [...RIFF.map(([s, f], i) => g(6 - s, f, i * 0.5, 0.5)), ...LICK],
       },
     ],
   },
@@ -184,6 +216,7 @@ export const TEMPLATES: Template[] = [
       { instrument: "electric" },
       {
         instrument: "drive",
+        techAt: [0, 0.5, 1, 1.5, 8, 8.5, 9, 9.5].map((start) => ({ start, tech: { pm: true } })),
         notes: lines(
           [
             "E3+B3+E4:0.5 E3+B3+E4:0.5 E3+B3+E4:0.5 E3+B3+E4:0.5 G3+D4+G4:1 A3+E4+A4:1",
@@ -210,6 +243,7 @@ export function createScore(templateId: string): { project: Project; template: T
   const project = new Project({ title: template.title, bpm: template.bpm, signature: [4, 4] });
   const map: Record<string, InstrumentId> = {};
   const frets: Record<string, { string: number; fret: number }> = {};
+  const techniques: Record<string, Technique> = {};
   for (const seed of template.parts) {
     const inst = INSTRUMENTS[seed.instrument];
     const track = project.addTrack(inst.name, "midi");
@@ -222,11 +256,15 @@ export function createScore(templateId: string): { project: Project; template: T
       seed.frets.forEach((f) => {
         const note = written.find((x) => x.start === f.start && x.pitch === f.pitch && !frets[x.id]);
         if (note) frets[note.id] = { string: f.string, fret: f.fret };
+        if (note && f.tech) techniques[note.id] = f.tech;
       });
     }
+    if (seed.techAt && clip.kind === "midi")
+      for (const { start, tech } of seed.techAt) for (const note of clip.midi.notes.value) if (note.start === start) techniques[note.id] = tech;
   }
   project.extension(partsExt).set(map);
   project.extension(fretsExt).set(frets);
+  project.extension(techniquesExt).set(techniques);
   project.clearHistory();
   return { project, template };
 }

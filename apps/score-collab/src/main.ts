@@ -30,6 +30,8 @@ import {
   readParts,
   spellingExt,
   staffMiddle,
+  techniquesExt,
+  type Technique,
 } from "./score";
 
 // ---------------------------------------------------------------- model
@@ -39,6 +41,7 @@ const PIECE_KEY = 0;
 let concert = false;
 const spellingCell = project.extension(spellingExt);
 const fretsCell = project.extension(fretsExt);
+const techniquesCell = project.extension(techniquesExt);
 const partsCell = project.extension(partsExt);
 const mine = selectionFor(project, YOU);
 const others = selectionsOf(project);
@@ -146,6 +149,7 @@ function render() {
     width,
     spelling: spellingCell.value,
     frets: fretsCell.value,
+    techniques: techniquesCell.value,
     key: PIECE_KEY,
     concert,
     selected: new Set(selection?.kind === "notes" ? selection.ids : []),
@@ -253,6 +257,14 @@ function renderStatus() {
   else el.textContent = "點一顆音符或休止符開始編輯，按 N 進入輸入模式";
   document.querySelectorAll<HTMLButtonElement>("[data-dur]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.dur === duration)));
   $("#dotBtn").setAttribute("aria-pressed", String(dotted));
+  const tech = selection?.kind === "notes" ? techniquesCell.value[selection.ids[0]] : undefined;
+  const guitarSelected = selection?.kind === "notes" && !!INSTRUMENTS[parts()[selection.part].instrument].staves.find(isTab);
+  document.querySelectorAll<HTMLButtonElement>("[data-tech]").forEach((b) => {
+    const kind = b.dataset.tech as keyof Technique;
+    b.setAttribute("aria-pressed", String(!!tech?.[kind]));
+    b.disabled = !guitarSelected;
+    if (kind === "bend") b.querySelector("span")!.textContent = tech?.bend === 1 ? "推弦 ½" : tech?.bend === 2 ? "推弦 全" : "推弦";
+  });
   $("#inputBtn").setAttribute("aria-pressed", String(!!input));
 }
 
@@ -556,6 +568,43 @@ function selectHit(h: Layout["hits"][number], keyIndex?: number) {
   scheduleRender();
 }
 
+// ---------------------------------------------------------------- guitar techniques
+const TECH_NAMES: Record<keyof Technique, string> = { bend: "推弦", slide: "滑音", legato: "搥勾弦", pm: "悶音", vibrato: "顫音" };
+const TECHNIQUE_REPLY =
+  "這件事我做不到：音符我能改（走 applyEdits），但推弦、滑音、悶音這些技巧存在這個 app 的 score.techniques extension 裡，而 applyEdits 沒有寫 extension 的操作，所以我寫不進去。要補的是 audiorective 的積木：讓 agent 能寫 app 自訂資料，或讓技巧直接存在音符的 expression 上。";
+
+/** Toggle a technique on the selected guitar notes; bend cycles ½ → full → off. One undo step by "you". */
+function toggleTechnique(kind: keyof Technique) {
+  if (selection?.kind !== "notes") return toast("先選一顆吉他或貝斯的音");
+  const sel = selection;
+  if (!INSTRUMENTS[parts()[sel.part].instrument].staves.find(isTab)) return toast("技巧記號目前只給吉他和貝斯");
+  const current = techniquesCell.value[sel.ids[0]] ?? {};
+  project.edit(
+    `${TECH_NAMES[kind]}`,
+    () =>
+      techniquesCell.update((d) => {
+        for (const id of sel.ids) {
+          const next: Technique = { ...(d[id] ?? {}) };
+          if (kind === "bend") {
+            const b = current.bend === undefined ? 1 : current.bend === 1 ? 2 : undefined;
+            if (b) next.bend = b;
+            else delete next.bend;
+          } else if (current[kind]) delete next[kind];
+          else {
+            next[kind] = true;
+            // A note leads into the next one either by sliding or by hammer-on/pull-off, not both.
+            if (kind === "slide") delete next.legato;
+            if (kind === "legato") delete next.slide;
+          }
+          if (Object.keys(next).length) d[id] = next;
+          else delete d[id];
+        }
+      }),
+    { author: YOU },
+  );
+  scheduleRender();
+}
+
 // ---------------------------------------------------------------- undo
 function undoMine() {
   const r = project.undo({ author: YOU });
@@ -847,6 +896,12 @@ document.addEventListener("keydown", (ev) => {
     return;
   }
   if (mod || ev.altKey) return;
+  const TECH_KEYS: Record<string, keyof Technique> = { B: "bend", S: "slide", H: "legato", P: "pm", V: "vibrato" };
+  if (ev.shiftKey && TECH_KEYS[k.toUpperCase()]) {
+    ev.preventDefault();
+    toggleTechnique(TECH_KEYS[k.toUpperCase()]);
+    return;
+  }
   if (k === "ArrowLeft" || k === "ArrowRight") {
     ev.preventDefault();
     moveSelection(k === "ArrowRight" ? 1 : -1);
@@ -920,6 +975,7 @@ document.addEventListener("click", (ev) => {
     else deleteSelected();
   } else if (d.acc) setAccidental(Number(d.acc) as -1 | 0 | 1);
   else if (btn.id === "respellBtn") respell();
+  else if (d.tech) toggleTechnique(d.tech as keyof Technique);
   else if (btn.id === "undoYou" || btn.id === "undoMineTool") undoMine();
   else if (btn.id === "redoMineTool") redoMine();
   else if (btn.id === "undoAgent") undoAgentBatch();
@@ -940,7 +996,10 @@ document.addEventListener("click", (ev) => {
     renderChat();
     renderPanel();
   } else if (d.task) runTask(d.task);
-  else if (btn.id === "acceptAll") agent.accept();
+  else if (d.ask) {
+    ($("#chatInput") as HTMLInputElement).value = d.ask;
+    $("#chatForm").dispatchEvent(new Event("submit", { cancelable: true }));
+  } else if (btn.id === "acceptAll") agent.accept();
   else if (btn.id === "dropAll") agent.drop();
   else if (d.menu !== undefined) {
     openMenu = openMenu === d.menu ? null : d.menu;
@@ -998,6 +1057,11 @@ $("#chatForm").addEventListener("submit", (ev) => {
   messages.push({ who: "you", text });
   if (!mode) messages.push({ who: "agent", text: "先在上面選我要「直接寫入」還是「先提議」。" });
   else {
+    if (/推弦|滑音|搥|勾弦|悶音|顫音|技巧|bend|slide|vibrato|palm/i.test(text)) {
+      messages.push({ who: "agent", text: TECHNIQUE_REPLY });
+      renderChat();
+      return;
+    }
     const task = matchTask(text);
     if (task && !agent.busy && !agent.proposal) {
       renderChat();
@@ -1019,6 +1083,8 @@ $("#chatForm").addEventListener("submit", (ev) => {
 effect(() => {
   void project.cells.content.value;
   void spellingCell.value;
+  void techniquesCell.value;
+  void fretsCell.value;
   void partsCell.value;
   void others.value;
   scheduleRender();
@@ -1038,6 +1104,10 @@ $(".tempo").textContent = `♩ = ${template.bpm}`;
 document.title = `${template.title} · 協作打譜`;
 $("#concertBtn").hidden = !parts().some((p) => INSTRUMENTS[p.instrument].transpose % 12 !== 0);
 document.querySelectorAll<HTMLButtonElement>(".chips button").forEach((b) => {
+  if (b.dataset.ask) {
+    b.hidden = !parts().some((p) => INSTRUMENTS[p.instrument].staves.some(isTab));
+    return;
+  }
   const task = TASKS.find((t) => t.id === b.dataset.task);
   b.hidden = !task || !parts().some((p) => p.instrument === task.instrument);
 });

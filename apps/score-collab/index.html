@@ -76,6 +76,12 @@
           <button class="tool" data-acc="0" title="還原記號"><span class="smufl">&#xE261;</span></button>
           <button class="tool wide" id="respellBtn" title="換寫法（J）">♯⇄♭ <kbd>J</kbd></button>
           <span class="sep"></span>
+          <button class="tool wide tech" data-tech="bend" title="推弦：按一次半音、再按全音、再按取消（Shift B）"><span>推弦</span></button>
+          <button class="tool wide tech" data-tech="slide" title="滑音到下一個音（Shift S）"><span>滑音</span></button>
+          <button class="tool wide tech" data-tech="legato" title="搥弦或勾弦到下一個音（Shift H）"><span>搥勾</span></button>
+          <button class="tool wide tech" data-tech="pm" title="悶音 P.M.（Shift P）"><span>悶音</span></button>
+          <button class="tool wide tech" data-tech="vibrato" title="顫音（Shift V）"><span>顫音</span></button>
+          <span class="sep"></span>
           <button class="tool" id="undoMineTool" title="撤回我的上一步（Ctrl Z）">
             <svg width="15" height="15" viewBox="0 0 16 16">
               <path d="M5.5 3.5L2.5 6.5l3 3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
@@ -126,6 +132,7 @@
             <button data-task="violin">小提琴對位</button>
             <button data-task="piano">鋼琴和弦</button>
             <button data-task="flute">長笛 5–6 小節裝飾</button>
+            <button data-ask="幫吉他第 1 小節加推弦和悶音">吉他加技巧</button>
           </div>
           <form class="ask" id="chatForm">
             <input id="chatInput" type="text" placeholder="跟 Agent 說要做什麼…" autocomplete="off" /><button aria-label="送出">
