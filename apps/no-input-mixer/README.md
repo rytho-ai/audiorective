@@ -1,5 +1,7 @@
 # No-Input Mixer
 
+[Open No-Input Mixer](https://audiorective-showroom.vercel.app/showroom/apps/no-input-mixer/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
+
 On your first visit, start playing from the guide or choose Explore first to enter silently. Press `H` to reopen it and `Esc` to close it.
 
 Start with low speaker volume. Power on, excite the feedback circuit and use Cut to break the loop. The patch lab shows the underlying circuit.

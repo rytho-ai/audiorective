@@ -1,5 +1,7 @@
 # Tape Decay
 
+[Open Tape Decay](https://audiorective-showroom.vercel.app/showroom/apps/tape-decay/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
+
 On your first visit, start playing from the guide or choose Explore first to enter silently. Press `H` to reopen it and `Esc` to close it.
 
 Play a loop, switch between amplitude and frequency decay, then compare the snapshots at the same playback position. Open Tape versions & texture to save a snapshot or compare it with the original.

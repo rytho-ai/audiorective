@@ -1,6 +1,8 @@
-# Audiorective Studio
+# DAW Studio (Audiorective Studio)
 
-The reference browser DAW built on the `@audiorective/*` packages. It is the showcase for the toolkit and the app the packages are dogfooded against: a gap found while building it becomes a package change, not an app workaround. It is private and not published.
+[Open DAW Studio with a demo song](https://audiorective-showroom.vercel.app/showroom/apps/daw-studio/?project=demo) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
+
+DAW Studio is a browser DAW built with the public `@audiorective/*` packages. The hosted link opens a demo song. For the project picker, open the app without `?project=demo`. The workspace is private to the monorepo and has no npm release.
 
 ## Run
 

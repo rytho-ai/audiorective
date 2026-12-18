@@ -115,4 +115,4 @@ engine.core.dispose(); // closes the AudioContext, disposes processors (incl. Li
 
 ## Worked example
 
-[`apps/web/src/demos/pixi`](../apps/web/src/demos/pixi) is a complete, runnable app: an XY synth where each pointer plays its own voice (x to a note of a pentatonic scale, y to brightness), drawn over a live `LiveAnalyzer` spectrum. It uses only `@audiorective/core`, `@audiorective/analysis`, `alien-signals` and `pixi.js`.
+[`apps/web/src/demos/pixi`](https://github.com/rytho-ai/audiorective/tree/main/apps/web/src/demos/pixi) is a complete, runnable app: an XY synth where each pointer plays its own voice (x to a note of a pentatonic scale, y to brightness), drawn over a live `LiveAnalyzer` spectrum. It uses only `@audiorective/core`, `@audiorective/analysis`, `alien-signals` and `pixi.js`.

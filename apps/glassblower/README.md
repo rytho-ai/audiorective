@@ -1,5 +1,7 @@
 # Glassblower
 
+[Open Glassblower](https://audiorective-showroom.vercel.app/showroom/apps/glassblower/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
+
 On your first visit, start playing from the guide or choose Explore first to enter silently. Press `H` to reopen it and `Esc` to close it.
 
 Hold B to blow and pinch the shape. Switch to Water glasses and adjust the tuning. Cool your piece, then open Glass & session to shatter it into playable shards.

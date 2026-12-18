@@ -1,5 +1,7 @@
 # Sound Clay
 
+[Open Sound Clay](https://audiorective-showroom.vercel.app/showroom/apps/sound-clay/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
+
 On your first visit, start playing from the guide or choose Explore first to enter silently. Press `H` to reopen it and `Esc` to close it.
 
 Drag to shape the body, tap to strike, then slice and join it. Fire a shape and play it from the shelf.

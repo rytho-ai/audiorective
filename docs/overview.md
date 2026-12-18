@@ -14,7 +14,7 @@ Paste this into Claude Code, Codex, Cursor or another coding agent, and replace 
 
 ```text
 Install the audiorective agent skills by running:
-npx skills add audiorective/audiorective --skill '*' -y
+npx skills add rytho-ai/audiorective --skill '*' -y
 Then read .agents/skills/audiorective/SKILL.md and follow it while you work.
 Build: a 16-step drum machine with a React UI.
 ```
@@ -65,36 +65,38 @@ For Astro, Next.js, or another server-rendered framework, keep audio code behind
 
 Start with `core`. The table below points to the page for each job.
 
-| I want to…                                         | Start with                                                                                                                                  |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| Play one-shots, loops or long tracks               | [Choosing Playback](./choosing-playback.md): `Sampler`, `BufferPlayer`, `FilePlayer` in [Core](./core.md); [Player](./player.md) for ranges |
-| Write my own instrument or effect                  | [Authoring Processors](./authoring-processors.md)                                                                                           |
-| Route, compensate latency, render offline          | [Core](./core.md): `defineGraph`, `renderOffline`, `renderTimeline`                                                                         |
-| Keep time: transport, tempo, look-ahead scheduling | [Clock](./clock.md), then [Sequencer](./sequencer.md) or [Launcher](./launcher.md)                                                          |
-| Automate parameters                                | [Automation](./automation.md)                                                                                                               |
-| Add effects, mixing and dynamics                   | [Effects](./effects.md)                                                                                                                     |
-| Build a synth or a modular patch                   | [Synth modules](./synth.md), [Modules](./modules.md), [Rack](./rack.md)                                                                     |
-| Bind the engine to a UI                            | [React](./react.md), [Three.js](./threejs.md), [PlayCanvas](./playcanvas.md), [PixiJS](./pixijs.md)                                         |
-| Show a waveform or piano roll                      | [Widgets](./widgets.md), [MIDI and Piano Roll](./midi.md)                                                                                   |
-| Analyze beats, key, chords, loudness or pitch      | [Analysis](./analysis.md)                                                                                                                   |
-| Record audio or MIDI                               | [Recorder](./recorder.md), [MIDI](./midi.md)                                                                                                |
-| Build a DAW, or read and write `.dawproject` files | [DAW](./daw.md)                                                                                                                             |
-| Let an AI agent drive my page                      | [MCP](./mcp.md)                                                                                                                             |
-| Plan a whole app with several sources and UIs      | [Designing Audio Apps](./designing-audio-apps.md)                                                                                           |
+| I want to…                                         | Start with                                                                                                                                                       |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Play one-shots, loops or long tracks               | [Choosing Playback](./choosing-playback.md): `Sampler`, `BufferPlayer`, `FilePlayer` in [Core](./core.md); [Player](./player.md) for range playback and DJ decks |
+| Write my own instrument or effect                  | [Authoring Processors](./authoring-processors.md)                                                                                                                |
+| Route, compensate latency, render offline          | [Core](./core.md): `defineGraph`, `renderOffline`, `renderTimeline`                                                                                              |
+| Keep time: transport, tempo, look-ahead scheduling | [Clock](./clock.md), then [Sequencer](./sequencer.md) or [Launcher](./launcher.md)                                                                               |
+| Automate parameters                                | [Automation](./automation.md)                                                                                                                                    |
+| Add effects, mixing and dynamics                   | [Effects](./effects.md)                                                                                                                                          |
+| Build a synth or a modular patch                   | [Synth modules](./synth.md), [Modules](./modules.md), [Rack](./rack.md)                                                                                          |
+| Bind the engine to a UI                            | [React](./react.md), [Three.js](./threejs.md), [PlayCanvas](./playcanvas.md), [PixiJS](./pixijs.md)                                                              |
+| Show a waveform or piano roll                      | [Widgets](./widgets.md), [MIDI and Piano Roll](./midi.md)                                                                                                        |
+| Analyze beats, key, chords, loudness or pitch      | [Analysis](./analysis.md)                                                                                                                                        |
+| Record audio or MIDI                               | [Recorder](./recorder.md), [MIDI](./midi.md)                                                                                                                     |
+| Build a DAW, or read and write `.dawproject` files | [DAW](./daw.md)                                                                                                                                                  |
+| Let an AI agent drive my page                      | [MCP](./mcp.md)                                                                                                                                                  |
+| Plan a whole app with several sources and UIs      | [Designing Audio Apps](./designing-audio-apps.md)                                                                                                                |
 
-[Installation](./installation.md) lists every package by layer, with its peer dependencies and environment requirements. Try a technique in [Examples](/examples/) or find a complete project in [Apps](/apps/). Both link to source code.
+[Installation](./installation.md) lists every package by layer, with its peer dependencies and environment requirements.
+
+Try a single technique in [Examples](/examples/), such as launching loops in [Clip Launcher](/showroom/launcher/). For a complete project, open [DAW Studio with a demo song](/showroom/apps/daw-studio/?project=demo) or search [Apps](/apps/) by package. Both galleries link to source code.
 
 ## Use the agent skills
 
 The skills give your coding assistant API guidance and application patterns.
 
 ```sh
-npx skills add audiorective/audiorective
+npx skills add rytho-ai/audiorective
 ```
 
 For the Claude Code plugin:
 
 ```sh
-/plugin marketplace add audiorective/audiorective
+/plugin marketplace add rytho-ai/audiorective
 /plugin install audiorective@audiorective
 ```

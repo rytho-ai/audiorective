@@ -88,7 +88,7 @@ Import only the capability modules the app needs. A drum machine with its own bu
 
 ## Worked example: Livehouse PA Simulator
 
-`apps/web/src/demos/livehouse` is a PA mixing demo with three renderers (a PlayCanvas world, a React HUD and three.js control widgets) over one engine. Drone positions, selection and HUD state are engine `Cell`s (P1). The engine was built and tested headless first (P2). Stems use `FilePlayer` and FX pads use `Sampler`, behind one `Channel` (P3). `attach` and `bindPanner` wire PlayCanvas, and the three.js widgets are control-only (P4). Reverb is a per-channel pre-panner send into a shared convolver (P5).
+[Livehouse PA Simulator](/showroom/livehouse/) is a PA mixing example with three renderers (a PlayCanvas world, a React HUD and three.js control widgets) over one engine. Drone positions, selection and HUD state are engine `Cell`s (P1). The engine was built and tested headless first (P2). Stems use `FilePlayer` and FX pads use `Sampler`, behind one `Channel` (P3). `attach` and `bindPanner` wire PlayCanvas, and the three.js widgets are control-only (P4). Reverb is a per-channel pre-panner send into a shared convolver (P5).
 
 ## See also
 

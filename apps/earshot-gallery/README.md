@@ -1,5 +1,7 @@
 # Earshot Gallery
 
+[Open Earshot Gallery](https://audiorective-showroom.vercel.app/showroom/apps/earshot-gallery/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
+
 Walk a small night gallery with headphones on. Three exhibits make sound (a radio on a turntable, a bird circling overhead, a fountain) and each sound comes from
 where the exhibit is, relative to where you are and which way you face. Pick the radio up and carry it to the table, and its sound moves with it. A React console
 (volume, mute, pick) can be unmounted and remounted without the sound noticing, and an agent can drive and measure the whole thing over MCP.

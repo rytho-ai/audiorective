@@ -1,5 +1,7 @@
 # Singing Garden
 
+[Open Singing Garden](https://audiorective-showroom.vercel.app/showroom/apps/singing-garden/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
+
 On your first visit, start playing from the guide or choose Explore first to enter silently. Press `H` to reopen it and `Esc` to close it.
 
 Add singers and percussion, drag them to change position and distance, and switch to night. Choose a creature under Plant and tap the grass. Open Island & weather to change the time of day.

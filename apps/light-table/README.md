@@ -1,5 +1,7 @@
 # Light Table
 
+[Open Light Table](https://audiorective-showroom.vercel.app/showroom/apps/light-table/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
+
 On your first visit, start playing from the guide or choose Explore first to enter silently. Press `H` to reopen it and `Esc` to close it.
 
 Start the table and try Play trio. Move a puck and change connections to hear the routed signal.

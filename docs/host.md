@@ -2,7 +2,7 @@
 title: WebCLAP host
 ---
 
-`@audiorective/host/webclap` runs one WebCLAP bundle in an `AudioWorklet`. A bundle supplies `module.wasm` and, when present, a webview editor. You own the `AudioContext`, the output route, the bundle URL and the editor's iframe. The package includes the worklet host, but no plug-in catalogue. The [studio](../apps/daw-studio/README.md) bundles open-webclap's MIT-licensed Oxo Synth2 as its default instrument.
+`@audiorective/host/webclap` runs one WebCLAP bundle in an `AudioWorklet`. A bundle supplies `module.wasm` and, when present, a webview editor. You own the `AudioContext`, the output route, the bundle URL and the editor's iframe. The package includes the worklet host, but no plug-in catalogue. The [studio](https://github.com/rytho-ai/audiorective/blob/main/apps/daw-studio/README.md) bundles open-webclap's MIT-licensed Oxo Synth2 as its default instrument.
 
 ```typescript
 import { effect } from "@audiorective/core";
@@ -25,7 +25,7 @@ const detach = host.hasEditor ? await host.mountEditor(iframe) : undefined;
 // On teardown: detach?.(); host.dispose();
 ```
 
-The [Studio app](../apps/daw-studio/src/views/devices/webclap.ts) shows a working setup. `noteOn`, `noteOff` and `scheduleMidi` return a handle for Clock's `window.own(handle, when)`. The [Reference](#reference) lists the load options.
+The [Studio app](https://github.com/rytho-ai/audiorective/blob/main/apps/daw-studio/src/views/devices/webclap.ts) shows a working setup. `noteOn`, `noteOff` and `scheduleMidi` return a handle for Clock's `window.own(handle, when)`. The [Reference](#reference) lists the load options.
 
 ### Serve the worklet and bundles from a Vite app
 

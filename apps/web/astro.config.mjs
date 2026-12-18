@@ -25,7 +25,7 @@ function remarkDocLinks() {
     /** @param {MarkdownNode} node */
     const visit = (node) => {
       if ((node.type === "link" || node.type === "definition") && node.url) {
-        const target = /^\.\/([^/\\?#]+)\.md([?#].*)?$/.exec(node.url);
+        const target = /^(?:\.\/)?([^/\\?#]+)\.md([?#].*)?$/.exec(node.url);
         if (target && publishedDocs.has(`${target[1]}.md`)) node.url = `/docs/${target[1]}/${target[2] ?? ""}`;
       }
       for (const child of node.children ?? []) visit(child);
@@ -56,7 +56,7 @@ export default defineConfig({
       ],
       customCss: ["./src/styles/docs.css"],
       components: { ThemeSelect: "./src/components/docs/ThemeSelect.astro" },
-      social: [{ icon: "github", label: "GitHub", href: "https://github.com/audiorective/audiorective" }],
+      social: [{ icon: "github", label: "GitHub", href: "https://github.com/rytho-ai/audiorective" }],
       sidebar: [
         {
           label: "Start",

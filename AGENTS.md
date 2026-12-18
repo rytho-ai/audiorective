@@ -7,7 +7,7 @@ Modular toolkit for web audio development. Independent, composable packages that
 - `AGENTS.md` (this file) — contributor conventions for working in this repo
 - `docs/` — full API reference per package, also rendered on the site. Each package guide ends its API with an "Exports" section listing every name of every entry; `pnpm check:exports` fails when it drifts from the built declarations, and `node scripts/check-exports.mjs --write` regenerates it
 - Generated API blocks in `docs/` — `<!-- api: <pkg>[/<entry>] <names> -->` … `<!-- /api -->` holds a name's doc, signature and member table, filled from the built declarations and their JSDoc by `node scripts/gen-api.mjs --write`; `pnpm check:api-docs` fails when one is stale. Anything that explains one API (a member's behaviour, a default, a pitfall of one method) goes in its JSDoc, never in a hand-written doc paragraph, and a generated block is never edited by hand. A doc page keeps only what ties several APIs together, each idea with one example, and ends with a generated Reference section
-- `skills/` — consumer-facing skills (install via `npx skills add audiorective/audiorective`): `audiorective` for building apps, `audio-processor-authoring` for writing processors. See "Skills" below.
+- `skills/` — consumer-facing skills (install via `npx skills add rytho-ai/audiorective`): `audiorective` for building apps, `audio-processor-authoring` for writing processors. See "Skills" below.
 - `evals/` — trigger and functional test sets for the skills, and API-affordance suites (`evals/affordance/`)
 
 ### Writing a docs page
@@ -61,14 +61,14 @@ Writing style:
 └── playcanvas   # PlayCanvas bindings (engine glue, entity-to-panner transform sync)
 ```
 
-`apps/web` (site and demos), `apps/daw-studio` (the reference DAW) and `apps/skiff-rack` (a modular synth, the example that tracks the library API) `apps/slab-sampler` (a portrait performance sampler with a three.js device shell), `apps/earshot-gallery` (a walkable night gallery with spatial audio on three.js) and `apps/guitar-studio` (a playable guitar studio with a Classic Rig mode for live input, tuning and MCP tools) and `apps/rhythm-game` (a drum-line and highway rhythm game on one note list, with latency calibration and MCP tools) and `apps/auto-pitch` (live pitch correction of a voice with measured latency and MCP tools) and `apps/draw-synth` (a synth whose wave and harmonics you draw, played live, with MCP measuring tools) and `apps/dj-booth` (a two-deck DJ console with beat, key, chord and tag analysis, a three-band isolator, a crossfader, beat FX and a headphone cue, in several layouts on one engine) consume these packages; nothing in `packages/` imports from `apps/`. An `@audiorective/<pkg>/internal` entry (today `core/internal`) is for sibling `@audiorective/*` packages only, with no stability promise: apps must not import it, and `pnpm check:layers` fails when one does.
+`apps/web` hosts the site and focused examples. The other workspaces under `apps/` are independent apps. See the [app catalog](apps/web/src/data/apps.json) for the current list. Packages never import from apps. An `@audiorective/<pkg>/internal` entry (today `core/internal`) is for sibling `@audiorective/*` packages only, with no stability promise: apps must not import it, and `pnpm check:layers` fails when one does.
 
 ## Layering
 
 Four layers; an import points down, never up, and never sideways inside layer 2 or 3:
 
 ```
-4  apps          apps/web, apps/daw-studio, apps/skiff-rack, apps/slab-sampler, apps/earshot-gallery, apps/guitar-studio, apps/rhythm-game, apps/auto-pitch, apps/draw-synth, apps/dj-booth, a drum machine, a project-file tool
+4  apps          apps/web and standalone apps under apps/
 3  widgets ∥ daw (daw/runtime, daw/dawproject, daw/selection, daw/project)
 2  capabilities  clock, midi, effects, synth, rack, host, player, recorder, samples, pads, analysis, sequencer, launcher
 1  core
@@ -229,9 +229,9 @@ The skills are the product's front door for agents, so they're maintained like p
 
 **Judging a change.** Agent correctness decides; tokens and cost are reported beside it. Measure isolated from personal Claude settings (the runners' default), with three runs per eval and deterministic checks before the LLM grader. Before implementing a reshaped API, list the decisions already made for that component and keep each one unless the maintainer revisits it.
 
-## Showroom demos
+## Examples and apps
 
-A demo is an Astro page in `apps/web/src/pages/showroom/<slug>.astro` plus one entry in the `demos` array of `apps/web/src/data/demos.ts` (`slug`, `title`, `blurb`, `thumb`, `route`, `source`, `packages`). `DemoCard.astro` renders each entry on the showroom index, so a page without an entry is unreachable from it. Put the card thumbnail in `apps/web/public/showroom/` (an `.svg` or `.jpg`; `thumb` is its path under `public`). Demo-only code imports packages by their public entries, and a doc example that a demo exercises is mirrored by a test next to its package.
+See the [web publishing guide](apps/web/README.md) for routes, catalog entries, screenshots and build steps. Keep examples and apps on public package entries. Mirror a documentation example exercised by a demo with a test next to its package.
 
 ## Releasing
 

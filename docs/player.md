@@ -227,6 +227,8 @@ See [Core](./core-pcm.md#pcm-peak-summaries) for pure PCM summaries, [TimeStretc
 
 `LivePlayer` is one playhead on an `AudioBuffer` that you can move, re-time and scratch while it plays: a DJ deck, a practice loop with tempo and keylock, a sampler that scrubs. Unlike `WavePlayer` it has no selection, loading or stretch-render lifecycle. The caller supplies the context, routes `output` and calls `dispose()`.
 
+Try [DJ Booth](/showroom/apps/dj-booth/?controller). Start deck A, drag the jog wheel to scratch, then release it to resume playback. The [deck engine](https://github.com/rytho-ai/audiorective/blob/main/apps/dj-booth/src/engine/engine.ts) creates one `LivePlayer` per deck.
+
 ```typescript
 import { LivePlayer } from "@audiorective/player";
 

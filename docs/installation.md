@@ -76,7 +76,7 @@ Browser waveform display and selection:
 npm install @audiorective/widgets
 ```
 
-Use `@audiorective/widgets` for the complete selector or `@audiorective/widgets/waveform` for audio-independent rendering and plugins. See [Widgets](./widgets.md). For MIDI parsing/shared note state use `@audiorective/midi`; for browser recording use `@audiorective/midi/web`; for audio-independent piano-roll rendering use `@audiorective/widgets/piano-roll`. See [MIDI and Piano Roll](./midi.md). Check the [changelog](../CHANGELOG.md) against the installed package: APIs listed under Unreleased require a repository build or packed artifact until a release includes them.
+Use `@audiorective/widgets` for the complete selector or `@audiorective/widgets/waveform` for audio-independent rendering and plugins. See [Widgets](./widgets.md). For MIDI parsing/shared note state use `@audiorective/midi`; for browser recording use `@audiorective/midi/web`; for audio-independent piano-roll rendering use `@audiorective/widgets/piano-roll`. See [MIDI and Piano Roll](./midi.md). Check the [changelog](https://github.com/rytho-ai/audiorective/blob/main/CHANGELOG.md) against the installed package: APIs listed under Unreleased require a repository build or packed artifact until a release includes them.
 
 The headless capabilities are one package each (`@audiorective/player`, `recorder`, `samples`, `pads`, `analysis`, `sequencer`, `launcher`), and each depends only on core. A drum machine needs only `clock`, `sequencer`, `pads` and `core`. See [Architecture](./architecture.md) and the [shared contracts](./core-engine.md#shared-contracts).
 
@@ -127,7 +127,7 @@ audiorective covers state, scheduling, effects, and framework bindings. Adding T
 The skill in `skills/` installs separately from the npm packages:
 
 ```sh
-npx skills add audiorective/audiorective
+npx skills add rytho-ai/audiorective
 ```
 
-or as a Claude Code plugin from the `audiorective/audiorective` marketplace. Because the two install through different channels they can drift; the skill's own "Version mismatches" section explains how to detect that from inside a session.
+or as a Claude Code plugin from the [Audiorective marketplace](https://github.com/rytho-ai/audiorective/blob/main/.claude-plugin/marketplace.json). Because the two install through different channels they can drift; the skill's own "Version mismatches" section explains how to detect that from inside a session.

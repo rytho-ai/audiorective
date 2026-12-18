@@ -1,4 +1,6 @@
-# skiff-rack: a modular synthesizer on audiorective
+# Skiff Rack
+
+[Open Skiff Rack](https://audiorective-showroom.vercel.app/showroom/apps/skiff-rack/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
 
 An Eurorack-style rack (the app calls itself RACK) in the browser: modules with jacks, patch cables you drag from jack to jack while the sound plays.
 Built as an exam of the `@audiorective/*` packages (see the friction log of the probe that owns this app).

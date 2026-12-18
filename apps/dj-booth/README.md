@@ -1,4 +1,6 @@
-# dj-booth: a two-deck DJ console on audiorective
+# DJ Booth
+
+[Open DJ Booth in ARC-2](https://audiorective-showroom.vercel.app/showroom/apps/dj-booth/?controller) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
 
 A browser DJ console: two decks, a mixer with a crossfader, a library of analysed tracks, beat FX and a headphone cue. One engine and one app state sit under several layouts (console, simple and platter) and skins, so switching layout, skin or language never interrupts the music. The sound is the `@audiorective/*` packages; the page is plain DOM and canvas, with an English and a Traditional Chinese UI.
 

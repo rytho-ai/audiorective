@@ -1,5 +1,7 @@
 # Sonic Kaleidoscope
 
+[Open Sonic Kaleidoscope](https://audiorective-showroom.vercel.app/showroom/apps/sonic-kaleidoscope/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
+
 On your first visit, start playing from the guide or choose Explore first to enter silently. Press `H` to reopen it and `Esc` to close it.
 
 Freeze the scan, collect colored fragments and play combinations of the captured sounds.

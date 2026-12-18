@@ -1,12 +1,12 @@
 // Every relative markdown link in the consumer docs resolves: the file exists and, with a `#anchor`, the heading does too.
 // Links into the repository on github.com (`…/blob/main/<path>`) are checked against the local tree the same way.
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { root } from "./lib/entries.mjs";
 import { anchors, docFiles, read, rel } from "./lib/markdown.mjs";
 
-const GITHUB = /^https:\/\/github\.com\/audiorective\/audiorective\/(?:blob|tree)\/main\//;
+const GITHUB = /^https:\/\/github\.com\/(?:rytho-ai|audiorective)\/audiorective\/(?:blob|tree)\/main\//;
 
 /** Links of one markdown text outside code fences and inline code: `{ target, line }`. */
 export function linksIn(text) {
@@ -38,7 +38,12 @@ export function checkLinks(files, base = root) {
   const problems = [];
   for (const file of files) {
     for (const { target, line } of linksIn(read(file))) {
-      let path = target;
+      // A parent reference can exist in Git while resolving under /docs/ on the site.
+      if (dirname(file) === join(base, "docs") && target.startsWith("../")) {
+        problems.push({ file: rel(file, base), line, target, problem: "use a GitHub URL for repository files outside the published docs" });
+        continue;
+      }
+      let path = target.replace(/^https:\/\/audiorective-showroom\.vercel\.app(?=\/)/, "");
       let local = null;
       if (path.startsWith("/") && !path.startsWith("//")) {
         // A site route: /docs/<page> is docs/<page>.md, /showroom[/<demo>] is an Astro page.
@@ -99,7 +104,10 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     .slice(2)
     .filter((a) => a.startsWith("--exclude="))
     .map((a) => a.slice(10));
-  const files = docFiles().filter((f) => !exclude.some((e) => rel(f) === e));
+  const appGuides = readdirSync(join(root, "apps"))
+    .map((name) => join(root, "apps", name, "README.md"))
+    .filter((file) => existsSync(file));
+  const files = [...new Set([...docFiles(), ...appGuides])].filter((f) => !exclude.some((e) => rel(f) === e));
   const problems = checkLinks(files);
   for (const p of problems) console.error(`${p.file}:${p.line}: ${p.target} -> ${p.problem}`);
   console.log(`check:doc-links: ${files.length} files, ${problems.length} broken link(s)`);

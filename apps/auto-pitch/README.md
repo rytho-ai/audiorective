@@ -1,4 +1,6 @@
-# auto-pitch (Live Pitch Correction): live pitch correction on the library's analysis and effects
+# Auto Pitch (Live Pitch Correction)
+
+[Open Auto Pitch](https://audiorective-showroom.vercel.app/showroom/apps/auto-pitch/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
 
 Sing, play the built-in test voice or the `vox.mp3` recording, and hear it pulled to the nearest note of a key and scale in real time. `LivePitch` (`@audiorective/analysis/live`)
 detects the pitch, a correction loop turns it into a semitone shift, and `PitchShift` (`@audiorective/effects`) applies it. The page shows the raw and the corrected pitch, the error

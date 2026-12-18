@@ -1,9 +1,6 @@
 # Audiorective — Landing Page Copy Deck
 
-_Working document. Captures locked copy, structure, and open questions as of this session._
-
-_Canonical source for the landing page's content spine. Refine here; diffs against
-this file drive copy updates._
+_Archived copy exploration. The current homepage lives in [index.astro](../src/pages/index.astro). See the [publishing guide](../README.md) for the separate Examples and Apps galleries. The status labels below describe the earlier design._
 
 ---
 
